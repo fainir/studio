@@ -12,7 +12,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { FontCoverage } from '@shared/font-scripts';
 import { fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
 import { installedFonts } from '@catalogue/fonts';
-import type { OnTheme } from '@catalogue/index';
+import { siteTheme, type OnTheme } from '@catalogue/index';
 import type { AssetRecord } from '@shared/types';
 import { api, useStore } from '../store';
 import { familyKey, previewStack } from './preview-stack';
@@ -253,7 +253,9 @@ export function useThemeFontAliases(families: readonly string[]): (family: strin
   // The release too (#5351): a project that takes a newer release of its theme draws that release's faces.
   const themeId = useStore((s) => s.snapshot?.state.site.themeId ?? null);
   const lock = useStore((s) => s.snapshot?.state.themeLock?.theme);
-  const release = lock?.digest ?? '';
+  // And the loaded pack's own, which changes when a development theme is rebuilt under the same lock.
+  const pack = useStore((s) => (s.snapshot ? (siteTheme(s.snapshot.state).digest ?? '') : ''));
+  const release = `${lock?.digest ?? ''} ${pack}`;
   const keyOfFamily = (family: string) => `${at}\n${themeId}\n${release}\n${familyKey(family)}`;
   const wanted = families.map(familyKey).sort().join('\n');
   useEffect(() => {

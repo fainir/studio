@@ -32,6 +32,7 @@ const ENTRY = [
   `import { startEditorFonts } from ${src('renderer/src/lib/editor-fonts')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
+  'window.register = registerPacks;',
   'startEditorFonts();',
   // Opens a project (or changes the open one): the same workspace key is the same project.
   "window.open_ = (state, workspaceKey) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: 1, workspaceKey, conflicts: [], recentExports: [], diagnostics: [] } }));",
@@ -232,6 +233,18 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
     await basics(0);
     await show(on('b'), 'w1');
     await expect.poll(releases).toEqual([...all('a'), ...all('b')]);
+    await basics(0);
+  });
+
+  it('loads a development theme’s faces again once its pack is rebuilt', async () => {
+    const asked = () => page.evaluate<number>('window.__asked.length');
+    await show(paired(0), 'w1');
+    await page.evaluate('window.mount()');
+    await expect.poll(asked).toBe(theme.fonts.length);
+    // Reloading development themes registers the rebuilt pack and brings a new snapshot: the project's lock is unchanged.
+    await page.evaluate(`window.register(window.__packs.map((p) => ({ ...p, digest: 'rebuilt' })))`);
+    await show(paired(0), 'w1');
+    await expect.poll(asked).toBe(theme.fonts.length * 2);
     await basics(0);
   });
 });
