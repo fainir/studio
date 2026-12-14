@@ -996,17 +996,37 @@ function CommentSettings({
                 const error = fieldError(f.key);
                 return (
                   <Field key={f.key} label={f.label} controlId={`${uid}-${f.key}`} hint={f.hint} error={error}>
-                    <input
-                      id={`${uid}-${f.key}`}
-                      className="input"
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      placeholder={f.placeholder}
-                      maxLength={f.max ?? COMMENT_VALUE_MAX}
-                      aria-invalid={error ? true : undefined}
-                      value={c.settings[f.key] ?? ''}
-                      onChange={(e) => patch({ settings: { ...c.settings, [f.key]: e.target.value } })}
-                    />
+                    {f.options ? (
+                      <select
+                        id={`${uid}-${f.key}`}
+                        className="select cs-half"
+                        aria-invalid={error ? true : undefined}
+                        value={c.settings[f.key] || f.options[0].value}
+                        onChange={(e) => patch({ settings: { ...c.settings, [f.key]: e.target.value } })}
+                      >
+                        {/* A value a hand edit left that isn't one of them, so the menu shows what is saved. */}
+                        {!!c.settings[f.key] && !f.options.some((o) => o.value === c.settings[f.key]) && (
+                          <option value={c.settings[f.key]}>{c.settings[f.key]}</option>
+                        )}
+                        {f.options.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id={`${uid}-${f.key}`}
+                        className="input"
+                        spellCheck={false}
+                        autoCapitalize="off"
+                        placeholder={f.placeholder}
+                        maxLength={f.max ?? COMMENT_VALUE_MAX}
+                        aria-invalid={error ? true : undefined}
+                        value={c.settings[f.key] ?? ''}
+                        onChange={(e) => patch({ settings: { ...c.settings, [f.key]: e.target.value } })}
+                      />
+                    )}
                   </Field>
                 );
               })}

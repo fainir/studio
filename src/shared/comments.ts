@@ -12,6 +12,7 @@
  */
 import type { CollectionComments, CollectionDoc, ProjectState } from './types';
 import { hasDetailPages } from './collections';
+import { CUSDIS_COMMENTS } from './comments-cusdis';
 import { BLOCKED_PORTS } from './public-url';
 import { hostRefusal } from './remote-url';
 
@@ -26,6 +27,10 @@ export interface CommentField {
   required?: boolean;
   /** `host`: the https origin of the author's own copy of the service (commentHost). Absent: text. */
   kind?: 'text' | 'host';
+  /** For a `host`: the provider's own origin (one of its `origins`) that it takes the place of, so with a value nothing loads from there. */
+  replaces?: string;
+  /** The only values it takes, as a menu. Without a value it is the first. */
+  options?: ReadonlyArray<{ value: string; label: string }>;
   /** The longest text it takes, in characters. Absent: COMMENT_VALUE_MAX. */
   max?: number;
   /** Why a text value (trimmed, never empty) can't be used, or null. */
@@ -75,6 +80,11 @@ export interface CommentMountContext {
   settings: Readonly<Record<string, string>>;
   /** Aborted as the comments are taken away: work still under way stops, and nothing more is added to the page. */
   signal: AbortSignal;
+  /**
+   * Says the comments could not load after all, once `mount` has returned (a service's script that never came): the
+   * region takes them away and offers Load comments again. Nothing once the signal is aborted.
+   */
+  failed(error: unknown): void;
 }
 
 /**
@@ -97,7 +107,7 @@ export const COMMENT_VALUE_MAX = 300;
 const ADAPTER_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** The providers SiteOrigin Studio offers. Each lands as its own adapter (#5798 to #5802). */
-const COMMENT_ADAPTERS: readonly CommentAdapter[] = [];
+const COMMENT_ADAPTERS: readonly CommentAdapter[] = [CUSDIS_COMMENTS];
 
 const adapters: CommentAdapter[] = [...COMMENT_ADAPTERS];
 
@@ -208,6 +218,8 @@ export function checkCollectionComments(input: unknown): CommentsCheck {
       settings[f.key] = host;
       continue;
     }
+    if (f.options && !f.options.some((o) => o.value === value))
+      return { ok: false, message: `${adapter.name}’s ${f.label} is one of ${f.options.map((o) => o.value).join(', ')}.`, field };
     const problem = f.problem?.(value) ?? (/[\u0000-\u001f\u007f]/.test(value) ? `${adapter.name}’s ${f.label} is not one line.` : null);
     if (problem) return { ok: false, message: problem, field };
     settings[f.key] = value;
@@ -217,13 +229,31 @@ export function checkCollectionComments(input: unknown): CommentsCheck {
 
 /**
  * The addresses of the author's own copy of its provider that a collection's comments load from: none while they are
- * off, or while the setting can't be used (the website shows no comments then).
+ * off, or while the setting can't be used (the website shows no comments then). The provider's own address, typed as
+ * the author's, is the provider's.
  */
 export function commentOwnOrigins(comments: unknown): string[] {
   const c = comments === undefined ? null : checkCollectionComments(comments);
   if (!c?.ok || !c.value.enabled) return [];
   const adapter = commentAdapter(c.value.provider)!;
-  return [...new Set(adapter.fields.flatMap((f) => (f.kind === 'host' && c.value.settings[f.key] ? [c.value.settings[f.key]] : [])))];
+  return [
+    ...new Set(adapter.fields.flatMap((f) => (f.kind === 'host' && c.value.settings[f.key] ? [c.value.settings[f.key]] : [])))
+  ].filter((origin) => !adapter.origins.includes(origin));
+}
+
+/**
+ * Every address a collection's comments load from: the provider's own, less those the author's own copy takes the place
+ * of, and the author's own. None while they are off or can't be used.
+ */
+export function commentOrigins(comments: unknown): string[] {
+  const c = comments === undefined ? null : checkCollectionComments(comments);
+  if (!c?.ok || !c.value.enabled) return [];
+  const adapter = commentAdapter(c.value.provider)!;
+  const own = commentOwnOrigins(c.value);
+  const replaced = adapter.fields.flatMap((f) =>
+    f.kind === 'host' && f.replaces && own.includes(c.value.settings[f.key]) ? [f.replaces] : []
+  );
+  return [...adapter.origins.filter((origin) => !replaced.includes(origin)), ...own];
 }
 
 /**

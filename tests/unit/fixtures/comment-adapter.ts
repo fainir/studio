@@ -17,7 +17,7 @@ const QUIET_CLIENT = `export function mount() {
 
 export const FIXTURE_CLIENT = `export function mount(target, context) {
 	const records = (window.fixtureComments ??= []);
-	const record = { ...context, signal: undefined, settings: { ...context.settings }, disposed: 0, schemes: [], answered: false };
+	const record = { ...context, signal: undefined, failed: undefined, settings: { ...context.settings }, disposed: 0, schemes: [], answered: false };
 	records.push(record);
 	const thread = document.createElement('div');
 	thread.className = 'fixture-thread';

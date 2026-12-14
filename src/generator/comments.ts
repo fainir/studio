@@ -14,7 +14,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { CONSENT_PURPOSE_ATTRS, asksConsent } from '@shared/integrations';
-import { collectionComments, commentAdapter, commentOwnOrigins, type CommentAdapter, type CommentScheme } from '@shared/comments';
+import { collectionComments, commentAdapter, commentOrigins, type CommentAdapter, type CommentScheme } from '@shared/comments';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { colorSchemeMode, resolvedCss } from '@shared/color-scheme';
 import { parseColor } from '@shared/color';
@@ -54,8 +54,8 @@ function services(state: ProjectState): CommentService[] {
   for (const id of [...live].sort()) {
     const on = collectionComments(state.collections[id].settings);
     if (!on) continue;
-    const known = origins.get(on.adapter.id) ?? new Set(on.adapter.origins);
-    for (const origin of commentOwnOrigins(on.comments)) known.add(origin);
+    const known = origins.get(on.adapter.id) ?? new Set<string>();
+    for (const origin of commentOrigins(on.comments)) known.add(origin);
     origins.set(on.adapter.id, known);
   }
   return [...origins.keys()].sort().map((provider) => ({
@@ -369,7 +369,8 @@ export function commentRegionSvelte(asks: boolean, instrument = false): string {
 			language,
 			colorScheme: 'light',
 			settings: { ...settings },
-			signal: controller.signal
+			signal: controller.signal,
+			failed: (error) => fail(error)
 		};
 		let made = null;
 		// Comments that could not load show Load comments again, with focus on it where it was in the region still.
