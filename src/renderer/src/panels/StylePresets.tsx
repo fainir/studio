@@ -316,7 +316,7 @@ export function ElementPresets({
   const canCreate = !full && Object.keys(all).length < MAX_STYLE_PRESETS;
   return (
     <div className="sp-element" role="group" aria-labelledby={`${baseId}-head`}>
-      <div className="sp-head">
+      <div className="sp-element-head">
         <span className="field-label" id={`${baseId}-head`}>
           Style presets
         </span>
@@ -329,7 +329,7 @@ export function ElementPresets({
         )}
       </div>
       {linked.length > 0 && (
-        <ol className="sp-list">
+        <ol className="sp-presets-list">
           {linked.map((id) => {
             const preset = presetById(state.tokens, id);
             const name = preset?.name ?? 'A removed preset';
@@ -435,7 +435,7 @@ export function PresetLibrary({ state, tokens }: { state: ProjectState; tokens: 
     <div className="ss-group sp-library" role="group" aria-label="Style presets">
       <div className="ss-detail-label">Style presets</div>
       {ids.length ? (
-        <ul className="sp-list">
+        <ul className="sp-presets-list">
           {ids.map((id) => {
             const n = uses.get(id)?.length ?? 0;
             const preset = all[id];

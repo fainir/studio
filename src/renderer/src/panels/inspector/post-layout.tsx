@@ -1,15 +1,18 @@
-import { ArrowLeft, Eye, Library, Newspaper, FileText, House, MousePointerClick } from 'lucide-react';
-import type { ProjectState } from '@shared/types';
+import { ArrowLeft, ChevronRight, Eye, Library, Newspaper, FileText, House, LayoutTemplate, MousePointerClick } from 'lucide-react';
+import type { Collection, ElementRef, EntryDoc, ProjectState } from '@shared/types';
 import { postShown, postAt, postLive, postStandingWord, postsExport } from '../../lib/posts';
 import { isDraftEntry, isScheduledEntry } from '@shared/collections';
-import { entryNounLower, isArticleCollection, previewShowingNote, isReadOnlyCollection } from '@shared/content';
-import { useStore, setState } from '../../store';
-import { Field } from '../../components/ui';
+import { entryNounLower, isArticleCollection, pluralNoun, previewShowingNote, isReadOnlyCollection } from '@shared/content';
+import { entryFieldPresent, entryFieldValue } from '@shared/entry-fields';
+import { useStore, setState, getOverlay, setOverlay, showLayer } from '../../store';
+import { useEffect, useMemo, useRef } from 'react';
 import { collectionDesignOffered, openArchiveLayout, openInContent, showArchiveLayout } from '../../lib/actions';
 import { contentJumpsOffered } from '../../lib/collection-jumps';
+import { Tooltip } from '../../components/Tooltip';
 import type { PreviewPlace } from '../../lib/preview-place';
 import { selectCollectionPage, showIndexSettings } from '../collection-preview';
-import { sampleEntries } from '@shared/template-view';
+import { entryContext, layoutParts, partReach, partShown, ruleWords } from '../../lib/layout-parts';
+import { richTextToPlain } from '@shared/richtext';
 import { Header, LEVEL, Section } from './chrome';
 import { CollectionIndexLayout } from '../CollectionIndexLayout';
 import { OwnerScope } from './scopes';
@@ -188,7 +191,10 @@ export function SitePreviewOverview({ state, place }: { state: ProjectState; pla
   );
 }
 
-/** A collection's layout with nothing selected: whose layout it is, what it changes, the entry it is shown on, and Done. */
+/**
+ * A collection's layout with nothing selected: whose layout it is, who an edit reaches, and its map. The band over the
+ * page holds the entry it is shown with and Done, so the Inspector repeats neither (#5922).
+ */
 export function LayoutOverview({
   state,
   collectionId,
@@ -203,21 +209,11 @@ export function LayoutOverview({
   const c = state.collections[collectionId];
   const design = useStore(collectionDesignOffered);
   const content = useStore(contentJumpsOffered);
-  const samples = archive ? [] : sampleEntries(state, collectionId);
+  const hover = usePartHover();
   if (archive)
     return (
       <>
-        <Header
-          title={`${c.settings.name} index layout`}
-          kind="Collection index layout"
-          tone="shared"
-          icon={<FileText />}
-          actions={
-            <button className="btn btn-sm" onClick={() => setState({ templateMode: null, selection: null })}>
-              Done
-            </button>
-          }
-        >
+        <Header title={`${c.settings.name} index layout`} kind="Collection index layout" tone="shared" icon={<LayoutTemplate />}>
           <OwnerScope owner={{ kind: 'archive', id: collectionId }} state={state} />
         </Header>
         {(design || content) && (
@@ -247,51 +243,148 @@ export function LayoutOverview({
         </div>
       </>
     );
+  // The layout's map (#5922): which of its parts change with each entry, and which show on only some; everything else
+  // is the same on every entry. The band over the page names the layout, holds the entry it is shown with and the way
+  // back, so none of them is repeated here: the header names the map instead.
+  const parts = layoutParts(state, collectionId);
+  const sample = entryId && Object.hasOwn(c.entries, entryId) ? c.entries[entryId] : undefined;
+  const noun = entryNounLower(c);
+  const refTo = (nodeId: string) => ({ owner: { kind: 'template' as const, id: collectionId }, instancePath: [], nodeId });
   return (
     <>
       <Header
-        title={`${c.settings.name} layout`}
-        kind="Collection layout"
+        title={`From each ${noun}`}
+        kind={parts.length ? `Select one to change it on every ${noun}` : `${c.settings.name} layout`}
         tone="shared"
-        icon={<FileText />}
-        actions={
-          <button className="btn btn-sm" onClick={() => setState({ templateMode: null, selection: null })}>
-            Done
-          </button>
-        }
+        icon={<LayoutTemplate />}
       >
         <OwnerScope owner={{ kind: 'template', id: collectionId }} state={state} />
       </Header>
-      <div className="insp-empty">
-        <MousePointerClick aria-hidden="true" />
-        <p>
-          Every entry of {c.settings.name} is shown with this layout, each with its own title, text, pictures and details. Click part of it
-          on the page, or in Layers, to change it for all of them.
-        </p>
+      <div className="insp-layout-map" data-testid="layout-parts">
+        {parts.length === 0 ? (
+          <p className="insp-note muted">Nothing in this layout shows anything of its {pluralNoun(noun)} yet.</p>
+        ) : (
+          <>
+            <ul className="insp-layout-parts">
+              {parts.map((part) => {
+                const shown = sample ? partShown(state, c, sample, part.rules) : null;
+                const hidden = !!shown && !shown.shown;
+                const reach = part.rules.length ? partReach(state, collectionId, part.rules) : undefined;
+                const count = reach === null ? 'Some' : reach && reach.shown < reach.of ? `${reach.shown} of ${reach.of}` : '';
+                const found = sample && part.fields.length ? sampleText(state, c, sample, part.fields[0].key) : null;
+                // A value that only repeats the part's own name tells nothing.
+                const value = found && found.text.toLowerCase() !== part.label.toLowerCase() ? found : null;
+                // Its source is said only where its name does not already say it ("Date": each post's publication date).
+                const from = part.fields.filter((f) => !sameName(part.label, f.label)).map((f) => f.label.toLowerCase());
+                const spoken = [
+                  part.label,
+                  hidden ? `hidden on this ${noun}` : '',
+                  from.length ? `each ${noun}’s ${from.join(' and ')}` : '',
+                  value ? (value.none || value.plain ? value.text : `here “${value.text}”`) : '',
+                  count ? `on ${count === 'Some' ? 'some' : count} ${pluralNoun(noun)}` : ''
+                ]
+                  .filter(Boolean)
+                  .join(', ');
+                return (
+                  <li key={part.nodeId}>
+                    <button
+                      type="button"
+                      className="insp-layout-part"
+                      aria-label={spoken}
+                      // Lit on the page while pointed at or focused, as a Layers row is, and shown there when chosen.
+                      onMouseEnter={() => hover.enter(refTo(part.nodeId))}
+                      onMouseLeave={hover.leave}
+                      onFocus={() => hover.enter(refTo(part.nodeId))}
+                      onBlur={hover.leave}
+                      onClick={() => showLayer(refTo(part.nodeId))}
+                    >
+                      <span className="insp-layout-part-name">
+                        {hidden && <span className="badge">Hidden here</span>}
+                        <span className="grow ellipsis">{part.label}</span>
+                        {count && (
+                          <Tooltip label={part.rule ? ruleWords(c, part.rule) : undefined}>
+                            <span className="insp-layout-part-count">{count}</span>
+                          </Tooltip>
+                        )}
+                        <ChevronRight className="insp-layout-part-go" aria-hidden="true" />
+                      </span>
+                      {(from.length > 0 || value) && (
+                        <span className={`insp-layout-part-value${value?.none ? ' none' : ''}`}>
+                          {from.length > 0 && `Each ${noun}’s ${from.join(' and ')}${value ? ': ' : ''}`}
+                          {value &&
+                            (value.none || value.plain ? (
+                              value.text
+                            ) : (
+                              // The quotes stay whole when the words are cut: the closing one after the ellipsis.
+                              <span className="insp-layout-part-quote">
+                                “<bdi className="ellipsis">{value.text}</bdi>”
+                              </span>
+                            ))}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
       </div>
-      {samples.length > 0 && (
-        <Section title="Preview" id="layout-preview" level={LEVEL}>
-          <Field
-            label="Shown on"
-            hint="The layout with this entry’s words and pictures. Switch to see it with another."
-            controlId="layout-sample"
-          >
-            <select
-              id="layout-sample"
-              className="select"
-              value={entryId ?? ''}
-              onChange={(e) => setState({ templateMode: { collectionId, entryId: e.target.value } })}
-            >
-              {samples.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.title || e.slug}
-                  {e.draft !== false ? ' (draft)' : ''}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </Section>
-      )}
     </>
+  );
+}
+
+/** Whether a part's name already says which field it shows: "Title" for the title, "Date" for the publication date. */
+function sameName(label: string, field: string): boolean {
+  const a = label.toLowerCase();
+  const b = field.toLowerCase();
+  return a.includes(b) || b.includes(a) || (a.length >= 6 && b.length >= 6 && a.slice(0, 6) === b.slice(0, 6));
+}
+
+/**
+ * What the entry the layout is shown with has in a field, on one line: its words (a picture by its description, rich
+ * text by its first words), or that it has none.
+ */
+function sampleText(
+  state: ProjectState,
+  collection: Collection,
+  entry: EntryDoc,
+  field: string
+): { text: string; none?: boolean; plain?: boolean } | null {
+  const ctx = entryContext(state, collection, entry);
+  const value = entryFieldValue(ctx, field);
+  if (!entryFieldPresent(ctx, field, value)) return { text: `None on this ${entryNounLower(collection)}`, none: true };
+  if (typeof value === 'string' || typeof value === 'number') return { text: String(value) };
+  if (Array.isArray(value)) {
+    const words = richTextToPlain(value as never).trim();
+    return words ? { text: words.length > 80 ? `${words.slice(0, 80).trimEnd()}…` : words } : null;
+  }
+  if (value && typeof value === 'object' && 'assetId' in value) {
+    const alt = (value as { alt?: unknown }).alt;
+    return typeof alt === 'string' && alt.trim()
+      ? { text: `Picture: ${alt.trim()}`, plain: true }
+      : { text: 'A picture with no description', none: true };
+  }
+  return null;
+}
+
+/** A map row's part lit on the page while the row is pointed at or focused, as a Layers row's is; cleared on leaving. */
+function usePartHover() {
+  const mine = useRef<ElementRef | null>(null);
+  useEffect(
+    () => () => {
+      if (mine.current && getOverlay().hover === mine.current) setOverlay({ hover: null });
+    },
+    []
+  );
+  return useMemo(
+    () => ({
+      enter: (r: ElementRef) => setOverlay({ hover: (mine.current = r) }),
+      leave: () => {
+        if (mine.current && getOverlay().hover === mine.current) setOverlay({ hover: null });
+        mine.current = null;
+      }
+    }),
+    []
   );
 }

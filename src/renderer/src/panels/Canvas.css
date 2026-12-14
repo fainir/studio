@@ -2659,6 +2659,15 @@
     width: 14px;
     height: 14px;
   }
+  .template-strip-edit {
+    flex: none;
+    gap: 4px;
+    padding-inline: 8px 10px;
+  }
+  .template-strip-edit svg {
+    width: 13px;
+    height: 13px;
+  }
   .template-strip-done {
     gap: 4px;
     padding-block: 0;
@@ -2671,11 +2680,41 @@
   .template-strip-scope-short {
     display: none;
   }
+  /* The picker keeps its label down to a narrow band (#5922): unlabelled, a post's title beside a pencil reads as the
+     post being edited rather than the one the layout is judged with. */
+  .template-strip-label-short {
+    display: none;
+    color: var(--text-2);
+  }
+  @container (max-width: 600px) {
+    .template-strip-label {
+      display: none;
+    }
+    .template-strip-label-short {
+      display: inline;
+    }
+    .template-strip-row {
+      grid-template-columns: auto minmax(64px, max-content) minmax(min-content, 1fr) auto;
+      column-gap: 6px;
+    }
+    .template-strip-end,
+    .template-strip-sample {
+      gap: 6px;
+    }
+  }
+  @container (max-width: 400px) {
+    .template-strip-label-short {
+      display: none;
+    }
+  }
   @container (max-width: 600px) {
     .template-strip-verb,
-    .template-strip-label,
-    .template-strip-done-more {
+    .template-strip-done-more,
+    .template-strip-edit-text {
       display: none;
+    }
+    .template-strip-edit {
+      padding-inline: 7px;
     }
     /* Narrow, the spinner takes no room (so nothing shifts as entries open): it is drawn over the mode glyph instead. */
     .template-strip-busy {

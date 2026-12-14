@@ -1,16 +1,16 @@
 /** The band over the canvas while a collection's layout is edited, and what it says over a layout with no entry to show. */
 import { useRef, useState } from 'react';
-import { Check, Layers, LayoutTemplate, Plus } from 'lucide-react';
+import { Check, Layers, LayoutTemplate, Pencil, Plus } from 'lucide-react';
 import { commitOps } from '../../store';
 import type { ProjectState } from '@shared/types';
 import { getState, setState, useStore } from '../../store';
-import { collectionDesignOffered, leaveLayout } from '../../lib/actions';
+import { collectionDesignOffered, leaveLayout, openPost } from '../../lib/actions';
 import { showIndexSettings } from '../collection-preview';
 import { Spinner } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
 import { StatusCard, openLayers } from '../PreviewStatus';
 import { newPostOps } from '../../lib/posts';
-import { entryNounLower } from '@shared/content';
+import { entryNoun, entryNounLower } from '@shared/content';
 import { sampleEntries, type TemplateMode } from '@shared/template-view';
 
 /** What a collection's layout is called on the canvas: "Journal layout", "Journal index layout". */
@@ -61,7 +61,8 @@ export function TemplateStrip({
       <div className="template-strip-row">
         <LayoutTemplate className="template-strip-mark" aria-hidden="true" />
         <span className="template-strip-text">
-          <Tooltip label={layoutTitle(state, mode)} clipped>
+          {/* The band's tips open above it: below, they would cover the selection's toolbar in the strip under it. */}
+          <Tooltip label={layoutTitle(state, mode)} clipped side="top">
             <span className="template-strip-title">
               <span className="template-strip-verb">Editing</span>
               <span className="template-strip-name">{collection.settings.name}</span>
@@ -71,7 +72,9 @@ export function TemplateStrip({
           <span className="template-strip-scope">
             {/* An index in a narrow band says which of its pages is shown here, where the wide one says it beside Done. */}
             <span className="template-strip-scope-full">{layoutScope(state, mode)}</span>
-            {mode.archive && <span className="template-strip-scope-short">Every index page, showing page 1</span>}
+            <span className="template-strip-scope-short">
+              {mode.archive ? 'Every index page, showing page 1' : `Every ${entryNounLower(collection)}`}
+            </span>
           </span>
         </span>
         {/* The spinner sits just before the picker while the chosen entry opens, in room that is kept (in a narrow band,
@@ -93,11 +96,15 @@ export function TemplateStrip({
               <label className="template-strip-sample">
                 {busy}
                 <span className="template-strip-label">Shown with</span>
-                <Tooltip label={shown ? entryText(shown) : undefined} clipped>
+                {/* Narrow, the picker is named by the collection's noun alone, so its title keeps the room. */}
+                <span className="template-strip-label-short" aria-hidden="true">
+                  {entryNoun(collection)}
+                </span>
+                <Tooltip label={shown ? entryText(shown) : undefined} clipped side="top">
                   <select
                     className="select sm"
                     value={mode.entryId ?? ''}
-                    aria-label="Entry the layout is shown with"
+                    aria-label={`${entryNoun(collection)} the layout is shown with`}
                     data-testid="template-sample"
                     onChange={(e) => setState({ templateMode: { collectionId: mode.collectionId, entryId: e.target.value } })}
                   >
@@ -112,8 +119,22 @@ export function TemplateStrip({
               </label>
             )
           )}
+          {/* The words and pictures on the page are the entry's own, changed in it, not here (#5922). */}
+          {shown && (
+            <Tooltip state={`Opens “${shown.title || shown.slug}” to change its own words and pictures`} side="top">
+              <button
+                className="btn btn-sm template-strip-edit"
+                aria-label={`Edit this ${entryNounLower(collection)}`}
+                data-testid="template-edit-entry"
+                onClick={() => void openPost(mode.collectionId, shown.id)}
+              >
+                <Pencil aria-hidden="true" />
+                <span className="template-strip-edit-text">Edit {entryNounLower(collection)}</span>
+              </button>
+            </Tooltip>
+          )}
         </span>
-        <Tooltip state="Finishes editing the layout. Esc also finishes once nothing is selected.">
+        <Tooltip state="Finishes editing the layout. Esc also finishes once nothing is selected." side="top">
           <button className="btn btn-sm template-strip-done" onClick={leaveLayout}>
             <Check aria-hidden="true" />
             Done<span className="template-strip-done-more"> editing</span>

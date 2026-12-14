@@ -1,4 +1,6 @@
 import './LayersPanel.css';
+import { entryNounLower } from '@shared/content';
+import { hiddenBecause, partRules, partShown } from '../lib/layout-parts';
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -553,7 +555,7 @@ function layerSections(
 ): Section[] {
   return layerLists(st, pageId, pageOwner, defOwner, templateMode, layoutOwner).map(({ key, owner, tree, ids, path }) => {
     const head = SECTION_HEADS[key];
-    const section = { key, labelId: `layers-sec-${key}`, icon: head.icon, label: head.label(templateMode) };
+    const section = { key, labelId: `layers-sec-${key}`, icon: head.icon, label: head.label(templateMode, st) };
     // A code component (in Component Studio) has no layers of its own: its markup is its code. A page or a layout
     // with nothing on it says so; the shared header and footer are listed empty.
     if (!tree) return { ...section, empty: 'code' as const };
@@ -565,11 +567,18 @@ function layerSections(
 /** Each section's heading. */
 const SECTION_HEADS: Record<
   LayerListKey,
-  { icon: React.ReactNode; label: (templateMode: ReturnType<typeof getState>['templateMode']) => string }
+  { icon: React.ReactNode; label: (templateMode: ReturnType<typeof getState>['templateMode'], st: ProjectState) => string }
 > = {
   component: { icon: <Component />, label: () => 'Component layers' },
   header: { icon: <PanelTop />, label: () => 'Shared header' },
-  layout: { icon: <LayoutTemplate />, label: (t) => (t?.archive ? 'Layout of the index' : 'Layout of every entry') },
+  // The collection's own noun ("Layout of every post"), as the band and the Inspector say it (#5922).
+  layout: {
+    icon: <LayoutTemplate />,
+    label: (t, st) =>
+      t?.archive
+        ? 'Layout of the index'
+        : `Layout of every ${entryNounLower(t && Object.hasOwn(st.collections, t.collectionId) ? st.collections[t.collectionId] : undefined)}`
+  },
   page: { icon: <FileText />, label: () => 'Page content' },
   footer: { icon: <PanelBottom />, label: () => 'Shared footer' }
 };
@@ -2684,6 +2693,7 @@ function LayerRowBody({
   perfCount('layers.rows');
   const hover = useRowHover();
   const definitionMode = useStore((s) => s.definitionMode);
+  const layoutSample = useStore((s) => (s.templateMode && !s.templateMode.archive ? s.templateMode : null));
   // A live session's viewer or copy editor drags, hides and renames no layer (#2778).
   const structure = useStore(structureOffered);
   const picked = useContext(Picked);
@@ -2767,6 +2777,16 @@ function LayerRowBody({
   // In the design of the component being edited, a node shown or hidden by a rule says so: the rule can hide it
   // on the canvas, where only this row still finds it.
   const conditions = ownerDef && definitionMode?.definitionId === owner.id ? describeConditions(ownerDef, n) : [];
+  // In a collection's layout, a part the entry on the page does not show (its rule, or one of a part it is inside)
+  // says so and why, as the Inspector does: it is missing from the canvas, where only this row still finds it (#5922).
+  const hiddenOnSample = (() => {
+    if (owner.kind !== 'template' || layoutSample?.collectionId !== owner.id || !layoutSample.entryId) return '';
+    const c = Object.hasOwn(state.collections, owner.id) ? state.collections[owner.id] : undefined;
+    const entry = c && Object.hasOwn(c.entries, layoutSample.entryId) ? c.entries[layoutSample.entryId] : undefined;
+    const rules = c && entry ? partRules(state, owner.id, id) : [];
+    const shown = rules.length && c && entry ? partShown(state, c, entry, rules) : null;
+    return shown && !shown.shown && c ? `Hidden on this ${entryNounLower(c)}: ${hiddenBecause(c, shown.failed)}` : '';
+  })();
   // The entrance the layer gets and where from (engine/entrance.ts). The row tags only an exception to Site styles: an
   // entrance chosen or turned off here, or its design's own. One that follows the site would read the same on every
   // section, so it goes untagged; its name still says the source of any, the site's `none` included.
@@ -2786,7 +2806,8 @@ function LayerRowBody({
     custom ? MADE_HERE : '',
     sentence(vis.note),
     entranceNote && entranceWords(entrance),
-    ...conditions
+    ...conditions,
+    hiddenOnSample
   ]
     .filter(Boolean)
     .join('\n');
@@ -3253,6 +3274,13 @@ function LayerRowBody({
           <Tooltip side="right" label="Locked" state="Choose Unlock in its menu to change it">
             <span className="layer-flag layer-lock" role="img" aria-label="Locked">
               <Lock aria-hidden="true" />
+            </span>
+          </Tooltip>
+        )}
+        {hiddenOnSample && !renaming && (
+          <Tooltip side="right" label={`${hiddenOnSample}.`}>
+            <span className="layer-flag" role="img" aria-label={hiddenOnSample} data-testid="layer-hidden-on-entry">
+              <EyeOff aria-hidden="true" />
             </span>
           </Tooltip>
         )}

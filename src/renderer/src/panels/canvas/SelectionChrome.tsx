@@ -333,6 +333,8 @@ export function SelectionChip({
   from = 0,
   name,
   icon,
+  source = null,
+  quiet = false,
   parent,
   repeats,
   repeatsLabel,
@@ -362,6 +364,11 @@ export function SelectionChip({
   from?: number;
   name: string;
   icon: React.ReactNode;
+  /** What it shows of each entry, in a collection's layout: said in short beside its name ("from post"), and in full
+   *  in the toolbar's name ("each post’s title") (#5922). */
+  source?: { short: string; full: string } | null;
+  /** Its quietest form whatever room it has, for a selection small on screen (zoomed well out). */
+  quiet?: boolean;
   parent: string | null;
   repeats: number;
   repeatsLabel: string;
@@ -419,7 +426,12 @@ export function SelectionChip({
    *  icon; if the name is still cut, the parent link goes too (Escape still selects the parent); and if it is cut even
    *  then, Move and Duplicate step out into More actions, which offers them too, so the name and the ways back to the
    *  selection (Show, Inspect) keep the room. */
-  const [compact, setCompact] = useState(0);
+  const [stepped, setCompact] = useState(0);
+  // A box small on screen (zoomed well out) takes the chip at its quietest from the start, whatever room it has: the
+  // toolbar must not outweigh the few words it acts on (#5922). Its name, where it comes from and More stay.
+  // Layers selected together keep Edit with AI, which More actions offers for the named layer alone.
+  const compact = quiet ? Math.max(stepped, 3) : stepped;
+  const askHere = askOffered && (!compact || (quiet && !!layerSet));
   useLayoutEffect(
     () => setCompact(0),
     [key, frameWidth, editing, !!onReveal, inspectorHidden, !!onEditText, name, parent, layerSet, structure, askOffered]
@@ -599,7 +611,7 @@ export function SelectionChip({
       data-selection={key || undefined}
       role="toolbar"
       // Which of a repeated part it acts on (one card, or every card) is part of what the toolbar is for.
-      aria-label={`${name}${others > 0 ? ` and ${others} more` : item ? `, ${item.n} of ${item.count}` : repeats > 1 ? `, all ${repeats} ${repeatsLabel}` : ''} actions`}
+      aria-label={`${name}${source ? `, from ${source.full}` : ''}${others > 0 ? ` and ${others} more` : item ? `, ${item.n} of ${item.count}` : repeats > 1 ? `, all ${repeats} ${repeatsLabel}` : ''} actions`}
       onKeyDown={onKeyDown}
       onFocus={trackFocus}
       onBlur={trackBlur}
@@ -616,6 +628,7 @@ export function SelectionChip({
       <span className="name">
         {icon}
         <span className="label">{name}</span>
+        {source && (compact < 2 || quiet) && <span className="of source">{source.short}</span>}
         {parent && parentRef && compact < 2 && (
           <Tooltip label={`Select ${parent}`} shortcut="stepOut">
             <button className="of link" aria-label={`in ${parent}: select it`} onClick={() => setState({ selection: parentRef })}>
@@ -684,8 +697,8 @@ export function SelectionChip({
           </span>
         </Tooltip>
       )}
-      {((!compact && (askOffered || onEditText)) || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}
-      {!compact && askOffered && (
+      {(askHere || (!compact && onEditText) || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}
+      {askHere && (
         <Tooltip label="Edit with AI…" shortcut="askAi">
           <button className="icon-btn" aria-label="Edit with AI…" onClick={() => askAiAbout(selection, true)}>
             <Sparkles />

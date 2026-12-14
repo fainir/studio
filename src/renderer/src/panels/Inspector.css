@@ -82,10 +82,14 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 1px;
+    gap: 3px;
   }
   /* A long name wraps beside the actions rather than hiding its distinguishing words (three lines at most). */
+  /* As wide as its words (to the panel's width at most), so the focus ring the heading takes when the Inspector moves
+     to a new selection hugs the name and reads as a heading, not as a field to type in (#5922). */
   .insp-name h3 {
+    align-self: flex-start;
+    max-width: 100%;
     margin: 0;
     font-size: 15px;
     font-weight: 600;
@@ -122,8 +126,8 @@
   }
   .insp-name h3:focus-visible {
     outline: 2px solid var(--focus);
-    outline-offset: 2px;
-    border-radius: 2px;
+    outline-offset: 1px;
+    border-radius: 3px;
   }
   .insp-kind-label .link-btn {
     font-size: inherit;
@@ -2366,6 +2370,116 @@
     font-weight: 600;
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
+  }
+  /* A place of a collection layout's element (#5922): what it shows of each entry, then, when it is its own, the editor
+     for it, named by the choice above it. The editor keeps its label for screen readers only, so the field is named once. */
+  .insp-entry-source-own {
+    margin-top: 8px;
+  }
+  .insp-entry-source-own > [data-field] > .field > label:first-child,
+  .insp-entry-source-own > .field[data-field] > label.field-label:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* Why the entry on the page does not show the selected part of its layout (#5922): a line of its own in the scope
+     notice, after who an edit reaches, with a way to an entry that does show it beside. */
+  .insp-scope-line {
+    display: block;
+    margin-top: 4px;
+    font-weight: 600;
+  }
+  .insp-scope-action {
+    flex: none;
+    align-self: center;
+  }
+  /* A collection layout's map (#5922): each part that changes with the entry, as a row that selects it: its name (a
+     Hidden here badge first, a count where it shows on only some entries, a chevron for where it leads), then the shown
+     entry's own value in quiet type. */
+  .insp-layout-map {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 16px 16px;
+  }
+  .insp-layout-parts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 -8px;
+    padding: 0;
+    list-style: none;
+  }
+  .insp-layout-part {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: start;
+    cursor: pointer;
+  }
+  .insp-layout-part:hover {
+    background: var(--hover);
+  }
+  .insp-layout-part:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .insp-layout-part-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .insp-layout-part-count {
+    flex: none;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .insp-layout-part-go {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
+  }
+  .insp-layout-part:hover .insp-layout-part-go {
+    color: var(--text-2);
+  }
+  .insp-layout-part-value {
+    overflow: hidden;
+    padding-inline-end: 20px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* Quoted words cut short keep both quotes: the words take the ellipsis, the closing quote follows it. */
+  .insp-layout-part-quote {
+    display: inline-flex;
+    max-width: 100%;
+    min-width: 0;
+    vertical-align: bottom;
+  }
+  .insp-layout-part-quote > bdi {
+    min-width: 0;
+  }
+  .insp-layout-part-value.none {
+    color: var(--text-3);
   }
   .insp-empty {
     display: flex;
