@@ -423,6 +423,21 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     );
     expect(foreign.notes).toHaveLength(1);
     expect(foreign.content).toMatch(/Servings:/);
+    // An SVG's own title, closed as it opens, holds nothing: each copy keeps its own facts.
+    const two = new Map([
+      ['1', facts],
+      ['2', [{ label: 'Servings', text: '8', kind: 'servings' as const }]]
+    ]);
+    const titled = withRecipeFacts(
+      `${bare(1).replace('A loaf for the week.', '<svg><title /></svg>A loaf.')}${bare(2).replace('A loaf for the week.', '<svg><title>Icon</title></svg>A loaf.')}`,
+      two
+    );
+    expect(titled.content.match(/Servings:<\/strong> \d/g)).toEqual(['Servings:</strong> 4', 'Servings:</strong> 8']);
+    // A long run of them is read once.
+    const many = `<p><svg><title /></svg></p>`.repeat(20_000);
+    const started = performance.now();
+    expect(withRecipeFacts(`${many}${bare(1)}`, recipes).content).toMatch(/Servings:/);
+    expect(performance.now() - started).toBeLessThan(2000);
     // Only what a copy is read by is kept of the text, however long it is.
     expect(tokens(bare(1))).toHaveLength(9);
     expect(tokens(`${'<br><p class="lead"><!-- wp:paragraph --></p>'.repeat(10_000)}${bare(1)}`).length).toBe(tokens(bare(1)).length);

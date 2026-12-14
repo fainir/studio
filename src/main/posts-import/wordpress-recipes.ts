@@ -114,11 +114,15 @@ const PARTS = new Set(['equipment', 'ingredients', 'instructions', 'notes'].map(
 const NAME = `${CONTAINER}-name`;
 /** The longest name a note gives a copy. */
 const NAME_CHARS = 200;
-/**
- * Elements whose words a browser reads as text alone, never as markup, to their end tag: one never closed (an SVG's
- * `<title />`) is read as markup.
- */
+/** Elements whose words a browser reads in HTML as text alone, never as markup, to their end tag. */
 const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript']);
+/** SVG's and MathML's elements whose own words a browser reads as HTML again, by the element they are in. */
+const HTML_IN: Readonly<Record<string, ReadonlySet<string>>> = {
+  svg: new Set(['foreignobject', 'desc', 'title']),
+  math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext'])
+};
+/** The deepest SVG, MathML and HTML in them read apart: what is deeper is read as the deepest. */
+const MAX_NESTING = 256;
 
 /**
  * A comment that is a marker or the plugin's options, a start tag of a copy's own classes, or a
@@ -138,6 +142,11 @@ type Token =
 export function tokens(html: string): Token[] {
   const out: Token[] = [];
   const space = /\s/;
+  /**
+   * The SVG and MathML a tag is in, and the HTML in them, innermost last: each its element and whether it is foreign.
+   * A `title` or `style` in SVG holds markup, never words alone.
+   */
+  const nesting: Array<{ name: string; foreign: 'svg' | 'math' | null }> = [];
   let i = 0;
   while ((i = html.indexOf('<', i)) >= 0) {
     if (html.startsWith('<!--', i)) {
@@ -216,6 +225,7 @@ export function tokens(html: string): Token[] {
     // A tag the text ends inside is no tag.
     if (!ended) break;
     if (closing) {
+      if (nesting.at(-1)?.name === name) nesting.pop();
       if (/^h[1-6]$/.test(name)) out.push({ kind: 'close', at: i, end: j, name });
       i = j;
       continue;
@@ -223,12 +233,26 @@ export function tokens(html: string): Token[] {
     if (classes.toLowerCase().includes(CONTAINER))
       out.push({ kind: 'open', at: i, end: j, name, classes: new Set(classes.toLowerCase().split(/\s+/).filter(Boolean)) });
     i = j;
+    const inside = nesting.at(-1)?.foreign ?? null;
+    if (inside) {
+      // One closed as it opens (`<title />`) holds nothing.
+      if (html[j - 2] === '/' || nesting.length >= MAX_NESTING) continue;
+      if (name === 'svg' || name === 'math') nesting.push({ name, foreign: name });
+      else if (HTML_IN[inside].has(name)) nesting.push({ name, foreign: null });
+      continue;
+    }
+    if ((name === 'svg' || name === 'math') && html[j - 2] !== '/' && nesting.length < MAX_NESTING) {
+      nesting.push({ name, foreign: name });
+      continue;
+    }
     if (name === 'plaintext') break;
     if (RAW_TEXT.has(name)) {
       const endTag = new RegExp(`</${name}[\\s/>]`, 'gi');
       endTag.lastIndex = j;
       const found = endTag.exec(html);
-      if (found) i = found.index;
+      // One never closed holds the rest of the text as words, as a browser reads it.
+      if (!found) break;
+      i = found.index;
     }
   }
   return out;
