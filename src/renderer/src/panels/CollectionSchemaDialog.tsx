@@ -138,10 +138,13 @@ function collectionMeta(collection: Collection, sourceName: string | undefined, 
 export function CollectionSchemaDialog({
   collectionId,
   onClose,
-  at
+  at,
+  opener
 }: {
   collectionId: string;
   onClose: () => void;
+  /** What focus goes back to, when it was captured as the dialog was asked for (a menu it was chosen in has closed since). */
+  opener?: HTMLElement;
   /** Where to open: at its Fields, scrolled to and with Add a field ready. */
   at?: 'fields';
 }) {
@@ -414,6 +417,7 @@ export function CollectionSchemaDialog({
         </span>
       }
       onClose={onClose}
+      opener={opener}
       busy={busy}
       wide
       // A draft can hold many fields' edits: only Cancel, Close and Escape end it.
