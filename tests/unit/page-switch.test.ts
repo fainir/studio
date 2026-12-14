@@ -40,7 +40,7 @@ describe('page switchers', () => {
     expect(pageMenuItems(s, null, () => {}).every((r) => r.checked === false)).toBe(true);
   });
 
-  it('gives each row its title\'s language and direction, and reads its address left to right (#6082)', () => {
+  it("gives each row its title's language and direction, and reads its address left to right (#6082)", () => {
     const { s, a, b } = twoPortfolios();
     s.pages[a].route = '/2027/submissions/writing/';
     s.pages[b].language = 'ar-EG';

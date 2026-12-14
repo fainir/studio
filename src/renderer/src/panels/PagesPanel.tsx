@@ -2659,10 +2659,7 @@ export function PagesPanel() {
               cut={rowClipped}
               title={pageFor(peeked.id).title}
               route={pageFor(peeked.id).route}
-              titleLanguage={contentLanguage(
-                st.site,
-                indexes.get(peeked.id)?.language ?? pageLanguage(st.site, st.pages[peeked.id])
-              )}
+              titleLanguage={contentLanguage(st.site, indexes.get(peeked.id)?.language ?? pageLanguage(st.site, st.pages[peeked.id]))}
               routeDir="ltr"
             />
           )}
