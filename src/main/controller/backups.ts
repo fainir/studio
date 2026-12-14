@@ -223,6 +223,19 @@ export class ProjectBackups {
     this.schedule(o);
   }
 
+  /**
+   * A folder was just made at `dir` for a project unpacked from a ZIP file (#6439): a copy of its own, though it has the
+   * ID of a project that was in a folder by that path before (moved or deleted since). That project's record goes (its
+   * backup folder, schedule, owed backup and the list of backups it made), so this copy starts with no backups and
+   * never counts or removes those: they stay in their folder as they are. Throws when the records can't be written.
+   */
+  async forgetFolder(dir: string): Promise<void> {
+    // Said as the app's own record, never as the folder chosen (an error's code would be read as that folder's).
+    await this.deps.store.forgetFolder(dir).catch((e: unknown) => {
+      throw new Error(`SiteOrigin Studio couldn’t update its record of automatic backups. ${e instanceof Error ? e.message : String(e)}`);
+    });
+  }
+
   /** The website was published: as a save, a backup follows once it is due. */
   published(s: BackupSession): void {
     this.changed(s);

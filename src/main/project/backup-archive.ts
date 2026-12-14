@@ -487,6 +487,9 @@ export async function pruneBackups(
 /** The record of a project's backups is kept by its ID and folder: a copy of it elsewhere has backups of its own. */
 export const backupKey = (projectId: string, dir: string) => `${projectId}\n${dir}`;
 
+/** The project folder a record's key (backupKey) is for. */
+const backupKeyFolder = (key: string) => key.slice(key.indexOf('\n') + 1);
+
 /**
  * This computer's records of every project's automatic backups, in one file of the app's own (`project-backups.json`
  * in its data folder), never in the project: where backups go is this computer's choice, and a project synced to
@@ -571,6 +574,23 @@ export class BackupStore {
       all[to] = record;
       delete all[from];
       return true;
+    });
+    this.writes = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Remove the record of every project kept for the project folder `dir`, whatever its ID (a folder just made there holds
+   * none of them), and write the records if there was one. Taken only once written, so a removal that failed changes nothing.
+   */
+  async forgetFolder(dir: string): Promise<void> {
+    const run = this.writes.then(async () => {
+      const all = await this.load();
+      const gone = Object.keys(all).filter((k) => backupKeyFolder(k) === dir);
+      if (!gone.length) return;
+      const after = Object.fromEntries(Object.entries(all).filter(([k]) => !gone.includes(k)));
+      await atomicWrite(this.file(), JSON.stringify({ projects: after }, null, 2), { mode: 0o600 });
+      for (const k of gone) delete all[k];
     });
     this.writes = run.catch(() => undefined);
     return run;

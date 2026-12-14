@@ -20,7 +20,7 @@ import {
 } from 'node:fs';
 import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_KEEP_MAX } from '@shared/backup';
 
@@ -772,6 +772,47 @@ describe('the records of every project’s backups', () => {
     await store.update('b', () => record('/Volumes/B'), { asked: true });
     expect(await new BackupStore(() => file).get('a')).toEqual(record('/Volumes/A'));
     expect(await new BackupStore(() => file).get('b')).toEqual(record('/Volumes/B'));
+  });
+
+  it('forget every project kept for a folder made anew, and only those (#6439)', async () => {
+    const file = join(temp('store'), 'project-backups.json');
+    const record = {
+      folder: '/Volumes/Backup',
+      intervalHours: 1,
+      keep: 1,
+      lastAt: 1,
+      failure: null,
+      pruneProblem: null,
+      pending: true,
+      files: [{ folder: '/Volumes/Backup', name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+    };
+    const store = new BackupStore(() => file);
+    const here = [backupKey('p123', '/sites/storefront'), backupKey('p999', '/sites/storefront')];
+    const kept = [backupKey('p123', '/sites/storefront-2'), backupKey('p123', '/sites/storefront/inner')];
+    for (const k of [...here, ...kept]) await store.update(k, () => record);
+    // A removal that couldn't be written changes nothing.
+    chmodSync(dirname(file), 0o555);
+    try {
+      if (process.platform !== 'win32') await expect(store.forgetFolder('/sites/storefront')).rejects.toThrow();
+    } finally {
+      chmodSync(dirname(file), 0o755);
+    }
+    for (const k of here) expect(await store.get(k)).toEqual(record);
+    await store.forgetFolder('/sites/storefront');
+    for (const k of here) expect(await new BackupStore(() => file).get(k)).toBeNull();
+    for (const k of kept) expect(await new BackupStore(() => file).get(k)).toEqual(record);
+    // In turn with every other change: one asked for just before it is kept.
+    const other = backupKey('p555', '/sites/other');
+    const adding = store.update(other, () => record);
+    await store.forgetFolder('/sites/storefront-2');
+    await adding;
+    expect(await new BackupStore(() => file).get(other)).toEqual(record);
+    expect(await new BackupStore(() => file).get(kept[0]!)).toBeNull();
+    // None there: nothing written.
+    const before = statSync(file).mtimeMs;
+    await new Promise((r) => setTimeout(r, 20));
+    await store.forgetFolder('/sites/storefront');
+    expect(statSync(file).mtimeMs).toBe(before);
   });
 });
 
