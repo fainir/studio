@@ -972,7 +972,8 @@ export async function wordpressSource(
       // What the post said about another site (a sponsored link) stays with it; a link to this site says nothing.
       if (!onSite) return /^https?:$/.test(url.protocol) ? linkFromTarget(url.href, pages, newTab, rel) : null;
       // A post or page by its ID when the link names one: never the one at the path it happens to be read from.
-      const selector = url.searchParams.has('p') ? 'p' : 'page_id';
+      // An empty `p` names nothing: a `page_id` beside it does.
+      const selector = url.searchParams.get('p')?.trim() || !url.searchParams.has('page_id') ? 'p' : 'page_id';
       const p = url.searchParams.get(selector);
       // An address WordPress read by its query (`/?p=88`, `/?cat=8`) named something other than what is at its path.
       const selected = WORDPRESS_SELECTORS.some((k) => !!url.searchParams.get(k)?.trim());
@@ -987,14 +988,14 @@ export async function wordpressSource(
           `goes to “${shares.title}”, one of ${shares.count} imported posts the old site had at that address: check it is the one meant.`
         );
       const section = url.hash.length > 1 ? url.hash : '';
-      // The ID has done its work once the post is found; the rest of the query goes on to its new address.
+      // The IDs have done their work once the post is found; the rest of the query goes on to its new address.
       const query =
         p === null
           ? url.search
           : `?${url.search
               .slice(1)
               .split('&')
-              .filter((pair) => !new URLSearchParams(`&${pair}`).has(selector))
+              .filter((pair) => !['p', 'page_id'].some((k) => new URLSearchParams(`&${pair}`).has(k)))
               .join('&')}`;
       const rest = query.length > 1 ? query : '';
       // Its section waits for the page's to be known (#5967), a link field's having no text to wait for.

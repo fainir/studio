@@ -953,6 +953,8 @@ type Dialog =
       page: string;
       /** The section of `page` an edited link went to, kept while it still goes to that page. */
       section: { page: string; id: string } | null;
+      /** The query an edited link had after `page`'s address (#6257), kept while it still goes to that page. */
+      pageQuery: { page: string; text: string } | null;
       /** Where the link went before a redesign that left it with nowhere to go (#5933). */
       lost?: FormerPage;
       entry: string;
@@ -1861,6 +1863,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           : firstPage,
       lost,
       section: !lost && pageLink?.type === 'page' && pageLink.anchor ? { page: pageLink.target, id: pageLink.anchor } : null,
+      pageQuery: !lost && pageLink?.type === 'page' && pageLink.query ? { page: pageLink.target, text: pageLink.query } : null,
       // An entry of the collection being written in first, as the list shows them.
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',
       query: toEntry?.query ? { entry: entryLink, text: toEntry.query } : null,
@@ -1887,9 +1890,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     let rels: LinkRel[] = [];
     let count: LinkCount | undefined;
     let dest: string | undefined;
-    // A section the link went to stays while it still goes to that page.
+    // A query and a section the link went to stay while it still goes to that page.
     if (d.to === 'page')
-      href = Object.hasOwn(state.pages, d.page) ? state.pages[d.page].route + (d.section?.page === d.page ? `#${d.section.id}` : '') : '';
+      href = Object.hasOwn(state.pages, d.page)
+        ? state.pages[d.page].route +
+          (d.pageQuery?.page === d.page ? d.pageQuery.text : '') +
+          (d.section?.page === d.page ? `#${d.section.id}` : '')
+        : '';
     else if (d.to === 'post')
       href = linkablePosts(state, post.entryId).some((p) => p.id === d.entry)
         ? `${ENTRY_LINK_PREFIX}${d.entry}${d.query?.entry === d.entry ? d.query.text : ''}`

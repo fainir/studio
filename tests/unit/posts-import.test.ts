@@ -4549,13 +4549,14 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     expect(spans(source.posts[0].body).map((x) => x.link)).toEqual([
       { type: 'entry', target: 'post:md:intake.md', query: '?file=a%2Fb&tag=(one)&tag=two%20words' },
       { type: 'entry', target: 'post:md:intake.md', query: '?x=1' },
-      { type: 'page', target: about.id, anchor: 'nowhere' },
+      { type: 'page', target: about.id, query: '?x=1', anchor: 'nowhere' },
       { type: 'page', target: about.id },
       { type: 'anchor', target: 'intro' }
     ]);
     const notes = commit(s, source).plan.posts[0].notes;
     for (const [href, count] of [
-      ['/about/?x=1#nowhere', 1],
+      // Its query goes with it (#6257): only the section it names is said, below.
+      ['/about/?x=1#nowhere', 0],
       ['/about/#nowhere', 1],
       ['/about/#1st', 1],
       ['#intro', 1],

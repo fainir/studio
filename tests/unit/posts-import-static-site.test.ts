@@ -630,7 +630,7 @@ describe('reading a plain static website (#4562)', () => {
     write(root, 'images/logo.jpg', JPEG);
     const source = await readStaticSite(root, {});
     const [, about, team] = source.pages!;
-    expect(linksOf(about.body)).toEqual([['this page', { type: 'page', target: 'page:html:about.html' }]]);
+    expect(linksOf(about.body)).toEqual([['this page', { type: 'page', target: 'page:html:about.html', query: '?print=1' }]]);
     expect(linksOf(team.body)).toEqual([['about', { type: 'page', target: 'page:html:about.html' }]]);
     expect(source.media.find((m) => m.ref === 'images/logo.jpg')).toMatchObject({ path: join(root, 'images', 'logo.jpg') });
   });
@@ -655,7 +655,7 @@ describe('reading a plain static website (#4562)', () => {
     const source = await readStaticSite(root, {});
     const by = new Map(source.pages!.map((p) => [p.from, p]));
     expect(linksOf(by.get('blog/dot.html')!.body)).toEqual([['other', { type: 'page', target: 'page:html:blog/other.html' }]]);
-    expect(linksOf(by.get('blog/named.html')!.body)).toEqual([['it', { type: 'page', target: 'page:html:about.html' }]]);
+    expect(linksOf(by.get('blog/named.html')!.body)).toEqual([['it', { type: 'page', target: 'page:html:about.html', query: '?print=1' }]]);
     expect(by.get('blog/up.html')!.notes.join(' ')).toContain('It reads its addresses from outside the chosen folder (its base address)');
     expect(linksOf(by.get('blog/scripted.html')!.body)).toEqual([['other', { type: 'page', target: 'page:html:blog/other.html' }]]);
     expect(by.get('blog/scripted.html')!.notes.join(' ')).not.toContain('base address');

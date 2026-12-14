@@ -175,6 +175,19 @@ describe('a WordPress link to an imported page with a query (#6257)', () => {
   });
 });
 
+describe('a WordPress link to a page by its ID (#6257)', () => {
+  it('finds the page by a `page_id` beside an empty `p`, and leaves both out of its query', async () => {
+    const s = createStarterState('business', 'Cadence', false);
+    const { after } = await commit(s, [
+      entry('post', 1, 'Intro', 'intro', '<p><a href="https://old.example/?p=&amp;page_id=30&amp;plan=intro&amp;grade=007">Book</a></p>'),
+      entry('page', 30, 'Book', 'book', '<p>Choose a time.</p>')
+    ]);
+    const book = pageAt(after, '/book/');
+    const post = Object.values(after.collections.posts.entries).find((e) => e.title === 'Intro')!;
+    expect(linksTo(post.body, book.id)).toEqual([{ type: 'page', target: book.id, query: '?plan=intro&grade=007' }]);
+  });
+});
+
 describe('a page link’s query in text (#6257)', () => {
   const state = createStarterState('business', 'Cadence', false);
   const page = Object.values(state.pages).find((p) => p.route !== '/')!;
