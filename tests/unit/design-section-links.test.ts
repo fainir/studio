@@ -87,7 +87,13 @@ describe('a link to a missing section that a component’s design sets', () => {
     ]);
     // Home gets the section: only About’s placement still lacks it.
     const grid = placed(s, 'features.grid');
-    const fixed = run(s, { type: 'node.setContent', owner: pageOwner(s.site.homePageId), nodeId: grid.id, field: 'anchor', value: 'visit' });
+    const fixed = run(s, {
+      type: 'node.setContent',
+      owner: pageOwner(s.site.homePageId),
+      nodeId: grid.id,
+      field: 'anchor',
+      value: 'visit'
+    });
     expect(missing(fixed).map((d) => d.owner)).toEqual([pageOwner(about.id)]);
   });
 
@@ -107,7 +113,9 @@ describe('a link to a missing section that a component’s design sets', () => {
       rootIds: ['go'],
       nodes: { go: { id: 'go', kind: 'link', link: { type: 'anchor', target: 'visit' }, label: 'Plan your visit', appearance: 'link' } }
     };
-    expect(missing(s)[0].message).toContain('The link is set in the “Invitation” component’s design, so this placement has no setting for it.');
+    expect(missing(s)[0].message).toContain(
+      'The link is set in the “Invitation” component’s design, so this placement has no setting for it.'
+    );
   });
 
   it('keeps the placement’s own advice for a link each placement fills in, its design’s default included', () => {
@@ -122,7 +130,13 @@ describe('a link to a missing section that a component’s design sets', () => {
     const plain = createStarterState('business', 'Harbour', false);
     const home = pageOwner(plain.site.homePageId);
     const hero = placed(plain, 'hero.split').id;
-    const linked = run(plain, { type: 'instance.setProp', owner: home, nodeId: hero, prop: 'primaryLink', value: { type: 'anchor', target: 'nowhere' } });
+    const linked = run(plain, {
+      type: 'instance.setProp',
+      owner: home,
+      nodeId: hero,
+      prop: 'primaryLink',
+      value: { type: 'anchor', target: 'nowhere' }
+    });
     expect(missing(linked).map((d) => d.message)).toEqual([expect.stringMatching(/in the link’s Section list\.$/)]);
   });
 });
@@ -172,7 +186,13 @@ describe('the design’s link, in Edit everywhere', () => {
     expect(html.match(new RegExp(`aria-describedby="${hint![1]}"`, 'g'))).toHaveLength(2);
     // Home gets the section: About alone is named.
     const grid = placed(s, 'features.grid');
-    const given = run(s, { type: 'node.setContent', owner: pageOwner(s.site.homePageId), nodeId: grid.id, field: 'anchor', value: 'visit' });
+    const given = run(s, {
+      type: 'node.setContent',
+      owner: pageOwner(s.site.homePageId),
+      nodeId: grid.id,
+      field: 'anchor',
+      value: 'visit'
+    });
     expect(render(given, def.id)).toContain('About has no such section, so the link does nothing there.');
   });
 });
