@@ -24,6 +24,7 @@ import {
   Plus,
   Sparkles,
   Square,
+  SquareDashed,
   TriangleAlert
 } from 'lucide-react';
 import { findParent } from '@engine/tree';
@@ -44,10 +45,13 @@ import { isScrollMotion } from '@shared/scroll-motion';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
 import { codeTextDesc, refExists, treeFor } from '@shared/model';
+import { sameSlotTarget, slotLabel, type SlotTarget } from '@shared/slot-target';
+import { gapLine } from '../lib/reorder';
 import { slotOverviews } from '../lib/slot-overview';
 import { openInsertSearch } from '../lib/insert-focus';
 import { editLabel } from '../lib/edit-label';
-import type { ElementRef, OwnerRef, StyleScope } from '@shared/types';
+import type { ElementRef, OwnerRef, ProjectState, StyleScope } from '@shared/types';
+import { ownVisibility } from '@shared/layers';
 import type { PreviewFrameEnd } from '@shared/api';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
 import { canOpenInBrowser, openPreviewInBrowser, setPreviewAddress } from '../lib/open-in-browser';
@@ -353,6 +357,68 @@ function labelWidth(text: string): number {
 
 /** The store's change for the canvas setting off to another page: where it was is forgotten if that answered an error. */
 const leftError = () => (getState().canvasAt?.error ? { canvasAt: null } : {});
+
+/** The most layers of a slot measured for its region (#6066), its last always among them: what a page's limit on marks
+ *  always leaves room for, two slots at once. */
+const SLOT_REGION_MAX = 24;
+/** What a slot's region is measured under among the page's marks: the slot, then each layer's index in it, or `empty`. */
+const slotRegionKey = (t: SlotTarget) => `slot-region\u0000${t.owner.kind}:${t.owner.id}\u0000${t.parentId}\u0000${t.slot}\u0000`;
+
+/**
+ * The slots whose regions the page shows (#6066): the one picked in Layers for Insert, while nothing is selected, and
+ * the one whose row the pointer is over, when that is another (so comparing two never hides where things go now). Only
+ * while editing the page or layout itself, not a component everywhere.
+ */
+function shownSlotsOf(
+  hover: SlotTarget | null,
+  picked: SlotTarget | null,
+  selection: ElementRef | null,
+  mode: string,
+  defining: boolean
+): { picked: SlotTarget | null; hover: SlotTarget | null } {
+  if (mode !== 'edit' || defining) return { picked: null, hover: null };
+  const on = selection ? null : picked;
+  return { picked: on, hover: hover && !sameSlotTarget(hover, on) ? hover : null };
+}
+
+/** The indexes of a slot's layers measured for its region: all of them, or the first ones and always the last. */
+const regionIndexes = (count: number, end: number): number[] =>
+  count <= SLOT_REGION_MAX
+    ? Array.from({ length: count }, (_, i) => i)
+    : [...Array.from({ length: SLOT_REGION_MAX - 1 }, (_, i) => i), ...(end >= SLOT_REGION_MAX - 1 ? [end] : [])];
+
+/** The last of a slot's layers the page shows at this screen size: the next thing goes after it on the page, though it
+ *  goes after any hidden here in the slot. -1 when none shows. */
+function shownEnd(state: ProjectState, owner: OwnerRef, ids: readonly string[], viewport: number): number {
+  const size = scopeForWidth(viewport);
+  for (let i = ids.length - 1; i >= 0; i--) {
+    const n = treeFor(state, owner)?.nodes[ids[i]];
+    if (n && !ownVisibility(state, n).hiddenAt.includes(size)) return i;
+  }
+  return -1;
+}
+
+/**
+ * A slot's region as the page measured it (#6066): round every layer it holds that shows, or its placeholder while it is
+ * empty (at least 48 page pixels tall, as a collapsed column's is not), and where the next thing put in it goes: the
+ * line after its last layer, only when that layer shows (a slot longer than is measured is otherwise ended wrongly).
+ * Null until the page has measured it.
+ */
+function slotRegionOf(t: SlotTarget, end: number, marks: Record<string, Rect>): { box: Rect; line: Rect | null } | null {
+  const key = slotRegionKey(t);
+  const empty = marks[`${key}empty`];
+  if (empty) return { box: { ...empty, height: Math.max(empty.height, 48) }, line: null };
+  const found = Object.entries(marks)
+    .flatMap(([k, r]) => (k.startsWith(key) && (r.width > 0 || r.height > 0) ? [[Number(k.slice(key.length)), r] as const] : []))
+    .sort((a, b) => a[0] - b[0]);
+  const boxes = found.map(([, r]) => r);
+  if (!boxes.length) return null;
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const box = { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) - x, height: Math.max(...boxes.map((b) => b.y + b.height)) - y };
+  // The line only after the last layer shown here, once measured: never after one that only happens to be measured last.
+  return { box, line: found[found.length - 1][0] === end ? gapLine(boxes, boxes.length) : null };
+}
 
 export function Canvas() {
   // Each render of the canvas, for the performance harness (scripts/perf/README.md, the `canvas` scenario).
@@ -809,6 +875,9 @@ export function Canvas() {
    *  line at its gap, in page pixels. Drawn only while the overlay still names that place (`for`), so it goes as soon
    *  as the drag drops, is cancelled or leaves the row. */
   const treeDrop = useOverlay((o) => o.treeDrop);
+  /** The slot picked in Layers as where Insert puts the next thing (#6066): its region is drawn on the page. */
+  const slotTarget = useStore((s) => s.slotTarget);
+  const screenSize = useStore((s) => scopeForWidth(s.viewport));
   const [treeMark, setTreeMark] = useState<{
     for: TreeDrop;
     outline: Rect | null;
@@ -2642,13 +2711,40 @@ export function Canvas() {
         // The container a scroll motion jump left the page at (#5936), measured where it rests as well.
         ...(shownJump(currentScrollMotionJump()) && s.selection
           ? [{ key: MOTION_MARK_KEY, desc: descFor(s.selection), point: null, motion: true }]
-          : [])
+          : []),
+        // The slot a Layers row points at (#6066), by what it holds: last, as it is the editor's own and always shown.
+        ...trackedSlotRegion()
       ],
       // Whether the page reports the pointer, for the others in a live session to see (#4645).
       cursor: sharesCursor(s),
       // Comment pin mode (#4547): a click drops a pin instead of selecting.
       comment: commentModeOn(s),
       ...(perfOn ? { timed: true } : {})
+    });
+  }
+
+  /**
+   * The slot whose region the page shows (#6066): the one whose row in Layers the pointer is over, else the one picked
+   * there for Insert. Each layer it holds is measured with the marks, so the region follows the page as it scrolls, or
+   * while it is empty its placeholder. Only while editing the page or layout itself.
+   */
+  function trackedSlotRegion(): Array<{ key: string; desc: BridgeDesc; point: null }> {
+    const s = getState();
+    const st = s.snapshot?.state;
+    const shown = shownSlotsOf(getOverlay().slotHover, s.slotTarget, s.selection, s.mode, !!s.definitionMode);
+    return [shown.picked, shown.hover].flatMap((t) => {
+      const n = st && t ? treeFor(st, t.owner)?.nodes[t.parentId] : undefined;
+      if (!t || n?.kind !== 'instance') return [];
+      const key = slotRegionKey(t);
+      const ids = n.slots?.[t.slot] ?? [];
+      if (!ids.length) {
+        const desc = descFor({ owner: t.owner, instancePath: [], nodeId: t.parentId, slot: t.slot });
+        return desc ? [{ key: `${key}empty`, desc, point: null }] : [];
+      }
+      return regionIndexes(ids.length, shownEnd(st, t.owner, ids, s.viewport)).flatMap((i) => {
+        const desc = descFor({ owner: t.owner, instancePath: [], nodeId: ids[i] });
+        return desc ? [{ key: `${key}${i}`, desc, point: null }] : [];
+      });
     });
   }
 
@@ -2732,7 +2828,10 @@ export function Canvas() {
     pinsTracked,
     pinsWhere,
     reachV,
-    jumpShown
+    jumpShown,
+    slotTarget,
+    // A slot's end is the last layer shown at the screen size, so a size change can move it (#6066).
+    screenSize
   ]); // eslint-disable-line react-hooks/exhaustive-deps
   // Compare sizes outlines the selection on each size's page as this page names it (#5506, lib/compare-pick), through a
   // placement it was picked through while a component is edited everywhere.
@@ -2746,6 +2845,14 @@ export function Canvas() {
   readyNow.current = ready;
   const syncTrackNow = useRef(syncTrack);
   syncTrackNow.current = syncTrack;
+  // A slot row in Layers the pointer comes to or leaves (#6066): its region is measured, or no longer.
+  useEffect(
+    () =>
+      overlayView.subscribe((now, was) => {
+        if (!sameSlotTarget(now.slotHover, was.slotHover) && (now.slotHover || was.slotHover) && readyNow.current) syncTrackNow.current();
+      }),
+    []
+  );
   useEffect(() => {
     let live = true;
     let queued = false;
@@ -2830,6 +2937,27 @@ export function Canvas() {
     if (arrivalScrolled.current && (alreadyScrolled || arrivalScrolled.current.key !== key)) arrivalScrolled.current = null;
     if (desc && (show || !quiet) && !restored && !alreadyScrolled) post('scrollTo', show ? { desc, show } : { desc });
   }, [ready, selection && refKey(selection), showSelection, keptHolding]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A slot picked in Layers for Insert (#6066) is brought into view where the next thing goes: by the last layer it
+  // holds (the line after it), or its placeholder; unless that shows already.
+  useEffect(() => {
+    const s = getState();
+    const st = s.snapshot?.state;
+    if (!ready || !slotTarget || !st || s.mode !== 'edit' || s.definitionMode) return;
+    const n = treeFor(st, slotTarget.owner)?.nodes[slotTarget.parentId];
+    if (n?.kind !== 'instance') return;
+    const ids = n.slots?.[slotTarget.slot] ?? [];
+    const end = shownEnd(st, slotTarget.owner, ids, s.viewport);
+    // Every layer it holds hidden at this size: nothing on the page to bring into view.
+    if (ids.length && end < 0) return;
+    const last = ids[end];
+    const desc = descFor(
+      last
+        ? { owner: slotTarget.owner, instancePath: [], nodeId: last }
+        : { owner: slotTarget.owner, instancePath: [], nodeId: slotTarget.parentId, slot: slotTarget.slot }
+    );
+    if (desc) post('scrollTo', { desc });
+  }, [ready, slotTarget, screenSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A selection moved from the keyboard (issue #902) is shown where it went. The page may still show it in its old
   // place, so one the page does not have yet is asked about the move's revision: the page waits for it, and the
@@ -5373,7 +5501,8 @@ export function Canvas() {
     marks: markBoxes,
     empty: emptyArea,
     stylePart,
-    handleParts
+    handleParts,
+    slotHover
   }: OverlayState) => {
     // The page's report must be for this selection: one from before it changed measured something else. A code
     // component's marked part is measured only where it declares a size or spacing of its own (#4900), and a report for
@@ -6247,6 +6376,93 @@ export function Canvas() {
                       role="presentation"
                       data-testid="tree-drop-line"
                     />
+                  );
+                })()}
+              {/* The slots Layers points at (#6066), while nothing is being dragged: a dashed ring round what each holds,
+                  kept clear of it, named on a tab. The one picked for Insert says so on a solid tab, with a line where
+                  the next thing goes; a row the pointer is over shows its own quietly beside it. Never handles or a
+                  solid outline: a slot is a place, not an element to style. */}
+              {!between &&
+                !treeShown &&
+                !staleFrame &&
+                state &&
+                (() => {
+                  const shown = shownSlotsOf(slotHover, slotTarget, selection, mode, !!definitionMode);
+                  const frame = { left: 0, top: 0, right: frameW, bottom: frameH * z };
+                  const draw = (t: SlotTarget | null, picked: boolean) => {
+                    const n = t ? treeFor(state, t.owner)?.nodes[t.parentId] : undefined;
+                    const region =
+                      t && n?.kind === 'instance'
+                        ? slotRegionOf(t, shownEnd(state, t.owner, n.slots?.[t.slot] ?? [], viewport), markBoxes)
+                        : null;
+                    if (!t || !region) return null;
+                    const b = toBox(region.box);
+                    // The line after the last layer, when picked, gets a band of its own on that edge: centred in it, clear
+                    // of the layer above and the ring below, so the two never read as one heavy edge.
+                    const raw = picked && region.line ? toBox(region.line) : null;
+                    const vertical = !!raw && raw.height > raw.width;
+                    const band = 22;
+                    const after = raw ? (vertical ? (raw.left > b.left + b.width / 2 ? 'right' : 'left') : 'bottom') : null;
+                    // Kept clear of what it holds, a little further when picked.
+                    const pad = picked ? 8 : 6;
+                    const box = {
+                      left: b.left - (after === 'left' ? band : pad),
+                      top: b.top - pad,
+                      width: b.width + pad + (after === 'left' || after === 'right' ? band : pad),
+                      height: b.height + pad + (after === 'bottom' ? band : pad)
+                    };
+                    const mid = band / 2;
+                    const at =
+                      raw &&
+                      (after === 'bottom'
+                        ? { ...raw, top: b.top + b.height + mid - raw.height / 2 }
+                        : after === 'right'
+                          ? { ...raw, left: b.left + b.width + mid - raw.width / 2 }
+                          : { ...raw, left: b.left - mid - raw.width / 2 });
+                    // Left out while that end of the slot is out of sight: clamped to the frame's edge it would mark a wrong place.
+                    // Nor while a site header that stays in view covers it: pinned to the header's foot it would mark a wrong place too.
+                    const seen =
+                      !!at &&
+                      (vertical ? at.left >= 0 && at.left <= frameW : at.top >= 0 && at.top <= frameH * z) &&
+                      shownTop(at, headerBoxes) <= at.top;
+                    const line = at && seen ? dropLineBox(at, frame, snap) : null;
+                    const name = slotLabel(state, t);
+                    // The tab stands on the ring's top edge; with no room above it (the frame's top, or a site header that
+                    // stays in view) it hangs inside, and on a region whose top has gone under them it stays at the top of
+                    // what shows of it, so a tall slot keeps its name in view. The ring itself goes under the header.
+                    const shown = shownTop(box, headerBoxes);
+                    const above = shownTop({ ...box, top: box.top - 22, height: 22 }, headerBoxes) <= box.top - 22;
+                    const inside = !above;
+                    const pinned = shown > box.top && box.top + box.height - shown > 48 ? { top: shown - box.top } : undefined;
+                    return (
+                      <>
+                        <div
+                          className={`ov-slot-region${picked ? ' picked' : ''}`}
+                          style={{ ...box, clipPath: headerClip(headerBoxes, box) }}
+                          data-testid={picked ? 'slot-region' : 'slot-region-hover'}
+                          data-slot={name}
+                        >
+                          <span className={`ov-slot-region-tag${inside ? ' inside' : ''}`} style={pinned}>
+                            <SquareDashed aria-hidden="true" />
+                            <span className="ov-label-text">{picked ? `Adding to ${name}` : name}</span>
+                          </span>
+                        </div>
+                        {line && (
+                          <div
+                            className={`ov-drop${line.vertical ? ' vertical' : ''}`}
+                            style={{ left: line.left, top: line.top, width: line.width, height: line.height }}
+                            role="presentation"
+                            data-testid="slot-region-line"
+                          />
+                        )}
+                      </>
+                    );
+                  };
+                  return (
+                    <>
+                      {draw(shown.hover, false)}
+                      {draw(shown.picked, true)}
+                    </>
                   );
                 })()}
             </div>

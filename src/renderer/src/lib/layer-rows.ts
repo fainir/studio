@@ -5,7 +5,7 @@
  * row, from the project and the branches open.
  */
 import type { ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { childLists, displayName } from '@engine/tree';
+import { childLists, displayName, findParent } from '@engine/tree';
 import { layerSlots } from './layer-drop';
 import { hiddenAncestor, layerLabel, nodesHolding, partWords, rowVisibility, wordsOf, type Size } from '@shared/layers';
 import { renderedContent } from '@generator/checks';
@@ -134,6 +134,8 @@ export interface PartItem extends ItemBase {
   name: string;
   /** The names down to the placement, itself included. */
   path: string[];
+  /** In a component with more than one slot, the slot holding its placement: said as the placement's row says it. */
+  inSlot?: string;
 }
 
 export interface SlotItem extends ItemBase {
@@ -149,6 +151,9 @@ export interface SlotItem extends ItemBase {
   spaced: boolean;
   /** Its height class: the space above makes a spaced slot taller than another. */
   size: 'slot' | 'slot-spaced';
+  /** It holds layers (while finding, matches), listed inside it one level in while it is open. */
+  expandable: boolean;
+  open: boolean;
 }
 
 export interface LabelRow extends RowBase {
@@ -167,10 +172,38 @@ export const isItem = (r: LayerRowItem): r is ItemRow => r.kind !== 'label';
 export const layerKey = (owner: OwnerRef, id: string) => `${owner.kind}:${owner.id}:${id}`;
 export const partKey = (owner: OwnerRef, id: string, pid: string) => `${layerKey(owner, id)}:part:${pid}`;
 export const slotKey = (owner: OwnerRef, id: string, slot: string) => `${layerKey(owner, id)}:slot:${slot}`;
+/** Whether a row key is a slot's: a slot's branch is open unless closed by hand, a layer's closed unless opened. */
+export const isSlotKey = (key: string) => key.includes(':slot:');
+
+/** The slots of placements a node sits in, outermost or not, as their rows' keys: each slot row holding it. */
+function slotsHolding(owner: OwnerRef, tree: NodeTree, id: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (let at: string | null = id; at && !seen.has(at);) {
+    seen.add(at);
+    const up = findParent(tree, at);
+    if (up?.parentId && up.slot !== undefined && tree.nodes[up.parentId]?.kind === 'instance')
+      out.push(slotKey(owner, up.parentId, up.slot));
+    at = up?.parentId ?? null;
+  }
+  return out;
+}
+
+/** Whether a node of `tree` sits in a slot of a placement there, however deep: what that slot's row holds. */
+export function slotHolds(tree: NodeTree, placementId: string, slot: string, id: string): boolean {
+  const seen = new Set<string>();
+  for (let at: string | null = id; at && !seen.has(at);) {
+    seen.add(at);
+    const up = findParent(tree, at);
+    if (up?.parentId === placementId) return up.slot === slot;
+    at = up?.parentId ?? null;
+  }
+  return false;
+}
 
 /**
- * The layer rows holding the selection (or the slot picked for Insert), open whatever was opened by hand: a part's
- * placement, and every container around the layer selected.
+ * The rows holding the selection (or the slot picked for Insert), open whatever was opened or closed by hand: a part's
+ * placement, every container around the layer selected, and every slot it sits in.
  */
 export function holdingKeys(
   state: ProjectState,
@@ -184,11 +217,13 @@ export function holdingKeys(
     if (anchor && tree.nodes[anchor]) {
       if (sel!.instancePath.length) out.push(layerKey(owner, anchor));
       for (const id of nodesHolding(tree, anchor)) out.push(layerKey(owner, id));
+      out.push(...slotsHolding(owner, tree, anchor));
     }
     const slotAt = slotTarget && slotTarget.owner.kind === owner.kind && slotTarget.owner.id === owner.id ? slotTarget.parentId : null;
     if (slotAt && tree.nodes[slotAt]) {
       out.push(layerKey(owner, slotAt));
       for (const id of nodesHolding(tree, slotAt)) out.push(layerKey(owner, id));
+      out.push(...slotsHolding(owner, tree, slotAt));
     }
   }
   return [...new Set(out)].sort();
@@ -206,6 +241,8 @@ export interface FlattenInput {
   path: string[];
   /** Whether a layer's branch is open (by hand, or because it holds the selection). */
   isOpen: (key: string) => boolean;
+  /** Whether a slot's branch is open: unless closed by hand (or while finding, as the find opens it). Open by default. */
+  isSlotOpen?: (key: string) => boolean;
   size: Size;
   /** Paths made by the last flattening, reused; and the ones made now, for the next. */
   paths?: { last: PathCache; next: PathCache };
@@ -214,7 +251,9 @@ export interface FlattenInput {
 }
 
 /** A section's rows (a page's content, the shared header…), every open branch's included. */
-export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, paths, find }: FlattenInput): LayerRowItem[] {
+export function flattenLayers({ state, owner, tree, ids, path, isOpen, isSlotOpen, size, paths, find }: FlattenInput): LayerRowItem[] {
+  // While finding, a slot opens onto the matches it holds, as a layer does.
+  const slotOpen = isSlotOpen ?? (find ? isOpen : () => true);
   const out: LayerRowItem[] = [];
   const intern = (p: string[]): string[] => {
     if (!paths) return p;
@@ -331,7 +370,8 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
         id,
         pid,
         name,
-        path: childPath
+        path: childPath,
+        ...(row.inSlot ? { inSlot: row.inSlot } : {})
       };
       into.push(item);
       items.push(item);
@@ -340,15 +380,19 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
     for (const [li, l] of slotLists.entries()) {
       const list = l.slot ?? String(li);
       // Each slot the component shows heads its content, empty or not: a row to pick for Insert and to drop layers onto
-      // (not in a shared header or footer, which Insert does not fill). A slot its design no longer shows still heads
-      // what it holds, which is never seen.
+      // (not in a shared header or footer, which Insert does not fill), and the branch its layers are listed in, one
+      // level in, so what a slot holds reads as inside it rather than beside it (#6066). A slot its design no longer
+      // shows still heads what it holds, which is never seen, as a sub-label.
+      let slotRow: SlotItem | null = null;
       if (n.kind === 'instance' && l.slot && l.label) {
         if (l.shown && row.owner.kind !== 'shell') {
-          // While finding, a slot is listed only as a match (what it holds is listed either way).
-          if (!find || find.keep.has(slotKey(row.owner, id, l.slot))) {
-            const item: SlotItem = {
+          const key = slotKey(row.owner, id, l.slot);
+          // While finding, a slot is listed as a match or as holding one, as a layer is.
+          if (!find || find.keep.has(key)) {
+            const expandable = find ? find.holders.has(key) : l.ids.length > 0;
+            slotRow = {
               kind: 'slot',
-              key: slotKey(row.owner, id, l.slot),
+              key,
               depth: d,
               anc,
               ends: 0,
@@ -363,27 +407,54 @@ export function flattenLayers({ state, owner, tree, ids, path, isOpen, size, pat
               ids: l.ids,
               dimmed: hidden || !!vis.hiddenBy,
               spaced: last === 'row',
-              size: last === 'row' ? 'slot-spaced' : 'slot'
+              size: last === 'row' ? 'slot-spaced' : 'slot',
+              expandable,
+              open: expandable && slotOpen(key)
             };
-            into.push(item);
-            items.push(item);
+            into.push(slotRow);
+            items.push(slotRow);
             last = 'row';
-          }
+          } else continue;
+          // A closed slot lists nothing inside it.
+          if (!slotRow.open) continue;
         } else label(`slot:${list}`, l.shown ? (l.ids.length ? l.label : `${l.label} (empty)`) : `${l.label} (not in the design)`);
       } else if ((parts.length > 0 || slotLists.length > 1) && l.label) label(`slot:${list}`, l.label);
+      // Inside the slot's row, its layers are their own set, one level in.
+      const inside = slotRow ? { d: d + 1, anc: [...anc, slotRow.key], items: [] as ItemRow[] } : { d, anc, items };
       // Slot content hidden by a part of this component (a wrapper with no row of its own here), asked of the layers
       // above its first layer, so a first layer that also hides itself still finds the part.
       const first = !hidden && l.ids[0] ? tree.nodes[l.ids[0]] : undefined;
       const by = first ? hiddenAncestor(state, tree, first.id, size) : undefined;
-      if (by?.part && by.id === id) label(`hidden:${list}`, `Hidden by ${by.name}`, `Hidden on ${size} by ${by.name}`);
+      if (by?.part && by.id === id) {
+        if (slotRow && !find)
+          into.push({
+            kind: 'label',
+            key: `${row.key}:label:hidden:${list}`,
+            depth: inside.d,
+            anc: inside.anc,
+            ends: 0,
+            label: `Hidden by ${by.name}`,
+            hiddenTip: `Hidden on ${size} by ${by.name}`
+          });
+        else if (!slotRow) label(`hidden:${list}`, `Hidden by ${by.name}`, `Hidden on ${size} by ${by.name}`);
+      }
       const childAt = l.slot && l.label && n.kind === 'instance' ? intern([...childPath, l.label]) : childPath;
       for (const cid of l.ids) {
-        const child = layer(cid, d, childAt, anc, into, id, n.kind === 'instance' && slotLists.length > 1 ? l.label : undefined);
+        const child = layer(
+          cid,
+          inside.d,
+          childAt,
+          inside.anc,
+          into,
+          id,
+          n.kind === 'instance' && slotLists.length > 1 ? l.label : undefined
+        );
         if (child) {
-          items.push(child);
+          inside.items.push(child);
           last = 'row';
         }
       }
+      if (slotRow) inside.items.forEach((it, i) => ((it.setsize = inside.items.length), (it.posinset = i + 1)));
     }
     items.forEach((it, i) => ((it.setsize = items.length), (it.posinset = i + 1)));
   };

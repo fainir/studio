@@ -8,7 +8,9 @@ import { effectiveTokens } from '@engine/effective-tokens';
 import { selectionLock } from '../lib/locks';
 import { useStore } from '../store';
 import { copyGrant } from '../lib/copy-only';
-import { resolveRef, definitionView, isCodePart, placedSlot, withoutSlot, refLabel } from '@shared/model';
+import { resolveRef, definitionView, isCodePart, placedSlot, withoutSlot, refLabel, treeFor } from '@shared/model';
+import { slotLabel, slotTargetHolds } from '@shared/slot-target';
+import { slotChildren } from '@shared/types';
 import { previewAddress, previewPlace } from '../lib/preview-place';
 import { LayoutOverview, PostOverview, SitePreviewOverview, WorkspaceNote } from './inspector/post-layout';
 import { ComponentPreviewOverview } from './inspector/component-preview';
@@ -89,6 +91,8 @@ function InspectorBody() {
   // Text handed to a page's settings from elsewhere (an inline rename too long to save) is shown by them afresh.
   const handoff = useStore((s) => s.keptHandoff);
   const selection = useStore((s) => s.selection);
+  // A slot picked in Layers as where Insert puts the next thing (#653): nothing is selected meanwhile.
+  const slotTarget = useStore((s) => s.slotTarget);
   const pageId = useStore((s) => s.pageId);
   const definitionMode = useStore((s) => s.definitionMode);
   const templateMode = useStore((s) => s.templateMode);
@@ -169,6 +173,24 @@ function InspectorBody() {
             )}
           </DraftStopsAt>
         </ImagePlaceContext.Provider>
+      </div>
+    );
+  }
+  // A slot picked in Layers for Insert: where the next thing goes, rather than the page under it (#6066).
+  if (!selection && slotTarget && slotTargetHolds(st, slotTarget)) {
+    const placement: ElementRef = { owner: slotTarget.owner, instancePath: [], nodeId: slotTarget.parentId };
+    const n = treeFor(st, slotTarget.owner)?.nodes[slotTarget.parentId];
+    const def = n?.kind === 'instance' ? st.components[n.definitionId] : undefined;
+    return (
+      <div className="panel-body insp" key={`slot:${JSON.stringify(slotTarget)}`}>
+        <SlotInspector
+          target
+          label={slotLabel(st, slotTarget)}
+          description={def?.slots?.[slotTarget.slot]?.description}
+          placement={placement}
+          placementName={refLabel(st, placement)}
+          count={n?.kind === 'instance' ? slotChildren(n, slotTarget.slot).length : undefined}
+        />
       </div>
     );
   }

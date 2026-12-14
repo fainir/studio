@@ -123,6 +123,7 @@ import {
   holdsSelection,
   isSelectedRow,
   layerLabel,
+  partWords,
   rowVisibility,
   selectionKeysOf,
   sizesText,
@@ -161,6 +162,8 @@ import {
   flattenLayers,
   holdingKeys,
   insideKeys,
+  isSlotKey,
+  slotHolds,
   isItem,
   layerKey,
   layerLists,
@@ -394,6 +397,8 @@ const RowActions = createContext<{
   dwell: (key: string | null) => void;
   mark: (by: string, drop: TreeDrop | null) => void;
   ended: () => void;
+  /** Whether keyboard focus is on a row inside this one (#6066): closing it then brings focus to it. */
+  holdsFocus: (key: string) => boolean;
   /** A row's aim went with its row: what it showed goes too. */
   forget: (key: string) => void;
   /** A row was drawn: a drag from Insert held still is aimed again. */
@@ -406,6 +411,7 @@ const RowActions = createContext<{
   mark: () => {},
   ended: () => {},
   forget: () => {},
+  holdsFocus: () => false,
   drawn: () => {},
   aims: new Map()
 });
@@ -431,6 +437,9 @@ function Guides({ depth, ends, dark }: { depth: number; ends: number; dark: numb
 const Picked = createContext<Group | null>(null);
 /** Whether Layers is finding (#4168): its rows are then not dragged, since a drop could land beside layers not shown. */
 const Finding = createContext(false);
+/** While finding, the rows that match, by key (#6066): a part found by its placement's words shows them, so a match says
+ *  why it is one. */
+const FindMatches = createContext<ReadonlySet<string> | null>(null);
 
 /** The additive pick: Cmd-click on macOS (Ctrl-click there opens the context menu), Ctrl-click elsewhere. */
 const additive = (e: { metaKey: boolean; ctrlKey: boolean }) => (api.platform === 'darwin' ? e.metaKey : e.ctrlKey);
@@ -787,6 +796,8 @@ function LayersTree() {
   const lists = useMemo(() => sections.flatMap((s) => (s.list ? [s.list] : [])), [sections]);
   // Branches opened by hand, by their rows' keys; and the ones holding the selection, open whatever was opened.
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  // Slots closed by hand (#6066): a slot's branch is open unless closed, a layer's closed unless opened.
+  const [shutSlots, setShutSlots] = useState<ReadonlySet<string>>(() => new Set());
   const holdKey = useMemo(
     () => (snap ? holdingKeys(snap.state, lists, selection, slotTarget).join('\n') : ''),
     [snap, lists, selection, slotTarget]
@@ -813,17 +824,26 @@ function LayersTree() {
     const isOpen = found
       ? (key: string) => found.holders.has(key) && !shut?.has(key)
       : (key: string) => opened.has(key) || holding.has(key);
+    const isSlotOpen = found ? isOpen : (key: string) => !shutSlots.has(key) || holding.has(key);
     const next: PathCache = new Map();
     const out = new Map<string, LayerRowItem[]>();
     for (const s of sections)
       if (s.list && snap)
         out.set(
           s.key,
-          flattenLayers({ state: snap.state, ...s.list, isOpen, size, paths: { last: paths.current, next }, find: found ?? undefined })
+          flattenLayers({
+            state: snap.state,
+            ...s.list,
+            isOpen,
+            isSlotOpen,
+            size,
+            paths: { last: paths.current, next },
+            find: found ?? undefined
+          })
         );
     paths.current = next;
     return out;
-  }, [sections, opened, holdingNow, size, snap, found, shut]);
+  }, [sections, opened, shutSlots, holdingNow, size, snap, found, shut]);
   const items = useMemo(() => [...flat.values()].flat().filter(isItem), [flat]);
   // Each open layer's rows, for the group it owns in the tree (see the tree below).
   const owned = useMemo(() => ownedRows(flat.values()), [flat]);
@@ -836,8 +856,12 @@ function LayersTree() {
   // the find clears is opened then (#4168). Nor while Collapse all holds the selection's branches closed.
   useEffect(() => {
     if (finding || !holdingNow) return;
-    const keys = holdingNow.split('\n');
+    const all = holdingNow.split('\n');
+    const keys = all.filter((k) => !isSlotKey(k));
+    const slots = new Set(all.filter(isSlotKey));
     setOpened((prev) => (keys.every((k) => prev.has(k)) ? prev : new Set([...prev, ...keys])));
+    // A slot closed by hand that the selection opened stays open, as a layer's branch does.
+    if (slots.size) setShutSlots((prev) => ([...prev].some((k) => slots.has(k)) ? new Set([...prev].filter((k) => !slots.has(k))) : prev));
   }, [holdingNow, finding]);
   // Branches are remembered only for what the panel shows: another page's are closed again, as they always were.
   const ownerKeys = lists.map((l) => `${l.owner.kind}:${l.owner.id}:`).join('\n');
@@ -897,14 +921,23 @@ function LayersTree() {
             else ids.add(key);
             return { query: q, ids };
           })
-        : setOpened((prev) => {
-            if (open) return prev.has(key) ? prev : new Set([...prev, key]);
-            // Closing a branch closes the ones inside it too, as it always has.
-            const rows = [...flatRef.current.values()].find((rs) => rs.some((r) => r.key === key)) ?? [];
-            const gone = new Set([key, ...insideKeys(rows, key)]);
-            const kept = [...prev].filter((k) => !gone.has(k));
-            return kept.length === prev.size ? prev : new Set(kept);
-          });
+        : isSlotKey(key)
+          ? setShutSlots((prev) => {
+              if (open) return prev.has(key) ? new Set([...prev].filter((k) => k !== key)) : prev;
+              // Closing a slot closes the branches inside it too, as closing a layer does.
+              const rows = [...flatRef.current.values()].find((rs) => rs.some((r) => r.key === key)) ?? [];
+              const gone = new Set(insideKeys(rows, key));
+              if (gone.size) setOpened((was) => (was.size ? new Set([...was].filter((k) => !gone.has(k))) : was));
+              return prev.has(key) ? prev : new Set([...prev, key]);
+            })
+          : setOpened((prev) => {
+              if (open) return prev.has(key) ? prev : new Set([...prev, key]);
+              // Closing a branch closes the ones inside it too, as it always has.
+              const rows = [...flatRef.current.values()].find((rs) => rs.some((r) => r.key === key)) ?? [];
+              const gone = new Set([key, ...insideKeys(rows, key)]);
+              const kept = [...prev].filter((k) => !gone.has(k));
+              return kept.length === prev.size ? prev : new Set(kept);
+            });
     const dwell = (key: string | null) => {
       const was = dwelling.current;
       if (was?.key === key) return;
@@ -934,6 +967,12 @@ function LayersTree() {
       if (dwelling.current?.key === key) dwell(null);
       mark(key, null);
     };
+    const holdsFocus = (key: string) => {
+      const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.layers-tree [role="treeitem"]')?.dataset.row;
+      if (!at || at === key) return false;
+      const rows = [...flatRef.current.values()].find((rs) => rs.some((r) => r.key === key)) ?? [];
+      return insideKeys(rows, key).includes(at);
+    };
     // Rows drawn under a drag from Insert: it is aimed again where the pointer is, once, after they are all drawn.
     let again = 0;
     const drawn = () => {
@@ -943,7 +982,7 @@ function LayersTree() {
         insertNow.current?.refresh();
       });
     };
-    return { setOpen, pinDrag: setDragKey, dwell, mark, ended, forget, drawn, aims: new Map<string, RowInsertAim>() };
+    return { setOpen, pinDrag: setDragKey, dwell, mark, ended, forget, holdsFocus, drawn, aims: new Map<string, RowInsertAim>() };
   }, []);
   // A branch opened under a drag from Insert: the rows under the pointer have moved, so it is aimed again.
   useEffect(() => {
@@ -1149,7 +1188,8 @@ function LayersTree() {
     const holding = new Set(holdKey ? holdKey.split('\n') : []);
     let best: ItemRow | null = null;
     // Only an open one draws a guide: a find can list a layer holding the selection closed.
-    for (const it of items) if (holding.has(it.key) && (it.kind !== 'layer' || it.open) && (!best || it.depth > best.depth)) best = it;
+    for (const it of items)
+      if (holding.has(it.key) && ((it.kind !== 'layer' && it.kind !== 'slot') || it.open) && (!best || it.depth > best.depth)) best = it;
     return best?.key ?? null;
   }, [items, holdKey]);
   const rowsApi = useRef<WindowedRowsApi | null>(null);
@@ -1281,11 +1321,12 @@ function LayersTree() {
     const fit = Math.max(8, Math.min(peek.top, window.innerHeight - 8 - h));
     if (fit !== peek.top) setPeek({ ...peek, top: fit });
   }, [peek]);
-  // Layout can move a focused row without focus moving (the selection bar appearing, a reorder): the label follows.
+  // Layout can move a focused row without focus moving (the selection bar appearing, a reorder): the label follows. So do
+  // its words when the row it is on is picked as it is reached (a slot then says Insert adds there, #6066).
   useEffect(() => {
     const id = requestAnimationFrame(() => followRef.current());
     return () => cancelAnimationFrame(id);
-  }, [groupNow?.ids.join(), snap?.revision, view]);
+  }, [groupNow?.ids.join(), snap?.revision, view, slotTarget]);
   // The selection bar takes the tree's bottom rows when it appears: the row focus is on stays in view.
   useEffect(() => {
     if (!groupNow) return;
@@ -1304,12 +1345,14 @@ function LayersTree() {
       // So does a layer's own entrance: its tag's words and source are otherwise the pointer's too.
       const custom = !!row?.classList.contains('is-custom');
       const entrance = label?.dataset.entrance;
+      // A part or a place for content says what choosing it does, since the two read alike (#6066).
+      const explains = label?.dataset.explains !== undefined;
       if (
         !row ||
         !label ||
         row === dismissed.current ||
         !(el.hasAttribute('data-keys') || row.matches(':focus-visible')) ||
-        (label.scrollWidth <= label.clientWidth + 1 && !custom && !entrance)
+        (label.scrollWidth <= label.clientWidth + 1 && !custom && !entrance && !explains)
       )
         return setPeek(null);
       const box = el.getBoundingClientRect();
@@ -1378,6 +1421,7 @@ function LayersTree() {
     else {
       setHoldOff(null);
       setOpened(new Set(expandableKeys(st, treeLists, size)));
+      setShutSlots(new Set());
     }
     announce('All layers expanded');
   };
@@ -2021,12 +2065,16 @@ function LayersTree() {
    * moves focus alone, for Space to add or remove the focused layer.
    */
   const onTreeKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    // Esc first closes a row's expansion label, leaving the selection as it is.
+    // Esc first closes a row's expansion label, leaving the selection as it is. On a slot picked for Insert it lets the
+    // slot go as well, as the Inspector says it does (#6066): the editor's own Escape takes it.
     if (e.key === 'Escape' && peek) {
+      const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[role="treeitem"]') ?? null;
+      dismissed.current = at;
+      setPeek(null);
+      if (at?.matches('.layer-slot.selected')) return;
       e.preventDefault();
       e.stopPropagation();
-      dismissed.current = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[role="treeitem"]') ?? null;
-      return setPeek(null);
+      return;
     }
     // Keys are driving the tree: the focused row shows its ring, even where the browser would not count a
     // modified key (Cmd/Ctrl+↓ after a click) as keyboard use. A pointer press in the tree ends it.
@@ -2207,6 +2255,7 @@ function LayersTree() {
           pid={r.pid}
           name={r.name}
           path={r.path}
+          inSlot={r.inSlot}
           depth={r.depth}
           ends={r.ends}
           dark={dark}
@@ -2234,6 +2283,9 @@ function LayersTree() {
           posinset={r.posinset}
           dimmed={r.dimmed}
           spaced={r.spaced}
+          expandable={r.expandable}
+          open={r.open}
+          owns={owned.has(r.key)}
         />
       );
     return (
@@ -2373,18 +2425,20 @@ function LayersTree() {
           >
             <RowActions.Provider value={rowActions}>
               <Finding.Provider value={finding}>
-                <WindowedRows
-                  role="tree"
-                  aria-label="Layers"
-                  aria-multiselectable="true"
-                  // A tree's own keys (arrows, folding, type-ahead) go without saying: only what this one adds is said.
-                  aria-description={`${structure ? 'F2 renames a layer, ' : ''}Shift+F10 opens its options.`}
-                  data-group={groupNow && groupNow.ids.length > 1 ? '' : undefined}
-                  blocks={blocks}
-                  row={drawRow}
-                  keep={keep}
-                  api={rowsApi}
-                />
+                <FindMatches.Provider value={found?.matches ?? null}>
+                  <WindowedRows
+                    role="tree"
+                    aria-label="Layers"
+                    aria-multiselectable="true"
+                    // A tree's own keys (arrows, folding, type-ahead) go without saying: only what this one adds is said.
+                    aria-description={`${structure ? 'F2 renames a layer, ' : ''}Shift+F10 opens its options.`}
+                    data-group={groupNow && groupNow.ids.length > 1 ? '' : undefined}
+                    blocks={blocks}
+                    row={drawRow}
+                    keep={keep}
+                    api={rowsApi}
+                  />
+                </FindMatches.Provider>
               </Finding.Provider>
             </RowActions.Provider>
           </div>
@@ -3448,6 +3502,7 @@ function PartRowBody({
   pid,
   name,
   path,
+  inSlot,
   depth,
   onMenu
 }: Placed & {
@@ -3458,6 +3513,7 @@ function PartRowBody({
   pid: string;
   name: string;
   path: string[];
+  inSlot?: string;
   depth: number;
   onMenu: MenuFn;
 }) {
@@ -3483,6 +3539,11 @@ function PartRowBody({
   // A part hidden at every size shows the closed eye alone, as a layer does; at some sizes, the eye and their names.
   const ptag = pvis.own.hiddenAt.length && pvis.own.hiddenAt.length < SCREEN_SIZES.length ? sizesTagText(pvis.own.hiddenAt) : '';
   const where = `Part of ${path.join(' › ')}`;
+  // What selecting it does, beside a slot row's "Add here" (#6066).
+  const does = 'Select it to style it';
+  // Found by the words its placement gives it (#5235): shown after its name, as a layer's words are, so the match says why.
+  const matches = useContext(FindMatches);
+  const foundWords = matches?.has(rowKey) ? partWords(state, n, pid).trim() : '';
   // The part's own style values (#4083), shared or one item's.
   const ownStyles = nodeOwnStyles(state, owner, n)
     .filter((e) => e.partId === pid)
@@ -3493,7 +3554,9 @@ function PartRowBody({
       data-row={rowKey}
       data-primary={psel || undefined}
       data-name={p.label}
-      aria-label={`${p.label}, part of ${name}${ownStyles.length ? ', with style changes' : ''}${pvis.note ? `, ${pvis.note}` : ''}`}
+      aria-label={`${p.label}${foundWords ? ` ${foundWords}` : ''}, part of ${name}${ownStyles.length ? ', with style changes' : ''}${pvis.note ? `, ${pvis.note}` : ''}`}
+      // Which side of a two-sided layout its placement is in, as the placement's own row says (#6066).
+      aria-description={inSlot ? `In ${inSlot}.` : undefined}
       style={depthVar(depth)}
       role="treeitem"
       id={rowDomId(rowKey)}
@@ -3533,9 +3596,17 @@ function PartRowBody({
       <Guides depth={depth} ends={ends} dark={dark} />
       <span className="tree-spacer" />
       <span className="layer-kind part">{partNode ? kindIcon(partNode) : GLYPH.other}</span>
-      <Tooltip side="right" label={p.label} state={where} clipped>
-        <span className="grow ellipsis layer-name" data-peek={[p.label, where, sentence(pvis.note)].filter(Boolean).join('\n')}>
+      {/* A part is styled, never filled: said beside the slot rows that are (#6066). */}
+      <Tooltip side="right" label={p.label} state={`${where}. ${does}.`} offset={pastSidebar} clipped>
+        <span
+          className="grow ellipsis layer-name"
+          data-peek={[foundWords ? `${p.label} ${foundWords}` : p.label, `${where}. ${does}.`, sentence(pvis.note)]
+            .filter(Boolean)
+            .join('\n')}
+          data-explains=""
+        >
           {p.label}
+          {foundWords && <span className="layer-words"> {foundWords}</span>}
         </span>
       </Tooltip>
       {ownStyles.length > 0 && (
@@ -3590,6 +3661,19 @@ function PartRowBody({
 /** Why a slot row never joins layers picked together: it is not a layer. */
 const SLOT_ALONE = 'A slot is picked on its own, not with layers.';
 
+/** What a slot row's tooltip says of it (#6066): a place for content, and what picking it does, or has done. */
+/** A part's or a slot's explanation stands past the sidebar's edge, as the keys' label does, so the row it explains (and
+ *  its "Add here") stays in view beside it (#6066). */
+const pastSidebar = (control: HTMLElement) => {
+  const panel = control.closest('.side-panel')?.getBoundingClientRect();
+  return panel ? Math.max(6, panel.right - control.getBoundingClientRect().right + 10) : 6;
+};
+
+const slotTip = (placementName: string, empty: boolean, picked: boolean) =>
+  picked
+    ? `Place for content in ${placementName}. What you add from Insert goes here`
+    : `Place for content in ${placementName}. Pick it, then add from Insert${empty ? ' or drop layers here' : ''}`;
+
 /**
  * A slot of a placed component, heading its content (in the same column, after the component's parts): its name, and
  * a quiet "Empty" while it holds nothing. Picking it makes it where Insert puts the next thing; nothing is selected
@@ -3614,7 +3698,10 @@ function SlotRowBody({
   ids,
   depth,
   dimmed,
-  spaced
+  spaced,
+  expandable,
+  open,
+  owns
 }: Placed & {
   state: ProjectState;
   owner: OwnerRef;
@@ -3627,9 +3714,27 @@ function SlotRowBody({
   depth: number;
   dimmed?: boolean;
   spaced?: boolean;
+  expandable: boolean;
+  open: boolean;
+  owns?: boolean;
 }) {
   const target: SlotTarget = { owner, parentId: placementId, slot };
   const selected = useStore((s) => sameSlotTarget(s.slotTarget, target));
+  // What is selected sits in this slot: its row is marked as the layers holding it are, so the side a card is on reads
+  // from the tree as well as from its place (#6066).
+  const containsSel = useStore((s) => {
+    const sel = s.selection;
+    if (!sel || sel.owner.kind !== owner.kind || sel.owner.id !== owner.id) return false;
+    return slotHolds(tree, placementId, slot, sel.instancePath[0] ?? sel.nodeId);
+  });
+  const isOpen = open && expandable;
+  // The pointer over the row shows the slot's region on the page, as over a layer's row its outline (#6066).
+  useEffect(
+    () => () => {
+      if (sameSlotTarget(getOverlay().slotHover, target)) setOverlay({ slotHover: null });
+    },
+    [] // eslint-disable-line react-hooks/exhaustive-deps
+  );
   // A wrapper in the component's design that hides this slot's outlet in the preview hides what goes in it too.
   const size = useStore((s) => scopeForWidth(s.viewport));
   const placement = tree.nodes[placementId];
@@ -3717,6 +3822,7 @@ function SlotRowBody({
         'layer-slot',
         spaced && 'spaced',
         selected && 'selected',
+        containsSel && !selected && 'contains-sel',
         empty && 'is-empty',
         (dimmed || outlet) && 'is-hidden',
         drop && !drop.end && 'drop-inside',
@@ -3731,7 +3837,11 @@ function SlotRowBody({
       data-owner={`${owner.kind}:${owner.id}`}
       data-primary={selected || undefined}
       data-name={label}
-      aria-label={`${label}, slot of ${placementName}, ${empty ? 'empty' : `${ids.length} ${ids.length === 1 ? 'layer' : 'layers'}`}${outlet ? `, hidden on ${size} by ${outlet.name}` : ''}`}
+      aria-label={`${label}, place for content in ${placementName}, ${empty ? 'empty' : `${ids.length} ${ids.length === 1 ? 'layer' : 'layers'}`}${outlet ? `, hidden on ${size} by ${outlet.name}` : ''}`}
+      // Picked, it is where Insert adds: said to assistive tech as the canvas's tab and the Inspector say it.
+      aria-description={
+        selected ? 'Adding here: what you add from Insert goes here.' : 'Pick it, then add from Insert to put content here.'
+      }
       style={drop?.end ? ({ ...depthVar(depth), '--drop-depth': 0 } as React.CSSProperties) : depthVar(depth)}
       role="treeitem"
       id={rowDomId(rowKey)}
@@ -3739,19 +3849,43 @@ function SlotRowBody({
       aria-level={depth + 1}
       aria-setsize={setsize}
       aria-posinset={posinset}
+      aria-expanded={expandable ? isOpen : undefined}
+      aria-owns={owns ? `${rowDomId(rowKey)}-group` : undefined}
       tabIndex={-1}
       onClick={(e) => {
         if (e.shiftKey || additive(e)) return void refuse(SLOT_ALONE);
         selectSlot({ ...target });
       }}
+      onMouseEnter={() => setOverlay({ slotHover: { ...target } })}
+      onMouseLeave={() => {
+        if (sameSlotTarget(getOverlay().slotHover, target)) setOverlay({ slotHover: null });
+      }}
       onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        // Back to its component, as from any layer in it.
+        if (e.target !== e.currentTarget && (e.target as HTMLElement).tagName !== 'BUTTON') return;
+        const row = e.currentTarget;
+        // Open, then into the first layer it holds, as a layer's branch.
+        if (e.key === 'ArrowRight' && expandable) {
+          e.preventDefault();
+          if (!isOpen) (rows.setOpen(rowKey, true), row.focus());
+          else {
+            const next = nav.items()[itemIndex(rowKey) + 1];
+            const child = next && next.depth > depth ? nav.reveal(next.key) : null;
+            if (child) (child.focus(), child.click());
+          }
+        }
+        // Closed (a slot holding the selection is picked in its place, as a layer's branch takes it), or back to its
+        // component, as from any layer in it.
         if (e.key === 'ArrowLeft') {
           e.preventDefault();
-          const up = nav.reveal(layerKey(owner, placementId));
-          up?.focus();
-          up?.click();
+          if (isOpen) {
+            if (containsSel) selectSlot({ ...target });
+            rows.setOpen(rowKey, false);
+            row.focus();
+          } else {
+            const up = nav.reveal(layerKey(owner, placementId));
+            up?.focus();
+            up?.click();
+          }
         }
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -3790,28 +3924,60 @@ function SlotRowBody({
       }}
     >
       <Guides depth={depth} ends={ends} dark={dark} />
-      <span className="tree-spacer" />
+      {expandable ? (
+        <Tooltip label={isOpen ? 'Collapse' : 'Expand'} side="right">
+          <button
+            className={`tree-toggle${isOpen ? ' open' : ''}`}
+            tabIndex={-1}
+            aria-hidden="true"
+            onDoubleClick={(e) => e.stopPropagation()}
+            // Opening or closing it leaves focus, and the slot picked for Insert, where they were.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              // Closing it on the selection picks the slot instead, and focus, if it was in the tree, comes to its row
+              // before the row it was on goes, as a layer's branch does; so does focus on a row inside it alone (moved
+              // there with Cmd/Ctrl+arrows), which would otherwise land on whatever row takes that one's place.
+              if (isOpen && (containsSel || rows.holdsFocus(rowKey))) {
+                if (containsSel) selectSlot({ ...target });
+                const row = e.currentTarget.closest<HTMLElement>('[role="treeitem"]');
+                if (row?.closest('[role="tree"]')?.contains(document.activeElement)) row.focus();
+              }
+              rows.setOpen(rowKey, !isOpen);
+            }}
+          >
+            {GLYPH.open}
+          </button>
+        </Tooltip>
+      ) : (
+        <span className="tree-spacer" />
+      )}
       <span className="layer-kind slot">
         <SquareDashed />
       </span>
-      <Tooltip
-        side="right"
-        label={label}
-        state={`A slot of ${placementName}${empty ? '. Empty: pick it, then a tile in Insert, or drop layers here' : ''}`}
-        clipped
-      >
-        <span
-          className="grow ellipsis layer-name"
-          data-peek={`${label}: a slot of ${placementName}${empty ? '. Empty: pick it, then a tile in Insert, or drop layers here' : ''}`}
-        >
+      <Tooltip side="right" label={label} state={`${slotTip(placementName, empty, selected)}.`} offset={pastSidebar} clipped>
+        <span className="grow ellipsis layer-name" data-peek={`${label}\n${slotTip(placementName, empty, selected)}.`} data-explains="">
           {label}
         </span>
       </Tooltip>
-      {/* Hidden, not removed: it may be what the drag is over, and a release on it must still reach the row (#4167). */}
-      {empty && (
-        <span className="layer-slot-empty" hidden={!!drop}>
-          Empty
+      {/* Picked, it says Insert adds there; pointed at or focused, that picking it would; otherwise, while it holds
+          nothing, that it is empty. Hidden, not removed: it may be what the drag is over, and a release on it must still
+          reach the row (#4167). */}
+      {selected ? (
+        <span className="layer-slot-note" hidden={!!drop}>
+          Adding here
         </span>
+      ) : (
+        <>
+          <span className="layer-slot-note hint" hidden={!!drop}>
+            Add here
+          </span>
+          {empty && (
+            <span className="layer-slot-empty" hidden={!!drop}>
+              Empty
+            </span>
+          )}
+        </>
       )}
       {drop?.refused && <DropReason why={drop.refused} />}
     </div>

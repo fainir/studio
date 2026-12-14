@@ -2473,6 +2473,71 @@
       0 0 0 1px #fff,
       0 1px 3px rgb(16 24 40 / 0.25);
   }
+  /* The slot a Layers row points at (#6066), the place content goes rather than an element: a dashed ring in the
+     selection blue, kept clear of what the slot holds so it never touches its words, named on a tab that stands on the
+     ring and continues it (inside it, hanging from the top, where the frame leaves no room above). The pointer over the
+     row shows it quietly; picked for Insert, the ring is heavier with a white keyline inside it, never a tint over the
+     page's own colours, the tab is solid and says "Adding to", and the drop line marks where the next thing goes. Never
+     handles or a solid outline, which are a selection's. */
+  .ov-slot-region {
+    position: absolute;
+    pointer-events: none;
+    border-radius: var(--r-xs);
+    outline: 1px dashed var(--select);
+    outline-offset: -1px;
+  }
+  .ov-slot-region.picked {
+    outline-width: 2px;
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 3px rgb(255 255 255 / 0.7);
+  }
+  .ov-slot-region-tag {
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: calc(100% - 1px);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: min(260px, 100%);
+    height: 20px;
+    padding-inline: 5px 6px;
+    border: 1px solid var(--select);
+    border-radius: var(--r-xs) var(--r-xs) 0 0;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    color: color-mix(in srgb, var(--select) 45%, #101828);
+    background: color-mix(in srgb, var(--select) 8%, #fff);
+    white-space: nowrap;
+  }
+  .ov-slot-region-tag > svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    stroke-width: 2;
+  }
+  .ov-slot-region.picked .ov-slot-region-tag {
+    bottom: calc(100% - 2px);
+    color: #fff;
+    background: var(--select);
+  }
+  .ov-slot-region-tag.inside,
+  .ov-slot-region.picked .ov-slot-region-tag.inside {
+    bottom: auto;
+    top: 0;
+    border-radius: 0 0 var(--r-xs) 0;
+  }
+  @media (forced-colors: active) {
+    .ov-slot-region {
+      outline-color: Highlight;
+    }
+    .ov-slot-region-tag,
+    .ov-slot-region.picked .ov-slot-region-tag {
+      border-color: CanvasText;
+      color: CanvasText;
+      background: Canvas;
+    }
+  }
   /* A place that refuses it: dashed in the refusal red, since nothing will land there, with the reason hung from it. */
   .ov-drop-target.refused {
     box-shadow:

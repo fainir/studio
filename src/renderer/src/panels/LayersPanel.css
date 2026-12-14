@@ -351,14 +351,48 @@
     width: 12px;
     height: 12px;
   }
-  /* A slot of a placed component heads its content as a row of its own: a row's size and weight in the secondary ink,
-     with a quieter "Empty" while it holds nothing, a little apart from the parts above it. Picked for Insert, it
-     takes the selection's fill and colour. */
-  .layers-tree .layer-slot .layer-name {
+  /* A slot of a placed component is the branch its content is listed in, one level in (#6066): a row's size and weight,
+     its dashed glyph in the secondary ink, with a quieter "Empty" while it holds nothing, a little apart from the parts
+     above it. Pointed at or focused, it says "Add here" (what picking it does) where "Empty" would be. Picked for
+     Insert, it takes the selection's fill and colour with a dashed ring, the mark of a place content goes (a drop into
+     a row, the slot's region on the page), rather than the selection's solid one, set 3px in so the focus ring never
+     covers it, and says "Adding here". Holding the selection, its glyph takes the accent as a layer's does. */
+  .layers-tree .layer-slot .layer-kind {
     color: var(--text-2);
   }
-  .layers-tree .layer-slot .layer-kind {
+  .layers-tree .layer-slot.contains-sel .layer-kind {
+    color: var(--accent-text);
+  }
+  .layers-tree .layer-slot.selected {
+    box-shadow: none;
+  }
+  .layers-tree .layer-slot.selected:not(.drop-inside)::before {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border: 1px dashed var(--accent);
+    border-radius: calc(var(--r-sm) - 3px);
+    pointer-events: none;
+  }
+  .layers-tree .layer-slot-note {
+    flex: none;
+    padding-inline-end: 9px;
+    font-size: 12px;
+    font-weight: 500;
+    color: inherit;
+  }
+  .layers-tree .layer-slot-note.hint {
+    display: none;
+    font-weight: 400;
     color: var(--text-3);
+  }
+  .layers-tree .layer-slot:is(:hover, :focus-visible):not(.drop-inside) .layer-slot-note.hint,
+  .layers-tree[data-keys] .layer-slot:focus:not(.drop-inside) .layer-slot-note.hint {
+    display: block;
+  }
+  .layers-tree .layer-slot:is(:hover, :focus-visible) .layer-slot-empty,
+  .layers-tree[data-keys] .layer-slot:focus .layer-slot-empty {
+    display: none;
   }
   .layers-tree .layer-slot.spaced {
     margin-top: 8px;
@@ -613,6 +647,17 @@
     /* The 4px gap is already tight: no pull towards the options button. */
     .layers-tree .layer-eye {
       margin-inline-end: 0;
+    }
+    /* A slot keeps its name: its dashed ring, the page, the Inspector and the path still say Insert adds there, and its
+       tooltip and the keys' label what picking it does. */
+    .layers-tree .layer-slot-note,
+    .layers-tree .layer-slot:is(:hover, :focus-visible):not(.drop-inside) .layer-slot-note.hint,
+    .layers-tree[data-keys] .layer-slot:focus:not(.drop-inside) .layer-slot-note.hint {
+      display: none;
+    }
+    .layers-tree .layer-slot:is(:hover, :focus-visible) .layer-slot-empty,
+    .layers-tree[data-keys] .layer-slot:focus .layer-slot-empty {
+      display: inline;
     }
     .layers-tree .layers-empty {
       padding-inline-start: 24px;

@@ -1767,6 +1767,8 @@ export interface OverlayState {
   queryWidth: { key: string; width: number | null } | null;
   /** The place a drag over Layers points at (#4655), drawn on the page while it does: see TreeDrop. */
   treeDrop: TreeDrop | null;
+  /** The slot whose row in Layers the pointer is over (#6066): its region is drawn on the page, as the picked one is. */
+  slotHover: SlotTarget | null;
 }
 
 /**
@@ -1804,6 +1806,7 @@ const overlay = create<OverlayState>(() => ({
   hover: null,
   rects: { selected: [], hovered: [], revealed: [], headers: [] },
   treeDrop: null,
+  slotHover: null,
   ...NO_MEASURES
 }));
 export const getOverlay = overlay.getState;
