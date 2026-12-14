@@ -207,6 +207,7 @@ describe('an export of a shop with no Shopify store (#5881)', () => {
     const source = await c.exportSource('folder');
     expect(source.ok, source.message).toBe(true);
     expect(shopNotes(source)).toEqual([note]);
+    expect(shopNotes(c.snapshot()!.recentExports[0])).toEqual([note]);
   });
 
   it('says nothing of it on a site with no shop', async () => {
@@ -215,6 +216,10 @@ describe('an export of a shop with no Shopify store (#5881)', () => {
     const r = await plain.exportStatic('folder');
     expect(r.ok, r.message).toBe(true);
     expect(shopNotes(r)).toEqual([]);
+    env.pick = async () => temp('source');
+    const source = await plain.exportSource('folder');
+    expect(source.ok, source.message).toBe(true);
+    expect(shopNotes(source)).toEqual([]);
   });
 });
 

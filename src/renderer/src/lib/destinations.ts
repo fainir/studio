@@ -487,10 +487,12 @@ export function noteState(
     if (dest.field === 'search') return !showsSiteSearch(state) ? 'gone' : searchService(state.site)?.endpoint === null ? 'open' : 'fixed';
     return dest.field !== 'baseUrl' ? null : publicUrl(state.site) ? 'fixed' : 'open';
   }
-  // The shop with no store (shopUnconnectedNote): fixed by a store it can read, gone once the website shows no shop section.
+  // The shop with no store (shopUnconnectedNote): gone once the website shows no shop section, store or not, else fixed by
+  // a store it can read.
   if (dest.kind === 'siteSection' && dest.section === 'site-shopify') {
-    if (isShopifyConnection(state.site.shopify)) return 'fixed';
-    return websiteShopProblems(state, trees).length ? 'open' : 'gone';
+    const unconnected = { ...state, site: { ...state.site, shopify: undefined } };
+    if (!websiteShopProblems(unconnected, trees).length) return 'gone';
+    return isShopifyConnection(state.site.shopify) ? 'fixed' : 'open';
   }
   // Only an SEO finding leads to a page's settings, a post or an element; an export note never does.
   if (dest.kind !== 'form') return null;

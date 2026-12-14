@@ -202,9 +202,10 @@ describe('the one note before a publish and after an export (#5881)', () => {
       message: `The site is not connected to a Shopify store, so visitors will see no products in the ${SECTIONS.length} shop sections on Pricing. The sample products show only in the editor. Connect a store in Site settings › Shopify store.`,
       destination: { kind: 'siteSection', section: 'site-shopify' }
     });
-    expect(shopUnconnectedNote(showcase({ provider: 'shopify', connectionId: 'x' }))?.message).toMatch(
-      /^The site’s Shopify connection cannot be used, so visitors/
-    );
+    expect(shopUnconnectedNote(showcase({ provider: 'shopify', connectionId: 'x' }))).toEqual({
+      message: expect.stringMatching(/^The site’s Shopify connection cannot be used, so visitors/),
+      destination: { kind: 'siteSection', section: 'site-shopify' }
+    });
   });
 
   it('names the first places a large shop is on and counts the rest', () => {
@@ -222,7 +223,22 @@ describe('the one note before a publish and after an export (#5881)', () => {
     const where = (n: number) => / shop sections on (.*?)\. The sample/.exec(shopUnconnectedNote(grown(n))!.message)![1];
     expect(where(1)).toBe('Pricing and Shelf 0');
     expect(where(3)).toBe('Pricing, Shelf 0, Shelf 1 and Shelf 2');
+    expect(where(4)).toBe('Pricing, Shelf 0, Shelf 1 and 2 more places');
     expect(where(5)).toBe('Pricing, Shelf 0, Shelf 1 and 3 more places');
+  });
+
+  it('says one section as one, and counts only those on the website, the shared header’s among them', () => {
+    const s = showcase();
+    const search = defOf(s, 'shop.search').id;
+    const drafted = applyOperations(s, [{ type: 'page.update', pageId: pageOf(s), draft: true }]).state;
+    const header: OwnerRef = { kind: 'shell', id: 'header' };
+    const one = applyOperations(drafted, [{ type: 'node.insert', owner: header, parentId: null, definitionId: search }]).state;
+    expect(shopUnconnectedNote(one)!.message).toMatch(/ no products in the shop section on the shared header\. The sample/);
+    const two = applyOperations(one, [
+      { type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, definitionId: search }
+    ]).state;
+    const home = s.pages[s.site.homePageId].title;
+    expect(shopUnconnectedNote(two)!.message).toContain(` in the 2 shop sections on ${home} and the shared header. `);
   });
 
   it('says nothing with a store connected, on a site with no shop, for a draft alone, or with the check turned off', () => {
@@ -234,6 +250,9 @@ describe('the one note before a publish and after an export (#5881)', () => {
     expect(shopUnconnectedNote(draft)).toBeNull();
     const off = { ...s, manifest: { ...s.manifest, healthRules: { [SHOPIFY_UNCONNECTED]: 'off' } } } as ProjectState;
     expect(shopUnconnectedNote(off)).toBeNull();
+    // At another level it is still said.
+    const info = { ...s, manifest: { ...s.manifest, healthRules: { [SHOPIFY_UNCONNECTED]: 'info' } } } as ProjectState;
+    expect(shopUnconnectedNote(info)).not.toBeNull();
   });
 
   it('is one thing to review, never a stop, and none while the holding page is on', async () => {
@@ -276,6 +295,11 @@ describe('the one note before a publish and after an export (#5881)', () => {
     const note = shopUnconnectedNote(s)!;
     expect(noteState(s, note, [])).toBe('open');
     expect(noteState(connect(s), note, [])).toBe('fixed');
-    expect(noteState(applyOperations(s, [{ type: 'page.update', pageId: pageOf(s), draft: true }]).state, note, [])).toBe('gone');
+    const drafted = applyOperations(s, [{ type: 'page.update', pageId: pageOf(s), draft: true }]).state;
+    expect(noteState(drafted, note, [])).toBe('gone');
+    // With a store too, no products are promised to visitors of a website with no shop.
+    expect(noteState(connect(drafted), note, [])).toBe('gone');
+    // Another section of Site settings is not the shop's.
+    expect(noteState(s, { message: 'x', destination: { kind: 'siteSection', section: 'site-endpoints' } }, [])).toBeNull();
   });
 });

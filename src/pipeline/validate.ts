@@ -2739,7 +2739,14 @@ export function shopUnconnectedNote(state: ProjectState): ExportNote | null {
   const problems = websiteShopProblems(state, trees);
   if (!problems.length) return null;
   const at = new Set(problems.map((d) => `${d.owner?.kind}:${d.owner?.id}`));
-  const places = trees.filter((t) => at.has(`${t.owner.kind}:${t.owner.id}`)).map((t) => t.label);
+  // Pages by their titles, one for pages that share it; the shared header and footer, and a collection's layouts, as parts.
+  const places = [
+    ...new Set(
+      trees
+        .filter((t) => at.has(`${t.owner.kind}:${t.owner.id}`))
+        .map((t) => (t.owner.kind === 'page' ? t.label : t.owner.kind === 'shell' ? `the shared ${t.owner.id}` : `the ${t.label}`))
+    )
+  ];
   const more = places.length - SHOP_PLACES_NAMED;
   const named = more > 1 ? [...places.slice(0, SHOP_PLACES_NAMED), `${more} more places`] : places;
   const where = named.length < 2 ? named[0] : `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
