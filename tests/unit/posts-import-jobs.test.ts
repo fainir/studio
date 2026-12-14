@@ -51,7 +51,10 @@ const board = (filled: { kiln: string; glaze: string }) =>
       'Glaze technician',
       'glaze-technician',
       APPLY,
-      meta('_filled', filled.glaze) + hiring('Clay Rooms') + meta('_remote_position', '1') + meta('_application', 'https://old.example/apply/')
+      meta('_filled', filled.glaze) +
+        hiring('Clay Rooms') +
+        meta('_remote_position', '1') +
+        meta('_application', 'https://old.example/apply/')
     ),
     item(3, 'Studio manager', 'studio-manager', APPLY, meta('_filled', '1') + meta('_application', 'jobs@old.example')),
     item(4, 'Weekend tutor', 'weekend-tutor', APPLY, meta('_filled', '') + meta('_company_name', 'Clay Rooms')),
@@ -125,7 +128,9 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
       '**Salary:** 32,000 GBP',
       'Apply by Friday.'
     ]);
-    expect(filled.notes[0]).toMatch(/^Its position was filled on the old site, which kept its page but no longer took applications\. It stays a draft/);
+    expect(filled.notes[0]).toMatch(
+      /^Its position was filled on the old site, which kept its page but no longer took applications\. It stays a draft/
+    );
     expect(filled.notes[1]).toBe(
       'Its job’s employer, location and salary are written at the top of its text, as the old site showed them: check them before the site goes live.'
     );
@@ -141,7 +146,12 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
 
     // The review names each held listing for the author.
     const plan = planPostImport(createStarterState('business', 'Studio', false), src, '2026-12-14');
-    expect(plan.posts.filter((p) => p.draft).map((p) => p.title)).toEqual(['Glaze technician', 'Studio manager', 'Summer intern', 'Packer']);
+    expect(plan.posts.filter((p) => p.draft).map((p) => p.title)).toEqual([
+      'Glaze technician',
+      'Studio manager',
+      'Summer intern',
+      'Packer'
+    ]);
   });
 
   it('leaves filled positions out of the index and the feed, and sees a position filled or reopened since', async () => {
