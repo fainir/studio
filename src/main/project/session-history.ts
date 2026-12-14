@@ -1076,12 +1076,14 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') failed++;
         }
       };
-      for (const f of drop.files)
+      // Not while History's file was missing as the project opened (#6424): a list back later may need them too.
+      for (const f of session.storedUnlisted ? [] : drop.files)
         if (!namesAsset(named, f) && (await session.sameAssetFile(drop.dir, f))) await remove(join(drop.dir, f.name), f.bytes);
       // Forgotten first, so a design state made later stores again what goes here even if a removal fails, and again
       // once they are gone, so a read outside the queue (storageInfo) that overlapped a removal is not cached.
       session.designCache.forget(drop.blobs.keys());
-      for (const [b, bytes] of drop.blobs) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
+      for (const [b, bytes] of drop.blobs)
+        if (!session.storedUnlisted?.has(b)) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
       session.designCache.forget(drop.blobs.keys());
       // The documents as saved (#6376), as History is left: storing again any text of theirs that went here.
       await session.keepSavedDocuments().catch(() => undefined);

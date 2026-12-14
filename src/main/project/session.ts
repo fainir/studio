@@ -2108,7 +2108,7 @@ export class ProjectSession extends EventEmitter {
         this.docs = nextDocs;
         this.history = history;
         // Read whole now, History is the session's to write again (#6424).
-        if (historyFile && this.historyUnread) {
+        if (Array.isArray(historyFile?.entries) && this.historyUnread) {
           this.historyUnread = false;
           this.openNotes = this.openNotes.filter((n) => n !== HISTORY_UNREADABLE);
         }

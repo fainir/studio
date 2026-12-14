@@ -665,7 +665,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         {
           writes: writes.map(({ path, blob, before }) => ({ path, blob, before })),
           deletes,
-          history: listed ?? undefined,
+          history: planned?.history,
           revision: session.revision + 1,
           ...(runMarker ? { runMarker } : {}),
           ...(opts.runFiles?.length ? { runFiles: opts.runFiles.map(({ path, from, to }) => ({ path, from, to })) } : {}),
@@ -821,9 +821,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
  * the journal is about to take its place.
  */
 export async function placeJournal(session: WritesHost, j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>) {
-  const [journal] = await stageWrites([
-    { path: session.local('journal.json'), data: toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal) }
-  ]);
+  const [journal] = await stageWrites([{ path: session.local('journal.json'), data: journalText(session, j) }]);
   try {
     if (await journal.replace(beforeReplace)) session.journalInPlace = true;
     await syncStaged([journal]);
@@ -855,9 +853,18 @@ export async function writeJournal(
   // Asked again before each Windows rename retry too: the journal is the run's decision, and what decided it must hold.
   return atomicWrite(
     session.local('journal.json'),
-    toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal),
+    journalText(session, j),
     beforeReplace ? { beforeReplace, retryCheck: beforeReplace } : {}
   );
+}
+
+/** A journal as written: one that History couldn't be read for (#6424) never has its History installed by recovery. */
+function journalText(session: WritesHost, j: Omit<Journal, 'schemaVersion'>): string {
+  return toJson({
+    schemaVersion: SCHEMA_VERSION,
+    ...j,
+    ...(j.history && session.historyUnread ? { historyHeld: true as const } : {})
+  } satisfies Journal);
 }
 
 /**
