@@ -47,14 +47,17 @@ export interface RedirectImportPlan {
 /** The longest an old address or a destination may be, as the operation takes it. */
 const LONGEST = 2000;
 
+/** A pasted line that names two addresses. */
+type NamedLine = Extract<ImportLine, { problem?: undefined }>;
+
 /**
  * `lines` in the order they go in: the paste's, but one that goes on through an old address later lines add, which no
  * page could have ("/été/"), comes after them, since its address is only kept as that one once it is there
  * (destinationPath). Lines for one old address, in any capitals, stay in the paste's order, so the first that can be
- * added has it. One that names the old address of a line waiting for it comes with that line (`round`): the two come back
- * round to each other, if that line can be added.
+ * added has it. One that closes a ring, each line going on to exactly the next one's old address and it to the first's,
+ * comes with them all (`ring`): they make a loop if every one of them can be added (canAdd).
  */
-function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{ l: ImportLine; round?: ImportLine }> {
+function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{ l: ImportLine; ring?: NamedLine[] }> {
   const fromOf = lines.map((l) => (l.problem === undefined ? normalizeOldAddress(oldAddressPath(state.site, l.from)) : null));
   const linesAt = new Map<string, number[]>();
   fromOf.forEach((from, i) => {
@@ -67,7 +70,7 @@ function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{
   const named = lines.map((l) =>
     l.problem === undefined ? oldAddressNamed(splitRedirectTarget(pastedDestination(state.site, l.to)).path) : null
   );
-  const order: Array<{ l: ImportLine; round?: ImportLine }> = [];
+  const order: Array<{ l: ImportLine; ring?: NamedLine[] }> = [];
   const waiting = new Set<number>();
   const placed = new Set<number>();
   // Walked with a list of its own rather than by calling itself: a paste can hold thousands of lines, each on from the last.
@@ -89,16 +92,20 @@ function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{
         continue;
       }
       open.pop();
-      waiting.delete(at);
       placed.add(at);
-      order.push({ l: lines[at], round: lines[there.find((j) => waiting.has(j) && fromOf[j] === old) ?? -1] });
+      // Those waiting are each held up by the next, down to this one.
+      const first = there.find((j) => j !== at && waiting.has(j));
+      const ring = first === undefined ? [] : [...waiting].slice([...waiting].indexOf(first));
+      const closed = ring.length > 0 && ring.every((j, n) => named[j] === fromOf[ring[(n + 1) % ring.length]]);
+      waiting.delete(at);
+      order.push({ l: lines[at], ...(closed ? { ring: ring.map((j) => lines[j] as NamedLine) } : {}) });
     }
   }
   return order;
 }
 
 /** The operation a line asks for. */
-const lineOp = (state: ProjectState, l: ImportLine): Op<'redirect.add'> => ({
+const lineOp = (state: ProjectState, l: NamedLine): Op<'redirect.add'> => ({
   type: 'redirect.add',
   from: oldAddressPath(state.site, l.from),
   to: pastedDestination(state.site, l.to),
@@ -106,7 +113,7 @@ const lineOp = (state: ProjectState, l: ImportLine): Op<'redirect.add'> => ({
 });
 
 /** Whether `state` can have what `l` asks for, whatever there is yet at the old address it goes on through. */
-function canAdd(state: ProjectState, l: ImportLine): boolean {
+function canAdd(state: ProjectState, l: NamedLine): boolean {
   const op = lineOp(state, l);
   if (!validateOperation(op).ok) return false;
   const { query, hash } = splitRedirectTarget(op.to!);
@@ -136,14 +143,14 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
   );
   const rows: ImportRow[] = [];
   const ops: Op<'redirect.add'>[] = [];
-  for (const { l, round } of importOrder(state, lines)) {
+  for (const { l, ring } of importOrder(state, lines)) {
     const at = { line: l.line, text: l.text };
     if (l.problem !== undefined) {
       rows.push({ ...at, problem: l.problem });
       yield;
       continue;
     }
-    if (round && canAdd(working, round)) {
+    if (ring?.every((r) => canAdd(working, r))) {
       const from = normalizeOldAddress(oldAddressPath(state.site, l.from));
       rows.push({
         ...at,

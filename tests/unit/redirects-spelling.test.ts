@@ -454,8 +454,16 @@ describe('an import of old addresses', () => {
     const on = imported('/été/ /île/\n/île/ /été/', kept);
     expect(on.rows).toEqual([expect.stringMatching(/^\/été\/ already sends visitors on/), '/île/']);
     expect(on.redirects![1]).toEqual({ from: '/île/', custom: true, to: '/été/' });
-    const unfit = imported('/été/ /île/#\n/île/ /été/');
-    expect(unfit.rows).toEqual([expect.stringMatching(/section/), '/île/']);
+    // Nor when a line on the way can't be added, wherever it is: the others can.
+    for (const suffix of ['#', '?']) {
+      expect(imported(`/été/ /île/${suffix}\n/île/ /été/`).rows).toEqual([expect.stringMatching(/section|query/), '/île/']);
+      const refused = expect.stringMatching(/section|query/);
+      expect(imported(`/été/ /île/\n/île/ /œuvre/${suffix}\n/œuvre/ /été/`).rows).toEqual(['/été/', refused, '/œuvre/']);
+    }
+    // Nor when one goes on to the next in other capitals, which is another address.
+    expect(imported('/été/ /île/\n/Île/ /été/').rows).toEqual(['/été/', '/Île/']);
+    // A line refused for its own reason says that one.
+    expect(imported('/été/ /île/\n/île/ /au-port/\n/île/ /été/').rows[2]).toMatch(/^\/île\/ already sends visitors on/);
     const taken = imported('/Au-Port/ /île/\n/île/ /Au-Port/');
     expect(taken.rows).toEqual([expect.stringMatching(/^\/au-port\/ is the address of the page/), '/île/']);
     expect(taken.redirects).toEqual([{ from: '/île/', custom: true, pageId: 'pg_port00001' }]);
