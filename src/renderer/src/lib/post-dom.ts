@@ -2156,16 +2156,12 @@ export function editTable(root: HTMLElement, edit: TableEdit): boolean {
     to = next.cells[Math.min(column, next.cells.length - 1)] ?? next.cells[next.cells.length - 1];
   } else if (edit === 'deleteColumn') {
     for (const r of rows) {
-      r.cells[column]?.remove();
-      // A short row whose only cell went is no row of the table any longer.
-      if (!r.cells.length) {
-        const section = r.parentElement!;
-        r.remove();
-        if (section !== table && !section.querySelector('tr')) section.remove();
-      }
+      const gone = r.cells[column];
+      // A short row whose only cell goes keeps its place as an empty cell of the same kind: its heading row stays one.
+      if (gone && r.cells.length === 1) gone.replaceWith(newCell(gone.tagName === 'TH' ? 'th' : 'td'));
+      else gone?.remove();
     }
-    to = tr.isConnected ? (tr.cells[Math.min(column, tr.cells.length - 1)] ?? null) : null;
-    to ??= table.querySelector('td, th');
+    to = tr.cells[Math.min(column, tr.cells.length - 1)];
   } else {
     // The block after the table takes the caret: the paragraph placeBlock left there, or a new one.
     let next = table.nextElementSibling;

@@ -2498,6 +2498,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // here through the menu (lib/plain-paste.ts).
     if (mod && e.shiftKey && !e.altKey && k === 'v') return void (e.preventDefault(), e.stopPropagation(), pastePlain());
     const el = root.current;
+    // Alt+F10 moves to the formatting toolbar with the caret left where it is: from a table's cell, where Tab moves between
+    // cells, it is how the keyboard reaches the Table menu for that cell (#5836).
+    if (el && e.altKey && !mod && !e.shiftKey && e.key === 'F10') {
+      const stop = [...(pageRef.current?.querySelectorAll<HTMLElement>('.post-tools button[tabindex="0"]') ?? [])].find(
+        (b) => b.offsetParent
+      );
+      if (stop) return void (e.preventDefault(), stop.focus());
+    }
     if (!el || mod || e.altKey) return;
     // Enter in a block of code is a new line (or, on its empty last line, a paragraph after it); in a paragraph of only
     // "```" or "---", it makes a block of code or a rule; at the end of a heading, it starts a plain paragraph; on a
@@ -3693,7 +3701,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   /** The Table menu, under the Table button while the caret is in a table: its rows and columns, as openStyles. */
   const openTable = (focusLast = false) => {
     const btn = pageRef.current?.querySelector<HTMLElement>('.post-tools [data-tool="table"]');
-    if (!btn) return;
+    if (!btn || !caretInTable()) return;
     let chosen = false;
     tableMenu.openAt(
       btn,
@@ -3706,6 +3714,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     );
   };
   const inTable = pressed.block === 'table';
+  // Where the caret is now, not as the toolbar last drew it: a selection that just moved may not have reached `pressed`.
+  const caretInTable = () => !!root.current && !!tableEdits(root.current);
   // Undo and Redo are the app's, in its header: while the writer is in front they run as the writer's own (they save what
   // was typed first, lib/post-draft), so the toolbar does not repeat them.
   const tools: Array<{
@@ -3770,7 +3780,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       id: 'table',
       label: 'Table',
       icon: <Table />,
-      run: () => (inTable ? openTable() : command(() => void insertTable(root.current!), 'Insert table')),
+      run: () => (caretInTable() ? openTable() : command(() => void insertTable(root.current!), 'Insert table')),
       more: true
     },
     {
@@ -3811,7 +3821,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           .flatMap((t, i, all) => [
             ...(i > 0 && t.gap && !all[i - 1].gap ? [{ separator: true } as MenuItem] : []),
             // In a table, what the Table menu holds stands in for Table (#5836): one menu never opens another.
-            ...(t.id === 'table' && inTable && !t.off
+            ...(t.id === 'table' && caretInTable() && !t.off
               ? tableItems((byPointer) => {
                   chosen = byPointer;
                 })
@@ -3856,7 +3866,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       return void openMoreTools();
     }
     // So does Table, while it is the menu of the table the caret is in.
-    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && buttons[from].dataset.tool === 'table' && inTable && editable) {
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && buttons[from].dataset.tool === 'table' && caretInTable() && editable) {
       e.preventDefault();
       return void openTable(e.key === 'ArrowUp');
     }

@@ -225,6 +225,7 @@ describe.skipIf(!browserInstalled)('changing the rows and columns of a post tabl
       <tr><td>Short</td></tr>
     </tbody></table><p><br></p></div><script>${script}</script>
     <script>
+    {
       window.state = ${JSON.stringify(state)};
       const t = [...document.querySelectorAll('td')].find((c) => c.textContent === 'Four').firstChild;
       const r = document.createRange();
@@ -232,6 +233,7 @@ describe.skipIf(!browserInstalled)('changing the rows and columns of a post tabl
       document.getElementById('body').focus();
       getSelection().removeAllRanges();
       getSelection().addRange(r);
+    }
     </script>`);
     expect(await edit('columnLeft')).toBe(true);
     // The short row has no cell there to move: it is left as it was.
@@ -244,6 +246,30 @@ describe.skipIf(!browserInstalled)('changing the rows and columns of a post tabl
     expect(await edit('deleteColumn')).toBe(true);
     expect(await caretCell()).toBe('Four');
     expect(await page.evaluate(`[...document.querySelectorAll('tr')].map((r) => r.cells.length)`)).toEqual([5, 1]);
+  });
+
+  it('keeps a short heading row as a heading row when its only cell is in the column deleted', async () => {
+    await page.setContent(`<!doctype html><div id="body" contenteditable="true"><table><thead><tr><th>Ferries</th></tr></thead><tbody>
+      <tr><td>Pier 7</td><td>09:00</td></tr>
+    </tbody></table><p><br></p></div><script>${script}</script>
+    <script>
+    {
+      window.state = ${JSON.stringify(state)};
+      const t = [...document.querySelectorAll('td')].find((c) => c.textContent === 'Pier 7').firstChild;
+      const r = document.createRange();
+      r.setStart(t, 0);
+      document.getElementById('body').focus();
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    }
+    </script>`);
+    expect(await edit('deleteColumn')).toBe(true);
+    expect(await caretCell()).toBe('09:00');
+    expect(await page.evaluate(`[...document.querySelectorAll('tr')].map((r) => [...r.cells].map((c) => c.tagName))`)).toEqual([
+      ['TH'],
+      ['TD']
+    ]);
+    expect(await read()).toEqual([{ type: 'table', head: true, rows: [[[]], [w('09:00')]] }]);
   });
 
   it('adds no column past the widest a table holds', async () => {
