@@ -123,6 +123,7 @@ import { resolveFontStack } from '@catalogue/fonts';
 import type { PresetStyles } from '@shared/style-preset';
 import { menuOffers, planMenus, type MenuOffer, type PlannedMenu } from './menus';
 import { WORDPRESS_USER_ID } from './wordpress-site';
+import { featuredLeftNote, picturesNotFoundNote } from '@shared/post-import-notes';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -429,6 +430,8 @@ export interface PostImportPlan {
     download?: string;
     downloadFailed?: true;
     file?: true;
+    /** It was its post's featured picture (#5953), which putting it back means setting again. */
+    featured?: true;
   }>;
   skipped: string[];
   /**
@@ -1814,8 +1817,8 @@ export function planPostImport(
         if (alt?.cut) notes.push(`Its featured picture’s description was shortened to ${TEXT_LIMITS.imageAlt} characters.`);
         if (alt?.text) featuredAlt = alt.text;
       } else {
-        missing.push(missingRow(p, p.featured, m));
-        notes.push(`Its featured picture (${m?.ref ?? p.featured}) was left out: ${m?.problem ?? 'it was not found'}.`);
+        missing.push({ ...missingRow(p, p.featured, m), featured: true });
+        notes.push(featuredLeftNote(m?.ref ?? p.featured, m?.problem ?? 'it was not found'));
         keepFeatured = true;
       }
     }
@@ -3470,10 +3473,7 @@ function pictureKeeper(
       notes.push(
         `${shortened === 1 ? 'A picture’s description or caption was' : `${shortened} pictures’ descriptions or captions were`} shortened to ${MAX_CAPTION} characters.`
       );
-    if (lost.size)
-      notes.push(
-        `${lost.size === 1 ? 'A picture it shows was' : `${lost.size} pictures it shows were`} not found in ${picturesIn}, so ${lost.size === 1 ? 'it was' : 'they were'} left out.`
-      );
+    if (lost.size) notes.push(picturesNotFoundNote(lost.size, picturesIn));
     // A web picture's reason names its host, so a text can bring any number of reasons: the first few are said.
     const reasons = [...skipped];
     for (const [problem, { first, pictures }] of reasons.slice(0, MAX_REASONS_NOTED)) {

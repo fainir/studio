@@ -15,7 +15,8 @@
     outline: none;
   }
   /* A heading reached from a count in the summary is where reading goes on, not a control: no box around it. */
-  .import-review-heading:focus {
+  .import-review-heading:focus,
+  .post-import-choice-title:focus {
     outline: none;
   }
   /* The label column holds still: choosing another way to import adds and drops rows, never moves the values. */
@@ -139,8 +140,9 @@
     width: 14px;
     height: 14px;
   }
-  /* Reached from the summary, a heading lands clear of the dialog's edge. */
-  .import-review-heading {
+  /* Reached from the summary, a heading (or a choice's title) lands clear of the dialog's edge. */
+  .import-review-heading,
+  .post-import-choice-title {
     scroll-margin-top: 12px;
   }
   .import-review-group.import-disclosure > summary {
@@ -396,7 +398,7 @@
   .post-import-choices {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
   .post-import-choices > .import-review-heading {
     margin-bottom: -2px;
@@ -414,9 +416,9 @@
   /* The question a choice answers, in reading ink: never quieter than the options under it. */
   .post-import-choice-title {
     margin: 0;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
-    line-height: 18px;
+    line-height: 20px;
     color: var(--text);
     overflow-wrap: anywhere;
   }
@@ -571,7 +573,7 @@
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    margin-top: 10px;
+    margin: 10px 0;
   }
   .post-import-download-apply .btn {
     flex: none;
@@ -996,16 +998,10 @@
   .import-review-group > .import-result-steps {
     margin: 0 0 8px;
   }
-  .import-result-menu {
-    margin-top: 16px;
-  }
-  /* Where to go next (#3779): a title, what is wrong with it if anything, and Open at the row's end. Long lists scroll. */
+  /* Where to go next (#3779): a title, what became of it or what is wrong with it, and Open at the row's end. The dialog
+     body is the one thing that scrolls: a long list folds behind its count instead (#5953). */
   .import-result-done {
     color: var(--green);
-  }
-  .post-import-places {
-    max-height: 240px;
-    overflow-y: auto;
   }
   .post-import-place {
     display: flex;
@@ -1022,9 +1018,57 @@
     font-weight: 500;
     overflow-wrap: anywhere;
   }
-  .post-import-place > span:first-child {
+  .post-import-place > :first-child {
     flex: 1 1 auto;
     min-width: 0;
+  }
+  /* A page's title over what became of it: its address, the old one that leads to it, or the choice made. */
+  .post-import-place-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .post-import-place-text > b {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .post-import-place-note {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .post-import-place-note:empty {
+    display: none;
+  }
+  /* What the import did to the site's menus, at reading size under its heading. */
+  .import-result-said {
+    margin: 0;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--text);
+  }
+  .post-import-place-note > .post-import-notes {
+    margin: 2px 0 0;
+  }
+  /* A picture left out, then each post or page it goes back in, with its Open, under its file's name and address. */
+  .post-import-picture-places {
+    margin: 4px 0 0;
+    padding: 0 0 0 12px;
+    list-style: none;
+  }
+  .post-import-picture-places > .post-import-place {
+    min-height: 28px;
+  }
+  .post-import-picture-places > .post-import-place + .post-import-place {
+    margin-top: 4px;
+  }
+  /* Where the old site had it, quieter than the file and the places it goes back in. */
+  .post-import-picture > .import-review-meta {
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .post-import-place > b + .muted {
     flex: 0 1 auto;

@@ -3591,7 +3591,7 @@ export interface PostImportPreview {
    * files they link to that are not imported (`file`), whose links keep their old addresses.
    */
   /** `notFound`: looked for where the import's pictures are and not there (`problem` says where), rather than left out for another reason. */
-  missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true }>;
+  missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true; featured?: true }>;
   /** How many pictures `missing` is of: it has a row for each place one goes. */
   missingCount: number;
   /** How many files `missing` is of (#3876), when any. */
@@ -3652,7 +3652,7 @@ export interface PostImportPreview {
     pictures: number;
     converted?: number;
     files?: number;
-    missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true }>;
+    missing: Array<{ post: string; ref: string; problem: string; notFound?: true; file?: true; featured?: true }>;
     missingCount: number;
     missingFileCount?: number;
     downloads?: PostImportDownloads;
@@ -3900,6 +3900,31 @@ export interface PostImportDestination {
   kind: 'post' | 'page';
   id: string;
   title: string;
+  /** A page's address on the site (#5953). */
+  route?: string;
+  /**
+   * A page's address on the old site, when it is another (#5953): `kept` when it now sends visitors to `route`, else
+   * it can't keep working (another page has it, say).
+   */
+  was?: { path: string; kept: boolean };
+  /** The starter page a page took the place of, by its title, at `route` (#3097). */
+  replaced?: string;
+  /** The old site's front page, put on the project's Home page (#2155). */
+  home?: true;
+}
+
+/** A picture left out of the import, once however many posts and pages show it (#5953): where each of them opens. */
+export interface PostImportPictureLeft {
+  /** Its file's name, and where the old site had it. */
+  file: string;
+  ref: string;
+  /** Why it was left out, as the review said it. */
+  problem: string;
+  in: PostImportDestination[];
+  /** Those of `in` it was the featured picture of, by `kind:id`, so putting it back there means setting it again. */
+  featuredIn?: string[];
+  /** Those of `in` whose text shows it, by `kind:id`: a post can have it as both. */
+  textIn?: string[];
 }
 
 /** Posts imported (see commitPostImport), with the history entry that undoes them. */
@@ -3922,6 +3947,13 @@ export interface PostImportResult {
   pages?: PostImportDestination[];
   /** The posts and pages that show without a picture: missing at the review, or one that could not be added (#3779). */
   pictureIssues?: PostImportDestination[];
+  /** The pictures the review left out, each once, with the posts and pages that show it (#5953). */
+  picturesLeft?: PostImportPictureLeft[];
+  /**
+   * The posts and pages the review asked to check, each with what reading it changed, as the review said it (#5953):
+   * the receipt keeps them on the list of what is left to do.
+   */
+  checks?: Array<PostImportDestination & { notes: string[] }>;
   /** How many old addresses the import kept working as redirects in Site settings (#3779). */
   redirects?: number;
   /** The WordPress menus put in place of the header's and footer's own links (#3706), by name. */
@@ -3934,7 +3966,7 @@ export interface PostImportResult {
    * The pictures that did not come through (the library refused them): the file, the posts that show it, and why;
    * `linked` for a file the posts link to (#3876), whose links go to the old site instead.
    */
-  notes?: Array<{ file: string; posts: string[]; reason: string; linked?: true }>;
+  notes?: Array<{ file: string; posts: string[]; reason: string; linked?: true; in?: PostImportDestination[] }>;
   /**
    * A plain website's own files (#4562): those added to Assets (its stylesheets' ZIP file, and the fonts and pictures
    * they use), by name, and each that could not be, with why.

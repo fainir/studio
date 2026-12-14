@@ -117,7 +117,19 @@ function unreadable(path: string, e: unknown): string {
 /** Where an imported post or page opens from the import's result (#3779). */
 const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestination => ({ kind: 'post', id: p.entryId, title: p.title });
 
-const pageDestination = (p: PostImportPlan['pages'][number]): PostImportDestination => ({ kind: 'page', id: p.pageId, title: p.title });
+/** A page also says where it is, the address it had and what it took the place of, so the result can confirm the review's choices (#5953). */
+const pageDestination = (p: PostImportPlan['pages'][number]): PostImportDestination => {
+  const was = p.oldPath && p.oldPath !== p.route ? { path: p.oldPath, kept: p.redirectFrom === p.oldPath } : undefined;
+  return {
+    kind: 'page',
+    id: p.pageId,
+    title: p.title,
+    route: p.route,
+    ...(was ? { was } : {}),
+    ...(p.replaces ? { replaced: p.replaces.title } : {}),
+    ...(p.intoHome ? { home: true as const } : {})
+  };
+};
 
 /** What a posts review read (#2132): its source, the collection it goes into, and the post types it offers. */
 interface PostReviewRead {
@@ -1702,15 +1714,30 @@ export class PostsImport {
           ...plan.posts.map((p) => [p.key, postDestination(p)] as const),
           ...plan.pages.map((p) => [p.key, pageDestination(p)] as const)
         ]);
+        // The pictures left out, each once with every post and page that shows it, in the review's order (#5953).
+        const picturesLeft = new Map<string, NonNullable<PostImportResult['picturesLeft']>[number]>();
         for (const m of plan.missing) {
           const at = m.key === undefined || m.file ? undefined : byKey.get(m.key);
           if (at) pictureIssues.set(`${at.kind}:${at.id}`, at);
+          if (m.file) continue;
+          // By its address, as the review lists them, so the two agree however the plan keys a picture.
+          const left = picturesLeft.get(m.ref) ?? {
+            file: m.ref.split(/[?#]/)[0].split('/').pop() || m.ref,
+            ref: m.ref,
+            problem: m.problem,
+            in: []
+          };
+          if (at && !left.in.some((d) => d.kind === at.kind && d.id === at.id)) left.in.push(at);
+          if (at && m.featured) (left.featuredIn ??= []).push(`${at.kind}:${at.id}`);
+          else if (at) (left.textIn ??= []).push(`${at.kind}:${at.id}`);
+          picturesLeft.set(m.ref, left);
         }
         // One pass over the plan for each file, however many references name it. A linked file that could not be added
         // leaves its links going to the old site, which shows nothing missing.
         for (const { note, keys } of refused.values()) {
           const shown = shownIn(keys);
           note.posts = shown.map((d) => d.title);
+          note.in = shown;
           if (!('linked' in note)) for (const at of shown) pictureIssues.set(`${at.kind}:${at.id}`, at);
         }
         if (!open()) return closed;
@@ -1790,6 +1817,21 @@ export class PostsImport {
           updatedPages,
           pages: plan.pages.map(pageDestination),
           pictureIssues: [...pictureIssues.values()],
+          ...(picturesLeft.size ? { picturesLeft: [...picturesLeft.values()] } : {}),
+          // What the review asked to check, kept for the receipt (#5953).
+          ...(() => {
+            const checks = [
+              ...plan.posts.map((p) => ({
+                ...postDestination(p),
+                notes: [p.draftReason ? `Kept as a draft: ${p.draftReason}.` : '', ...p.notes].filter(Boolean)
+              })),
+              ...plan.pages.map((p) => ({
+                ...pageDestination(p),
+                notes: [p.draftReason ? `Kept as a draft: ${p.draftReason}.` : '', ...p.notes].filter(Boolean)
+              }))
+            ].filter((c) => c.notes.length);
+            return checks.length ? { checks } : {};
+          })(),
           redirects,
           entryId: r.entryId,
           revision: r.revision,

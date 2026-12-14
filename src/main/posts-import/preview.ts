@@ -21,12 +21,13 @@ const distinct = (rows: PostImportPlan['missing']) => new Set(rows.map((m) => m.
 const missing = (plan: PostImportPlan) => {
   const fileCount = distinct(plan.missing.filter((m) => m.file));
   return {
-    missing: plan.missing.map(({ post, ref, problem, notFound, file }) => ({
+    missing: plan.missing.map(({ post, ref, problem, notFound, file, featured }) => ({
       post,
       ref,
       problem,
       ...(notFound ? { notFound } : {}),
-      ...(file ? { file } : {})
+      ...(file ? { file } : {}),
+      ...(featured ? { featured } : {})
     })),
     missingCount: distinct(plan.missing.filter((m) => !m.file)),
     ...(fileCount ? { missingFileCount: fileCount } : {})
