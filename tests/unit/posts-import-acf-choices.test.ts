@@ -387,4 +387,32 @@ describe('ACF select and radio choices (#6205)', () => {
     // A field of another type keeps its type alone.
     expect(acfSettingsKept(`a:2:{${s('type')}${s('text')}${s('default_value')}${s('secret')}}`)).toBe('a:1:{s:4:"type";s:4:"text";}');
   });
+
+  it('keeps every value of a repeated select, each with ACF’s label, as a list of choices (#6204)', async () => {
+    const twice = (id: number, title: string, slug: string, values: string[]) =>
+      home(id, title, slug, values.map((v) => meta('floor_label', v)).join('') + meta('_floor_label', 'field_floor'));
+    const file = wxr([twice(1, 'Grove cottage', 'grove-cottage', ['g', 'lg']), twice(2, 'Mill loft', 'mill-loft', ['lg']), ...definitions()]);
+    const { plan, state } = await importInto(createStarterState('business', 'Studio', false), file);
+    expect(postImportPreview('r', plan).customFields!.find((f) => f.key === 'floor_label')).toMatchObject({ type: 'enum', list: true });
+    const options = [NONE, { value: 'g', label: 'Ground floor' }, { value: 'lg', label: 'Lower ground' }];
+    expect(state.collections.posts.settings.fields!.floorLabel).toMatchObject({
+      type: 'list',
+      fields: { value: { type: 'enum', options } }
+    });
+    expect(entryNamed(state, 'Grove cottage').values.floorLabel).toMatchObject([{ value: 'g' }, { value: 'lg' }]);
+    expect(entryNamed(state, 'Mill loft').values.floorLabel).toMatchObject([{ value: 'lg' }]);
+    // A later import with a new choice takes it and its labels into the list's cell, and fills the same field.
+    const later = wxr([
+      twice(1, 'Grove cottage', 'grove-cottage', ['g', 'lg']),
+      acfField(902, 'field_floor', 'Floor', 'floor_label', settings('select', [...FLOOR, ['top', 'Top floor']])),
+      twice(3, 'Tower flat', 'tower-flat', ['top', 'g'])
+    ]);
+    const again = planPostImport(state, await read(later), '2026-12-15', { customFields: KEYS });
+    const next = applyOperations(state, planOperations(selectPlan(again, 'update'), new Map())).state;
+    expect(Object.keys(next.collections.posts.settings.fields!).filter((n) => n.startsWith('floorLabel'))).toEqual(['floorLabel']);
+    expect(next.collections.posts.settings.fields!.floorLabel).toMatchObject({
+      fields: { value: { options: [...options, { value: 'top', label: 'Top floor' }] } }
+    });
+    expect(entryNamed(next, 'Tower flat').values.floorLabel).toMatchObject([{ value: 'top' }, { value: 'g' }]);
+  });
 });
