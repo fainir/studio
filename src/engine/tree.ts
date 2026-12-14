@@ -354,10 +354,28 @@ function openBlocks(source: string, at: number): string[] {
   // What each names: an each block's item and index after its last `as`, a snippet's parameters.
   return open.map((b) => {
     if (b.kind !== 'each') return /\(([\s\S]*)\)/.exec(b.head)?.[1] ?? '';
-    // A keyed block's key, in brackets at its end, names nothing: it is read before looking for the last `as`.
+    // A keyed block's key, in brackets at its end, names nothing; the names follow the first `as` outside the list's own
+    // brackets and strings, so a cast inside the binding (`[link, kind = x as Kind]`) is still the binding's.
     const head = withoutKey(b.head);
-    return /\bas\b(?![\s\S]*\bas\b)([\s\S]*)$/.exec(head)?.[1] ?? '';
+    const at = bindingAt(head);
+    return at < 0 ? '' : head.slice(at);
   });
+}
+
+/** Where an each block's names start: just after its first `as` outside brackets and strings, or -1. */
+function bindingAt(head: string): number {
+  let depth = 0;
+  for (let i = 0; i < head.length; i++) {
+    const c = head[i];
+    if (c === '"' || c === "'" || c === '`') {
+      const q = head.indexOf(c, i + 1);
+      if (q < 0) return -1;
+      i = q;
+    } else if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') depth--;
+    else if (depth === 0 && /^as(?![\w$])/.test(head.slice(i)) && (i === 0 || !/[\w$.]/.test(head[i - 1]))) return i + 2;
+  }
+  return -1;
 }
 
 /** An each block's head without its key (`items as item, i (item.id)`), whose brackets may hold more brackets. */

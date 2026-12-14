@@ -446,6 +446,7 @@ describe('contact details keep their link with the visible address or number', (
       `{#each rows as actionLink}${marked}{/each}`,
       `{#each rows as actionLabel}<!-- {/each} -->${marked}{/each}`,
       `{#each routes as actionLink, i ('route as ' + i)}${marked}{/each}`,
+      `{#each routes as [actionLink, kind = fallback as Kind] (actionLink.target)}${marked}{/each}`,
       `<script>const opener = '<!--';</script>{#each routes as actionLink}<!-- note -->${marked}{/each}`,
       `<SoLink href="/x" link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
     ])
