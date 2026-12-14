@@ -44,7 +44,20 @@ The teacher runs on a host that serves the open weights through an OpenAI-compat
 | Together            | `https://api.together.xyz/v1`           | `TOGETHER_API_KEY`  | `moonshotai/Kimi-K3.1-Pro`, `deepseek-ai/DeepSeek-V4.1-Flash-1017`                                        |
 | DeepSeek            | `https://api.deepseek.com/v1`           | `DEEPSEEK_API_KEY`  | `deepseek-flash`                                                                                          |
 
-`SITEORIGIN_TEACHER_MODEL` picks the model and `SITEORIGIN_TEACHER_API_KEY` overrides the host's key. Only the hosts and
+A launch teaches in one of two modes, `SITEORIGIN_TEACHER_MODE`:
+
+| Mode | Teacher | For |
+| --- | --- | --- |
+| `strong` (default) | Kimi K3.1 Pro | Complex tasks: several pages, layout and design work, anything that takes judgment |
+| `fast` | DeepSeek V4.1 Flash | Simpler tasks: a text change, a setting, a single section, at a fraction of the cost |
+
+Either way the judge filters what it recorded afterwards (below), and each exported trajectory names its `teacher` and
+`teacherMode`. A script that drives the app picks the mode task by task (`teacher.mode` on a driver session).
+`SITEORIGIN_TEACHER_MODEL` names a model outright instead, and `SITEORIGIN_TEACHER_API_KEY` overrides the host's key.
+
+Only an open model may decide what trains a student. A script driven by an AI model can choose the mode, but if it is
+OpenAI's or Anthropic's model its judgment of which runs to keep is the selection of training data their terms
+forbid: leave that to the judge. Only the hosts and
 models in `src/shared/teacher-endpoints.ts` are accepted: Moonshot's own API is not one, since its terms forbid
 training a competing model, while the open weights run by another host carry no such limit. The teacher thinks at high
 effort, and its reasoning is sent back with each tool-call turn as these models require. A teacher launch sends every

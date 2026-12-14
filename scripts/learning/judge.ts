@@ -103,7 +103,10 @@ export async function readExistingVerdicts(file: string): Promise<VerdictRecord[
   return kept;
 }
 
-/** A verdict as the judge writes it, with what a later run reads of it. */
+/**
+ * A row that says which run of which trajectory it judged, and by which judge: the mark of a verdicts file. Whether its
+ * answer reads as one is decided when a verdict is picked for a run, as the export decides it.
+ */
 function isVerdictRow(v: unknown): v is VerdictRecord {
   const r = v as Partial<VerdictRecord> | null;
   return (
@@ -116,7 +119,7 @@ function isVerdictRow(v: unknown): v is VerdictRecord {
     typeof r.judge?.host === 'string' &&
     typeof r.judge.model === 'string' &&
     !!r.model &&
-    !('error' in readModelVerdict(r.model))
+    typeof r.model === 'object'
   );
 }
 

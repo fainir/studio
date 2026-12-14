@@ -26,13 +26,14 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Session, TEACHER_TARGET } from '../tests/driver/session.ts';
 import { isTeacherTarget, TEACHER_TARGETS, studentModel } from '../src/shared/ai-students.ts';
-import { readTeacherEndpoint } from '../src/shared/teacher-endpoints.ts';
+import { readTeacherEndpoint, TEACHER_MODES } from '../src/shared/teacher-endpoints.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const { values: opts } = parseArgs({
   options: {
     scripted: { type: 'boolean', default: false },
     target: { type: 'string', default: TEACHER_TARGET },
+    mode: { type: 'string', default: 'strong' },
 
     timeout: { type: 'string', default: '180' }
   }
@@ -42,7 +43,8 @@ const SCRIPTED = opts.scripted;
 if (SCRIPTED) delete process.env.SITEORIGIN_DRIVER_LIVE;
 if (!SCRIPTED && process.env.SITEORIGIN_DRIVER_LIVE !== '1')
   throw new Error('A live teacher smoke costs money: set SITEORIGIN_DRIVER_LIVE=1 and the teacher’s key, or pass --scripted.');
-const TEACHER = readTeacherEndpoint(process.env);
+if (!TEACHER_MODES.includes(opts.mode)) throw new Error(`Choose --mode from ${TEACHER_MODES.join(', ')}.`);
+const TEACHER = readTeacherEndpoint({ ...process.env, SITEORIGIN_TEACHER_MODE: opts.mode });
 if (!SCRIPTED && 'refused' in TEACHER) throw new Error(`The teacher can't be used: ${TEACHER.refused}`);
 if (!isTeacherTarget(opts.target)) throw new Error(`Choose --target from ${TEACHER_TARGETS.join(', ')}.`);
 // How long the run may take once the session is ready, as the driver's live limit allows (LIVE_LIMITS: up to 900 s).
@@ -67,7 +69,7 @@ mkdirSync(WORK, { recursive: true });
 const step = (s) => console.log(`- ${s}`);
 const session = new Session({
   parentDir: WORK,
-  teacher: { dir: RECORDINGS, target: opts.target, labels: { experiment: 'teacher-smoke' } }
+  teacher: { dir: RECORDINGS, target: opts.target, mode: opts.mode, labels: { experiment: 'teacher-smoke' } }
 });
 let n = 0;
 const ok = async (op, args, extra = {}) => {

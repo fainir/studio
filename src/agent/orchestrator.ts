@@ -1547,6 +1547,8 @@ export class Orchestrator extends ConversationStore {
     const clears = this.clears;
     if (this.switchingNow) await this.switched();
     const unreadable = { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    // A teacher launch (#4919) records one conversation a request: nothing is saved or forked for variations.
+    if (this.deps.teacher?.()) return { ok: false, message: TEACHER_NO_VARIATIONS };
     if (count !== 2 && count !== 3) return unreadable;
     if (typeof text !== 'string' || !context || typeof context !== 'object' || Array.isArray(context)) return unreadable;
     if (!text.trim()) return { ok: false, message: 'Say what to try first, then choose Try variations.' };
@@ -8114,6 +8116,9 @@ const TEACHER_ONLY_AUTHOR = 'This launch records teaching chats, so it takes req
 /** Teacher mode (#4919): a request the composer said stays on this computer, which the hosted teacher would take. */
 const TEACHER_NOT_ON_DEVICE =
   'This launch records teaching chats, and sends every chat to its teacher, an open model on a hosted service, never to a model on this computer. Choose another model in the composer to send it there.';
+/** Teacher mode (#4919): variations, which fork the conversation and save its request before any is sent. */
+const TEACHER_NO_VARIATIONS =
+  'This launch records teaching chats one at a time, so it does not try variations. Send the request on its own.';
 /** Teacher mode (#4919): a request that names another conversation. */
 const TEACHER_NO_CONVERSATIONS =
   'This launch records teaching chats, and a conversation named with @ would bring another model’s answers into this one. Send the request without naming a conversation.';

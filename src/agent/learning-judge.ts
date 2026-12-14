@@ -380,7 +380,10 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
     });
 
   // Copy the author may have asked to have rewritten (a rewrite named outside the copy itself) is the judge's to weigh.
-  const outside = words.replace(/```[\s\S]*?```/g, ' ').replace(/["“][^"”\n]*["”]/g, ' ');
+  // Only the spans taken as supplied copy (suppliedText's rule) are left out: a short quote is the author's instruction.
+  const outside = words
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/["“]([^"”\n]{8,})["”]/g, (all, inner: string) => (inner.trim().split(/\s+/).length >= 6 ? ' ' : all));
   const sure = !REWRITE.test(outside) || AS_WRITTEN.test(outside);
   const supplied = suppliedText(words);
   if (supplied.length && writes.length) {

@@ -19,7 +19,7 @@ import {
 import { applyVerdicts, type ExportResult, type StudentExample, type TrajectoryExample } from '@agent/learning-export';
 import type { WireMessage } from '@agent/student-wire';
 import { judgeRuns, parseJudgeArgs, readExistingVerdicts } from '../../scripts/learning/judge';
-import { KIMI_FIREWORKS, readTeacherEndpoint } from '@shared/teacher-endpoints';
+import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS, readTeacherEndpoint, teacherModeOf } from '@shared/teacher-endpoints';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -91,6 +91,8 @@ function trajectory(request: string, steps: Step[], reply = 'Done.', runId = 'r_
       studentModel: 'siteorigin-qwen4-35b-a3b',
       toolMode: 'page',
       focused: false,
+      teacher: { host: 'fireworks', model: KIMI_FIREWORKS },
+      teacherMode: 'strong',
       outcome: 'completed',
       repaired: false,
       masked: 0
@@ -305,6 +307,11 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Order online before noon.' }] }, result: ok }] }
     ]);
     expect(codedChecks(caption)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'veto' })]);
+    // A short quote is the author's instruction, not copy: a rewrite it names is still asked for.
+    const pass = trajectory('Give this paragraph a "shorten and simplify" pass: "We bake every loaf by hand before dawn."', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
+    ]);
+    expect(vetoes(pass)).toEqual([]);
     // "Unchanged" about another part, and "edit" for clarity, ask for a rewrite of the copy given.
     for (const ask of ['Keep the headline unchanged and shorten this for the intro:', 'Edit this paragraph for clarity:']) {
       const t = trajectory(`${ask}\n${request.split('\n').slice(1).join('\n')}`, [
@@ -566,6 +573,16 @@ describe('judging an export', () => {
     expect(calls).toBe(3);
   });
 
+  it('reads every verdict row as the export does, leaving whether its answer counts to when a run is picked', async () => {
+    const file = join(scratch(), 'verdicts.jsonl');
+    const base = { v: JUDGE_RUBRIC_VERSION, conversationId: 'c', digest: 'd', judge: { host: 'fireworks', model: KIMI_FIREWORKS } };
+    writeFileSync(
+      file,
+      `${JSON.stringify({ ...base, runId: 'r_a', model: keep })}\n${JSON.stringify({ ...base, runId: 'r_a', model: {} })}\n`
+    );
+    expect(await readExistingVerdicts(file)).toHaveLength(2);
+  });
+
   it('drops a line a stopped run left cut off, and ends the file with a line break, before adding to it', async () => {
     const row = (id: string) =>
       JSON.stringify({
@@ -662,6 +679,25 @@ describe('judging an export', () => {
     });
     expect(calls).toBe(2);
     expect(summary).toMatchObject({ judged: 0, pending: 2 });
+  });
+
+  it('teaches with the strong model or the fast one, as the launch chooses, and judges with the strong one', () => {
+    const key = { FIREWORKS_API_KEY: 'fw_test_value' };
+    expect(readTeacherEndpoint(key)).toMatchObject({ host: 'fireworks', model: KIMI_FIREWORKS });
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'strong' })).toMatchObject({ model: KIMI_FIREWORKS });
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' })).toMatchObject({ model: DEEPSEEK_FLASH_FIREWORKS });
+    expect(teacherModeOf({ host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS })).toBe('fast');
+    expect(teacherModeOf({ host: 'fireworks', model: KIMI_FIREWORKS })).toBe('strong');
+    // A model named outright wins over the mode; a mode the host has no model for, or no mode at all, is refused.
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast', SITEORIGIN_TEACHER_MODEL: KIMI_FIREWORKS })).toMatchObject({
+      model: KIMI_FIREWORKS
+    });
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'quick' })).toHaveProperty('refused');
+    const deepseek = { SITEORIGIN_TEACHER_BASE_URL: 'https://api.deepseek.com/v1', DEEPSEEK_API_KEY: 'ds_test_value' };
+    expect(readTeacherEndpoint({ ...deepseek, SITEORIGIN_TEACHER_MODE: 'fast' })).toMatchObject({ model: 'deepseek-flash' });
+    expect(readTeacherEndpoint(deepseek)).toHaveProperty('refused', expect.stringContaining('no strong teacher'));
+    // The judge is the strong model whatever mode the launch teaches in.
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' }, 'judge')).toMatchObject({ model: KIMI_FIREWORKS });
   });
 
   it('never sends an OpenAI or Anthropic key to an open model’s host', () => {

@@ -24,6 +24,7 @@ import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
 import { MockOpenAIServer } from '../unit/mock-openai-server.ts';
 import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '../../src/shared/ai-students.ts';
+import { TEACHER_MODES, type TeacherMode } from '../../src/shared/teacher-endpoints.ts';
 import { parseAction, raiseWindowKeys, runAction } from './act.ts';
 import type { WindowKey } from './act.ts';
 import {
@@ -216,6 +217,11 @@ export interface TeacherCapture {
    * attempt at a request the judge sent back, reruns.jsonl).
    */
   note?: string;
+  /**
+   * How it teaches (@shared/teacher-endpoints TeacherMode): `strong` (Kimi K3.1 Pro, the default) for a complex task,
+   * `fast` (DeepSeek V4.1 Flash) for a simple one. The script that drives the session chooses, task by task.
+   */
+  mode?: TeacherMode;
 }
 
 /**
@@ -265,7 +271,15 @@ export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
   if (teacher.note !== undefined && (typeof teacher.note !== 'string' || teacher.note.length > 2000))
     throw new DriverError('BAD_REQUEST', 'A teacher note is text of at most 2,000 characters.');
   const note = teacher.note?.trim();
-  return { dir: resolved, labels, ...(teacher.target ? { target: teacher.target } : {}), ...(note ? { note } : {}) };
+  if (teacher.mode !== undefined && !TEACHER_MODES.includes(teacher.mode))
+    throw new DriverError('BAD_REQUEST', `Choose teacher.mode from ${TEACHER_MODES.join(', ')}.`);
+  return {
+    dir: resolved,
+    labels,
+    ...(teacher.target ? { target: teacher.target } : {}),
+    ...(note ? { note } : {}),
+    ...(teacher.mode ? { mode: teacher.mode } : {})
+  };
 }
 
 /**
@@ -355,6 +369,7 @@ export function sessionLaunch(
       if (TEACHER_KEYS.includes(name)) keys.push(value);
     }
   if (teacher.note) env.SITEORIGIN_TEACHER_NOTE = teacher.note;
+  if (teacher.mode) env.SITEORIGIN_TEACHER_MODE = teacher.mode;
   Object.assign(env, {
     SITEORIGIN_LEARNING: '1',
     SITEORIGIN_LEARNING_DIR: teacher.dir,

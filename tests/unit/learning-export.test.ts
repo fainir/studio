@@ -551,6 +551,8 @@ describe('hosted teacher export (#4922)', () => {
     expect(r.trajectories).toHaveLength(1);
     expect(r.trajectories[0].turns.map((t) => t.lossWeight)).toEqual([0, 1, 1]);
     expect(r.trajectories[0].meta.masked).toBe(1);
+    // Which open model taught it, and in which mode.
+    expect(r.trajectories[0].meta).toMatchObject({ teacher: TEACHER_ID, teacherMode: 'strong' });
     // A router example labels every tool the run used: not one with a step it does not train.
     expect(r.routerExamples).toHaveLength(0);
     expect(r.report.routerSkippedBy).toEqual({ masked_turns: 1 });

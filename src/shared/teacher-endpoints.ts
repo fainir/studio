@@ -14,6 +14,14 @@ import { localKeyProblem } from './local';
 
 export type TeacherHostId = 'fireworks' | 'together' | 'deepseek';
 
+/**
+ * How a launch teaches, chosen per launch (SITEORIGIN_TEACHER_MODE, or a driver session's `teacher.mode`): `strong`, the
+ * most capable open model (Kimi K3.1 Pro), for complex tasks; `fast`, DeepSeek V4.1 Flash, for simpler ones at a
+ * fraction of the cost. Either way the judge filters what it recorded afterwards.
+ */
+export type TeacherMode = 'strong' | 'fast';
+export const TEACHER_MODES: readonly TeacherMode[] = ['strong', 'fast'];
+
 export interface TeacherHost {
   id: TeacherHostId;
   name: string;
@@ -22,6 +30,8 @@ export interface TeacherHost {
   keyEnv: string;
   /** The models this host serves that may teach, and those that may judge, by the IDs the host gives them. */
   teachers: readonly string[];
+  /** The model that teaches in each mode on this host, where it serves one. */
+  modes: Partial<Record<TeacherMode, string>>;
   judges: readonly string[];
 }
 
@@ -35,6 +45,7 @@ export const TEACHER_HOSTS: readonly TeacherHost[] = [
     baseURL: 'https://api.fireworks.ai/inference/v1',
     keyEnv: 'FIREWORKS_API_KEY',
     teachers: [KIMI_FIREWORKS, DEEPSEEK_FLASH_FIREWORKS],
+    modes: { strong: KIMI_FIREWORKS, fast: DEEPSEEK_FLASH_FIREWORKS },
     judges: [KIMI_FIREWORKS, DEEPSEEK_FLASH_FIREWORKS]
   },
   {
@@ -43,6 +54,7 @@ export const TEACHER_HOSTS: readonly TeacherHost[] = [
     baseURL: 'https://api.together.xyz/v1',
     keyEnv: 'TOGETHER_API_KEY',
     teachers: ['moonshotai/Kimi-K3.1-Pro', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'],
+    modes: { strong: 'moonshotai/Kimi-K3.1-Pro', fast: 'deepseek-ai/DeepSeek-V4.1-Flash-1017' },
     judges: ['moonshotai/Kimi-K3.1-Pro', 'deepseek-ai/DeepSeek-V4.1-Flash-1017']
   },
   {
@@ -52,6 +64,7 @@ export const TEACHER_HOSTS: readonly TeacherHost[] = [
     baseURL: 'https://api.deepseek.com/v1',
     keyEnv: 'DEEPSEEK_API_KEY',
     teachers: ['deepseek-flash'],
+    modes: { fast: 'deepseek-flash' },
     judges: ['deepseek-flash', 'deepseek-v4-pro']
   }
 ];
@@ -60,6 +73,8 @@ export const TEACHER_ENV = {
   baseURL: 'SITEORIGIN_TEACHER_BASE_URL',
   model: 'SITEORIGIN_TEACHER_MODEL',
   key: 'SITEORIGIN_TEACHER_API_KEY',
+  /** `strong` or `fast` (TeacherMode): which of the host's models teaches, unless SITEORIGIN_TEACHER_MODEL names one. */
+  mode: 'SITEORIGIN_TEACHER_MODE',
   /** A note for the teacher alone, added to its system message (a hindsight note on a second attempt). */
   note: 'SITEORIGIN_TEACHER_NOTE'
 } as const;
@@ -95,6 +110,12 @@ const trimmed = (url: string) => url.trim().replace(/\/+$/, '');
 /** The host listed for `baseURL`, compared without a trailing slash, or undefined. */
 export const teacherHost = (baseURL: string): TeacherHost | undefined => TEACHER_HOSTS.find((h) => h.baseURL === trimmed(baseURL));
 
+/** The mode `id`'s model teaches in on its host, or null for one named outright that is neither. */
+export function teacherModeOf(id: TeacherEndpointId): TeacherMode | null {
+  const modes = TEACHER_HOSTS.find((h) => h.id === id.host)?.modes ?? {};
+  return TEACHER_MODES.find((m) => modes[m] === id.model) ?? null;
+}
+
 /** Whether `id` names a host and model listed for `role`. */
 export function isApprovedEndpoint(id: unknown, role: 'teacher' | 'judge' = 'teacher'): id is TeacherEndpointId {
   if (!id || typeof id !== 'object') return false;
@@ -114,12 +135,16 @@ export function readTeacherEndpoint(
 ): TeacherEndpoint | { refused: string } {
   const vars = role === 'teacher' ? TEACHER_ENV : JUDGE_ENV;
   const baseURL = trimmed(env[vars.baseURL]?.trim() || DEFAULT_TEACHER.baseURL);
-  const model = env[vars.model]?.trim() || DEFAULT_TEACHER.model;
   const host = teacherHost(baseURL);
   if (!host)
     return {
       refused: `${vars.baseURL} must be one of ${TEACHER_HOSTS.map((h) => h.baseURL).join(', ')}: only open models on those hosts may ${role === 'teacher' ? 'teach' : 'judge'}.`
     };
+  // A teacher's mode picks the host's model for it; the judge is the strong model unless named.
+  const mode = (role === 'teacher' ? env[TEACHER_ENV.mode]?.trim() : '') || 'strong';
+  if (!TEACHER_MODES.includes(mode as TeacherMode)) return { refused: `${TEACHER_ENV.mode} must be one of ${TEACHER_MODES.join(', ')}.` };
+  const model = env[vars.model]?.trim() || host.modes[mode as TeacherMode];
+  if (!model) return { refused: `${host.name} serves no ${mode} teacher: name one with ${vars.model}, or choose another host.` };
   const models = role === 'teacher' ? host.teachers : host.judges;
   if (!models.includes(model)) return { refused: `${vars.model} must be one of ${models.join(', ')} on ${host.name}.` };
   const key = env[vars.key]?.trim() || env[host.keyEnv]?.trim();

@@ -17,7 +17,7 @@ import { canonicalJson } from '@catalogue/starter-mark';
 import { recordedEditorContext } from './editor-message';
 import { InvalidStudentCall, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
-import { isApprovedEndpoint } from '@shared/teacher-endpoints';
+import { isApprovedEndpoint, teacherModeOf, type TeacherEndpointId, type TeacherMode } from '@shared/teacher-endpoints';
 import {
   codedChecks,
   combineVerdict,
@@ -292,6 +292,9 @@ export interface TrajectoryExample {
     studentModel: string;
     toolMode: string;
     focused: boolean;
+    /** The open model that taught the run, and the mode it teaches in (`strong` or `fast`, null for one named outright). */
+    teacher: TeacherEndpointId | null;
+    teacherMode: TeacherMode | null;
     outcome: string;
     repaired: boolean;
     /** Steps kept with no weight (lossWeight 0). */
@@ -1141,6 +1144,11 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         studentModel: str(kept[0].teacher.studentModel) ?? studentModel(target),
         toolMode: str(kept[0].teacher.toolMode) ?? '',
         focused: kept[0].teacher.focused === true,
+        // The open model that taught, and the mode it teaches in: a strong model's runs and a fast one's can be told apart.
+        teacher: isApprovedEndpoint(kept[0].teacher.endpoint)
+          ? { host: kept[0].teacher.endpoint.host, model: kept[0].teacher.endpoint.model }
+          : null,
+        teacherMode: isApprovedEndpoint(kept[0].teacher.endpoint) ? teacherModeOf(kept[0].teacher.endpoint) : null,
         outcome,
         repaired: steps.some((t) => t.repaired),
         masked: steps.filter((t) => t.lossWeight === 0).length

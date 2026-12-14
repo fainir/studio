@@ -130,6 +130,14 @@ describe("a teacher session's open model (#4919)", () => {
     expect(() => parseTeacher({ ...teacher, note: 'x'.repeat(2001) })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
     expect(parseTeacher({ ...teacher, note: 'x'.repeat(2000) }).note).toHaveLength(2000);
   });
+
+  it('teaches in the mode the session chooses, and in no mode it does not know', () => {
+    expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, mode: 'fast' }), base: ambient }).env.SITEORIGIN_TEACHER_MODE).toBe(
+      'fast'
+    );
+    expect(sessionLaunch(paths, { teacher: parseTeacher(teacher), base: ambient }).env.SITEORIGIN_TEACHER_MODE).toBeUndefined();
+    expect(() => parseTeacher({ ...teacher, mode: 'quick' as never })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+  });
 });
 
 describe('a teacher capture', () => {

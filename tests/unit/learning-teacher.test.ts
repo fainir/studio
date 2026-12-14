@@ -982,6 +982,15 @@ describe("teacher mode's destination (#4919)", () => {
     expect(wanted).toEqual([TEACHER_RECIPIENT, TEACHER_RECIPIENT]);
   });
 
+  it('tries no variations, which would save and fork the request before anything is sent', async () => {
+    const { orch, wanted } = await setup(() => TEACHER_RECIPIENT);
+    const ctx = { pageId: null, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 } as unknown as ChatContext;
+    const r = await orch.tryVariations('Make the hero bolder', ctx, 2);
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('does not try variations') });
+    expect(orch.conversation?.messages ?? []).toEqual([]);
+    expect(wanted).toEqual([]);
+  });
+
   it('sends nothing the composer said would stay on this computer, as the teacher is a hosted model', async () => {
     const { wanted, send } = await setup(() => TEACHER_RECIPIENT);
     const r = await send('Say hello', { provider: 'local', model: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' });
