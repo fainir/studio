@@ -18,6 +18,7 @@ import type {
   PostImportComparison,
   PostImportDestination,
   PostImportExisting,
+  PostImportFieldKind,
   PostImportKeepResult,
   PostImportIntoHome,
   PostImportKind,
@@ -187,8 +188,17 @@ interface PostReviewRead {
    */
   customFields: string[];
   chosenFields: string[];
-  /** The ticked fields it changes to the kind the export says (#6144), kept through a read that doesn't choose again. */
-  convertFields: string[];
+  /**
+   * The custom fields whose field this review shows of another kind than the export says (#6144), each with the
+   * export's kind: the only ones a choice may change.
+   */
+  conflicts: Record<string, PostImportFieldKind>;
+  /**
+   * The fields chosen to be changed to the export's kind (#6144), each with the kind it was chosen for: kept through a
+   * read that doesn't choose again, and through one that doesn't show them, so choosing those types again brings the
+   * choice back. One the review showed it couldn't change is let go of.
+   */
+  convertFields: Record<string, PostImportFieldKind>;
 }
 
 /** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
@@ -943,9 +953,17 @@ export class PostsImport {
     // A tick this review can't show (its post types aren't chosen now) stays as it was.
     const shown = new Set(pending.read.customFields);
     const fields = customFields ? [...customFields, ...pending.read.chosenFields.filter((k) => !shown.has(k))] : pending.read.chosenFields;
-    // The fields changed to the export's kind (#6144), among those offered; left out, those this review changes.
-    if (choices.convertFields?.some((k) => !fieldsOffered.has(k))) return { ok: false, message: 'Those custom fields can’t be changed.' };
-    const convertFields = choices.convertFields ?? pending.read.convertFields;
+    // The fields changed to the export's kind (#6144): only those this review shows of another kind, each for the kind
+    // it shows. A choice out of sight stays as it was; left out, every choice stays.
+    const { conflicts } = pending.read;
+    if (choices.convertFields?.some((k) => !Object.hasOwn(conflicts, k)))
+      return { ok: false, message: 'Those custom fields can’t be changed.' };
+    const convertFields = choices.convertFields
+      ? {
+          ...Object.fromEntries(Object.entries(pending.read.convertFields).filter(([k]) => !Object.hasOwn(conflicts, k))),
+          ...Object.fromEntries(choices.convertFields.map((k) => [k, conflicts[k]]))
+        }
+      : pending.read.convertFields;
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
@@ -969,12 +987,12 @@ export class PostsImport {
       pending.read,
       postTypes,
       () => generation === this.postReviews && this.postImport === pending,
-      { from: pending, ...(urls ? { download: urls } : {}) },
+      { from: pending, ...(urls ? { download: urls } : {}), convertFields },
       intoHome,
       replaceStarter,
       id,
       fields,
-      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, convertFields },
+      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null },
       pending.password
     );
     pending.reading = planned;
@@ -1016,7 +1034,7 @@ export class PostsImport {
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
-    again?: { from: PendingPostImport; download?: string[] },
+    again?: { from: PendingPostImport; download?: string[]; convertFields?: Record<string, PostImportFieldKind> },
     /** The old site's front page goes on the Home page (#2155), below its sections or in their place (#5311). */
     intoHome: PostImportIntoHome = false,
     /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
@@ -1320,7 +1338,7 @@ export class PostsImport {
         ...(intoHome ? { frontPage: intoHome === 'replace' ? ('replace' as const) : ('home' as const) } : {}),
         ...(replaceStarter.length ? { replaceStarter } : {}),
         ...(customFields.length ? { customFields } : {}),
-        ...(choices.convertFields?.length ? { convertFields: choices.convertFields } : {}),
+        ...(again?.convertFields && Object.keys(again.convertFields).length ? { convertFields: again.convertFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),
         starting: this.peers.lifecycle.starterSettings(file),
         ...(choices.content === false ? { content: false } : {})
@@ -1408,7 +1426,14 @@ export class PostsImport {
             : {}),
           customFields: (preview.customFields ?? []).map((f) => f.key),
           chosenFields: customFields,
-          convertFields: (preview.customFields ?? []).filter((f) => f.conflict?.conversion?.chosen).map((f) => f.key)
+          conflicts: Object.fromEntries((preview.customFields ?? []).flatMap((f) => (f.conflict ? [[f.key, f.conflict.kind]] : []))),
+          // Each choice the review shows it couldn't make is let go of; the rest stay, made or out of sight.
+          convertFields: Object.fromEntries(
+            Object.entries(again?.convertFields ?? {}).filter(([k, kind]) => {
+              const shown = preview.customFields?.find((f) => f.key === k)?.conflict;
+              return !(shown?.conversion && shown.kind === kind && !shown.conversion.chosen);
+            })
+          )
         },
         own,
         site,
@@ -1739,7 +1764,11 @@ export class PostsImport {
     const updatedPages = plan.pages.length - newPages;
     // The old site's settings and its latest posts on Home come on their own too (#3705).
     const nothing = (assetIds: Map<string, string>) =>
-      !plan.posts.length && !plan.pages.length && !plan.homePosts && !settingsUpdate(plan, assetIds, s.state.site);
+      !plan.posts.length &&
+      !plan.pages.length &&
+      !plan.homePosts &&
+      !plan.customFields?.changes?.length &&
+      !settingsUpdate(plan, assetIds, s.state.site);
     const none = (): PostImportResult =>
       !open()
         ? closed

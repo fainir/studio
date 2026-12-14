@@ -990,7 +990,13 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
         own: 'number' as const,
         acf: true as const,
         field: 'Move in',
-        conversion: { chosen, values: 2, example: { from: '20270115', to: '2027-01-15' }, unset: 1 }
+        conversion: {
+          chosen,
+          values: 2,
+          example: { from: '20270115', to: '2027-01-15' },
+          unset: 1,
+          uses: ['the filters and sort its index gives visitors']
+        }
       }
     });
     const pets = {
@@ -1027,7 +1033,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(
       await kinds
         .getByText(
-          'The values 2 entries have in it become a date (“20270115” → “2027-01-15”), and anything that shows Move in shows a date from then on. 1 entry without a value in it shows the new kind’s default instead.'
+          'The values 2 entries have in it become a date (“20270115” → “2027-01-15”), and anything that shows Move in shows a date from then on. So do the filters and sort its index gives visitors. 1 entry without a value in it shows the new kind’s default instead.'
         )
         .count()
     ).toBe(1);
@@ -1039,9 +1045,16 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       `window.__refresh = ${JSON.stringify({ ok: true, preview: preview(home, { id: 'r2', customFields: [field(true), pets] }) })}`
     );
     await page.getByRole('radio', { name: 'Change Move in to a date' }).check();
-    await page.waitForFunction('document.activeElement?.closest("[data-field-key=move_in]") != null', undefined, { timeout: 5000 });
+    await page.waitForFunction(
+      'document.activeElement?.closest("[data-field-key=move_in]") != null && document.activeElement.checked',
+      undefined,
+      { timeout: 5000 }
+    );
     expect(await page.getByRole('radio', { name: 'Change Move in to a date' }).isChecked()).toBe(true);
     expect(await page.getByTestId('post-import-fields').textContent()).toContain('Available from Date in 1 post, fills its field');
+    // The posts already here left as they are, the field change is still something to import.
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Change the field');
+    expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(false);
     await page.getByTestId('post-import-update').check();
     await page.getByTestId('post-import-confirm').click();
     await page.waitForFunction('window.__modal === null');

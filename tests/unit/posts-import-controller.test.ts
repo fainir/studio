@@ -2139,26 +2139,47 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     });
     if (!changed.ok) throw new Error(changed.message);
     expect(changed.preview.customFields?.[0]).toMatchObject({ type: 'string', conflict: { conversion: { chosen: true } } });
-    // Read again for something else, the field is still changed; an empty choice keeps it a number.
+    // Read again for something else, the field is still changed, and so it is once its post type is out of sight and
+    // back; an empty choice keeps it a number.
     const kept = await c.refreshPostImport(changed.preview.id, key(), ['portfolio']);
     if (!kept.ok) throw new Error(kept.message);
     expect(kept.preview.customFields?.[0].conflict?.conversion?.chosen).toBe(true);
-    const back = await c.refreshPostImport(kept.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: [] });
+    const hidden = await c.refreshPostImport(kept.preview.id, key(), ['post']);
+    if (!hidden.ok) throw new Error(hidden.message);
+    expect(hidden.preview.customFields ?? []).toEqual([]);
+    // Only a field this review shows of another kind can be changed.
+    expect(
+      await c.refreshPostImport(hidden.preview.id, key(), ['post'], undefined, false, [], undefined, { convertFields: ['tiers'] })
+    ).toEqual({ ok: false, message: 'Those custom fields can’t be changed.' });
+    const shown = await c.refreshPostImport(hidden.preview.id, key(), ['portfolio']);
+    if (!shown.ok) throw new Error(shown.message);
+    expect(shown.preview.customFields?.[0].conflict?.conversion?.chosen).toBe(true);
+    const back = await c.refreshPostImport(shown.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: [] });
     if (!back.ok) throw new Error(back.message);
     expect(back.preview.customFields?.[0]).toMatchObject({ type: 'number', conflict: { conversion: { chosen: false } } });
     const chosen = await c.refreshPostImport(back.preview.id, key(), ['portfolio'], undefined, false, [], undefined, {
       convertFields: ['tiers']
     });
     if (!chosen.ok) throw new Error(chosen.message);
-    expect(await c.commitPostImport(chosen.preview.id, key(), false, 'update')).toMatchObject({ ok: true });
-    const work = c.snapshot()!.state.collections.work;
-    expect(Object.keys(work.settings.fields ?? {})).toEqual(['tiers']);
-    expect(work.settings.fields?.tiers).toMatchObject({ type: 'string', label: 'Tiers' });
-    expect(
-      Object.values(work.entries)
+    // The posts already here left as they are, the field alone changes: each value it has becomes the same as text.
+    expect(await c.commitPostImport(chosen.preview.id, key(), false)).toMatchObject({ ok: true, imported: 0, updated: 0 });
+    const work = () => c.snapshot()!.state.collections.work;
+    const values = () =>
+      Object.values(work().entries)
         .map((e) => [e.title, e.values])
-        .sort()
-    ).toEqual([
+        .sort();
+    expect(Object.keys(work().settings.fields ?? {})).toEqual(['tiers']);
+    expect(work().settings.fields?.tiers).toMatchObject({ type: 'string', label: 'Tiers' });
+    expect(values()).toEqual([
+      ['Birthday cake', { tiers: '3' }],
+      ['Wedding cake', { tiers: '2' }]
+    ]);
+    // Updated from the export now, they take its words, with nothing left to choose.
+    const update = await review();
+    expect(update.customFields?.[0]).not.toHaveProperty('conflict');
+    expect(await c.commitPostImport(update.id, key(), false, 'update')).toMatchObject({ ok: true, updated: 2 });
+    expect(Object.keys(work().settings.fields ?? {})).toEqual(['tiers']);
+    expect(values()).toEqual([
       ['Birthday cake', { tiers: 'Three' }],
       ['Wedding cake', { tiers: 'Two' }]
     ]);

@@ -799,7 +799,11 @@ export function PostImportReviewModal({
       const group = [...(kindsRef.current?.querySelectorAll<HTMLElement>('[data-field-key]') ?? [])].find(
         (g) => g.dataset.fieldKey === key
       );
-      return (group ?? kindsRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
+      // Its choice gone from the new review, focus goes to the first choice left, else to the custom fields.
+      return (
+        (group ?? kindsRef.current)?.querySelector<HTMLInputElement>('input:checked') ??
+        fieldsRef.current?.querySelector<HTMLInputElement>('input:enabled')
+      )?.focus();
     }
     if (was.startsWith('starter:')) {
       const key = was.slice('starter:'.length);
@@ -1051,20 +1055,39 @@ export function PostImportReviewModal({
   const homePosts = !!preview.frontPage?.posts && preview.frontPage.into;
   // Settings alone: nothing of the posts and pages comes, and the import is named for them.
   const settingsOnly = !n && !updates && !pageUpdates && !newPages.length && (settingsReady.length > 0 || homePosts);
-  // Every post and page is already here, and the posts are skipped, with no setting or menu to bring (#3706): importing
-  // would do nothing.
+  // The fields an earlier import made that the import changes to the kind the export says (#6144): done whether the
+  // posts already here are updated or not.
+  const fieldChanges = convertedFields(preview).length;
+  // Only the fields change: nothing else comes.
+  const fieldsOnly =
+    !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu && !toStyles && fieldChanges > 0;
+  // Every post and page is already here, and the posts are skipped, with no setting, menu or field change to bring
+  // (#3706): importing would do nothing.
   const nothing =
-    !blocked && !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu && !toStyles;
-  // With nothing else to bring, Import brings the settings, or else the menus chosen.
+    !blocked &&
+    !n &&
+    !updates &&
+    !pageUpdates &&
+    !newPages.length &&
+    !settingsOnly &&
+    !headerMenu &&
+    !footerMenu &&
+    !toStyles &&
+    !fieldChanges;
+  // With nothing else to bring, Import brings the settings, or else the menus chosen, or else changes the fields.
   const confirmLabel =
     importLabel(n, updates, newPages.length, pageUpdates) ||
     (settingsOnly
       ? 'Import site settings'
-      : toStyles && !headerMenu && !footerMenu
-        ? 'Apply the site’s colors and fonts'
-        : headerMenu && footerMenu && headerMenu !== footerMenu
-          ? 'Import the WordPress menus'
-          : 'Import the WordPress menu');
+      : fieldsOnly
+        ? fieldChanges === 1
+          ? 'Change the field'
+          : `Change ${fieldChanges} fields`
+        : toStyles && !headerMenu && !footerMenu
+          ? 'Apply the site’s colors and fonts'
+          : headerMenu && footerMenu && headerMenu !== footerMenu
+            ? 'Import the WordPress menus'
+            : 'Import the WordPress menu');
   // Only what is already here is updated: Import says it updates.
   const updatesOnly = !n && !newPages.length && !settingsOnly && !!(updates || pageUpdates);
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
@@ -1303,11 +1326,13 @@ export function PostImportReviewModal({
         : r.menus
           ? ''
           : 'Nothing was imported: the project has these settings already.'
-      : !broughtAny && toStyles && !r.menus
-        ? 'Applied the colors and fonts the site’s stylesheets declare.'
-        : broughtAny || !r.menus
-          ? importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates, r.kept ?? 0)
-          : '';
+      : fieldsOnly
+        ? `Changed ${plural(fieldChanges, 'field', 'fields')} of ${preview.collection.name} to the kind the export says.`
+        : !broughtAny && toStyles && !r.menus
+          ? 'Applied the colors and fonts the site’s stylesheets declare.'
+          : broughtAny || !r.menus
+            ? importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates, r.kept ?? 0)
+            : '';
     if (!stays)
       toast(
         [said, leftOut, wpMenusSaid(r), indexMenuSaid(r, offer)].filter(Boolean).join(' '),
@@ -2432,7 +2457,7 @@ export function PostImportReviewModal({
                       ? `This export says ${f.label} is ${FIELD_VALUES[kind]}, but ${field}, the field it filled before, is ${FIELD_VALUES[own]}.`
                       : `${f.label} has values in this export that aren’t ${FIELD_VALUES[own]}, which ${field}, the field it filled before, is.`}
                   </p>
-                  {f.chosen && conversion && (
+                  {f.chosen && fields.includes(f.key) && conversion && (
                     <span className="post-import-options" role="radiogroup" aria-labelledby={`${id}-why`}>
                       {option(
                         <input
@@ -2466,6 +2491,8 @@ export function PostImportReviewModal({
                                 ? `${conversion.values === 1 ? 'The value an entry has' : `The values ${plural(conversion.values, 'entry has', 'entries have')}`} in it ${conversion.values === 1 ? 'becomes' : 'become'} ${FIELD_VALUES[kind]} (“${conversion.example.from}” → “${conversion.example.to}”)`
                                 : 'No entry has a value in it yet'
                             }, and anything that shows ${field} shows ${FIELD_VALUES[kind]} from then on.${
+                              conversion.uses?.length ? ` So do ${conversion.uses.join(' and ')}.` : ''
+                            }${
                               conversion.unset
                                 ? ` ${plural(conversion.unset, 'entry', 'entries')} without a value in it ${conversion.unset === 1 ? 'shows' : 'show'} the new kind’s default instead.`
                                 : ''

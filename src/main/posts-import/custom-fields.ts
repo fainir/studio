@@ -7,8 +7,8 @@ import { fieldValue } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
 import { applyOperations } from '@pipeline/apply';
 import { newFieldSchema } from '@shared/content';
-import { isCalendarDate } from '@shared/dates';
-import { validateOperation, type EditOperation } from '@shared/ops';
+import { isCalendarDate, isCalendarDateTime } from '@shared/dates';
+import { isLookupKey, validateOperation, type EditOperation } from '@shared/ops';
 import type { Collection, CollectionFieldSchema, LinkValue, ProjectState } from '@shared/types';
 import { ACF_TYPES, MAX_FIELD_CHARS, type CustomFieldType, type SourceField, type SourceFields } from './wordpress-fields';
 
@@ -53,6 +53,8 @@ export interface FieldConversion {
   example?: { from: string; to: string };
   /** How many entries with no value would show another default. */
   unset: number;
+  /** What else of the collection reads the field and follows its new kind (its index's filters, its cards' facts...). */
+  uses?: string[];
 }
 
 /** Text fields hold this many characters unless they say more. */
@@ -82,11 +84,13 @@ function compactDay(v: string): string | null {
 function readsAs(type: CustomFieldType, v: string): boolean {
   switch (type) {
     case 'number':
-      return NUMBER.test(v);
+      // No more digits than a number keeps: `999999999999999.99` would be rounded.
+      return NUMBER.test(v) && v.replace(/^-|\./g, '').replace(/^0+/, '').length <= 15;
     case 'boolean':
       return /^(1|0|true|false)$/i.test(v);
     case 'date':
-      return compactDay(v) !== null;
+      // A day and a time is a date too, for a date field that includes one (#6144).
+      return compactDay(v) !== null || isCalendarDateTime(v);
     case 'link':
       return webAddress(v);
     default:
@@ -103,8 +107,17 @@ const KIND_NAMES: Record<CustomFieldType, string> = {
   link: 'a web address'
 };
 
-/** The kinds of field an import makes, which a later import may fill again. */
+/** The kinds of field an import makes, which a later import may fill again, and may change one into. */
 const KINDS = new Set<string>(['string', 'number', 'boolean', 'date', 'link']);
+/** A choice takes plain text too: one an import made, or the author made, is filled with the values that are its options. */
+const FILLABLE = new Set<string>([...KINDS, 'enum']);
+
+/** The ACF kind every value of a key has, when they all have one: two ACF types may be the same kind of field. */
+function acfKind(k: { acf: Set<string>; untyped: boolean }): CustomFieldType | undefined {
+  if (k.untyped || !k.acf.size) return undefined;
+  const kinds = new Set([...k.acf].map((t) => ACF_TYPES[t]));
+  return kinds.size === 1 ? [...kinds][0] : undefined;
+}
 
 /** The kind of field values `values` read as when ACF doesn't say: the narrowest every one of them fits. */
 function inferType(values: string[]): CustomFieldType {
@@ -181,11 +194,9 @@ export function offerCustomFields(
       }
     }
   }
-  // Each key's kind: ACF's when every value has the same one (two post types may keep the same name as different
-  // fields), else the narrowest every value fits.
-  const typeOf = new Map(
-    [...found].map(([key, k]) => [key, k.acf.size === 1 && !k.untyped ? ACF_TYPES[[...k.acf][0]] : inferType(k.values)])
-  );
+  // Each key's kind: ACF's when every value has one of the same kind (two post types may keep the same name as
+  // different fields), else the narrowest every value fits.
+  const typeOf = new Map([...found].map(([key, k]) => [key, acfKind(k) ?? inferType(k.values)]));
   const baseOf = new Map(
     [...found.keys()].map((key) => {
       const base = fieldName(key);
@@ -196,31 +207,44 @@ export function offerCustomFields(
   for (const base of baseOf.values()) bases.set(base, (bases.get(base) ?? 0) + 1);
   const names = new Map<string, string>();
   const taken = new Set<string>();
-  // First the fields an earlier import made for these very keys, whatever kind this export says they are (#6144): one
-  // key is never two fields. Of several made for the same key, the one of the kind it says, else the first.
-  const made = new Map<string, string[]>();
-  for (const [name, f] of Object.entries(fields))
-    if (f.description && KINDS.has(f.type)) made.set(f.description, [...(made.get(f.description) ?? []), name]);
   const conflicts = new Map<string, NonNullable<CustomFieldOffer['conflict']>>();
-  for (const [key, k] of found) {
-    const mine = made.get(sourceNote(key))?.filter((n) => !taken.has(n));
-    if (!mine?.length) continue;
-    const kind = typeOf.get(key)!;
-    const name = mine.find((n) => fields[n].type === kind) ?? mine[0];
+  /**
+   * Key `key` fills the collection's field `name`, whatever kind this export says it is (#6144): one key is never two
+   * fields. Its values are read as the field's own kind. ACF saying it is another, or a value that isn't one of the
+   * field's, is the author's to settle: the field keeps its kind, or becomes the export's. A kind an import never makes
+   * (a choice) takes the values as text, as the field allows them, and is never changed.
+   */
+  const fill = (key: string, name: string) => {
     names.set(key, name);
     taken.add(name);
-    const own = fields[name].type as CustomFieldType;
-    if (own === kind) continue;
-    // Its values are read as the field's own kind. ACF saying it is another, or a value that isn't one of the field's,
-    // is the author's to settle: the field keeps its kind, or becomes the export's.
-    const acf = k.acf.size === 1 && !k.untyped;
-    if (acf || !k.values.every((v) => readsAs(own, v)))
-      conflicts.set(key, { kind, own, ...(acf ? { acf: true as const } : {}), field: fields[name].label || name });
-    typeOf.set(key, own);
+    const k = found.get(key)!;
+    const kind = typeOf.get(key)!;
+    const own = fields[name].type;
+    if (own === kind) return;
+    if (!KINDS.has(own)) return void typeOf.set(key, 'string');
+    const acf = acfKind(k) !== undefined;
+    if (acf || !k.values.every((v) => readsAs(own as CustomFieldType, v)))
+      conflicts.set(key, {
+        kind,
+        own: own as CustomFieldType,
+        ...(acf ? { acf: true as const } : {}),
+        field: fields[name].label || name
+      });
+    typeOf.set(key, own as CustomFieldType);
+  };
+  // First the fields an earlier import made for these very keys, whatever their kind. Of several made for the same
+  // key, the one of the kind it says, else the first.
+  const made = new Map<string, string[]>();
+  for (const [name, f] of Object.entries(fields))
+    if (f.description && FILLABLE.has(f.type)) made.set(f.description, [...(made.get(f.description) ?? []), name]);
+  for (const key of found.keys()) {
+    const mine = made.get(sourceNote(key))?.filter((n) => !taken.has(n));
+    if (mine?.length) fill(key, mine.find((n) => fields[n].type === typeOf.get(key)) ?? mine[0]);
   }
   // Then the rest, in the keys' own order, so the same keys always get the same names whatever order the export lists
-  // them in. A field already there is filled by its name alone when this key alone names it and it says nothing of where
-  // it came from: one with a hint may be an import's whose note the author changed, and another key's.
+  // them in. A field already there is filled by its name alone when this key alone names it, it is of the same kind and
+  // it says nothing of where it came from: one with a hint may be an import's whose note the author changed, and
+  // another key's. Filled, it takes this key's note (planOperations), and a later import knows it by that.
   const next = new Map<string, number>();
   for (const key of [...found.keys()].sort()) {
     if (names.has(key)) continue;
@@ -277,7 +301,7 @@ export function customFieldValue(offer: CustomFieldOffer, field: SourceField): s
   switch (offer.type) {
     case 'number': {
       // One the export says is another kind is taken only as it is (#6144): a code such as `00123` is no number.
-      if (offer.conflict && offer.conflict.kind !== offer.type && !NUMBER.test(v)) return undefined;
+      if (offer.conflict && offer.conflict.kind !== offer.type && !readsAs('number', v)) return undefined;
       const n = Number(v);
       return v && Number.isFinite(n) ? n : undefined;
     }
@@ -285,13 +309,14 @@ export function customFieldValue(offer: CustomFieldOffer, field: SourceField): s
       // ACF's true / false keeps 1 and 0.
       return /^(1|true)$/i.test(v) ? true : /^(0|false)$/i.test(v) ? false : undefined;
     case 'date':
-      return compactDay(v) ?? undefined;
+      // A day and a time goes in a date field that includes one (#6144): one that doesn't refuses it.
+      return compactDay(v) ?? (isCalendarDateTime(v) ? v : undefined);
     case 'link':
       // An address on the old site goes where the reader found it goes on the new one (#6136).
       return field.link ? { ...field.link } : webAddress(v) ? { type: 'url', target: v } : undefined;
     default:
-      // A word operations keep for themselves is never the value of a field they read as a key (one named `…Id`).
-      return /Id$/.test(offer.name) && (v === '__proto__' || v === 'constructor' || v === 'prototype') ? undefined : v;
+      // A word operations keep for themselves is never the value of a field they read as a key (one named `…Id`, `field`).
+      return isLookupKey(offer.name, v) ? undefined : v;
   }
 }
 
@@ -300,7 +325,9 @@ function storedText(v: unknown): string | undefined {
   if (typeof v === 'string') return v;
   if (typeof v === 'number') return String(v);
   if (typeof v === 'boolean') return v ? '1' : '0';
-  if (v && typeof v === 'object' && (v as LinkValue).type === 'url') return (v as LinkValue).target;
+  // A web address alone: a link that opens in a new tab, or says more of itself, is more than text keeps.
+  if (v && typeof v === 'object' && (v as LinkValue).type === 'url' && Object.keys(v).every((k) => k === 'type' || k === 'target'))
+    return (v as LinkValue).target;
   return undefined;
 }
 
@@ -347,6 +374,8 @@ export function fieldConversion(
   /** `v` as a value of the new kind, or undefined when it has none. */
   const asNew = (v: unknown, schema: CollectionFieldSchema): unknown => {
     const text = storedText(v);
+    // An empty date is a date's own blank: text left blank on purpose stays blank.
+    if (text === '' && kind === 'date') return '';
     if (text === undefined || !readsAs(kind, text)) return undefined;
     const next = customFieldValue({ ...offer, type: kind, conflict: undefined }, { value: text });
     if (next === undefined) return undefined;
@@ -388,12 +417,21 @@ export function fieldConversion(
     const v = e.values[name];
     const next = asNew(v, schema);
     if (next === undefined) {
-      blocked ??= `“${e.title}” has “${shown(v).slice(0, 60)}” in ${label}, which isn’t ${KIND_NAMES[kind]}.`;
+      blocked ??=
+        storedText(v) === undefined
+          ? `“${e.title}” has a link in ${label} with settings of its own, which ${KIND_NAMES[kind]} can’t keep.`
+          : `“${e.title}” has “${shown(v).slice(0, 60)}” in ${label}, which isn’t ${KIND_NAMES[kind]}.`;
       continue;
     }
     values[e.id] = next;
     example ??= { from: shown(v), to: shown(next) };
   }
+  // What else of the collection reads the field by its name: each follows its new kind, or is undone by it.
+  const reads = (v: unknown) => {
+    const json = JSON.stringify(v ?? null);
+    return json.includes(`"field.${name}"`) || json.includes(`"${name}"`);
+  };
+  const uses: string[] = [];
   if (!blocked) {
     // Tried as the import makes it: each value taken out, the field changed, and each put back as the new kind.
     const entries = Object.keys(values);
@@ -408,8 +446,19 @@ export function fieldConversion(
         if (!v.ok) throw new Error(v.message);
       }
       const after = applyOperations(state, ops).state.collections[id].settings;
-      const undone = FIELD_USES.filter(([k]) => JSON.stringify(after[k]) !== JSON.stringify(settings[k])).map(([, what]) => what);
+      // Against the settings as any change to the fields leaves them, so tidying what reads no field is no change.
+      let before = settings;
+      try {
+        before = applyOperations(state, [{ type: 'collection.update', collectionId: id, fields: settings.fields } as EditOperation]).state
+          .collections[id].settings;
+      } catch {
+        // Settings the engine can't keep as they are: compared as they are.
+      }
+      const undone = FIELD_USES.filter(([k]) => JSON.stringify(after[k]) !== JSON.stringify(before[k])).map(([, what]) => what);
       if (undone.length) blocked = `${settings.name} reads ${label} for ${undone.join(' and ')}, which changing its kind would undo.`;
+      else if (was.required && !(after.fields?.[name] as { required?: boolean } | undefined)?.required)
+        blocked = `${label} is required, which it can’t be as ${KIND_NAMES[kind]}.`;
+      else uses.push(...FIELD_USES.filter(([k]) => reads(settings[k])).map(([, what]) => what));
     } catch (e) {
       blocked = (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '');
     }
@@ -419,7 +468,8 @@ export function fieldConversion(
     ...(blocked ? { blocked } : {}),
     values: Object.keys(values).length,
     ...(example ? { example } : {}),
-    unset
+    unset,
+    ...(uses.length && !blocked ? { uses } : {})
   };
   return conversion.chosen ? { conversion, change: { name, schema, values } } : { conversion };
 }

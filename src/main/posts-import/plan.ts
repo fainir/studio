@@ -105,6 +105,7 @@ import {
   customFieldValue,
   fieldConversion,
   offerCustomFields,
+  sourceNote,
   type CustomFieldOffer,
   type FieldChange
 } from './custom-fields';
@@ -1324,8 +1325,11 @@ export function planPostImport(
     frontPage?: 'home' | 'replace';
     replaceStarter?: readonly string[];
     customFields?: readonly string[];
-    /** The ticked custom fields, by meta key, whose field an earlier import made is changed to the kind the export says (#6144). */
-    convertFields?: readonly string[];
+    /**
+     * The ticked custom fields whose field is changed to the kind the export says (#6144), by meta key, each with the
+     * kind it was chosen for: a field the export now says is yet another kind keeps its own.
+     */
+    convertFields?: Readonly<Record<string, CustomFieldOffer['type']>>;
     settings?: readonly PostImportSettingKey[];
     /** The settings an export's are brought over without being asked (#5966): a new project's that are still its starter's. */
     starting?: readonly PostImportSettingKey[];
@@ -2045,7 +2049,8 @@ export function planPostImport(
   const fieldChanges: FieldChange[] = [];
   for (const o of chosenFields) {
     if (!o.conflict || !existing) continue;
-    const { conversion, change } = fieldConversion(state, existing, o, !!opts.convertFields?.includes(o.key));
+    const asked = !!opts.convertFields && Object.hasOwn(opts.convertFields, o.key) && opts.convertFields[o.key] === o.conflict.kind;
+    const { conversion, change } = fieldConversion(state, existing, o, asked);
     o.conflict.conversion = conversion;
     if (!change) continue;
     fieldChanges.push(change);
@@ -5210,11 +5215,24 @@ export function planOperations(
       ([entryId, values]) => ({ type: 'entry.update', collectionId: plan.collection.id, entryId, values }) as EditOperation
     );
   };
+  // A field the author made that the posts fill by its name, saying nothing of where it came from, takes the key's note
+  // (#6144): a later import knows it by that, whatever kind it then says the key is.
+  const existingFields = plan.customFields?.existing ?? {};
+  const noted = (plan.customFields?.offers ?? []).filter(
+    (o) =>
+      o.chosen &&
+      o.existing &&
+      !(existingFields[o.name] as { description?: string } | undefined)?.description &&
+      plan.posts.some((p) => p.values && Object.hasOwn(p.values, o.name))
+  );
   const fields =
-    added.length || changes.length
+    added.length || changes.length || noted.length
       ? {
           fields: {
-            ...plan.customFields!.existing,
+            ...existingFields,
+            ...Object.fromEntries(
+              noted.map((o) => [o.name, { ...(existingFields[o.name] as Record<string, unknown>), description: sourceNote(o.key) }])
+            ),
             ...Object.fromEntries(changes.map((ch) => [ch.name, ch.schema])),
             ...Object.fromEntries(added.map((o) => [o.name, customFieldSchema(o)]))
           }
@@ -5228,7 +5246,7 @@ export function planOperations(
       ...fields,
       ...(addToNavigation ? { addToNavigation } : {})
     } as EditOperation);
-  else if (plan.taxonomies || added.length || changes.length) {
+  else if (plan.taxonomies || added.length || changes.length || noted.length) {
     ops.push(...changedValues(() => null));
     ops.push({
       type: 'collection.update',

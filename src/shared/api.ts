@@ -3611,6 +3611,8 @@ export interface PostImportCustomField {
       example?: { from: string; to: string };
       /** How many entries with no value in it would show another default. */
       unset: number;
+      /** What else of the collection reads the field and follows its new kind, as the review names each. */
+      uses?: string[];
     };
   };
 }
