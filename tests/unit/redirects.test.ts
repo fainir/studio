@@ -1164,6 +1164,17 @@ describe('which address a refusal is about (#5964)', () => {
     for (const from of refused) expect([from, details(s, add(from))]).toEqual([from, AT_OLD_ADDRESS]);
   });
 
+  it('marks an address in an archive folder for a page or entry, and not for an address to lead to', () => {
+    const s = site();
+    const from = '/blog/tag/retired/';
+    const home = s.site.pageOrder[0];
+    expect(refusal(s, { type: 'redirect.add', from, pageId: home })).toMatch(/can only lead to one of them/);
+    expect(details(s, { type: 'redirect.add', from, pageId: home })).toEqual(AT_OLD_ADDRESS);
+    expect(details(s, { type: 'redirect.add', from, entryId: 'en_winter' })).toEqual(AT_OLD_ADDRESS);
+    expect(refusal(s, add(from))).toMatch(/can only lead to one of them/);
+    expect(details(s, add(from))).toBeUndefined();
+  });
+
   it('leaves a refusal of where it goes unmarked, in the same words as the old address’s', () => {
     const s = site();
     expect(refusal(s, add('/spring_market/'))).toBe(refusal(s, add('/old-market/', '/spring_market/')));

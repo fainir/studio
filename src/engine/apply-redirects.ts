@@ -283,8 +283,12 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from))
     fail(`${from} already sends visitors on. Change where it goes instead.`, AT_OLD_ADDRESS);
   const target = redirectTarget(state, op, from);
+  // No page or entry can be chosen there, so only for an address typed is it about where it goes (#5964).
   if (vacant && !leadsToArchiveOf(state, vacant.collectionId, from, target.to))
-    fail(`${from} is inside the folders kept for ${vacant.label}, so it can only lead to one of them, such as ${vacant.index}.`);
+    fail(
+      `${from} is inside the folders kept for ${vacant.label}, so it can only lead to one of them, such as ${vacant.index}.`,
+      target.to === undefined ? AT_OLD_ADDRESS : undefined
+    );
   // One leading to a collection's archive page can be the collection's (an import's old category and tag addresses),
   // which follows it when it moves (see SiteRedirect.archiveOf). An archive page's address is never an old address, so
   // it ends a chain there and is no loop.
