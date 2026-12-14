@@ -77,6 +77,8 @@ export const VERSIONS_UNREADABLE =
   'The list of saved versions could not be read, so versions can’t be saved or deleted. It was left as it is.';
 export const VERSIONS_NEWER = 'The saved versions were made by a newer version of SiteOrigin Studio. Update the app to use them.';
 export const VERSION_DAMAGED = 'Part of this saved version is missing or damaged, so it can’t be restored.';
+/** A list that came back where none was read, as a sync service brings it late (#6381): kept, never replaced. */
+export const VERSIONS_RETURNED = 'The list of saved versions came back just now, so it was kept as it is. Try again.';
 export const VERSIONS_LINKED =
   'The saved versions folder in .siteorigin is a link rather than a folder of its own, so versions can’t be saved there.';
 
@@ -639,18 +641,25 @@ export class VersionStore {
   async putBuffer(buf: Buffer): Promise<string> {
     const h = sha(buf);
     if (await this.has(h, buf.length)) return h;
+    const fresh = await this.absent(h);
     await atomicWrite(this.objectPath(h), buf, STORE_FILE);
-    this.wrote(h);
+    if (fresh) this.wrote(h);
     this.sizes.set(h, buf.length);
     this.sized++;
     this.verified.delete(h);
     return h;
   }
 
-  /** An object this store has just written: its own, and collected unless a version comes to hold it. */
+  /**
+   * An object this store has just written where none was: its own, and collected unless a version comes to hold it. One
+   * written over a file already there (damaged, or arrived since the sizes were measured) may be a late list's.
+   */
   private wrote(h: string) {
     this.own.add(h);
     this.loose.add(h);
+  }
+  private async absent(h: string): Promise<boolean> {
+    return !(await fs.lstat(this.objectPath(h)).catch(() => null));
   }
 
   putText(content: string): Promise<string> {
@@ -687,6 +696,7 @@ export class VersionStore {
     }
     countMediaRead(buf.length);
     if (await this.has(h, buf.length)) return h;
+    const fresh = await this.absent(h);
     await ensureDir(this.objectDir);
     const tmp = join(this.objectDir, `.${randomBytes(6).toString('hex')}.tmp`);
     try {
@@ -715,7 +725,7 @@ export class VersionStore {
       throw e;
     }
     await syncDir(this.objectDir);
-    this.wrote(h);
+    if (fresh) this.wrote(h);
     this.sizes.set(h, buf.length);
     this.sized++;
     this.verified.delete(h);
@@ -740,8 +750,14 @@ export class VersionStore {
     if (this.problem) throw new Error(this.problem);
     // The list's own folders: renaming or deleting writes no object.
     await this.checkFolders(false);
+    // Where no list was read, one that has come back since is never written over (#6381): it is read instead.
+    const noList = async () => !(await fs.lstat(this.indexPath).catch(() => null));
+    let written: boolean;
     try {
-      await atomicWrite(this.indexPath, toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile), STORE_FILE);
+      written = await atomicWrite(this.indexPath, toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile), {
+        ...STORE_FILE,
+        ...(this.listed ? {} : { beforeReplace: noList })
+      });
     } catch (e) {
       // The new list may be on disk even so (only flushing its folder failed): whatever is there is what counts, so a
       // collection never takes what it names. The objects are as they were: their sizes stand, but each is checked
@@ -751,6 +767,11 @@ export class VersionStore {
         this.problem = VERSIONS_UNREADABLE;
       });
       throw e;
+    }
+    if (!written) {
+      await this.readIndex();
+      for (const v of this.versions) for (const h of localObjectsOf(v)) this.own.add(h);
+      throw new Error(VERSIONS_RETURNED);
     }
     // What the list held of this store's own and holds no longer is collected; what was in it only by being reused is not.
     const named = new Set(next.flatMap((v) => [...localObjectsOf(v)]));
@@ -921,6 +942,8 @@ export class VersionStore {
         }
         // In the order versions were saved, ahead of any saved meanwhile (to the plain store, with Git snapshots off).
         const at = this.versions.findIndex((v) => v.time > row.time);
+        // Its objects were written for it by the restore this records: deleting it later frees them.
+        for (const h of localObjectsOf(row)) this.own.add(h);
         await this.publish(at < 0 ? [...this.versions, row] : [...this.versions.slice(0, at), row, ...this.versions.slice(at)]);
       } catch (e) {
         return pending(e instanceof GitError ? gitSaveProblem(e) : (e as Error).message);

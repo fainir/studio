@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { VersionStore, VERSIONS_UNREADABLE, type SavedVersion } from '../../src/main/project/versions';
+import { VersionStore, VERSIONS_RETURNED, VERSIONS_UNREADABLE, type SavedVersion } from '../../src/main/project/versions';
 import { repositoryBytes } from '../../src/main/project/versions-git';
 
 const dirs: string[] = [];
@@ -228,6 +228,41 @@ describe('measuring what saved versions take (#4398)', () => {
     await store.publish(store.versions.filter((v) => v.id !== added.id));
     expect(await store.collect()).toBe('new page'.length);
     expect(readdirSync(objectsDir(dir)).sort()).toEqual(Object.values(old.docs).sort());
+  });
+
+  it('never writes over a list that came back after none was read, and reads it as loaded (#6381)', async () => {
+    const dir = project();
+    const store = storeOf(dir);
+    await store.load();
+    expect(store.listed).toBe(false);
+    // The list arrives late, as a sync service brings it.
+    const back = await saveVersion(storeOf(dir), 'Back', ['returned page']);
+    const list = join(dir, '.siteorigin', 'versions', 'versions.json');
+    const text = readFileSync(list, 'utf8');
+    await expect(saveVersion(store, 'New', ['new page'])).rejects.toThrow(VERSIONS_RETURNED);
+    expect(readFileSync(list, 'utf8')).toBe(text);
+    expect(store.versions.map((v) => v.id)).toEqual([back.id]);
+    // Deleting the version it names frees what only that version held, with what the refused save wrote.
+    await store.publish([]);
+    expect(await store.collect()).toBe('returned page'.length + 'new page'.length);
+  });
+
+  it('never takes an object that arrived after the sizes were measured for one it wrote (#6381)', async () => {
+    const dir = project();
+    const old = await saveVersion(storeOf(dir), 'Old', ['late page']);
+    const object = join(objectsDir(dir), Object.values(old.docs)[0]);
+    const bytes = readFileSync(object);
+    rmSync(join(dir, '.siteorigin', 'versions', 'versions.json'));
+    rmSync(object);
+    const store = storeOf(dir);
+    await store.load();
+    expect(await store.measureSizes()).toBe(true);
+    // Brought back after the measurement, with its list still to come.
+    writeFileSync(object, bytes);
+    const added = await saveVersion(store, 'New', ['late page']);
+    await store.publish(store.versions.filter((v) => v.id !== added.id));
+    expect(await store.collect()).toBe(0);
+    expect(readFileSync(object)).toEqual(bytes);
   });
 
   it('collects what a version listed as the store was loaded held, once it is deleted', async () => {

@@ -777,6 +777,23 @@ describe('saved versions', () => {
     expect(back.state.site.description).toBe('Boardwalk Archived 907');
   });
 
+  it('keeps a list put back after the project opened without it, rather than starting a new one (#6381)', async () => {
+    const { dir, s } = await make();
+    const pinned = await ok(s.saveVersion('Pinned'));
+    await ok(s.pinVersion(pinned.id!, true));
+    await s.close();
+    const list = join(dir, '.siteorigin/versions/versions.json');
+    const text = readFileSync(list, 'utf8');
+    rmSync(list);
+    const without = await reopen(dir);
+    // Back before the starting version is saved, as a sync service brings it a moment late.
+    writeFileSync(list, text);
+    expect(await without.recordStartingVersion()).toBe(false);
+    expect(readFileSync(list, 'utf8')).toBe(text);
+    expect(without.versionsInfo().list.map((v) => v.id)).toEqual([pinned.id]);
+    expect(without.recoveryNotes).toEqual([]);
+  });
+
   it('keeps the versions an older copy of the list does not name, and restores them once the current one is back (#6381)', async () => {
     const { dir, s } = await make();
     const first = await ok(s.saveVersion('First'));
