@@ -1507,7 +1507,7 @@ function fileAddress(address: string, base = 'https://page.invalid/a/b/c/d/e/f/g
   } catch {
     return null;
   }
-  const picture = /\.(?:avif|gif|jpe?g|png|webp)$/i.test(u.pathname);
+  const picture = /\.(?:avif|bmp|gif|hei[cf]|jfif|jpe?g|png|tiff?|webp)$/i.test(u.pathname);
   if (picture) for (const name of SAME_PICTURE) u.searchParams.delete(name);
   const whole = u.pathname.replace(/-\d+x\d+(\.\w+)$/, '$1').replace(/-scaled(\.\w+)$/, '$1');
   const rest = u.search + (picture ? '' : u.hash);

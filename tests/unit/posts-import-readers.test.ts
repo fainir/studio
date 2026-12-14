@@ -513,6 +513,7 @@ describe('the links around pictures (#5976)', () => {
     kept('https://old.example/map.jpg', 'src="dot.gif" srcset="/map.jpg 1x" data-srcset="/venue.jpg 2x"');
     kept('https://old.example/map.svg#stage', 'src="https://old.example/map.svg#overview"');
     expect(at('/pot.jpg#view', 'src="/pot.jpg"')).toBeUndefined();
+    expect(at('/pot.tif#view', 'src="/pot.tif"')).toBeUndefined();
     // Only a picture file is a copy of the picture, whatever its address looks like.
     kept('https://old.example/book.html', 'src="https://old.example/book-300x200.html"');
     kept('https://old.example/book/', 'src="https://old.example/offer.jpg" srcset="https://old.example/book/ 2x"');
