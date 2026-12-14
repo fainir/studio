@@ -379,9 +379,9 @@ export interface EntryReadContext {
 export type EntryValueForm = 'raw' | 'shown';
 
 /**
- * How long a rich text value is, for its reading time (and the writer's count): its words, counted between spaces, and
- * the characters of writing that puts no spaces between its words (Chinese and Japanese: Han, kana and Bopomofo),
- * counted one by one. Punctuation is neither.
+ * How long a rich text value is, for its reading time (and the writer's count): its words, and the characters of
+ * Chinese and Japanese writing (Han, kana and Bopomofo), counted one by one. Words are counted between spaces, except in
+ * Thai, Lao, Khmer and Burmese, which put no spaces between them: there a dictionary finds them. Punctuation is neither.
  */
 export interface TextLength {
   words: number;
@@ -401,16 +401,38 @@ const UNSPACED_CHARACTER = new RegExp(
 /** Half-width kana and their marks, folded to full width so a separate voicing mark joins its letter (ﾊﾟ to パ). */
 const HALF_WIDTH_KANA = /[\uFF61-\uFF9F]+/g;
 
+/**
+ * A run of a script whose words only a dictionary can tell apart, with any soft hyphen or joiner inside it. A zero-width
+ * space ends a run, as it ends a word.
+ */
+const DICTIONARY_RUN =
+  /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}][\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u00AD\u200C\u200D]*/gu;
+/** Made on first use; the runs themselves say which script's dictionary applies, whatever the locale. */
+let segmenter: Intl.Segmenter | undefined;
+
+function dictionaryWords(run: string): number {
+  segmenter ??= new Intl.Segmenter('th', { granularity: 'word' });
+  let words = 0;
+  for (const part of segmenter.segment(run)) if (part.isWordLike) words++;
+  return words;
+}
+
 /** The words and unspaced characters in a rich text value (see TextLength). */
 export function textLength(body: unknown): TextLength {
   if (!Array.isArray(body) || !body.every(isRichBlock)) return { words: 0, characters: 0 };
   const plain = richTextToPlain(body as RichText).replace(HALF_WIDTH_KANA, (run) => run.normalize('NFKC'));
   let characters = 0;
-  const spaced = plain.replace(UNSPACED_CHARACTER, () => {
-    characters++;
-    return ' ';
-  });
-  const words = spaced.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  let words = 0;
+  const spaced = plain
+    .replace(UNSPACED_CHARACTER, () => {
+      characters++;
+      return ' ';
+    })
+    .replace(DICTIONARY_RUN, (run) => {
+      words += dictionaryWords(run);
+      return ' ';
+    });
+  words += spaced.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
   return { words, characters };
 }
 

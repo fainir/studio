@@ -91,6 +91,31 @@ describe('the writer’s word count and reading time', () => {
     expect(minutesToRead({ words: 100, characters: 151 })).toBe(2);
   });
 
+  it('counts Thai written without spaces between words by word, so a long article reads for minutes (#6090)', () => {
+    // Two phrases with a space between them, as Thai is written: 29 words, not 2.
+    const passage = 'แสงยามเช้าส่องผ่านหน้าต่างบานเล็กเข้ามาในห้องครัว เราปลูกต้นมะลิไว้ริมรั้วเพื่อให้กลิ่นหอมลอยเข้ามาในบ้าน';
+    const short = textLength(para('มะลิในสวนหลังบ้าน'));
+    expect(short).toEqual({ words: 5, characters: 0 });
+    expect(minutesToRead(short)).toBe(1);
+    const article = para(Array.from({ length: 36 }, () => passage).join(' '));
+    // The runtime's dictionary decides where words break, so the count is checked within a margin.
+    const { words: counted, characters } = textLength(article);
+    expect(counted).toBeGreaterThan(900);
+    expect(counted).toBeLessThan(1200);
+    expect(characters).toBe(0);
+    expect(readingMinutes(article)).toBeGreaterThanOrEqual(5);
+  });
+
+  it('counts English mixed with Thai, Thai punctuation and digits, and invisible breaks in Thai', () => {
+    // Jasmine, garden and 2026 around 5 Thai words, with no space between the two scripts.
+    expect(textLength(para('Jasmineมะลิในสวนหลังบ้านgarden 2026'))).toEqual({ words: 8, characters: 0 });
+    expect(textLength(para('Tokyo 東京 มะลิในสวนหลังบ้าน'))).toEqual({ words: 6, characters: 2 });
+    // A zero-width space breaks words; a soft hyphen or joiner inside one does not.
+    expect(textLength(para('สวน\u200Bหลัง\u200Bบ้าน'))).toEqual({ words: 3, characters: 0 });
+    expect(textLength(para('บ้\u00ADาน'))).toEqual({ words: 1, characters: 0 });
+    expect(textLength(para('๏ ๚ ๛ ฿'))).toEqual({ words: 0, characters: 0 });
+  });
+
   it('counts punctuation alone, in any script, as nothing', () => {
     for (const text of ['、。「」！？…・', '  — … ', '（）【】〜', '，。；：！？']) {
       expect(textLength(para(text))).toEqual({ words: 0, characters: 0 });
