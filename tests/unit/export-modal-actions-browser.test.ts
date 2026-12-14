@@ -2479,9 +2479,15 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe(
       'Home (/) at Phone (390 px): Some fonts failed to load: Inter.'
     );
-    // Named by when it was made and what it holds, never by its raw id.
+    // Named by when it was made and what it holds, and by the reference a client quotes (#5827).
     expect(await rows.first().locator('time').first().getAttribute('datetime')).toBe('2026-11-20T09:00:00.000Z');
-    expect(await rows.first().innerText()).not.toContain('2026-11-20T09-00-00Z-0badc0de');
+    expect(await rows.first().innerText()).toContain('Reference 2026-11-20T09-00-00Z-0badc0de');
+    expect(
+      await rows
+        .first()
+        .getByRole('button', { name: /^Save as one file: .*reference 2026-11-20T09-00-00Z-0badc0de$/ })
+        .count()
+    ).toBe(1);
     const home = page.getByRole('checkbox', { name: /^Home/ });
     expect(await home.isChecked()).toBe(true);
     expect(await page.getByRole('checkbox').count()).toBeGreaterThan(0);
@@ -2831,9 +2837,15 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       .toBe(true);
     expect(await page.getByRole('button', { name: 'Stop capture' }).count()).toBe(0);
     expect(await rows.count()).toBe(1);
-    // Named by when it was made and what it holds, never by its raw id.
+    // Named by when it was made and what it holds, and by the reference a client quotes (#5827).
     expect(await rows.first().locator('time').first().getAttribute('datetime')).toBe('2026-11-20T09:00:00.000Z');
-    expect(await rows.first().innerText()).not.toContain('2026-11-20T09-00-00Z-0badc0de');
+    expect(await rows.first().innerText()).toContain('Reference 2026-11-20T09-00-00Z-0badc0de');
+    expect(
+      await rows
+        .first()
+        .getByRole('button', { name: /^Save as one file: .*reference 2026-11-20T09-00-00Z-0badc0de$/ })
+        .count()
+    ).toBe(1);
     expect(await page.locator('.modal-foot > button', { hasText: 'Close' }).isDisabled()).toBe(false);
     // A late word from the capture that ended changes nothing, then or in the capture after it.
     await emit({ phase: 'capture', done: 3, total: 4, route: '/about/', title: 'About', label: 'Phone' });

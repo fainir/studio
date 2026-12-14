@@ -489,3 +489,19 @@ export function reviewEditionId(createdAt: Date, suffix: string): string {
 
 /** Whether `name` could be an edition's folder (reviewEditionId), so nothing else in the reviews folder is read as one. */
 export const isReviewEditionId = (name: string): boolean => /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-[0-9a-f]{8}$/.test(name);
+
+/** The most page names an edition's row or button spells out before it counts the rest. */
+const NAMED_PAGES = 3;
+
+/**
+ * Which pages an edition pictures and at which widths (#5827), so two captures made in the same minute can be told apart
+ * and matched to the reference a client quotes: "About, Contact and Work at Phone and Desktop".
+ */
+export function editionContents(m: ReviewEditionManifest): string {
+  const names = m.routes.map((p) => p.title || p.route);
+  const shown = names.length > NAMED_PAGES ? [...names.slice(0, NAMED_PAGES), `${names.length - NAMED_PAGES} more`] : names;
+  const list = (items: string[]) =>
+    items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? 'no pages');
+  const widths = m.widths.map((w) => (w.label ? `${w.label} (${w.width}px)` : `${w.width}px`));
+  return `${list(shown)} at ${list(widths)}`;
+}
