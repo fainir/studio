@@ -769,18 +769,41 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         name: await s.tab.evaluate<number>(`document.getElementById('site-title').scrollWidth`)
       };
     };
-    const cases: Array<{ projectName: string; role: 'viewer' | 'copy-editor'; own: boolean }> = [
-      { projectName: 'Signal Hill Design Office', role: 'viewer', own: false },
+    const cases: Array<{ projectName: string; role: 'viewer' | 'copy-editor'; own: boolean; notes: number }> = [
+      // As reported: four open notes on the Notes button.
+      { projectName: 'Signal Hill Design Office', role: 'viewer', own: false, notes: 4 },
       // A longer role and a timer of the guest's own, which says whose time it is.
-      { projectName: 'Signal Hill Design Office', role: 'copy-editor', own: true },
-      { projectName: 'Ox', role: 'viewer', own: false }
+      { projectName: 'Signal Hill Design Office', role: 'copy-editor', own: true, notes: 0 },
+      { projectName: 'Ox', role: 'viewer', own: false, notes: 0 }
     ];
     const unfolded: number[] = [];
-    for (const { projectName, role, own } of cases) {
+    for (const { projectName, role, own, notes } of cases) {
       const s = await scene({ projectName });
       try {
         const guestId = await ask(s);
         await admit(s, guestId, role, own ? Date.now() + 90 * 60_000 : null);
+        const list = await s.host.next('rpc:request');
+        s.host.send('host-to-relay', {
+          type: 'rpc:response',
+          guestId,
+          requestId: list.requestId,
+          method: 'notes.list',
+          ok: true,
+          result: {
+            notes: Array.from({ length: notes }, (_, i) => ({
+              id: `n${i}`,
+              text: 'Check this',
+              authorName: 'Bo',
+              authorRole: 'collaborator',
+              createdAt: Date.now(),
+              pageId: 'p_home',
+              target: null,
+              resolved: false
+            })),
+            guestNotes: true
+          }
+        });
+        if (notes) await poll(async () => (await s.tab.textContent('#notes-count')) === String(notes), 'the note count');
         let unfoldedAt = 0;
         for (const width of [960, 961, 970, 982, 1000, 1024, 1060, 1100, 1200, 1400]) {
           const bar = await barAt(s, width);
@@ -799,6 +822,19 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         unfolded.push(unfoldedAt);
         // Back to narrow, the bar folds again.
         expect((await barAt(s, 960)).folded).toBe(true);
+        if (projectName === 'Ox') {
+          // Focus follows the controls between the two: from View options into the bar, and back.
+          await s.tab.click('#bar-more');
+          expect(await s.tab.getAttribute('#bar', 'data-open')).toBe('true');
+          await s.tab.focus('#bar-more');
+          await barAt(s, 1400);
+          expect(await s.tab.getAttribute('#bar', 'data-open')).toBe('false');
+          expect(await s.tab.evaluate<boolean>(`document.getElementById('bar-controls').contains(document.activeElement)`)).toBe(true);
+          await barAt(s, 960);
+          expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('bar-more');
+          // What was open does not open again by itself.
+          expect(await s.tab.isVisible('#bar-controls')).toBe(false);
+        }
       } finally {
         await s.done();
       }

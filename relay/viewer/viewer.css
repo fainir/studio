@@ -972,6 +972,13 @@ label[for='name'] {
   display: inline-grid;
 }
 
+/* While viewer.js measures the full bar, View options stays rendered, out of its flow, so focus on it is kept. */
+:where(.app[data-measuring='true']) .bar-more {
+  display: inline-grid;
+  position: absolute;
+  right: 0;
+}
+
 :where(.app[data-compact='true']) .site-role:not([hidden]) {
   display: block;
 }

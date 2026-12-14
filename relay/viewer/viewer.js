@@ -2333,23 +2333,42 @@ new ResizeObserver(() => layout()).observe(ui.stage);
  * The bar folds its view options away in a window 960px or narrower, and wherever its full controls would leave the
  * site's name less than TITLE_ROOM of room or push the connection pill under the role badge (#5821). Where that is
  * depends on the name, the role, the timer, the note count and the font, so it is measured: the bar is laid out in
- * full, read, and folded again before anything is painted.
+ * full, read, and folded again before anything is painted. View options stays rendered, out of the way, while it is,
+ * so focus on it is never lost to the measurement.
  */
 const TITLE_ROOM = 120;
 /** @type {number | undefined} */
 let barFitFrame;
+/** What the bar held and how wide it was when last measured: the countdown redraws every second, mostly unchanged. */
+let barFitted = '';
 
 function fitBar() {
   barFitFrame = undefined;
+  const was = root.dataset.compact === 'true';
   let compact = midsize.matches;
   if (!compact && !ui.bar.hidden) {
+    const seen = `${ui.bar.clientWidth}|${ui.bar.dataset.state}|${ui.bar.innerHTML}`;
+    if (seen === barFitted) return;
+    barFitted = seen;
+    root.dataset.measuring = 'true';
     delete root.dataset.compact;
-    const titleBox = /** @type {HTMLElement} */ (ui.title.parentElement?.parentElement);
-    const room = ui.title.clientWidth;
-    compact = room < Math.min(ui.title.scrollWidth, TITLE_ROOM) || titleBox.scrollWidth > titleBox.clientWidth;
-  }
+    const titleBox = /** @type {HTMLElement} */ (ui.title.closest('.bar-title'));
+    compact =
+      ui.title.clientWidth < Math.min(ui.title.scrollWidth, TITLE_ROOM) || titleBox.scrollWidth > titleBox.clientWidth;
+    delete root.dataset.measuring;
+  } else barFitted = '';
   if (compact) root.dataset.compact = 'true';
   else delete root.dataset.compact;
+  if (compact === was) return;
+  if (compact) {
+    // The controls fold into the closed panel: focus in them goes to the button that opens it.
+    if (ui.barControls.contains(document.activeElement)) ui.barMore.focus({ preventScroll: true });
+  } else {
+    // Unfolded, the controls are in the bar and the panel's button is gone: nothing is left open to fold back into.
+    const onMore = document.activeElement === ui.barMore;
+    closeOptions();
+    if (onMore) ui.barControls.querySelector('button:not(:disabled), input')?.focus({ preventScroll: true });
+  }
 }
 
 function scheduleFitBar() {
@@ -2363,10 +2382,16 @@ new MutationObserver(scheduleFitBar).observe(ui.bar, {
   childList: true,
   characterData: true,
   attributes: true,
-  attributeFilter: ['hidden', 'data-state', 'data-own']
+  attributeFilter: ['hidden', 'data-state', 'data-own', 'aria-pressed']
 });
 midsize.addEventListener('change', scheduleFitBar);
-void document.fonts?.ready.then(scheduleFitBar);
+/** Measure again even with the bar unchanged: a font that came in, or a page back from the back/forward cache. */
+const refitBar = () => {
+  barFitted = '';
+  scheduleFitBar();
+};
+window.addEventListener('pageshow', refitBar);
+document.fonts?.addEventListener('loadingdone', refitBar);
 
 window.addEventListener('online', () => {
   if (reconnecting) connect();
