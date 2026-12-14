@@ -27,4 +27,7 @@ export interface BookingPreset {
 }
 
 /** The booking services embeds recognise. */
-export const BOOKING_PRESETS: readonly BookingPreset[] = [];
+export const BOOKING_PRESETS: readonly BookingPreset[] = [
+  // Its addresses have rules of their own (shared/embed.ts calendlyAddress).
+  { id: 'calendly', name: 'Calendly', hosts: ['calendly.com'], height: 700, title: 'Book a meeting' }
+];

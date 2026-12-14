@@ -3,8 +3,8 @@
  * and the published site always agree on which addresses are bookings; the placement defaults the inspector offers
  * one; the visitor's consent a site that asks waits for before one loads; and the editor, which never loads one.
  *
- * The production list names no service yet (Calendly and Cal.com are their own changes, #5780 and #5782), so these
- * tests read a fixture service in its place, through every reader the app has.
+ * These tests read a fixture service in place of the production list, through every reader the app has; Calendly's own
+ * address rules are in calendly-embed.test.ts.
  */
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

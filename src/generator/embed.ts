@@ -146,6 +146,95 @@ function decode(s) {
 	});
 }
 
+/** Calendly's inline widget names its scheduling page: that page is framed, and none of the widget's script is run. */
+const COMMENT_OR_QUOTED = /<!--[\s\S]*?-->|("[^"]*"|'[^']*')/g;
+const ANY_TAG = /<([a-z][a-z0-9-]*)(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/gi;
+const CALENDLY_SNIPPET = /^<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>(?:\s*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/script\s*>)?$/i;
+const CALENDLY_SCRIPT = /^(?:https:)?\/\/assets\.calendly\.com\/assets\/external\/widget\.js$/;
+const CALENDLY_RESERVED = new Set(('about app assets blog careers compare customers dashboard developers enterprise event_types features help integrations ' +
+	'legal log-in login logout password pricing privacy resources scheduling security sign-up signup solutions terms users').split(' '));
+const CALENDLY_SEGMENT = /^[A-Za-z0-9_.~-]+$/;
+const CALENDLY_TIME = /^\d{4}-\d{2}-\d{2}T[0-9A-Za-z:%+.-]+$/;
+const CALENDLY_FLAGS = ['hide_event_type_details', 'hide_gdpr_banner'];
+const CALENDLY_COLORS = ['background_color', 'text_color', 'primary_color'];
+
+function attributeValues(raw, name) {
+	return [...raw.matchAll(ATTRIBUTE)].filter((m) => m[1].toLowerCase() === name).map((m) => decode(m[2] ?? m[3] ?? m[4] ?? '').trim());
+}
+
+function isCalendlyBox(attrs) {
+	return attributeValues(attrs, 'class').some((c) => c.split(/\s+/).includes('calendly-inline-widget'));
+}
+
+function fromCalendly(src) {
+	try {
+		return new URL(src, 'https://unnamed.invalid').hostname.replace(/\.$/, '') === 'assets.calendly.com';
+	} catch {
+		return false;
+	}
+}
+
+/** The widget's address, undefined for code of Calendly's that can't be read, or null for code that is none of its. */
+function calendlySnippet(raw) {
+	if (!raw.trim().startsWith('<')) return null;
+	const code = raw.replace(COMMENT_OR_QUOTED, (_, quoted) => quoted ?? '').trim();
+	const calendly = [...code.matchAll(ANY_TAG)].some(
+		([, tag, attrs]) => isCalendlyBox(attrs) || (tag.toLowerCase() === 'script' && attributeValues(attrs, 'src').some(fromCalendly))
+	);
+	if (!calendly) return null;
+	const shape = CALENDLY_SNIPPET.exec(code);
+	if (!shape) return undefined;
+	const [, box, script] = shape;
+	const urls = attributeValues(box, 'data-url');
+	const scripts = script === undefined ? null : attributeValues(script, 'src');
+	if (!isCalendlyBox(box) || urls.length !== 1 || !urls[0] || (scripts && (scripts.length !== 1 || !CALENDLY_SCRIPT.test(scripts[0])))) return undefined;
+	return urls[0];
+}
+
+function calendlyQuery(search) {
+	const kept = [];
+	const settings = new Map();
+	for (const piece of search.slice(1).split('&')) {
+		if (!piece) continue;
+		const [entry] = new URLSearchParams('&' + piece);
+		const [key, value] = entry ?? ['', ''];
+		if (key === 'embed_domain' || key === 'embed_type') continue;
+		if (CALENDLY_FLAGS.includes(key) || CALENDLY_COLORS.includes(key)) settings.set(key, [...(settings.get(key) ?? []), value]);
+		else kept.push(piece);
+	}
+	for (const key of [...CALENDLY_FLAGS, ...CALENDLY_COLORS]) {
+		const values = (settings.get(key) ?? []).map((v) => {
+			if (CALENDLY_FLAGS.includes(key)) return v === '1' ? v : null;
+			const hex = v.trim().replace(/^#/, '').toLowerCase();
+			return /^[0-9a-f]{6}$/.test(hex) ? hex : null;
+		});
+		if (values[0] && values.every((v) => v === values[0])) kept.push(key + '=' + values[0]);
+	}
+	return kept.length ? '?' + kept.join('&') : '';
+}
+
+/** A Calendly scheduling link's frame address; null for another page of Calendly's, undefined for another site's. */
+function calendlyAddress(u) {
+	if (!/(?:^|\.)calendly\.com$/.test(u.hostname)) return undefined;
+	if (u.hostname !== 'calendly.com' && u.hostname !== 'www.calendly.com') return null;
+	const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
+	const first = parts[0].toLowerCase();
+	const timed = first !== 'd' && parts.length === 3 && CALENDLY_TIME.test(parts[2]);
+	const names = timed ? parts.slice(0, 2) : parts;
+	if (first === 'd' ? names.length < 2 || names.length > 3 : names.length > 2 || CALENDLY_RESERVED.has(first)) return null;
+	if (!names.every((p) => CALENDLY_SEGMENT.test(p))) return null;
+	return 'https://calendly.com/' + parts.join('/') + calendlyQuery(u.search);
+}
+
+/**
+ * The address the frame asks for. Calendly takes its appearance and cookie settings only from a frame that says which
+ * site embeds it, so its address gets that here, never in the link a visitor follows.
+ */
+export function embedFrameAddress(source, domain) {
+	if (source.host !== 'calendly.com') return source.src;
+	return source.src + (source.src.includes('?') ? '&' : '?') + 'embed_domain=' + encodeURIComponent(domain) + '&embed_type=Inline';
+}
+
 function pastedAddress(raw) {
 	const s = raw.trim();
 	if (!s.startsWith('<')) return s;
@@ -166,7 +255,9 @@ function pastedAddress(raw) {
 export function parseEmbedUrl(raw) {
 	if (typeof raw !== 'string' || !raw.trim() || raw.length > MAX_PASTE) return null;
 	if (Object.hasOwn(WIDGETS, raw.trim())) return WIDGETS[raw.trim()];
-	let s = pastedAddress(raw);
+	const snippet = calendlySnippet(raw);
+	if (snippet === undefined) return null;
+	let s = snippet ?? pastedAddress(raw);
 	if (s === null || s.length > MAX_URL || CONTROL.test(s) || /[\s\\]/.test(s)) return null;
 	if (/^[/.]/.test(s) && !s.startsWith('//')) return null;
 	if (s.startsWith('//')) s = 'https:' + s;
@@ -179,7 +270,9 @@ export function parseEmbedUrl(raw) {
 	}
 	if (u.protocol !== 'https:') return null;
 	if (u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname)) return null;
-	const src = spotifyEmbed(u);
+	const calendly = calendlyAddress(u);
+	if (calendly === null || (snippet !== null && calendly === undefined)) return null;
+	const src = calendly ?? spotifyEmbed(u);
 	if (src === null) return null;
 	const source = { src, host: u.hostname.replace(/^www\./, '') };
 	const booking = bookingPreset(src);
@@ -254,7 +347,7 @@ export function embedFrameSvelte(instrument = false): string {
 			{#if loads && !source.widget}
 				<iframe
 					bind:this={frame}
-					src={source.src}
+					src={address}
 					title={name}
 					{sandbox}
 					allow={EMBED_ALLOW}
@@ -312,6 +405,8 @@ export function embedFrameSvelte(instrument = false): string {
 		document.addEventListener('${CONSENT_CHOICE_EVENT}', heard);
 		return () => document.removeEventListener('${CONSENT_CHOICE_EVENT}', heard);
 	});
+	// Read in the browser, where the page's own site is known.
+	const address = $derived(mounted && source && !source.widget ? embedFrameAddress(source, window.location.host) : '');
 	const sandbox = $derived(mounted && source && !source.widget && new URL(source.src).origin === window.location.origin ? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX);
 	/** What the visitor would show: the address, or a widget's code. */
 	const showing = $derived(source ? (source.widget ? 'widget:' + String(url).trim() : source.src) : '');
@@ -374,7 +469,7 @@ export function embedFrameSvelte(instrument = false): string {
 	 * content and the site, and pressing it adds the frame with keyboard focus inside it. A link to the content on its
 	 * own site shows either way. An empty or unusable address shows nothing.
 	 */
-	${instrument ? '' : "import { onMount, tick } from 'svelte';\n\t"}import { ${instrument ? '' : 'EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, EMBEDS_ASK, '}embedFrameStyle, parseEmbedUrl } from './${EMBED_HELPER_FILE}';
+	${instrument ? '' : "import { onMount, tick } from 'svelte';\n\t"}import { ${instrument ? '' : 'EMBED_ALLOW, EMBED_SANDBOX, EMBED_SANDBOX_OWN_SITE, EMBEDS_ASK, embedFrameAddress, '}embedFrameStyle, parseEmbedUrl } from './${EMBED_HELPER_FILE}';
 	import { fill, visitorText } from './visitor-text.js';
 	let { url = '', title = '', size = '16:9', height = 480, clickToLoad = true, class: className = '', frameClass = '' } = $props();
 	// The frame's own words, in the language of the page.

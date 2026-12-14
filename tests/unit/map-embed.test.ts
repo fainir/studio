@@ -400,7 +400,11 @@ describe('the map and embed helpers', () => {
     const clean = embedFrameSvelte(false);
     expect(clean).toMatch(/const loads = \$derived\(mounted && !waits && \(!clickToLoad \|\| \(!!shown && shown === showing\)\)\)/);
     expect(clean).toMatch(/\{#if loads && !source\.widget\}\s*<iframe/);
-    expect(clean).toMatch(/src=\{source\.src\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
+    expect(clean).toMatch(/src=\{address\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
+    // The frame asks for the content's own address, with what Calendly needs of the page that frames it.
+    expect(clean).toContain(
+      "const address = $derived(mounted && source && !source.widget ? embedFrameAddress(source, window.location.host) : '');"
+    );
     expect(clean).toMatch(/origin === window\.location\.origin \? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX/);
     expect(clean).toContain('(frame ?? box)?.focus()');
     // No button it cannot act on before the page's script runs, and never an empty frame.

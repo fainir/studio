@@ -30,8 +30,8 @@ const { RUNTIME_DIR, generateProject } = await import('@generator/index');
 const { ProjectSession } = await import('../../src/main/project/session');
 
 // As an embed's address stores them: on one line (a pasted line break is a space there).
-const CALENDLY =
-  '<div class="calendly-inline-widget" data-url="https://calendly.com/harbour-studio" style="min-width:320px;height:700px;"></div> <script type="text/javascript" src="https://assets.calendly.com/assets/external/widget.js" async></script>';
+const BOOKING_WIDGET =
+  '<div class="booking-inline-widget" data-url="https://booking.example/harbour-studio" style="min-width:320px;height:700px;"></div> <script type="text/javascript" src="https://assets.booking.example/widget.js" async></script>';
 const ELFSIGHT =
   '<script src="https://static.elfsight.com/platform/platform.js" async></script> <div class="elfsight-app-3c1f0e2a" data-elfsight-app-lazy></div>';
 const TRUSTBOX =
@@ -39,13 +39,13 @@ const TRUSTBOX =
 
 describe('a widget snippet', () => {
   it('is read as its markup and its scripts, with the sites they load from', () => {
-    const read = parseWidget(CALENDLY);
+    const read = parseWidget(BOOKING_WIDGET);
     expect('widget' in read).toBe(true);
     if (!('widget' in read)) return;
-    expect(read.widget.hosts).toEqual(['assets.calendly.com']);
+    expect(read.widget.hosts).toEqual(['assets.booking.example']);
     expect(read.widget.scripts).toEqual([
       {
-        src: 'https://assets.calendly.com/assets/external/widget.js',
+        src: 'https://assets.booking.example/widget.js',
         attrs: [
           ['type', 'text/javascript'],
           ['async', '']
@@ -56,8 +56,8 @@ describe('a widget snippet', () => {
       {
         tag: 'div',
         attrs: [
-          ['class', 'calendly-inline-widget'],
-          ['data-url', 'https://calendly.com/harbour-studio'],
+          ['class', 'booking-inline-widget'],
+          ['data-url', 'https://booking.example/harbour-studio'],
           ['style', 'min-width: 320px; height: 700px']
         ],
         children: []
@@ -101,15 +101,17 @@ describe('a widget snippet', () => {
   });
 
   it('is content an embed can show, and the inspector says where its scripts load from', () => {
-    const check = checkEmbedUrl(CALENDLY);
+    const check = checkEmbedUrl(BOOKING_WIDGET);
     expect(check).toMatchObject({
       status: 'ok',
-      source: { src: 'https://assets.calendly.com/assets/external/widget.js', host: 'assets.calendly.com' }
+      source: { src: 'https://assets.booking.example/widget.js', host: 'assets.booking.example' }
     });
     expect(parseEmbedUrl(ELFSIGHT)?.widget?.hosts).toEqual(['static.elfsight.com']);
-    const notes = embedFieldNotes({ url: CALENDLY, title: 'Book a call' });
-    expect(notes.url?.hint).toMatch(/^A widget that loads from assets\.calendly\.com\. .*only when they press Show, once visitors accept/);
-    expect(embedFieldNotes({ url: CALENDLY, clickToLoad: false, title: 'Book' }).url?.hint).toMatch(/as the page opens/);
+    const notes = embedFieldNotes({ url: BOOKING_WIDGET, title: 'Book a call' });
+    expect(notes.url?.hint).toMatch(
+      /^A widget that loads from assets\.booking\.example\. .*only when they press Show, once visitors accept/
+    );
+    expect(embedFieldNotes({ url: BOOKING_WIDGET, clickToLoad: false, title: 'Book' }).url?.hint).toMatch(/as the page opens/);
   });
 
   it.each([
@@ -211,15 +213,15 @@ function withEmbed(s: ProjectState, url: unknown, extra: Record<string, unknown>
 
 describe('the widgets a site runs', () => {
   it('are the snippets its embeds hold, never a bound address', () => {
-    const { state } = withEmbed(blank(), CALENDLY);
-    expect([...siteWidgets(state).keys()]).toEqual([CALENDLY.trim()]);
-    expect(widgetHosts(state)).toEqual(['assets.calendly.com']);
+    const { state } = withEmbed(blank(), BOOKING_WIDGET);
+    expect([...siteWidgets(state).keys()]).toEqual([BOOKING_WIDGET.trim()]);
+    expect(widgetHosts(state)).toEqual(['assets.booking.example']);
     const plain = withEmbed(blank(), 'https://cal.com/harbour').state;
     expect(siteWidgets(plain).size).toBe(0);
   });
 
   it('are the only ones the site’s reader knows, read as the editor reads them', async () => {
-    const { state } = withEmbed(blank(), CALENDLY);
+    const { state } = withEmbed(blank(), BOOKING_WIDGET);
     const files = generateProject(state);
     const helper = files.get(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`)!;
     expect(helper).toBe(embedJs(siteWidgets(state), false));
@@ -231,9 +233,9 @@ describe('the widgets a site runs', () => {
         parseEmbedUrl: (u: unknown) => unknown;
         EMBEDS_ASK: boolean;
       };
-      expect(site.parseEmbedUrl(CALENDLY)).toEqual(parseEmbedUrl(CALENDLY));
-      expect(site.parseEmbedUrl(`  ${CALENDLY}\n`)).toEqual(parseEmbedUrl(CALENDLY));
-      expect(parseEmbedUrl(CALENDLY)?.widget).toBeDefined();
+      expect(site.parseEmbedUrl(BOOKING_WIDGET)).toEqual(parseEmbedUrl(BOOKING_WIDGET));
+      expect(site.parseEmbedUrl(`  ${BOOKING_WIDGET}\n`)).toEqual(parseEmbedUrl(BOOKING_WIDGET));
+      expect(parseEmbedUrl(BOOKING_WIDGET)?.widget).toBeDefined();
       // A valid snippet the author never placed is nothing the site runs.
       expect(parseEmbedUrl(ELFSIGHT)).not.toBeNull();
       expect(site.parseEmbedUrl(ELFSIGHT)).toBeNull();
@@ -246,12 +248,12 @@ describe('the widgets a site runs', () => {
   it('wait for the visitor’s consent on a site that asks, which shows its banner for them alone', () => {
     const asking = blank([{ type: 'site.update', privacyConsent: true }]);
     expect(showsConsent(asking)).toBe(false);
-    const { state } = withEmbed(asking, CALENDLY);
+    const { state } = withEmbed(asking, BOOKING_WIDGET);
     expect(showsConsent(state)).toBe(true);
     expect(generateProject(state).get(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`)).toContain('export const EMBEDS_ASK = true;');
     // A widget from a new site asks again; the same sites ask nothing new.
-    expect(consentPolicy('', false, ['assets.calendly.com'])).not.toBe(consentPolicy('', false, []));
-    expect(consentPolicy('', false, ['assets.calendly.com'])).toBe(consentPolicy('', false, ['assets.calendly.com']));
+    expect(consentPolicy('', false, ['assets.booking.example'])).not.toBe(consentPolicy('', false, []));
+    expect(consentPolicy('', false, ['assets.booking.example'])).toBe(consentPolicy('', false, ['assets.booking.example']));
     const layout = generateProject(state).get('src/routes/+layout.svelte') ?? '';
     expect(layout).toContain('so-consent');
   });
@@ -269,7 +271,7 @@ describe('the widgets a site runs', () => {
     // The editor's says where the scripts load from and runs none.
     expect(editor).not.toMatch(/createElement|so-embed__widget/);
     expect(editor).toContain('The editor doesn’t run widgets.');
-    const { state } = withEmbed(blank(), CALENDLY);
+    const { state } = withEmbed(blank(), BOOKING_WIDGET);
     expect(generateProject(state, { instrument: true }).get(`${RUNTIME_DIR}/${EMBED_FRAME_FILE}`)).toBe(editor);
   });
 });
@@ -277,16 +279,16 @@ describe('the widgets a site runs', () => {
 describe('a batch that adds a widget', () => {
   it('is a change to review, which removing one, or placing one the site has again, is not', () => {
     const before = blank();
-    const { state: after, nodeId } = withEmbed(before, CALENDLY);
+    const { state: after, nodeId } = withEmbed(before, BOOKING_WIDGET);
     expect(widgetChange(before, after)).toEqual({
-      added: [{ hosts: ['assets.calendly.com'], scripts: ['https://assets.calendly.com/assets/external/widget.js'] }],
-      key: `widgets\u0000${JSON.stringify([CALENDLY.trim()])}`
+      added: [{ hosts: ['assets.booking.example'], scripts: ['https://assets.booking.example/widget.js'] }],
+      key: `widgets\u0000${JSON.stringify([BOOKING_WIDGET.trim()])}`
     });
     expect(widgetChange(after, before)).toBeNull();
-    expect(widgetChange(after, withEmbed(after, CALENDLY).state)).toBeNull();
+    expect(widgetChange(after, withEmbed(after, BOOKING_WIDGET).state)).toBeNull();
     // Changing a widget's settings is a new snippet, even from the same site.
     const changed = applyOperations(after, [
-      { type: 'instance.setProp', owner: home(after), nodeId, prop: 'url', value: CALENDLY.replace('harbour-studio', 'elsewhere') }
+      { type: 'instance.setProp', owner: home(after), nodeId, prop: 'url', value: BOOKING_WIDGET.replace('harbour-studio', 'elsewhere') }
     ]).state;
     expect(widgetChange(after, changed)?.added).toHaveLength(1);
     // A bound address (in a design, say) is nothing the site runs as a widget, whatever it holds now.
@@ -298,9 +300,9 @@ describe('a batch that adds a widget', () => {
 
   it('is refused for a live session guest, who may still place a widget the host already has', () => {
     const before = blank();
-    const { state: after } = withEmbed(before, CALENDLY);
+    const { state: after } = withEmbed(before, BOOKING_WIDGET);
     expect(guestEditProblem(before, after)).toBe(GUEST_WIDGET);
-    expect(guestEditProblem(after, withEmbed(after, CALENDLY).state)).toBeNull();
+    expect(guestEditProblem(after, withEmbed(after, BOOKING_WIDGET).state)).toBeNull();
     expect(guestEditProblem(after, before)).toBeNull();
     // Another widget beside one the host placed is still new.
     expect(guestEditProblem(after, withEmbed(after, ELFSIGHT).state)).toBe(GUEST_WIDGET);
@@ -311,14 +313,14 @@ describe('a batch that adds a widget', () => {
     const start = blank();
     const aboutId = 'pg_about';
     const about = applyOperations(start, [{ type: 'page.create', pageId: aboutId, title: 'About', route: '/about/' }]);
-    const both = withEmbed(about.state, CALENDLY);
+    const both = withEmbed(about.state, BOOKING_WIDGET);
     const onAbout = applyOperations(both.state, [
       {
         type: 'node.insert',
         owner: { kind: 'page', id: aboutId },
         parentId: null,
         componentId: 'block.embed',
-        props: { url: CALENDLY, title: 'Book' }
+        props: { url: BOOKING_WIDGET, title: 'Book' }
       }
     ]);
     const aboutNode = onAbout.results[0].nodeId as string;
@@ -328,39 +330,39 @@ describe('a batch that adds a widget', () => {
       { type: 'node.remove', owner: { kind: 'page', id: aboutId }, nodeId: aboutNode }
     ]).state;
     // The guest's Undo of its removal, over each project: `before` is the project as the Undo would leave it.
-    expect(guestStepProblem('undo', { before: withEmbed(hostRemoved, CALENDLY).state, after: hostRemoved })).toBe(GUEST_WIDGET);
+    expect(guestStepProblem('undo', { before: withEmbed(hostRemoved, BOOKING_WIDGET).state, after: hostRemoved })).toBe(GUEST_WIDGET);
     // While the host's copy on About is there, bringing Home's back adds nothing new.
     expect(guestStepProblem('undo', { before: onAbout.state, after: guestRemoved })).toBeNull();
     // A Redo of the removal takes the widget away again, which a guest may.
     expect(guestStepProblem('redo', { before: onAbout.state, after: guestRemoved })).toBeNull();
     // A guest's Undo of its own copy of the host's widget takes it away, even once the host has removed theirs.
-    const copied = withEmbed(start, CALENDLY).state;
+    const copied = withEmbed(start, BOOKING_WIDGET).state;
     expect(guestStepProblem('undo', { before: start, after: copied })).toBeNull();
     // Its Redo puts the widget back where the site no longer has it: only the host may.
     expect(guestStepProblem('redo', { before: start, after: copied })).toBe(GUEST_WIDGET);
   });
 
   it('is asked about in the app’s words, naming every script', () => {
-    const change = widgetChange(blank(), withEmbed(blank(), CALENDLY).state)!;
+    const change = widgetChange(blank(), withEmbed(blank(), BOOKING_WIDGET).state)!;
     expect(formRoutingQuestion([], { widgets: change }).text).toBe(
-      'Let the assistant change which scripts your embedded widgets load? An embedded widget is added. Its script (https://assets.calendly.com/assets/external/widget.js) runs in every visitor’s browser on the published website.'
+      'Let the assistant change which scripts your embedded widgets load? An embedded widget is added. Its script (https://assets.booking.example/widget.js) runs in every visitor’s browser on the published website.'
     );
     expect(formRoutingRefusal([], { widgets: change })).toBe(
-      'Only the user can allow an embedded widget to be added or its code changed: its scripts, from assets.calendly.com, would run in every visitor’s browser. Nothing in this batch was applied.'
+      'Only the user can allow an embedded widget to be added or its code changed: its scripts, from assets.booking.example, would run in every visitor’s browser. Nothing in this batch was applied.'
     );
     expect(formRoutingPrompt([], { widgets: change }).widgets).toEqual({ added: change.added });
     // Every script of every widget, in full, in the question a typed yes answers; several widgets are several changes.
     const two =
       '<div id="w"></div><script src="https://cdn.example/a.js?v=1"></script><script src="https://cdn.example/b.js" defer></script>';
-    const both = widgetChange(blank(), withEmbed(withEmbed(blank(), CALENDLY).state, two).state)!;
+    const both = widgetChange(blank(), withEmbed(withEmbed(blank(), BOOKING_WIDGET).state, two).state)!;
     expect(both.added).toHaveLength(2);
     const asked = formRoutingQuestion([], { widgets: both });
     expect(asked.text).toContain(
-      'Their scripts (https://assets.calendly.com/assets/external/widget.js, https://cdn.example/a.js?v=1, https://cdn.example/b.js) run'
+      'Their scripts (https://assets.booking.example/widget.js, https://cdn.example/a.js?v=1, https://cdn.example/b.js) run'
     );
     expect(asked.allow).toBe('Allow these changes');
     expect(formRoutingPrompt([], { widgets: both }).widgets?.added.map((w) => w.scripts)).toEqual([
-      ['https://assets.calendly.com/assets/external/widget.js'],
+      ['https://assets.booking.example/widget.js'],
       ['https://cdn.example/a.js?v=1', 'https://cdn.example/b.js']
     ]);
     // A review that carries anything but strings for its scripts is no review.
@@ -375,9 +377,9 @@ describe('a batch that adds a widget', () => {
   });
 
   it('names the widgets that would run without asking once the site stops asking for consent', () => {
-    const asking = withEmbed(blank([{ type: 'site.update', privacyConsent: true }]), CALENDLY).state;
+    const asking = withEmbed(blank([{ type: 'site.update', privacyConsent: true }]), BOOKING_WIDGET).state;
     const off = applyOperations(asking, [{ type: 'site.update', privacyConsent: false }]).state;
-    expect(consentChange(asking, off)?.loads).toEqual(['the scripts of embedded widgets from assets.calendly.com']);
+    expect(consentChange(asking, off)?.loads).toEqual(['the scripts of embedded widgets from assets.booking.example']);
   });
 });
 
@@ -397,7 +399,7 @@ describe('an AI batch that adds a widget', () => {
     const start = blank();
     const s = await ProjectSession.create(temp('session'), start);
     const ops: EditOperation[] = [
-      { type: 'node.insert', owner: home(start), parentId: null, componentId: 'block.embed', props: { url: CALENDLY, title: 'Book' } }
+      { type: 'node.insert', owner: home(start), parentId: null, componentId: 'block.embed', props: { url: BOOKING_WIDGET, title: 'Book' } }
     ];
     const r = await s.apply({ operations: ops }, AI);
     expect(r.ok).toBe(false);
@@ -405,7 +407,7 @@ describe('an AI batch that adds a widget', () => {
     expect(r.error?.message).toMatch(/^Only the user can allow an embedded widget to be added/);
     const review = formRoutingReview(r.error)!;
     expect(review.widgets).toEqual({
-      added: [{ hosts: ['assets.calendly.com'], scripts: ['https://assets.calendly.com/assets/external/widget.js'] }]
+      added: [{ hosts: ['assets.booking.example'], scripts: ['https://assets.booking.example/widget.js'] }]
     });
     expect(s.revision).toBe(0);
     expect(siteWidgets(s.state).size).toBe(0);
@@ -419,7 +421,7 @@ describe('an AI batch that adds a widget', () => {
     const again = formRoutingReview((await s.apply({ operations: ops }, AI)).error)!;
     const allowed = await s.apply({ operations: ops }, { ...AI, formRouting: s.grantFormRouting(again.id)! });
     expect(allowed.error).toBeUndefined();
-    expect([...siteWidgets(s.state).keys()]).toEqual([CALENDLY.trim()]);
+    expect([...siteWidgets(s.state).keys()]).toEqual([BOOKING_WIDGET.trim()]);
     await s.close();
   });
 
@@ -429,7 +431,13 @@ describe('an AI batch that adds a widget', () => {
     const r = await s.apply(
       {
         operations: [
-          { type: 'node.insert', owner: home(start), parentId: null, componentId: 'block.embed', props: { url: CALENDLY, title: 'Book' } }
+          {
+            type: 'node.insert',
+            owner: home(start),
+            parentId: null,
+            componentId: 'block.embed',
+            props: { url: BOOKING_WIDGET, title: 'Book' }
+          }
         ]
       },
       { label: 'Insert', source: 'user' }
@@ -449,7 +457,7 @@ describe('the generated reader', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it('carries no editor code and imports nothing, whatever widgets it knows', () => {
-    const js = embedJs(siteWidgets(withEmbed(blank(), CALENDLY).state), true);
+    const js = embedJs(siteWidgets(withEmbed(blank(), BOOKING_WIDGET).state), true);
     expect(js).not.toMatch(/\bimport\b|\brequire\(|data-so-|__so|siteorigin-bridge|window\.|document\./);
     writeFileSync(join(dir, 'x.txt'), js);
   });
