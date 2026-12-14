@@ -252,6 +252,10 @@
   .insp :is(input, select, textarea, button) {
     scroll-margin-top: var(--insp-head-h, 150px);
   }
+  /* And a list brought into view from its name (Edit header menu…), so its name and order show under that header. */
+  .insp .field[data-list] {
+    scroll-margin-top: calc(var(--insp-head-h, 150px) - 24px);
+  }
   /* So does a table's Columns shortcut, which scrolls the whole part and then focuses Add column where it landed. */
   .insp .table-editor-part {
     scroll-margin-top: var(--insp-head-h, 150px);
@@ -968,6 +972,15 @@
     flex-direction: column;
     gap: 4px;
     min-width: 0;
+    padding-bottom: 6px;
+  }
+  /* The other places the header menu parts from Pages, one to a line under the note that counts them. */
+  .header-menu-differences {
+    margin: -2px 0 0;
+    padding-inline-start: 16px;
+  }
+  .header-menu-differences[hidden] {
+    display: none;
   }
   /* A link reads top to bottom: its kind (named by the field's label), where it goes, the section, then a new tab and
      what search engines are told, each control named above it at every width. */

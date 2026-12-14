@@ -351,7 +351,7 @@ assert.equal(
   0,
   'links have no manual move controls while the menu follows Pages'
 );
-assert.match(await headerList.innerText(), /To move a link here, choose Own order/);
+assert.match(await headerList.innerText(), /stay in their submenus\. Other links stay in place\. To move links yourself, choose Own order/);
 
 step('moving a page in Pages moves the menu with it, with no note, and one Undo takes both back');
 await pageMenu('Contact', 'Move up');

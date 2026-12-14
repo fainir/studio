@@ -41,7 +41,10 @@ export interface ListItemNotes {
   fields: ListItemNote[];
   /** Said on the row under its name, open or closed: that its picture has a focus point of its own (#4094). */
   meta?: string;
-  /** Said on the row under its name while it is closed: what the item is, such as a form question's kind (#5851). */
+  /**
+   * Said on the row under its name while it is closed: what the item is, such as a form question's kind (#5851), or
+   * where a menu link goes when its label doesn't say (#5926).
+   */
   summary?: string;
 }
 
@@ -102,6 +105,7 @@ export interface ListFill {
  * choice, shown over its rows, and while the order is not the author's to set here, why its rows offer no move.
  */
 export interface ListOrder {
-  control: ReactNode;
+  /** The control, or one made with the ID of the note that says why moves are locked, to be described by it. */
+  control: ReactNode | ((lockedNoteId: string | undefined) => ReactNode);
   locked: string | null;
 }

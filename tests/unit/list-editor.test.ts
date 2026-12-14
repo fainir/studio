@@ -86,16 +86,16 @@ describe('focus after a move', () => {
     expect(again('up', 1)).toBe('up');
     expect(again('down', 3)).toBe('down');
   });
-  it('goes to the disclosure at either boundary, in either direction', () => {
-    expect(again('up', 0)).toBe('head');
-    expect(again('down', 4)).toBe('head');
-    expect(again('up', 0, five.slice(0, 2))).toBe('head');
-    expect(again('down', 1, five.slice(0, 2))).toBe('head');
+  it('stays on the button at either boundary, where it says it can go no further (#5926)', () => {
+    expect(again('up', 0)).toBe('up');
+    expect(again('down', 4)).toBe('down');
+    expect(again('up', 0, five.slice(0, 2))).toBe('up');
+    expect(again('down', 1, five.slice(0, 2))).toBe('down');
   });
-  it('goes to the disclosure once a menu link’s submenu ends the list (#4084)', () => {
+  it('stays on the button once a menu link’s submenu ends the list (#4084, #5926)', () => {
     const menu = [{ id: 'A' }, { id: 'B' }, { id: 'b1', sub: true }];
-    expect(moveFocusTarget('down', moveStep(menu, true, 1, 'down'))).toBe('head');
-    expect(moveFocusTarget('up', moveStep(menu, true, 0, 'up'))).toBe('head');
+    expect(moveFocusTarget('down', moveStep(menu, true, 1, 'down'))).toBe('down');
+    expect(moveFocusTarget('up', moveStep(menu, true, 0, 'up'))).toBe('up');
     expect(moveFocusTarget('up', moveStep(menu, true, 1, 'up'))).toBe('up');
     expect(moveFocusTarget('down', moveStep(menu, true, 0, 'down'))).toBe('down');
   });

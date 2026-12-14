@@ -147,6 +147,7 @@ import { inheritsDefault } from '@engine/install';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { detailPlaces, placeNote, publishesLocalBusiness, type BusinessDetail } from '@engine/business-details';
 import { FOLLOWING_MOVE_NOTE } from '../../lib/header-menu-order';
+import { menuLinkSummary } from '../../lib/menu-links';
 import { HeaderMenuOrderSelect } from '../../components/HeaderMenuOrder';
 import { appliesLanded } from '../../lib/pending';
 import { PlacedSlotsSection } from '../PlacedSlotsSection';
@@ -847,7 +848,9 @@ export function InstanceInspector({
     const content = contentNotes(key);
     const pictures = pictureNotes(key);
     const summaries = formQuestions(key);
-    if (!content && !pictures && !summaries) return undefined;
+    // The header menu's links say where they go when their label doesn't (#5926).
+    const menuLinks = key === 'links' && !!headerMenuId && headerMenuId === node.id;
+    if (!content && !pictures && !summaries && !menuLinks) return undefined;
     // A form field's limits the form cannot read, said under the setting to fix (#4133).
     const limits = key === 'fields' && hintsEveryField(def);
     return (item: ListItem, i: number): ListItemNotes => {
@@ -857,7 +860,7 @@ export function InstanceInspector({
       return {
         fields: [...(note ? [note] : []), ...(limit ? [limit] : []), ...(said?.fields ?? [])],
         meta: said?.meta,
-        summary: summaries ? formFieldSummary(def, item, choicesFrom(item)) : undefined
+        summary: summaries ? formFieldSummary(def, item, choicesFrom(item)) : menuLinks ? menuLinkSummary(state, item) : undefined
       };
     };
   };
@@ -1286,7 +1289,10 @@ export function InstanceInspector({
                     fill={key === 'links' && footerMenuId === node.id ? footerCopyFill(state, node.id) : undefined}
                     order={
                       key === 'links' && headerMenuId === node.id
-                        ? { control: <HeaderMenuOrderSelect state={state} />, locked: followsPageOrder(state) ? FOLLOWING_MOVE_NOTE : null }
+                        ? {
+                            control: (lockedNoteId) => <HeaderMenuOrderSelect state={state} nodeId={node.id} lockedNoteId={lockedNoteId} />,
+                            locked: followsPageOrder(state) ? FOLLOWING_MOVE_NOTE : null
+                          }
                         : undefined
                     }
                   />

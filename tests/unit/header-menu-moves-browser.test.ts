@@ -178,7 +178,8 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
     expect(sent).toHaveLength(1);
     expect(sent[0].expectedRevision).toBe(1);
     expect(sent[0].operations.map((o) => o.type)).toEqual(['instance.listMove', 'instance.listMove']);
-    await expect.poll(said).toBe('Services moved to position 2 of 5, with the link under it');
+    // Said where it now is among the top-level links, as the visitor's menu has them (#5926).
+    await expect.poll(said).toBe('Services is now 2 of 4 in the menu itself, with the link under it.');
     // The row shows under Services still, and Move up keeps the focus.
     expect(await list().locator('.list-editor-item.nested').textContent()).toContain('Under Services');
     await expect.poll(focused).toBe('list-up-services');
@@ -187,8 +188,8 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   it('moves Services down past About with Web, and back up past it, tail first going down', async () => {
     await list().getByRole('button', { name: 'Move Services down' }).click();
     await expect.poll(menu).toEqual(['Home', 'Contact', 'About', 'Services', '  Web']);
-    // Already last: focus goes to its disclosure.
-    await expect.poll(focused).toBe('list-head-services');
+    // Already last: focus stays on Move down, which now says so, rather than reaching the row's disclosure.
+    await expect.poll(focused).toBe('list-down-services');
     await list().getByRole('button', { name: 'Move Services up' }).click();
     await expect.poll(menu).toEqual(['Home', 'Contact', 'Services', '  Web', 'About']);
     const [down] = await applies();
@@ -208,8 +209,8 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   it('still moves a submenu link one row, out of its submenu', async () => {
     await list().getByRole('button', { name: 'Move Web down' }).click();
     await expect.poll(menu).toEqual(['Home', 'Contact', 'Services', 'About', '  Web']);
-    await expect.poll(said).toBe('Web moved to position 5 of 5 Web now shows under About.');
-    await expect.poll(focused).toBe('list-head-web');
+    await expect.poll(said).toBe('Web is now 1 of 1 under About.');
+    await expect.poll(focused).toBe('list-down-web');
   });
 
   it('drops a link dragged into a submenu after that submenu, never inside it', async () => {
@@ -232,7 +233,8 @@ describe.skipIf(!browserInstalled)('moving a header menu link in the Inspector (
   });
 
   it('counts the top level and the whole menu in words, never as bare fractions (#5218)', async () => {
-    expect(await list().locator('.insp-count [aria-hidden="true"]').textContent()).toBe('4 of 10 top level, 5 of 40 in all');
+    // Seen: the top level, which fills first; the whole menu joins it near its own limit (#5926). Heard: both.
+    expect(await list().locator('.insp-count [aria-hidden="true"]').textContent()).toBe('4 of 10 top level');
     expect(await list().locator('.insp-count .sr-only').textContent()).toBe('4 of 10 at the top level, 5 of 40 items');
   });
 

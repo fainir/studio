@@ -1,11 +1,11 @@
 import { type CSSProperties, type ReactNode, useState, useEffect, useId, useRef, Fragment } from 'react';
-import { Images, CornerDownRight, TriangleAlert, ArrowUp, ArrowDown, Plus, Trash2, Copy } from 'lucide-react';
+import { Images, TriangleAlert, ArrowUp, ArrowDown, Plus, Trash2, Copy } from 'lucide-react';
 import type { ListItem, ListProp, ProjectState, ScalarPropSchema } from '@shared/types';
 import { refKey } from '@shared/types';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { getState, useStore, toast } from '../../store';
 import type { ListPlace } from '../../lib/reveal';
-import { Tooltip } from '../../components/Tooltip';
+import { holdTooltipsForPointer, quietFocus, Tooltip } from '../../components/Tooltip';
 import { RequiredMark, missingNote, DisclosureMark, FieldHome } from '../../components/ui';
 import { ImagePlaceItem } from '../../components/AltWriter';
 import { refusedWithin } from '../../lib/pending';
@@ -14,6 +14,9 @@ import {
   type MoveDirection,
   moveFocusTarget,
   moveAnnouncement,
+  menuMoveAnnouncement,
+  menuPlaces,
+  moveLandsUnder,
   moveStep,
   moveSteps,
   dropSlot,
@@ -24,6 +27,7 @@ import {
   menuCountText,
   countText,
   topLevelCountLabel,
+  topLevelCountText,
   countLabel
 } from '../../lib/list-editor';
 import { pickAnnouncement, sampleRows, startingSamples, pickRoom, emptyPickNote } from '../../lib/gallery-picks';
@@ -214,7 +218,7 @@ export function ListEditor({
   }, []);
   const after = useRef<
     | { kind: 'added'; before: string[] }
-    | { kind: 'removed'; focus: string | null }
+    | { kind: 'removed'; focus: string | null; /** What the removal did to other rows, said once it lands. */ said?: string }
     | {
         kind: 'moved';
         id: string;
@@ -226,6 +230,10 @@ export function ListEditor({
         parents: Map<string, string | null>;
         /** The rows that went with it, in order. */
         with: string[];
+        /** Moved with the pointer (a click or a drag) rather than the keyboard. */
+        pointer: boolean;
+        /** Dropped where it was dragged to, from its head, rather than moved with its buttons. */
+        dragged: boolean;
       }
     | null
   >(null);
@@ -233,7 +241,13 @@ export function ListEditor({
   const parents = useRef(new Map<string, string | null>());
   // A row being dragged within this list, and where it would land: before the row at `at` (items.length: at the end).
   const [drag, setDrag] = useState<{ id: string; at: number | null } | null>(null);
+  // The link a move just put in its new place, marked while focus stays on it, so it is found again among the rest.
+  // Held with the rows as they were then, so any later change to their order (another move, an Undo, following
+  // Pages) takes the mark away.
+  const [moved, setMoved] = useState<{ id: string; ids: string } | null>(null);
   const [dropTop, setDropTop] = useState<number | null>(null);
+  // In a menu that groups links: whether the held link would land in a submenu, so the line shows at that level.
+  const [dropNested, setDropNested] = useState(false);
   // Images added in one pass, named by the rows the change made: focus goes to the first once this list shows it.
   const [landed, setLanded] = useState<{ ids: string[]; said: string; at: number } | null>(null);
   const [said, setSaid] = useState({ text: '', count: 0 });
@@ -255,6 +269,7 @@ export function ListEditor({
     return () => void (fillRoots.get(fillId) === root && fillRoots.delete(fillId));
   }, [fillId]);
   const ids = items.map((i) => i.id).join(',');
+  const movedId = moved && moved.ids === ids && !order?.locked ? moved.id : null;
   useEffect(() => {
     const a = after.current;
     if (!a) return;
@@ -302,19 +317,47 @@ export function ListEditor({
       after.current = null;
       const target = moveFocusTarget(a.direction, moveStep(items, grouped, at, a.direction));
       requestAnimationFrame(() => {
+        const active = document.activeElement;
+        const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(a.id)}`);
+        const row = head?.closest<HTMLElement>('.list-editor-item');
+        // A row dropped where it was dragged keeps (or gets back) focus on its own disclosure, the head it was held by:
+        // a move button there would move it again on Enter. Focus the author took elsewhere stays there.
+        if (a.dragged) {
+          if (active && active !== document.body && !row?.contains(active)) return;
+          if (head && !row?.contains(document.activeElement)) quietFocus(head);
+          if (row?.contains(document.activeElement)) setMoved({ id: a.id, ids: movedIds });
+          return;
+        }
         // Only put focus back where it was taken from: still on the button that moved the item, or on the page body
         // (that button was moved in the DOM or went disabled). Someone who has tabbed elsewhere keeps their place.
-        const active = document.activeElement;
         if (active && active !== document.body && active.id !== `list-${a.direction}-${a.id}`) return;
         const el =
           root?.querySelector<HTMLElement>(`#list-${target}-${CSS.escape(a.id)}`) ??
           root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(a.id)}`);
-        el?.focus();
+        // Moved with the pointer, focus goes back without naming its button again (the tooltips wait for the pointer,
+        // see moveTo). From the keyboard, the button the focus is back on says where the next press goes.
+        if (a.pointer && el) quietFocus(el);
+        else el?.focus();
+        // The moved row is marked while it holds focus, so leaving it is what clears the mark (onBlur below).
+        if (el && document.activeElement === el) setMoved({ id: a.id, ids: movedIds });
       });
       // Links whose submenu changed with the move: the one moved, or the ones after it it took into or out of a submenu.
-      const regrouped = [...parents.current].filter(([id, under]) => a.parents.has(id) && a.parents.get(id) !== under);
+      // In a menu that groups links, the moved link is said where it now is among its submenu or the top level (#5926).
+      const place = places?.[at];
+      const regrouped = [...parents.current].filter(
+        ([id, under]) => a.parents.has(id) && a.parents.get(id) !== under && !(place && id === a.id)
+      );
+      const movedIds = ids;
       const moved = [
-        moveAnnouncement(nameOf(items[at], at), a.index, items.length, a.with.length, schema.itemLabel),
+        place
+          ? menuMoveAnnouncement(
+              nameOf(items[at], at),
+              place,
+              place.parent === null ? null : titleOf(items[place.parent], place.parent),
+              a.with.length,
+              schema.itemLabel
+            )
+          : moveAnnouncement(nameOf(items[at], at), a.index, items.length, a.with.length, schema.itemLabel),
         ...regrouped.map(([id, under]) => {
           const t = titleOf(
             items.find((x) => x.id === id)!,
@@ -327,6 +370,8 @@ export function ListEditor({
       setSaid((p) => announcementText(moved, p.count) ?? p);
     } else {
       after.current = null;
+      const said = a.said;
+      if (said) setSaid((p) => announcementText(said, p.count) ?? p);
       requestAnimationFrame(() => {
         // The Remove button went with its row, leaving focus on the page: anywhere else, the author has moved on.
         const active = document.activeElement;
@@ -371,9 +416,17 @@ export function ListEditor({
   const imageOf = (raw: ListItem) => listItemImage(schema, effectiveItem(state, schema, raw), state.assets.assets);
   const titleOf = (raw: ListItem, i: number) => listRowTitle(schema, effectiveItem(state, schema, raw), i, imageOf(raw)?.name);
   // A page list's cards that share a title are told apart by their page's address, seen and in their buttons' names.
-  const routeOf = (raw: ListItem) => (schema.pageTeaser ? teaserPage(state, schema.pageTeaser, raw)?.route : undefined);
+  // A page card's page, or a menu link's (#5926): two rows of the same name are told apart by its address.
+  const routeOf = (raw: ListItem) => {
+    if (schema.pageTeaser) return teaserPage(state, schema.pageTeaser, raw)?.route;
+    const link = menuGroups(schema) ? (raw.link as { type?: unknown; target?: unknown } | undefined) : undefined;
+    return link?.type === 'page' && typeof link.target === 'string' && Object.hasOwn(state.pages, link.target)
+      ? state.pages[link.target].route
+      : undefined;
+  };
   const titleCount = new Map<string, number>();
-  if (schema.pageTeaser) items.forEach((x, i) => titleCount.set(titleOf(x, i), (titleCount.get(titleOf(x, i)) ?? 0) + 1));
+  if (schema.pageTeaser || menuGroups(schema))
+    items.forEach((x, i) => titleCount.set(titleOf(x, i), (titleCount.get(titleOf(x, i)) ?? 0) + 1));
   const twinRoute = (raw: ListItem, i: number) => ((titleCount.get(titleOf(raw, i)) ?? 0) > 1 ? routeOf(raw) : undefined);
   const nameOf = (raw: ListItem, i: number) => (twinRoute(raw, i) ? `${titleOf(raw, i)} (${twinRoute(raw, i)})` : titleOf(raw, i));
   // The text a row is named by when it has some (see listRowTitle), so a blank row is told from one titled "Card 4".
@@ -397,6 +450,50 @@ export function ListEditor({
   }
   // By ID, so a move between two links of the same name is still a regroup.
   parents.current = new Map(underId.length ? items.map((it, i) => [it.id, underId[i]]) : []);
+  // Where each link stands in the menu visitors see: its submenu, its place there, and the top-level link above it.
+  const places = menuGroups(schema) ? menuPlaces(items) : null;
+  /** A menu row's place in its menu, for its look: a top-level link, or a submenu link and where its run starts and ends. */
+  const menuClass = (i: number) => {
+    const p = places?.[i];
+    if (!p) return '';
+    if (p.parent === null) return ' menu-top';
+    return ` nested${p.position === 0 ? ' sub-first' : ''}${p.position === p.count - 1 ? ' sub-last' : ''}`;
+  };
+  /** Each top-level link's submenu: the titles of the links under it, empty for one with none. */
+  const heads = places?.map((p, i) => (p.parent === null ? items.flatMap((x, k) => (places[k].parent === i ? [titleOf(x, k)] : [])) : []));
+  /** What removing a link that heads a submenu does to its links: they show under the top-level link above instead. */
+  const removeWords = (i: number) => {
+    const under = heads?.[i];
+    if (!under?.length) return '';
+    const above = places![i].above;
+    return above === null
+      ? `${under[0]} then shows in the menu itself${under.length > 1 ? `, with ${listWords(under.slice(1))} under it` : ''}`
+      : `${listWords(under)} then ${under.length === 1 ? 'shows' : 'show'} under ${titleOf(items[above], above)}`;
+  };
+  /** A move's tooltip and name, saying so when the move takes the link into or out of a submenu (#5926). */
+  const moveWords = (i: number, direction: MoveDirection, to: number | null) => {
+    const base = `Move ${schema.itemLabel.toLowerCase()} ${direction}`;
+    if (!places || to === null) return { tip: base, also: '' };
+    const lands = moveLandsUnder(items, i, to);
+    if (lands === undefined || lands === underId[i]) return { tip: base, also: '' };
+    const parent = lands === null ? null : items.find((x) => x.id === lands);
+    const also = parent ? `, under ${titleOf(parent, items.indexOf(parent))}` : `, out of the ${underOf[i]} submenu`;
+    return { tip: `${base}${also}`, also };
+  };
+  /** The "show under" switch of a menu link, named by the link it would show under, and what turning it changes. */
+  const subWords = (i: number): { label?: string; hint?: string } => {
+    const p = places?.[i];
+    if (!p || p.above === null) return {};
+    const label = `Show under ${titleOf(items[p.above], p.above)}`;
+    if (p.parent !== null) {
+      const after = items.flatMap((x, k) => (k > i && places![k].parent === p.parent ? [titleOf(x, k)] : []));
+      return after.length ? { label, hint: `Turning this off also puts ${listWords(after)} under ${titleOf(items[i], i)}.` } : { label };
+    }
+    const under = items.flatMap((x, k) => (places![k].parent === i ? [titleOf(x, k)] : []));
+    return under.length
+      ? { label, hint: `Turning this on also puts ${listWords(under)} under ${titleOf(items[p.above], p.above)}.` }
+      : { label };
+  };
   const runtime = useStore((st) => st.runtime);
   const snapshot = useStore((st) => st.snapshot);
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
@@ -445,7 +542,7 @@ export function ListEditor({
   const steps = moveSteps(items, grouped);
   // Moved as planned on the rows shown now, of the project's revision now (one that groups links): a change that
   // lands first refuses it, rather than leaving a link behind in another submenu.
-  const moveTo = (it: ListItem, i: number, index: number) => {
+  const moveTo = (it: ListItem, i: number, index: number, pointer = false, dragged = false) => {
     // A second move planned on the same rows would be refused once the first lands: it waits for the first to show.
     const pending = after.current;
     if (grouped && pending?.kind === 'moved' && Date.now() - pending.at <= MOVE_PENDING_MS) return;
@@ -460,9 +557,14 @@ export function ListEditor({
       title: titleOf(it, i),
       at: Date.now(),
       parents: new Map(parents.current),
-      with: plan.with
+      with: plan.with,
+      pointer,
+      dragged
     };
     after.current = moved;
+    // The rows are about to slide under a pointer that stays put: the result is shown, not a tooltip for whichever
+    // button lands under it, until the pointer moves (#5926).
+    if (pointer) holdTooltipsForPointer();
     const sent = L(
       grouped
         ? { kind: 'move', itemId: it.id, index, with: plan.with, top: plan.top, revision: snapshot?.revision }
@@ -474,9 +576,9 @@ export function ListEditor({
       () => undefined
     );
   };
-  const move = (it: ListItem, i: number, direction: MoveDirection) => {
+  const move = (it: ListItem, i: number, direction: MoveDirection, pointer = false) => {
     const to = steps[i]?.[direction] ?? null;
-    if (to !== null) moveTo(it, i, to);
+    if (to !== null) moveTo(it, i, to, pointer);
   };
   // Dragging a row: rows drag by their head, as layers do, and only within their own list. The line shows between
   // rows where it will land; the move buttons stay the way to do it without dragging.
@@ -508,7 +610,15 @@ export function ListEditor({
     const slot = from < 0 ? null : dropSlot(items, grouped, from, at);
     if (!slot) return null;
     const near = rows[Math.min(slot.at, rows.length - 1)];
-    return { ...slot, top: slot.at < rows.length ? near.offsetTop - 3 : near.offsetTop + near.offsetHeight + 1 };
+    // Inside a submenu's run the rows meet with no gap: the line sits on the seam rather than over the row above.
+    const seam =
+      slot.at < rows.length &&
+      slot.at > 0 &&
+      near.classList.contains('nested') &&
+      !near.classList.contains('sub-first') &&
+      !near.hasAttribute('data-open') &&
+      !rows[slot.at - 1].hasAttribute('data-open');
+    return { ...slot, top: slot.at < rows.length ? near.offsetTop - (seam ? 1 : 3) : near.offsetTop + near.offsetHeight + 1 };
   };
   const dragOver = (e: React.DragEvent) => {
     const slot = slotAt(e);
@@ -517,6 +627,8 @@ export function ListEditor({
     e.dataTransfer.dropEffect = 'move';
     if (drag && drag.at !== (slot?.at ?? null)) setDrag({ id: drag.id, at: slot?.at ?? null });
     setDropTop(slot?.top ?? null);
+    const from = drag ? items.findIndex((x) => x.id === drag.id) : -1;
+    setDropNested(!!places && !!slot && from >= 0 && !!moveLandsUnder(items, from, slot.index));
   };
   // Read from the drop itself, so the last place shown is the one taken even before the list has drawn it.
   const drop = (e: React.DragEvent) => {
@@ -524,7 +636,7 @@ export function ListEditor({
     const slot = slotAt(e);
     if (slot !== 'off') e.preventDefault();
     const from = items.findIndex((x) => x.id === drag.id);
-    if (from >= 0 && slot && slot !== 'off') moveTo(items[from], from, slot.index);
+    if (from >= 0 && slot && slot !== 'off') moveTo(items[from], from, slot.index, true, true);
     setDrag(null);
     setDropTop(null);
   };
@@ -553,8 +665,9 @@ export function ListEditor({
   ];
   const fields = groupFields(ordered.map(([key, s]) => ({ key, schema: s, data: null })));
   // Settings that do nothing for an item are left out of its editor; what they hold stays for a switch back.
-  const fieldsOf = (it: ListItem) => {
-    const hidden = hiddenFields?.(it);
+  const fieldsOf = (it: ListItem, i: number) => {
+    // A menu's first link has no link above it to show under: its switch would do nothing.
+    const hidden = [...(hiddenFields?.(it) ?? []), ...(places && i === 0 ? ['sub'] : [])];
     return hidden?.length
       ? groupFields(ordered.filter(([key]) => !hidden.includes(key)).map(([key, s]) => ({ key, schema: s, data: null })))
       : fields;
@@ -580,8 +693,11 @@ export function ListEditor({
         </span>
         <span className="insp-count">
           <span aria-hidden="true">
+            {/* A menu's top level fills first; its total joins once it is near its own limit (heard in full below). */}
             {room?.maxTopLevel !== undefined
-              ? menuCountText(room.topLevel, room.maxTopLevel, items.length, schema.max)
+              ? schema.max !== undefined && items.length >= schema.max - 5
+                ? menuCountText(room.topLevel, room.maxTopLevel, items.length, schema.max)
+                : topLevelCountText(room.topLevel, room.maxTopLevel)
               : countText(items.length, schema.max)}
           </span>
           <span className="sr-only">
@@ -598,7 +714,7 @@ export function ListEditor({
       <div className="list-editor" data-drag={drag ? '' : undefined}>
         {order && (
           <div className="list-editor-order">
-            {order.control}
+            {typeof order.control === 'function' ? order.control(locked ? lockedNoteId : undefined) : order.control}
             {locked && (
               <p className="insp-note muted" id={lockedNoteId}>
                 {locked}
@@ -689,9 +805,11 @@ export function ListEditor({
           return (
             <div
               key={it.id}
-              className={`list-editor-item${underOf[i] ? ' nested' : ''}`}
+              className={`list-editor-item${menuClass(i)}`}
               data-open={isOpen || undefined}
               data-dragging={drag?.id === it.id || undefined}
+              data-moved={movedId === it.id || undefined}
+              onBlur={movedId === it.id ? (e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setMoved(null) : undefined}
             >
               <div
                 className="list-editor-head"
@@ -739,19 +857,33 @@ export function ListEditor({
                       <AssetImage key={missingKey(snapshot, thumb.id)} asset={thumb} devUrl={devUrl} cover alt="" loading="lazy" />
                     </span>
                   )}
-                  {underOf[i] && <CornerDownRight size={12} className="list-editor-under" aria-hidden="true" />}
                   <span className="list-editor-text">
                     <span className={`list-editor-name${untitled ? ' untitled' : ''}`} dir="auto">
                       {untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : title}
                       {/* Its place in the list, which its move and remove buttons are named by. */}
                       {untitled && <span className="sr-only">, {title}</span>}
+                      {/* A link that opens a submenu for visitors says so, beside its name, as the visitor's menu marks it. */}
+                      {heads?.[i]?.length ? (
+                        <span className="list-editor-sub-mark">
+                          <span className="sr-only">, </span>Submenu
+                        </span>
+                      ) : null}
                     </span>
-                    {underOf[i] && (
-                      <span className="list-editor-meta">
-                        <span className="sr-only">, </span>Under {underOf[i]}
-                      </span>
-                    )}
-                    {twinRoute(it, i) && (
+                    {/* The submenu shows which link a closed row is under; open, its held head says so in words. */}
+                    {underOf[i] &&
+                      (isOpen ? (
+                        <span className="list-editor-meta">
+                          <span className="sr-only">, </span>Under {underOf[i]}
+                          {places && `, ${places[i].position + 1} of ${places[i].count}`}
+                        </span>
+                      ) : (
+                        <span className="sr-only">
+                          , Under {underOf[i]}
+                          {places && `, ${places[i].position + 1} of ${places[i].count}`}
+                        </span>
+                      ))}
+                    {/* A menu link says its page's address in its destination line instead (menu-links.ts). */}
+                    {!places && twinRoute(it, i) && (
                       <span className="list-editor-meta">
                         <span className="sr-only">, </span>
                         {twinRoute(it, i)}
@@ -802,45 +934,10 @@ export function ListEditor({
                   note above the rows says why. */}
                 {/* At either end the move there is unavailable but stays in the Tab order (aria-disabled), so a row that
                   reaches an end keeps the focus and says why the move is off. */}
-                {canDrag && (
-                  <>
-                    {/* A top-level link that takes a submenu along is last once its submenu ends the list. A move's tooltip
-                      opens away from where it goes, so the row it passes stays in sight. */}
-                    <Tooltip
-                      label={steps[i].up === null ? 'Already first' : `Move ${schema.itemLabel.toLowerCase()} up`}
-                      side="bottom"
-                      align="end"
-                    >
-                      <button
-                        className="icon-btn sm"
-                        aria-label={`Move ${nameOf(it, i)} up`}
-                        id={`list-up-${it.id}`}
-                        aria-disabled={steps[i].up === null || undefined}
-                        onClick={() => move(it, i, 'up')}
-                      >
-                        <ArrowUp />
-                      </button>
-                    </Tooltip>
-                    <Tooltip
-                      label={steps[i].down === null ? 'Already last' : `Move ${schema.itemLabel.toLowerCase()} down`}
-                      side="top"
-                      align="end"
-                    >
-                      <button
-                        className="icon-btn sm"
-                        aria-label={`Move ${nameOf(it, i)} down`}
-                        id={`list-down-${it.id}`}
-                        aria-disabled={steps[i].down === null || undefined}
-                        onClick={() => move(it, i, 'down')}
-                      >
-                        <ArrowDown />
-                      </button>
-                    </Tooltip>
-                  </>
-                )}
-                {/* Each link at the top level takes a link under it, at the end of its submenu, full top level or not. */}
+                {/* Each link at the top level takes a link under it, at the end of its submenu, full top level or not. It comes
+                  before the moves, so a submenu link's moves and Remove stand in the same columns as its top-level link's. */}
                 {addUnder && underId[i] === null && (
-                  <Tooltip label={`Add a ${schema.itemLabel.toLowerCase()} under this one`}>
+                  <Tooltip label={`Add a ${schema.itemLabel.toLowerCase()} under ${titleOf(it, i)}`}>
                     <button
                       className="icon-btn sm list-editor-add-under"
                       aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`}
@@ -865,15 +962,61 @@ export function ListEditor({
                     </button>
                   </Tooltip>
                 )}
-                <Tooltip label={removeNote ?? `Remove ${schema.itemLabel.toLowerCase()}`} side="top" align="end">
+                {canDrag && (
+                  <>
+                    {/* A top-level link that takes a submenu along is last once its submenu ends the list. A move's tooltip
+                      opens away from where it goes, so the row it passes stays in sight. */}
+                    <Tooltip label={steps[i].up === null ? 'Already first' : moveWords(i, 'up', steps[i].up).tip} side="bottom" align="end">
+                      <button
+                        className="icon-btn sm"
+                        aria-label={`Move ${nameOf(it, i)} up${moveWords(i, 'up', steps[i].up).also}`}
+                        id={`list-up-${it.id}`}
+                        aria-disabled={steps[i].up === null || undefined}
+                        onClick={(e) => move(it, i, 'up', e.detail > 0)}
+                      >
+                        <ArrowUp />
+                      </button>
+                    </Tooltip>
+                    <Tooltip
+                      label={steps[i].down === null ? 'Already last' : moveWords(i, 'down', steps[i].down).tip}
+                      side="top"
+                      align="end"
+                    >
+                      <button
+                        className="icon-btn sm"
+                        aria-label={`Move ${nameOf(it, i)} down${moveWords(i, 'down', steps[i].down).also}`}
+                        id={`list-down-${it.id}`}
+                        aria-disabled={steps[i].down === null || undefined}
+                        onClick={(e) => move(it, i, 'down', e.detail > 0)}
+                      >
+                        <ArrowDown />
+                      </button>
+                    </Tooltip>
+                  </>
+                )}
+                <Tooltip
+                  label={
+                    removeNote ??
+                    (removeWords(i)
+                      ? `Remove ${schema.itemLabel.toLowerCase()}, and ${removeWords(i)}`
+                      : `Remove ${schema.itemLabel.toLowerCase()}`)
+                  }
+                  side="top"
+                  align="end"
+                >
                   <button
                     className="icon-btn sm list-editor-remove"
-                    aria-label={`Remove ${nameOf(it, i)}`}
+                    aria-label={`Remove ${nameOf(it, i)}${removeWords(i) ? `, and ${removeWords(i)}` : ''}`}
                     aria-disabled={removeNote ? true : undefined}
                     aria-describedby={removeNote ? (removeNoteShared ? addNoteId : removeNoteId) : undefined}
                     onClick={() => {
                       if (removeNote) return;
-                      after.current = { kind: 'removed', focus: (items[i + 1] ?? items[i - 1])?.id ?? null };
+                      const regroup = removeWords(i);
+                      after.current = {
+                        kind: 'removed',
+                        focus: (items[i + 1] ?? items[i - 1])?.id ?? null,
+                        said: regroup ? `${regroup[0].toUpperCase()}${regroup.slice(1)}.` : undefined
+                      };
                       L({ kind: 'remove', itemId: it.id, title: nameOf(it, i) });
                     }}
                   >
@@ -896,16 +1039,18 @@ export function ListEditor({
                 {openId === it.id && (
                   <>
                     <FieldGroups
-                      groups={fieldsOf(it)}
+                      groups={fieldsOf(it, i)}
                       render={({ key, schema: fs, label }) => {
                         const teaser = teaserFieldNote(state, schema, it, key);
                         const note = noteOf(key);
+                        // What else the submenu switch moves, said under it before it is turned (#5926).
+                        const subNote = key === 'sub' ? subWords(i).hint : undefined;
                         const editor = (
                           <FieldHome key={key} part={`item:${it.id}:${key}`} alive={itemAlive?.(it.id, key)}>
                             <ImagePlaceItem.Provider value={{ id: it.id, text: rowWords(it, key) }}>
                               <ScalarField
                                 schema={fs as ScalarPropSchema}
-                                label={label}
+                                label={(key === 'sub' && subWords(i).label) || label}
                                 value={Object.hasOwn(it, key) ? it[key] : (fs as { default?: unknown }).default}
                                 onChange={(v, edit) => L({ kind: 'field', itemId: it.id, field: key, value: v, edit })}
                                 read={read && (() => readItemField(read(), it.id, key))}
@@ -926,9 +1071,11 @@ export function ListEditor({
                                 onLive={fs.type === 'string' ? reveal.typed(key) : undefined}
                                 onRevert={fs.type === 'string' ? reveal.reverted(key) : undefined}
                                 notedBy={
-                                  linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link]))
-                                    ? `contact-${it.id}-${key}`
-                                    : undefined
+                                  subNote
+                                    ? `list-sub-${it.id}`
+                                    : linkPairs?.some((p) => p.link === key && contactMismatch(it[p.text], it[p.link]))
+                                      ? `contact-${it.id}-${key}`
+                                      : undefined
                                 }
                                 everywhere={everywhere}
                                 linkStart={linkStarts?.[key]}
@@ -936,7 +1083,17 @@ export function ListEditor({
                             </ImagePlaceItem.Provider>
                           </FieldHome>
                         );
-                        const shown = itemField ? <Fragment key={key}>{itemField(it, key, editor)}</Fragment> : editor;
+                        const noted = subNote ? (
+                          <Fragment key={key}>
+                            {editor}
+                            <p className="insp-note muted list-editor-sub-note" id={`list-sub-${it.id}`}>
+                              {subNote}
+                            </p>
+                          </Fragment>
+                        ) : (
+                          editor
+                        );
+                        const shown = itemField ? <Fragment key={key}>{itemField(it, key, noted)}</Fragment> : noted;
                         return last.includes(key) ? (
                           <div key={key} className="list-editor-last">
                             {shown}
@@ -964,7 +1121,9 @@ export function ListEditor({
             </div>
           );
         })}
-        {dropTop !== null && <div className="list-editor-drop" style={{ top: dropTop }} aria-hidden="true" />}
+        {dropTop !== null && (
+          <div className="list-editor-drop" style={{ top: dropTop }} data-nested={dropNested || undefined} aria-hidden="true" />
+        )}
         {schema.pageTeaser ? (
           // A page list adds a card for a page chosen here; each page appears once.
           addable.length > 0 ? (
