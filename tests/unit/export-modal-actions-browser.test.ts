@@ -1347,9 +1347,13 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await counted.count()).toBe(0);
     await send([...found, { ...found[0], owner: { kind: 'page', id: 'pg_draft' } }]);
     await expect.poll(() => counted.innerText()).toContain('1 warning');
-    // Asked for from the toolbar, the dialog opens at it.
-    await page.evaluate("window.__reopenAt('shop')");
-    await expect.poll(() => row.isVisible()).toBe(true);
+    // Asked for from the toolbar with the fold put away, the fold opens at its action.
+    const toggle = page.getByTestId('publish-checks').locator('.publish-checks-toggle');
+    await toggle.click();
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+    await page.evaluate("window.__store.setState({ modal: { kind: 'export', tab: 'files', focus: 'shop' } })");
+    await page.waitForFunction("document.activeElement?.textContent === 'Go to Shopify store'");
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true');
     await row.getByRole('button', { name: 'Go to Shopify store' }).click();
     await page.waitForFunction('window.__modal === null');
     expect(await page.evaluate('window.__site')).toEqual(['site', expect.any(String)]);
@@ -1367,8 +1371,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
         notes: [shopUnconnectedNote(state)]
       }
     ];
-    await open(1480, 920, { quiet: true, state });
-    await page.evaluate(`window.__setRecent(${JSON.stringify(recent)})`);
+    await open(1480, 920, { quiet: true, state, recent, bridge: COUNT_BRIDGE });
     const line = page.getByRole('region', { name: 'Recent exports' }).locator('.export-note-line');
     expect(await line.getByRole('button', { name: 'Go to Shopify store' }).count()).toBe(1);
     const connection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'mock.shop', apiVersion: '2026-10' };
