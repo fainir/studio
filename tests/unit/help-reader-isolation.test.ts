@@ -141,7 +141,8 @@ describe('the Help section reader', () => {
     const { createHelpService } = await import('../../src/main/help/service');
     const spawn = vi.fn<() => ThreadHandle>();
     const index = { docs: [], terms: [], postings: [], forms: [], formTerms: [], labels: [], labelDocs: [] };
-    const { files } = packHelp({ catalogue: { sections: [] }, content: CONTENT, index }, '1.0.0');
+    // The reader never opens the semantic data, so the manifest's entry for it is not needed here.
+    const { files } = packHelp({ catalogue: { sections: [] }, content: CONTENT, index }, '1.0.0', {} as HelpSemanticEntry);
     const service = createHelpService({
       resources: { dir: '/help', appVersion: '1.0.0' },
       spawn,
