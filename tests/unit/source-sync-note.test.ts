@@ -88,10 +88,10 @@ describe('a synced collection’s note', () => {
     );
   });
 
-  it('stacks Try again below a failed sync’s message so the message keeps the note’s width (#3187)', () => {
+  it('stacks the sync button below the note’s words so they keep its width, failed or not (#3187, #6174)', () => {
     const css = readFileSync(resolve('src/renderer/src/panels/PostsPanel.css'), 'utf8');
-    expect(css).toMatch(/\.posts-source-note\.is-failed\s*\{\s*flex-wrap:\s*wrap/);
-    expect(css).toMatch(/\.posts-source-note\.is-failed > \.posts-source-text\s*\{[^}]*flex:\s*1 1 calc\(100% -/);
+    expect(css).toMatch(/\.posts-source-note\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/\.posts-source-note > \.posts-source-text\s*\{[^}]*flex:\s*1 1 calc\(100% -/);
   });
 
   it('asks for a first sync of a source only connected, and says so while one runs', () => {
