@@ -682,7 +682,7 @@ describe('component.upsert: building a managed component in one operation (#358)
     });
     // The card now repeats over "offers": the styles set for one plan are no item's of that list.
     const next = pricing({ definitionId: id });
-    next.properties = { ...next.properties, offers: { ...next.properties.plans, label: 'Offers' } };
+    next.properties = { ...next.properties, offers: { ...(next.properties.plans as Record<string, unknown>), label: 'Offers' } };
     next.nodes = next.nodes.map((n) => (n.id === 'plans' ? { ...n, list: 'offers' } : n));
     const after = applyOperations(st, [next]).state;
     const inst = after.pages[home.id].nodes[nodeId] as InstanceNode;
