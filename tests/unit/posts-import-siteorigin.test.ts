@@ -1208,6 +1208,40 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(again.pages[0].notes).toContain('2 Page Builder sections past the 24 a page is given were left out.');
   });
 
+  it('keeps a linked testimonial’s quote and portrait in the last section a page is given, its link going on in the text (#6254)', async () => {
+    const s = site();
+    const cta = (n: number): [string, Record<string, unknown>] => [
+      'SiteOrigin_Widget_Cta_Widget',
+      { title: `Offer ${n}`, button: { text: 'Go', url: 'https://shop.example/' } }
+    ];
+    const quotes: [string, Record<string, unknown>] = [
+      'SiteOrigin_Widgets_Testimonials_Widget',
+      { testimonials: [{ name: 'Dev Nolan', location: 'Tutor', text: 'Come and play.', image: 51, url: 'https://tutors.example/dev' }] }
+    ];
+    const data = layout(...Array.from({ length: 23 }, (_, i) => cta(i)), quotes);
+    const items = () =>
+      wxr(
+        [entry('page', 20, 'Offers', 'offers', '', meta('panels_data', ser(data))), attachment(51, '2020/01/dev.jpg', 'Dev')],
+        ['2020/01/dev.jpg']
+      );
+    const { plan, after: first } = commit(s, await read(items(), s));
+    const shown = sections(first, '/offers/');
+    expect(shown.filter((x) => x.componentId === 'cta.banner').length).toBe(23);
+    const grid = shown.find((x) => x.componentId === 'testimonials.grid')!;
+    expect(grid.props.items).toMatchObject([
+      { quote: 'Come and play.', name: 'Dev Nolan', portrait: { assetId: expect.stringMatching(/^a_so/) } }
+    ]);
+    const after = shown.slice(shown.indexOf(grid) + 1);
+    expect(after.map((x) => x.componentId)).toEqual(['content.text']);
+    expect(text(after[0].props.body as RichText)).toEqual(['p:Dev Nolan, Tutor']);
+    expect(JSON.stringify(after[0].props.body)).toContain('https://tutors.example/dev');
+    expect(plan.pages[0].draft).toBeFalsy();
+    // Updated, the sections it made are kept as they are.
+    const { plan: again, after: second } = commit(first, await read(items(), first), 'update');
+    expect(again.pages[0].notes.join(' ')).not.toContain('left out');
+    expect(sections(second, '/offers/').find((x) => x.componentId === 'testimonials.grid')?.id).toBe(grid.id);
+  });
+
   it('reads a classic post’s captions beside a widget’s shortcode as its own reader does', async () => {
     const settings = JSON.stringify({ instance: { text: 'Order', url: 'https://shop.example/' } }).replace(/"/g, '&quot;');
     const body = `[caption caption="Fresh loaves"]\n\n<img src="https://old.example/wp-content/uploads/2020/01/oven.jpg" alt="Oven">\n\n[/caption]\n\n[siteorigin_widget class="SiteOrigin_Widget_Button_Widget"]<input type="hidden" value="${settings}" />[/siteorigin_widget]`;

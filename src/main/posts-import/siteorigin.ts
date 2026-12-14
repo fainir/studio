@@ -803,6 +803,11 @@ export interface SoSection {
   props: Record<string, unknown>;
   /** Its options, by axis, where the design's own default isn't the widget's (#3874). */
   variants?: Record<string, string>;
+  /**
+   * One of its widget's last, that can stay out when the page has no room left for it (#6254): its text (`body`) then
+   * goes on in the page's text under the rest.
+   */
+  spare?: true;
 }
 
 /** What turning a widget into sections needs from the import: its pictures and links read as a post's text reads them. */
@@ -961,7 +966,7 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
           componentId: 'testimonials.grid',
           props: { heading: i ? '' : w.title, items: list }
         })),
-        ...(links.length ? [{ componentId: 'content.text', props: { body: links } }] : [])
+        ...(links.length ? [{ componentId: 'content.text', props: { body: links }, spare: true as const }] : [])
       ];
     }
     case 'prices':
