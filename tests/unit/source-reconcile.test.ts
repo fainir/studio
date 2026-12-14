@@ -110,6 +110,7 @@ describe('planning a sync', () => {
 
   it('updates a changed record in place, leaves an unchanged one as it is, and clears what a record no longer says', () => {
     const first = sync(project(), [rec('1', { authors: ['Ana'], excerpt: 'Hello' }), rec('2')]).next;
+    expect(first.collections.team.entries[syncedEntryId('people', '1', () => false)].authors).toEqual([{ credit: 'Ana' }]);
     const ids = Object.keys(first.collections.team.entries).sort();
     const { plan, next } = sync(first, [rec('1', { title: 'Person One' }), rec('2')], LATER);
     expect(plan).toMatchObject({ attach: false, creates: [], unchanged: 1, unpublish: [], remove: [] });

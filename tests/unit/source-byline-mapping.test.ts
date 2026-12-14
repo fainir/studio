@@ -31,6 +31,13 @@ describe('mapping a byline', () => {
     expect(long.length).toBeLessThanOrEqual(TEXT_LIMITS.entryCredit);
   });
 
+  it('refuses two people alike only past the longest a credit holds, rather than crediting one of them', () => {
+    const shared = 'x'.repeat(TEXT_LIMITS.entryCredit);
+    expect(() => map([`${shared} Ana`, `${shared} Ben`])).toThrow(`alike in their first ${TEXT_LIMITS.entryCredit} characters`);
+    // The same long name twice is still one credit.
+    expect(map([`${shared} Ana`, `${shared}  ana`]).authors).toHaveLength(1);
+  });
+
   it('reads one name and a list of that one name as the same record, so switching between them changes no entry', () => {
     expect(recordHash(map('Kamal Bose'))).toBe(recordHash(map(['Kamal Bose'])));
   });
@@ -76,12 +83,13 @@ describe('a Ghost record’s byline', () => {
     expect(effectiveMapping('ghost', undefined).author).toBe('authors');
     expect(ghost(post).authors).toEqual(['Kamal Bose', 'Chloé Rive']);
     expect(ghost({ ...post, authors: [...post.authors].reverse() }).authors).toEqual(['Chloé Rive', 'Kamal Bose']);
-    expect(ghost(post, { author: 'author' }).authors).toEqual(['Kamal Bose']);
+    // The primary author, not the first listed.
+    expect(ghost({ ...post, authors: [...post.authors].reverse() }, { author: 'author' }).authors).toEqual(['Kamal Bose']);
   });
 
   it('refuses an author Ghost sent with no name, by default and when the mapping reads the list', () => {
     const odd = { ...post, authors: [{ name: 'Kamal Bose' }, { slug: 'chloe' }] };
-    expect(ghostView(odd).authors).toEqual(['Kamal Bose', { slug: 'chloe' }]);
+    expect(ghostView(odd).authors).toEqual(['Kamal Bose', null]);
     expect(() => ghost(odd)).toThrow(/author at authors is not a name or a list of names/);
     expect(() => ghost(odd, { author: 'authors' })).toThrow(/author at authors is not a name or a list of names/);
     // The primary author alone still reads.
@@ -94,6 +102,8 @@ describe('a record’s byline as a converter gives it', () => {
 
   it('takes a list of names, and an empty list as no one', () => {
     expect(recordProblem(record(['Kamal Bose', 'Chloé Rive']))).toBeNull();
+    expect(recordProblem(record(Array.from({ length: MAX_ENTRY_AUTHORS }, (_, i) => `W${i}`)))).toBeNull();
+    expect(shapeConverted(record(['Kamal Bose']), {})).toEqual(record(['Kamal Bose']));
     expect(shapeConverted(record([]), {})).toEqual({ externalId: '1', title: 'A' });
     expect(recordProblem(shapeConverted(record([]), {}))).toBeNull();
   });
@@ -104,6 +114,8 @@ describe('a record’s byline as a converter gives it', () => {
       [],
       [42],
       ['Kamal Bose', 'kamal bose'],
+      // Alike once each run of spaces is one, as the entry is credited.
+      ['AΣ\uFEFFB', 'AΣ B'],
       ['Kamal\nBose'],
       ['x'.repeat(TEXT_LIMITS.entryCredit + 1)],
       ['  ']

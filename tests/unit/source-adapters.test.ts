@@ -2333,7 +2333,8 @@ describe('a Ghost source (#5361)', () => {
     expect(view).not.toHaveProperty('featuredImage');
     expect(view).not.toHaveProperty('primaryTag');
     expect(ghostView(ghostPost(1))).toMatchObject({ author: 'Ana Ruiz', primaryTag: 'Travel' });
-    expect(ghostView({ id: 'x' })).toMatchObject({ id: 'x', title: '', content: '', tags: [], authors: [] });
+    // No list of authors at all is none that can be read, never no one.
+    expect(ghostView({ id: 'x' })).toMatchObject({ id: 'x', title: '', content: '', tags: [], authors: [null] });
   });
 
   it('credits every author in Ghost’s order by default, the primary author alone when mapped so, and refuses a byline it cannot read (#6184)', async () => {
@@ -2346,13 +2347,22 @@ describe('a Ghost source (#5361)', () => {
     const authorsOf = (r: SyncReply) => (r.ok ? r.records[0].authors : r);
     const two = { primary_author: { name: 'Kamal Bose' }, authors: [{ name: 'Kamal Bose' }, { name: 'Chloé Rive' }] };
     expect(authorsOf(await read(two))).toEqual(['Kamal Bose', 'Chloé Rive']);
-    // The single name, for an editor who wants it.
-    expect(authorsOf(await read(two, { author: 'author' }))).toEqual(['Kamal Bose']);
-    // No one credited is a byline cleared; a site that sends no list credits its primary author.
-    expect(authorsOf(await read({ primary_author: null, authors: [] }))).toBeUndefined();
-    expect(authorsOf(await read({ primary_author: { name: 'Kamal Bose' }, authors: undefined }))).toEqual(['Kamal Bose']);
-    // An author Ghost sent with no name, or a list that is no list, is refused: never a byline cleared or cut short.
-    for (const authors of [[{ name: 'Kamal Bose' }, { name: 42 }], [{ name: 'Kamal Bose' }, null], { name: 'Kamal Bose' }])
+    // The single name, for an editor who wants it: the primary author, wherever Ghost lists them.
+    expect(authorsOf(await read({ ...two, authors: [...two.authors].reverse() }, { author: 'author' }))).toEqual(['Kamal Bose']);
+    // An empty list credits no one, whoever Ghost calls the primary author.
+    expect(authorsOf(await read({ primary_author: { name: 'Kamal Bose' }, authors: [] }))).toBeUndefined();
+    // An author Ghost sent with no name, or a list that is missing or no list, is refused: never a byline cleared,
+    // replaced or cut short.
+    for (const authors of [
+      [{ name: 'Kamal Bose' }, { name: 42 }],
+      [{ name: 'Kamal Bose' }, null],
+      [{ name: 'Kamal Bose' }, 'Chloé Rive'],
+      { name: 'Kamal Bose' },
+      '',
+      'Kamal Bose',
+      null,
+      undefined
+    ])
       expect(await read({ authors }), JSON.stringify(authors)).toMatchObject({
         ok: false,
         code: 'invalid',

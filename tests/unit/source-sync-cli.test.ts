@@ -436,6 +436,7 @@ describe('syncing a project without the app', () => {
                     html: '<p>Hello <a href="/about/">us</a>.</p>',
                     published_at: '2026-05-01T09:00:00.000Z',
                     primary_author: { name: 'Ana Ruiz' },
+                    authors: [{ name: 'Ana Ruiz' }],
                     tags: [{ name: 'Travel', visibility: 'public' }]
                   }
                 ],

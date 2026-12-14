@@ -748,7 +748,7 @@ describe('connecting a collection to an external source', () => {
       published_at: `2026-05-0${n}T09:00:00.000Z`,
       updated_at: `2026-05-0${n}T10:00:00.000Z`,
       primary_author: { name: n === 1 ? 'Ana Ruiz' : 'Ben Okafor' },
-      authors: [{ name: n === 1 ? 'Ana Ruiz' : 'Ben Okafor' }],
+      authors: n === 1 ? [{ name: 'Ana Ruiz' }, { name: 'Chloé Rive' }] : ([{ name: 'Ben Okafor' }] as unknown),
       tags: [...tags.map((name) => ({ name, visibility: 'public' })), { name: '#import', visibility: 'internal' }]
     });
     let first = post(1, 'Lisbon', ['Travel']);
@@ -792,7 +792,8 @@ describe('connecting a collection to an external source', () => {
     expect(lisbon).toMatchObject({
       title: 'Lisbon',
       slug: 'post-1',
-      authors: [{ credit: 'Ana Ruiz' }],
+      // Every author, in Ghost's order (#6184).
+      authors: [{ credit: 'Ana Ruiz' }, { credit: 'Chloé Rive' }],
       excerpt: 'Lisbon in short',
       terms: { tags: ['travel'] }
     });
@@ -828,6 +829,17 @@ describe('connecting a collection to an external source', () => {
     expect(await syncSource(deps, 'ghost')).toMatchObject({ ok: true, created: 0, updated: 1, unchanged: 1 });
     expect(entries().map((e) => e.title)).toEqual(['Lisbon again', 'Soup']);
     expect(JSON.stringify(s.state.sources)).not.toContain(SECRET);
+    // A byline Ghost sends that cannot be read fails the sync and keeps every post's, even beside a change that can be
+    // (#6184); an empty list then clears that post's alone.
+    const kept = JSON.stringify(s.state.collections.news.entries);
+    const keptRevision = s.revision;
+    first = { ...post(1, 'Lisbon once more', []), authors: [{ name: 'Ana Ruiz' }, { slug: 'chloe' }] };
+    expect(await syncSource(deps, 'ghost')).toMatchObject({ ok: false, code: 'invalid' });
+    expect(s.revision).toBe(keptRevision);
+    expect(JSON.stringify(s.state.collections.news.entries)).toBe(kept);
+    first = { ...post(1, 'Lisbon again', []), authors: [] };
+    expect(await syncSource(deps, 'ghost')).toMatchObject({ ok: true, updated: 1, unchanged: 1 });
+    expect(entries().map((e) => e.authors)).toEqual([undefined, [{ credit: 'Ben Okafor' }]]);
   });
 
   it('never names the records whose dropped links, put in words together, spell a secret (#1426)', () => {

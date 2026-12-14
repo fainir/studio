@@ -965,7 +965,8 @@ function bylineProblem(authors: unknown): string | null {
   const seen = new Set<string>();
   for (const a of authors as unknown[]) {
     if (typeof a !== 'string' || creditTextProblem(a)) return 'a record has an author whose name is not one line of text, or is too long';
-    const key = creditKey(a);
+    // Compared as its entry is credited: each run of spaces one.
+    const key = creditKey(a.replace(/\s+/g, ' '));
     if (seen.has(key)) return 'a record credits one author twice';
     seen.add(key);
   }

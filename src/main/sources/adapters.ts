@@ -1093,12 +1093,11 @@ const named = (v: unknown): string | undefined => {
 export function ghostView(p: unknown): Record<string, unknown> {
   const o = (p ?? {}) as Record<string, unknown>;
   const text = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : undefined);
-  // An author Ghost sent with no name is kept as it came, so a mapping that reads the list refuses it rather than
-  // crediting the others alone; a list that is no list is kept as it came too.
-  const listed = Array.isArray(o.authors) ? o.authors.map((a) => named(a) ?? a ?? null) : o.authors;
-  const author = named(o.primary_author) ?? (Array.isArray(listed) ? listed.find((n): n is string => typeof n === 'string') : undefined);
-  // Without a list, the primary author is the byline.
-  const authors = listed ?? (author !== undefined ? [author] : []);
+  // Ghost sends every post's authors as a list of named people (include=authors). An author with no name, or a list
+  // that is missing or no list at all, is kept as a list holding nothing, which a mapping that reads it refuses: never
+  // read as no one, or as fewer people than the post credits.
+  const authors = Array.isArray(o.authors) ? o.authors.map((a) => (a && typeof a === 'object' ? (named(a) ?? null) : null)) : [null];
+  const author = named(o.primary_author) ?? authors.find((n): n is string => typeof n === 'string');
   const tags = Array.isArray(o.tags) ? o.tags.filter((t) => readPath(t, 'visibility') !== 'internal').flatMap((t) => named(t) ?? []) : [];
   const image = text('feature_image');
   return {

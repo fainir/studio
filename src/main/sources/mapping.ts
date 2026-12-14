@@ -737,14 +737,22 @@ function bylineOf(v: unknown, where: string, path: string): string[] | undefined
   const listed = Array.isArray(v);
   const out: string[] = [];
   const seen = new Set<string>();
+  // Each name as given, and as it is credited once cut to the limit: two people alike only past it are refused.
+  const cut = new Set<string>();
   for (const n of listed ? (v as unknown[]) : [v]) {
     // A blank name alone is no one; a blank among names is no name.
     if (typeof n !== 'string' || (listed && !n.trim()))
       throw new MappingError(`${where}’s author at ${path.slice(0, 60)} is not a name or a list of names`);
     if (!n.trim()) continue;
+    const whole = creditKey(n);
+    if (seen.has(whole)) continue;
     const name = oneLine(n, TEXT_LIMITS.entryCredit);
-    if (seen.has(creditKey(name))) continue;
-    seen.add(creditKey(name));
+    if (cut.has(creditKey(name)))
+      throw new MappingError(
+        `${where}’s author at ${path.slice(0, 60)} names two people alike in their first ${TEXT_LIMITS.entryCredit} characters, the most a credit holds`
+      );
+    seen.add(whole);
+    cut.add(creditKey(name));
     out.push(name);
   }
   if (out.length > MAX_ENTRY_AUTHORS)
