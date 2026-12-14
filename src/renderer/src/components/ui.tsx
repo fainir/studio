@@ -1743,7 +1743,8 @@ export function ChoiceField<T extends string>({
   value,
   options,
   onChange,
-  full
+  full,
+  ringed
 }: {
   label: ReactNode;
   hint?: ReactNode;
@@ -1753,6 +1754,8 @@ export function ChoiceField<T extends string>({
   options: Array<SegmentedOption<T>>;
   onChange: (v: T) => void;
   full?: boolean;
+  /** Segmented's ringed choice: one with consequences, its chosen value told apart by more than its fill. */
+  ringed?: boolean;
 }) {
   const id = useId();
   // Inside LockedFields (a project open read-only) the choice is read, never changed, as a field's text is.
@@ -1776,6 +1779,7 @@ export function ChoiceField<T extends string>({
       <Segmented
         radio
         full={full}
+        ringed={ringed}
         labelledBy={`${id}-label`}
         describedBy={describedBy}
         value={value}

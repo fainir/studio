@@ -3596,6 +3596,9 @@
     display: block;
     margin-top: 2px;
   }
+  /* A service is a row: its mark, its name (the way to its site) over its summary, and its one action at the end. An added
+     service's summary is its status first, then what it was set up with (in code type) and whether it sets cookies; its
+     settings open under it, one service at a time, indented to its name, with Remove closing them. */
   .site-integration {
     display: flex;
     flex-direction: column;
@@ -3606,36 +3609,106 @@
   }
   .site-integration-head {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
+    align-items: center;
     gap: 10px;
+  }
+  /* Two letters in a quiet tile, so the list reads as its services before their names are read (no brand art ships). */
+  .site-integration-mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    align-self: flex-start;
+    width: 28px;
+    height: 28px;
+    margin-top: 1px;
+    border-radius: var(--r-sm);
+    background: var(--active);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--text-2);
   }
   .site-integration-name {
     display: flex;
+    flex: 1;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
     font-size: 13px;
     font-weight: 500;
     color: var(--text);
   }
-  /* The service's name, as its link: the row's name first, in its weight, with the link's colour and arrow. */
+  /* The service's name, as its link: in the row's own ink and weight, a quiet underline and arrow saying where it goes,
+     so a column of names reads as services rather than as links competing with the actions. */
   .site-integration-service {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     align-self: flex-start;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
+    color: var(--text);
     text-align: start;
+    text-decoration-color: color-mix(in srgb, currentColor 30%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .site-integration-service:is(:hover, :focus-visible) {
+    color: var(--accent-text);
+    text-decoration-color: currentColor;
   }
   .site-integration-service > svg {
     flex: none;
+    color: var(--text-3);
+  }
+  .site-integration-service:is(:hover, :focus-visible) > svg {
+    color: currentColor;
   }
   .site-integration-summary {
     font-size: 12px;
     font-weight: 400;
     line-height: 1.4;
+    color: var(--text-2);
+  }
+  .site-integration-summary.facts {
+    align-items: center;
+  }
+  .site-integration-value {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  /* At the row's end, its label ends where the rows' Add buttons do (the disclosure's padding sits past the edge). */
+  .site-integration-open.disclosure-trigger {
+    margin-inline: 0 -8px;
+  }
+  .site-integration-open {
+    flex: none;
+    align-self: center;
+  }
+  .site-integration-toggle {
+    flex: none;
+  }
+  .site-integration-toggle > svg {
+    width: 13px;
+    height: 13px;
+  }
+  /* An added service's settings, and a service's Add form: under its name, indented past the mark. */
+  .site-integration-settings,
+  .site-integration-add {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-inline-start: 38px;
+  }
+  .site-integration-settings[hidden] {
+    display: none;
+  }
+  .site-integration-status {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
     color: var(--text-2);
   }
   .site-integration-links {
@@ -3646,8 +3719,9 @@
   .site-integration-setup {
     margin: 0;
     font-size: 12px;
-    line-height: 1.4;
+    line-height: 1.45;
     color: var(--text-2);
+    text-wrap: pretty;
   }
   .site-integration-link-row {
     display: flex;
@@ -3663,18 +3737,55 @@
   .site-integration-link > svg {
     flex: none;
   }
-  .site-integration-add {
+  .site-integration-more {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    align-items: flex-start;
+  }
+  /* The one badge that is a warning, not a short status: at the type floor, not the badge's 11px. */
+  .site-integration-warning {
+    font-size: 12px;
+  }
+  .site-integration-outside {
+    color: var(--text-3);
+  }
+  /* Held open over refused text: the toggle's own type, with nothing to press. */
+  .site-integration-more-held {
+    margin: 0;
+    padding-block: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .site-integration-more-names {
+    font-weight: 400;
+    color: var(--text-3);
+  }
+  .site-integration-more-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-self: stretch;
+    padding-top: 6px;
+  }
+  .site-integration-more-body[hidden] {
+    display: none;
   }
   .site-integration-actions {
     display: flex;
     justify-content: flex-end;
     gap: 6px;
   }
+  /* Remove closes an added service's settings, at their start, on a line of its own: never in the column of Add buttons. */
+  .site-integration-actions.end {
+    justify-content: flex-start;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
   .site-integration[hidden],
-  .site-integration-group[hidden] {
+  .site-integration-group[hidden],
+  .site-integration-region[hidden] {
     display: none;
   }
   .site-integration-tools {
@@ -3686,7 +3797,7 @@
   .site-integration-search {
     position: relative;
     display: flex;
-    flex: 1 1 200px;
+    flex: 1 1 100%;
     align-items: center;
     min-width: 0;
   }
@@ -3703,24 +3814,48 @@
     min-width: 0;
     padding-inline-start: 30px;
   }
-  .site-integration-group {
+  /* The two parts of the list, Added and Available to add: a label of the sidebar's kind with how many it holds, so the
+     last added service and the first on offer never read as one run of rows. */
+  .site-integration-region {
     display: flex;
     flex-direction: column;
     gap: 2px;
     padding-top: 6px;
   }
-  .site-integration-group h4 {
+  .site-integration-region h4 {
     margin: 0;
     font-size: 12px;
     font-weight: 600;
-    color: var(--text);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-2);
   }
+  .site-integration-count {
+    margin-inline-start: 4px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--text-3);
+  }
+  .site-integration-region p,
   .site-integration-group p {
     margin: 0;
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-2);
     text-wrap: pretty;
+  }
+  /* A group of the services on offer, by what they are for: Site settings' sub-group heading, its note under it. */
+  .site-integration-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-top: 6px;
+  }
+  .site-integration-group h5 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
   }
   .site-integration-none {
     display: flex;
