@@ -170,9 +170,9 @@ import {
 } from '../runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from '../runtime/warm-preview';
 import { inlinePackFonts } from '../runtime/ai-turn-captures';
-import { generateComponentPreview, generatePagePreview, generateSavedPagePreview } from '@generator/preview';
+import { generateComponentPreview, generatePagePreview, generateSavedEntryPreview, generateSavedPagePreview } from '@generator/preview';
 import { PREVIEW_MEDIA_DIR } from '@shared/component-preview';
-import { savedVersionFirstPage, savedVersionPages } from '@shared/version-review';
+import { savedEntryOf, savedVersionFirstPage, savedVersionPages, savedVersionTargets } from '@shared/version-review';
 import { canonicalDir, LOCAL_ENV, realFileInside } from '../../runtime/policy';
 import { normalizeRoute } from '@shared/routes';
 import { unservableLocation, unservableProject } from '../project-location';
@@ -4752,8 +4752,10 @@ export class ProjectLifecycle {
    * the preview server running now, as a component preview is: its files written under a new key, made from the
    * version's own documents (its pages, header, footer, components and every stylesheet) with the saved bytes of the
    * media the page shows, so nothing the project holds now changes how it looks, and nothing of the project is changed.
-   * `pageId` null opens its Home, else its first page. Gives back the page shown and every page the version has, to
-   * choose another. Release it with releaseComponentPreview once it is no longer shown.
+   * `pageId` null opens its Home, else its first page; an entry's (#5897, savedEntryTarget) opens that entry's own page,
+   * made from the version's entry and its collection's layout, whatever the site holds there now. Gives back the page
+   * shown and every page and entry the version has, to choose another. Release it with releaseComponentPreview once it
+   * is no longer shown.
    */
   async prepareSavedVersionPage(versionId: string, pageId: string | null, opening: string): Promise<SavedVersionPage> {
     const notRunning = { ok: false as const, message: 'The preview is not running.' };
@@ -4766,13 +4768,17 @@ export class ProjectLifecycle {
     if (!this.stage && session.readOnly) return notRunning;
     const site = await session.savedVersionSite(versionId);
     if (!site.ok) return site;
-    const pages = savedVersionPages(site.state);
+    // Its pages, then the entries it has a page for (#5897).
+    const pages = savedVersionTargets(site.state);
     const shown = pageId ?? savedVersionFirstPage(pages);
     if (!shown) return { ok: false, message: `“${site.name}” has no pages.` };
     if (!pages.some((p) => p.id === shown)) return { ok: false, message: 'That page isn’t in this saved version.' };
     // A page that can't be shown still leaves the version's other pages to choose from.
     const failed = (message: string): SavedVersionPage => ({ ok: false, message, pages, pageId: shown });
-    const made = generateSavedPagePreview(site.state, shown);
+    const entry = savedEntryOf(shown);
+    const made = entry
+      ? generateSavedEntryPreview(site.state, entry.collectionId, entry.entryId)
+      : generateSavedPagePreview(site.state, shown);
     if ('error' in made) return failed(made.error);
     const inlined = await inlinePackFonts(made.files, site.state, readPackFile);
     if ('error' in inlined) return failed(inlined.error);

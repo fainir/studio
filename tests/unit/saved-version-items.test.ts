@@ -127,6 +127,8 @@ describe('restoring one item of a saved version (#4619)', () => {
       design: true
     });
     expect(row.current).toMatch(/^[a-f0-9]{64}$/);
+    // The version's own view can show it first (#5897), by its page's ID there.
+    expect(row.view).toBe(home);
     expect(item(review, pagePath(other))).toMatchObject({ kind: 'page', status: 'changed' });
 
     const r = await ok(s.restoreVersionItem(saved.id!, review!.revision, row));
@@ -231,6 +233,8 @@ describe('restoring one item of a saved version (#4619)', () => {
     const row = item(review, entryPath('posts', 'en_kept'))!;
     expect(row).toMatchObject({ kind: 'entry', status: 'changed', title: 'Kept post', titleNow: 'Rewritten post', design: false });
     expect(row.problem).toBeUndefined();
+    // Its own page as the version has it can be looked at first (#5897), renamed since or not.
+    expect(row.view).toBe('entry:posts/en_kept');
     const page = await s.restoreVersionItem(saved.id!, review!.revision, item(review, pagePath(home))!);
     expect(page).toMatchObject({ ok: false, message: expect.stringMatching(/brings back its design too\. Content mode protects/) });
     expect(s.state.pages[home].title).toBe('Redesigned home');
@@ -267,6 +271,9 @@ describe('restoring one item of a saved version (#4619)', () => {
     expect(a.problem).toBeUndefined();
     const news = item(review, entryPath('news', 'en_news'))!;
     expect(news).toMatchObject({ status: 'back', problem: expect.stringMatching(/“News”, is no longer in the site/) });
+    // Gone from the site, each can still be looked at as the version has it (#5897), even one that can't go back alone.
+    expect(a.view).toBe('entry:posts/en_posta');
+    expect(news.view).toBe('entry:news/en_news');
 
     const refused = await s.restoreVersionItem(saved.id!, review!.revision, news);
     expect(refused).toMatchObject({ ok: false, message: expect.stringMatching(/^“News post” can’t be restored on its own\./) });
@@ -274,6 +281,28 @@ describe('restoring one item of a saved version (#4619)', () => {
     expect(s.state.collections.posts.entries.en_posta.title).toBe('Post A');
     expect(s.state.collections.posts.settings.entryOrder).toEqual(['en_postb', 'en_posta']);
     expect(s.state.collections.news).toBeUndefined();
+  });
+
+  both('offers no view of an entry the version has no page for (#5897), and still offers it back', async () => {
+    const { s } = await make();
+    await edit(
+      s,
+      'Team',
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        name: 'Team',
+        kind: 'structured',
+        pages: { detail: false, archive: false }
+      } as EditOperation,
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_anaka', title: 'Ana', publishedAt: '2026-11-01', body: [] }
+    );
+    const saved = await ok(s.saveVersion('V1'));
+    await edit(s, 'Rename', { type: 'entry.update', collectionId: 'team', entryId: 'en_anaka', title: 'Ana B' });
+    const { review } = await ok(s.reviewVersion(saved.id!));
+    const row = item(review, entryPath('team', 'en_anaka'))!;
+    expect(row).toMatchObject({ kind: 'entry', status: 'changed', title: 'Ana' });
+    expect(row.view).toBeUndefined();
   });
 
   both('refuses as stale an item changed since the review, in the editor or on disk, and while the AI works', async () => {

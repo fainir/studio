@@ -1,5 +1,6 @@
 import type { SavedVersionPageInfo, VersionReview } from './api';
 import type { ProjectState } from './types';
+import { siteEntries } from './collections';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -167,6 +168,32 @@ export function savedVersionPages(state: Pick<ProjectState, 'pages' | 'site'>): 
     .map(info)
     .sort((a, b) => a.title.localeCompare(b.title) || a.route.localeCompare(b.route));
   return [...ordered.map(info), ...rest];
+}
+
+/** The ID a saved version's view knows a collection entry's own page by (#5897), beside its pages' own IDs. */
+export const savedEntryTarget = (collectionId: string, entryId: string): string => `entry:${collectionId}/${entryId}`;
+
+/** The collection and entry a saved version's view's target names (savedEntryTarget), or null for a page's ID. */
+export function savedEntryOf(target: string): { collectionId: string; entryId: string } | null {
+  const m = /^entry:([^/]+)\/(.+)$/.exec(target);
+  return m ? { collectionId: m[1], entryId: m[2] } : null;
+}
+
+/**
+ * Everything a saved version's view offers to look at (#4062, #5897): its pages (savedVersionPages), then each entry it
+ * has a page for (siteEntries: drafts included, as the editor shows them), its collections by ID and each one's
+ * entries in its own order, each naming its collection as the version has it.
+ */
+export function savedVersionTargets(state: ProjectState): SavedVersionPageInfo[] {
+  return [
+    ...savedVersionPages(state),
+    ...siteEntries(state).map(({ collection, entry, route }) => ({
+      id: savedEntryTarget(collection.settings.id, entry.id),
+      title: entry.title?.trim() || 'Untitled entry',
+      route,
+      collection: { id: collection.settings.id, name: collection.settings.name?.trim() || collection.settings.id }
+    }))
+  ];
 }
 
 /** The page a saved version's view opens on (#4062): its Home, else its first page; null when it has none. */

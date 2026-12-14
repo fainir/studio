@@ -20,9 +20,17 @@ import {
   PREVIEW_SITE_STYLES,
   SAVED_PAGE_STYLES
 } from '@shared/component-preview';
-import { savedVersionFirstPage, savedVersionPages } from '@shared/version-review';
-import { generateComponentPreview, generateSavedPagePreview, relativeImports, rootedUrls } from '@generator/preview';
-import { generateLibrary, generatePage, generateSiteCss, pageFile } from '@generator/index';
+import { savedEntryOf, savedEntryTarget, savedVersionFirstPage, savedVersionPages, savedVersionTargets } from '@shared/version-review';
+import { siteEntries } from '@shared/collections';
+import { toRichText } from '@shared/richtext';
+import {
+  generateComponentPreview,
+  generateSavedEntryPreview,
+  generateSavedPagePreview,
+  relativeImports,
+  rootedUrls
+} from '@generator/preview';
+import { entryFile, generateEntry, generateLibrary, generatePage, generateSiteCss, pageFile } from '@generator/index';
 import { devPlugin, savedMediaRequest } from '@runtime/dev-plugin';
 import { referencedMedia, writeComponentPreview } from '../../src/main/runtime/component-preview';
 
@@ -134,7 +142,114 @@ describe('a saved version’s page as its view shows it', () => {
   });
 });
 
+describe('a saved version’s entry as its view shows it (#5897)', () => {
+  const journal = () => createStarterState('journal', 'Saved Journal', false);
+
+  it('places the entry’s own page, made from the version’s entry and its collection’s layout, between the header and footer', () => {
+    const state = journal();
+    const { collection, entry, route } = siteEntries(state)[0];
+    const before = JSON.stringify(state);
+    const out = generateSavedEntryPreview(state, collection.settings.id, entry.id);
+    if ('error' in out) throw new Error(out.error);
+    expect(out.title).toBe(entry.title);
+    // The entry's own module, made as the site makes it, at the entry's own path so its imports resolve as there.
+    const file = entryFile(route);
+    expect(file).toBe(`src/routes${route}+page.svelte`);
+    expect(out.files.get(file)).toBe(generateEntry(state, collection.settings.id, entry.id, { instrument: true }));
+    const view = out.files.get(PREVIEW_MODULE)!;
+    expect(view).toContain(`import SoSavedPage from "../../../${file.replace(/^src\//, '')}";`);
+    // Every entry shows the site's header and footer, in the structure the layout gives a page.
+    expect(view).toMatch(
+      /<div style="display: contents">[\s\S]*shell:header[\s\S]*<main id="main">\n\t<SoSavedPage \/>\n<\/main>[\s\S]*shell:footer[\s\S]*<\/div>/
+    );
+    for (const [path, text] of [
+      [PREVIEW_MODULE, view],
+      [file, out.files.get(file)!]
+    ])
+      expect(() => compile(text, { generate: 'client', filename: path.split('/').pop() })).not.toThrow();
+    const library = generateLibrary(state, { instrument: true });
+    // What the entry's module and the view import of the library, and what that imports in turn: the view's own copies.
+    let reached = 0;
+    for (const [path, text] of out.files)
+      for (const imported of relativeImports(path, text)) {
+        const own = library.has(imported) ? imported : library.has(`${imported}.ts`) ? `${imported}.ts` : null;
+        if (!own) continue;
+        reached++;
+        expect(out.files.get(own), `${path} → ${own}`).toBe(library.get(own));
+      }
+    expect(reached).toBeGreaterThan(0);
+    // Every stylesheet of the saved site, the collection layout's rules among the page styles.
+    for (const path of SAVED_PAGE_STYLES) expect(out.files.get(path), path).toBe(rootedUrls(library.get(path)!, path));
+    expect(JSON.parse(out.files.get(PREVIEW_META)!)).toEqual({ lang: 'en', dir: 'ltr' });
+    expect(JSON.stringify(state)).toBe(before);
+  });
+
+  it('shows the version’s own words for an entry renamed since, and a draft, which the website leaves out', () => {
+    const state = journal();
+    const { collection, entry } = siteEntries(state)[1];
+    const saved = structuredClone(state);
+    saved.collections[collection.settings.id].entries[entry.id] = {
+      ...entry,
+      title: 'An earlier ending',
+      body: toRichText(['The story ended at the window seat.']),
+      draft: true
+    };
+    const out = generateSavedEntryPreview(saved, collection.settings.id, entry.id);
+    if ('error' in out) throw new Error(out.error);
+    expect(out.title).toBe('An earlier ending');
+    // Its own words, in the entry's module: what the site holds now never enters it.
+    const module = out.files.get(entryFile(siteEntries(saved)[1].route))!;
+    expect(module).toContain('The story ended at the window seat.');
+    expect(module).not.toContain(JSON.stringify(entry.title).slice(1, -1));
+    expect(savedVersionTargets(saved).find((t) => t.id === savedEntryTarget(collection.settings.id, entry.id))?.title).toBe(
+      'An earlier ending'
+    );
+  });
+
+  it('is laid out in its collection’s language and direction, its header and footer speaking it', () => {
+    const state = journal();
+    const { collection, entry } = siteEntries(state)[0];
+    state.collections[collection.settings.id].settings.language = 'ar';
+    const out = generateSavedEntryPreview(state, collection.settings.id, entry.id);
+    if ('error' in out) throw new Error(out.error);
+    expect(JSON.parse(out.files.get(PREVIEW_META)!)).toEqual({ lang: 'ar', dir: 'rtl' });
+  });
+
+  it('refuses an entry the version has no page for, and one it doesn’t have', () => {
+    const state = journal();
+    const { collection, entry } = siteEntries(state)[0];
+    const refusal = { error: 'That entry isn’t in this saved version, or has no page of its own there.' };
+    expect(generateSavedEntryPreview(state, collection.settings.id, 'en_nope')).toEqual(refusal);
+    // A page at its address holds it, as on the site.
+    const taken = structuredClone(state);
+    const other = taken.site.pageOrder.find((id) => id !== taken.site.homePageId)!;
+    taken.pages[other] = { ...taken.pages[other], route: siteEntries(state)[0].route };
+    expect(generateSavedEntryPreview(taken, collection.settings.id, entry.id)).toEqual(refusal);
+    expect(savedVersionTargets(taken).some((t) => t.id === savedEntryTarget(collection.settings.id, entry.id))).toBe(false);
+    state.collections[collection.settings.id].settings.pages = { detail: false, archive: false } as never;
+    expect(generateSavedEntryPreview(state, collection.settings.id, entry.id)).toEqual(refusal);
+    expect(savedVersionTargets(state).some((t) => t.collection)).toBe(false);
+  });
+});
+
 describe('the pages a saved version’s view offers', () => {
+  it('lists its entries after its pages (#5897), each naming its collection, and still opens on Home', () => {
+    const state = createStarterState('journal', 'Saved Journal', false);
+    const targets = savedVersionTargets(state);
+    const pages = savedVersionPages(state);
+    expect(targets.slice(0, pages.length)).toEqual(pages);
+    const entries = targets.slice(pages.length);
+    expect(entries.map((t) => t.id)).toEqual(siteEntries(state).map((e) => savedEntryTarget(e.collection.settings.id, e.entry.id)));
+    for (const t of entries) {
+      expect(t.collection).toEqual({ id: 'journal', name: 'Journal' });
+      expect(t.route).toMatch(/^\/journal\/.+\/$/);
+      expect(savedEntryOf(t.id)).toEqual({ collectionId: 'journal', entryId: t.id.split('/')[1] });
+    }
+    expect(savedVersionFirstPage(targets)).toBe(state.site.homePageId);
+    // A page's ID names no entry.
+    expect(savedEntryOf(state.site.homePageId)).toBeNull();
+  });
+
   it('lists them in the site’s order, then any the order leaves out by title, and opens on Home', () => {
     const pages = {
       p_home: { title: 'Home', route: '/' },
