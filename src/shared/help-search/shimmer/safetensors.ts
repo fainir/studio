@@ -69,9 +69,14 @@ export function readSafetensors(bytes: Uint8Array, name: string): SafetensorsFil
     const [start, end] = offsets as [number, number];
     const elements = (shape as number[]).reduce((n, d) => n * d, 1);
     if (start > end || end > dataLength) fail(`tensor ${key} lies outside the file`);
-    if (end - start !== elements * DTYPE_BYTES[dtype as SafetensorsDtype]) fail(`tensor ${key} has ${end - start} bytes for shape [${shape}]`);
+    if (end - start !== elements * DTYPE_BYTES[dtype as SafetensorsDtype])
+      fail(`tensor ${key} has ${end - start} bytes for shape [${shape}]`);
     ranges.push({ name: key, start, end });
-    tensors.set(key, { dtype: dtype as SafetensorsDtype, shape: shape as number[], bytes: bytes.subarray(headerEnd + start, headerEnd + end) });
+    tensors.set(key, {
+      dtype: dtype as SafetensorsDtype,
+      shape: shape as number[],
+      bytes: bytes.subarray(headerEnd + start, headerEnd + end)
+    });
   }
   ranges.sort((a, b) => a.start - b.start || a.end - b.end);
   let at = 0;
@@ -84,7 +89,13 @@ export function readSafetensors(bytes: Uint8Array, name: string): SafetensorsFil
 }
 
 /** The named tensor, checked for dtype and rank. */
-export function tensorOf(file: SafetensorsFile, key: string, dtypes: readonly SafetensorsDtype[], rank: number, name: string): SafetensorsTensor {
+export function tensorOf(
+  file: SafetensorsFile,
+  key: string,
+  dtypes: readonly SafetensorsDtype[],
+  rank: number,
+  name: string
+): SafetensorsTensor {
   const tensor = file.tensors.get(key);
   if (!tensor) throw new ShimmerDataError(`${name}: has no ${key} tensor`);
   if (!dtypes.includes(tensor.dtype)) throw new ShimmerDataError(`${name}: ${key} is ${tensor.dtype}, not ${dtypes.join(' or ')}`);

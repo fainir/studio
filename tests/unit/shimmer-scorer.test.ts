@@ -117,7 +117,10 @@ describe('the data the scorer refuses', () => {
   const postingWeights = f32(postings.tensors.get('weights')!.bytes);
   const queryFile = (metadata: Record<string, string>, values = weights) =>
     writeSafetensors({ ...query.metadata, ...metadata }, [{ name: 'query_weights', dtype: 'F32', values }]);
-  const postingsFile = (metadata: Record<string, string>, change: { offsets?: Uint32Array; ids?: Uint32Array; weights?: Float32Array } = {}) =>
+  const postingsFile = (
+    metadata: Record<string, string>,
+    change: { offsets?: Uint32Array; ids?: Uint32Array; weights?: Float32Array } = {}
+  ) =>
     writeSafetensors({ ...postings.metadata, ...metadata }, [
       { name: 'offsets', dtype: 'U32', values: change.offsets ?? offsets },
       { name: 'section_ids', dtype: 'U32', values: change.ids ?? sectionIds },
@@ -144,7 +147,16 @@ describe('the data the scorer refuses', () => {
     ['a tokenizer that is not text', { tokenizer: undefined as unknown as string }],
     ['an empty file', { queryData: new Uint8Array() }],
     ['a truncated file', { postings: data.postings.subarray(0, data.postings.length - 4) }],
-    ['a header longer than the file', { queryData: (() => { const b = data.queryData.slice(); new DataView(b.buffer).setBigUint64(0, 10n ** 9n, true); return b; })() }],
+    [
+      'a header longer than the file',
+      {
+        queryData: (() => {
+          const b = data.queryData.slice();
+          new DataView(b.buffer).setBigUint64(0, 10n ** 9n, true);
+          return b;
+        })()
+      }
+    ],
     ['a header that is not JSON', { queryData: header(data.queryData, '[not json') }],
     ['another format', { queryData: queryFile({ format: 'siteorigin-shimmer-postings' }) }],
     ['another format version', { postings: postingsFile({ version: '2' }) }],
@@ -155,13 +167,24 @@ describe('the data the scorer refuses', () => {
     ['an infinite query weight', { queryData: queryFile({}, changed(weights, 7, Number.POSITIVE_INFINITY)) }],
     ['a negative query weight', { queryData: queryFile({}, changed(weights, 7, -1)) }],
     ['too few query weights', { queryData: queryFile({}, weights.subarray(1)) }],
-    ['an unexpected tensor', { queryData: writeSafetensors(query.metadata, [{ name: 'query_weights', dtype: 'F32', values: weights }, { name: 'extra', dtype: 'F32', values: new Float32Array(1) }]) }],
+    [
+      'an unexpected tensor',
+      {
+        queryData: writeSafetensors(query.metadata, [
+          { name: 'query_weights', dtype: 'F32', values: weights },
+          { name: 'extra', dtype: 'F32', values: new Float32Array(1) }
+        ])
+      }
+    ],
     ['sections that repeat', { postings: postingsFile({ sections: '["a","a","b","c","d","e","f"]' }) }],
     ['sections that are not JSON', { postings: postingsFile({ sections: 'menus' }) }],
     ['too few offsets', { postings: postingsFile({}, { offsets: offsets.subarray(1) }) }],
     ['decreasing offsets', { postings: postingsFile({}, { offsets: changed(offsets, shared + 1, offsets[shared + 2] + 1) }) }],
     ['a section out of range', { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared], 99) }) }],
-    ['sections out of order', { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared] + 1, sectionIds[offsets[shared]]) }) }],
+    [
+      'sections out of order',
+      { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared] + 1, sectionIds[offsets[shared]]) }) }
+    ],
     ['a non-finite posting weight', { postings: postingsFile({}, { weights: changed(postingWeights, 3, Number.NaN) }) }],
     ['a zero posting weight', { postings: postingsFile({}, { weights: changed(postingWeights, 3, 0) }) }]
   ])('refuses %s', (_, change) => {

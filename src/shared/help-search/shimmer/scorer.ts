@@ -86,7 +86,8 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
   if (queryWeights.length !== tokenizer.vocabSize) {
     throw new ShimmerDataError(`query data has ${queryWeights.length} weights for ${tokenizer.vocabSize} tokens`);
   }
-  if (!queryWeights.every((w) => Number.isFinite(w) && w >= 0)) throw new ShimmerDataError('query data has a negative or non-finite weight');
+  if (!queryWeights.every((w) => Number.isFinite(w) && w >= 0))
+    throw new ShimmerDataError('query data has a negative or non-finite weight');
 
   const sections = readSections(postings.metadata.sections);
   const offsets = uint32Values(tensorOf(postings, 'offsets', ['U32'], 1, 'postings'), 'postings');
@@ -107,7 +108,8 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
       if (sectionIds[k] >= sections.length || (k > start && sectionIds[k] <= sectionIds[k - 1])) {
         throw new ShimmerDataError(`postings of token ${token} must name sections in increasing order and in range`);
       }
-      if (!(Number.isFinite(weights[k]) && weights[k] > 0)) throw new ShimmerDataError(`postings of token ${token} have a weight that is not positive and finite`);
+      if (!(Number.isFinite(weights[k]) && weights[k] > 0))
+        throw new ShimmerDataError(`postings of token ${token} have a weight that is not positive and finite`);
     }
   }
 

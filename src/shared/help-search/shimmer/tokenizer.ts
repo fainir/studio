@@ -94,7 +94,9 @@ export function readShimmerTokenizer(source: string | unknown): ShimmerTokenizer
     byToken.set(token, id);
   }
   if (model.unk_token !== PINNED_UNK.content || !byToken.has(PINNED_UNK.content)) {
-    throw new ShimmerDataError(`tokenizer.json names ${JSON.stringify(model.unk_token)} as its unknown token, not "[UNK]" in its vocabulary`);
+    throw new ShimmerDataError(
+      `tokenizer.json names ${JSON.stringify(model.unk_token)} as its unknown token, not "[UNK]" in its vocabulary`
+    );
   }
   const unkId = byToken.get(PINNED_UNK.content)!;
   // Added tokens are matched in the raw text before normalization. Only `[UNK]` may be one, exactly as published:

@@ -68,7 +68,12 @@ describe('the section encoder', () => {
   });
 
   it('refuses sections without distinct references', () => {
-    expect(() => compilePostings(model, [{ ref: 'a', text: 'x' }, { ref: 'a', text: 'y' }])).toThrow(ShimmerDataError);
+    expect(() =>
+      compilePostings(model, [
+        { ref: 'a', text: 'x' },
+        { ref: 'a', text: 'y' }
+      ])
+    ).toThrow(ShimmerDataError);
     expect(() => compilePostings(model, [{ ref: '', text: 'x' }])).toThrow(ShimmerDataError);
   });
 });

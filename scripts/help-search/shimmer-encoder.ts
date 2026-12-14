@@ -12,7 +12,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ShimmerDataError } from '../../src/shared/help-search/shimmer/errors';
-import { readSafetensors, tensorOf, float32Values, uint32Values, type SafetensorsTensor } from '../../src/shared/help-search/shimmer/safetensors';
+import {
+  readSafetensors,
+  tensorOf,
+  float32Values,
+  uint32Values,
+  type SafetensorsTensor
+} from '../../src/shared/help-search/shimmer/safetensors';
 import {
   counted,
   SHIMMER_FORMAT_VERSION,
@@ -104,7 +110,8 @@ export function readShimmerModel(files: { revision: string; tokenizer: string; m
     if (indptr[row + 1] < indptr[row]) throw new ShimmerDataError('model.safetensors: indptr must not decrease');
     for (let k = indptr[row]; k < indptr[row + 1]; k++) {
       if (indices[k] >= rows) throw new ShimmerDataError(`model.safetensors: column ${indices[k]} is outside the ${rows} tokens`);
-      if (!(Number.isFinite(data[k]) && data[k] >= 0)) throw new ShimmerDataError('model.safetensors: codes must be finite and non-negative');
+      if (!(Number.isFinite(data[k]) && data[k] >= 0))
+        throw new ShimmerDataError('model.safetensors: codes must be finite and non-negative');
       if (indices[k] === row) diagonal[row] += data[k];
     }
   }
