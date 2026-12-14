@@ -3,7 +3,7 @@
  * session's History, reopening and projections. What an import puts in it is tested with the import
  * (posts-import-migration.test.ts, and posts-import-controller.test.ts through a real import).
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -290,16 +290,31 @@ describe('the migration record in copies, the preview and History', () => {
     const build = join(temp('build'), 'site');
     await copyProjectSource(src, build);
     expect(existsSync(join(build, WORDPRESS_MIGRATION_FILE))).toBe(false);
+    expect(existsSync(join(build, 'siteorigin', 'Copy of wordpress-migration.json'))).toBe(false);
     expect(existsSync(join(build, 'siteorigin/site.json'))).toBe(true);
     for (const p of [
       'siteorigin/wordpress-migration.json',
       'siteorigin/WordPress-Migration.JSON',
-      'siteorigin/.wordpress-migration.json.swp'
+      'siteorigin/.wordpress-migration.json.swp',
+      'siteorigin/wordpress-migration.json~',
+      'siteorigin/wordpress-migration (1).json'
     ])
       expect(isMigrationRecord(src, join(src, p)), p).toBe(true);
     // A file of the author's own with a word of its name is theirs.
-    for (const p of ['siteorigin/migration.json', 'siteorigin/wordpress-settings.json', 'siteorigin/pages/wordpress-migration.json'])
+    for (const p of [
+      'siteorigin/migration.json',
+      'siteorigin/wordpress-settings.json',
+      'siteorigin/wordpress-migration-settings.json',
+      'siteorigin/pages/wordpress-migration.json'
+    ])
       expect(isMigrationRecord(src, join(src, p)), p).toBe(false);
+    // Spelled otherwise than the app writes it, it is a copy: an editable export never carries it.
+    const other = await project();
+    rmSync(join(other, WORDPRESS_MIGRATION_FILE));
+    writeFileSync(join(other, 'siteorigin', 'WordPress-Migration.JSON'), record);
+    const handed = join(temp('export3'), 'site');
+    await copyProjectSource(other, handed, { handover: true });
+    expect(readdirSync(join(handed, 'siteorigin')).filter((f) => /wordpress-migration/i.test(f))).toEqual([]);
   });
 
   it('stays out of the preview’s copy and what the preview server serves', async () => {
@@ -316,14 +331,16 @@ describe('the migration record in copies, the preview and History', () => {
     } finally {
       await removePreviewStage(stage);
     }
-    expect(previewFsPolicy('/p').deny).toContain('**/siteorigin/*wordpress-migration*.json*');
+    expect(previewFsPolicy('/p').deny).toContain('**/siteorigin/*wordpress-migration.json*');
   });
 
   it('is kept when a whole design variation is adopted, which never carries one', () => {
     const s0 = fresh();
     const current = apply(s0, [record(batch(s0, 'wm_aaaa1111')), record(batch(s0, 'wm_bbbb2222')), manage('dismiss')]);
     const source = structuredClone(s0);
-    expect(adoptWhole(current, source).wordpressMigration).toEqual(current.wordpressMigration);
+    const adopted = adoptWhole(current, source).wordpressMigration;
+    expect(adopted).toEqual(current.wordpressMigration);
+    expect(adopted).not.toBe(current.wordpressMigration);
     // Nor does one only the variation has come with it.
     expect(adoptWhole(s0, structuredClone(current)).wordpressMigration).toBeUndefined();
   });
@@ -333,6 +350,10 @@ describe('the migration record in copies, the preview and History', () => {
     const doc = apply(s0, [record(batch(s0, 'wm_aaaa1111'))]).wordpressMigration;
     expect(docChanges({ path: WORDPRESS_MIGRATION_FILE, before: null, after: doc }, s0)).toEqual([
       { owner: 'Project', property: 'WordPress migration record', change: 'added' }
+    ]);
+    const more = apply(s0, [record(batch(s0, 'wm_aaaa1111')), record(batch(s0, 'wm_bbbb2222'))]).wordpressMigration;
+    expect(docChanges({ path: WORDPRESS_MIGRATION_FILE, before: doc, after: more }, s0)).toEqual([
+      { owner: 'Project', property: 'WordPress migration record', change: 'changed' }
     ]);
     expect(docChanges({ path: WORDPRESS_MIGRATION_FILE, before: doc, after: null }, s0)).toEqual([
       { owner: 'Project', property: 'WordPress migration record', change: 'removed' }

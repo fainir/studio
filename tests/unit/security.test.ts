@@ -76,7 +76,12 @@ describe('preview server policy', () => {
       'siteorigin/brief.json~',
       'siteorigin/.brief.json.swp',
       'siteorigin/#brief.json#',
-      'siteorigin/brief.json.bak'
+      'siteorigin/brief.json.bak',
+      // What a WordPress import found (#5770), and the copies an editor or a file manager leaves beside it.
+      'siteorigin/wordpress-migration.json',
+      'siteorigin/Copy of wordpress-migration.json',
+      'siteorigin/wordpress-migration (1).json',
+      'siteorigin/.wordpress-migration.json.swp'
     ])
       expect(denied(dir, `${dir}/${f}`), f).toBe(true);
     for (const f of [
@@ -88,7 +93,8 @@ describe('preview server policy', () => {
       'static/.siteorigin-theme/logo.png',
       'siteorigin/site.json',
       'siteorigin/client-brief.json',
-      'src/lib/siteorigin/client-brief.json'
+      'src/lib/siteorigin/client-brief.json',
+      'siteorigin/wordpress-migration-settings.json'
     ])
       expect(denied(dir, `${dir}/${f}`), f).toBe(false);
     expect(previewFsPolicy(dir)).toMatchObject({ strict: true, allow: [dir] });

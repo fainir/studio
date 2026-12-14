@@ -424,16 +424,20 @@ export function isHandoverNote(root: string, p: string): boolean {
 
 /**
  * Is `p` the WordPress migration record (#5770) of the project in `root`, or a copy of it an editor or a file manager
- * left beside it? A JSON file at the top of `siteorigin/` named for it, as with the handover note. Without case.
+ * left beside it (`wordpress-migration.json~`, `.wordpress-migration.json.swp`, `Copy of wordpress-migration.json`,
+ * `wordpress-migration (1).json`)? Without case. A file of the author's own whose name only begins the same
+ * (`wordpress-migration-settings.json`) is theirs.
  */
 export function isMigrationRecord(root: string, p: string): boolean {
-  return /^siteorigin\/[^/]*wordpress-migration[^/]*\.json[^/]*$/i.test(relative(root, p).split(sep).join('/'));
+  return /^siteorigin\/[^/]*wordpress-migration(?: \(\d+\))?\.json[^/]*$/i.test(relative(root, p).split(sep).join('/'));
 }
 
-/** Is `p` the migration record itself, never a copy of it beside it? As the disk compares names. */
+/**
+ * Is `p` the migration record itself, spelled as the app writes it? Any other spelling is a copy, which no published
+ * copy's documents replace, so it goes nowhere.
+ */
 function isCanonicalMigrationRecord(root: string, p: string): boolean {
-  const rel = relative(root, p).split(sep).join('/');
-  return process.platform === 'linux' ? rel === WORDPRESS_MIGRATION_FILE : rel.toLowerCase() === WORDPRESS_MIGRATION_FILE;
+  return relative(root, p).split(sep).join('/') === WORDPRESS_MIGRATION_FILE;
 }
 
 /** Is `p` the handover note itself, never a copy of it beside it? As the disk compares names. */
