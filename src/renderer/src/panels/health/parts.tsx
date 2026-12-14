@@ -84,6 +84,7 @@ export function HealthGroup({
 export function HealthRow({
   tone,
   icon,
+  picture,
   actions,
   details,
   children,
@@ -95,6 +96,8 @@ export function HealthRow({
   tone: Tone;
   /** Its glyph, in a column of its own; none where the row leads with what it is about (a picture, sample words). */
   icon?: ReactNode;
+  /** The picture a row is about (an image with no alt text, #5908), in place of the glyph: the row is known by it. */
+  picture?: ReactNode;
   actions?: ReactNode;
   details?: ReactNode;
   children: ReactNode;
@@ -107,11 +110,17 @@ export function HealthRow({
   const textId = useId();
   const menu = rule ? <HealthRuleMenu finding={rule} /> : null;
   return (
-    <li className={`health-row ${tone}${icon ? '' : ' no-icon'}`} data-sample={sample} data-item={item}>
-      {icon && (
-        <span className="health-icon" aria-hidden="true">
-          {icon}
+    <li className={`health-row ${tone}${picture ? ' has-picture' : icon ? '' : ' no-icon'}`} data-sample={sample} data-item={item}>
+      {picture ? (
+        <span className="health-picture" aria-hidden="true">
+          {picture}
         </span>
+      ) : (
+        icon && (
+          <span className="health-icon" aria-hidden="true">
+            {icon}
+          </span>
+        )
       )}
       <div className="health-text" id={textId}>
         {children}

@@ -4197,7 +4197,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/unit/alt-text-list-browser.test.ts',
         kind: 'unit',
-        step: 'opens at the images without alt text, saves new words as one edit, and drops the image from that list once saved'
+        step: 'opens at the images without alt text, saves new words as one edit, keeps the image there as saved, and opens the next'
       },
       { test: 'tests/unit/alt-text-list.test.ts', kind: 'unit' }
     ],

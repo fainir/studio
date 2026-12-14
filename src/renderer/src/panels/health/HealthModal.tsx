@@ -57,6 +57,8 @@ import { openAsset, openOutline } from '../../lib/actions';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../../lib/destinations';
 import { diagnosticAltField } from '../../lib/alt-targets';
 import { AltRowWriter, type RowAltWriter } from '../../components/AltRowWriter';
+import { Thumb } from '../../components/AssetPicture';
+import { altName } from '../../lib/alt-text-list';
 import { GO_TO_SITE_DETAILS, openEditorDestination, openPublisherField } from '../../lib/open-destination';
 import { healthDiagnostics, splitWarnings, sampleGroups, sampleKindOf, sampleWhere, visitorsWouldSee } from '../../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
@@ -305,6 +307,7 @@ export function HealthModal() {
   // Converting a design's edited file makes code, which needs Developer mode as all code does.
   const codeEnabled = useStore((s) => !!s.settings?.developerMode);
   const runtime = useStore((s) => s.runtime);
+  const devUrl = runtime.state === 'ready' ? runtime.url : null;
   // A guest in another computer's live session (#1853): the host's findings, with only the ways to a fix its role
   // reaches; the website tools, and keeping a sample on purpose, are the host's.
   const role = useStore(viewRole);
@@ -1147,6 +1150,15 @@ export function HealthModal() {
     // An image with no alt text that a field holds is described here, for where it sits (#4270), in place of the chat.
     // A live session's guest has no describer of its own: the host's AI is offered as before.
     const altField = d.code === 'ALT_MISSING' && !role ? diagnosticAltField(st, d) : null;
+    // Each image with no alt text is known by its picture and its name (#5908), for a guest too, not as the same sentence.
+    // One with no field of its own (a card showing its page's sharing image) is known by its library picture.
+    const pictured = d.code === 'ALT_MISSING' ? (altField ?? diagnosticAltField(st, d)) : null;
+    const pictureId =
+      typeof pictured?.alt?.image?.assetId === 'string'
+        ? pictured.alt.image.assetId
+        : d.code === 'ALT_MISSING' && d.assetId && Object.hasOwn(st.assets.assets, d.assetId)
+          ? d.assetId
+          : null;
     const fix = altField ? null : aiFix(d);
     const contact = review && sample ? sampleGroups(st).find((g) => g.kind === sample) : undefined;
     // A row describing its image is known by the field, not its place in the list: another row going leaves it running.
@@ -1162,6 +1174,11 @@ export function HealthModal() {
         rule={d}
         tone={review ? 'quiet' : d.severity === 'error' ? 'danger' : d.severity === 'warning' ? 'warn' : 'quiet'}
         icon={review ? <SquarePen /> : d.severity === 'error' ? <CircleAlert /> : d.severity === 'warning' ? <TriangleAlert /> : <Info />}
+        picture={
+          pictured || pictureId ? (
+            <Thumb a={pictureId && Object.hasOwn(st.assets.assets, pictureId) ? st.assets.assets[pictureId] : null} devUrl={devUrl} />
+          ) : undefined
+        }
         actions={
           fix || ai?.action ? (
             <>
@@ -1176,7 +1193,22 @@ export function HealthModal() {
         details={ai?.panel}
       >
         {review && <span className="sr-only">To review: </span>}
-        {contact ? (
+        {!pictured && pictureId ? (
+          <>
+            <span className="health-picture-name">{altName(st, { label: '', assetId: pictureId })}</span>
+            {/* With no field of its own, where it is shown is the warning's to say ("the “Kitchens” card shows…"). */}
+            <span className="health-picture-line">{d.message}</span>
+          </>
+        ) : pictured ? (
+          <>
+            <span className="health-picture-name">
+              {altName(st, { label: pictured.label.replace(/ › Alt text$/, ''), assetId: pictureId })}
+            </span>
+            <span className="health-picture-line">
+              <span className="health-picture-state">No alt text</span> in {pictured.section}
+            </span>
+          </>
+        ) : contact ? (
           <>
             <strong>{contact.value}</strong>
             <span className="health-hint">
@@ -1209,7 +1241,13 @@ export function HealthModal() {
     );
     if (altField)
       return (
-        <AltRowWriter key={key} find={(s) => diagnosticAltField(s, d)} name={(f) => `${f.label.replace(/ › Alt text$/, '')} on ${f.where}`}>
+        <AltRowWriter
+          key={key}
+          find={(s) => diagnosticAltField(s, d)}
+          name={(f) =>
+            `${altName(st, { label: f.label.replace(/ › Alt text$/, ''), assetId: typeof f.alt?.image?.assetId === 'string' ? f.alt.image.assetId : null })} on ${f.where}`
+          }
+        >
           {(ai) => row(ai)}
         </AltRowWriter>
       );

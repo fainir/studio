@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { contentFields, planAltText } from '@shared/find-content';
 import { copyEditorOperationProblem } from '@shared/live/copy-editor';
-import { altGroups, altRows, THEME_HELD, type AltRow } from '../../src/renderer/src/lib/alt-text-list';
+import { altGroups, altName, altPlace, altRows, THEME_HELD, type AltRow } from '../../src/renderer/src/lib/alt-text-list';
 
 const HERO = 'A bright living room with oak furniture and linen curtains';
 const starter = () => createStarterState('business', 'Test Studio', true);
@@ -387,5 +387,61 @@ describe('changing one image’s alt text from the list', () => {
     const plan = planAltText(s, synced.field, 'A swatch book');
     expect(plan.operations).toEqual([]);
     expect(plan.error).toBe(synced.held);
+  });
+});
+
+describe('each image’s place, for describing it (#5908)', () => {
+  /** The Business starter's rows whose field sits in a list row (a gallery's photos, a team's portraits). */
+  const listRows = (s: ProjectState) => altRows(s).filter((r) => r.field.source?.kind === 'prop' && r.field.source.itemId);
+  const itemOf = (s: ProjectState, r: AltRow) => {
+    const node = Object.values(s.pages).find((p) => Object.hasOwn(p.nodes, r.field.nodeId))!.nodes[r.field.nodeId] as InstanceNode;
+    const src = r.field.source as { prop: string; itemId: string };
+    return { node, item: (node.props[src.prop] as Array<Record<string, unknown>>).find((x) => x.id === src.itemId)! };
+  };
+
+  it('names a list row’s picture by its row, with what the page shows beside it, its section’s heading and its neighbours', () => {
+    const s = starter();
+    const rows = altRows(s);
+    const r = listRows(s).find((x) => typeof itemOf(s, x).item.caption === 'string')!;
+    const { node, item } = itemOf(s, r);
+    const place = altPlace(s, r, rows);
+    // "Images › Kitchen, Millbrook › Image": the row's name, not the field's.
+    expect(place.name).toBe(r.label.split(' › ').at(-2));
+    expect(place.caption).toBe((item.caption as string).trim());
+    if (typeof node.props.heading === 'string' && node.props.heading.trim()) expect(place.heading).toBe(node.props.heading.trim());
+    // Every picture in the same list, in the page's order, this one among them.
+    expect(place.neighbours.map((n) => n.field.nodeId)).toEqual(place.neighbours.map(() => r.field.nodeId));
+    expect(place.neighbours.some((n) => n.key === r.key)).toBe(true);
+    expect(place.neighbours.length).toBe((node.props[(r.field.source as { prop: string }).prop] as unknown[]).length);
+  });
+
+  it('says a person’s name and role beside their portrait', () => {
+    const s = starter();
+    const r = listRows(s).find((x) => typeof itemOf(s, x).item.role === 'string' && typeof itemOf(s, x).item.name === 'string')!;
+    const { item } = itemOf(s, r);
+    expect(altPlace(s, r, altRows(s)).caption).toBe(`${(item.name as string).trim()}, ${(item.role as string).trim()}`);
+  });
+
+  it('names an image that is not in a list by its library picture, and finds the same picture used elsewhere', () => {
+    const s = starter();
+    const hero = heroOf(s);
+    const asset = (hero.props.image as ImageValue).assetId!;
+    const home = pageAt(s, '/');
+    home.nodes.n_again = { id: 'n_again', kind: 'image', image: { assetId: asset, alt: '' } } as GraphNode;
+    home.rootIds.push('n_again');
+    const rows = altRows(s);
+    const r = heroRow(s, hero.id, rows);
+    expect(altName(s, r)).toBe(s.assets.assets[asset].name);
+    const place = altPlace(s, r, rows);
+    expect(place.others.map((o) => o.field.nodeId)).toEqual(['n_again']);
+    expect(place.caption).toBeUndefined();
+  });
+
+  it('keeps an image described in this review among those with no alt text, to be checked', () => {
+    const s = starter();
+    const r = heroRow(s, heroOf(s).id);
+    expect(r.status).toBe('described');
+    expect(altGroups(altRows(s), true).flatMap((g) => g.rows.map((x) => x.key))).not.toContain(r.key);
+    expect(altGroups(altRows(s), true, new Set([r.key])).flatMap((g) => g.rows.map((x) => x.key))).toContain(r.key);
   });
 });
