@@ -313,7 +313,7 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
      */
     const pasteOver = async (html: string, rows: string[][], a: [number, number], b: [number, number] = a, clip?: string) => {
       await page.setContent(`<!doctype html><div id="body" contenteditable="true">${html}</div><script>${script}</script>`);
-      return page.evaluate<{ body: RichText; said: string[]; commands: number; caret: string }>(`(() => {
+      return page.evaluate<{ body: RichText; said: string[]; commands: number; caret: string; offset: number }>(`(() => {
         const { clip, plain, a, b, state } = ${JSON.stringify({ clip: clip ?? timetable(rows), plain: tsv(rows), a, b, state })};
         const el = document.getElementById('body');
         document.execCommand('defaultParagraphSeparator', false, 'p');
@@ -329,6 +329,7 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
         postDom.pasteClipboard(el, clip, plain, state, null, (edit) => { commands++; edit(); }, (m) => said.push(m));
         const caret = getSelection().anchorNode;
         return {
+          offset: getSelection().anchorOffset,
           body: postDom.readArticle(el, state),
           said,
           commands,
@@ -359,7 +360,8 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
       ] as [number, number][][]) {
         const out = await pasteOver(timetable(before), after, a, b);
         expect(out.body).toEqual([{ type: 'table', rows: [row(...after[0]), row(...after[1])] }]);
-        expect(out).toMatchObject({ said: [], commands: 1, caret: '13:30' });
+        // The caret ends after the last pasted cell's words.
+        expect(out).toMatchObject({ said: [], commands: 1, caret: '13:30', offset: 5 });
       }
     });
 
@@ -392,15 +394,37 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
       const rowOnly = await pasteOver(timetable(before), after, [0, 0], [2, 5]);
       expect(rowOnly).toMatchObject({ body: original, commands: 0 });
       expect(rowOnly.said).toEqual([expect.stringContaining('2 rows of 3 cells')]);
-      // From the last cell of a row to the first of the next: two cells, not a block of them.
-      const across = await pasteOver(timetable(before), [['A', 'B']], [2, 0], [3, 5]);
+      // From the last cell of a row to the first of the next: two cells, not a block of them, though they span the shape.
+      const across = await pasteOver(timetable(before), after, [2, 0], [3, 5]);
       expect(across).toMatchObject({ body: original, commands: 0 });
       expect(across.said).toHaveLength(1);
+      // From a caret, wider than the room to its right.
+      const wide = await pasteOver(timetable(before), [['A', 'B']], [2, 0]);
+      expect(wide).toMatchObject({ body: original, commands: 0 });
+      expect(wide.said).toHaveLength(1);
+      // Words of a cell left out of the selection are never replaced: part of one cell, or from inside one to inside the next.
+      for (const [a, b] of [
+        [
+          [0, 2],
+          [0, 4]
+        ],
+        [
+          [0, 2],
+          [1, 3]
+        ]
+      ] as [number, number][][]) {
+        // A table of one cell within one cell is words (above), so it is tried only across cells.
+        for (const copy of a[0] === b[0] ? [[['A', 'B']]] : [[['A', 'B']], [['A']]]) {
+          const part = await pasteOver(timetable(before), copy, a, b);
+          expect(part).toMatchObject({ body: original, commands: 0 });
+          expect(part.said).toEqual([expect.stringContaining('select them whole')]);
+        }
+      }
       // More than a table holds.
       const huge = Array.from({ length: 900 }, () => ['a', 'b', 'c', 'd', 'e', 'f']);
       const large = await pasteOver(timetable(before), huge, [0, 0], [5, 5]);
       expect(large).toMatchObject({ body: original, commands: 0 });
-      expect(large.said).toEqual([expect.stringContaining('larger')]);
+      expect(large.said).toEqual([expect.stringContaining('more than a post can hold')]);
       // From a caret, more than the table has room for.
       const over = await pasteOver(timetable(before), after, [4, 0]);
       expect(over).toMatchObject({ body: original, commands: 0 });

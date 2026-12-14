@@ -916,11 +916,12 @@ export function pasteClipboard(
   const inCode = !!sel?.rangeCount && !!caretPre(root)?.contains(sel.getRangeAt(0).commonAncestorContainer);
   if (leftOut.nothingElse && !inCode) return tell();
   if (!pasted.length && !plain) return;
-  // A table pasted into a table: cell by cell into the cells it covers, or nothing changed and the author told why.
-  const cells = tablePaste(root, pasted, state, !pasted.length && /<table[\s>]/i.test(html));
+  // A table pasted into a table: cell by cell into the cells it covers, or nothing changed and the author told why. A
+  // copy with words in a table that reads as nothing was more than a post can hold.
+  const cells = tablePaste(root, pasted, state, !pasted.length && /<table[\s>]/i.test(html) && /\S/.test(plain));
   if (cells === 'words' && isTableBlock(pasted[0])) pasted = [{ type: 'p', spans: pasted[0].rows[0][0] }];
   else if (typeof cells === 'string') return void (root.isContentEditable && say(cells));
-  else if (cells) return command(cells);
+  else if (cells) return command(() => (cells(), tell()));
   command(() => {
     if (pasted.length && pasteArticle(root, pasted, state, devUrl, plain)) return tell();
     if (plain) root.ownerDocument.execCommand('insertText', false, plain);
@@ -935,8 +936,9 @@ const tableShape = (rows: number, cells: number) => `${rows} ${rows === 1 ? 'row
  * (the paste goes on as any other). A function putting each pasted cell's words in place of the cell it covers, from the
  * cell the selection starts in, right and down: over cells of the same shape as the copy's table, or from a caret, when
  * the table has room for it. 'words' for a table of one cell put in one cell: its words go in as words. Otherwise, what
- * to tell the author, nothing changed: a table can't go inside a cell, and only into cells it fits. `tooLarge` when the
- * copy held a table larger than the text can keep (it read as nothing).
+ * to tell the author, nothing changed: a table can't go inside a cell, only over whole cells (never words left out of
+ * the selection), and only into cells it fits. `tooLarge` when the copy held more than a post can keep (it read as
+ * nothing).
  */
 function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState, tooLarge: boolean): (() => void) | 'words' | string | null {
   const doc = root.ownerDocument;
@@ -951,8 +953,8 @@ function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState, to
   const table = tableOf(range.startContainer);
   const endTable = tableOf(range.endContainer);
   if (!table && !endTable) return null;
-  if (table !== endTable) return 'To paste a table over a table’s cells, select only cells of that table.';
-  if (tooLarge) return 'The copied table is larger than a post’s table can hold, so it wasn’t pasted.';
+  if (!table || table !== endTable) return 'To paste a table over a table’s cells, select only cells of that table.';
+  if (tooLarge) return 'The copied table is more than a post can hold, so it wasn’t pasted.';
   const only = pasted.length === 1 && isTableBlock(pasted[0]) ? pasted[0] : null;
   if (!only) return 'This copy holds more than a table, so it can’t go in a table’s cells. Paste it outside the table.';
   const rows = [...table.querySelectorAll<HTMLTableRowElement>(':scope > * > tr')].map((tr) => [
@@ -982,13 +984,24 @@ function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState, to
   };
   const from = cellAt(range.startContainer, range.startOffset, false);
   const to = range.collapsed ? from : cellAt(range.endContainer, range.endOffset, true);
-  if (!from || !to) return null;
+  if (!from || !to) return 'To paste a table here, click a cell of the table or select some of its cells.';
   const height = only.rows.length;
   const width = Math.max(...only.rows.map((r) => r.length));
+  const cellOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('td, th') ?? null;
+  // A table of one cell, with the selection inside one cell: its words, in place of the words selected.
+  const inCell = cellOf(range.startContainer);
+  if (height === 1 && width === 1 && inCell && inCell === cellOf(range.endContainer)) return 'words';
   const top = Math.min(from[0], to[0]);
   const left = Math.min(from[1], to[1]);
   const one = top === Math.max(from[0], to[0]) && left === Math.max(from[1], to[1]);
-  if (height === 1 && width === 1 && one) return 'words';
+  // Words of a cell left out of the selection are never replaced: it runs from the start of its first cell's words to
+  // the end of its last's (or begins and ends between cells).
+  const before = contents(rows[from[0]][from[1]]);
+  before.setEnd(range.startContainer, range.startOffset);
+  const after = contents(rows[to[0]][to[1]]);
+  after.setStart(range.endContainer, range.endOffset);
+  if (!range.collapsed && (before.toString() || after.toString()))
+    return 'To paste a table over cells, select them whole, from the start of the first to the end of the last, or click one cell to paste from there.';
   const copied = tableShape(height, width);
   // Selected cells take a copy of their own shape, and only as a block: cells of one row, or whole rows (a selection runs
   // from cell to cell in reading order, so one from the end of a row to the start of the next holds only those cells).
