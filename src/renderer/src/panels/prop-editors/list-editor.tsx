@@ -50,6 +50,7 @@ import { FieldGroups } from './field-groups';
 import { ScalarField } from './scalar-field';
 import { ContactMismatch } from './contact-mismatch';
 import { PagePicker } from './link-editor';
+import { isDraftPage } from '@engine/published-state';
 import { rowWords } from '../../lib/image-placement';
 
 /** One field of one list item, from a list read as the project holds it now. */
@@ -987,7 +988,11 @@ export function ListEditor({
                   it so the list doesn't close and move Add out from under the pointer. */}
               <button
                 className="btn btn-sm insp-add"
-                aria-label={addable.length === 1 ? `Add ${state.pages[addable[0]].title}, ${state.pages[addable[0]].route}` : undefined}
+                aria-label={
+                  addable.length === 1
+                    ? `Add ${state.pages[addable[0]].title}, ${isDraftPage(state, state.pages[addable[0]]) ? 'Draft, ' : ''}${state.pages[addable[0]].route}`
+                    : undefined
+                }
                 aria-disabled={addNote || addPending || searching === null ? true : undefined}
                 aria-describedby={addNote ? addNoteId : undefined}
                 onMouseDown={searching !== undefined ? (e) => e.preventDefault() : undefined}
@@ -1000,6 +1005,7 @@ export function ListEditor({
                 }}
               >
                 <Plus /> Add {addable.length === 1 ? state.pages[addable[0]].title : schema.itemLabel.toLowerCase()}
+                {addable.length === 1 && isDraftPage(state, state.pages[addable[0]]) && <span className="badge">Draft</span>}
               </button>
             </div>
           ) : (

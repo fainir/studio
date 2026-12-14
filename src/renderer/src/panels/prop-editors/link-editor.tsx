@@ -13,6 +13,7 @@ import { withRels, canonicalRels } from '@shared/link-rel';
 import { withCount, countable } from '@shared/link-count';
 import { LinkCountControls } from '../../components/LinkCountControls';
 import { sharedPageIds, pageIds } from '@generator/checks';
+import { isDraftPage } from '@engine/published-state';
 import { sectionOptions } from '../../lib/sections';
 import { hasDetailPages, findEntry } from '@shared/collections';
 import { listedInFeed, RSS_HREF } from '@shared/rss-files';
@@ -22,7 +23,7 @@ import { archiveAuthorName, linkShown } from '@shared/archives';
 import { linkableEntries } from '../../lib/linkable-entries';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { isLibraryDocument, isLinkedFile, documentDetails } from '../../lib/documents';
-import { CountsLinks } from './shared';
+import { CountsLinks, DraftStops } from './shared';
 import { DocumentPicker, SectionPicker } from './media-editors';
 
 /** Whether a record has any key, without listing them. */
@@ -74,6 +75,7 @@ export function LinkEditor({
 }) {
   const v = value ?? { type: 'none', target: '' };
   const counts = useContext(CountsLinks);
+  const stopsAt = useContext(DraftStops);
   const sectionId = useId();
   const missingId = useId();
   // While a section ID is being typed, the note about the saved one waits: the typed one may replace it.
@@ -217,6 +219,8 @@ export function LinkEditor({
     !!savedSection &&
     !sectionOptions(state, v.type === 'anchor' ? currentPageId : v.target, v.type === 'anchor' ? shared : undefined).ids.has(savedSection);
   const onPage = type === 'page' && state.pages[v.target] ? state.pages[v.target].title : null;
+  const stops = type === 'page' && !pending && !!onPage && isDraftPage(state, state.pages[v.target]) && stopsAt(v.target);
+  const stopsId = `${pendingId}-draft`;
   const missingText =
     !missing || typingSection
       ? null
@@ -319,6 +323,7 @@ export function LinkEditor({
                   id={destId}
                   value={v.target}
                   label={named('Page')}
+                  describedBy={stops ? stopsId : undefined}
                   // A section the new page also has goes with the link; one it lacks is dropped, so it opens at the top.
                   onPick={(id) => {
                     const keep = !!v.anchor && (id === v.target || pageIds(state, id).has(v.anchor));
@@ -564,6 +569,18 @@ export function LinkEditor({
                     : 'This entry is no longer in the project, so the link goes nowhere. Choose another entry.'}
                 </div>
               )}
+              {/* Mounted before the warning is, so one that arrives with a saved choice is announced. */}
+              {type === 'page' && (
+                <div className="insp-link-live" role="status">
+                  {stops && (
+                    <div className="field-hint" id={stopsId}>
+                      <span className="field-warning">
+                        {onPage} is a draft, so the website export stops while this link goes to it. Publish the page or choose another.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
               {/* A kind of link that still needs its destination, or text that can't be saved: the saved link is the one visitors get. */}
               {still && !(type === 'anchor' && typingSection) && (
                 <div className="field-hint" id={pendingId}>
@@ -772,6 +789,8 @@ export function PagePicker({
   // While searching, the first match: Enter takes what was typed for, not the page already linked.
   const current = active && shown.includes(active) ? active : !needle && shown.includes(value) ? value : (shown[0] ?? null);
   const optionId = (p: string) => `${listId}-${p}`;
+  // A draft can be chosen while the site is assembled; it says so wherever it is named, in words.
+  const draft = !!page && isDraftPage(state, page);
   // Reported while open: the page the keys or the search point at (the chosen one while neither does), so a pointer
   // crossing the list on its way to a button beside it doesn't change what that button takes.
   const reported =
@@ -828,7 +847,7 @@ export function PagePicker({
         type="button"
         id={id}
         className="select sm insp-page-btn"
-        aria-label={page ? `${label}: ${page.title}, ${page.route}` : label}
+        aria-label={page ? `${label}: ${page.title}, ${draft ? 'Draft, ' : ''}${page.route}` : label}
         aria-describedby={describedBy}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -845,6 +864,7 @@ export function PagePicker({
         {page ? (
           <>
             <span className="insp-page-title">{page.title}</span>
+            {draft && <span className="badge">Draft</span>}
             <span className="insp-page-route">{page.route}</span>
           </>
         ) : (
@@ -898,7 +918,10 @@ export function PagePicker({
                 onMouseMove={() => p !== current && setActive(p)}
                 onClick={() => choose(p)}
               >
-                <span className="insp-page-title">{state.pages[p].title}</span>
+                <span className="insp-page-name">
+                  <span className="insp-page-title">{state.pages[p].title}</span>
+                  {isDraftPage(state, state.pages[p]) && <span className="badge">Draft</span>}
+                </span>
                 <span className="insp-page-route">{state.pages[p].route}</span>
                 {p === value && (
                   <>

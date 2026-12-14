@@ -29,6 +29,7 @@ import type { ElementRef } from '@shared/types';
 import { placementRequest } from '../lib/image-placement';
 import { selectedEarly } from '../lib/stand-ins';
 import { PostInspectorHost } from '../lib/post-inspector';
+import { DraftStopsAt } from '../components/DraftStopsAt';
 
 export function Inspector() {
   useFocusRecovery();
@@ -158,13 +159,15 @@ function InspectorBody() {
                 })
           }
         >
-          {view.kind === 'node' ? (
-            <DefinitionNodeInspector state={st} def={editingDef} node={view.node} tokens={tokens} />
-          ) : view.kind === 'nested-part' ? (
-            <PartInspector state={st} selection={selection!} tokens={tokens} everywhere={editingDef} />
-          ) : (
-            <DefinitionOverview state={st} def={editingDef} />
-          )}
+          <DraftStopsAt state={st} place={{ owner: { kind: 'component', id: editingDef.id }, instancePath: [], nodeId: '' }}>
+            {view.kind === 'node' ? (
+              <DefinitionNodeInspector state={st} def={editingDef} node={view.node} tokens={tokens} />
+            ) : view.kind === 'nested-part' ? (
+              <PartInspector state={st} selection={selection!} tokens={tokens} everywhere={editingDef} />
+            ) : (
+              <DefinitionOverview state={st} def={editingDef} />
+            )}
+          </DraftStopsAt>
         </ImagePlaceContext.Provider>
       </div>
     );
@@ -195,7 +198,9 @@ function InspectorBody() {
         {held ? <EditLockNotice holder={held} /> : lock && <LockNotice state={st} selection={selection} lock={lock} />}
         <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
           <ImagePlaceContext.Provider value={blocked ? null : placeFor(selection)}>
-            <CodePartInspector state={st} selection={selection} tokens={tokens} />
+            <DraftStopsAt state={st} place={selection}>
+              <CodePartInspector state={st} selection={selection} tokens={tokens} />
+            </DraftStopsAt>
           </ImagePlaceContext.Provider>
         </div>
       </div>
@@ -233,17 +238,27 @@ function InspectorBody() {
     <div className="panel-body insp" key={JSON.stringify(selection)}>
       {held ? <EditLockNotice holder={held} /> : lock && <LockNotice state={st} selection={selection} lock={lock} />}
       <ImagePlaceContext.Provider value={blocked ? null : placeFor(selection)}>
-        <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
-          {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
-            <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
-          ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
-            <InstanceInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
-          ) : selection.instancePath.length ? (
-            <PartInspector state={st} selection={selection} tokens={tokens} />
-          ) : (
-            <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
-          )}
-        </div>
+        {/* Edit everywhere, reached through a placement, edits the design: every placement of it counts. */}
+        <DraftStopsAt
+          state={st}
+          place={
+            definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId
+              ? { owner: { kind: 'component', id: r.def.id }, instancePath: [], nodeId: '' }
+              : selection
+          }
+        >
+          <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
+            {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
+              <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
+            ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
+              <InstanceInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
+            ) : selection.instancePath.length ? (
+              <PartInspector state={st} selection={selection} tokens={tokens} />
+            ) : (
+              <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
+            )}
+          </div>
+        </DraftStopsAt>
       </ImagePlaceContext.Provider>
     </div>
   );

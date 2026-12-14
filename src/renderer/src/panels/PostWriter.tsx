@@ -1,3 +1,4 @@
+import { isDraftPage } from '@engine/published-state';
 import { entryByline } from '@shared/authors';
 import './PostsPanel.css';
 import {
@@ -5061,6 +5062,7 @@ function LinkDialog({
                 .filter((id) => Object.hasOwn(state.pages, id))
                 .map((id) => (
                   <option key={id} value={id}>
+                    {isDraftPage(state, state.pages[id]) ? 'Draft: ' : ''}
                     {state.pages[id].title} ({state.pages[id].route})
                   </option>
                 ))}

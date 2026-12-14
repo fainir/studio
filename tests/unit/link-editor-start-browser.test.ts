@@ -93,7 +93,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await browser?.close();
   }, 60_000);
 
-  const open = async (start: LinkValue, startAs?: 'url') => {
+  const open = async (start: LinkValue, startAs?: 'url', state = createStarterState('business', 'Studio', false)) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -109,7 +109,7 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     );
     await page.goto(`${SITE}/`);
     await page.evaluate(([s, v, as]) => (globalThis as unknown as { link(s: unknown, v: unknown, as: unknown): void }).link(s, v, as), [
-      createStarterState('business', 'Studio', false) as unknown,
+      state as unknown,
       start as unknown,
       (startAs ?? null) as unknown
     ] as const);
@@ -181,5 +181,21 @@ describe.skipIf(!browserInstalled)('A link that opens as a web address (#4049)',
     await open(none);
     expect(await kind().inputValue()).toBe('none');
     expect(await address().count()).toBe(0);
+  });
+
+  it('names a draft page as one in the page list, and on the button once it is chosen (#5849)', async () => {
+    const state = createStarterState('business', 'Studio', false);
+    const [home, draft] = state.site.pageOrder;
+    state.pages[draft].draft = true;
+    const { title, route } = state.pages[draft];
+    await open({ type: 'page', target: home }, undefined, state);
+    const button = page.locator('.insp-page-btn');
+    await button.click();
+    const option = page.getByRole('option', { name: `${title} Draft ${route}` });
+    expect(await option.isVisible()).toBe(true);
+    expect(await page.getByRole('option').filter({ hasText: 'Draft' }).count()).toBe(1);
+    await option.click();
+    await expect.poll(writes).toEqual([{ type: 'page', target: draft }]);
+    expect(await button.getAttribute('aria-label')).toBe(`Profile page: ${title}, Draft, ${route}`);
   });
 });

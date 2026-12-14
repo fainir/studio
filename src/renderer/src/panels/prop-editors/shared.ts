@@ -9,6 +9,12 @@ export const MOVE_PENDING_MS = 3000;
  */
 export const CountsLinks = createContext(true);
 
+/**
+ * Whether a link to a draft page, among the fields shown here, stops the website export (draftStopsAt): the Inspector
+ * and the writer's entry details say where they are.
+ */
+export const DraftStops = createContext<(pageId: string) => boolean>(() => false);
+
 /** A value as the project holds it now, and the revision it was read at. */
 export interface ReadValue {
   value: unknown;
