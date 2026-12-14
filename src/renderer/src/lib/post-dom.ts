@@ -984,7 +984,7 @@ export function pasteClipboard(
       .map((s) => s.text)
       .join('')
       .trim() === plain.trim();
-  const into = !pasted.length || unmarked ? onLink(plain) : line && !line.some((s) => s.link) ? onLink(line) : null;
+  const into = !pasted.length || unmarked ? onLink(plain.replace(/[\r\n]+$/, '')) : line && !line.some((s) => s.link) ? onLink(line) : null;
   command(() => {
     if (into) return void (into(), tell());
     if (pasted.length && pasteArticle(root, pasted, state, devUrl, plain)) return tell();

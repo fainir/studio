@@ -59,6 +59,13 @@ const BRIDGE = `
       if (html) data.setData('text/html', html);
       text().dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
     },
+    // From the end of the first cell, past an empty one, to the end of the link in the third.
+    intoLink: () => {
+      text().focus();
+      const cells = text().querySelectorAll('td, th');
+      const a = cells[2].querySelector('a').firstChild;
+      getSelection().setBaseAndExtent(cells[0].firstChild, cells[0].textContent.length, a, a.length);
+    },
     // From the first link, past an empty cell, to the start of the next cell with words.
     acrossCells: () => {
       text().focus();
@@ -322,6 +329,24 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
       await page.keyboard.type('Kiln');
       expect(await page.locator('#writer .post-body :is(td, th)').allTextContents()).toEqual(['Kiln', '', 'Open']);
       expect(await links()).toEqual(['Kiln']);
+    });
+
+    it('keeps the cells before a choice that starts short of the link', async () => {
+      await page.reload();
+      await mount(site([{ type: 'table', rows: [[[{ text: 'Open' }], [], [{ text: 'Desk', link: { type: 'url', target: HARBOUR } }]]] }]));
+      await t('intoLink');
+      await page.keyboard.type('Kiln');
+      expect(await page.locator('#writer .post-body :is(td, th)').allTextContents()).toEqual(['Open', '', 'Kiln']);
+      expect(await links()).toEqual(['Kiln']);
+    });
+
+    it('keeps a plain paste’s line break off the label, and an ordinary space before marked words', async () => {
+      await first();
+      await t('paste', 'Kiln\n', '<p>Kiln</p>');
+      expect((await links())[0]).toBe('Kiln');
+      await select('the archive', 0, 11);
+      await t('paste', 'Kiln assistant', '<p>Kiln <b>assistant</b></p>');
+      expect((await links())[1]).toBe('Kiln assistant');
     });
 
     it('leaves words typed after a click, or past a label only partly chosen, as the browser puts them', async () => {

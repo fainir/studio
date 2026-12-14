@@ -130,6 +130,8 @@ function put(root: HTMLElement, at: Place, words: Words): void {
     // Marked words, and the words after them, each go in a node of their own, after the words before them and still in
     // the link.
     apart = true;
+    // The space the words before ended on is between words now.
+    if (/\S\u00a0$/.test(text.data) && /^\S/.test(word.text)) text.replaceData(text.length - 1, 1, ' ');
     const next = root.ownerDocument.createTextNode(word.text);
     const wrappers = [...marks.map((mark) => root.ownerDocument.createElement(mark)), ...own.map((el) => el.cloneNode(false))];
     const marked = wrappers.reduce<Node>((inner, wrapper) => {
