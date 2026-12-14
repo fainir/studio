@@ -12,7 +12,14 @@
 import type { EditorLocale } from '../i18n/locales';
 import { readHelpSection } from './reader';
 import { helpLabelKey, tokenizeHelpText, type HelpToken } from './tokenize';
-import { HELP_EXCERPT_MAX, HELP_SEARCH_LIMIT, type HelpBundle, type HelpKeywordIndex, type HelpSearchHit, type HelpSearchQuery } from './types';
+import {
+  HELP_EXCERPT_MAX,
+  HELP_SEARCH_LIMIT,
+  type HelpBundle,
+  type HelpKeywordIndex,
+  type HelpSearchHit,
+  type HelpSearchQuery
+} from './types';
 
 const BASE: EditorLocale = 'en';
 /** What a query that is a section's whole label adds to its score. */

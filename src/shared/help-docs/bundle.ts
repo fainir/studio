@@ -95,9 +95,7 @@ export function compileHelp(corpus: HelpCorpus): HelpBundle {
   const index: HelpKeywordIndex = {
     docs,
     terms,
-    postings: terms.map((t) =>
-      [...postings.get(t)!].sort(([a], [b]) => a - b).flatMap(([doc, weight]) => [doc, weight])
-    ),
+    postings: terms.map((t) => [...postings.get(t)!].sort(([a], [b]) => a - b).flatMap(([doc, weight]) => [doc, weight])),
     labels: labelKeys,
     labelDocs: labelKeys.map((k) => [...labels.get(k)!].sort((a, b) => a - b))
   };

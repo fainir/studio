@@ -93,7 +93,9 @@ describe('compiling Help', () => {
   it('keeps a section that is deleted or renamed out of every part, so no posting is left for it', () => {
     const without = compile(
       FILES.map((f) =>
-        f.path === 'en/history/versions.md' ? { ...f, source: VERSIONS.replace(/## Try changes on a branch[\s\S]*?(?=## Start over)/, '') } : f
+        f.path === 'en/history/versions.md'
+          ? { ...f, source: VERSIONS.replace(/## Try changes on a branch[\s\S]*?(?=## Start over)/, '') }
+          : f
       )
     );
     expect(refs('separately', 'en', without)).toEqual([]);
@@ -104,7 +106,9 @@ describe('compiling Help', () => {
       reason: 'unknown'
     });
 
-    const renamed = compile(FILES.map((f) => (f.path === 'en/history/versions.md' ? { ...f, source: VERSIONS.replace('{#branch}', '{#copy}') } : f)));
+    const renamed = compile(
+      FILES.map((f) => (f.path === 'en/history/versions.md' ? { ...f, source: VERSIONS.replace('{#branch}', '{#copy}') } : f))
+    );
     expect(refs('separately', 'en', renamed)).toEqual(['history.versions#copy']);
     expect(readHelpSection(renamed.content, 'history.versions#branch', 'en')).toMatchObject({ status: 'unavailable', reason: 'unknown' });
 
@@ -114,12 +118,17 @@ describe('compiling Help', () => {
 
   it('drops the words of a heading once it is reworded, keeping its reference', () => {
     const reworded = compile(
-      FILES.map((f) => (f.path === 'en/media/pictures.md' ? { ...f, source: PICTURES.replace('## Crop a picture', '## Trim an image') } : f))
+      FILES.map((f) =>
+        f.path === 'en/media/pictures.md' ? { ...f, source: PICTURES.replace('## Crop a picture', '## Trim an image') } : f
+      )
     );
     expect(refs('corners', 'en', reworded)).toEqual(['media.pictures#crop']); // its text is unchanged
     expect(refs('trim')).toEqual([]);
     expect(refs('trim', 'en', reworded)).toEqual(['media.pictures#crop']);
-    expect(readHelpSection(reworded.content, 'media.pictures#crop', 'en')).toMatchObject({ status: 'ok', section: { heading: 'Trim an image' } });
+    expect(readHelpSection(reworded.content, 'media.pictures#crop', 'en')).toMatchObject({
+      status: 'ok',
+      section: { heading: 'Trim an image' }
+    });
   });
 
   it('refuses a corpus with problems', () => {

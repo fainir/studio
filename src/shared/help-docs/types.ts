@@ -96,7 +96,8 @@ export interface HelpSectionRead extends HelpSectionSummary {
 /** Why a reference can't be read: it isn't one (`invalid`), or no section has it now (`unknown`). */
 export type HelpUnavailableReason = 'invalid' | 'unknown';
 
-export type HelpReadResult = { status: 'ok'; section: HelpSectionRead } | { status: 'unavailable'; ref: string; reason: HelpUnavailableReason };
+export type HelpReadResult =
+  { status: 'ok'; section: HelpSectionRead } | { status: 'unavailable'; ref: string; reason: HelpUnavailableReason };
 
 export interface HelpSearchQuery {
   text: string;

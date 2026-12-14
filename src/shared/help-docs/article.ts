@@ -379,7 +379,12 @@ function inline(nodes: Node[]): string {
 
 /** The bold and code text under a block, each as it reads: the labels and file names an article names. */
 function setApart(n: Node): string[] {
-  if (n.type === 'strong') return [inline(n.children ?? []).replace(/\s+/g, ' ').trim()];
+  if (n.type === 'strong')
+    return [
+      inline(n.children ?? [])
+        .replace(/\s+/g, ' ')
+        .trim()
+    ];
   if (n.type === 'inlineCode') return [String(n.value).replace(/\s+/g, ' ').trim()];
   return (n.children ?? []).flatMap(setApart);
 }

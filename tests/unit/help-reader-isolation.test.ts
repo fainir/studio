@@ -26,7 +26,14 @@ const CONTENT: HelpContent = {
           title: 'Import a WordPress site',
           summary: 'Bring a WordPress site into Studio.',
           sections: [
-            { ref: 'importing.wordpress', anchor: null, heading: 'Import a WordPress site', markdown: 'Opening.', text: 'Opening.', destinations: [] },
+            {
+              ref: 'importing.wordpress',
+              anchor: null,
+              heading: 'Import a WordPress site',
+              markdown: 'Opening.',
+              text: 'Opening.',
+              destinations: []
+            },
             {
               ref: 'importing.wordpress#existing-project',
               anchor: 'existing-project',
