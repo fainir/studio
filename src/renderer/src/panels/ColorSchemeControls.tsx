@@ -1,7 +1,7 @@
 import { useId, useRef } from 'react';
 import { CircleCheck, CircleHelp, Moon, RefreshCw, Sun, TriangleAlert } from 'lucide-react';
 import type { ColorSchemeMode, ProjectState } from '@shared/types';
-import { colorSchemeMode, type PaletteScheme } from '@shared/color-scheme';
+import { colorSchemeMode, paletteReadsDark, type PaletteScheme } from '@shared/color-scheme';
 import { isFailing } from '@shared/contrast';
 import { commitOps, toast, undoAction } from '../store';
 import { ChoiceField } from '../components/ui';
@@ -136,6 +136,19 @@ export function ColorSchemeControls({
       toast(text, 'info', undoAction(r));
     });
   };
+  // A site whose own colors are dark (#5771): a dark palette made from them is the same again, so it is offered the
+  // other way round, its colors kept as the dark ones and light ones made from them. One change, with its Undo.
+  const lightFromDark = () => {
+    const next = mode === 'single' ? lastDual.current : mode;
+    void commitOps(
+      [{ type: 'token.setColorScheme', mode: next, lightFromDark: true }],
+      mode === 'single' ? 'Add light colors' : 'Make light colors'
+    ).then((r) => {
+      if (!r?.ok) return;
+      onPalette('light');
+      toast('Your colors are the dark ones now, beside light colors made from them.', 'info', undoAction(r));
+    });
+  };
   const remake = () =>
     void commitOps([{ type: 'token.setColorScheme', mode, regenerate: true }], 'Remake dark colors').then(
       (r) => r?.ok && toast('Dark colors remade from the light ones.', 'info', undoAction(r))
@@ -148,6 +161,8 @@ export function ColorSchemeControls({
   };
   const light = palette === 'light' ? contrast : otherContrast;
   const dark = palette === 'dark' ? contrast : otherContrast;
+  // Whatever palette is shown, the offer is about the site's own colors: the light ones.
+  const startsDark = paletteReadsDark(mode === 'single' || palette === 'light' ? contrast.tokens : (otherContrast?.tokens ?? []));
   return (
     <div className="ss-group ss-schemes">
       <ChoiceField
@@ -166,6 +181,18 @@ export function ColorSchemeControls({
         <ul className="ss-palette-contrast" aria-label="Contrast in the site's colors">
           <Verdict model={contrast} name="Your colors" onJump={onJump} />
         </ul>
+      )}
+      {mode === 'single' && startsDark && (
+        <div className="ss-palette-remake">
+          <p className="ss-palette-note" id={`${uid}-light`}>
+            Your colors are dark. To give visitors a light version too, keep these as the dark colors and make light colors from
+            them. You can undo this.
+          </p>
+          <button type="button" className="btn btn-sm" aria-describedby={`${uid}-light`} onClick={lightFromDark}>
+            <Sun aria-hidden="true" />
+            Add light colors
+          </button>
+        </div>
       )}
       {mode !== 'single' && (
         <>
@@ -215,6 +242,18 @@ export function ColorSchemeControls({
               )}
             </ul>
           </div>
+          {startsDark && (
+            <div className="ss-palette-remake">
+              <p className="ss-palette-note" id={`${uid}-light`}>
+                Your light colors are dark, so both palettes look alike. Making light colors keeps your light colors as the dark
+                ones, replacing the dark colors, and makes new light colors from them. You can undo this.
+              </p>
+              <button type="button" className="btn btn-sm" aria-describedby={`${uid}-light`} onClick={lightFromDark}>
+                <Sun aria-hidden="true" />
+                Make light colors
+              </button>
+            </div>
+          )}
           {palette === 'dark' && (
             <div className="ss-palette-remake">
               <p className="ss-palette-note" id={`${uid}-remake`}>

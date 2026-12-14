@@ -428,6 +428,18 @@ describe('change descriptions', () => {
     ]);
   });
 
+  it('says a dark site’s colors were kept as its dark palette, and opens the light colors made from them (#5771)', () => {
+    const { state } = project();
+    const dark = run(state, [() => [{ type: 'token.set', tokenId: 'color.background', value: '#111614' }]]).after;
+    const { changes } = run(dark, [() => [{ type: 'token.setColorScheme', mode: 'toggle', lightFromDark: true }]]);
+    expect(changes.map((c) => [c.label, c.view])).toEqual([
+      [
+        "Kept the site's colors as its dark palette and made light colors from them, with a Light/Dark switch in the header",
+        { kind: 'siteStyles', section: 'tok-color' }
+      ]
+    ]);
+  });
+
   it('links site styles, site settings, redirects, library files and the brief to where each is seen (#2046)', () => {
     const { state } = project();
     const { changes, after } = run(state, [

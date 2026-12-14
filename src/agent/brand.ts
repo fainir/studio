@@ -96,6 +96,7 @@ export const BRAND_ARGS = z.object({
   socialImage: z.string().max(200).optional(),
   colorScheme: z.enum(['single', 'system', 'toggle']).optional(),
   regenerateDarkPalette: z.boolean().optional(),
+  lightPaletteFromDark: z.boolean().optional(),
   motionEntrance: z.enum(MOTION_ENTRANCE_CHOICES).optional(),
   motionSpeed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).optional(),
   pageTransition: z.enum(PAGE_TRANSITIONS as [PageTransition, ...PageTransition[]]).optional(),
@@ -122,7 +123,7 @@ export const BRAND_FOCUSED_DESCRIPTION =
   "Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, the type scale (the size of every heading and text style at once), site motion, the site's public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu's order and the not-found page's wording. Send only what changes. Fonts are the site's own, its theme's, a system font, or any Fontsource family by its exact name, which choosing adds with its license; an error names close matches.";
 
 export const BRAND_BRIEF =
-  'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), fonts (any Fontsource family by its exact name, added when chosen), the type scale (every heading and text size at once), site motion, the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
+  'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), fonts (any Fontsource family by its exact name, added when chosen), the type scale (every heading and text size at once), site motion, the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors; lightPaletteFromDark keeps the dark colors of a dark site as its dark palette and makes light ones from them), favicon, header menu order and not-found page wording. Send only what changes.';
 
 /** The themes a site can switch to: every installed pack but its own theme and development fixtures. */
 export function brandThemes(state: Pick<ProjectState, 'site'>) {
@@ -213,6 +214,11 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
                 'Dark palette: none (single), for devices set to dark (system), or that plus a header Light/Dark switch (toggle).'
             },
             regenerateDarkPalette: { type: 'boolean', description: 'Remake the dark colors from the light ones.' },
+            lightPaletteFromDark: {
+              type: 'boolean',
+              description:
+                "For a site whose colors are dark: keep them as the dark palette and make light colors from them, replacing the dark palette's theme colors. Needs colorScheme system or toggle."
+            },
             favicon: { type: 'string', maxLength: 200, description: 'Browser tab icon assetId. "" removes it.' },
             direction: { type: 'string', enum: ['auto', 'ltr', 'rtl'], description: 'auto follows the language.' },
             headerMenuOrder: { type: 'string', enum: ['own', 'follow'], description: 'follow: page links keep the page order.' },
@@ -520,7 +526,19 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       field: 'regenerateDarkPalette',
       message: 'this site has one palette, so there is no dark palette to make. Send colorScheme "system" or "toggle" with it'
     });
-  const keepsDark = hasDarkPalette(state.tokens) && !args.regenerateDarkPalette;
+  // A site that starts dark (#5771): its colors, as the call leaves them, become the dark palette, and light ones are
+  // made from them, so nothing of the dark palette it had is kept either.
+  if (args.lightPaletteFromDark && nextMode === 'single')
+    issues.push({
+      field: 'lightPaletteFromDark',
+      message: 'this site has one palette, so there is no dark palette to keep its colors in. Send colorScheme "system" or "toggle" with it'
+    });
+  if (args.lightPaletteFromDark && args.regenerateDarkPalette)
+    issues.push({
+      field: 'lightPaletteFromDark',
+      message: 'send it or regenerateDarkPalette, not both: one makes the dark colors from the light ones, the other the light ones from the dark'
+    });
+  const keepsDark = hasDarkPalette(state.tokens) && !args.regenerateDarkPalette && !args.lightPaletteFromDark;
   const showsDark = keepsDark && nextMode !== 'single';
 
   const tokens = new Map(effectiveTokens(state).map((t) => [t.id, t]));
@@ -694,8 +712,13 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     else ops.push(...scale.ops);
   }
   // After every light color the call sets, so a dark palette made now (the first time, or remade) is made from them.
-  if (nextMode !== mode || args.regenerateDarkPalette)
-    ops.push({ type: 'token.setColorScheme', mode: nextMode, ...(args.regenerateDarkPalette ? { regenerate: true } : {}) });
+  if (nextMode !== mode || args.regenerateDarkPalette || args.lightPaletteFromDark)
+    ops.push({
+      type: 'token.setColorScheme',
+      mode: nextMode,
+      ...(args.regenerateDarkPalette ? { regenerate: true } : {}),
+      ...(args.lightPaletteFromDark ? { lightFromDark: true } : {})
+    });
   // The site's motion style, the one Site styles sets (#3499): what the call leaves out stays as the site shows it (its
   // own style, else its theme's default, after any theme switch above), so a speed alone keeps the entrance and the page
   // transition, and a new style without one changes no section's entrance. Asking for what the theme already gives
@@ -731,6 +754,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     mode === 'single' &&
     nextMode !== 'single' &&
     !args.regenerateDarkPalette &&
+    !args.lightPaletteFromDark &&
     !state.tokens.darkPending &&
     darkKept &&
     typeof darkKept === 'object' &&
