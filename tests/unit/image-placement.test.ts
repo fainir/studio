@@ -601,6 +601,21 @@ describe('placing an imported image (issue #262)', () => {
     expect(await made).toMatchObject({ ok: true, revision: base.revision + 2, from: base.revision + 1 });
   });
 
+  it('tells a checked edit’s caller the revision it was applied at when this window heard of a change since it began (#6447)', async () => {
+    const { a, b, owner } = await setup();
+    const base = store.getState().snapshot!;
+    await write([{ type: 'instance.setProp', owner, nodeId: b, prop: 'heading', value: 'Heard of' }]);
+    let made: ReturnType<StoreModule['commitOps']> | undefined;
+    await store.commitIfUnchanged(base, () => {
+      made = store.commitOps(
+        [{ type: 'instance.setProp', owner, nodeId: a, prop: 'image', value: { assetId: null, alt: 'Placed' } }],
+        'Edit Image'
+      );
+    });
+    expect(applyCalls).toBe(1);
+    expect(await made).toMatchObject({ ok: true, revision: base.revision + 2, from: base.revision + 1 });
+  });
+
   it('checks the same picture against the project itself, not a copy that is behind', async () => {
     const { a, field, owner } = await setup();
     await write([{ type: 'asset.add', asset: photo }]);
