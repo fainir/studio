@@ -371,7 +371,9 @@ describe.skipIf(!browserInstalled)('the Contributors dialog (#4344)', { timeout:
     expect(await row('Mina').innerText()).toContain('Keep it short.');
     expect(await row('Mina').innerText()).toContain('Can be applied without your review, before Eve reads it.');
     // Mina's own Auto-accept goes ahead of Eve's review, and Eve's card says so rather than "you decide".
-    expect(await row('Eve').innerText()).toContain('Mina’s work, which can be applied without waiting for this review.');
+    expect(await row('Eve').innerText()).toContain(
+      'Mina’s work, which can be applied before this review. When something still waits for review, they recommend what to do, then you decide.'
+    );
     expect(await row('Eve').innerText()).not.toContain('Writes');
     await row('Eve').getByRole('button', { name: 'Revoke' }).click();
     await expect

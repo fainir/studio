@@ -256,7 +256,7 @@ interface Scene {
   collectionId?: string;
   height?: number;
   /** Bring the dialog to the state the capture shows. */
-  set?: (p: Page) => Promise<void>;
+  set?: (p: Page) => Promise<unknown>;
   /** What must be on screen before the capture is taken. */
   ready: string;
 }
