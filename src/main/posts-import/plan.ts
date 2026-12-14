@@ -146,6 +146,7 @@ import {
   redirectRecords,
   redirectSourceProblem,
   redirectTargetKey,
+  resolveRedirects,
   splitRedirectTarget
 } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
@@ -3019,11 +3020,15 @@ export function planPostImport(
     );
     // Where a redirect ends, through any other old addresses it leads on through, as the website follows them: each only
     // at the very address it is kept at.
+    // One whose address a page, an entry or an archive has now is overruled: the website serves that there instead.
+    let overruled: Set<string> | undefined;
+    const isOverruled = (r: SiteRedirect) =>
+      (overruled ??= new Set(resolveRedirects(state, 'website').overruled.map((o) => o.from))).has(r.from);
     const endOf = (r: SiteRedirect): SiteRedirect => {
       let end = r;
       for (let hops = 0; hops < 20 && typeof end.to === 'string'; hops++) {
         const next = kept.get(redirectTargetKey(end.to));
-        if (next?.from !== splitRedirectTarget(end.to).path) break;
+        if (next?.from !== splitRedirectTarget(end.to).path || isOverruled(next)) break;
         end = next;
       }
       return end;

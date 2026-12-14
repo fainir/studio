@@ -592,6 +592,21 @@ describe('issue 6121: a page whose old address has an accent', () => {
       ['/tag/cafe\u0301/', 'unmapped']
     ]);
     expect(elsewhere.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/caf\u00e9/', '/tag/cafe\u0301/']);
+    // One leading to the archive goes on working though a redirect saved at the archive's own address says otherwise:
+    // the website serves the archive there.
+    const only = join(scratch, 'tags-6120-apart.xml');
+    writeFileSync(only, readFileSync(file, 'utf8').replace(post(11, 'caf%c3%a9'), ''));
+    const first = planPostImport(state, await readWordPress(only, {}, () => undefined, undefined, true), '2026-11-24');
+    const imported = run(state, ...planOperations(first, new Map()));
+    const live = (first.archiveSeen ?? []).find((a) => a.address === '/tag/cafe\u0301/')!.to!;
+    expect((imported.site.redirects ?? []).map((r) => [r.from, r.to])).toContainEqual(['/tag/cafe\u0301/', live]);
+    const hidden = structuredClone(imported);
+    hidden.site.redirects = [...(hidden.site.redirects ?? []), { from: live, to: '/contact/' }];
+    const behind = planPostImport(hidden, await readWordPress(file, {}, () => undefined, undefined, true), '2026-11-24');
+    expect((behind.archiveSeen ?? []).filter((a) => a.kind === 'tag').map((a) => [a.address, a.status])).toEqual([
+      ['/tag/caf\u00e9/', 'unmapped'],
+      ['/tag/cafe\u0301/', 'existing']
+    ]);
     // What the import makes is what saving allows: one redirect, at the first spelling.
     const s = run(state, ...planOperations(plan, new Map()));
     expect((s.site.redirects ?? []).filter((r) => r.from.startsWith('/tag/'))).toMatchObject([{ from: '/tag/caf\u00e9/' }]);
