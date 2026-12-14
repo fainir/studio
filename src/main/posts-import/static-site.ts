@@ -11,13 +11,16 @@
  * recording) come from the folder into Assets, as a Markdown folder's do. Its stylesheets are not applied (the pages
  * take the theme's design, though the colors and fonts they declare outright are offered at the review, #5513), but are kept in Assets in one ZIP file, and the fonts and pictures they use come into Assets
  * on their own (plan.ts `siteFiles`). Scripts, forms and anything else are not converted. What was left out, and why, is
- * said in the review and once the import is done. Nothing in the folder is changed, and nothing outside it is read.
+ * said in the review and once the import is done; so is the site's error page (`404.html` at its top), which the project
+ * has its own of. Nothing in the folder is changed, and nothing outside it is read.
  */
 import { promises as fs } from 'node:fs';
 import { basename, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { decodeEntities } from '@shared/html-entities';
+import { NOT_FOUND_DEFAULTS } from '@shared/not-found';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
+import { clipAtWord } from '@shared/clip-text';
 import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
 import { readContained, readContainedHead } from './files';
@@ -516,6 +519,10 @@ interface Found {
 
 /** The name Webflow's code export gives each collection's template page, at the export's top. */
 const WEBFLOW_TEMPLATE = /^detail_[^/]+\.html$/i;
+/** The name a web server finds the site's page for a missing address by, at the site's top (#5970). */
+const ERROR_PAGE = /^404\.html?$/i;
+/** The most of an error page's wording a line of the review quotes. */
+const QUOTED = 120;
 /** How much of a page is read to tell whether Webflow made it: its `<html>` comes after only a doctype and two comments. */
 const WEBFLOW_MARK_BYTES = 8 * 1024;
 
@@ -542,6 +549,22 @@ async function webflowTemplates(realRoot: string, root: string, pages: readonly 
     }
   }
   return out;
+}
+
+/**
+ * The line of the review for the old site's error page `f` (#5970), left out since every site made here has its own: its
+ * heading, else its title, is quoted for the author to put in this site's, unless it is what this site's says already. One
+ * that can't be read is named alone.
+ */
+async function errorPageLine(realRoot: string, root: string, f: Found): Promise<string> {
+  let heading = '';
+  try {
+    const { title, body } = pageParts(decodePage(await readContained(realRoot, join(root, f.rel), MAX_PAGE_BYTES)).text);
+    heading = clipAtWord(htmlToPlain(firstHeading(body) ?? '', { autop: false }).replace(/\s+/g, ' ') || title, QUOTED).text;
+  } catch {
+    // Left out all the same: only its wording is not quoted.
+  }
+  return `${f.rel}: it is the old site’s not-found page, shown at an address the site doesn’t have, so it doesn’t become a page. This site has its own, worded in Site settings › Not-found page${heading && heading !== NOT_FOUND_DEFAULTS.heading ? `: to keep the old wording (“${heading}”), type it there` : ''}.`;
 }
 
 /**
@@ -628,6 +651,8 @@ export async function readStaticSite(
   // Webflow's collection templates are no pages of the site, told apart before any takes an address or a place among
   // the pages an import brings.
   const templates = await webflowTemplates(realRoot, root, found.pages);
+  // Nor is its error page, which would answer as a page like any other beside the new site's own.
+  const errorPages = new Set(found.pages.filter((f) => !f.dir.length && ERROR_PAGE.test(f.name)).map((f) => f.rel));
   // Only one page for each address: `index.htm` beside `index.html` is the same folder's, and the second is left out.
   const byFile = new Map<string, string>();
   const byFolder = new Map<string, string>();
@@ -639,6 +664,10 @@ export async function readStaticSite(
   let over = 0;
   for (const f of found.pages) {
     if (templates.has(f.rel)) continue;
+    if (errorPages.has(f.rel)) {
+      skipped.push(await errorPageLine(realRoot, root, f));
+      continue;
+    }
     const lower = f.rel.toLowerCase();
     const folder = f.dir.join('/').toLowerCase();
     if (INDEX.test(f.name) && byFolder.has(folder)) {
@@ -693,6 +722,10 @@ export async function readStaticSite(
     if (byFolder.has(rel)) return byFolder.get(rel);
     return folder ? undefined : byStem.get(rel);
   };
+
+  /** Whether `name`, at the top, is the site's error page, with its ending or without. */
+  const leadsToErrorPage = (name: string) =>
+    [...errorPages].some((rel) => [rel.toLowerCase(), rel.toLowerCase().replace(PAGE, '')].includes(name.toLowerCase()));
 
   for (const [i, f] of chosen.entries()) {
     progress?.({ phase: 'files', done: i, total: chosen.length });
@@ -769,6 +802,7 @@ export async function readStaticSite(
       if (page) return importedPageLink(page, t, query, section, newTab, links);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
       const segs = within(dir, path);
+      if (segs?.length === 1 && leadsToErrorPage(segs[0])) return lost(t, 'it leads to the old site’s not-found page, which is left out.');
       if (segs?.length && linkedFileFormat(path))
         return { type: 'document', target: media.fileKey(`/${segs.join('/')}`), ...(newTab ? { newTab: true } : {}) };
       // One of the project's own pages, at that address (an import into a project that has it).
