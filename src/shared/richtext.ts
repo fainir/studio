@@ -400,11 +400,11 @@ function isEmailAddress(t: string): boolean {
   const at = t.indexOf('@');
   return at > 0 && t.indexOf('@', at + 1) < 0 && t.slice(at + 2, -1).includes('.');
 }
-const TEL_RE = /^[+0-9 ().-]{3,30}$/;
+const TEL_RE = /^[+0-9 ()./-]{3,30}$/;
 const ANCHOR_RE = /^[A-Za-z][\w-]*$/;
 
-/** A telephone number as a tel: link takes it: digits and the usual separators, with at least three digits to dial. */
-export const isTelephone = (t: string): boolean => TEL_RE.test(t) && (t.match(/\d/g)?.length ?? 0) >= 3;
+/** A telephone number as a tel: link takes it: digits and the usual separators (a slash only inside a number: "30/1234567", not "021 555 0142 / 082 555 0199", which is two), with at least three digits to dial. */
+export const isTelephone = (t: string): boolean => TEL_RE.test(t) && (t.match(/\d/g)?.length ?? 0) >= 3 && !/\s\/|\/\s/.test(t);
 
 /**
  * A link written as text or read from an href: a full http(s) URL, mailto:, tel:, #anchor, a page route (with an

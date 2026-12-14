@@ -182,7 +182,7 @@ function pastedHref(raw) {
   const storable =
     /^https?:\/\/[^\s<>"]+$/i.test(href) ||
     /^mailto:[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/i.test(href) ||
-    /^tel:[+0-9 ().-]{3,30}$/i.test(href) ||
+    (/^tel:[+0-9 ()./-]{3,30}$/i.test(href) && !/\s\/|\/\s/.test(href)) ||
     /^#[A-Za-z][\w-]*$/.test(href) ||
     /^\/(?!\/)[^\s<>"]*$/.test(href);
   return storable && href.length <= 2000 ? href : '';
