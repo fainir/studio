@@ -155,19 +155,23 @@ export function HelpReader({ start, here }: { start?: string; here?: HelpHere })
 
   const latest = useRef(shown);
   latest.current = shown;
+  // The page asked for last, which may still be on its way while the one before it shows.
+  const asked = useRef(page);
+  asked.current = page;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
-  // As a section's action is pressed: still this dialog, at the page it was pressed on.
+  // As a section's action is pressed: still this dialog, at the page it was pressed on, with no other asked for since.
   const destinationContext = useCallback((): DestinationContext => {
     const at = latest.current?.page;
     return {
       surface: here?.surface ?? 'project',
       opener,
       replacing: own,
-      still: () => mounted.current && own?.kind === 'help' && getState().modal === own && !!at && latest.current?.page === at,
+      still: () =>
+        mounted.current && own?.kind === 'help' && getState().modal === own && !!at && latest.current?.page === at && asked.current === at,
       ...(here?.openWelcomeGuide ? { openWelcomeGuide: here.openWelcomeGuide } : {})
     };
   }, [here, opener, own]);

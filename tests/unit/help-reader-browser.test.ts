@@ -94,14 +94,17 @@ window.ready = true;
 
 /** The preload bridge: every call is recorded by its path, and one with no answer here resolves to nothing. */
 /**
- * Import's own way in, standing in for lib/actions so this bundle never takes in the editor: it records what it was
- * asked and answers as the test says (`window.importAnswer`), taking Help's place when it opens.
+ * Import's own way in, standing in for lib/actions so this bundle never takes in the editor: it waits as an entry's save
+ * would while the test holds it (`window.importGate`), records what it was asked, and answers as the test says
+ * (`window.importAnswer`), taking Help's place when it opens, as long as what asked still stands.
  */
 const ACTIONS = `
 import { useStore } from ${src('renderer/src/store')};
 export async function importIntoSite(platform, handoff) {
-  window.imports.push([platform, handoff.opener?.id ?? null, handoff.replacing === useStore.getState().modal, handoff.still()]);
-  const answer = window.importAnswer ?? 'opened';
+  if (window.importGate) await window.importGate;
+  const still = handoff.still();
+  window.imports.push([platform, handoff.opener?.id ?? null, handoff.replacing === useStore.getState().modal, still]);
+  const answer = still ? (window.importAnswer ?? 'opened') : 'gone';
   if (answer === 'opened') useStore.setState({ modal: { kind: 'import', platform, opener: handoff.opener } });
   return answer;
 }
@@ -527,10 +530,28 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     expect(await page.evaluate('[window.store().modal.kind, window.store().modal.platform]')).toEqual(['import', 'wordpress']);
   });
 
+  it('gives Import up when Help moves to another page while Import is on its way', async () => {
+    await page.evaluate(`window.setHere('project', {})`);
+    await openHelp('a.one#far');
+    await landedOn('The far part');
+    await page.evaluate('window.importGate = new Promise((go) => (window.openGate = go))');
+    await help().getByRole('button', { name: 'Open WordPress import' }).click();
+    // A link followed meanwhile, its page still being read while the far part shows.
+    await page.evaluate('window.held = []');
+    await link('the start').click();
+    await expect.poll(() => page.evaluate('window.held.length')).toBeGreaterThan(0);
+    await page.evaluate('window.openGate()');
+    await expect.poll(() => page.evaluate('window.imports.length')).toBe(1);
+    expect(await page.evaluate('window.imports[0][3]')).toBe(false);
+    expect(await page.evaluate('window.store().modal.kind')).toBe('help');
+    await page.evaluate('(() => { const all = window.held; window.held = null; all.forEach((go) => go()); })()');
+    await landedOn('First topic');
+  });
+
   it('says why a project’s place can’t be reached here, with nothing to press', async () => {
     for (const [project, note] of [
-      [{ readOnly: { reason: 'Another app has it open.' } }, 'This project is open read-only, so this can’t be done here.'],
-      [{ phase: 'admitted' }, 'This is done on the computer the project is open on, not in a live session.']
+      [{ readOnly: { reason: 'Another app has it open.' } }, 'This project is open read-only, so nothing can be imported into it.'],
+      [{ phase: 'admitted' }, 'This is done on the computer that hosts this live session.']
     ] as const) {
       await page.evaluate(`window.setHere('project', ${JSON.stringify(project)})`);
       await openHelp('a.one#far');
@@ -543,14 +564,15 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     await page.evaluate(`window.setHere('viewer', {})`);
     await openHelp('b.two#end');
     await landedOn('The end');
-    expect(await offered()).toEqual([['history.versions', 'This is done on the computer the project is open on, not in a live session.']]);
+    expect(await offered()).toEqual([['history.versions', 'This is done on the computer that hosts this live session.']]);
     await closeHelp();
-    // Read-only since Help opened: the button gives way to the note at once.
+    // Read-only since Help opened, with the button focused: the note takes its place, and the focus.
     await page.evaluate(`window.setHere('project', {})`);
     await openHelp('a.one#far');
-    await help().getByRole('button', { name: 'Open WordPress import' }).waitFor();
+    await help().getByRole('button', { name: 'Open WordPress import' }).focus();
     await page.evaluate(`window.setHere('project', { readOnly: { reason: 'Another app has it open.' } })`);
-    await help().getByText('This project is open read-only, so this can’t be done here.').waitFor();
+    await expect.poll(focused).toBe('This project is open read-only, so nothing can be imported into it.');
+    expect(await help().getByRole('button', { name: 'Open WordPress import' }).count()).toBe(0);
     expect(await page.evaluate('window.imports')).toEqual([]);
   });
 
@@ -564,7 +586,9 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     await page.evaluate('window.refuseGuide = true');
     const guide = help().getByRole('button', { name: 'Show the WordPress import guide' });
     await guide.click();
-    await help().getByRole('status').filter({ hasText: 'Close the other dialog first, then try again.' }).waitFor();
+    // Declined (a project on its way to take Welcome's place), Help stays with nothing to say.
+    await expect.poll(() => page.evaluate('window.guide.length')).toBe(1);
+    expect(await help().locator('.help-action-note').innerText()).toBe('');
     await page.evaluate('window.refuseGuide = false');
     await guide.click();
     await help().waitFor({ state: 'detached' });

@@ -14,6 +14,7 @@ import { isHelpDestination, type HelpDestination } from '@shared/help-docs/desti
 import type { ImportPlatformId } from '@shared/import-routes';
 import { openDialogs } from '../components/ui';
 import { getConfirm, getState, setState, type Modal, type State } from '../store';
+import { saveOpenPost } from './post-draft';
 
 /** Where a destination is offered: Welcome, a project's editor, or another computer's live session in the viewer. */
 export type DestinationSurface = 'welcome' | 'project' | 'viewer';
@@ -21,7 +22,7 @@ export type DestinationSurface = 'welcome' | 'project' | 'viewer';
 /**
  * Why a destination can't be followed now. Lasting while the project stays as it is: it is the host's (`host`, in a
  * live session), the project can't be changed here (`readOnly`), or the editor is being viewed as another role
- * (`viewAs`). For a moment: an import is starting or being read (`busy`), the entry being written couldn't be saved
+ * (`viewAs`). For a moment: an import is starting, being read or waiting to open (`busy`), the entry being written couldn't be saved
  * (`unsaved`), or another dialog is open (`dialog`). `gone`: what offered it has closed or moved on, and nothing is said.
  */
 export type DestinationBlock = 'host' | 'readOnly' | 'viewAs' | 'busy' | 'unsaved' | 'dialog' | 'gone';
@@ -61,7 +62,8 @@ export function destinationBlocked(name: HelpDestination, surface: DestinationSu
   const snap = s.snapshot;
   if (!snap || s.leaving) return 'gone';
   if (s.viewAs && s.viewAs.opening === snap.workspaceKey) return 'viewAs';
-  if (snap.readOnly) return 'readOnly';
+  // A project open read-only can't be imported into, but its saved versions can still be looked at.
+  if (snap.readOnly && name === 'import.wordpress') return 'readOnly';
   return null;
 }
 
@@ -107,7 +109,7 @@ function blockedNow(name: HelpDestination, ctx: DestinationContext): Destination
   const lasting = destinationBlocked(name, ctx.surface, s);
   if (lasting) return lasting;
   if (otherDialog(ctx.replacing)) return 'dialog';
-  if (name === 'import.wordpress' && importUnderWay(s)) return 'busy';
+  if (importUnderWay(s)) return 'busy';
   return null;
 }
 
@@ -121,13 +123,16 @@ export async function followDestination(name: unknown, ctx: DestinationContext):
   if (typeof name !== 'string' || !isHelpDestination(name) || offeredDestination([name], ctx.surface) !== name) return 'gone';
   const before = blockedNow(name, ctx);
   if (before) return before;
-  if (name === 'welcome.wordpress') {
-    if (!ctx.openWelcomeGuide?.('wordpress', ctx.opener)) return 'dialog';
-    return null;
-  }
+  // Welcome declines while a project is on its way, which is about to take its place: there is nothing to say.
+  if (name === 'welcome.wordpress') return ctx.openWelcomeGuide?.('wordpress', ctx.opener) ? null : 'gone';
   const opening = getState().snapshot!.workspaceKey;
   if (name === 'history.versions') {
-    // Saved versions to look at: saving one, or restoring, is the person's to do there.
+    // Saved versions to look at: saving one, or restoring, is the person's to do there. The entry being written is
+    // saved first, as for Import, and everything is asked again once it has been.
+    const saved = await saveOpenPost().catch(() => false);
+    const after = getState().snapshot?.workspaceKey === opening ? blockedNow(name, ctx) : 'gone';
+    if (after) return after;
+    if (!saved) return 'unsaved';
     setState({ modal: { kind: 'history', tab: 'versions', opening, opener: ctx.opener, focus: 'tab' } });
     return null;
   }
@@ -136,7 +141,10 @@ export async function followDestination(name: unknown, ctx: DestinationContext):
   const { importIntoSite } = await import('./actions');
   const ready = () => getState().snapshot?.workspaceKey === opening && !blockedNow(name, ctx);
   if (!ready()) return blockedNow(name, ctx) ?? 'gone';
-  const opened = await importIntoSite('wordpress', { opener: ctx.opener, replacing: ctx.replacing, still: ready });
+  // A save that throws, rather than saying it couldn't save, is a save that didn't happen.
+  const opened = await importIntoSite('wordpress', { opener: ctx.opener, replacing: ctx.replacing, still: ready }).catch(
+    () => 'unsaved' as const
+  );
   if (opened === 'opened') return null;
   if (getState().snapshot?.workspaceKey !== opening) return 'gone';
   if (opened === 'unsaved' || opened === 'busy' || opened === 'readOnly') return blockedNow(name, ctx) ?? opened;

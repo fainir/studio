@@ -29,7 +29,7 @@ const store = (await load('../../src/renderer/src/store')) as {
 };
 const { openDialogs } = (await load('../../src/renderer/src/components/ui')) as { openDialogs: unknown[] };
 const { setOpenWriter } = (await load('../../src/renderer/src/lib/post-draft')) as {
-  setOpenWriter: (flush: () => Promise<boolean>) => () => void;
+  setOpenWriter: (flush: () => Promise<boolean>, all?: () => Promise<boolean>) => () => void;
 };
 type Block = 'host' | 'readOnly' | 'viewAs' | 'busy' | 'unsaved' | 'dialog' | 'gone' | null;
 type Surface = 'welcome' | 'project' | 'viewer';
@@ -135,7 +135,8 @@ describe('which destination a section offers (#5812)', () => {
     expect(destinationBlocked('import.wordpress', 'project', s({ remote: { phase: 'joining' } }))).toBe('host');
     const readOnly = { ...project(), readOnly: { reason: 'Another app has it open.' } };
     expect(destinationBlocked('import.wordpress', 'project', s({ snapshot: readOnly }))).toBe('readOnly');
-    expect(destinationBlocked('history.versions', 'project', s({ snapshot: readOnly }))).toBe('readOnly');
+    // Its saved versions can still be looked at.
+    expect(destinationBlocked('history.versions', 'project', s({ snapshot: readOnly }))).toBeNull();
     expect(destinationBlocked('import.wordpress', 'project', s({ viewAs: { opening: 'w#1', role: 'client' } }))).toBe('viewAs');
     // A View as preview of another opening is over.
     expect(destinationBlocked('import.wordpress', 'project', s({ viewAs: { opening: 'w#0', role: 'client' } }))).toBeNull();
@@ -146,17 +147,31 @@ describe('which destination a section offers (#5812)', () => {
 });
 
 describe('following a destination (#5812)', () => {
-  it('opens Saved versions in Help’s place, focus to go back to what opened Help, and saves nothing', async () => {
-    const saved = vi.fn(async () => true);
-    setOpenWriter(saved);
-    expect(await followDestination('history.versions', ctx())).toBeNull();
+  it('opens Saved versions in Help’s place, focus to go back to what opened Help, once the entry being written is saved', async () => {
+    const save = held<boolean>();
+    // The writer's whole entry, fields included, not only its text.
+    const flush = vi.fn(async () => true);
+    const all = vi.fn(() => save.promise);
+    setOpenWriter(flush, all);
+    const followed = followDestination('history.versions', ctx());
+    await settle();
+    expect(store.getState().modal).toBe(help);
+    save.settle(true);
+    expect(await followed).toBeNull();
     expect(store.getState().modal).toEqual({ kind: 'history', tab: 'versions', opening: 'w#1', opener: OPENER, focus: 'tab' });
-    expect(saved).not.toHaveBeenCalled();
+    expect([flush.mock.calls.length, all.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it('opens Saved versions to look at in a project open read-only', async () => {
+    store.setState({ snapshot: { ...project(), readOnly: { reason: 'Another app has it open.' } } });
+    expect(await followDestination('history.versions', ctx())).toBeNull();
+    expect(store.getState().modal).toMatchObject({ kind: 'history', tab: 'versions' });
   });
 
   it('opens the whole site’s Import at WordPress in Help’s place, once the entry being written is saved', async () => {
     const save = held<boolean>();
-    setOpenWriter(() => save.promise);
+    const flush = vi.fn(async () => true);
+    setOpenWriter(flush, () => save.promise);
     const followed = followDestination('import.wordpress', ctx());
     await settle();
     // Help stays while the entry saves.
@@ -173,18 +188,25 @@ describe('following a destination (#5812)', () => {
     // Nothing chosen or read: the person chooses the file there.
     expect(store.getState().modal).not.toHaveProperty('first');
     expect(store.getState().modal).not.toHaveProperty('way');
+    expect(flush).not.toHaveBeenCalled();
   });
 
-  it('leaves Help as it was when the entry being written can’t be saved', async () => {
-    setOpenWriter(async () => false);
-    expect(await followDestination('import.wordpress', ctx())).toBe('unsaved');
-    expect(store.getState().modal).toBe(help);
+  it('leaves Help as it was when the entry being written can’t be saved, or its save fails', async () => {
+    for (const name of ['import.wordpress', 'history.versions'])
+      for (const save of [async () => false, async () => Promise.reject(new Error('disk full'))]) {
+        setOpenWriter(save);
+        expect(await followDestination(name, ctx()), name).toBe('unsaved');
+        expect(store.getState().modal, name).toBe(help);
+      }
     expect(store.getState().toasts).toEqual([]);
   });
 
   it('gives up when the project changes, Help closes or moves on, or another dialog opens while the entry saves', async () => {
+    // Help reading another of its pages: the same dialog, moved on.
+    let page = 1;
     const cases: Array<[string, () => void, Block]> = [
       ['another project', () => store.setState({ snapshot: project('w#2') }), 'gone'],
+      ['another page of Help', () => void (page = 2), 'gone'],
       ['Help closed', () => store.setState({ modal: null }), 'gone'],
       ['Help opened again', () => store.setState({ modal: { kind: 'help', ref: 'importing.wordpress#existing-project' } }), 'gone'],
       ['a question', () => void store.confirmDialog({ title: 'Open this website?', message: 'x', key: 'test-question' }), 'dialog'],
@@ -193,24 +215,27 @@ describe('following a destination (#5812)', () => {
       ['read-only now', () => store.setState({ snapshot: { ...project(), readOnly: { reason: 'Locked.' } } }), 'readOnly'],
       ['a live session', () => store.setState({ remote: { phase: 'joining' } }), 'host']
     ];
-    for (const [what, change, expected] of cases) {
-      const before = store.getState().modal;
-      const save = held<boolean>();
-      setOpenWriter(() => save.promise);
-      const followed = followDestination('import.wordpress', ctx());
-      await settle();
-      change();
-      const now = store.getState().modal;
-      save.settle(true);
-      expect(await followed, what).toBe(expected);
-      // Whatever was open then is open now: Import never took its place.
-      expect(store.getState().modal, what).toBe(now);
-      expect((store.getState().modal as { kind?: string } | null)?.kind, what).not.toBe('import');
-      store.withdrawConfirm('test-question');
-      await settle();
-      openDialogs.splice(1);
-      store.setState({ snapshot: project(), modal: before, postRead: null, remote: { phase: 'idle' } });
-    }
+    for (const name of ['import.wordpress', 'history.versions'])
+      for (const [what, change, expected] of cases) {
+        // Read-only, Saved versions can still be looked at.
+        if (name === 'history.versions' && expected === 'readOnly') continue;
+        const before = store.getState().modal;
+        const save = held<boolean>();
+        setOpenWriter(() => save.promise);
+        page = 1;
+        const followed = followDestination(name, ctx({ still: () => store.getState().modal === help && page === 1 }));
+        await settle();
+        change();
+        const now = store.getState().modal;
+        save.settle(true);
+        expect(await followed, `${name}: ${what}`).toBe(expected);
+        // Whatever was open then is open now: the destination never took its place.
+        expect(store.getState().modal, `${name}: ${what}`).toBe(now);
+        store.withdrawConfirm('test-question');
+        await settle();
+        openDialogs.splice(1);
+        store.setState({ snapshot: project(), modal: before, postRead: null, remote: { phase: 'idle' } });
+      }
   });
 
   it('waits for an import already under way, starting or being read', async () => {
@@ -221,10 +246,14 @@ describe('following a destination (#5812)', () => {
       { platformStart: { opening: 'w#1', platform: 'wordpress' } }
     ]) {
       store.setState(under);
-      expect(await followDestination('import.wordpress', ctx())).toBe('busy');
+      for (const name of ['import.wordpress', 'history.versions']) expect(await followDestination(name, ctx()), name).toBe('busy');
       expect(store.getState().modal).toBe(help);
       store.setState({ postRead: null, wordpressImport: null, platformStart: null });
     }
+    // One left from another opening of a project is not this one's.
+    store.setState({ postRead: { opening: 'w#0', requestId: 'r', kind: 'wordpress', progress: 0 } });
+    expect(await followDestination('history.versions', ctx())).toBeNull();
+    store.setState({ postRead: null });
   });
 
   it('follows one press once while the entry is still saving', async () => {
@@ -258,15 +287,15 @@ describe('following a destination (#5812)', () => {
   });
 
   it('goes nowhere for a live guest, a read-only project or View as, and changes no setting or access', async () => {
-    const changes: Array<[Record<string, unknown>, Block]> = [
-      [{ remote: { phase: 'admitted' } }, 'host'],
-      [{ snapshot: { ...project(), readOnly: { reason: 'Locked.' } } }, 'readOnly'],
-      [{ viewAs: { opening: 'w#1', role: 'client' } }, 'viewAs']
+    const changes: Array<[Record<string, unknown>, Block, string[]]> = [
+      [{ remote: { phase: 'admitted' } }, 'host', ['import.wordpress', 'history.versions']],
+      [{ snapshot: { ...project(), readOnly: { reason: 'Locked.' } } }, 'readOnly', ['import.wordpress']],
+      [{ viewAs: { opening: 'w#1', role: 'client' } }, 'viewAs', ['import.wordpress', 'history.versions']]
     ];
-    for (const [change, expected] of changes) {
+    for (const [change, expected, names] of changes) {
       store.setState(change);
       const before = { ...store.getState() };
-      for (const name of ['import.wordpress', 'history.versions']) expect(await followDestination(name, ctx())).toBe(expected);
+      for (const name of names) expect(await followDestination(name, ctx()), name).toBe(expected);
       expect(store.getState()).toEqual(before);
       store.setState({ snapshot: project(), remote: { phase: 'idle' }, viewAs: null });
     }
@@ -284,9 +313,9 @@ describe('following a destination (#5812)', () => {
     store.setState({ snapshot: project() });
     expect(await followDestination('welcome.wordpress', ctx({ openWelcomeGuide }))).toBe('gone');
     expect(openWelcomeGuide).toHaveBeenCalledTimes(1);
-    // Welcome refusing (a project on its way) leaves Help open.
+    // Welcome declining (a project on its way, about to take its place) leaves Help open, with nothing to say.
     store.setState({ snapshot: null });
-    expect(await followDestination('welcome.wordpress', ctx({ surface: 'welcome', openWelcomeGuide: () => false }))).toBe('dialog');
+    expect(await followDestination('welcome.wordpress', ctx({ surface: 'welcome', openWelcomeGuide: () => false }))).toBe('gone');
     expect(store.getState().modal).toBe(help);
   });
 

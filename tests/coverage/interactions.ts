@@ -7817,28 +7817,28 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Studio Help › Open Saved versions'
     ],
     outcome:
-      'Help gives way to the place the section is about, focused there: on Welcome, More ways to import at its WordPress row; in a project, the whole site’s Import at its WordPress row, or History on its Saved versions tab, the entry being written saved first for Import. Nothing is chosen, imported, saved or restored until the person does it there, and closing returns focus to what opened Help. A live session’s guest, a project open read-only and View as each say why in place of the button; an import under way, an entry that couldn’t be saved or another dialog say so under it, Help staying as it was; only the destinations Studio knows are ever offered',
+      'Help gives way to the place the section is about, focused there: on Welcome, More ways to import at its WordPress row; in a project, the whole site’s Import at its WordPress row, or History on its Saved versions tab, the entry being written saved first. A project open read-only still opens its saved versions to look at. Nothing is chosen, imported, saved or restored until the person does it there, and closing returns focus to what opened Help. A live session’s guest, View as, and Import in a project open read-only each say why in place of the button; an import under way, an entry that couldn’t be saved or another dialog say so under it, Help staying as it was; only the destinations Studio knows are ever offered',
     scenario: 'no theme, then a data-only theme · none',
     proof: [
       {
         test: 'tests/e2e/no-themes.mjs',
         kind: 'e2e',
-        step: 'Studio Help › Show the WordPress import guide opens Welcome’s guide at WordPress'
+        step: 'Studio Help › Show the WordPress import guide opens Welcome’s guide at WordPress, focused, and chooses no file'
       },
       {
         test: 'tests/e2e/no-themes.mjs',
         kind: 'e2e',
-        step: 'Studio Help › Open WordPress import opens Import at WordPress in a project'
+        step: 'Studio Help › Open WordPress import opens Import at WordPress in a project, focused, and chooses no file'
       },
       {
         test: 'tests/e2e/no-themes.mjs',
         kind: 'e2e',
-        step: 'Studio Help › Open Saved versions opens History on Saved versions'
+        step: 'Studio Help › Open Saved versions opens History on Saved versions, focused, and saves or restores nothing'
       },
       {
         test: 'tests/e2e/no-themes.mjs',
         kind: 'e2e',
-        step: 'Studio Help says why a project open read-only can’t import or open its saved versions from a section'
+        step: 'Studio Help says why a project open read-only can’t be imported into, and still opens its saved versions'
       },
       { test: 'tests/unit/help-destinations.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-reader-browser.test.ts', kind: 'unit' }

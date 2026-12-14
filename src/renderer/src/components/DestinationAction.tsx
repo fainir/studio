@@ -58,11 +58,23 @@ export function DestinationAction({
     live.current = true;
     return () => void (live.current = false);
   }, []);
+  // The button had focus as something lasting took its place (the project became read-only): the note takes it, so
+  // focus stays where the person was and the reason is read out.
+  const focused = useRef(false);
+  const note = useRef<HTMLParagraphElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // Read as the button is about to go, before it leaves the page: a focused element removed from it blurs first.
+  if (lasting && button.current && typeof document !== 'undefined' && document.activeElement === button.current) focused.current = true;
+  useEffect(() => {
+    if (!lasting || !focused.current) return;
+    focused.current = false;
+    note.current?.focus();
+  }, [lasting]);
   // Gone for good, it says nothing: a section of a project another computer hosts says whose it is.
   if (lasting === 'gone') return null;
   if (lasting) {
     return (
-      <p {...words} className="help-action-note" data-help-action={destination}>
+      <p {...words} ref={note} className="help-action-note" data-help-action={destination} tabIndex={-1} role="status">
         {t(SAID[lasting])}
       </p>
     );
@@ -80,7 +92,7 @@ export function DestinationAction({
   };
   return (
     <div {...words} className="help-action" data-help-action={destination}>
-      <button type="button" className="btn btn-sm" aria-describedby={said ? id : undefined} onClick={() => void follow()}>
+      <button type="button" className="btn btn-sm" aria-describedby={said ? id : undefined} ref={button} onClick={() => void follow()}>
         {t(LABEL[destination])}
         <ArrowRight className="help-action-arrow" aria-hidden="true" />
       </button>

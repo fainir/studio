@@ -71,6 +71,8 @@ const state = () =>
     const snapshot = await window.builder.project.snapshot();
     return {
       project: snapshot && [snapshot.workspaceKey, snapshot.state.revision, !!snapshot.readOnly],
+      // A version saved, renamed or restored changes these without changing the site.
+      versions: snapshot?.versions?.list?.map((v) => [v.id, v.name, !!v.pinned]) ?? null,
       chats: snapshot && (await window.builder.ai.conversations()),
       welcomeChat: await window.builder.ai.startupChatState(),
       panels: [...document.querySelectorAll('[data-rail][aria-pressed="true"]')].map((b) => b.dataset.rail),
@@ -133,7 +135,7 @@ async function followHelp(where, opener, section, action, place, at) {
   await help.getByRole('link', { name: section, exact: true }).click();
   const heading = help.getByRole('heading', { name: section, exact: true });
   await eventually(async () => assert.ok(await heading.evaluate((h) => h === document.activeElement), `${where}: Help is at ${section}`));
-  await help.getByRole('button', { name: action, exact: true }).focus();
+  await help.locator('section', { has: heading }).getByRole('button', { name: action, exact: true }).focus();
   await win.keyboard.press('Enter');
   await help.waitFor({ state: 'detached' });
   const dialog = win.getByRole('dialog', { name: place, exact: true });
@@ -175,8 +177,11 @@ async function helpSays(where, section, action, note) {
   await chooseMenu(app, ['Help', 'Studio Help']);
   const help = win.getByRole('dialog', { name: 'Studio Help' });
   await help.getByRole('link', { name: section, exact: true }).click();
-  await help.getByText(note, { exact: true }).waitFor();
-  assert.equal(await help.getByRole('button', { name: action, exact: true }).count(), 0, `${where}: nothing to press`);
+  // In that section, under its heading: not somewhere else in the article.
+  const part = help.locator('section', { has: help.getByRole('heading', { name: section, exact: true }) });
+  await part.getByText(note, { exact: true }).waitFor();
+  assert.equal(await part.getByRole('button').count(), 0, `${where}: nothing to press`);
+  assert.equal(await help.getByRole('button', { name: action, exact: true }).count(), 0, `${where}: nor anywhere else`);
   await win.keyboard.press('Escape');
   await help.waitFor({ state: 'detached' });
 }
@@ -439,12 +444,21 @@ await win.waitForSelector('.editor');
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 assert.match((await snapshot())?.readOnly?.reason ?? '', /is not installed/, 'it is open read-only for want of its theme');
 await checkHelp('a project open read-only');
-step('Studio Help says why a project open read-only can’t import or open its saved versions from a section');
-for (const [section, action] of [
-  ['Import into this project', 'Open WordPress import'],
-  ['Saved versions', 'Open Saved versions']
-])
-  await helpSays('a project open read-only', section, action, 'This project is open read-only, so this can’t be done here.');
+step('Studio Help says why a project open read-only can’t be imported into, and still opens its saved versions');
+await helpSays(
+  'a project open read-only',
+  'Import into this project',
+  'Open WordPress import',
+  'This project is open read-only, so nothing can be imported into it.'
+);
+await followHelp(
+  'History read-only',
+  win.locator('.rail:not(.rail-right) [data-rail][aria-pressed="true"]'),
+  'Saved versions',
+  'Open Saved versions',
+  'History',
+  'versions'
+);
 await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').getByText('This site’s theme isn’t installed', { exact: false }).waitFor();
 await showRightPanel(win, 'inspect');
