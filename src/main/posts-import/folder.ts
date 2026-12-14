@@ -496,7 +496,6 @@ const READ_KEYS = new Set<string>([
   ...DATE_KEYS,
   ...UPDATED_KEYS,
   ...PUBLISH_KEYS,
-  ...['build', '_build'],
   ...ADDRESS_KEYS,
   ...REDIRECT_KEYS,
   ...PICTURE_KEYS,

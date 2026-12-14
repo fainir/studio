@@ -298,16 +298,35 @@ describe('reading a folder of Markdown posts', () => {
       'toml-dotted.md': '+++\ntitle = "Toml dotted"\ndate = 2024-03-01\nbuild.render = "never"\n+++\nText.',
       'toml-inline.md': '+++\ntitle = "Toml inline"\ndate = 2024-03-01\nbuild = { render = "never", list = "never" }\n+++\nText.',
       'toml-link.md': '+++\ntitle = "Toml link"\ndate = 2024-03-01\n[build]\nrender = "link"\n+++\nText.',
+      'nested.md': '---\ntitle: Nested\ndate: 2024-03-01\nbuild:\n  metadata:\n    render: never\n  render: link\n---\nText.',
+      'note.md': '---\ntitle: Note\ndate: 2024-03-01\nbuild: { list: never, note: "render: never, for reference" }\n---\nText.',
+      'params.md': '+++\ntitle = "Params"\ndate = 2024-03-01\n[params]\nrender = "never"\n+++\nText.',
+      'folded.md': '---\ntitle: Folded\ndate: 2024-03-01\nbuild:\n  render: >-\n    never\n---\nText.',
+      'underscore.md': '---\ntitle: Underscore wins\ndate: 2024-03-01\nbuild:\n  render: always\n_build:\n  render: never\n---\nText.',
+      'quoted-key.md': '+++\ntitle = "Quoted key"\ndate = 2024-03-01\n[build]\n"render" = "never"\n+++\nText.',
       'json.md': '{"title": "Json never", "date": "2024-03-01", "build": {"render": "never", "list": "never"}}\nText.'
     };
     const source = await readMarkdownFolder(mdFolder(posts), {});
     const by = Object.fromEntries(source.posts.map((p) => [p.title, p]));
-    for (const t of ['Yaml never', 'Yaml alias', 'Yaml inline', 'Yaml false', 'Toml table', 'Toml dotted', 'Toml inline', 'Json never']) {
+    for (const t of [
+      'Yaml never',
+      'Yaml alias',
+      'Yaml inline',
+      'Yaml false',
+      'Toml table',
+      'Toml dotted',
+      'Toml inline',
+      'Json never',
+      'Folded',
+      'Underscore wins',
+      'Quoted key'
+    ]) {
       expect([t, by[t].draft]).toEqual([t, true]);
       expect(by[t].draftReason).toBe('its build setting says Hugo never renders it (render: never)');
       expect(by[t].notes.join(' ')).not.toContain('Left out its frontmatter');
     }
-    for (const t of ['Regular', 'List only', 'List alone', 'Toml link']) expect([t, by[t].draft]).toEqual([t, false]);
+    for (const t of ['Regular', 'List only', 'List alone', 'Toml link', 'Nested', 'Note', 'Params'])
+      expect([t, by[t].draft]).toEqual([t, false]);
   });
 
   it("reads the dates Astro's blog starter writes, and other dates written in words, as the day they name (#3655)", async () => {
