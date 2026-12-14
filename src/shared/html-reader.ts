@@ -118,6 +118,8 @@ export interface ReadHtmlOptions {
   pictureLinks?: true;
   /** The address the page's own are read from, which its pictures' and links' are read from to tell a link to the picture itself. */
   base?: string;
+  /** Hears each link in a picture's caption, which is plain text and so keeps none (#5979). */
+  captionLink?: (href: string) => void;
   /** WordPress's classic editor: blank lines separate paragraphs and a single line break is a break. */
   autop?: boolean;
   /** WordPress shortcodes: [caption] becomes a captioned picture, [embed] a link, and the rest are removed. */
@@ -1637,6 +1639,8 @@ function convert(
       const all = descendants(node, 'img');
       const imgs = opts.tablePictures === false ? descendants(node, 'img', [], 'table') : all;
       if (imgs.length) {
+        for (const cap of descendants(node, 'figcaption'))
+          for (const a of descendants(cap, 'a')) if (a.attrs.href) opts.captionLink?.(a.attrs.href);
         // Several pictures share no caption: it is left out, and so is what it held. In a block-editor gallery, a figure
         // of figures, each picture's own figure holds one of its own (#2230): the innermost one, read last.
         const own = new Map(

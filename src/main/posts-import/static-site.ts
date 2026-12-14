@@ -740,17 +740,31 @@ export async function readStaticSite(
   const homeKey = byFolder.get('');
 
   const lookup = folderLookup(root, realRoot, from ? SITE_ZIP_WORDING : undefined);
-  const media = new MediaTable(lookup);
+  // The folder's files that aren't pages, and those not extracted from a ZIP file, which are there all the same.
+  const leftOut = new Set(from?.left ?? []);
+  const fileAt = fileFinder([...found.others, ...leftOut]);
+  const wasLeftOut = (segs: string[]) => leftOut.has(fileAt(segs.join('/')) ?? '');
+  // A picture that was not extracted is never said to be missing.
+  const media = new MediaTable({
+    ...lookup,
+    unreadable: async (segs) => (wasLeftOut(segs) ? `it could not be extracted from ${here}` : ((await lookup.unreadable?.(segs)) ?? null))
+  });
   const out: SourcePage[] = [];
   const stylesheetRefsOf = new Map<string, Set<string>>();
   const scripts = new Set<string>();
   const brokenLinks = new Set<string>();
-  // The folder's files that aren't pages; and those a page links that the import doesn't convert (#5979), each with the
-  // pages linking it: they are there, so never said to be missing.
-  const fileAt = fileFinder(found.others);
+  // The files a page links that the import doesn't convert (#5979), each with the pages linking it: they are there, so
+  // never said to be missing.
   const unkept = new Map<string, Set<string>>();
   /** What those links were around, kept without them: their words, or a picture (#5976). */
   const unlinked = new Set<'words' | 'pictures'>();
+  /** Why a link to `file`, which the site holds, is not kept. */
+  const whyUnkept = (file: string) =>
+    leftOut.has(file)
+      ? 'it could not be extracted'
+      : formatOfExtension(extname(file))
+        ? 'a picture’s caption keeps no links'
+        : noDownload(file);
   let total = 0;
 
   /** The page an address leads to from folder `dir`, by its key, or undefined when the folder has none there. */
@@ -824,6 +838,26 @@ export async function readStaticSite(
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
+    /** The file of the site an address names from this page, if any. */
+    const fileNamed = (path: string): string | undefined => {
+      const segs = FOLDER_ADDRESS.test(path) ? null : within(dir, path);
+      return segs ? fileAt(segs.join('/')) : undefined;
+    };
+    /** Count a link to a file the site holds as not kept, and say why it is not, as a note of this page says it. */
+    const keepNot = (file: string): string => {
+      if (!unkept.has(file)) unkept.set(file, new Set());
+      unkept.get(file)!.add(f.rel);
+      return `the file is in ${here}, but ${whyUnkept(file)}.`;
+    };
+    /** Whether `file` is what `path` asks for before any page: spelled just so, and no folder's own page at that address. */
+    const spelled = (path: string, file: string) => within(dir, path)?.join('/') === file && !byFolder.has(file.toLowerCase());
+    const captionLink = (href: string) => {
+      const t = href.trim();
+      if (!isLocal(t)) return;
+      const { path } = splitHref(t);
+      const file = fileNamed(path);
+      if (file && (!pageAt(dir, path) || spelled(path, file))) links.add(t, `was left as plain words: ${keepNot(file)}`);
+    };
     const link = (href: string, newTab: boolean, rel: string[] = [], picture = false): LinkValue | null => {
       const lost = (href: string, why: string): null => {
         if (!picture) namedLost++;
@@ -841,24 +875,27 @@ export async function readStaticSite(
       const { path, query, section } = splitHref(t);
       // Only a query (`?print=1`): this very page, or the one its base address names.
       const page = path ? pageAt(dir, path) : basePath !== null ? pageAt(f.dir, basePath) : f.key;
-      if (page) return importedPageLink(page, t, query, section, newTab, links);
+      // A file of the site's spelled just as the address is comes before a page; one only nearly so never does.
+      const file = path ? fileNamed(path) : undefined;
+      const own = !!file && spelled(path, file);
+      if (page && !own) return importedPageLink(page, t, query, section, newTab, links);
       const to = path ? within(dir, path) : within(f.dir, basePath!);
-      if (to?.length === 1 && leadsToErrorPage(to[0])) return lost(t, 'it leads to the old site’s not-found page, which is left out.');
+      if (!own && to?.length === 1 && leadsToErrorPage(to[0]))
+        return lost(t, 'it leads to the old site’s not-found page, which is left out.');
       if (!path) return importedPageLink(f.key, t, query, section, newTab, links);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
       const segs = within(dir, path);
+      if (file && leftOut.has(file)) return lost(t, keepNot(file));
       // By the name the address decodes to, so one that escapes its dot or a \`#\` is told by its ending all the same.
-      if (segs?.length && formatOfExtension(extname(segs[segs.length - 1])))
-        return { type: 'document', target: media.fileKey(`/${segs.join('/')}`), ...(newTab ? { newTab: true } : {}) };
-      // One of the project's own pages, at that address (an import into a project that has it).
-      const own = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
-      if (own) return own;
-      const file = segs && !FOLDER_ADDRESS.test(path) ? fileAt(segs.join('/')) : undefined;
-      if (file) {
-        if (!unkept.has(file)) unkept.set(file, new Set());
-        unkept.get(file)!.add(f.rel);
-        return lost(t, `the file is in ${here}, but ${noDownload(file)}.`);
+      if (segs?.length && !FOLDER_ADDRESS.test(path) && formatOfExtension(extname(segs[segs.length - 1]))) {
+        // Escaped again where the name would else be read as an address's query, section or escape.
+        const address = segs.map((s) => s.replace(/[%#?]/g, (c) => encodeURIComponent(c))).join('/');
+        return { type: 'document', target: media.fileKey(`/${address}`), ...(newTab ? { newTab: true } : {}) };
       }
+      // One of the project's own pages, at that address (an import into a project that has it).
+      const theirs = !own && path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
+      if (theirs) return theirs;
+      if (file) return lost(t, keepNot(file));
       brokenLinks.add(t);
       unlinked.add(picture ? 'pictures' : 'words');
       if (!segs) return lost(t, `it leads outside ${lookup.place}.`);
@@ -874,6 +911,7 @@ export async function readStaticSite(
         {
           image: (img) => media.key(img.src, dir),
           link,
+          captionLink,
           pictureLinks: true,
           base: new URL([...dir, ''].map(encodeURIComponent).join('/'), 'https://page.invalid/').href
         },
@@ -926,7 +964,7 @@ export async function readStaticSite(
   }
   await media.resolve(progress);
 
-  const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped, here);
+  const siteFiles = await readSiteFiles(lookup, realRoot, stylesheetRefsOf, skipped, here, wasLeftOut);
   const brandTokens = brandTokenEntries(mergeCssDeclarations(siteFiles.declared));
   if (templates.size)
     skipped.push(
@@ -944,7 +982,7 @@ export async function readStaticSite(
     );
   for (const [file, by] of [...unkept].slice(0, MAX_UNKEPT))
     skipped.push(
-      `${file} is in ${here}, but the ${by.size === 1 ? 'link to it' : 'links to it'} on ${named([...by])} ${by.size === 1 ? 'was' : 'were'} not kept: ${noDownload(file)}.`
+      `${file} is in ${here}, but the ${by.size === 1 ? 'link to it' : 'links to it'} on ${named([...by])} ${by.size === 1 ? 'was' : 'were'} not kept: ${whyUnkept(file)}.`
     );
   if (unkept.size > MAX_UNKEPT)
     skipped.push(
@@ -991,7 +1029,8 @@ async function readSiteFiles(
   realRoot: string,
   linkedBy: Map<string, Set<string>>,
   skipped: string[],
-  here: string
+  here: string,
+  wasLeftOut: (segs: string[]) => boolean
 ): Promise<{ stylesheets: SiteFile[]; fonts: SiteFile[]; pictures: SiteFile[]; used: Set<string>; declared: CssDeclarations[] }> {
   const stylesheets: SiteFile[] = [];
   /** Each stylesheet's declared colors and fonts, and the stylesheets it imports (their paths from the top), for ordering them. */
@@ -1015,7 +1054,8 @@ async function readSiteFiles(
     if (at) return { rel: segs.join('/'), path: at.path, ...(at.stamp ? { stamp: at.stamp } : {}) };
     const size = segs ? await lookup.oversize?.(segs, max) : null;
     if (size) tooLarge.push(`${rel}: ${(size / MB).toFixed(1)} MB`);
-    else gone.push(rel);
+    // One not extracted from a ZIP file is named as that already.
+    else if (!segs || !wasLeftOut(segs)) gone.push(rel);
     return null;
   };
   while (queue.length) {

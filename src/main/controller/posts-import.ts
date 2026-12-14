@@ -1086,7 +1086,7 @@ export class PostsImport {
           const got = await this.trackReview(
             extractSiteZip(file, siteZip, root, { signal, onProgress: (done, total) => report({ phase: 'archive', done, total }) })
           );
-          ownExtracted = { dir: got.dir, from, skipped: got.skipped };
+          ownExtracted = { dir: got.dir, from: { ...from, left: got.left }, skipped: got.skipped };
           extracted = ownExtracted;
         } catch (e) {
           const after = stopped();

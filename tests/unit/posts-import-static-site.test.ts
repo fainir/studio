@@ -306,7 +306,7 @@ describe('reading a plain static website (#4562)', () => {
     write(
       root,
       'index.html',
-      `<h1>Cards</h1><p>${links} <a href="card00.jpg/">folder</a> <a href="card01.jpg/.">dot</a> <a href="menu%2Epdf">menu</a></p>`
+      `<h1>Cards</h1><p>${links} <a href="card00.jpg/">folder</a> <a href="card01.jpg/.">dot</a> <a href="menu%2Epdf">menu</a> <a href="menu.pdf/.">dotted</a> <a href="menu.pdf/">no menu</a></p>`
     );
     write(root, 'more.html', '<h1>More</h1><p><a href="card00.jpg">first</a></p>');
     for (const c of cards) write(root, c, JPEG);
@@ -320,10 +320,61 @@ describe('reading a plain static website (#4562)', () => {
     expect(source.skipped).toContain('2 more linked files are in the folder too, and the links to them were not kept.');
     // An address with a slash or a dot after the name asks for a folder, which there is none of.
     expect(source.skipped.join('\n')).toContain(
-      '2 links lead to a page or file the folder doesn’t have, or outside it (card00.jpg/, card01.jpg/.)'
+      '4 links lead to a page or file the folder doesn’t have, or outside it (card00.jpg/, card01.jpg/., menu.pdf/., menu.pdf/)'
     );
+    expect(source.media.find((m) => m.file)?.path).toBe(join(root, 'menu.pdf'));
     expect(source.skipped.join('\n')).not.toContain('.pdf file');
     expect(linksOf(source.pages![0].body)).toEqual([['menu', { type: 'document', target: expect.any(String) }]]);
+  });
+
+  it('brings the very file an escaped address names, whatever its name holds (#5979)', async () => {
+    const root = mkdtempSync(join(scratch, 'escaped-'));
+    write(root, 'index.html', '<h1>Menus</h1><p><a href="menu%23summer%2Epdf">summer</a> <a href="price%2520list.pdf">prices</a></p>');
+    for (const name of ['menu#summer.pdf', 'price%20list.pdf', 'price list.pdf']) write(root, name, '%PDF-1.4');
+    const source = await readStaticSite(root, {});
+    expect(source.media.map((m) => m.path)).toEqual([join(root, 'menu#summer.pdf'), join(root, 'price%20list.pdf')]);
+  });
+
+  it('keeps a link to a page whose address a file only nearly names, or a folder’s own page has (#5979)', async () => {
+    const root = mkdtempSync(join(scratch, 'pages-'));
+    write(root, 'index.html', '<h1>Home</h1><p><a href="help">help</a> <a href="team">team</a></p>');
+    write(root, 'help.html', '<h1>Help</h1>');
+    write(root, 'team/index.html', '<h1>Team</h1>');
+    const source = await readStaticSite(root, {}, undefined, {
+      key: 'zip:pages',
+      label: 'pages',
+      name: 'pages.zip',
+      left: ['HELP', 'team']
+    });
+    expect(linksOf(source.pages![0].body)).toEqual([
+      ['help', { type: 'page', target: 'page:html:help.html' }],
+      ['team', { type: 'page', target: 'page:html:team/index.html' }]
+    ]);
+    expect(source.skipped.join('\n')).not.toContain('was not kept');
+  });
+
+  it('takes a project’s page over a file only nearly named, and an exact file over a page its name leaves the ending off (#5979)', async () => {
+    const root = mkdtempSync(join(scratch, 'precedence-'));
+    write(root, 'index.html', '<h1>Home</h1><p><a href="/license">license</a> <a href="menu.pdf">menu</a></p><img src="images/hero.jpg">');
+    write(root, 'menu.pdf.html', '<h1>Menu page</h1>');
+    write(root, 'menu.pdf', '%PDF-1.4');
+    write(root, 'LICENSE', 'MIT');
+    write(root, 'css.html', '<link rel="stylesheet" href="css/gone.css"><h1>Styles</h1>');
+    const pages = { p_license: { id: 'p_license', route: '/license/' } };
+    const source = await readStaticSite(root, pages, undefined, {
+      key: 'zip:precedence',
+      label: 'precedence',
+      name: 'precedence.zip',
+      left: ['images/Hero.JPG', 'css/gone.css']
+    });
+    expect(linksOf(source.pages![0].body).map(([text, link]) => [text, (link as { type: string }).type])).toEqual([
+      ['license', 'page'],
+      ['menu', 'document']
+    ]);
+    expect(source.media.find((m) => m.ref === 'images/hero.jpg')).toMatchObject({
+      problem: 'it could not be extracted from the ZIP file'
+    });
+    expect(source.skipped.join('\n')).not.toContain('css/gone.css');
   });
 
   it.skipIf(caseless)('takes the file spelled as the link is, and guesses between none that differ in capitals (#5979)', async () => {
@@ -335,6 +386,42 @@ describe('reading a plain static website (#4562)', () => {
     expect(skipped).toContain('card.jpg is in the folder, but the link to it on index.html was not kept');
     expect(skipped).not.toContain('Card.jpg is in the folder');
     expect(skipped).toContain('1 link leads to a page or file the folder doesn’t have, or outside it (CARD.jpg)');
+  });
+
+  it('accounts for links in captions, to files a ZIP file did not give, and at a project page’s address (#5979)', async () => {
+    const root = mkdtempSync(join(scratch, 'elsewhere-'));
+    write(
+      root,
+      'index.html',
+      '<h1>Cards</h1><figure><img src="glazes.jpg"><figcaption><a href="glazes.jpg">Colour card</a>, <a href="list.pdf">list</a></figcaption></figure>' +
+        '<p><a href="big.jpg">big</a> <a href="Glazes.JPG.bak">old</a> <a href="huge.pdf">huge</a> <a href="/license">license</a> <a href="guide">guide</a></p><img src="big.jpg">'
+    );
+    write(root, 'glazes.jpg', JPEG);
+    write(root, 'list.pdf', '%PDF-1.4');
+    write(root, 'license', 'MIT');
+    write(root, 'guide.html', '<h1>Guide</h1>');
+    const pages = { p_license: { id: 'p_license', route: '/license/' } };
+    const source = await readStaticSite(root, pages, undefined, {
+      key: 'zip:cards',
+      label: 'cards',
+      name: 'cards.zip',
+      left: ['big.jpg', 'Glazes.JPG.bak', 'huge.pdf', 'guide']
+    });
+    const skipped = source.skipped.join('\n');
+    const line = (file: string, why: string) => `${file} is in the ZIP file, but the link to it on index.html was not kept: ${why}.`;
+    expect(source.skipped).toContain(line('glazes.jpg', 'the import makes no download from a .jpg file'));
+    expect(source.skipped).toContain(line('list.pdf', 'a picture’s caption keeps no links'));
+    expect(source.skipped).toContain(line('license', 'the import makes no download from a file without an extension'));
+    for (const file of ['big.jpg', 'Glazes.JPG.bak', 'huge.pdf', 'guide'])
+      expect(source.skipped).toContain(line(file, 'it could not be extracted'));
+    expect(skipped).not.toContain('doesn’t have');
+    expect(skipped).not.toContain('no page shows or links to');
+    expect(linksOf(source.pages![0].body)).toEqual([]);
+    expect(source.media.find((m) => m.ref === 'big.jpg')).toMatchObject({ problem: 'it could not be extracted from the ZIP file' });
+    expect(source.media.find((m) => m.ref === 'big.jpg')!.notFound).toBeUndefined();
+    expect(source.pages![0].notes).toContain(
+      'The link “list.pdf” was left as plain words: the file is in the ZIP file, but a picture’s caption keeps no links.'
+    );
   });
 
   it('leaves a Webflow code export’s collection templates out, saying so, and keeps any other site’s page of that name (#5634)', async () => {
