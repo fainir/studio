@@ -274,6 +274,10 @@ function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteG
           return `The collection tool never changes a term's search title: “${term}” of “${id}” keeps its own.`;
       }
     }
+    for (const [id, now] of Object.entries(next))
+      for (const [term, t] of Object.entries(now.terms ?? {}))
+        if (t.seoTitle && !c.settings.taxonomies?.[id]?.terms?.[term])
+          return `The collection tool never gives a term a search title: “${term}” of “${id}” is new.`;
   }
   return null;
 }

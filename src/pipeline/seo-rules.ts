@@ -382,12 +382,19 @@ const INHERITED_DESCRIPTION =
 const INDEX_DESCRIPTION_AT = ' An index’s description is written in the SEO view: choose the index in its list.';
 /**
  * Where an archive's title is written, likewise, by its address: two archives can have one name. An author's has none of
- * its own to write, and two authors of one name in a collection are told apart only by their names.
+ * its own to write: two in one collection share it when the authors share a name, or when the site's wording leaves the
+ * author out.
  */
-function archiveTitleAt({ subject, route }: ArchiveSeo, peers: ReadonlyArray<EffectiveSeo | ArchiveSeo>): string {
+function archiveTitleAt(state: ProjectState, { subject, route }: ArchiveSeo, peers: ReadonlyArray<EffectiveSeo | ArchiveSeo>): string {
   if (!subject.authorId)
     return ` An archive’s search title is written in the SEO view: choose the archive at ${route} in its list. Its name and address stay as they are.`;
-  return peers.some(({ subject: p }) => p.kind === 'archive' && p.authorId && p.collectionId === subject.collectionId)
+  const name = seoText(archiveAuthorName(state, subject.authorId)).toLowerCase();
+  const others = peers.flatMap(({ subject: p }) =>
+    p.kind === 'archive' && p.authorId && p.collectionId === subject.collectionId ? [archiveAuthorName(state, p.authorId)] : []
+  );
+  if (others.some((o) => seoText(o).toLowerCase() !== name))
+    return ' The site’s own wording for an author’s title leaves the author out, so every author of this collection has one title: put {author} back in Author title, in the site’s visitor text.';
+  return others.length
     ? ' An author’s archive is titled by its collection and its author, and two authors of this collection have one name: change the name of one of them.'
     : ' An author’s archive is titled by its collection and its author: change the other page’s search title, or the name of the author or the collection.';
 }
@@ -504,7 +511,7 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
         const { collectionId, term, authorId } = archive.subject;
         out.push(
           finding('content', {
-            ...titled(archive, peers, seoText(archive.title), archiveTitleAt(archive, peers)),
+            ...titled(archive, peers, seoText(archive.title), archiveTitleAt(state, archive, peers)),
             owner: { kind: 'collection', id: collectionId },
             // Each archive of the collection is a place of its own.
             site: `title|${seoDocumentId(archive.subject)}`,

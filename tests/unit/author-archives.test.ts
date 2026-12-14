@@ -207,6 +207,12 @@ describe("an author's archive", () => {
       '“Ana Ruiz” (author in Posts) at /blog/author/sam/ has the same browser title as “Ana Ruiz” (author in Posts) at /blog/author/ana/'
     ]);
     for (const f of shared(twins)) expect(f.explanation).toMatch(/change the name of one of them\.$/);
+    // Two of different names share one only when the site's wording leaves the author out, which no new name settles.
+    const worded = structuredClone(blog());
+    worded.site.visitorText = { en: { archiveAuthorTitle: '{collection}' } };
+    const unnamed = shared(worded).filter((f) => f.message.includes('(author in Posts)'));
+    expect(unnamed.length).toBeGreaterThan(1);
+    for (const f of unnamed.filter((f) => !f.aiFixable)) expect(f.explanation).toContain('put {author} back in Author title');
   });
 
   it('follows the collection’s own order and leaves out a retired author never, a removed credit always', () => {

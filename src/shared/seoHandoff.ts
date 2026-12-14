@@ -16,6 +16,7 @@ import { archiveRoute, groupingName, type ArchiveTerm } from '@shared/archives';
 import type { SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
 import { hasArchivePages } from '@shared/collections';
+import { contentModeOn } from '@shared/content-mode';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
 import { samplePlace } from '@pipeline/sample-content';
@@ -403,7 +404,7 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
 
 /**
  * An index's or a term's archive's description, or the search title it shares with another page, which the AI writes
- * with its archive tool. A tag's description isn't offered.
+ * with its archive tool. A tag's description isn't offered, nor anything in Content mode, which withholds that tool.
  */
 export function archiveHandoff(
   state: ProjectState,
@@ -411,7 +412,7 @@ export function archiveHandoff(
   term: ArchiveTerm | undefined,
   field: SeoTextField = 'description'
 ): SeoHandoff | null {
-  const collection = writable(state, collectionId);
+  const collection = contentModeOn(state) ? undefined : writable(state, collectionId);
   if (!collection || (field === 'description' && term?.taxonomy === 'tags')) return null;
   const name = quoted(seoText(collection.settings.name) || collection.settings.id);
   const found = term ? own(own(collection.settings.taxonomies, term.taxonomy)?.terms, term.id) : undefined;

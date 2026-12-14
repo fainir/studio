@@ -460,6 +460,14 @@ describe('define_collection', () => {
     // What its index and archives are titled in search results is the archive tool's (#5949).
     const titled = { departments: { label: 'Departments', terms: { studio: { label: 'Studio', seoTitle: 'Mine' } } } };
     expect(collectionGrantRefusal(update({ taxonomies: titled }), grant, s.collections)).toMatch(/never changes a term's search title/);
+    const added = {
+      departments: { label: 'Departments', terms: { studio: { label: 'Studio' }, kiln: { label: 'Kiln', seoTitle: 'Mine' } } }
+    };
+    expect(collectionGrantRefusal(update({ taxonomies: added }), grant, s.collections)).toMatch(/never gives a term a search title/);
+    const create = [{ type: 'collection.create', collectionId: 'new', name: 'New', seoTitle: 'Mine' }] as unknown as EditOperation[];
+    expect(collectionGrantRefusal(create, { kind: 'schema', collectionId: 'new', action: 'create' }, s.collections)).toMatch(
+      /never sets what an index or archive tells/
+    );
     for (const extra of [{ seoTitle: 'Mine' }, { termSearch: { taxonomyId: 'departments', termId: 'studio', seoTitle: 'Mine' } }])
       expect(collectionGrantRefusal(update(extra), grant, s.collections)).toMatch(/never sets what an index or archive tells/);
     expect(

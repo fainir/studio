@@ -345,6 +345,11 @@ describe('the request for a finding', () => {
       hostOnly: true,
       text: `Give the archive page of the “Spring” tag of “${name}” at /blog/tag/spring/ a search title of its own that no other page shares, keeping its name and address`
     });
+    expect(same[1].explanation).toContain('choose the archive at /blog/tag/spring/ in its list');
+    // Content mode withholds the archive tool, so neither finding nor view offers what it would write.
+    const content = { ...alike, manifest: { ...alike.manifest, editingMode: 'content' as const } };
+    expect(findingHandoff(content, same[1])).toBeNull();
+    expect(archiveHandoff(content, 'posts', undefined)).toBeNull();
     // Two archives that read alike are each asked for by their own address, an index by its own.
     expect(archiveHandoff(alike, 'posts', undefined, 'title')?.text).toContain(`the archive page of “${name}” at /blog/ a search title`);
     const grouping = (id: string) => ({ [id]: { label: 'Topics', terms: { glaze: { label: 'Glaze' } } } });

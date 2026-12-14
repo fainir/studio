@@ -749,6 +749,10 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     for (const field of ['title', 'description'])
       expect(await archive.locator(`#seo-view-${field}`).getAttribute('readonly')).not.toBeNull();
     expect(await archive.locator('.seo-settings').innerText()).toContain('A collection’s settings are part of how the site is arranged.');
+    const short = run(state, { type: 'collection.update', collectionId: 'posts', description: 'Short.' } as EditOperation);
+    const index = await open({ kind: 'archive', collectionId: 'posts' }, { ...short, manifest: content.manifest });
+    await index.getByRole('button', { name: 'Show the description' }).waitFor();
+    expect(await index.getByRole('button', { name: 'Edit the description' }).count()).toBe(0);
   });
 
   it('saves an archive’s search title as typed, and has the AI write one it shares before its description (#5949)', async () => {
