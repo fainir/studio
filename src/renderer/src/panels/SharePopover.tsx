@@ -15,6 +15,7 @@ import {
   PenLine,
   Radio,
   RefreshCw,
+  StickyNote,
   TriangleAlert,
   UserMinus,
   UserPlus,
@@ -31,6 +32,9 @@ import { quietFocus, Tooltip } from '../components/Tooltip';
 import { InfoTip, openMenus, Segmented, Spinner, SwitchRow, useDialogOpen, useMenu } from '../components/ui';
 import { cancelStart, copiedAtStart, copyInvite, liveCommand, onStartCopied, shownLive, startLive } from '../lib/live-host';
 import { selectPage } from '../lib/actions';
+import { openNotes } from '../lib/notes';
+import { refreshNotes } from '../lib/notes-feed';
+import { showProjectNotes } from '../lib/project-tasks';
 import { shareMode, type ShareMode } from '../lib/share-mode';
 import { openContributors } from './ContributorsDialog';
 import { livePeers, peerColor } from '../lib/live-marks';
@@ -399,6 +403,10 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
         duration={duration}
         setDuration={setDuration}
         starting={starting}
+        reviewNotes={() => {
+          handOff();
+          showProjectNotes();
+        }}
         start={() => {
           setStarting(true);
           void startLive(duration).finally(() => setStarting(false));
@@ -470,21 +478,32 @@ function StartView({ trigger }: { trigger: React.RefObject<HTMLButtonElement | n
   );
 }
 
-/** Live session's part of the idle popover: its length, and Start. */
+/** Live session's part of the idle popover: its length, the notes it carries over, and Start. */
 function LiveStart({
   duration,
   setDuration,
   starting,
+  reviewNotes,
   start
 }: {
   duration: SessionDuration;
   setDuration: (d: SessionDuration) => void;
   starting: boolean;
+  reviewNotes: () => void;
   start: () => void;
 }) {
   const failure = useStore((s) => s.shareStartFailure);
   const labelId = useId();
   const hintId = useId();
+  const notesId = useId();
+  // The project's notes outlast a session (#5824): every guest of the next one reads them, resolved ones too.
+  const open = useStore((s) => (s.notes && s.notes.opening === s.snapshot?.workspaceKey ? openNotes(s.notes.notes).length : 0));
+  const kept = useStore((s) => (s.notes && s.notes.opening === s.snapshot?.workspaceKey ? s.notes.notes.length : 0));
+  // What is left open, or with none of those, what is resolved and still there to read.
+  const carried = open || kept;
+  const carriedNotes = `${open ? 'open' : 'resolved'} note${carried === 1 ? '' : 's'}`;
+  useEffect(() => refreshNotes(), []);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   // A session started now ends then: read again as each minute turns, so it is never an earlier minute's answer.
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -517,7 +536,29 @@ function LiveStart({
             : `Ends at ${ends}. You can extend it while it runs.`}
         </span>
       </div>
-      <button type="button" className="btn btn-primary share-start" data-autofocus disabled={starting} onClick={start}>
+      {carried > 0 && (
+        <div className="share-notes">
+          <p id={notesId}>
+            <strong>
+              {carried} {carriedNotes} {carried === 1 ? 'carries' : 'carry'} into this session.
+            </strong>{' '}
+            Everyone you admit can read the project’s notes, resolved ones too, and see who wrote them.{' '}
+            {readOnly ? 'This project is open read-only, so none can be deleted here.' : 'Delete a note to keep it from them.'} Once the
+            session starts, you can turn off Allow guest notes to stop guests adding new ones.
+          </p>
+          <button type="button" className="btn btn-sm" disabled={starting} onClick={reviewNotes}>
+            <StickyNote aria-hidden="true" /> Review notes
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className="btn btn-primary share-start"
+        data-autofocus
+        disabled={starting}
+        aria-describedby={carried > 0 ? notesId : undefined}
+        onClick={start}
+      >
         <Radio aria-hidden="true" /> Start live session
       </button>
       {failure && (
