@@ -269,8 +269,18 @@ describe.skipIf(!browserInstalled)('the SEO view’s Sitemap tab (#4550)', { tim
   it('wraps a long name and path in full, so twin rows stay apart before a switch (#5701)', async () => {
     const twins = run(
       seoSite().state,
-      { type: 'page.create', pageId: 'pg_env', title: 'Architecture and environmental design', route: '/studio/architecture-and-environmental-design/' },
-      { type: 'page.create', pageId: 'pg_int', title: 'Architecture and interior design', route: '/studio/architecture-and-interior-design/' }
+      {
+        type: 'page.create',
+        pageId: 'pg_env',
+        title: 'Architecture and environmental design',
+        route: '/studio/architecture-and-environmental-design/'
+      },
+      {
+        type: 'page.create',
+        pageId: 'pg_int',
+        title: 'Architecture and interior design',
+        route: '/studio/architecture-and-interior-design/'
+      }
     );
     const page = await open(twins);
     await page.setViewportSize({ width: 800, height: 700 });
