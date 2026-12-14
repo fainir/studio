@@ -26,6 +26,7 @@ import { Facts, Modal, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postReadProgressText } from '../lib/post-read';
+import { heldDraftsSentence } from '../lib/post-import-summary';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewSummary, summaryGroups } from './ImportReview';
 import { openImport } from './ImportDialog';
 import './ImportReview.css';
@@ -2517,12 +2518,14 @@ export function PostImportReviewModal({
                     {[plural(n - drafts, 'published', 'published'), drafts ? plural(drafts, 'draft', 'drafts') : '']
                       .filter(Boolean)
                       .join(' and ')}
-                    {heldBack > 0 &&
-                      (preview.kind === 'wordpress' ? (
-                        <span className="import-summary-replaced">{`, ${heldBack === drafts ? (heldBack === 1 ? 'it' : 'all') : `${heldBack.toLocaleString()} of them`} published on the old site`}</span>
-                      ) : (
-                        `, ${heldBack === drafts ? (heldBack === 1 ? 'it' : 'all') : `${heldBack.toLocaleString()} of them`} kept as ${heldBack === 1 ? 'a draft' : 'drafts'} on import`
-                      ))}
+                    {heldBack > 0 && (
+                      <>
+                        {'. '}
+                        <span className={preview.kind === 'wordpress' ? 'import-summary-replaced' : undefined}>
+                          {heldDraftsSentence(drafts, heldBack, preview.kind === 'wordpress')}
+                        </span>
+                      </>
+                    )}
                   </>
                 )
               ],
