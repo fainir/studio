@@ -169,8 +169,14 @@ describe('The Events Calendar’s events in a WordPress import (#6155)', () => {
     const early = byTitle(await read(readWxr(EXPORT.replace('2027-03-27 16:15:00', '2027-03-27 13:15:00'), 'export.xml')), 'Wheel School');
     expect(lines(early)[0]).toBe('**Date:** 27 March 2027, 14:30');
     expect(early.notes[0]).toBe(
-      'Its event’s end (“2027-03-27 13:15:00”) can’t be read or is before its start, so only its start is written.'
+      'Its event’s end (“2027-03-27 13:15:00”) can’t be read or is before its start, so only its start is given.'
     );
+    const unread = byTitle(await read(readWxr(EXPORT.replace('2027-03-27 16:15:00', 'later'), 'export.xml')), 'Wheel School');
+    expect(lines(unread)[0]).toBe('**Date:** 27 March 2027, 14:30');
+    expect(unread.notes[0]).toBe('Its event’s end (“later”) can’t be read or is before its start, so only its start is given.');
+    // Seconds count: an end 45 seconds after the start is after it.
+    const brief = byTitle(await read(readWxr(EXPORT.replace('2027-03-27 16:15:00', '2027-03-27 14:30:45'), 'export.xml')), 'Wheel School');
+    expect(brief.notes[0]).not.toMatch(/end/);
     // An event with no start says nothing of one.
     const none = byTitle(
       await read(
@@ -191,6 +197,11 @@ describe('The Events Calendar’s events in a WordPress import (#6155)', () => {
   it('ends an all-day event on the day the old site showed, whatever its end-of-day cutoff', async () => {
     const cut = EXPORT.replace('2027-04-03 00:00:00', '2027-04-03 02:00:00').replace('2027-04-04 23:59:59', '2027-04-05 01:59:59');
     expect(lines(byTitle(await read(readWxr(cut, 'export.xml')), 'Open studio'))[0]).toBe('**Date:** 3 April 2027 to 4 April 2027');
+    const late = EXPORT.replace('2027-04-03 00:00:00', '2027-04-03 05:00:00').replace('2027-04-04 23:59:59', '2027-04-05 04:59:59');
+    expect(lines(byTitle(await read(readWxr(late, 'export.xml')), 'Open studio'))[0]).toBe('**Date:** 3 April 2027 to 4 April 2027');
+    // An end earlier in its day than the start, but not the minute before it, is no cutoff's: its day is the last.
+    const odd = EXPORT.replace('2027-04-03 00:00:00', '2027-04-03 14:30:00').replace('2027-04-04 23:59:59', '2027-04-04 12:00:00');
+    expect(lines(byTitle(await read(readWxr(odd, 'export.xml')), 'Open studio'))[0]).toBe('**Date:** 3 April 2027 to 4 April 2027');
     const one = EXPORT.replace('2027-04-04 23:59:59', '2027-04-03 23:59:59');
     expect(lines(byTitle(await read(readWxr(one, 'export.xml')), 'Open studio'))[0]).toBe('**Date:** 3 April 2027, all day');
   });
@@ -202,7 +213,7 @@ describe('The Events Calendar’s events in a WordPress import (#6155)', () => {
     );
     expect(broken).not.toBe(EXPORT);
     const canceled = byTitle(await read(readWxr(broken, 'export.xml')), 'Sundays in Clay');
-    expect(canceled.unread || canceled.body.length === 0).toBe(true);
+    expect([canceled.unread, canceled.body]).toEqual([true, []]);
     expect(canceled.notes).toContain(
       'Its event was canceled on the old site, but its text could not be read, so nothing here says so: add the notice before publishing it, with the reason the old site gave: “The studio is closed for repairs. Tickets will be refunded.”'
     );

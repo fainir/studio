@@ -49,12 +49,13 @@ function plain(meta: PostMeta, key: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-type Moment = { day: string; time: string };
+/** A time of an event: its day, its minutes, and its whole time to the second, which orders it. */
+type Moment = { day: string; time: string; at: string };
 
 /** An event's local time as the plugin keeps it (`2027-03-27 14:30:00`): its day and minutes, or null when it is none. */
 function moment(value: string | undefined): Moment | null {
-  const m = /^(\d{4}-\d{2}-\d{2})[ T]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(value?.trim() ?? '');
-  return m && isCalendarDate(m[1]) ? { day: m[1], time: `${m[2]}:${m[3]}` } : null;
+  const m = /^(\d{4}-\d{2}-\d{2})[ T]([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(value?.trim() ?? '');
+  return m && isCalendarDate(m[1]) ? { day: m[1], time: `${m[2]}:${m[3]}`, at: `${m[1]} ${m[2]}:${m[3]}:${m[4] ?? '00'}` } : null;
 }
 
 /** The day before `day`. */
@@ -66,9 +67,11 @@ function when(start: Moment, until: Moment | null, allDay: boolean, language: st
   const clock = dateFormatter(language, { hour: 'numeric', minute: '2-digit' });
   const time = (t: string) => clock.format(new Date(`1970-01-01T${t}:00Z`));
   if (allDay) {
-    // An all-day event runs from the site's end of day to just before the next one (midnight to 23:59 unless a cutoff
-    // moves it): one that ends before its start's time of day ends on the day before.
-    const last = until ? (until.time < start.time ? dayBefore(until.day) : until.day) : start.day;
+    // An all-day event runs from the site's end of day to the minute before the next one: midnight to 23:59, or 02:00
+    // to 01:59 the day after under a 02:00 cutoff, which shows as ending the day before.
+    const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+    const cutoff = !!until && start.time !== '00:00' && minutes(until.time) === minutes(start.time) - 1;
+    const last = until ? (cutoff ? dayBefore(until.day) : until.day) : start.day;
     return last > start.day ? `${day(start.day)} to ${day(last)}` : `${day(start.day)}, all day`;
   }
   if (!until) return `${day(start.day)}, ${time(start.time)}`;
@@ -127,9 +130,9 @@ export function eventDetails(
     const endRaw = meta.get('_EventEndDate')?.trim() ?? '';
     const end = moment(endRaw);
     // An end before its start says nothing of when it ends.
-    const until = end && `${end.day} ${end.time}` > `${start.day} ${start.time}` ? end : null;
+    const until = end && end.at > start.at ? end : null;
     if (endRaw && !until)
-      notes.push(`Its event’s end (“${endRaw.slice(0, 40)}”) can’t be read or is before its start, so only its start is written.`);
+      notes.push(`Its event’s end (“${endRaw.slice(0, 40)}”) can’t be read or is before its start, so only its start is given.`);
     facts.push({
       said: allDay ? 'date' : 'date and time',
       label: status ? 'Original date' : 'Date',
