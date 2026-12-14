@@ -50,6 +50,7 @@ import {
   fitRecordText,
   type NormalizedRecord,
   type SourceImage,
+  type StoppedOn,
   type SyncFailure,
   type SyncImage,
   type SyncReply,
@@ -231,13 +232,27 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
    * shows the first few as they were sent, so the mapping or converter that refused them can be written against them.
    */
   let fetched: unknown[] | undefined;
-  const fetchedView = (): { raw?: unknown[] } => {
+  /**
+   * Where among them the record is that a mapping refused, when the failure names one (#6232): shown with the first few,
+   * so a record past them is seen as well as named. Only a mapping's: a converter's records are not those sent.
+   */
+  let stoppedAt: number | undefined;
+  const fetchedView = (): { raw?: unknown[]; stoppedOn?: StoppedOn } => {
     if (req.mode !== 'sample' || !fetched) return {};
+    const out: { raw?: unknown[]; stoppedOn?: StoppedOn } = {};
+    // Each on its own: a record among the first few that cannot be shown never costs the one refused its place.
     try {
-      return { raw: fetched.slice(0, SAMPLE_SIZE).map(sampleView) };
+      out.raw = fetched.slice(0, SAMPLE_SIZE).map(sampleView);
     } catch {
-      return {};
+      // Not shown.
     }
+    if (stoppedAt !== undefined && stoppedAt < fetched.length)
+      try {
+        out.stoppedOn = { index: stoppedAt, record: sampleView(fetched[stoppedAt]) };
+      } catch {
+        // Not shown.
+      }
+    return out;
   };
   /** The table a sheet's records were read from (#4556), which a sample shows, whether or not they make entries. */
   let table: SourceTable | undefined;
@@ -427,6 +442,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
           shaped = read.map((item, i) => {
             // A page address that holds a secret the source was sent (a server echoing its token into its links), in
             // any way it can be spelled, is never read from: its query would ride along into the entry's links.
+            stoppedAt = i;
             const page = adapter.pageOf?.(item);
             const links: LinkRead = { base: page && !holdsSecretValue(addressViews(page), secrets) ? page : undefined, dropped: 0 };
             const r = mapRecord(
@@ -446,7 +462,11 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
             if (links.struck && struck.records++ < DROPPED_LINK_RECORDS) struck.first.push(i);
             return r;
           });
+          stoppedAt = undefined;
         } catch (e) {
+          // Only a mapping's own refusal of the record it was reading names that record: terms a grouping lacks are said
+          // for every record that names one.
+          if (!(e instanceof MappingError) || e instanceof MissingTermsError) stoppedAt = undefined;
           // Every term the records name that a grouping lacks is said at once, so they are all added in one go.
           // Made to fit as it will be said, with the secrets in it taken out (each time they are, here and again by the
           // app, each pass cut to the limit), so it is never cut.
@@ -476,11 +496,15 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   if (records.length > MAX_RECORDS) return failed('too-large', `it has more than ${MAX_RECORDS} records`);
   // An address Airtable signs anew on every read is no record's ID (#5365): its stand-in would be every such record's.
   const signedId = records.findIndex((r) => typeof r?.externalId === 'string' && namesPathSignedHost(r.externalId));
-  if (signedId >= 0)
+  // A mapping's records are those sent, one for one: the record refused is the one the source sent at that place.
+  const mapped = typeof req.converter !== 'string';
+  if (signedId >= 0) {
+    if (mapped) stoppedAt = signedId;
     return failed(
       'invalid',
       `record ${signedId + 1}’s ID names Airtable’s attachment host, whose addresses Airtable signs anew on every read: read its ID from where the record keeps it, such as id`
     );
+  }
   try {
     // No signed address in what an entry says (#5364), its ID included: only its pictures are fetched from one, and
     // keep it. Checked as it is then, so two records whose IDs differed only in a signature are two with one ID.
@@ -491,7 +515,10 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   const ids = new Set<string>();
   for (const [i, r] of records.entries()) {
     const problem = recordProblem(r, fields);
-    if (problem) return failed('invalid', records.length > 1 ? `${problem} (record ${i + 1})` : problem);
+    if (problem) {
+      if (mapped) stoppedAt = i;
+      return failed('invalid', records.length > 1 ? `${problem} (record ${i + 1})` : problem);
+    }
     if (ids.has(r.externalId)) return failed('invalid', 'two records have the same ID');
     ids.add(r.externalId);
   }

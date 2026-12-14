@@ -486,6 +486,14 @@ async function readSample(
     } catch {
       // Records too deep to look through are not shown; the reason the Test failed still is.
     }
+    // So is the record the mapping refused (#6232), on the same terms.
+    let stoppedOn = {};
+    try {
+      if (e instanceof SyncError && e.stoppedOn && !holdsSecret(textOf([e.stoppedOn.record]), values))
+        stoppedOn = { stoppedOn: e.stoppedOn };
+    } catch {
+      // A record too deep to look through is not shown.
+    }
     let reply = {};
     try {
       if (e instanceof SyncError && e.reply) reply = redactedReply(e.reply, values);
@@ -497,6 +505,7 @@ async function readSample(
       ...(e instanceof SyncError ? { code: e.code } : {}),
       message: message.replace('was not synced', 'could not be tested'),
       ...raw,
+      ...stoppedOn,
       ...reply,
       ...shownTable(e instanceof SyncError ? e.table : undefined, values),
       ...shownFeeds(e instanceof SyncError ? e.feeds : undefined, values)

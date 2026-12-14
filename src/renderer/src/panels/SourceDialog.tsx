@@ -29,7 +29,7 @@ import { javascript } from '@codemirror/lang-javascript';
 import { json as jsonCode } from '@codemirror/lang-json';
 import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Link2, PenLine, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
-import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
+import type { SourceSampleResult, SourceSettingsDraft, SourceStoppedOn } from '@shared/api';
 import type { CollectionDoc, CollectionFieldSchema, ListFieldSchema, SourceDoc } from '@shared/types';
 import { airtableSettings } from '@shared/airtable-source';
 import {
@@ -809,13 +809,32 @@ const givenDetails = (entries: unknown[], routed: boolean): ReadonlySet<string> 
 type ListCells = { name: string; item: string; of: [string, { label?: string } | undefined][] };
 
 /** A fold's summary: what it holds, then how many of its details are empty, said with a glyph and words. */
-const FoldHead = ({ title, name, empty, more }: { title: string; name?: string; empty: number; more?: boolean }) => (
+const FoldHead = ({
+  title,
+  name,
+  empty,
+  more,
+  flag
+}: {
+  title: string;
+  name?: string;
+  empty: number;
+  more?: boolean;
+  /** A word on the record itself, as a badge: the one a Test stopped on (#6232). */
+  flag?: string;
+}) => (
   <>
     {title}
     {name && (
       <>
         {' '}
         <span className="sd-fold-name">{name}</span>
+      </>
+    )}
+    {flag && (
+      <>
+        <span className="sr-only">, </span>
+        <span className="badge">{flag}</span>
       </>
     )}
     {empty > 0 && <span className="sr-only">, </span>}
@@ -1455,6 +1474,10 @@ export function SourceDialog({
   /** The records as the source sent them at the last Test that read any: that Test's result (`of`) and how it read them. */
   const [lastRaw, setLastRaw] = useState<{
     raw: unknown[];
+    /** The record that Test's mapping refused, which may be past the first few (#6232). */
+    stoppedOn?: SourceStoppedOn;
+    /** Which Test (or Save's) read them, counted: a record refused anew is shown open, as it is first. */
+    run: number;
     where: string;
     of: SourceSampleResult;
     passed: boolean;
@@ -1471,6 +1494,7 @@ export function SourceDialog({
   /** The address was left (or the footer sent the person to it): what is wrong with it shows at it from then on, not while it is first typed. */
   const [addressLeft, setAddressLeft] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
+  const rawRuns = useRef(0);
   const replyHead = useRef<HTMLHeadingElement>(null);
   const scriptHandle = useRef<ScriptHandle | null>(null);
   const variablesIssue = useMemo(() => variablesProblem(form?.variables ?? ''), [form?.variables]);
@@ -1853,9 +1877,20 @@ export function SourceDialog({
     keepFeeds('feeds' in result ? result.feeds : undefined);
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
-    const raw = 'raw' in result ? result.raw : undefined;
+    // The record a mapping refused is shown on its own when the first few are not (one of them holds a secret, #6232).
+    const stoppedOn = 'stoppedOn' in result ? result.stoppedOn : undefined;
+    const raw = 'raw' in result ? result.raw : stoppedOn ? [] : undefined;
     if (raw)
-      setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: result.ok, shape: form.shape, converter: form.converter });
+      setLastRaw({
+        raw,
+        ...(stoppedOn ? { stoppedOn } : {}),
+        run: ++rawRuns.current,
+        where: whereOf(form, secretsRead),
+        of: result,
+        passed: result.ok,
+        shape: form.shape,
+        converter: form.converter
+      });
     // Kept through repair attempts (a slip while fixing it included), replaced by the next pass.
     const stopped = !result.ok && form.shape === 'converter' && !!scriptProblems(result.message)?.some((p) => p.ran);
     setCheckAgainst((was) => (result.ok ? false : stopped || was));
@@ -1880,17 +1915,28 @@ export function SourceDialog({
     setBusy(null);
     if (!r.ok) {
       // The Test a save runs first may have failed on what the source sends now: those records are shown, as a Test's are.
-      const raw = 'raw' in r ? r.raw : undefined;
+      const stoppedOn = 'stoppedOn' in r ? r.stoppedOn : undefined;
+      const raw = 'raw' in r ? r.raw : stoppedOn ? [] : undefined;
       const result: SourceSampleResult = {
         ok: false,
         message: r.message,
         ...(raw ? { raw } : {}),
+        ...(stoppedOn ? { stoppedOn } : {}),
         ...('reply' in r && r.reply ? { reply: r.reply } : {}),
         ...('table' in r && r.table ? { table: r.table } : {}),
         ...('feeds' in r && r.feeds ? { feeds: r.feeds } : {})
       };
       if (raw)
-        setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false, shape: form.shape, converter: form.converter });
+        setLastRaw({
+          raw,
+          ...(stoppedOn ? { stoppedOn } : {}),
+          run: ++rawRuns.current,
+          where: whereOf(form, secretsRead),
+          of: result,
+          passed: false,
+          shape: form.shape,
+          converter: form.converter
+        });
       keepSheet('table' in r ? r.table : undefined);
       keepFeeds('feeds' in r ? r.feeds : undefined);
       // A script that stopped on them keeps them shown through its repair, as a Test's own failure does.
@@ -1941,7 +1987,10 @@ export function SourceDialog({
   /** The records shown are those the failed Test itself read, rather than an earlier one's. */
   const freshRecords = !!sample && !!lastRaw && lastRaw.of === sample.result;
   const showRecords =
-    !!sample && !sample.result.ok && !!lastRaw?.raw.length && (freshRecords || (checkAgainst && form.shape === 'converter'));
+    !!sample &&
+    !sample.result.ok &&
+    (!!lastRaw?.raw.length || (freshRecords && !!lastRaw?.stoppedOn)) &&
+    (freshRecords || (checkAgainst && form.shape === 'converter'));
   /** The latest Test failed on the script itself (a slip, or a stop): what it is checked against is the records. */
   const scriptFailed = !!sample && !sample.result.ok && sample.shape === 'converter' && !!scriptProblems(sample.result.message);
   /**
@@ -1950,7 +1999,13 @@ export function SourceDialog({
    */
   const view = sample?.result.ok
     ? sample
-    : sample && !sample.result.ok && !sample.result.raw?.length && !sample.result.reply && !scriptFailed && passed?.result.ok
+    : sample &&
+        !sample.result.ok &&
+        !sample.result.raw?.length &&
+        !sample.result.stoppedOn &&
+        !sample.result.reply &&
+        !scriptFailed &&
+        passed?.result.ok
       ? passed
       : null;
   /** The sample shown is of the settings as they are now. */
@@ -2153,6 +2208,17 @@ export function SourceDialog({
       (form.shape === 'converter' &&
         lastRaw.converter !== form.converter &&
         (namesFetchAll(lastRaw.converter) || namesFetchAll(form.converter))));
+  /**
+   * The records shown, each by its place among those the source sent: the first few, and the one the mapping refused
+   * after them when it is past them (#6232), so a record a failure names is seen as well as named.
+   */
+  const stoppedOn = freshRecords ? lastRaw?.stoppedOn : undefined;
+  const shownRecords = lastRaw
+    ? [
+        ...lastRaw.raw.map((raw, index) => ({ index, raw })),
+        ...(stoppedOn && stoppedOn.index >= lastRaw.raw.length ? [{ index: stoppedOn.index, raw: stoppedOn.record }] : [])
+      ]
+    : [];
   const recordsLink = freshRecords
     ? 'See the records the source sent'
     : lastRaw?.passed
@@ -3188,18 +3254,37 @@ export function SourceDialog({
             </div>
             <p className="sd-sample-stale">
               {freshRecords
-                ? `The first ${lastRaw.raw.length === 1 ? 'record' : `${lastRaw.raw.length} records`} the source sent at this test, ${
-                    form.shape === 'converter'
-                      ? 'as the script was given them. Which one it stopped on isn’t known.'
-                      : 'before they were refused. Read each detail from the names they have.'
-                  }`
+                ? !lastRaw.raw.length && stoppedOn
+                  ? `Record ${stoppedOn.index + 1}, which the test stopped on, as the source sent it at this test. The records before it aren’t shown here. Read each detail from the names it has.`
+                  : `The first ${lastRaw.raw.length === 1 ? 'record' : `${lastRaw.raw.length} records`} the source sent at this test${
+                      stoppedOn && stoppedOn.index >= lastRaw.raw.length
+                        ? `, and record ${stoppedOn.index + 1}, which the test stopped on`
+                        : ''
+                    }, ${
+                      form.shape === 'converter' && !stoppedOn
+                        ? 'as the script was given them. Which one it stopped on isn’t known.'
+                        : `before they were refused.${
+                            stoppedOn && stoppedOn.index < lastRaw.raw.length ? ` The test stopped on record ${stoppedOn.index + 1}.` : ''
+                          } Read each detail from the names they have.`
+                    }`
                 : `What the source sent at ${lastRaw.passed ? 'the last test that passed' : 'an earlier test'}. The record the script stopped on may not be among them.`}
               {recordsMoved && ' They were read with earlier settings for the source.'}
             </p>
             <div className="sd-records">
-              {lastRaw.raw.map((raw, i) => (
-                <Fold key={i} open={i === 0} summary={<FoldHead title={`Record ${i + 1}`} name={recordName(raw)} empty={0} />}>
-                  <Raw value={raw} label={`Record ${i + 1} as the source sent it`} />
+              {shownRecords.map(({ index, raw }) => (
+                <Fold
+                  key={index === stoppedOn?.index ? `stopped-${lastRaw.run}` : index}
+                  open={stoppedOn ? index === stoppedOn.index : index === 0}
+                  summary={
+                    <FoldHead
+                      title={`Record ${index + 1}`}
+                      name={recordName(raw)}
+                      empty={0}
+                      flag={index === stoppedOn?.index ? 'Test stopped here' : undefined}
+                    />
+                  }
+                >
+                  <Raw value={raw} label={`Record ${index + 1} as the source sent it`} />
                 </Fold>
               ))}
             </div>

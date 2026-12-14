@@ -927,6 +927,57 @@ describe('connecting a collection to an external source', () => {
     });
   });
 
+  it('shows the record a failed Test names, past the first few, as the source sent it (#6232)', async () => {
+    const posts = Array.from({ length: 107 }, (_, i) => ({ id: `post-${i + 1}`, title: `Post ${i + 1}`, published_at: '2026-11-18' }));
+    let answer: unknown[] = posts;
+    const api = await server(() => ({ json: answer }));
+    const { test } = await setup();
+    const asked: SourceSettingsDraft = {
+      sourceId: 'posts',
+      name: 'Posts',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: api.origin }
+    };
+    const base: SourceSettingsDraft = { ...asked, mapping: { externalId: 'id', title: 'title', publishedAt: 'published_at' } };
+    const first = posts.slice(0, 3);
+    // A date that can't be read, at record 102: that record comes with the first few.
+    answer = posts.map((p, i) => (i === 101 ? { ...p, published_at: 'date to be set' } : p));
+    const dated = await test(base);
+    expect(dated).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      raw: first,
+      stoppedOn: { index: 101, record: { id: 'post-102', title: 'Post 102', published_at: 'date to be set' } }
+    });
+    expect(dated.ok === false && dated.message).toMatch(/record 102’s published date at published_at is not a date/);
+    // An empty title, at record 100.
+    answer = posts.map((p, i) => (i === 99 ? { ...p, title: '' } : p));
+    expect(await test(base)).toMatchObject({ ok: false, raw: first, stoppedOn: { index: 99, record: { id: 'post-100', title: '' } } });
+    // One among the first few is named by its place there.
+    answer = posts.map((p, i) => (i === 1 ? { ...p, title: '' } : p));
+    expect(await test(base)).toMatchObject({ ok: false, stoppedOn: { index: 1, record: { id: 'post-2', title: '' } } });
+    // Never one that holds one of the user's secrets, though the first few are still shown.
+    answer = posts.map((p, i) => (i === 101 ? { ...p, title: '', note: `echoed ${SECRET}` } : p));
+    const secret = await test(base);
+    expect(secret).toMatchObject({ ok: false, raw: first });
+    expect(secret).not.toHaveProperty('stoppedOn');
+    expect(JSON.stringify(secret)).not.toContain(SECRET);
+    // A script's records are not those the source sent: none is named as the one it stopped on.
+    answer = posts.map((p, i) => (i === 101 ? { ...p, title: '' } : p));
+    const converted = await test({
+      ...asked,
+      converter: 'export function convert(items) { return items.map((i) => ({ externalId: i.id, title: i.title })); }'
+    });
+    expect(converted).toMatchObject({ ok: false, raw: first });
+    expect(converted).not.toHaveProperty('stoppedOn');
+    // Nor does a failure that names no one record.
+    answer = posts.map((p, i) => (i === 101 ? { ...p, id: 'post-1' } : p));
+    const twice = await test(base);
+    expect(twice.ok === false && twice.message).toMatch(/two records have the same ID/);
+    expect(twice).not.toHaveProperty('stoppedOn');
+  });
+
   it('names the terms the records name that a grouping lacks, never one of the user’s secrets (#3038)', async () => {
     const dishes = [
       { id: 1, name: 'Soup', course: 'Starters' },

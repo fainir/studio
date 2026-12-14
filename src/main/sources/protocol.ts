@@ -4,7 +4,7 @@
  * fetches. Nothing here is the project's: the worker is given a source's settings and the secrets they name, and
  * nothing else.
  */
-import type { SourceReply } from '@shared/api';
+import type { SourceReply, SourceStoppedOn } from '@shared/api';
 import type { SourceTable } from '@shared/csv-source';
 import type { FeedChoice } from '@shared/feed-source';
 import type { RichText, SourceConfig, SourceMapping } from '@shared/types';
@@ -335,7 +335,8 @@ export type SyncReply =
    * A failed sample's `raw`: the first few records as the source sent them, when it answered before the failure. Its
    * `reply`: a REST or GraphQL reply with no list of records where the settings say, shortened (reply-preview.ts). Its
    * `table`: the table a sheet's records were read from, when they were (#4556), so its columns can be chosen. Its
-   * `feeds`: the feeds a website's page names, when it was read (#4557), so another can be chosen.
+   * `feeds`: the feeds a website's page names, when it was read (#4557), so another can be chosen. Its `stoppedOn`: the
+   * record its mapping refused, as the source sent it, when the failure names one (#6232).
    */
   | {
       id: number;
@@ -346,7 +347,16 @@ export type SyncReply =
       reply?: SourceReply;
       table?: SourceTable;
       feeds?: FeedChoice;
+      stoppedOn?: StoppedOn;
     };
+
+export type StoppedOn = SourceStoppedOn;
+
+export function isStoppedOn(v: unknown): v is StoppedOn {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+  const { index } = v as Partial<StoppedOn>;
+  return Number.isSafeInteger(index) && (index as number) >= 0 && (index as number) < MAX_RECORDS && Object.hasOwn(v, 'record');
+}
 
 /**
  * Whether a worker's report of dropped links is one, for a reply of `total` records read by a converter or not: a

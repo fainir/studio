@@ -183,6 +183,64 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(errors).toEqual([]);
   });
 
+  it('shows the record a failed Test stopped on with the first few, even past them (#6232)', async () => {
+    const posts = Array.from({ length: 3 }, (_, i) => ({ id: `post-${i + 1}`, title: `Post ${i + 1}` }));
+    await answer({
+      ok: false,
+      code: 'invalid',
+      message: '“Posts” could not be tested: record 102’s published date at published_at is not a date written YYYY-MM-DD.',
+      raw: posts,
+      stoppedOn: { index: 101, record: { id: 'post-102', title: 'Post 102', published_at: 'date to be set' } }
+    });
+    await testOnce();
+    await page.getByTestId('source-status').getByRole('button', { name: 'See the records the source sent' }).click();
+    await expect.poll(focused).toBe(await records().getByRole('heading').getAttribute('id'));
+    expect(await note()).toContain('The first 3 records the source sent at this test, and record 102, which the test stopped on,');
+    const folds = records().locator('.sd-records > *');
+    expect(await folds.count()).toBe(4);
+    const last = folds.nth(3);
+    expect(await last.textContent()).toContain('Record 102');
+    expect(await last.textContent()).toContain('Test stopped here');
+    // Open, so its date is there to read without a click.
+    expect(await last.getByText('date to be set').isVisible()).toBe(true);
+    // One among the first few is marked where it is, and no record is added.
+    await answer({ ...refused(posts), stoppedOn: { index: 1, record: posts[1] } });
+    await testOnce();
+    expect(await folds.count()).toBe(3);
+    expect(await note()).toContain('The test stopped on record 2.');
+    expect(await folds.nth(1).textContent()).toContain('Test stopped here');
+    expect(await folds.nth(0).textContent()).not.toContain('Test stopped here');
+    // Closed, then refused again by the next Test: it opens again, as the record that Test stopped on.
+    await folds.nth(1).locator('summary').click();
+    expect(await folds.nth(1).getByText('post-2').isVisible()).toBe(false);
+    await answer({ ...refused(posts), stoppedOn: { index: 1, record: posts[1] } });
+    await testOnce();
+    await expect.poll(() => folds.nth(1).getByText('post-2').isVisible()).toBe(true);
+    // The first few withheld (one holds a secret), the record refused is still shown, on its own.
+    await answer({ ...refused(), stoppedOn: { index: 101, record: { id: 'post-102', published_at: 'date to be set' } } });
+    await testOnce();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    expect(await folds.count()).toBe(1);
+    expect(await note()).toContain('Record 102, which the test stopped on, as the source sent it at this test.');
+    expect(await folds.nth(0).getByText('date to be set').isVisible()).toBe(true);
+    expect(await folds.nth(0).textContent()).toContain('Test stopped here');
+    // A script that stopped on its records keeps them shown through its repair; a mapping Test that shows only the
+    // record it refused then takes their place, and a later Test of the script shows no empty list in it.
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    await answer(stopped(posts));
+    await testOnce();
+    expect(await folds.count()).toBe(3);
+    await page.getByRole('radio', { name: 'Detail by detail' }).check();
+    await answer({ ...refused(), stoppedOn: { index: 101, record: { id: 'post-102' } } });
+    await testOnce();
+    expect(await folds.count()).toBe(1);
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    await answer(stopped());
+    await testOnce();
+    expect(await records().count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
   it('takes the person to them from the footer when the mapping could not read them (#3038)', async () => {
     await answer(refused(VENDORS));
     await testOnce();
