@@ -182,6 +182,17 @@ describe('a tag using an old tag’s address again', () => {
     }
   });
 
+  it('says nothing while the website is a holding page, which answers every address', () => {
+    const held = (s: ProjectState) => run(s, { type: 'site.update', visibility: 'coming-soon' } as EditOperation);
+    const before = websitePrint(held(reused()));
+    const after = websitePrint(held(assigned(reused())));
+    expect(unexportedChanges(before, after)!.shared.filter((p) => p.kind === 'address')).toEqual([]);
+    // Opened to visitors, the address is taken over with it.
+    expect(unexportedChanges(after, websitePrint(assigned(reused())))!.shared).toContainEqual(
+      expect.objectContaining({ kind: 'address', route: CITY })
+    );
+  });
+
   it('takes over only the pages the new archive has', () => {
     const later = `${CITY}page/2/`;
     const s = structuredClone(assigned(reused()));

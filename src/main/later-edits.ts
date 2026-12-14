@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { publishedState, websiteRedirects } from '@engine/published-state';
 import { eachStateDay } from '@shared/generation-day';
 import { holderName } from '@shared/redirects';
+import { holdingMode } from '@shared/site-visibility';
 import type { UnexportedChanges, WebsiteChanges } from '@shared/api';
 import type { AssetRecord, CollectionDoc, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';
@@ -138,7 +139,8 @@ function printOf(state: ProjectState): WebsitePrint {
     if (!asset || typeof asset !== 'object') continue;
     print[`asset:${id}`] = { h: digestOf(asset, assetPart), n: asset.name, ...(asset.kind === 'font' ? { f: true as const } : {}) };
   }
-  for (const { from, by } of websiteRedirects(state).overruled) {
+  // In Coming soon or Maintenance the holding page answers every address, whatever has it in the project.
+  for (const { from, by } of holdingMode(state.site) ? [] : websiteRedirects(state).overruled) {
     // Only what visitors get in place of the redirect: a file says so in Project health, and a draft gives them nothing.
     if (by.kind === 'file' || (by.kind === 'entry' && by.draft)) continue;
     const what =
