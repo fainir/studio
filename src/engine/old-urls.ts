@@ -29,6 +29,10 @@ import { isDraftPage } from './published-state';
 
 const lower = (s: string) => s.toLowerCase();
 
+/** Whether the page or entry `r` leads to is gone, as a merge or a hand edit may leave it: it holds no address then. */
+const leadsNowhere = (state: ProjectState, r: SiteRedirect): boolean =>
+  r.pageId !== undefined ? !Object.hasOwn(state.pages, r.pageId) : r.entryId !== undefined && !findEntry(state, r.entryId);
+
 /** Whether the page or entry `r` leads to is at `at` itself: the commonest reason an address needs no redirect. */
 function leadsHome(state: ProjectState, r: SiteRedirect, at: string): boolean {
   if (r.pageId !== undefined) return Object.hasOwn(state.pages, r.pageId) && lower(String(state.pages[r.pageId]?.route)) === lower(at);
@@ -105,6 +109,7 @@ export function settleOldUrls(state: ProjectState, { read = false }: { read?: bo
   const free = (r: SiteRedirect, at: string) =>
     !kept.has(lower(at)) &&
     !redirectSourceProblem(at) &&
+    !leadsNowhere(state, r) &&
     !leadsHome(state, r, at) &&
     (fits ??= placeFinder(state))(r, at) &&
     !leadsRound(r, at);

@@ -4726,14 +4726,13 @@ export function planOperations(
   };
   /**
    * An old address the website has no address for only because of the folder it is published in now, if any: kept set
-   * aside (SiteRedirect.oldUrl), so it works once the website is published where it can. Not while the website is in
-   * the old site's own folder, where what is lost is lost for good. One already the address of what it leads to
+   * aside (SiteRedirect.oldUrl), so it works once the website is published where it can. One already the address of what it leads to
    * (`matched`) is kept too while no Public URL says which folder that is, as the address moves with the folder.
    */
   const asides: EditOperation[] = [];
   type AsideTarget = { pageId: string } | { entryId: string } | { to: string; archiveOf?: string };
   const aside = (path: string | undefined, target: AsideTarget, matched = false) => {
-    if (!inFolder || !path || plan.mount === home || (matched && !plan.unplaced)) return;
+    if (!inFolder || !path || (matched && !plan.unplaced)) return;
     const under = lower(path).startsWith(`${lower(home)}/`) ? path.slice(0, home.length) : '';
     const rest = path.slice(under.length);
     const route = normalizeRoute(rest, { oldAddress: true });

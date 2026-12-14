@@ -235,6 +235,13 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     // One the export spells otherwise than the site's own folder is kept as it spells it.
     const cased = await imported(site(), 'https://harbourkitchen.example/News', 'https://harbourkitchen.example/news/supper/');
     expect(rulesOf(publish(cased, 'https://harbourkitchen.example/news'))).toContain('/news/supper/ /news/blog/first-supper/ 301');
+    // Set aside too, while the Public URL has the site's own spelling.
+    const other = await imported(
+      publish(site(), 'https://harbourkitchen.example/News'),
+      'https://harbourkitchen.example/News',
+      'https://harbourkitchen.example/news/supper/'
+    );
+    expect(rulesOf(publish(other, 'https://harbourkitchen.example/news'))).toContain('/news/supper/ /news/blog/first-supper/ 301');
   });
 
   it('works at a draft page’s address until it is published, whichever came first', async () => {
@@ -378,6 +385,10 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     edit('pages/pg_salt0001.json', { route: '/salt/' });
     edit('site.json', { redirects: [{ ...there, from: twin, oldUrl: twin, to: '/about/' }, there] });
     expect((await read()).site.redirects!.map((r) => r.from)).toEqual([twin, '/tag/salt/']);
+    // But not for a page that is gone.
+    const gone = { from: '/tag/salt/', oldUrl: there.oldUrl, pageId: 'pg_gone0001' };
+    edit('site.json', { redirects: [{ ...there, from: twin, oldUrl: twin, to: '/about/' }, gone] });
+    expect((await read()).site.redirects!.map((r) => r.from)).toEqual(['/tag/salt/', there.oldUrl]);
     // A page with no address is still read, for the author to be told of it.
     edit('pages/pg_salt0001.json', { route: null });
     expect((await read()).pages.pg_salt0001.route).toBeNull();
