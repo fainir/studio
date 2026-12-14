@@ -3,9 +3,11 @@
  * no field for it, so Project health says where it is set and how to repair it, never to use a Section list the
  * placement doesn't have. A link the placement fills in keeps the placement's own advice.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createElement, type Context, type FunctionComponent } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { EditOperation } from '@shared/ops';
-import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, LinkValue, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
@@ -122,5 +124,55 @@ describe('a link to a missing section that a component’s design sets', () => {
     const hero = placed(plain, 'hero.split').id;
     const linked = run(plain, { type: 'instance.setProp', owner: home, nodeId: hero, prop: 'primaryLink', value: { type: 'anchor', target: 'nowhere' } });
     expect(missing(linked).map((d) => d.message)).toEqual([expect.stringMatching(/in the link’s Section list\.$/)]);
+  });
+});
+
+/** Renderer code, outside the Node type-check project: loaded by path at run time. */
+const EDITOR = '../../src/renderer/src/panels/prop-editors/link-editor';
+const STORE = '../../src/renderer/src/store';
+let LinkEditor: FunctionComponent<{ value: LinkValue; state: ProjectState; onChange: () => void; everywhere?: boolean }>;
+let StoreViewContext: Context<unknown>;
+let getState: () => Record<string, unknown>;
+
+beforeAll(async () => {
+  ({ LinkEditor } = (await import(/* @vite-ignore */ EDITOR)) as { LinkEditor: typeof LinkEditor });
+  const store = (await import(/* @vite-ignore */ STORE)) as {
+    StoreViewContext: typeof StoreViewContext;
+    useStore: { getState: typeof getState };
+  };
+  ({ StoreViewContext } = store);
+  getState = store.useStore.getState;
+});
+
+describe('the design’s link, in Edit everywhere', () => {
+  /** The editor as Edit everywhere shows it for the design, read through a view of the store as a panel's is. */
+  const render = (state: ProjectState, definitionId: string) => {
+    const view = { ...getState(), pageId: state.site.homePageId, definitionMode: { definitionId, returnPageId: state.site.homePageId } };
+    const store = { getState: () => view, getInitialState: () => view, subscribe: () => () => {} };
+    return renderToStaticMarkup(
+      createElement(
+        StoreViewContext.Provider,
+        { value: store },
+        createElement(LinkEditor, { value: { type: 'anchor', target: 'visit' }, state, onChange: () => {}, everywhere: true })
+      )
+    );
+  };
+
+  it('says what the fixed section means, names the placing pages without it, and how to change it', () => {
+    const { s, def } = invitation();
+    const about = pageNamed(s, 'About');
+    placeOn(s, about.id, def);
+    const html = render(s, def.id);
+    expect(html).toContain('>#visit</span>');
+    const hint = /<div class="field-hint" id="([^"]+)" data-design-section="true">([^<]*)<\/div>/.exec(html);
+    expect(hint?.[2]).toBe(
+      'Each placement goes to the section with the ID “visit” on its own page. Home and About have no such section, so the link does nothing there. Give a section that ID where it’s missing, or choose Page to link to one page’s section.'
+    );
+    // The kind of link, and the fixed section, are described by it.
+    expect(html.match(new RegExp(`aria-describedby="${hint![1]}"`, 'g'))).toHaveLength(2);
+    // Home gets the section: About alone is named.
+    const grid = placed(s, 'features.grid');
+    const given = run(s, { type: 'node.setContent', owner: pageOwner(s.site.homePageId), nodeId: grid.id, field: 'anchor', value: 'visit' });
+    expect(render(given, def.id)).toContain('About has no such section, so the link does nothing there.');
   });
 });

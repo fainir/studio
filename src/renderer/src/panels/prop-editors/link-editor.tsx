@@ -14,6 +14,7 @@ import { withCount, countable } from '@shared/link-count';
 import { LinkCountControls } from '../../components/LinkCountControls';
 import { sharedPageIds, pageIds } from '@generator/checks';
 import { isDraftPage } from '@engine/published-state';
+import { instancesOf } from '@engine/tree';
 import { sectionOptions } from '../../lib/sections';
 import { hasDetailPages, findEntry } from '@shared/collections';
 import { listedInFeed, RSS_HREF } from '@shared/rss-files';
@@ -26,6 +27,9 @@ import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { isLibraryDocument, isLinkedFile, documentDetails } from '../../lib/documents';
 import { CountsLinks, DraftStops } from './shared';
 import { DocumentPicker, SectionPicker } from './media-editors';
+
+/** "Home", "Home and About", "Home, About and Contact". */
+const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? ''));
 
 /** Whether a record has any key, without listing them. */
 const hasAny = (o: object | undefined): boolean => {
@@ -166,6 +170,14 @@ export function LinkEditor({
   // a feed link still waits for before it goes anywhere.
   const anyFeed = useMemo(() => Object.values(state.collections ?? {}).some((c) => listedInFeed(c?.settings)), [state.collections]);
   const feedGap = useMemo(() => (type === 'feed' && !pending ? siteFeedGap(state) : null), [state, type, pending]);
+  // A design's section "on this page" (#6046): which of the pages placing the design have no section with its ID.
+  const designId = useStore((s) => s.definitionMode?.definitionId);
+  const designSection = everywhere && type === 'anchor' && !pending ? v.target : '';
+  const sectionlessPages = useMemo(() => {
+    if (!designSection || !designId) return [];
+    const ids = new Set(instancesOf(state, designId).flatMap((p) => (p.owner.kind === 'page' ? [p.owner.id] : [])));
+    return [...ids].filter((id) => state.pages[id] && !pageIds(state, id).has(designSection)).map((id) => state.pages[id].title);
+  }, [state, designId, designSection]);
   // A scheduled entry is marked until its time (#6021), and no longer once that has come.
   useScheduleTick();
   const lastEntry = useRef<string | null>(null);
@@ -294,7 +306,7 @@ export function LinkEditor({
               : named('Link type')
           }
           aria-invalid={(invalid && !pending) || undefined}
-          aria-describedby={[describedBy, feedGap ? missingId : ''].filter(Boolean).join(' ') || undefined}
+          aria-describedby={[describedBy, feedGap || designSection ? missingId : ''].filter(Boolean).join(' ') || undefined}
           onChange={(e) => pickType(e.target.value as LinkValue['type'])}
         >
           <option value="none">No link</option>
@@ -454,10 +466,19 @@ export function LinkEditor({
                   )}
                 </>
               ) : type === 'anchor' && everywhere ? (
-                // A design's section "on this page" is one every page placing it must have: shown, not re-picked here.
-                <span className="insp-link-fixed" id={destId}>
-                  #{target}
-                </span>
+                // A design's section "on this page" is one every page placing it must have: shown, not re-picked here,
+                // with what that means and how to change it, since no list of one page's sections fits every placement.
+                <>
+                  <span className="insp-link-fixed" id={destId} aria-describedby={missingId}>
+                    #{target}
+                  </span>
+                  <div className="field-hint" id={missingId} data-design-section>
+                    {`Each placement goes to the section with the ID “${target}” on its own page.`}
+                    {sectionlessPages.length > 0 &&
+                      ` ${listed(sectionlessPages)} ${sectionlessPages.length > 1 ? 'have' : 'has'} no such section, so the link does nothing there.`}
+                    {' Give a section that ID where it’s missing, or choose Page to link to one page’s section.'}
+                  </div>
+                </>
               ) : type === 'anchor' ? (
                 <SectionPicker
                   state={state}
