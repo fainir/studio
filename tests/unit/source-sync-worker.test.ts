@@ -89,6 +89,26 @@ describe('the sync worker client', () => {
     expect((await refused(sent, { mode: 'inspect' })).raw).toBeUndefined();
   });
 
+  it('passes on the record a failed sample stopped on, and only a sample’s (#6232)', async () => {
+    const stopped = (stoppedOn: unknown, req: Partial<SyncRequest> = { mode: 'sample' }) =>
+      createSyncRunner(
+        fakeWorker((m, w) =>
+          w.reply({ id: m.id, ok: false, code: 'invalid', detail: 'record 102 has no title at title', raw: [], stoppedOn } as SyncReply)
+        ).spawn
+      )
+        .run('Team', { ...request, ...req })
+        .then(
+          () => expect.unreachable('the sample was refused'),
+          (e: unknown) => e as SyncError
+        );
+    const record = { id: 'post-102', title: '' };
+    expect((await stopped({ index: 101, record })).stoppedOn).toEqual({ index: 101, record });
+    for (const wrong of [{ index: -1, record }, { index: 1.5, record }, { index: 5000, record }, { index: 101 }, [101, record], 'post-102'])
+      expect((await stopped(wrong)).stoppedOn).toBeUndefined();
+    expect((await stopped({ index: 101, record }, {})).stoppedOn).toBeUndefined();
+    expect((await stopped({ index: 101, record }, { mode: 'sync' })).stoppedOn).toBeUndefined();
+  });
+
   it('sends a failed sample’s records as the source sent them, only once it answered (#2247)', async () => {
     const adapter = (items: () => Promise<unknown[]>): SourceAdapter =>
       ({ origin: () => 'https://example.test', items }) as unknown as SourceAdapter;
@@ -98,8 +118,14 @@ describe('the sync worker client', () => {
         { id: 1, adapter: 'fixture', config: {}, secrets: {}, known: {}, mode },
         { adapters: { fixture: adapter(items) }, fetchImage: async () => expect.unreachable('a sample fetches no picture') }
       );
-    expect(await sample(async () => sent)).toMatchObject({ ok: false, code: 'invalid', raw: sent.slice(0, 3) });
+    expect(await sample(async () => sent)).toMatchObject({
+      ok: false,
+      code: 'invalid',
+      raw: sent.slice(0, 3),
+      stoppedOn: { index: 0, record: sent[0] }
+    });
     expect(await sample(async () => sent, 'sync')).not.toHaveProperty('raw');
+    expect(await sample(async () => sent, 'sync')).not.toHaveProperty('stoppedOn');
     expect(await sample(async () => [])).toMatchObject({ ok: true, raw: [] });
     expect(
       await sample(async () => {
@@ -131,6 +157,21 @@ describe('the sync worker client', () => {
     // A record too large to show is said by its size, never walked.
     const wide = await sample(async () => [{ vendor_uuid: 'v-1', list: Array.from({ length: 300_000 }, () => 0) }]);
     expect(wide).toMatchObject({ ok: false, raw: [expect.stringMatching(/^\(This record is \d+ KB, too large to show here\.\)$/)] });
+    // The record refused past the first few is shown as they are: too large to show is said by its size (#6232).
+    const named = Array.from({ length: 5 }, (_, i) => ({ id: `v-${i + 1}`, title: `Vendor ${i + 1}` }));
+    const past = await runSync(
+      { id: 1, adapter: 'fixture', config: {}, secrets: {}, known: {}, mode: 'sample', mapping: { externalId: 'id', title: 'title' } },
+      {
+        adapters: { fixture: adapter(async () => [...named, { id: 'v-6', list: Array.from({ length: 300_000 }, () => 0) }]) },
+        fetchImage: async () => expect.unreachable('a sample fetches no picture')
+      }
+    );
+    expect(past).toMatchObject({
+      ok: false,
+      detail: expect.stringMatching(/record 6 has no title/),
+      raw: named.slice(0, 3),
+      stoppedOn: { index: 5, record: expect.stringMatching(/^\(This record is \d+ KB, too large to show here\.\)$/) }
+    });
   });
 
   it('passes on the links whose words alone were kept, and refuses a report of them that is not one (#1426)', async () => {
