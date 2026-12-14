@@ -174,7 +174,7 @@
     max-width: 14px;
     aspect-ratio: 1;
     transform: translateY(-30%) rotate(-45deg);
-    border-radius: 50% 50% 50% 0;
+    border-radius: 50% 50% 50% 0; /* physical: the pin's point, turned to face down in either reading direction */
     background: var(--sp-ink);
   }
   /* Its outline is drawn over its browser bar, so the ring stays whole. */
