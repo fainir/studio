@@ -2,8 +2,9 @@ import { placeholderHost } from './public-url';
 
 /**
  * Hosted payment links (#5508): a button or link that hands the visitor to a checkout page a payment provider hosts
- * (a Stripe Payment Link, a PayPal payment link or invoice, a Square payment link or a Gumroad product), so a small
- * business can take a deposit, an invoice or a single sale without a store. The site holds nothing but the address: no
+ * (a Stripe Payment Link, a PayPal payment link or invoice, a Square payment link, a Gumroad product, or a creator's
+ * Ko-fi or Buy Me a Coffee page), so a small business or a creator can take a deposit, an invoice, a tip or a single
+ * sale without a store. The site holds nothing but the address: no
  * cart, no keys, no script of the provider's.
  *
  * An address is read for what it is, never fetched. Only an https:// address on one of the providers' own checkout
@@ -12,14 +13,16 @@ import { placeholderHost } from './public-url';
  * can be laid out before the real link exists, and Project health says so before the site goes out.
  */
 
-export type PaymentProvider = 'stripe' | 'paypal' | 'square' | 'gumroad';
+export type PaymentProvider = 'stripe' | 'paypal' | 'square' | 'gumroad' | 'kofi' | 'buymeacoffee';
 
 /** The providers' names as authors know them, in the order the editor lists them. */
 export const PAYMENT_PROVIDERS: Record<PaymentProvider, string> = {
   stripe: 'Stripe',
   paypal: 'PayPal',
   square: 'Square',
-  gumroad: 'Gumroad'
+  gumroad: 'Gumroad',
+  kofi: 'Ko-fi',
+  buymeacoffee: 'Buy Me a Coffee'
 };
 
 /** The longest price label a payment link keeps (`USD 50 deposit`, `From €120`). */
@@ -44,7 +47,7 @@ export const paymentLinkUsable = (c: PaymentLinkCheck): boolean => c.status === 
 
 // Words that stand in for the real link's identifier: a whole path segment, never part of an opaque ID.
 const STAND_IN =
-  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your|your[-_]?(?:link|checkout|button|invoice|url|id|code|slug|handle|store|shop|product|item|email|account|name)|your[-_][a-z0-9_-]*[-_](?:link|checkout|button|invoice|url|id|code|slug|handle|store|shop|product|item|email|account|name)|link[-_]?id|id|\.{2,}|…)$/i;
+  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your|your[-_]?(?:link|checkout|button|invoice|url|id|code|slug|handle|store|shop|product|item|email|account|name|username|user|page|creator|extra)|your[-_][a-z0-9_-]*[-_](?:link|checkout|button|invoice|url|id|code|slug|handle|store|shop|product|item|email|account|name|username|page|extra)|username|link[-_]?id|id|\.{2,}|…)$/i;
 // Template braces or angle brackets someone forgot to fill in: `{LINK_ID}`, `<your-link>`, `%7Bid%7D`.
 const TEMPLATE = /[{}<>]|%7B|%7D|%3C|%3E/i;
 
@@ -66,6 +69,27 @@ const subdomainOf = (host: string, domain: string): string | null => {
   const label = host.slice(0, -domain.length - 1);
   return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label) ? label : null;
 };
+
+// Ko-fi and Buy Me a Coffee take a tip on the creator's own page, at the root of the site, beside the site's own pages
+// (its home page aside, which has no segment): these are those pages' names, never a creator's.
+const KOFI_PAGES = new Set(
+  (
+    'about account api art blog c community contact cookies creators discord discover explore faq features feed gallery gold help ' +
+    'home identity login manage messages pricing privacy qrcode register s search settings shop signin signup summary support ' +
+    'terms widget widgets'
+  ).split(' ')
+);
+const BMC_PAGES = new Set(
+  (
+    'about api app apps auth blog brand contact dashboard developers e email-coffee explore explore-creators extras faq features ' +
+    'help home login mcp membership oauth posts press pricing privacy privacy-policy register resources search settings signin ' +
+    'signup studio terms widget'
+  ).split(' ')
+);
+
+/** Whether a root path segment is a creator's handle: none of the site's own pages, nor a file (`robots.txt`). */
+const creatorHandle = (segment: string, sitePages: Set<string>) =>
+  !!segment && !sitePages.has(segment.toLowerCase()) && !/\.[a-z0-9]+$/i.test(segment);
 
 /**
  * The provider whose checkout `host` and `path` are, the identifying path segments it reads, and whether it is a test
@@ -119,6 +143,25 @@ function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids:
   const creator = subdomainOf(host, 'gumroad.com');
   if (creator) return lower[0] === 'l' && second ? { provider: 'gumroad', ids: [creator, second] } : null;
   if (host === 'gum.co') return first ? { provider: 'gumroad', ids: [first] } : null;
+  // Ko-fi: a creator's page (the tip form), its shop, commissions and membership tabs, a shop item (/s/<id>), a
+  // commission (/c/<id>) or a membership's checkout (/summary/<id>).
+  if (host === 'ko-fi.com' || host === 'www.ko-fi.com') {
+    if (lower[0] === 's' || lower[0] === 'c' || lower[0] === 'summary')
+      return path.length === 2 ? { provider: 'kofi', ids: [second] } : null;
+    if (!creatorHandle(first, KOFI_PAGES)) return null;
+    const tab = path.length === 1 || (path.length === 2 && ['shop', 'commissions', 'tiers'].includes(lower[1]));
+    // A shop's category (/<handle>/shop/<category>) is the shop, narrowed.
+    return tab || (path.length === 3 && lower[1] === 'shop') ? { provider: 'kofi', ids: [first] } : null;
+  }
+  // Buy Me a Coffee: a creator's page (the support form), its extras, membership and commissions tabs, a digital
+  // extra (/<handle>/e/<id>), or the bmc.link and coff.ee short links that lead to a creator's page.
+  if (host === 'buymeacoffee.com' || host === 'www.buymeacoffee.com') {
+    if (!creatorHandle(first, BMC_PAGES)) return null;
+    if (lower[1] === 'e') return path.length === 3 ? { provider: 'buymeacoffee', ids: [first, third] } : null;
+    const tab = path.length === 1 || (path.length === 2 && ['extras', 'membership', 'commissions'].includes(lower[1]));
+    return tab ? { provider: 'buymeacoffee', ids: [first] } : null;
+  }
+  if (host === 'bmc.link' || host === 'coff.ee') return path.length === 1 ? { provider: 'buymeacoffee', ids: [first] } : null;
   return null;
 }
 

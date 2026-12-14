@@ -80,6 +80,24 @@ describe('which addresses are checkout links', () => {
     ['gumroad', 'https://gumroad.com/l/field-guide'],
     ['gumroad', 'https://gum.co/fieldguide'],
     ['gumroad', 'https://riverside.gumroad.com/l/your-guide'],
+    ['kofi', 'https://ko-fi.com/riversidestudio'],
+    ['kofi', 'https://www.ko-fi.com/riversidestudio/'],
+    ['kofi', 'https://ko-fi.com/riversidestudio/shop'],
+    ['kofi', 'https://ko-fi.com/riversidestudio/shop/prints'],
+    ['kofi', 'https://ko-fi.com/riversidestudio/commissions'],
+    ['kofi', 'https://ko-fi.com/riversidestudio/tiers'],
+    ['kofi', 'https://ko-fi.com/s/103a137148'],
+    ['kofi', 'https://ko-fi.com/c/3a952ae5bb'],
+    ['kofi', 'https://ko-fi.com/summary/1ba09790-2552-449c-b4ef-0c2ca7ddbbb2'],
+    ['buymeacoffee', 'https://buymeacoffee.com/riversidestudio'],
+    ['buymeacoffee', 'https://www.buymeacoffee.com/riversidestudio'],
+    ['buymeacoffee', 'https://buymeacoffee.com/riversidestudio/e/26895'],
+    ['buymeacoffee', 'https://www.buymeacoffee.com/riversidestudio/e/75725'],
+    ['buymeacoffee', 'https://buymeacoffee.com/riversidestudio/extras'],
+    ['buymeacoffee', 'https://buymeacoffee.com/riversidestudio/membership'],
+    ['buymeacoffee', 'https://buymeacoffee.com/riversidestudio/commissions'],
+    ['buymeacoffee', 'https://bmc.link/riversidestudio'],
+    ['buymeacoffee', 'https://coff.ee/riversidestudio'],
     ['stripe', 'HTTPS://BUY.STRIPE.COM/9AQ5mN1gH2']
   ])('a %s checkout: %s', (provider, address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'ok', provider });
@@ -139,11 +157,65 @@ describe('which addresses are checkout links', () => {
     'https://www.paypal.com/ncp/payment/',
     'https://square.link/x/AbCdEf12',
     'https://checkout.square.site/merchant/ML123',
-    'https://shop.riverside.com/checkout'
+    'https://shop.riverside.com/checkout',
+    'https://ko-fi.com/',
+    'https://ko-fi.com/explore',
+    'https://ko-fi.com/Login',
+    'https://ko-fi.com/manage/settings',
+    'https://ko-fi.com/account/login',
+    'https://ko-fi.com/settings',
+    'https://ko-fi.com/help',
+    'https://ko-fi.com/robots.txt',
+    'https://ko-fi.com/s',
+    'https://ko-fi.com/s/103a137148/extra',
+    'https://ko-fi.com/riversidestudio/posts',
+    'https://ko-fi.com/riversidestudio/gallery',
+    'https://help.ko-fi.com/hc/en-us',
+    'https://ko-fi.com.evil.io/riversidestudio',
+    'https://kofi.com/riversidestudio',
+    'https://buymeacoffee.com/',
+    'https://buymeacoffee.com/login',
+    'https://buymeacoffee.com/faq',
+    'https://buymeacoffee.com/explore-creators',
+    'https://buymeacoffee.com/app/settings',
+    'https://buymeacoffee.com/e/26895',
+    'https://buymeacoffee.com/riversidestudio/e',
+    'https://buymeacoffee.com/riversidestudio/posts',
+    'https://buymeacoffee.com/riversidestudio/thank-you',
+    'https://help.buymeacoffee.com/en/articles/1',
+    'https://buymeacoffee.com.evil.io/riversidestudio',
+    'https://bmc.link/',
+    'https://coff.ee/',
+    'https://bmc.link.evil.io/riversidestudio'
   ])('refuses an address that is no provider’s checkout: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsupported' });
-    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square or Gumroad/);
+    expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Ko-fi or Buy Me a Coffee/);
   });
+
+  it.each([
+    ['kofi', 'https://ko-fi.com/yourname'],
+    ['kofi', 'https://ko-fi.com/your-username'],
+    ['kofi', 'https://ko-fi.com/USERNAME/shop'],
+    ['kofi', 'https://ko-fi.com/s/YOUR_ITEM_ID'],
+    ['kofi', 'https://ko-fi.com/c/xxxx'],
+    ['kofi', 'https://ko-fi.com/summary/{uuid}'],
+    ['buymeacoffee', 'https://buymeacoffee.com/yourpage'],
+    ['buymeacoffee', 'https://buymeacoffee.com/<username>'],
+    ['buymeacoffee', 'https://buymeacoffee.com/yourusername/e/26895'],
+    ['buymeacoffee', 'https://buymeacoffee.com/riversidestudio/e/ID'],
+    ['buymeacoffee', 'https://buymeacoffee.com/riversidestudio/e/000'],
+    ['buymeacoffee', 'https://bmc.link/your_handle'],
+    ['buymeacoffee', 'https://coff.ee/replace-me']
+  ])('flags a %s stand-in: %s', (provider, address) => {
+    expect(checkPaymentLink(address)).toEqual({ status: 'placeholder', provider });
+  });
+
+  it.each(['http://ko-fi.com/riversidestudio', 'http://bmc.link/riversidestudio', '//buymeacoffee.com/riversidestudio'])(
+    'refuses a creator page that isn’t https: %s',
+    (address) => {
+      expect(checkPaymentLink(address)).toEqual({ status: 'unsafe' });
+    }
+  );
 
   it('names the supported providers in the link schema an edit is written against', () => {
     const schema = JSON.stringify(z.toJSONSchema(OPERATION_SCHEMAS['component.upsert'], { unrepresentable: 'any', io: 'input' }));
