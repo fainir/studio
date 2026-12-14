@@ -157,7 +157,7 @@ describe('changing a section’s Anchor ID', () => {
   });
 
   it('takes redirects to the section with it, leaves those to another page’s, and refuses one through another address', () => {
-    const { s, home, visit } = site();
+    const { s, home, about, visit } = site();
     const t = structuredClone(s);
     t.site.redirects = [
       { from: '/hours/', to: '/?from=old#visiting-hours' },
@@ -171,6 +171,10 @@ describe('changing a section’s Anchor ID', () => {
       { from: '/gallery/', to: '/#top' }
     ]);
     // An address that is no page's may lead here through another redirect: it is not moved blindly.
+    // One through an address that leads to another page goes to that page's section, and is left.
+    const other = structuredClone(t);
+    other.site.redirects.push({ from: '/staff/', to: '/old-about/#visiting-hours' }, { from: '/old-about/', pageId: about });
+    expect(run(other, rename).site.redirects.slice(3)).toEqual(other.site.redirects.slice(3));
     t.site.redirects.push({ from: '/opening/', to: '/old-home/#visiting-hours' }, { from: '/old-home/', pageId: home });
     expect(() => run(t, rename)).toThrow(/^the old address \/opening\/ goes to “#visiting-hours” from more than this page/);
   });
