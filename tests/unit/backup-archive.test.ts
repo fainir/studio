@@ -714,6 +714,38 @@ describe('keeping the number of backups set', () => {
 });
 
 describe('the records of every project’s backups', () => {
+  it('give a moved project’s record to its new folder, never over one that folder has of its own (#6364)', async () => {
+    const file = join(temp('store'), 'project-backups.json');
+    const store = new BackupStore(() => file);
+    const record = (folder: string) => ({
+      folder,
+      intervalHours: 24,
+      keep: 7,
+      lastAt: 5,
+      failure: null,
+      pruneProblem: null,
+      pending: true,
+      files: [{ folder, name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+    });
+    const was = backupKey('p1', '/clients/mill-road');
+    const now = backupKey('p1', '/delivered/mill-road');
+    await store.update(was, () => record('/Volumes/Backup'));
+    expect(await store.move(was, now)).toBe(true);
+    // Written: the next app run reads it at the new folder alone.
+    const read = new BackupStore(() => file);
+    expect(await read.get(now)).toEqual(record('/Volumes/Backup'));
+    expect(await read.get(was)).toBeNull();
+    // Nothing kept for the folder it came from: nothing moves.
+    expect(await store.move(was, backupKey('p1', '/elsewhere'))).toBe(false);
+    expect(await store.get(backupKey('p1', '/elsewhere'))).toBeNull();
+    // A folder with a record of its own keeps it, and the other stays where it was.
+    const other = backupKey('p1', '/other/mill-road');
+    await store.update(other, () => record('/Volumes/Other'));
+    expect(await store.move(now, other)).toBe(false);
+    expect(await new BackupStore(() => file).get(other)).toEqual(record('/Volumes/Other'));
+    expect(await new BackupStore(() => file).get(now)).toEqual(record('/Volumes/Backup'));
+  });
+
   it('are never taken as none when their file couldn’t be read, so no change writes over the others', async () => {
     const dir = temp('store');
     const file = join(dir, 'project-backups.json');
