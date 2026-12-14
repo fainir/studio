@@ -383,8 +383,14 @@ function readTag(src: string, from: number): { attrs: Map<string, string> | null
     while (/\s/.test(src[i] ?? '')) i++;
     if (src[i] === '>') return { attrs, end: i + 1 };
     if (src.startsWith('/>', i)) return { attrs: null, end: i + 2 };
-    // A spread, or the `{link}` shorthand: either way what the link opens is not read here.
-    if (src[i] === '{') return { attrs: null, end: i + 1 };
+    // The `{link}` shorthand is `link={link}`; a spread could set anything, so a tag with one reads as nothing.
+    if (src[i] === '{') {
+      const v = expression();
+      const short = v === null ? null : /^\s*([A-Za-z_$][\w$]*)\s*$/.exec(v);
+      if (!short || attrs.has(short[1])) return { attrs: null, end: i };
+      attrs.set(short[1], short[1]);
+      continue;
+    }
     const name = /^[^\s=/>"'{}<]+/.exec(src.slice(i, i + 200));
     if (!name) return { attrs: null, end: i };
     i += name[0].length;

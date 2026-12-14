@@ -430,6 +430,20 @@ describe('contact details keep their link with the visible address or number', (
     const code = (source: string) => ({ ...shipped, source }) as ComponentDefinition;
     const marked = `<SoLink link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`;
     expect(propLinkPairs(code(marked))).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    // Foundation's shorthand for a property named as the attribute, `{link}`, is that property.
+    const linked = { ...shipped, properties: { ...shipped.properties, link: shipped.properties.actionLink } } as ComponentDefinition;
+    expect(
+      propLinkPairs({
+        ...linked,
+        source: `<SoLink data-so-text={so_text?.('actionLabel')} {link} appearance="text">{actionLabel}</SoLink>`
+      } as ComponentDefinition)
+    ).toEqual([{ text: 'actionLabel', link: 'link' }]);
+    expect(
+      propLinkPairs({
+        ...linked,
+        source: `<SoLink data-so-text={so_text?.('actionLabel')} {...rest} {link}>{actionLabel}</SoLink>`
+      } as ComponentDefinition)
+    ).toEqual([]);
     // A block that closes before the link leaves it outside, whatever the block names.
     for (const source of [
       `{#snippet caption(actionLabel)}<p>{actionLabel}</p>{/snippet}${marked}`,
