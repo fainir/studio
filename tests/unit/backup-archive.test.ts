@@ -530,11 +530,25 @@ describe('keeping the number of backups set', () => {
     utimesSync(join(folder, 'b1.zip'), later, later);
     writeFileSync(join(folder, 'b2.zip'), 'something else entirely');
     rmSync(join(folder, 'b3.zip'));
-    const r = await pruneBackups(folder, files, 0);
-    // b3 may be on a drive that isn't plugged in: kept on the list, not counted.
-    expect(r.files.map((f) => f.name)).toEqual(['b3.zip']);
-    expect(readdirSync(folder).sort()).toEqual(['b1.zip', 'b2.zip']);
+    const r = await pruneBackups(folder, files, 1);
+    // b3 may be on a drive that isn't plugged in: kept on the list, not counted. b4 is the one kept.
+    expect(r.files.map((f) => f.name)).toEqual(['b3.zip', 'b4.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['b1.zip', 'b2.zip', 'b4.zip']);
     expect(readFileSync(join(folder, 'b1.zip'), 'utf8')).toBe('bbbb');
+  });
+
+  it('removes none while the number to keep is one that can’t be kept, the newest included (#6459)', async () => {
+    const folder = temp('folder');
+    const files = [put(folder, 'k1.zip', 1), put(folder, 'k2.zip', 2), put(folder, 'k3.zip', 3)];
+    // A record damaged since: none, fewer than none, a fraction, more than offered, not a number at all.
+    for (const keep of [0, -1, 0.5, 51, Number.NaN, () => 0]) {
+      const r = await pruneBackups(folder, files, keep);
+      expect(r).toEqual({ files, problem: null });
+      expect(readdirSync(folder).sort()).toEqual(['k1.zip', 'k2.zip', 'k3.zip']);
+    }
+    // One that can be kept again removes the oldest as before.
+    expect((await pruneBackups(folder, files, 2)).files.map((f) => f.name)).toEqual(['k2.zip', 'k3.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['k2.zip', 'k3.zip']);
   });
 
   it('never keeps a backup changed in place since as one of the newest, in place of an older one as written', async () => {

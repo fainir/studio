@@ -598,6 +598,55 @@ describe('automatic backups', () => {
     expect(archive.writes).toHaveLength(2);
   });
 
+  it('remove no backup while the number kept recorded can’t be kept, until one is chosen (#6459)', async () => {
+    const t = setUp();
+    archive.realPrune = true;
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 1, 2);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(readdirSync(t.folder)).toHaveLength(2);
+    t.close();
+    for (const damaged of [0, -1, 0.5]) {
+      // Only the number kept is damaged in the record since, the backups and their records as they were.
+      const saved = JSON.parse(readFileSync(t.storeFile, 'utf8'));
+      saved.projects[`p1\n${t.project}`].keep = damaged;
+      writeFileSync(t.storeFile, JSON.stringify(saved));
+      const before = readdirSync(t.folder).sort();
+      await t.reopen(`o-${damaged}`);
+      const opening = `o-${damaged}`;
+      // Said as it is, never shown as a number that would be kept to.
+      const auto = t.backups.status(t.session)!.automatic!;
+      expect(auto.keep).toBeNull();
+      expect(backupSummary({ copies: [], automatic: auto }).detail).toContain(
+        'no backup is removed until you choose how many to keep in Backup settings'
+      );
+      // Made when asked for, and kept with every one before it.
+      expect(await t.backups.backUpNow(opening)).toEqual({ ok: true });
+      expect(readdirSync(t.folder).sort()).toEqual([...before, archive.writes.at(-1)!.name].sort());
+      // Made when due, the same.
+      t.backups.changed(t.session);
+      await vi.advanceTimersByTimeAsync(2 * HOUR);
+      await settle();
+      expect(readdirSync(t.folder)).toHaveLength(before.length + 2);
+      expect(t.backups.status(t.session)!.automatic).toMatchObject({ keep: null, count: before.length + 2, pruneProblem: null });
+      // How often changes, the number kept left as it is.
+      expect(await t.backups.setSchedule(opening, 6, null)).toEqual({ ok: true });
+      expect(t.backups.status(t.session)!.automatic).toMatchObject({ intervalHours: 6, keep: null });
+      expect((await t.record())!.keep).toBe(damaged);
+      expect(await t.backups.setSchedule(opening, 1, null)).toEqual({ ok: true });
+      t.close();
+    }
+    // Once a number is chosen, the next backup keeps to it.
+    await t.reopen('o2');
+    expect(readdirSync(t.folder)).toHaveLength(8);
+    expect(await t.backups.setSchedule('o2', 1, 2)).toEqual({ ok: true });
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ keep: 2 });
+    expect(await t.backups.backUpNow('o2')).toEqual({ ok: true });
+    expect(readdirSync(t.folder).sort()).toEqual(archive.writes.slice(-2).map((w) => w.name).sort());
+  });
+
   it('count only the backups still in the folder', async () => {
     const t = setUp();
     await t.backups.attach(t.session, 'o1');

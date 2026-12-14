@@ -594,7 +594,7 @@ export const IPC = {
   'project:retrySave': ch('project.retrySave', str),
   'project:settlePartialSave': ch('project.settlePartialSave', str),
   'project:chooseBackupFolder': ch('project.chooseBackupFolder', str),
-  'project:setBackupSchedule': ch('project.setBackupSchedule', str, int, int),
+  'project:setBackupSchedule': ch('project.setBackupSchedule', str, int, nullable(int)),
   'project:turnOffBackups': ch('project.turnOffBackups', str),
   'project:backUpNow': ch('project.backUpNow', str),
   'project:apply': ch(
