@@ -2602,7 +2602,10 @@ function registerIpc() {
     return pinRecent(dir, pinned);
   });
   handle('projects:create', (opts) => controller.create(opts));
-  handle('projects:checkCreateDestination', (name, parentDir, source) => controller.checkCreateDestination(name, parentDir, source));
+  handle('projects:checkCreateDestination', (name, parentDir, source, folder) =>
+    controller.checkCreateDestination(name, parentDir, source, folder)
+  );
+  handle('projects:suggestRedesignFolder', (name, themeName, parentDir) => controller.suggestRedesignFolder(name, themeName, parentDir));
   handle('projects:cancelCreate', (attempt?: string) => controller.cancelCreate(attempt));
   handle('projects:websiteTools', (hold) => controller.websiteTools(hold));
   handle('projects:releaseWebsiteTools', (hold) => controller.releaseWebsiteTools(hold));

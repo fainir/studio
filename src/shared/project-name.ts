@@ -50,6 +50,34 @@ export function projectFolder(name: string): { folder: string; fallback: boolean
   return { folder: isDeviceName(slug) ? `${slug}-site` : slug, fallback: false };
 }
 
+/** The most characters of the theme's name a redesigned copy's folder keeps, so the site's own name has the most room. */
+const THEME_WORDS = 24;
+
+/**
+ * The folder suggested for a redesigned copy (#5929) of the site `siteName` on the theme `themeName`: the site's own
+ * folder name and the theme's, "the-monday-loaf-foundation", with the number `copy` from the second one on
+ * ("the-monday-loaf-foundation-2"). It is cut to fit a folder name at the site's words, never at what tells it apart.
+ */
+export function redesignFolderName(siteName: string, themeName: string, copy = 1): string {
+  const theme = Array.from(addressSlug(themeName, { wholeWords: true }))
+    .slice(0, THEME_WORDS)
+    .join('')
+    .replace(/-+$/, '');
+  const tail = `-${theme || 'redesign'}${copy > 1 ? `-${copy}` : ''}`;
+  let site = projectFolderName(siteName);
+  while (site) {
+    const folder = site + tail;
+    if (isProjectFolderName(folder)) return folder;
+    // Too long: without its last word, or without its last letter once it is down to one.
+    const at = site.lastIndexOf('-');
+    site = (at > 0 ? site.slice(0, at) : Array.from(site).slice(0, -1).join('')).replace(/-+$/, '');
+  }
+  return projectFolderName(FALLBACK_FOLDER + tail);
+}
+
+/** Whether `folder` is one folder's name as this app gives them: never a path, a hidden folder or a device's name. */
+export const isProjectFolderName = (folder: string): boolean => projectFolderName(folder) === folder;
+
 /** The name an export is saved under by default: `name` as a page address spells it, keeping non-Latin words, or `fallback` when nothing of it survives. */
 export function exportBaseName(name: string, fallback: string = FALLBACK_FOLDER): string {
   const { folder, fallback: none } = projectFolder(name);

@@ -360,6 +360,7 @@ const domainRequest = shape({ bindingId: str, name: str });
 const createProject = shape({
   name: str,
   parentDir: str,
+  folder: opt(str),
   starter: str,
   sampleImages: bool,
   themeId: opt(str),
@@ -549,7 +550,8 @@ export const IPC = {
   'projects:removeRecent': ch('projects.removeRecent', str),
   'projects:pinRecent': ch('projects.pinRecent', str, bool),
   'projects:create': ch('projects.create', createProject),
-  'projects:checkCreateDestination': ch('projects.checkCreateDestination', str, str, opt(str)),
+  'projects:checkCreateDestination': ch('projects.checkCreateDestination', str, str, opt(str), opt(str)),
+  'projects:suggestRedesignFolder': ch('projects.suggestRedesignFolder', str, str, str),
   'projects:cancelCreate': ch('projects.cancelCreate', opt(str)),
   'projects:websiteTools': ch('projects.websiteTools', opt(str)),
   'projects:releaseWebsiteTools': ch('projects.releaseWebsiteTools', str),

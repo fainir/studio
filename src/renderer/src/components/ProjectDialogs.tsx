@@ -28,7 +28,7 @@ import type {
 } from '@shared/api';
 import { newId } from '@shared/ids';
 import { trustSummaryText } from '@shared/trust-summary';
-import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
+import { MAX_COPY_NAME, projectDisplayName, projectFolderName, redesignFolderName } from '@shared/project-name';
 import { findTheme } from '@catalogue/index';
 import { starterTakesSamples, type StarterId } from '@catalogue/starter-options';
 import type { ThemeInstallProgress } from '@catalogue/theme-catalogue';
@@ -1034,12 +1034,13 @@ const STEPS: Array<{ id: ProgressEvent['step']; label: string }> = [
 
 /**
  * What a failed attempt is about, so the message lands beside what it concerns: the name (a folder by that name is
- * already there), the chosen location, or neither. Cancel is not a failure and is told as such.
+ * already there), the chosen location, or neither. Cancel is not a failure and is told as such. `taken`: a folder already
+ * there, told of the location because it isn't the name's own (a redesigned copy's, #5929).
  */
 const EMPTY_NAME = 'Enter a site name.';
 /** What a folder this app may not write to tells the author, the same whether the check or Create found it out. */
 const CANT_SAVE_HERE = 'SiteOrigin Studio can’t save here. Choose a folder you can write to.';
-type Problem = { text: string; about: 'name' | 'location' | 'other' | 'canceled'; target?: string };
+type Problem = { text: string; about: 'name' | 'location' | 'other' | 'canceled'; target?: string; taken?: true };
 function problemOf(message: string): Problem {
   if (/^Cancell?ed\b/i.test(message)) {
     const rest = message.replace(/^Cancell?ed\.?\s*/i, '');
@@ -1047,6 +1048,8 @@ function problemOf(message: string): Problem {
   }
   // A folder the preview cannot run under (#1366), told first: the folder's own name, quoted in it, may read like any other.
   if (/^The preview can’t run from a folder/.test(message)) return { about: 'location', text: message };
+  // A redesigned copy's own folder was taken meanwhile (#5929): its name is the site's, and only another folder answers it.
+  if (/already exists and is not empty\. Choose another folder\.$/.test(message)) return { about: 'location', text: message, taken: true };
   // A folder by this name is already there: a new name or another folder answers it.
   if (/already exists and is not empty|^Enter a (project|site) name/i.test(message)) return { about: 'name', text: message };
   // A folder this app may not write to says what to do about it in the words the destination check uses, so the same
@@ -1175,8 +1178,10 @@ function NewProjectForm({
   const [name, setName] = useState(() =>
     (redesign ? openName : (wordpress?.siteName ?? website?.siteName ?? design?.siteName ?? '')).slice(0, MAX_COPY_NAME)
   );
+  // The folder of the project a redesign copies, as it was asked for.
+  const [original] = useState(() => (redesign ? useStore.getState().snapshot?.dir : undefined));
   // What the project starts from, which is only read: the project is never made inside it.
-  const source = wordpress?.path ?? website?.path;
+  const source = wordpress?.path ?? website?.path ?? original;
   const [parent, setParent] = useState('');
   // The gallery's themes, controls and the design opened, as any host of the gallery holds them (#5142). A redesign's
   // point is another theme: the theme chosen for it in Site styles comes first (#4992), the open site's own last.
@@ -1248,7 +1253,8 @@ function NewProjectForm({
   const starter: StarterId = picked?.starter ?? 'blank';
   const takesSamples = starter === 'showcase' ? !!pickedTheme && starterTakesSamples('showcase', pickedTheme.id) : !!pickedKit?.samples;
   const [images, setImages] = useState(true);
-  const [optionsOpen, setOptionsOpen] = useState(false);
+  // A redesigned copy's folder isn't its site's name alone (#5929), so where it goes is in view from the start.
+  const [optionsOpen, setOptionsOpen] = useState(!!redesign);
   const [stage, setStage] = useState<Stage | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   // Whether setup will download anything, known before Create is pressed (null while it is being checked).
@@ -1281,8 +1287,19 @@ function NewProjectForm({
   }, [tools]);
   useEffect(() => {
     live.current = true;
+    // A redesigned copy goes beside the project it copies (#5929), unless nothing can be made there (a disk that can't be
+    // written, a path the preview can't run from): then where any other project goes.
+    const beside = async () => {
+      if (!redesign || !original) return null;
+      const folder = parentFolder(original);
+      const own = await api.projects.suggestRedesignFolder(name, redesign.themeId, folder);
+      return (await api.projects.checkCreateDestination(name.trim() || own, folder, original, own)) ? null : folder;
+    };
+    const suggestedParent = beside()
+      .catch(() => null)
+      .then((folder) => folder ?? api.dialogs.defaultProjectsFolder());
     // Without a suggested folder there is nowhere to create the project until one is chosen, so the form says so.
-    void api.dialogs.defaultProjectsFolder().then(
+    void suggestedParent.then(
       (d) => !chosenParent.current && setParent(d),
       () =>
         live.current &&
@@ -1364,8 +1381,34 @@ function NewProjectForm({
     scrollingAncestor(nameRef.current)?.scrollTo({ top: 0 });
     requestAnimationFrame(() => (problem.about === 'location' ? chooseRef : nameRef).current?.focus());
   }, [problem]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Bumped each time a folder is chosen, the same one again included, and by Check again: what is there may have
+  // changed meanwhile.
+  const [chosenAgain, setChosenAgain] = useState(0);
+  // A redesigned copy keeps the site's name, whose folder is the original's (#5929): it is suggested the first free folder
+  // named after the site and the theme, asked for as either changes, and again whenever the folder is chosen or checked
+  // again. Until the answer for what is in the form comes, the first of those names stands in and Create waits.
+  const themeName = pickedTheme?.name ?? '';
+  const copyOf = redesign && name.trim() && parent && themeName ? JSON.stringify([name.trim(), themeName, parent]) : null;
+  const [copyFolder, setCopyFolder] = useState<{ of: string; folder: string } | null>(null);
+  useEffect(() => {
+    if (!copyOf) return;
+    let current = true;
+    const answered = (folder: string) => current && setCopyFolder({ of: copyOf, folder });
+    api.projects
+      .suggestRedesignFolder(name.trim(), themeName, parent)
+      .then(answered, () => answered(redesignFolderName(name.trim(), themeName)));
+    return () => {
+      current = false;
+    };
+  }, [copyOf, chosenAgain]); // eslint-disable-line react-hooks/exhaustive-deps -- copyOf holds the name, theme and folder
+  const folderKnown = !redesign || (!!copyOf && copyFolder?.of === copyOf);
   // The folder main makes, worked out the same way, so the one shown is the one created.
-  const slug = projectFolderName(name.trim());
+  const slug = !redesign
+    ? projectFolderName(name.trim())
+    : folderKnown && copyFolder
+      ? copyFolder.folder
+      : redesignFolderName(name.trim(), themeName);
+  const ownFolder = redesign ? slug : undefined;
 
   const separator = isWindowsPath(parent) ? '\\' : '/';
   const target = parent && name.trim() ? `${parent.endsWith(separator) ? parent : parent + separator}${slug}` : parent;
@@ -1373,9 +1416,6 @@ function NewProjectForm({
   // be written or served, or one inside what it starts from is said before Create is pressed. Only the answer for the
   // name and folder now in the form counts; Create checks it all again.
   const [checked, setChecked] = useState<{ target: string; problem: Problem | null } | null>(null);
-  // Bumped each time a folder is chosen, the same one again included, and by Check again: what is there may have
-  // changed meanwhile.
-  const [chosenAgain, setChosenAgain] = useState(0);
   // The destination is being checked again: once its problem passes, focus, left nowhere as Check again goes, moves to
   // Choose…. While a problem remains, of either kind, the button stays where it is and keeps the focus.
   const rechecked = useRef(false);
@@ -1385,7 +1425,7 @@ function NewProjectForm({
   const [rechecking, setRechecking] = useState<string | null>(null);
   const [recheckResult, setRecheckResult] = useState<{ found: string | null | undefined } | null>(null);
   useEffect(() => {
-    if (!name.trim() || !parent || stage) return;
+    if (!name.trim() || !parent || stage || !folderKnown) return;
     let current = true;
     const settle = (found: string | null | undefined) => {
       if (!rechecked.current) return;
@@ -1397,7 +1437,7 @@ function NewProjectForm({
     };
     const timer = setTimeout(() => {
       Promise.resolve()
-        .then(() => api.projects.checkCreateDestination(name.trim(), parent, source))
+        .then(() => api.projects.checkCreateDestination(name.trim(), parent, source, ownFolder))
         .then(
           (p) => {
             if (!current) return;
@@ -1417,11 +1457,12 @@ function NewProjectForm({
       current = false;
       clearTimeout(timer);
     };
-  }, [name, parent, source, target, stage, chosenAgain]);
+  }, [name, parent, source, ownFolder, folderKnown, target, stage, chosenAgain]);
   const liveProblem = checked?.target === target && name.trim() && parent ? checked.problem : null;
   // A folder that is already there stays the problem while the name still leads to it, and goes when it doesn't; it
   // comes back if the name returns to it. Choosing a folder again asks afresh, in case it was emptied meanwhile.
-  const attemptProblem = problem?.about === 'name' && problem.target && problem.target !== target ? null : problem;
+  const attemptProblem =
+    (problem?.about === 'name' || problem?.taken) && problem.target && problem.target !== target ? null : problem;
   // What a failed Create said and whether the destination now in the form can be used are apart: a problem with the
   // destination, found by the last attempt or by the check since, is the one shown, blocks Create and opens the folder,
   // over anything else the last attempt said (a theme that couldn't be downloaded, a canceled setup). That stays the
@@ -1493,6 +1534,7 @@ function NewProjectForm({
   const canCreate =
     !!name.trim() &&
     !!parent &&
+    folderKnown &&
     tools !== null &&
     !!picked &&
     !!pickedNow &&
@@ -1595,6 +1637,7 @@ function NewProjectForm({
         project: {
           name: name.trim(),
           parentDir: parent,
+          ...(ownFolder ? { folder: ownFolder } : {}),
           starter: picked.starter,
           sampleImages: images,
           ...(variationNow && picked.starter !== 'showcase' ? { variation: variationNow } : {}),
