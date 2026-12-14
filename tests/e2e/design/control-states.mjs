@@ -238,12 +238,12 @@ await pause(400);
 await shot('visitor-filter-changed', '.vt-find .segmented', { area: '.vt-find', pad: 12 });
 
 // ---- Site styles' Type scale: a tray built by hand ----
-const tsHead = win.locator('#dock-panel-styles .section-head', { hasText: /^Text styles/ }).first();
+const tsHead = win.locator('#dock-panel-styles [data-testid="ss-scale-fold"]').first();
 if ((await tsHead.getAttribute('aria-expanded')) !== 'true') await tsHead.click();
 await pause(400);
-await win.locator('.ss-scale').scrollIntoViewIfNeeded();
+await win.locator('.ss-scale-choices').scrollIntoViewIfNeeded();
 await pause(300);
-await shot('type-scale', '.ss-scale .segmented', { area: '.ss-scale', pad: 12 });
+await shot('type-scale', '.ss-scale-choices .segmented', { area: '.ss-scale-choices', pad: 12 });
 
 // ---- Verify ----
 await app.close();

@@ -163,7 +163,8 @@ describe.skipIf(!browserInstalled)('Heading 4 in Site styles (#4183)', { timeout
   it('compares Heading 4 after Heading 3, worked out from Body, and says when it is bigger than Heading 3', async () => {
     const s = createStarterState('business', 'Test Studio', false);
     await openText(s);
-    await page.getByTestId('ss-scale-fold').locator('summary').click();
+    await page.getByTestId('ss-scale-fold').click();
+    await page.locator('.ss-scale-exact > summary').click();
     const rows = page.locator('.ss-type-specimen tbody tr');
     const names = await rows.locator('th').allTextContents();
     expect(names.indexOf('Heading 4')).toBe(names.indexOf('Heading 3') + 1);
@@ -194,7 +195,8 @@ describe.skipIf(!browserInstalled)('Heading 4 in Site styles (#4183)', { timeout
       'document.getElementById("root").remove(); const r = document.createElement("div"); r.id = "root"; document.body.append(r);'
     );
     await openText(emBody);
-    await page.getByTestId('ss-scale-fold').locator('summary').click();
+    await page.getByTestId('ss-scale-fold').click();
+    await page.locator('.ss-scale-exact > summary').click();
     const emRows = page.locator('.ss-type-specimen tbody tr');
     const emNames = await emRows.locator('th').allTextContents();
     expect(await emRows.nth(emNames.indexOf('Heading 4')).locator('.ss-type-px').allTextContents()).toEqual(['25.2px', '25.2px']);
