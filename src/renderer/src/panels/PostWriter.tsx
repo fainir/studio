@@ -253,7 +253,7 @@ import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from '.
 import { Hideable, RevealPanel, useShownValue } from '../lib/hideable';
 import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
-import { EntryValueFields } from './EntryValueFields';
+import { EntryValueFields, usePartialInput } from './EntryValueFields';
 import { Header, LEVEL } from './inspector/chrome';
 import { claimPostInspector, usePostInspectorHost } from '../lib/post-inspector';
 import { ImagePlaceContext, useAltWriter, type ImagePlace } from '../components/AltWriter';
@@ -290,8 +290,13 @@ function PublishAtField({
   const id = useId();
   const locked = useLockedFields();
   const shown = localTimeValue(value);
+  // A date typed only in part reads as '' to the browser: it must never read as clearing the saved schedule.
+  const field = usePartialInput(undefined);
+  const error = field.partial
+    ? `Finish the date and time or clear it.${shown ? ` ${shown.replace('T', ' ')} is still saved.` : ''}`
+    : undefined;
   return (
-    <Field label="Publish at" hint={hint} controlId={id}>
+    <Field label="Publish at" hint={hint} controlId={id} error={error}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <DraftInput
           id={id}
@@ -299,8 +304,13 @@ function PublishAtField({
           className={shown ? 'input' : 'input date-empty'}
           aria-describedby={`${id}-note`}
           data-testid="post-publish-at"
+          inputRef={field.input}
+          onDirty={field.redrawn}
+          aria-invalid={field.partial || undefined}
           value={shown}
           onCommit={(v) => {
+            if (field.unfinished()) return (field.setPartial(true), refuse());
+            field.setPartial(false);
             if (!v) return value ? onClear() : undefined;
             const at = scheduledTimeOf(v);
             if (!at) return refuse();
@@ -308,7 +318,19 @@ function PublishAtField({
           }}
         />
         {value && !locked && (
-          <button type="button" className="link-btn" aria-label="Clear publish at" onClick={() => void onClear()}>
+          <button
+            type="button"
+            className="link-btn"
+            aria-label="Clear publish at"
+            // Pressing it must not first blur a half-typed field: the note that raises moves the button from under the pointer.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              // Setting '' also drops any segments left half-typed, so none of the old date stays on show.
+              if (field.input.current) field.input.current.value = '';
+              field.setPartial(false);
+              void onClear();
+            }}
+          >
             Clear
           </button>
         )}
