@@ -912,8 +912,9 @@ export function CollectionSchemaDialog({
             )}
           </section>
         )}
-        {/* Offered once SiteOrigin Studio has a provider; comments a collection already has are shown whatever it has. */}
-        {draft.detail && (commentAdapters().length > 0 || draft.comments) && (
+        {/* Offered with entry pages once SiteOrigin Studio has a provider; comments the draft has are always shown, so a
+            problem Save finds in them is in sight. */}
+        {((draft.detail && commentAdapters().length > 0) || draft.comments) && (
           <CommentSettings collection={collection} draft={draft} set={set} checked={checked} />
         )}
         {draft.detail && <SearchEngineSettings collection={collection} draft={draft} set={set} />}
@@ -943,7 +944,10 @@ function CommentSettings({
   const uid = useId();
   const c = draft.comments;
   const adapter = c ? commentAdapter(c.provider) : undefined;
-  const check = c ? checkCollectionComments(c) : null;
+  // What is saved, when the draft has left it as it is: a hand edit's damage is said as the diagnostics say it.
+  const saved = collection.settings.comments;
+  const unchanged = !!c && JSON.stringify(c) === JSON.stringify(schemaDraftOf(collection).comments);
+  const check = c ? checkCollectionComments(unchanged && saved !== undefined ? saved : c) : null;
   const bad = check && !check.ok ? check : null;
   const changed = !!draftCommentsProblem(collection, draft);
   const fieldError = (key: string) =>
@@ -961,18 +965,18 @@ function CommentSettings({
         />
       ) : (
         <>
-          <SwitchRow
-            checked={c.enabled}
-            onChange={(enabled) => patch({ enabled })}
-            label="Comments under each entry"
-            hint={
-              c.enabled
-                ? 'Each entry’s page shows comments.'
-                : 'Turned off. The provider and its settings are kept for when you turn them on again.'
-            }
-          />
           {adapter ? (
             <>
+              <SwitchRow
+                checked={c.enabled}
+                onChange={(enabled) => patch({ enabled })}
+                label="Comments under each entry"
+                hint={
+                  c.enabled
+                    ? 'Each entry’s page shows comments.'
+                    : 'Turned off. The provider and its settings are kept for when you turn them on again.'
+                }
+              />
               <Field label="Provider" controlId={`${uid}-provider`}>
                 <select
                   id={`${uid}-provider`}

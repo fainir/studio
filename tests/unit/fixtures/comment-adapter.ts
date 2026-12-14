@@ -22,6 +22,17 @@ export const FIXTURE_COMMENTS: CommentAdapter = {
   origins: ['https://cdn.fixture-comments.example']
 };
 
+/** Another provider served from the author's own address, to switch to at the same address. */
+export const OTHER_SELF_HOSTED: CommentAdapter = {
+  id: 'other-self-hosted',
+  name: 'Other Self-Hosted',
+  fields: [
+    { key: 'server', label: 'Server', kind: 'host', required: true },
+    { key: 'mirror', label: 'Mirror', kind: 'host' }
+  ],
+  origins: []
+};
+
 /** A second provider with no address of the author's own: its code comes only from its own origin. */
 export const HOSTED_COMMENTS: CommentAdapter = {
   id: 'hosted-comments',

@@ -6,12 +6,14 @@
  * asked about in the same review.
  *
  * Only an address a collection's comments come to load from is asked about: one added, one changed to another, and
- * one turned on again (or kept while the provider changes). Turning comments off, removing them, deleting the
+ * one turned on again (or kept while the provider changes), and a collection with comments that comes to have entry
+ * pages to show them on. Turning comments off, removing them, deleting the
  * collection or only changing whether visitors click to load them is not: what is gone loads nowhere, and what stays
  * already loads there.
  */
 import type { ProjectState } from '@shared/types';
 import { commentAdapter, commentOwnOrigins } from '@shared/comments';
+import { hasDetailPages } from '@shared/collections';
 
 /** The addresses a batch has collections load comments from that they did not before, and the change itself, as a grant names it. */
 export interface CommentHostChange {
@@ -21,11 +23,15 @@ export interface CommentHostChange {
   key: string;
 }
 
-/** Each collection's provider and the addresses of the author's own it loads comments from, by collection ID. */
+/**
+ * Each collection's provider and the addresses of the author's own it loads comments from, by collection ID: only a
+ * collection with entry pages, where comments are shown, so giving it pages again brings them back and is asked about.
+ */
 function hostsOf(state: ProjectState): Map<string, { provider: string; hosts: string[] }> {
   const out = new Map<string, { provider: string; hosts: string[] }>();
   for (const [id, c] of Object.entries(state.collections ?? {})) {
-    const hosts = commentOwnOrigins(c?.settings?.comments);
+    if (!c?.settings || !hasDetailPages(c.settings)) continue;
+    const hosts = commentOwnOrigins(c.settings.comments);
     if (hosts.length) out.set(id, { provider: c.settings.comments!.provider, hosts });
   }
   return out;
@@ -62,7 +68,7 @@ export function commentHostText(change: Pick<CommentHostChange, 'added'>): strin
   return change.added
     .map(
       (c) =>
-        `Comments on ${c.collection} entries load ${c.provider} from ${c.hosts.join(' and ')}, whose code runs in the browser of every visitor who opens one.`
+        `Comments on ${c.collection} entries load ${c.provider} from ${c.hosts.join(' and ')}, whose code can run in the browser of any visitor who opens one.`
     )
     .join(' ');
 }

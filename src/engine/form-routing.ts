@@ -696,7 +696,7 @@ export function formRoutingRefusal(
     ? `Only the user can allow an embedded widget to be added or its code changed${forms || head || sent || asks ? ', which this batch does too' : ''}: its scripts, from ${listed([...new Set(widgets.added.flatMap((w) => w.hosts))])}, would run in every visitor’s browser. `
     : '';
   const hosted = comments
-    ? `Only the user can allow a collection’s comments to load from an address of their own${forms || head || sent || asks || widget ? ', which this batch does too' : ''}: code from ${listed([...new Set(comments.added.flatMap((c) => c.hosts))])} would run in the browser of every visitor who opens an entry. `
+    ? `Only the user can allow a collection’s comments to load from an address of their own${forms || head || sent || asks || widget ? ', which this batch does too' : ''}: code from ${listed([...new Set(comments.added.flatMap((c) => c.hosts))])} could run in the browser of any visitor who opens an entry. `
     : '';
   return `${forms}${head}${sent}${asks}${widget}${hosted}Nothing in this batch was applied.`;
 }

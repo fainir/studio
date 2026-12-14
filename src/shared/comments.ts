@@ -10,6 +10,8 @@
  * send a request to it (commentRequest, read by quietRequest in shared/integrations.ts).
  */
 import type { CollectionComments, ProjectState } from './types';
+import { BLOCKED_PORTS } from './public-url';
+import { hostRefusal } from './remote-url';
 
 /** One of an adapter's settings, as Collection settings asks for it and the collection keeps it (by `key`). */
 export interface CommentField {
@@ -69,24 +71,24 @@ export function registerCommentAdapter(adapter: CommentAdapter): () => void {
   };
 }
 
-/** Names a network keeps to itself, which a published website's visitors can't reach. */
-const LOCAL_NAME = /(?:^|\.)(?:localhost|local|internal|lan|home\.arpa)$/;
 /** A DNS name of two labels or more, each letters, digits and inner hyphens, ending in a name rather than a number. */
 const DNS_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z][a-z0-9-]{0,61}[a-z0-9]|[a-z]|xn--[a-z0-9-]{1,59})$/;
 
 /**
  * The https origin of an address typed for the author's own copy of a comment service, as it is kept (the host in
  * lower case, an international name in its ASCII form, the default port left out), or null when it can't be one: it
- * needs https:// itself, a public name (no IP address, no name a network keeps to itself, no trailing dot), and nothing
- * after the name but an optional port and a final slash (no user name or password, path, query or fragment). The
- * typed text is read before the browser's reading of it, which would quietly drop some of that (`/a/..`, a bare `?`).
+ * needs https:// itself, a public name (no IP address, no name a network keeps to itself, no trailing dot, at most
+ * 253 characters), a port browsers open, and nothing after the name but that port and a final slash (no user name or
+ * password, path, query or fragment). The typed text is read before the browser's reading of it, which would quietly
+ * drop some of that (`/a/..`, a bare `?`).
  */
 export function commentHost(value: string): string | null {
-  const parts = /^https:\/\/([^/?#\\@\s]+?)(?::(\d{1,5}))?\/?$/i.exec(value.trim());
+  const parts = /^https:\/\/([^/?#\\@\s]+?)(?::(\d+))?\/?$/i.exec(value.trim());
   if (!parts) return null;
-  const [, name, port] = parts;
+  const [, name, digits] = parts;
   if (name.startsWith('[') || name.endsWith('.') || name.includes(':')) return null;
-  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return null;
+  const port = digits === undefined ? undefined : Number(digits);
+  if (port !== undefined && (port < 1 || port > 65535 || BLOCKED_PORTS.has(port))) return null;
   let url: URL;
   try {
     url = new URL(`https://${name}${port !== undefined ? `:${port}` : ''}/`);
@@ -94,7 +96,7 @@ export function commentHost(value: string): string | null {
     return null;
   }
   const host = url.hostname;
-  if (!DNS_NAME.test(host) || LOCAL_NAME.test(host)) return null;
+  if (host.length > 253 || !DNS_NAME.test(host) || hostRefusal(host)) return null;
   return url.origin;
 }
 
@@ -122,7 +124,7 @@ export function checkCollectionComments(input: unknown): CommentsCheck {
     const offered = adapters.map((a) => a.id).join(', ');
     return {
       ok: false,
-      message: `“${String(input.provider).slice(0, 40)}” is not a comment provider SiteOrigin Studio has${offered ? ` (${offered})` : ''}.`,
+      message: `${typeof input.provider === 'string' ? `“${input.provider.slice(0, 40)}” is not a comment provider SiteOrigin Studio has` : 'Its comment provider is not one SiteOrigin Studio has'}${offered ? ` (${offered})` : ''}.`,
       field: 'provider'
     };
   }
@@ -145,10 +147,13 @@ export function checkCollectionComments(input: unknown): CommentsCheck {
       continue;
     }
     const max = f.max ?? COMMENT_VALUE_MAX;
-    if (value.length > max) return { ok: false, message: `${adapter.name}’s ${f.label} is longer than ${max} characters.`, field };
+    const long = { ok: false as const, message: `${adapter.name}’s ${f.label} is longer than ${max} characters.`, field };
+    if (value.length > max) return long;
     if (f.kind === 'host') {
       const host = commentHost(value);
       if (!host) return { ok: false, message: commentHostProblem(adapter.name), field };
+      // As it is kept (an international name grows in its ASCII form), so what is saved passes the same check again.
+      if (host.length > max) return long;
       settings[f.key] = host;
       continue;
     }

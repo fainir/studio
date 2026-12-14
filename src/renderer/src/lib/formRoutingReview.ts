@@ -86,7 +86,7 @@ export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
       ? [
           {
             kind: 'risk' as const,
-            text: 'Comments load code from these addresses in the browser of every visitor who opens an entry, and whoever runs them sees those visits. Allow it only if you recognize every address.'
+            text: 'Comments can load code from these addresses in the browser of any visitor who opens an entry, and whoever runs them can see those visits. Allow it only if you recognize every address.'
           }
         ]
       : []),

@@ -634,10 +634,12 @@ function schemaDraftAsSaved(collection: Collection): SchemaDraft {
 
 /**
  * A collection's comments as the dialog starts from them: what is saved, its settings a set of text whatever a hand
- * edit left (so every control reads one), or null for none.
+ * edit left (so every control reads one), or null for none. Anything else a hand edit saved there is comments with no
+ * provider, so the dialog says they can't be used and offers to remove them.
  */
 function savedComments(c: unknown): CollectionComments | null {
-  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  if (c === undefined) return null;
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return { provider: '', enabled: false, clickToLoad: true, settings: {} };
   const v = c as Partial<CollectionComments>;
   const settings = v.settings && typeof v.settings === 'object' && !Array.isArray(v.settings) ? v.settings : {};
   return {

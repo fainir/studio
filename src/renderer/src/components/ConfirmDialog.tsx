@@ -106,7 +106,9 @@ const routingText = (req: ConfirmRequest): string[] => [
     : []),
   ...(req.formRouting?.consent ? [`Loads without asking visitors for consent: ${req.formRouting.consent.loads.join('; ')}.`] : []),
   ...(req.formRouting?.widgets?.added ?? []).map((w) => `Embedded widget with scripts from ${w.scripts.join('; ')}.`),
-  ...(req.formRouting?.comments?.added ?? []).map((c) => `Comments on ${c.collection} entries from ${c.provider} at ${c.hosts.join('; ')}.`)
+  ...(req.formRouting?.comments?.added ?? []).map(
+    (c) => `Comments on ${c.collection} entries from ${c.provider} at ${c.hosts.join(' and ')}.`
+  )
 ];
 
 /** An item of a list shown on its own line, which a sentence would start lowercase: “the head code’s scripts”. */
@@ -209,7 +211,9 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
               </li>
             ))}
           </ul>
-          <p className="confirm-routing-note">Code from this address runs in the browser of every visitor who opens an entry.</p>
+          <p className="confirm-routing-note">
+            Code from {c.hosts.length > 1 ? 'these addresses' : 'this address'} can run in the browser of any visitor who opens an entry.
+          </p>
         </section>
       ))}
       {prompt.forms.map((f, i) => (

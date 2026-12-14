@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { CollectionComments, ProjectState } from '@shared/types';
-import { FIXTURE_COMMENTS, HOSTED_COMMENTS } from './fixtures/comment-adapter';
+import { FIXTURE_COMMENTS, HOSTED_COMMENTS, OTHER_SELF_HOSTED } from './fixtures/comment-adapter';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
@@ -32,7 +32,11 @@ const { checkCollectionComments, commentHost, commentOwnOrigins, forgetCommentHo
 
 let unregister: Array<() => void> = [];
 beforeAll(() => {
-  unregister = [registerCommentAdapter(FIXTURE_COMMENTS), registerCommentAdapter(HOSTED_COMMENTS)];
+  unregister = [
+    registerCommentAdapter(FIXTURE_COMMENTS),
+    registerCommentAdapter(HOSTED_COMMENTS),
+    registerCommentAdapter(OTHER_SELF_HOSTED)
+  ];
 });
 afterAll(() => unregister.forEach((u) => u()));
 
@@ -78,6 +82,8 @@ describe('an address of the author’s own comment service', () => {
     expect(commentHost('HTTPS://comments.example.com:443')).toBe(HOST);
     expect(commentHost('https://comments.example.com:8443')).toBe('https://comments.example.com:8443');
     expect(commentHost('https://kommentare.bücher.example')).toBe('https://kommentare.xn--bcher-kva.example');
+    expect(commentHost('https://comments.example.com:000443')).toBe(HOST);
+    expect(commentHost(`https://${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.com`)).not.toBeNull();
   });
 
   it.each([
@@ -105,7 +111,11 @@ describe('an address of the author’s own comment service', () => {
     ['an empty port', 'https://comments.example.com:'],
     ['a javascript: address', 'javascript:alert(1)'],
     ['a space inside', 'https://comments .example.com'],
-    ['an underscore', 'https://comm_ents.example.com']
+    ['an underscore', 'https://comm_ents.example.com'],
+    ['a .corp name', 'https://comments.corp'],
+    ['an .intranet name', 'https://comments.intranet'],
+    ['a port browsers refuse', 'https://comments.example.com:25'],
+    ['a name longer than DNS allows', `https://${'a'.repeat(63)}.${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.com`]
   ])('refuses %s', (_why, value) => {
     expect(commentHost(value)).toBeNull();
   });
@@ -128,10 +138,17 @@ describe('checking a collection’s comments', () => {
   it.each([
     [
       'an unknown provider',
-      { ...on(), provider: 'disqus' },
+      { ...on(), provider: 'no-such-provider' },
       'provider',
-      /“disqus” is not a comment provider SiteOrigin Studio has \(fixture-comments, hosted-comments\)/
+      /^“no-such-provider” is not a comment provider SiteOrigin Studio has \(.*fixture-comments/
     ],
+    [
+      'a provider that is not text',
+      { ...on(), provider: { toString: null } },
+      'provider',
+      /^Its comment provider is not one SiteOrigin Studio has/
+    ],
+    ['a load choice that is not true or false', { ...on(), clickToLoad: 1 }, 'clickToLoad', /load on a click is not true or false/],
     ['a setting the provider has not', on({ secret: 'x' }), 'settings.secret', /has no setting “secret”/],
     ['a required setting left out', { ...on(), settings: { host: HOST } }, 'settings.siteId', /needs its Site ID/],
     [
@@ -160,6 +177,11 @@ describe('checking a collection’s comments', () => {
     expect(commentOwnOrigins(on({ host: 'http://comments.example.com' }))).toEqual([]);
     expect(commentOwnOrigins({ provider: 'hosted-comments', enabled: true, clickToLoad: true, settings: { shortname: 'x' } })).toEqual([]);
     expect(commentOwnOrigins(undefined)).toEqual([]);
+    expect(commentOwnOrigins({ ...on(), provider: { toString: null } })).toEqual([]);
+    // Each address once, and an author's own address only: a provider's own origins are not the author's.
+    const two = { provider: 'other-self-hosted', enabled: true, clickToLoad: true, settings: { server: HOST, mirror: `${HOST}/` } };
+    expect(commentOwnOrigins(two)).toEqual([HOST]);
+    expect(comments.commentRequest('https://hosted-comments.example/embed.js')).toBe(true);
   });
 });
 
@@ -196,6 +218,34 @@ describe('collection.create and collection.update', () => {
     // The engine refuses it too, for a caller that skips the schema.
     expect(() => applyOperations(blog(), [op])).toThrow(/Posts: Enter the https:\/\/ address/);
   });
+
+  it('keep what an update gives as checked, through the schema and the engine alike', () => {
+    const typed = update('posts', on({ host: ' HTTPS://Comments.Example.com:443/ ', siteId: ' blog ' }));
+    const v = validateOperation(typed);
+    expect(v.ok).toBe(true);
+    if (!v.ok) return;
+    expect(applyOperations(blog(), [v.op]).state.collections.posts.settings.comments).toEqual(on());
+  });
+
+  it('refuse an address that is too long once kept in its ASCII form', () => {
+    const unregisterShort = registerCommentAdapter({
+      id: 'short-host',
+      name: 'Short Host',
+      fields: [{ key: 'host', label: 'Host', kind: 'host', max: 24 }],
+      origins: []
+    });
+    try {
+      const c = checkCollectionComments({
+        provider: 'short-host',
+        enabled: true,
+        clickToLoad: true,
+        settings: { host: 'https://bücher.example' }
+      });
+      expect(c).toMatchObject({ ok: false, field: 'settings.host', message: 'Short Host’s Host is longer than 24 characters.' });
+    } finally {
+      unregisterShort();
+    }
+  });
 });
 
 describe('a hand edit’s comments', () => {
@@ -209,6 +259,18 @@ describe('a hand edit’s comments', () => {
     s.collections.posts.settings.comments = on();
     expect(validateState(s).some((d) => d.code === 'COLLECTION_COMMENTS_INVALID')).toBe(false);
   });
+
+  it.each([
+    ['a known provider with an unsafe address', on({ host: 'http://comments.example.com' }), /Enter the https:\/\/ address/],
+    ['a provider that is not text', { ...on(), provider: { toString: null } }, /Its comment provider is not one/],
+    ['a list', [], /not a set of settings/]
+  ])('get a warning, never a crash, for %s', (_why, value, message) => {
+    const s = structuredClone(blog());
+    (s.collections.posts.settings as { comments?: unknown }).comments = value;
+    const found = validateState(s).filter((d) => d.code === 'COLLECTION_COMMENTS_INVALID');
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toMatch(message);
+  });
 });
 
 describe('the comments a batch has load from the author’s own address', () => {
@@ -217,19 +279,42 @@ describe('the comments a batch has load from the author’s own address', () => 
     const added = commentHostChange(none, withComments(none, 'posts', on()));
     expect(added?.added).toEqual([{ collection: 'Posts', provider: 'Fixture Comments', hosts: [HOST] }]);
     expect(commentHostText(added!)).toBe(
-      `Comments on Posts entries load Fixture Comments from ${HOST}, whose code runs in the browser of every visitor who opens one.`
+      `Comments on Posts entries load Fixture Comments from ${HOST}, whose code can run in the browser of any visitor who opens one.`
     );
     const posts = withComments(none, 'posts', on());
     const moved = commentHostChange(posts, withComments(posts, 'posts', on({ host: 'https://other.example.com' })));
     expect(moved?.added[0].hosts).toEqual(['https://other.example.com']);
     const off = withComments(posts, 'posts', on({}, { enabled: false }));
     expect(commentHostChange(off, posts)?.added[0].hosts).toEqual([HOST]);
+    // Another provider of the author's own at the same address is another program loading there.
+    const other = withComments(posts, 'posts', {
+      provider: 'other-self-hosted',
+      enabled: true,
+      clickToLoad: true,
+      settings: { server: HOST }
+    });
+    expect(commentHostChange(posts, other)?.added).toEqual([{ collection: 'Posts', provider: 'Other Self-Hosted', hosts: [HOST] }]);
+  });
+
+  it('is a change when a collection with comments comes to have entry pages to show them on', () => {
+    const hidden = applyOperations(withComments(blog(), 'posts', on()), [
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: false, archive: false } }
+    ]).state;
+    expect(commentHostChange(withComments(blog(), 'posts', on()), hidden)).toBeNull();
+    const shown = applyOperations(hidden, [
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: true } }
+    ]).state;
+    expect(commentHostChange(hidden, shown)?.added).toEqual([{ collection: 'Posts', provider: 'Fixture Comments', hosts: [HOST] }]);
   });
 
   it('is a change for one collection even when another already loads from that address', () => {
     const news = withComments(blog(), 'news', on());
     const both = withComments(news, 'posts', on());
     expect(commentHostChange(news, both)?.added).toEqual([{ collection: 'Posts', provider: 'Fixture Comments', hosts: [HOST] }]);
+    const posts = withComments(blog(), 'posts', on());
+    expect(commentHostChange(posts, withComments(posts, 'news', on()))?.added).toEqual([
+      { collection: 'News', provider: 'Fixture Comments', hosts: [HOST] }
+    ]);
   });
 
   it('is no change when comments are turned off, removed, only change how they load, or the collection goes', () => {
@@ -289,7 +374,9 @@ describe('an AI batch at commit', () => {
   it('lands without asking when it turns comments off, removes them, or only changes how they load', async () => {
     const s = await ProjectSession.create(temp('session'), withComments(blog(), 'posts', on()));
     expect((await s.apply({ operations: [update('posts', on({}, { clickToLoad: false }))] }, AI)).ok).toBe(true);
+    expect(s.state.collections.posts.settings.comments).toEqual(on({}, { clickToLoad: false }));
     expect((await s.apply({ operations: [update('posts', on({}, { enabled: false, clickToLoad: false }))] }, AI)).ok).toBe(true);
+    expect(s.state.collections.posts.settings.comments).toEqual(on({}, { enabled: false, clickToLoad: false }));
     expect((await s.apply({ operations: [update('posts', null)] }, AI)).ok).toBe(true);
     expect(s.state.collections.posts.settings.comments).toBeUndefined();
     await s.close();
@@ -357,6 +444,20 @@ describe('Collection settings', () => {
     expect(settleDraft(posts, typed)).toMatch(/^Comments: Enter the https:\/\/ address/);
     const good = { ...draft, comments: { ...draft.comments!, settings: { host: HOST, siteId: 'blog' } } };
     expect(typeof settleDraft(posts, good)).toBe('object');
+  });
+
+  it('offers to remove whatever a hand edit saved as comments, and saves nothing of it untouched', () => {
+    const s = structuredClone(blog());
+    (s.collections.posts.settings as { comments?: unknown }).comments = [];
+    const posts = s.collections.posts;
+    const draft = schemaDraftOf(posts);
+    expect(draft.comments).toEqual({ provider: '', enabled: false, clickToLoad: true, settings: {} });
+    expect(schemaUpdateOp(posts, draft)).toBeNull();
+    expect(schemaUpdateOp(posts, { ...draft, comments: null })).toEqual({
+      type: 'collection.update',
+      collectionId: 'posts',
+      comments: null
+    });
   });
 
   it('never stops the rest of the settings being saved over comments a hand edit broke', () => {
