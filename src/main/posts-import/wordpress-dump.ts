@@ -296,6 +296,8 @@ class Kept {
    * network each site is in, by its blog ID: a network's dump has them, any other none.
    */
   readonly networkPlugins = new Map<string, string[]>();
+  /** The networks whose list of plugins for all their sites can't be read whole: a list of files where PHP keeps a map. */
+  readonly networkUnread = new Set<string>();
   readonly networkOf = new Map<string, string>();
   readonly relationships = new Map<string, string[]>();
   /** Each user's display name and nicename, by their ID. */
@@ -365,6 +367,8 @@ class Kept {
         // None, as PHP writes an empty list, is still the network's.
         if (active && typeof active === 'object')
           this.networkPlugins.set(idOf(values, 'site_id'), Array.isArray(active) ? [] : Object.keys(active));
+        if (!active || typeof active !== 'object' || (Array.isArray(active) && active.length))
+          this.networkUnread.add(idOf(values, 'site_id'));
         return;
       }
       case 'blogs':
@@ -1002,10 +1006,14 @@ function assemble(
   // Each by its plugin's own file, whatever folder it was installed in (`acf-pro/acf.php`).
   const running = (file: string) =>
     [...activePlugins, ...(kept.networkPlugins.get(siteNetwork) ?? [])].some((p) => p.trim().split('/').pop() === file);
-  // Whether it runs the page builders whose layouts show in place of an item's text (#6319): only from a list that names
-  // what it runs, and for a network's site its network's list too. A list left empty may be one a backup blanked.
+  // Whether it runs the page builders whose layouts show in place of an item's text (#6319): only from lists that name
+  // what it runs, the site's and, for a network's site, its network's too, each read whole. Lists left empty may be
+  // ones a backup blanked.
+  const networkList = kept.networkPlugins.get(siteNetwork);
   const pageBuilders =
-    activePlugins.length && !listUnread && (!networked || kept.networkPlugins.has(siteNetwork))
+    activePlugins.length + (networkList?.length ?? 0) > 0 &&
+    !listUnread &&
+    (!networked || (networkList !== undefined && !kept.networkUnread.has(siteNetwork)))
       ? { elementor: running('elementor.php'), pageBuilder: running('siteorigin-panels.php') }
       : undefined;
   const registered = registeredTaxonomies(

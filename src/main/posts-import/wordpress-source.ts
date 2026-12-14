@@ -1388,20 +1388,22 @@ export async function wordpressSource(
     let listed = 0;
     // A layout a page builder keeps apart from its text shows in the text's place only while the site runs the builder
     // (#6319), as its database says. Never once its text holds a layout of its own written since: Beaver Builder's, or,
-    // when the source doesn't say what the site runs, the block editor's, which neither builder writes its copy in.
-    const ownLayout = /<!--\s*wp:fl-builder\/layout\b/i.test(content);
-    const shown = (b: keyof NonNullable<WordPressSite['pageBuilders']>) =>
-      !ownLayout && (site.pageBuilders ? site.pageBuilders[b] : !blocks);
+    // when the source doesn't say what the site runs, the block editor's, which neither builder writes its copy in
+    // unless its own layout holds some (a widget of HTML).
+    const ownLayout = /<!--\s*wp:fl-builder\/layout(?=[\s/]|-->)/i.test(content);
+    const shown = (b: keyof NonNullable<WordPressSite['pageBuilders']>, layout: string | undefined) =>
+      !ownLayout && (site.pageBuilders ? site.pageBuilders[b] : !blocks || !!layout?.includes('<!-- wp:'));
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
-    const elementor = shown('elementor')
+    const elementor = shown('elementor', meta('_elementor_data'))
       ? elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage)
       : null;
     let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     /** Where its layout says what its text doesn't, when the source can't say which of them WordPress shows. */
     let differs: ReturnType<typeof layoutCopyDiffers> = null;
     try {
-      const fromPanels = elementor === null ? pageBuilderLayout(content, shown('pageBuilder') ? meta('panels_data') : undefined) : null;
+      const panels = meta('panels_data');
+      const fromPanels = elementor === null ? pageBuilderLayout(content, shown('pageBuilder', panels) ? panels : undefined) : null;
       const pageBuilder = fromPanels?.parts ?? null;
       const apart = Array.isArray(elementor) ? elementor : fromPanels?.apart ? fromPanels.parts : null;
       if (apart && !site.pageBuilders) differs = layoutCopyDiffers(apart, content);
@@ -1617,7 +1619,7 @@ export async function wordpressSource(
     // the layout is brought, held back for its author to compare the two and choose.
     if (differs)
       layoutNotes.push(
-        `Its text and its ${builder} layout differ, and the ${readFrom === 'dump' ? 'database' : readFrom === 'backup' ? 'backup' : 'export'} doesn’t say whether the site still runs ${builder}, which shows the layout in place of the text. The layout was brought: check which one the old site shows before publishing. The layout has “${differs.layout}”, where its text has “${differs.text}”.`
+        `Its text and its ${builder} layout differ, and the ${readFrom === 'dump' ? 'database' : readFrom === 'backup' ? 'backup' : 'export'} doesn’t say whether the site still runs ${builder}, which shows the layout in place of the text. The layout was brought: check which one the old site shows before publishing. The layout has “${differs.layout}”, where its text has ${differs.text ? `“${differs.text}”` : 'no words at all'}.`
       );
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
     return {
