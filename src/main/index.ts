@@ -218,6 +218,7 @@ import { createAutoAlt } from './auto-alt';
 import { createBundledModel } from './bundled-model';
 import { createPersonalizer } from './personalize';
 import { createStartupChat } from './startup-chat';
+import { startupHelpTools } from './startup-help-tools';
 import { MOVED as STARTUP_MODEL_MOVED } from './startup-chat-model';
 import { designCoverTool } from './startup-cover-tool';
 import { designInventory } from '@catalogue/design-inventory';
@@ -1642,7 +1643,8 @@ const startupDesigns = async () => ({ view: await themeCatalogueService().view()
 /**
  * The startup chat (#5337): Welcome's assistant for choosing a design to start a new site from, with no project open.
  * The bundled model while it is ready, else the model Settings give the assistant, or the one chosen for it alone. A
- * model that can see pictures may also look at a design's cover (#5338), as the gallery shows it.
+ * model that can see pictures may also look at a design's cover (#5338), as the gallery shows it. Every model can look
+ * in Studio Help (#5814).
  */
 const startupChat = createStartupChat({
   bundled: bundledModel,
@@ -1667,7 +1669,8 @@ const startupChat = createStartupChat({
       // Asked for as the open design's: the author is waiting on the answer.
       cataloguePicture: (sha256) => catalogueImagesService().get(sha256, 'open'),
       coverCopy: coverCopyInWorker
-    })
+    }),
+    ...startupHelpTools({ help, locale: editorLocale })
   ]
 });
 

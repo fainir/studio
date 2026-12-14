@@ -137,6 +137,9 @@ export function refuseStartupMessage(view: StartupChatView, text: string, error:
 /** The ended run set aside: the author has moved on (sent again, or read it and closed it). */
 export const clearStartupEnded = (view: StartupChatView): StartupChatView => (view.ended ? { ...view, ended: null } : view);
 
+/** The editor's words for what the assistant does in Studio Help: `t` of useI18n('welcome'). */
+type WelcomeText = (key: `finder.help.${'searching' | 'searched' | 'reading' | 'read'}`) => string;
+
 /** What each startup tool does, as a step of the run says it: while it runs, and once it is done. */
 const TOOL_LABELS: Record<string, { running: string; done: string }> = {
   search_designs: { running: 'Searching the designs', done: 'Searched the designs' },
@@ -144,18 +147,23 @@ const TOOL_LABELS: Record<string, { running: string; done: string }> = {
   recommend_designs: { running: 'Choosing designs to recommend', done: 'Chose designs to recommend' }
 };
 
+function stepLabel(step: StartupChatToolStep, t: WelcomeText): string {
+  const running = step.status === 'running';
+  // The Studio Help tools (#5814, src/agent/help-tools.ts).
+  if (step.name === 'search_builder_help') return t(running ? 'finder.help.searching' : 'finder.help.searched');
+  if (step.name === 'read_builder_help') return t(running ? 'finder.help.reading' : 'finder.help.read');
+  const named = TOOL_LABELS[step.name] ?? { running: 'Using a tool', done: 'Used a tool' };
+  return running ? named.running : named.done;
+}
+
 /** A run's tool calls as the steps the editor's chat shows (`Steps` in panels/chat/TurnParts.tsx). */
-export function startupSteps(tools: readonly StartupChatToolStep[], ended = false): ChatActivity[] {
-  return tools.map((t, i) => {
-    const named = TOOL_LABELS[t.name];
-    const label = named ? (t.status === 'running' ? named.running : named.done) : t.status === 'running' ? 'Using a tool' : 'Used a tool';
-    return {
-      // A call ID can come again in a later reply of the same run.
-      id: `${i}:${t.callId}`,
-      label,
-      // A run that ended with a step still going cut it short: `Steps` shows that as stopped, or failed with the run.
-      status: t.status === 'failed' || (ended && t.status === 'running') ? 'error' : t.status,
-      tool: t.name
-    };
-  });
+export function startupSteps(tools: readonly StartupChatToolStep[], t: WelcomeText, ended = false): ChatActivity[] {
+  return tools.map((step, i) => ({
+    // A call ID can come again in a later reply of the same run.
+    id: `${i}:${step.callId}`,
+    label: stepLabel(step, t),
+    // A run that ended with a step still going cut it short: `Steps` shows that as stopped, or failed with the run.
+    status: step.status === 'failed' || (ended && step.status === 'running') ? 'error' : step.status,
+    tool: step.name
+  }));
 }

@@ -5,7 +5,9 @@
 // installs the first one from a theme file. Installing the first theme and removing the last update every open
 // surface at once, and a project whose theme has gone opens read-only, Site styles saying why, until it is back.
 // Studio Help (#5805) answers throughout: on that first Welcome, with AI off, and with the project open either way. Its
-// reader (#5809) opens from the Help menu over both.
+// reader (#5809) opens from the Help menu over both. Welcome's assistant answers from it too (#5814): a local
+// OpenAI-compatible server in this process is the model, scripted reply by reply, and asked how to bring in a
+// WordPress site it reads the manual's section and changes nothing.
 // The launch leaves out the committed releases (SITEORIGIN_SKIP_BUNDLED_PACKS); theme-packs.mjs is the control.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -15,6 +17,8 @@ import {
   answerChoosers,
   chooseMenu,
   createProject,
+  desktopCursor,
+  desktopEvents,
   eventually,
   launch,
   openAppSettings,
@@ -22,6 +26,7 @@ import {
   showRightPanel,
   step
 } from './harness.mjs';
+import { MockOpenAIServer, textReply, toolCallReply } from '../unit/mock-openai-server.ts';
 
 const { WORK, SHOTS, cleanup } = scratch('no-themes');
 const root = process.cwd();
@@ -148,8 +153,76 @@ await readHelp('Welcome', win.locator('.welcome-foot').getByRole('button', { nam
 
 step('Help answers on Welcome with AI off, and with it on and no provider');
 await checkHelp('Welcome with AI off');
+const asked = await win.evaluate(() => window.builder.ai.startupChatSend({ text: 'How do I import a site?' }));
+assert.equal(asked.error?.code, 'ai-off', 'the assistant takes no question');
 await setAi(true);
 await checkHelp('Welcome with no theme or AI provider');
+
+step('asked how to bring in a WordPress site, Welcome’s assistant answers from Help and changes nothing');
+const server = await new MockOpenAIServer().start();
+const aiBefore = (await win.evaluate(() => window.builder.app.getSettings())).ai;
+await win.evaluate(
+  (baseURL) =>
+    window.builder.app.setSettings({
+      ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'native' } }
+    }),
+  server.baseURL
+);
+await win.reload();
+await win.waitForSelector('.welcome');
+/** Reads the section headed `heading` among those the search before it offered. */
+const readHeaded = (heading) => (req) => {
+  const { sections } = JSON.parse(req.body.messages.at(-1).content);
+  const found = sections.find((s) => s.heading === heading);
+  assert.ok(found, `Help offers "${heading}": ${JSON.stringify(sections)}`);
+  return toolCallReply('read_builder_help', { section: found.section });
+};
+const finder = win.locator('.welcome-finder');
+const before = await desktopCursor(app);
+for (const [question, heading, ref, reply] of [
+  [
+    'Hey, how do I import my old site from WordPress?',
+    'Start a new project from WordPress',
+    'importing.wordpress#new-project',
+    'Choose WordPress site… under Import, then pick the file.'
+  ],
+  [
+    'And into a project I already have?',
+    'Import into this project',
+    'importing.wordpress#existing-project',
+    'Open the project, then choose Import… from the command menu.'
+  ]
+]) {
+  server.script(toolCallReply('search_builder_help', { query: 'import wordpress' }), readHeaded(heading), textReply(reply));
+  const box = finder.getByRole('textbox', { name: 'Describe the site you want' });
+  await box.waitFor();
+  await box.fill(question);
+  await box.press('Enter');
+  await finder.getByText(reply).waitFor({ timeout: 60000 });
+  // Its words are shown as they come: the answer is finished once the conversation holds it.
+  const { messages } = await eventually(async () => {
+    const state = await win.evaluate(() => window.builder.ai.startupChatState());
+    assert.equal(state.active, null, 'the answer is finished');
+    return state;
+  });
+  await finder.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'detached' });
+  assert.deepEqual(messages.at(-1).helpSources, [{ ref }], 'it cites the section it read');
+  assert.deepEqual(messages.at(-1).recommendations, [], 'and recommends no design');
+}
+await finder.getByRole('button', { name: 'Show 2 steps', exact: true }).last().click();
+assert.match(await finder.locator('.activity-list').innerText(), /Searched Help[\s\S]*Read Help/, 'its steps say it looked in Help');
+assert.equal(await finder.getByRole('region', { name: 'Recommended designs' }).count(), 0, 'no design is shown');
+assert.equal(await win.getByRole('dialog').count(), 0, 'no dialog opened');
+assert.equal(await win.evaluate(() => window.builder.project.snapshot()), null, 'no project was made');
+assert.deepEqual((await desktopEvents(app, before)).entries, [], 'no file chooser, link or folder was opened');
+await win.screenshot({ path: join(SHOTS, 'no-themes-welcome-help.png') });
+await finder.getByRole('button', { name: 'Clear conversation' }).click();
+await eventually(async () => assert.deepEqual((await win.evaluate(() => window.builder.ai.startupChatState())).messages, [], 'cleared'));
+await win.evaluate((ai) => window.builder.app.setSettings({ ai: { provider: ai.provider, models: ai.models, local: ai.local } }), aiBefore);
+await win.reload();
+await win.waitForSelector('.welcome');
+await server.stop();
+
 const hero = win.locator('.welcome-hero');
 await hero.waitFor();
 assert.equal(await win.locator('.welcome-packs').count(), 0, 'Welcome lists no theme that could not be loaded');

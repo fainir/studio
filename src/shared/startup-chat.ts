@@ -1,13 +1,15 @@
 /**
  * The startup chat (#5337): a conversation on the Welcome screen, with no project open, that helps an author choose a
- * design to start a new site from (#5334). Main runs it (src/main/startup-chat.ts) with the startup design tools
- * (src/agent/startup-design-tools.ts) and tells the editor what happens as `ai:startupChat` events. This is what the
- * editor and main say to each other about it.
+ * design to start a new site from (#5334), or tells them how to do something in Studio (#5814). Main runs it
+ * (src/main/startup-chat.ts) with the startup design tools (src/agent/startup-design-tools.ts) and the Studio Help ones
+ * (src/agent/help-tools.ts), and tells the editor what happens as `ai:startupChat` events. This is what the editor and
+ * main say to each other about it.
  *
  * The conversation lives in main's memory for as long as the app runs: never written to disk, never part of a project.
  */
 import type { AiTier } from './ai-routing';
 import type { ProviderId } from './api';
+import type { HelpSource } from './help-docs/ref';
 import { SITEORIGIN_AI_MODEL } from './siteorigin-ai';
 import type { StartupBrief } from './startup-brief';
 import { readRecipient, type Recipient } from './turn-model';
@@ -137,6 +139,11 @@ export interface StartupChatAssistantMessage {
    * made from one of them keeps it. Absent when the answer recommends none, or its recommendation gave no brief.
    */
   brief?: StartupBrief;
+  /**
+   * The Studio Help sections read for this answer (#5814), as the editor's chat cites them: each one a section main read
+   * in this run, never anything the model wrote. Absent when it read none.
+   */
+  helpSources?: HelpSource[];
 }
 
 export type StartupChatMessage = StartupChatUserMessage | StartupChatAssistantMessage;

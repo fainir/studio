@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { ENGLISH_CATALOGS, loadEditorCatalog } from '@shared/i18n/catalogs';
+import { createTranslator } from '@shared/i18n/translator';
 import type { StartupChatEvent, StartupChatModel, StartupChatState } from '@shared/startup-chat';
 import {
   applyStartupEvent,
@@ -9,6 +11,10 @@ import {
   takeStartupSnapshot,
   type StartupChatView
 } from '../../src/renderer/src/lib/startup-chat-view';
+
+/** Welcome's words, as useI18n('welcome') reads them. */
+const words = createTranslator({ english: ENGLISH_CATALOGS, load: loadEditorCatalog });
+const t: Parameters<typeof startupSteps>[1] = (key) => words.translate(`welcome.${key}`);
 
 const MODEL: StartupChatModel = { source: 'openai', id: 'gpt-a', label: 'GPT A', vision: false, leavesComputer: true };
 const user = (runId: string, text: string) => ({ role: 'user' as const, runId, text });
@@ -161,29 +167,66 @@ describe('startup chat view (#5339)', () => {
 
   it('names each design tool as a step while it runs and once done, and a step cut short by the run’s end', () => {
     const names = ['search_designs', 'read_design', 'recommend_designs', 'something_new'];
-    expect(startupSteps(names.map((name, i) => ({ callId: `c${i}`, name, status: 'running' as const }))).map((s) => s.label)).toEqual([
-      'Searching the designs',
-      'Reading a design',
-      'Choosing designs to recommend',
-      'Using a tool'
-    ]);
-    expect(startupSteps(names.map((name, i) => ({ callId: `c${i}`, name, status: 'done' as const }))).map((s) => s.label)).toEqual([
-      'Searched the designs',
-      'Read a design',
-      'Chose designs to recommend',
-      'Used a tool'
-    ]);
+    expect(
+      startupSteps(
+        names.map((name, i) => ({ callId: `c${i}`, name, status: 'running' as const })),
+        t
+      ).map((s) => s.label)
+    ).toEqual(['Searching the designs', 'Reading a design', 'Choosing designs to recommend', 'Using a tool']);
+    expect(
+      startupSteps(
+        names.map((name, i) => ({ callId: `c${i}`, name, status: 'done' as const })),
+        t
+      ).map((s) => s.label)
+    ).toEqual(['Searched the designs', 'Read a design', 'Chose designs to recommend', 'Used a tool']);
     const tools = [
       { callId: 'a', name: 'search_designs', status: 'done' as const },
       { callId: 'a', name: 'read_design', status: 'failed' as const },
       { callId: 'b', name: 'read_design', status: 'running' as const }
     ];
-    expect(startupSteps(tools)).toEqual([
+    expect(startupSteps(tools, t)).toEqual([
       { id: '0:a', label: 'Searched the designs', status: 'done', tool: 'search_designs' },
       { id: '1:a', label: 'Read a design', status: 'error', tool: 'read_design' },
       { id: '2:b', label: 'Reading a design', status: 'running', tool: 'read_design' }
     ]);
     // Once the run has ended, a step still going was cut short: `Steps` shows it stopped (or failed with the run).
-    expect(startupSteps(tools, true).map((s) => s.status)).toEqual(['done', 'error', 'error']);
+    expect(startupSteps(tools, t, true).map((s) => s.status)).toEqual(['done', 'error', 'error']);
+  });
+
+  it('says what it does in Studio Help, in the editor’s language (#5814)', async () => {
+    const steps = (status: 'running' | 'done' | 'failed') =>
+      startupSteps(
+        ['search_builder_help', 'read_builder_help'].map((name, i) => ({ callId: `c${i}`, name, status })),
+        t
+      );
+    expect(steps('running').map((s) => s.label)).toEqual(['Searching Help', 'Reading Help']);
+    expect(steps('done').map((s) => s.label)).toEqual(['Searched Help', 'Read Help']);
+    expect(steps('failed').map((s) => s.status)).toEqual(['error', 'error']);
+    const release = words.retain('welcome');
+    try {
+      for (const locale of ['ar', 'zh-CN', 'zh-TW'] as const) {
+        await words.setLocale(locale);
+        const said = await loadEditorCatalog(locale, 'welcome');
+        expect(steps('running').map((s) => s.label)).toEqual([said['finder.help.searching'], said['finder.help.reading']]);
+        expect(steps('done').map((s) => s.label)).toEqual([said['finder.help.searched'], said['finder.help.read']]);
+        expect(steps('running')[0].label).not.toBe('Searching Help');
+      }
+    } finally {
+      await words.setLocale('en');
+      release();
+    }
+  });
+
+  it('keeps the Help sections an answer cites, from its event and from a snapshot, until a reset (#5814)', () => {
+    const helpSources = [{ ref: 'importing.wordpress#new-project' }];
+    const message = { role: 'assistant' as const, runId: 'r', text: 'Choose it.', model: MODEL, recommendations: [], helpSources };
+    const answered = run(takeStartupSnapshot(EMPTY_STARTUP_CHAT, state(0)), [
+      { type: 'started', sequence: 1, runId: 'r', user: user('r', 'How?') },
+      { type: 'answer', sequence: 2, runId: 'r', message }
+    ]);
+    expect(answered.messages[1]).toEqual(message);
+    const again = takeStartupSnapshot(EMPTY_STARTUP_CHAT, state(2, { messages: answered.messages }));
+    expect(again.messages[1]).toEqual(message);
+    expect(run(again, [{ type: 'state', state: state(3) }]).messages).toEqual([]);
   });
 });

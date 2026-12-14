@@ -32,6 +32,7 @@ import { providerLabel } from '@shared/turn-model';
 import { localServerKey } from '@shared/local';
 import { api, refreshProviders, setState, toast, useStore } from '../store';
 import { setAiFeatures } from '../lib/ai-switch';
+import { useI18n } from '../lib/i18n';
 import { isImeComposing } from '../lib/ime';
 import { composerKeyHint } from '../lib/shortcut-keys';
 import type { LocalListing } from '../lib/modelPicker';
@@ -111,6 +112,7 @@ export function StartupFinder({
   opening,
   onStart
 }: StartupFinderProps) {
+  const { t } = useI18n('welcome');
   const settings = useStore((s) => s.settings);
   const providers = useStore((s) => s.providers);
   // Settings being saved: main may already send by the new ones, which the composer doesn't show yet (as Chat waits).
@@ -538,7 +540,7 @@ export function StartupFinder({
             </div>
             <div className="msg-ai" aria-busy="true">
               <span className="sr-only">AI: </span>
-              {view.active.tools.length > 0 && <Steps items={startupSteps(view.active.tools)} recent={3} />}
+              {view.active.tools.length > 0 && <Steps items={startupSteps(view.active.tools, t)} recent={3} />}
               {view.active.text ? (
                 <div className="text">
                   <Md text={view.active.text} />
@@ -720,6 +722,7 @@ function Answer({
   covered: boolean;
   onStart(design: ChosenDesign): void;
 }) {
+  const { t } = useI18n('welcome');
   const [open, setOpen] = useState(false);
   return (
     <div className="msg-ai">
@@ -744,7 +747,7 @@ function Answer({
           </button>
         )}
       </div>
-      {open && <Steps items={startupSteps(steps)} />}
+      {open && <Steps items={startupSteps(steps, t)} />}
     </div>
   );
 }
@@ -770,6 +773,7 @@ function Ended({
   onPutBack(): void;
   onRepair(repair: 'settings' | 'key'): void;
 }) {
+  const { t } = useI18n('welcome');
   const edit = (
     <button type="button" className="link-btn" disabled={busy} onClick={onPutBack}>
       Edit message
@@ -787,7 +791,7 @@ function Ended({
         <span className="sr-only">AI: </span>
         {ended.tools.length > 0 && (
           <Steps
-            items={startupSteps(ended.tools, true)}
+            items={startupSteps(ended.tools, t, true)}
             stopped={outcome.kind === 'stopped'}
             failed={outcome.kind === 'failed'}
             recent={3}

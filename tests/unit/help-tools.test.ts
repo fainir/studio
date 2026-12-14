@@ -1,6 +1,7 @@
 /**
  * Studio Help for an assistant (#5806, src/agent/help-tools.ts): a run searches the manual, reads a section one of its
- * searches offered, and cites only what it read. Help and every model here are fakes: nothing is sent anywhere.
+ * searches offered, and cites only what it read. Help here is a fake, and no model is asked. Welcome's conversation that
+ * uses the tools is in startup-help-tools.test.ts.
  */
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -22,15 +23,12 @@ import {
   type HelpTopics
 } from '@agent/help-tools';
 import { serializeResult, stamp, type ToolOutcome } from '@agent/result';
-import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
+import type { CanonicalItem } from '@agent/types';
 import { HELP_SOURCE_REF_MAX, helpSource, type HelpSource } from '@shared/help-docs/ref';
 import { readHelpSection } from '@shared/help-docs/reader';
 import { searchHelp } from '@shared/help-docs/search';
 import type { HelpReadResult, HelpSearchHit } from '@shared/help-docs/types';
-import { createBundledModel } from '../../src/main/bundled-model';
-import { HelpServiceError, type HelpService } from '../../src/main/help/service';
-import { createStartupChat, type StartupChatTool } from '../../src/main/startup-chat';
-import type { StartupChatEvent } from '@shared/startup-chat';
+import { HelpServiceError } from '../../src/main/help/service';
 import { HELP_BUNDLE } from './helpers/help-bundle';
 
 const EXISTING = 'importing.wordpress#existing-project';
@@ -547,138 +545,4 @@ describe('what a constrained model hears after a Help result', () => {
     expect(finishHint(result(SEARCH_HELP, await lookupOf({ ...ten(), search: async () => [] }).search('x')), tools)).toBe('');
     expect(finishHint(result(READ_HELP, await read({ section: 'made-up' })), tools)).toBe('');
   });
-});
-
-/** One reply of a scripted model: words, or a call made from the results it was sent. */
-type Turn = string | ((last: Record<string, unknown>) => [name: string, args: unknown]);
-
-/** A scripted model. A constrained one's calls go through the grammar its tools compile to and back. */
-function scripted(turns: Turn[], constrained: boolean) {
-  const requests: CanonicalModelRequest[] = [];
-  const adapter: AgentModelAdapter = {
-    capabilities: (): ModelCapabilities => ({
-      toolCalling: constrained ? 'constrained-json' : 'native',
-      streaming: true,
-      strictSchemas: constrained,
-      parallelToolCalls: false,
-      contextWindowTokens: 32_000,
-      maxOutputTokens: 4096
-    }),
-    async *streamTurn(req): AsyncIterable<ModelEvent> {
-      requests.push(structuredClone(req));
-      const turn = turns.shift() ?? 'Done.';
-      if (typeof turn === 'string') {
-        yield { type: 'done', stopReason: 'end', text: turn, toolCalls: [] };
-        return;
-      }
-      const last = req.items.at(-1)!;
-      const [name, args] = turn(last.kind === 'tool_result' ? (JSON.parse(last.content) as Record<string, unknown>) : {});
-      let call = { id: `call-${requests.length}`, name, arguments: JSON.stringify(args) };
-      if (constrained) {
-        const reply = { brief_status: 'Working', action: { tool: name, args } };
-        expect(new Ajv2020({ strict: false }).validate(envelopeSchema(req.tools), reply)).toBe(true);
-        const parsed = parseEnvelope(JSON.stringify(reply));
-        if (!parsed.ok) throw new Error(parsed.problem);
-        call = { ...call, name: parsed.tool, arguments: parsed.args };
-      }
-      yield { type: 'tool_call', call };
-      yield { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [call] };
-    }
-  };
-  return { adapter, requests };
-}
-
-/** A conversation with no project open, offered the Help tools, and what each answer may cite. */
-function conversation(help: Pick<HelpService, 'search' | 'read'>, turns: Turn[], constrained: boolean) {
-  const { adapter, requests } = scripted(turns, constrained);
-  const runs: { lookup: ReturnType<typeof createHelpLookup>; sources: HelpSource[] }[] = [];
-  const bySignal = new WeakMap<AbortSignal, (typeof runs)[number]>();
-  const tools = helpToolDefinitions().map((definition): StartupChatTool => ({
-    definition,
-    async run(rawArgs, { signal }) {
-      let run = bySignal.get(signal);
-      if (!run) {
-        run = { lookup: createHelpLookup({ help, locale: 'en', signal }), sources: [] };
-        bySignal.set(signal, run);
-        runs.push(run);
-      }
-      const out = await run.lookup.run(definition.name, rawArgs);
-      if (!signal.aborted) run.sources = citeHelp(run.sources, out);
-      return out;
-    }
-  }));
-  const events: StartupChatEvent[] = [];
-  const chat = createStartupChat({
-    bundled: createBundledModel(),
-    aiOn: () => true,
-    projectOpen: () => false,
-    routing: async () => 'fixed',
-    defaultRecipient: async () => ({ provider: 'openai', model: 'gpt-6.2-sol' }),
-    routes: async () => ({ local: null, hosted: { provider: 'siteorigin', model: 'x' }, frontier: null }),
-    offline: () => false,
-    open: async (want) => ({ adapter, model: 'gpt-6.2-sol', provider: want.provider }),
-    inventory: async () => {
-      throw new Error('No designs are needed.');
-    },
-    emit: (e) => events.push(e),
-    tools
-  });
-  const ask = async (text: string) => {
-    const before = events.length;
-    const sent = await chat.send({ text });
-    if (!sent.ok) throw new Error(sent.error.message);
-    return vi.waitFor(() => {
-      const last = events.slice(before).find((e) => e.type === 'answer' || e.type === 'failed');
-      if (last?.type !== 'answer') throw new Error('It has not answered.');
-      return last.message.text;
-    });
-  };
-  return { ask, runs, requests };
-}
-
-describe('a conversation that looks in Help', () => {
-  for (const constrained of [false, true]) {
-    const kind = constrained ? 'constrained' : 'native';
-
-    it(`finds, reads and answers from the tenth section with ${kind} calls`, async () => {
-      const c = conversation(
-        ten(),
-        [
-          () => [SEARCH_HELP, { query: 'guide' }],
-          (r) => [READ_HELP, { section: (r.sections as Row[])[9].section }],
-          'Do what part 10 says. See https://example.com/help#made-up and help:importing.wordpress.'
-        ],
-        constrained
-      );
-      expect(await c.ask('How do I do the last part?')).toContain('part 10');
-      expect(JSON.stringify(c.requests[2].items)).toContain('What part 10 says.');
-      // The address and the reference in the answer's own words are nothing it read.
-      expect(c.runs.map((r) => r.sources)).toEqual([[{ ref: 'guide.page#part-10' }]]);
-    });
-
-    it(`cites nothing for a search alone, or an ID kept from the answer before, with ${kind} calls`, async () => {
-      let kept = '';
-      const c = conversation(
-        ten(),
-        [
-          () => [SEARCH_HELP, { query: 'guide' }],
-          (r) => {
-            kept = (r.sections as Row[])[9].section;
-            return [SEARCH_HELP, { query: 'another' }];
-          },
-          'It may be in part 10.',
-          () => [READ_HELP, { section: kept }],
-          (r) => {
-            expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
-            return [SEARCH_HELP, { query: 'guide' }];
-          },
-          'Help doesn’t say.'
-        ],
-        constrained
-      );
-      await c.ask('How do I do the last part?');
-      await c.ask('And what does it say?');
-      expect(c.runs.map((r) => r.sources)).toEqual([[], []]);
-    });
-  }
 });

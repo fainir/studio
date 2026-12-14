@@ -2,8 +2,9 @@ import type { SiteType } from '@catalogue/content';
 import type { Catalog } from '../../types';
 
 /**
- * Welcome: its ways to start or open a project, and its list of recent projects (Welcome.tsx), and the label of each
- * kind of site a site kit is for (`siteType.<id>`, one for every ID of SITE_TYPES in catalogue/content.ts).
+ * Welcome: its ways to start or open a project, and its list of recent projects (Welcome.tsx), what its assistant does
+ * in Studio Help (`finder.help.*`, startup-chat-view.ts), and the label of each kind of site a site kit is for
+ * (`siteType.<id>`, one for every ID of SITE_TYPES in catalogue/content.ts).
  */
 export default {
   'actions.newProject': 'New project…',
@@ -101,6 +102,10 @@ export default {
   'designs.viewAll': 'View all designs',
   'designs.preview': 'Preview',
   'designs.opensPreview': 'Opens its preview.',
+  'finder.help.searching': 'Searching Help',
+  'finder.help.searched': 'Searched Help',
+  'finder.help.reading': 'Reading Help',
+  'finder.help.read': 'Read Help',
   'siteType.business': 'Business and services',
   'siteType.portfolio': 'Portfolio and creative work',
   'siteType.publication': 'Blog and publication',
