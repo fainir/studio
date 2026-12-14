@@ -151,8 +151,12 @@ describe('importing a plain website’s folder through the controller (#4562)', 
     if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
     expect(r.preview.kind).toBe('static-site');
     expect(r.preview.pages?.map((p) => p.title).sort()).toEqual(['About', 'Fresh bread']);
-    // Its home page is offered for Home, and read again into it.
-    const again = await c.refreshPostImport(r.preview.id, key(), [], undefined, true);
+    // Home is empty, so its home page fills it from the start (#6261), and can still be a page of its own.
+    expect(r.preview.frontPage?.into).toBe(true);
+    const own = await c.refreshPostImport(r.preview.id, key(), [], undefined, false);
+    if (!own.ok) throw new Error(own.message);
+    expect(own.preview.frontPage?.into).toBe(false);
+    const again = await c.refreshPostImport(own.preview.id, key(), [], undefined, true);
     if (!again.ok) throw new Error(again.message);
     expect(again.preview.frontPage?.into).toBe(true);
 

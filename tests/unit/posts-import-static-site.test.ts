@@ -852,6 +852,30 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(postImportPreview('p1', plan).frontPage).toMatchObject({ into: true, replace: true });
   });
 
+  it('fills an empty Home with the front page until the review says otherwise (#6261)', async () => {
+    const root = bakery();
+    const read = () => readStaticSite(root, {});
+    const blank = createStarterState('blank', 'Riverside Bakery', false);
+    const home = blank.site.homePageId;
+    const plan = planPostImport(blank, await read(), '2026-12-07', { frontPage: 'default' });
+    expect(plan.frontPage).toMatchObject({ into: true, sections: 0 });
+    expect(plan.pages.find((p) => p.intoHome)).toMatchObject({ pageId: home, route: '/' });
+    // The address it would have on its own is said, as the plan that takes that choice gives it.
+    const own = planPostImport(blank, await read(), '2026-12-07');
+    expect(plan.frontPage?.at).toBe(own.pages.find((p) => p.frontPage)!.route);
+    // A Home with sections, or with search settings or a title of its own, is left as it is.
+    const business = createStarterState('business', 'Riverside Bakery', false);
+    const described = createStarterState('blank', 'Riverside Bakery', false);
+    described.pages[described.site.homePageId].seo = { description: 'Bread, daily.' };
+    const renamed = createStarterState('blank', 'Riverside Bakery', false);
+    renamed.pages[renamed.site.homePageId].title = 'Welcome in';
+    for (const state of [business, described, renamed]) {
+      const kept = planPostImport(state, await read(), '2026-12-07', { frontPage: 'default' });
+      expect(kept.frontPage).toMatchObject({ into: false });
+      expect(kept.pages.some((p) => p.intoHome)).toBe(false);
+    }
+  });
+
   it('offers Replace Home only while Home has sections that can go (#5311)', async () => {
     const root = bakery();
     // An empty Home: adding to it is all there is.
