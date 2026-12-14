@@ -89,7 +89,7 @@ class FakeAdapter implements AgentModelAdapter {
   requests: CanonicalModelRequest[] = [];
   constructor(
     private turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>,
-    private window = 100000
+    private window = 110000
   ) {}
   capabilities() {
     return {
