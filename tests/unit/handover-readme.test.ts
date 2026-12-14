@@ -230,6 +230,19 @@ describe('the handover section of an exported README', () => {
     expect(text).not.toContain('1Dzcrz0P33');
   });
 
+  it('lists DataFast when added, without its website ID (#5759)', () => {
+    const s = handoverSite();
+    expect(projectHandover(s, trees(s))).not.toContain('DataFast');
+    s.site.integrations = { datafast: { websiteId: 'dfid_AbC123', domain: 'riverside.test' } };
+    expect(projectHandover(s, trees(s))).toContain('- DataFast: the service’s own account holds the data\n');
+    s.site.privacyConsent = true;
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain(
+      '- DataFast: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees\n'
+    );
+    expect(text).not.toContain('dfid_AbC123');
+  });
+
   it('says Microsoft Clarity records sessions, and that it sets cookies and waits for a yes on a site that asks (#3610)', () => {
     const s = handoverSite();
     s.site.integrations = { clarity: { projectId: 'abcde12345' } };

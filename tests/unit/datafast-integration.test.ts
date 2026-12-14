@@ -108,6 +108,7 @@ describe('DataFast', () => {
         removeItem: (k: string) => void stored.delete(k)
       };
       const window = { datafast: { q: [['form_submitted']] } };
+      // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
       const say = (code: string) => new Function('window', 'localStorage', code)(window, localStorage);
       return { stored, window, say };
     };
