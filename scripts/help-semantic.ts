@@ -7,7 +7,7 @@
 import { HELP_BASE_LOCALE, resolveHelpSections, type HelpCorpus } from '../src/shared/help-docs/corpus';
 import type { HelpSemanticEntry } from '../src/shared/help-docs/package';
 import {
-  HELP_CONTENT_DIGEST_KEY,
+  HELP_PARTS_DIGEST_KEY,
   HELP_SECTIONS_DIGEST_KEY,
   HELP_SEMANTIC_FILES,
   type HelpSemanticManifest,
@@ -64,9 +64,9 @@ interface HelpSemanticBuild {
 }
 
 /**
- * Encodes `corpus`, whose compiled content file has the SHA-256 `contentSha256`, with the pinned model in `modelDir`. Throws `ShimmerDataError` when a pinned file isn't the reviewed one.
+ * Encodes `corpus`, whose compiled files have the digest `partsSha256` (`helpPartsDigest`), with the pinned model in `modelDir`. Throws `ShimmerDataError` when a pinned file isn't the reviewed one.
  */
-export function compileHelpSemantic(corpus: HelpCorpus, contentSha256: string, modelDir = SHIMMER_ASSETS): HelpSemanticBuild {
+export function compileHelpSemantic(corpus: HelpCorpus, partsSha256: string, modelDir = SHIMMER_ASSETS): HelpSemanticBuild {
   const model = loadPinnedShimmerModel(modelDir);
   const sections = helpSemanticSections(corpus);
   const sectionsSha256 = helpSectionsDigest(sections);
@@ -75,7 +75,7 @@ export function compileHelpSemantic(corpus: HelpCorpus, contentSha256: string, m
     query: buildQueryData(model),
     postings: compilePostings(model, sections, {
       [HELP_SECTIONS_DIGEST_KEY]: sectionsSha256,
-      [HELP_CONTENT_DIGEST_KEY]: contentSha256
+      [HELP_PARTS_DIGEST_KEY]: partsSha256
     })
   };
   const files = Object.fromEntries(

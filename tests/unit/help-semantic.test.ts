@@ -13,9 +13,10 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject } from '@generator/index';
 import { readHelpCorpus } from '@shared/help-docs/corpus';
-import { HELP_MANIFEST_FILE, type HelpManifest } from '@shared/help-docs/package';
+import { HELP_MANIFEST_FILE, helpPartsDigest, type HelpManifest } from '@shared/help-docs/package';
 import { searchHelp } from '@shared/help-docs/search';
 import { HELP_SEMANTIC_FILES, loadHelpSemantic, openHelpSemantic, type HelpSemanticPart } from '@shared/help-docs/semantic';
+import { readSafetensors } from '@shared/help-search/shimmer/safetensors';
 import { sha256Hex } from '@shared/sha256';
 import { openHelp, openHelpContent } from '../../src/main/help/resources';
 import { openInstalledHelpSemantic } from '../../src/main/help/semantic';
@@ -174,8 +175,14 @@ describe('the semantic data a build ships', () => {
     edit(moved, 'zz', ' to crop it', '\nto  crop it');
     const wrapped = buildHelp(moved, '1.2.3');
     expect(wrapped.manifest.sectionsSha256).toBe(first.manifest.sectionsSha256);
-    const all = (b: HelpBuild) => scorerOf(b).search('crop a picture of the old site', 100);
-    expect(all(wrapped)).toEqual(all(first));
+    // The same weights throughout: only the header, which names the files the postings belong to, differs.
+    for (const part of ['tokenizer', 'query'] as const)
+      expect(wrapped.manifest.semantic.files[part], part).toEqual(first.manifest.semantic.files[part]);
+    const tables = (b: HelpBuild) => {
+      const { metadata, tensors } = readSafetensors(assetsOf(b).postings, 'postings');
+      return { sections: metadata.sections, tensors: [...tensors].map(([name, t]) => [name, t.shape, sha256Hex(t.bytes)]) };
+    };
+    expect(tables(wrapped)).toEqual(tables(first));
   });
 
   it('puts an article’s title and aliases on the section it opens at, and normalizes the words', () => {
@@ -264,15 +271,19 @@ describe('rebuilding the semantic data', () => {
     const config = viteConfig(root, out, '1.2.3', pins);
     const watcher = (await build({ ...config, build: { ...config.build, watch: {} } })) as Rolldown.RolldownWatcher;
     try {
-      const events: string[] = [];
+      // How the latest build stands: started and not finished, 'built', or the error it ended with.
+      let latest = '';
       let started = 0;
       watcher.on('event', (event) => {
-        if (event.code === 'BUNDLE_START') started++;
-        if (event.code === 'ERROR') events.push(event.error.message);
-        if (event.code === 'BUNDLE_END') events.push('built');
+        if (event.code === 'BUNDLE_START') {
+          started++;
+          latest = 'building';
+        }
+        if (event.code === 'ERROR') latest = event.error.message;
+        if (event.code === 'BUNDLE_END') latest = 'built';
         if ('result' in event) void event.result?.close();
       });
-      await vi.waitFor(() => expect(events.join('\n')).toMatch(/model\.safetensors is missing/), { timeout: 20_000 });
+      await vi.waitFor(() => expect(latest).toMatch(/model\.safetensors is missing/), { timeout: 20_000 });
       // A change is written again until the watcher, which may still be settling after a build, starts another one.
       const change = async (write: () => void) => {
         const before = started;
@@ -286,7 +297,7 @@ describe('rebuilding the semantic data', () => {
       };
       /** The section the finished build finds for the word an edit adds. */
       const lighthouse = async () => {
-        expect(events.at(-1)).toBe('built');
+        expect(latest).toBe('built');
         const opened = await openInstalledHelpSemantic(join(out, 'help'), '1.2.3');
         if (opened.status !== 'ok') throw new Error(opened.problems.join('\n'));
         return opened.value.search('lighthouse')[0]?.ref;
@@ -356,19 +367,23 @@ describe('inputs that do not belong together', () => {
     );
     // With what the manifest says of them as well.
     const named = { ...a.manifest, semantic: b.manifest.semantic };
-    expect(refusal(named, assetsOf(b))).toBe(
-      `semantic/postings.safetensors was compiled from other Help sections (${b.manifest.sectionsSha256}) than manifest.json names (${a.manifest.sectionsSha256})`
-    );
+    expect(refusal(named, assetsOf(b)).split('\n')).toEqual([
+      `semantic/postings.safetensors was compiled from other Help sections (${b.manifest.sectionsSha256}) than manifest.json names (${a.manifest.sectionsSha256})`,
+      expect.stringMatching(/^semantic\/postings\.safetensors was compiled from other Help files/)
+    ]);
   });
 
-  it('refuses the whole of another compilation’s semantic data beside this one’s words', () => {
+  it.each([
+    ['words', 'pictures', 'to crop it', 'to crop it like a lighthouse'],
+    ['aliases, which the content leaves out', 'wordpress', 'aliases:\n', 'aliases:\n  - lighthouse keeper\n']
+  ])('refuses the whole of another compilation’s semantic data beside this one’s files, for other %s', (_, article, from, to) => {
     const root = source();
     const a = buildHelp(root, '1.2.3').manifest;
-    edit(root, 'pictures', 'to crop it', 'to crop it like a lighthouse');
+    edit(root, article, from, to);
     const b = buildHelp(root, '1.2.3');
     const { sectionsSha256, semantic } = b.manifest;
     expect(refusal({ ...a, sectionsSha256, semantic }, assetsOf(b))).toBe(
-      `semantic/postings.safetensors was compiled from other Help content (${b.manifest.files.content.sha256}) than manifest.json names (${a.files.content.sha256})`
+      `semantic/postings.safetensors was compiled from other Help files (${helpPartsDigest(b.manifest.files)}) than manifest.json names (${helpPartsDigest(a.files)})`
     );
   });
 
@@ -402,7 +417,7 @@ describe('inputs that do not belong together', () => {
       const { helpCataloguePlugin: mixing } = await import('../../scripts/help-build');
       const out = join(scratch, 'mixed');
       await expect(build({ ...viteConfig(root, out, '1.2.3'), plugins: [mixing(root, '1.2.3')] })).rejects.toThrow(
-        /semantic search data can't be built: semantic\/postings\.safetensors was compiled from other Help content/
+        /semantic search data can't be built: semantic\/postings\.safetensors was compiled from other Help files/
       );
       expect(existsSync(join(out, 'help'))).toBe(false);
     } finally {

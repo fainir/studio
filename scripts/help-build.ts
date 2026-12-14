@@ -14,10 +14,9 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileHelp } from '../src/shared/help-docs/bundle';
 import { readHelpCorpus, type HelpCorpus, type HelpSourceFile } from '../src/shared/help-docs/corpus';
-import { helpPartText, packHelp, type HelpManifest, type HelpPackageFile } from '../src/shared/help-docs/package';
+import { helpPartsDigest, packHelp, packHelpParts, type HelpManifest, type HelpPackageFile } from '../src/shared/help-docs/package';
 import { HELP_SEMANTIC_FILES, loadHelpSemantic, type HelpSemanticPart } from '../src/shared/help-docs/semantic';
 import type { HelpBundle } from '../src/shared/help-docs/types';
-import { sha256Hex } from '../src/shared/sha256';
 import { ShimmerDataError } from '../src/shared/help-search/shimmer/errors';
 import { compileHelpSemantic } from './help-semantic';
 import { SHIMMER_ASSETS, SHIMMER_FILES } from './help-search/shimmer-encoder';
@@ -100,7 +99,7 @@ export function buildHelp(root = HELP_SOURCE_DIR, version = appVersion(), modelD
   if (corpus.problems.length) throw new HelpBuildError(corpus.problems.map((p) => `${shown}/${p.file} ${p.line}:${p.column} ${p.message}`));
   if (!corpus.locales.get('en')?.size) throw new HelpBuildError([`${shown} has no English article (en/)`]);
   const bundle = compileHelp(corpus);
-  const { entry, assets } = semanticOf(corpus, sha256Hex(helpPartText(bundle, 'content')), modelDir);
+  const { entry, assets } = semanticOf(corpus, helpPartsDigest(packHelpParts(bundle).files), modelDir);
   const packed = packHelp(bundle, version, entry);
   // What ships is opened as the app opens it, so data that doesn't belong together fails here and not in the app.
   const opened = loadHelpSemantic(packed.manifest, assets);
@@ -114,9 +113,9 @@ export function buildHelp(root = HELP_SOURCE_DIR, version = appVersion(), modelD
   };
 }
 
-function semanticOf(corpus: HelpCorpus, contentSha256: string, modelDir: string) {
+function semanticOf(corpus: HelpCorpus, partsSha256: string, modelDir: string) {
   try {
-    return compileHelpSemantic(corpus, contentSha256, modelDir);
+    return compileHelpSemantic(corpus, partsSha256, modelDir);
   } catch (err) {
     if (err instanceof ShimmerDataError) throw new HelpSemanticBuildError(err.message);
     throw err;

@@ -67,10 +67,24 @@ export interface HelpPackageFile {
   text: string;
 }
 
-/** The text `part` of `bundle` is written as: a line of JSON without indentation, ending in a newline. */
-export const helpPartText = (bundle: HelpBundle, part: HelpPart): string => `${JSON.stringify(bundle[part])}\n`;
-
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
+
+/** The text each part of `bundle` is written as, and what the manifest says of it. */
+export function packHelpParts(bundle: HelpBundle): { parts: HelpPackageFile[]; files: Record<HelpPart, HelpPackedFile> } {
+  const parts = (Object.keys(HELP_PART_FILES) as HelpPart[]).map((part) => ({
+    part,
+    file: HELP_PART_FILES[part],
+    text: `${JSON.stringify(bundle[part])}\n`
+  }));
+  const files = Object.fromEntries(
+    parts.map(({ part, file, text }) => [part, { file, sha256: sha256Hex(text), bytes: utf8Bytes(text) }])
+  ) as Record<HelpPart, HelpPackedFile>;
+  return { parts: parts.map(({ file, text }) => ({ file, text })), files };
+}
+
+/** One digest of the catalogue, content and keyword index `files` describes, which data compiled with them carries. */
+export const helpPartsDigest = (files: Record<HelpPart, HelpPackedFile>): string =>
+  sha256Hex((Object.keys(HELP_PART_FILES) as HelpPart[]).map((part) => files[part].sha256).join('\n'));
 
 /**
  * Every JSON file of `bundle`'s package for Studio `appVersion`, each part first and the manifest last, which describes
@@ -82,14 +96,7 @@ export function packHelp(
   appVersion: string,
   { sectionsSha256, semantic }: HelpSemanticEntry
 ): { manifest: HelpManifest; files: HelpPackageFile[] } {
-  const parts = (Object.keys(HELP_PART_FILES) as HelpPart[]).map((part) => ({
-    part,
-    file: HELP_PART_FILES[part],
-    text: helpPartText(bundle, part)
-  }));
-  const files = Object.fromEntries(
-    parts.map(({ part, file, text }) => [part, { file, sha256: sha256Hex(text), bytes: utf8Bytes(text) }])
-  ) as Record<HelpPart, HelpPackedFile>;
+  const { parts, files } = packHelpParts(bundle);
   const { index, catalogue, content } = bundle;
   const manifest: HelpManifest = {
     format: HELP_PACKAGE_FORMAT,
@@ -108,10 +115,7 @@ export function packHelp(
   };
   return {
     manifest,
-    files: [
-      ...parts.map(({ file, text }) => ({ file, text })),
-      { file: HELP_MANIFEST_FILE, text: `${JSON.stringify(manifest, null, 2)}\n` }
-    ]
+    files: [...parts, { file: HELP_MANIFEST_FILE, text: `${JSON.stringify(manifest, null, 2)}\n` }]
   };
 }
 

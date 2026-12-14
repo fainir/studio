@@ -12,7 +12,7 @@
 import { sha256Hex } from '../sha256';
 import { readSafetensors } from '../help-search/shimmer/safetensors';
 import { loadShimmerScorer, type ShimmerScorer } from '../help-search/shimmer/scorer';
-import type { HelpManifest, HelpOpened, HelpPackedFile } from './package';
+import { helpPartsDigest, type HelpManifest, type HelpOpened, type HelpPackedFile } from './package';
 
 /** The file each piece is written to, relative to the Help folder. */
 export const HELP_SEMANTIC_FILES = {
@@ -26,11 +26,11 @@ export type HelpSemanticPart = keyof typeof HELP_SEMANTIC_FILES;
 const PARTS = Object.keys(HELP_SEMANTIC_FILES) as HelpSemanticPart[];
 
 /**
- * The postings' header entries for the Help they were compiled from: the manifest's `sectionsSha256`, and the SHA-256
- * of the content a reader reads. Neither covers the other: the content leaves out an article's aliases.
+ * The postings' header entries for the Help they were compiled from: the manifest's `sectionsSha256`, and one digest
+ * of the catalogue, content and keyword index (`helpPartsDigest`), so the postings belong to exactly those files.
  */
 export const HELP_SECTIONS_DIGEST_KEY = 'help_sections_sha256';
-export const HELP_CONTENT_DIGEST_KEY = 'help_content_sha256';
+export const HELP_PARTS_DIGEST_KEY = 'help_parts_sha256';
 
 /** What the manifest says of the semantic data. */
 export interface HelpSemanticManifest {
@@ -106,7 +106,7 @@ export function loadHelpSemantic(manifest: HelpManifest, assets: Record<HelpSema
     const mixed = (
       [
         ['sections', HELP_SECTIONS_DIGEST_KEY, manifest.sectionsSha256],
-        ['content', HELP_CONTENT_DIGEST_KEY, manifest.files.content.sha256]
+        ['files', HELP_PARTS_DIGEST_KEY, helpPartsDigest(manifest.files)]
       ] as const
     ).flatMap(([what, key, named]) => {
       const from = postings.metadata[key];
