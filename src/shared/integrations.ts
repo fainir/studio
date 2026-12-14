@@ -1633,7 +1633,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       service: 'https://app.ahrefs.com/web-analytics',
       setting: 'https://help.ahrefs.com/en/articles/10247870-about-ahrefs-web-analytics'
     },
-    setup: `Add the site as a project in Ahrefs too. To see the forms sent, add “${FORM_EVENT_NAME}” as a custom event under Tracked events there. Ahrefs counts clicks on links that leave the site itself.`,
+    setup: `Add the site as a project in Ahrefs too. To see the forms sent, add “${FORM_EVENT_NAME}” as a custom event under Tracked events there. Clicks on links to other sites are counted there without any setup.`,
     fields: [
       {
         key: 'dataKey',
