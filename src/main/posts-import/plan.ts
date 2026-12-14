@@ -619,8 +619,7 @@ export interface ArchiveSeen {
   updatePending?: true;
 }
 
-// Addresses as the engine compares them (addressKey), so the review predicts what saving allows (#6120).
-const lower = addressKey;
+const lower = (s: string) => s.toLowerCase();
 
 /**
  * An old site's address the imported text still links to, with how many posts (and pages) link to it. `to` is where
@@ -1872,7 +1871,8 @@ export function planPostImport(
     const claims = new Set(
       [...(p.oldPath ? [p.oldPath] : []), ...(p.oldAddresses ?? [])].flatMap((old) => {
         const at = onWebsite(mount, old);
-        return at && (old === p.oldPath || !unfitAddress(at)) ? [lower(at)] : [];
+        // Counted as the engine compares addresses (addressKey): two spellings of one are one claim (#6120).
+        return at && (old === p.oldPath || !unfitAddress(at)) ? [addressKey(at)] : [];
       })
     );
     for (const at of claims) oldClaims.set(at, (oldClaims.get(at) ?? 0) + 1);
@@ -2113,7 +2113,7 @@ export function planPostImport(
                 ? 'another imported post has that address'
                 : pageRoutes.has(lower(from))
                   ? 'an imported page has that address'
-                  : (oldClaims.get(lower(from)) ?? 0) > 1 || redirects.has(lower(from))
+                  : (oldClaims.get(addressKey(from)) ?? 0) > 1 || redirects.has(lower(from))
                     ? 'another imported post had it too'
                     : (archived && underArchiveFolder(route, from, folders)) || archiveRouteOwner(state, from)
                       ? 'it is kept for a collection’s archive pages'
@@ -2158,7 +2158,7 @@ export function planPostImport(
                       ? 'another imported post has that address'
                       : pageRoutes.has(lower(at))
                         ? 'an imported page has that address'
-                        : (oldClaims.get(lower(at)) ?? 0) > 1 || redirects.has(lower(at))
+                        : (oldClaims.get(addressKey(at)) ?? 0) > 1 || redirects.has(lower(at))
                           ? 'another imported post had it too'
                           : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
                             ? 'it is kept for a collection’s archive pages'

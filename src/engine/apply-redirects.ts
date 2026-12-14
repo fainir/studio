@@ -320,7 +320,7 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   // keeps it, as it keeps a renamed term's own (see below).
   const vacant =
     !ownedAlias && owner?.kind === 'collection' && (op.archiveOf === undefined || op.archiveOf === owner.collectionId)
-      ? vacantArchiveAddress(state, owner.collectionId, from)
+      ? vacantArchiveAddress(state, owner.collectionId, addressKey(from))
       : undefined;
   if (owner && !ownedAlias && !vacant)
     fail(`${owner.route} is the address of ${owner.label}.${inOtherSpelling(from, owner.route)} Choose another address.`, AT_OLD_ADDRESS);

@@ -613,7 +613,7 @@ describe('two spellings of one accented address (#6120)', () => {
     const s = run(
       site(),
       { type: 'page.create', pageId: 'pg_drafts001', title: 'Drafts', route: '/drafts/' },
-      { type: 'page.create', pageId: 'pg_guide0001', title: 'Guide', route: '/drafts/\u30ac\u30a4\u30c9/', parentId: 'pg_drafts001' },
+      { type: 'page.create', pageId: 'pg_guide0001', title: 'Guide', route: '/drafts/\u30ac\u30a4\u30c9/' },
       { type: 'redirect.add', from: '/news/\u30ab\u3099\u30a4\u30c9/', to: '/contact/' }
     );
     expect(refusal(s, { type: 'page.update', pageId: 'pg_drafts001', route: '/news/' })).toMatch(

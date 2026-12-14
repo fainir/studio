@@ -391,7 +391,7 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
 function claimOwnAddresses(state: ProjectState, routes: ReadonlyMap<string, string>) {
   const list = keptAddresses(state);
   const own = (r: SiteRedirect) =>
-    typeof r?.entryId === 'string' && typeof r.from === 'string' && routes.get(r.from.toLowerCase()) === r.entryId;
+    typeof r?.entryId === 'string' && typeof r.from === 'string' && routes.get(addressKey(r.from)) === r.entryId;
   // An imported old site's is only set aside (#5961, withoutAddress).
   if (list.some(own))
     setKeptAddresses(
