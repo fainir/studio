@@ -57,6 +57,8 @@ export interface DesignPick {
  */
 export interface ChosenDesign extends DesignPick {
   variation?: string;
+  /** The page of its kit its preview opens on, by key, rather than Home: the page Welcome's card pictured (#5807). */
+  page?: string;
   release?: string;
   siteName?: string;
   startupBrief?: StartupBrief;

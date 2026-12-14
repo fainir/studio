@@ -205,9 +205,10 @@ export const withFirstScreens = (pages: readonly KitCoverPage[]) => pages.filter
 /**
  * The cover a kit is shown by at a glance: the desktop cover of its Home page, or when the release drew none of Home,
  * of its first page that has one. Undefined when it has no desktop cover at all, and the picker falls back to drawing
- * the kit (StarterArt).
+ * the kit (StarterArt). `lead`: the key of a page to show it by instead (Welcome's pick of the page that tells a design
+ * from its theme's others, #5807), where the release drew a desktop cover of that page; else the usual one.
  */
-export function leadCover(pages: readonly KitCoverPage[]): { page: KitCoverPage; shot: KitCoverShot } | undefined {
-  const page = pages.find((p) => p.desktop);
+export function leadCover(pages: readonly KitCoverPage[], lead?: string): { page: KitCoverPage; shot: KitCoverShot } | undefined {
+  const page = (lead !== undefined ? pages.find((p) => p.key === lead && p.desktop) : undefined) ?? pages.find((p) => p.desktop);
   return page && { page, shot: page.desktop! };
 }

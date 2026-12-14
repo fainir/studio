@@ -11,7 +11,7 @@ import type { ProjectThemeChoice } from '@catalogue/theme-choices';
 import { designKey, designThemes, galleryDesigns, type Design } from '../../src/renderer/src/lib/design-gallery';
 import { designRanks, sortByPriority } from '@catalogue/design-priority';
 import { designDiscovery, sortDesigns } from '../../src/renderer/src/lib/design-order';
-import { acrossThemes } from '../../src/renderer/src/components/welcome-picks';
+import { acrossThemes, leadPages } from '../../src/renderer/src/components/welcome-picks';
 import { galleryCatalogue } from './fixtures/gallery-catalogue';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
@@ -90,5 +90,54 @@ describe('the designs Welcome shows', () => {
       const keysOf = new Set(sorted.filter((d) => discovery.featured.has(d.key)).map((d) => d.key));
       expect(keys(acrossThemes(sorted, 8, keysOf)).slice(0, 6)).toEqual(featured);
     }
+  });
+});
+
+/** A design of theme `theme`, kit `kit`, with pages `pages` (Home first) and desktop covers of `covered`. */
+const paged = (theme: string, kit: string, pages: string[], covered = pages) =>
+  ({
+    key: designKey(theme, kit),
+    theme: { id: theme },
+    kit: {
+      id: kit,
+      siteTypes: [],
+      pageKeys: pages,
+      coversIn: () => pages.map((key) => ({ key, title: key, ...(covered.includes(key) ? { desktop: { src: `${key}.jpg` } } : {}) }))
+    }
+  }) as unknown as Design;
+
+describe('the page each Welcome card pictures (#5807)', () => {
+  it('pictures a design of a theme with several by a page its siblings lack, the rest by Home', () => {
+    const list = [
+      paged('foundation', 'business', ['home', 'about', 'contact']),
+      paged('foundation', 'studio', ['home', 'work', 'process', 'about', 'contact']),
+      paged('foundation', 'journal', ['home', 'about', 'contact'])
+    ];
+    expect([...leadPages(list)]).toEqual([[designKey('foundation', 'studio'), 'work']]);
+  });
+
+  it('keeps Home for the first design with no page of its own, and for a theme of one design', () => {
+    const list = [
+      paged('a', 'shop', ['home', 'products', 'about']),
+      paged('a', 'plain', ['home', 'about']),
+      paged('a', 'menu', ['home', 'menu', 'about']),
+      paged('b', 'only', ['home', 'gallery'])
+    ];
+    // Plain has no page its siblings lack, so it keeps Home; shop and menu lead with theirs; b's one design keeps Home.
+    expect(Object.fromEntries(leadPages(list))).toEqual({
+      [designKey('a', 'shop')]: 'products',
+      [designKey('a', 'menu')]: 'menu'
+    });
+  });
+
+  it('finds Home by the kit’s own pages, not by which page has a cover first', () => {
+    // Studio's Home has no desktop cover: its Work page is still its own page, not taken for its Home.
+    const list = [paged('t', 'business', ['home', 'about']), paged('t', 'studio', ['home', 'work', 'about'], ['work', 'about'])];
+    expect(leadPages(list).get(designKey('t', 'studio'))).toBe('work');
+  });
+
+  it('only leads with an own page its release drew a desktop cover of', () => {
+    const list = [paged('t', 'business', ['home', 'about']), paged('t', 'studio', ['home', 'work', 'about'], ['home', 'about'])];
+    expect(leadPages(list).size).toBe(0);
   });
 });

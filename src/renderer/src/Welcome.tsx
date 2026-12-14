@@ -409,12 +409,19 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   };
   const browseThemesRef = useRef(browseThemes);
   browseThemesRef.current = browseThemes;
-  // The Home card a preview was opened from, by its design: Back Home puts the focus on it again, where it was.
-  // One opened from beside it (a recommendation's Preview in the finder, which stays) gets it back on its own button.
+  // The Home control a preview was opened from, found again by what it opens (a card by its design, the way to a blank
+  // site by `data-home-return`): Home is drawn afresh as the view closes, so Back Home puts the focus on its new copy,
+  // where it was. One opened from beside it (a recommendation's Preview in the finder, which stays) gets it back on its
+  // own button.
   const homeCard = useRef<string | null>(null);
   const homeOpener = useRef<HTMLElement | null>(null);
   if (designsFromHome && designsOpener) {
-    homeCard.current = designsOpener.dataset.design ?? null;
+    const { design, homeReturn } = designsOpener.dataset;
+    homeCard.current = design
+      ? `.welcome-design[data-design="${CSS.escape(design)}"]`
+      : homeReturn
+        ? `[data-home-return="${CSS.escape(homeReturn)}"]`
+        : null;
     homeOpener.current = designsOpener;
   }
   // Themes is Welcome's own place: a project opening from Welcome leaves it, so it never comes up over the editor that follows.
@@ -433,11 +440,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       homeCard.current = null;
       homeOpener.current = null;
       if ((!at || at === document.body) && openDialogs.length === 0 && !dialogFocusClaimed() && !openingRef.current) {
-        const from = card
-          ? document.querySelector<HTMLElement>(`.welcome-design[data-design="${CSS.escape(card)}"]`)
-          : opener?.isConnected
-            ? opener
-            : null;
+        const from = card ? document.querySelector<HTMLElement>(card) : opener?.isConnected ? opener : null;
         (from ?? homeEntry.current)?.focus();
       }
     });
@@ -786,8 +789,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   if (recents && recents.length > FILTER_FROM) filterSeen.current = true;
   const showFilter = !!recents && recents.length > 0 && (filterSeen.current || filter !== '');
   // Measured afresh each time Home comes back: Themes takes Home's place in the pane, and the hero with it.
-  const firstRunGrid = useFirstRunLayout(recents?.length === 0 && hasShowcase && !designsOpen);
+  const firstRunGrid = useFirstRunLayout(recents?.length === 0 && hasShowcase && !designsOpen, knownDesigns);
   const firstRunMax = firstRunGrid.cols * firstRunGrid.rows;
+  // The whole catalogue in one row (a few designs): set as one composition in the pane's height, not held to its top
+  // over an empty band where more rows would have gone.
+  const firstRunWhole = knownDesigns !== null && firstRunGrid.rows === 1 && knownDesigns <= firstRunGrid.cols;
   const clearFilter = () => {
     setFilter('');
     setCleared(true);
@@ -1476,7 +1482,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           // First run leads with the catalogue's designs (#5151): its one action is the way to every design, and a card
           // opens its own design's preview. The app's own sketch and steps, with New project, only when there are none to
           // show (offline with no saved catalogue).
-          <section className={`empty-state welcome-hero${hasShowcase ? ' has-showcase' : ''}`} aria-labelledby="welcome-hero-title">
+          <section
+            className={`empty-state welcome-hero${hasShowcase ? ' has-showcase' : ''}${hasShowcase && firstRunWhole ? ' whole-row' : ''}`}
+            aria-labelledby="welcome-hero-title"
+          >
             <div className="hero-copy">
               {/* With designs on show, focus starts on the heading (no ring), so Tab goes from it to the first design rather
                   than walking the sidebar and App settings first, and nothing but the designs leads the eye. */}
@@ -1592,6 +1601,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                       <button
                         type="button"
                         className="btn btn-sm btn-ghost"
+                        data-home-return="blank"
                         disabled={!!opening}
                         onClick={(e) => browseDesigns(e, showcase.blank)}
                       >
@@ -1801,6 +1811,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                     <button
                       type="button"
                       className="btn btn-sm btn-ghost"
+                      data-home-return="blank"
                       disabled={!!opening}
                       onClick={(e) => browseDesigns(e, showcase.blank)}
                     >
@@ -1833,7 +1844,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
             >
               <Sparkles aria-hidden="true" />
               {/* Its name, on the strip itself, read down the edge: a bare glyph would leave the finder unfound. */}
-              <span className="welcome-finder-show-label">Find a theme with AI</span>
+              <span className="welcome-finder-show-label">{t('actions.findDesign')}</span>
             </button>
           </Tooltip>
         </div>

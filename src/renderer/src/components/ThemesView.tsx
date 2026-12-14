@@ -173,6 +173,8 @@ export function ThemesView({
   const [seenBefore] = useState(seenDesigns);
   const fresh = useMemo(() => newDesignKeys(designs, discovery, seenBefore, Date.now()), [designs, discovery, seenBefore]);
   const [view, setView] = useState<'gallery' | 'preview'>(design ? 'preview' : 'gallery');
+  // The page a design was given on (a Welcome card's picture, #5807): its preview opens there rather than on Home.
+  const openOn = useMemo(() => (design?.page ? { kit: design.starter, page: design.page } : null), [design]);
   // The design to start with, while New project is open over the view on naming the site.
   const [starting, setStarting] = useState<ChosenDesign | null>(null);
   // Why the design being looked at went, said in the gallery it went back to.
@@ -460,6 +462,7 @@ export function ThemesView({
       <DesignPreview
         theme={shown.theme}
         starter={generic}
+        openOn={openOn}
         variation={chosenVariation}
         onVariation={setVariation}
         onStarter={pickStarter}

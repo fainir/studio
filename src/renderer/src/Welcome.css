@@ -1680,6 +1680,20 @@
   }
   /* The promise at the start edge and its one action at the end, level with it and on the grid's end edge, so the
      designs start as soon as the promise is said. The finder's box, when there is one, follows across the width. */
+  /* The whole catalogue in one row (a few designs, #5807): the heading, the designs and the way to a blank site are set
+     as one composition a little above the pane's middle, rather than held to its top over a band where more rows would
+     have gone. A longer catalogue keeps the top, so its heading never moves as rows fill in. */
+  .welcome-main:has(> .welcome-hero.has-showcase.whole-row) {
+    padding-bottom: max(24px, 10vh);
+  }
+  .welcome-hero.has-showcase.whole-row {
+    margin-block: auto;
+  }
+  /* With the finder open beside it, higher again, the more so the taller the window: the heading is read level with
+     the finder's first button, and the pictures come into view beside its setup rather than below it. */
+  .welcome.finder-open .welcome-main:has(> .welcome-hero.has-showcase.whole-row) {
+    padding-bottom: max(24px, 32vh - 40px);
+  }
   /* A short window (a 13" laptop with the finder open) closes up a little, so a second row of designs still fits. */
   @media (max-height: 760px) {
     .welcome-hero.has-showcase {
@@ -1711,7 +1725,7 @@
     grid-area: pitch;
     max-width: 64ch;
     font-size: 16px;
-    text-wrap: pretty;
+    text-wrap: balance;
   }
   /* Where the designs end: the way to a blank site at the start edge, the counted way to the rest at the end, under the
      last card. Each takes its own line when a translation leaves no room for both. */
@@ -1791,10 +1805,18 @@
       margin-block-start: clamp(16px, calc(10vh - 80px), 64px);
     }
     .welcome-hero.has-showcase .hero-copy > h2 {
-      font-size: 40px;
+      font-size: 36px;
     }
     .welcome-hero.has-showcase .hero-pitch {
-      font-size: 18px;
+      font-size: 17px;
+    }
+    /* The way to a blank site grows with the card's words, so it reads as an alternative to them and not a footnote. */
+    .welcome-hero.has-showcase .welcome-blank,
+    .welcome-hero.has-showcase .welcome-blank > .btn-ghost {
+      font-size: 14px;
+    }
+    .welcome-hero.has-showcase .welcome-blank > .btn-ghost {
+      height: 28px;
     }
   }
 
@@ -1862,6 +1884,12 @@
   .welcome-hero .welcome-design-grid {
     --gap: 24px;
     --card-min: 176px;
+  }
+  /* A narrow pane (the finder open beside a small window) gives its gaps to the pictures. */
+  @container first-run (max-width: 760px) {
+    .welcome-hero .welcome-design-grid {
+      --gap: 16px;
+    }
   }
   @media (min-width: 1800px) and (min-height: 1000px) {
     .welcome-hero .welcome-design-grid {
@@ -1961,8 +1989,8 @@
     }
   }
   .welcome-design .design-name > strong {
-    font-size: 15px;
-    line-height: 20px;
+    font-size: 16px;
+    line-height: 22px;
   }
   /* The kind of site wraps rather than losing its end: "Restaurants, cafés and venues" is read whole. */
   .welcome-design-kind {
@@ -1971,6 +1999,30 @@
     font-size: 13px;
     line-height: 18px;
     color: var(--text-2);
+  }
+  /* Its pages, after the kind of site, in the quietest readable ink: what two designs of one theme differ by. */
+  .welcome-design-pages {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-3);
+    text-wrap: balance;
+  }
+  /* A large monitor's cards are wide enough for their words to grow with the heading. */
+  @media (min-width: 1800px) and (min-height: 1000px) {
+    .welcome-design .design-name > strong {
+      font-size: 18px;
+      line-height: 24px;
+    }
+    .welcome-design-kind {
+      font-size: 14px;
+      line-height: 20px;
+    }
+    .welcome-design-pages {
+      font-size: 13px;
+      line-height: 18px;
+    }
   }
   /* Where a design is still to come: a card of the same size and picture (a design card's 16:10), quietly pulsing,
      its picture's face and its words' lines on the ground as a card's are. */
@@ -2007,6 +2059,10 @@
   .welcome-design-line.short {
     width: 40%;
   }
+  .welcome-design-line.shorter {
+    width: 50%;
+    height: 9px;
+  }
   @media (prefers-reduced-motion: reduce) {
     .welcome-design-place {
       animation: none;
@@ -2023,9 +2079,10 @@
   /* Open, it is a column of its own at the window's right, the way the editor's AI column is: the pane keeps every
      project and design, narrower, beside it. */
   /* It narrows on a laptop's window, to the 320px a conversation and its design cards still read at, so the pane keeps
-     the most of the room: 323px at 1470, 376px at 1710, 400px from 1820. */
+     the most of the room, and grows only a little on a large monitor, where the room is the designs': 320px to 1684,
+     360px from 1895. */
   .welcome {
-    --welcome-finder: clamp(320px, 22vw, 400px);
+    --welcome-finder: clamp(320px, 19vw, 360px);
     --welcome-strip: 48px;
     --finder-inset: var(--chrome-end, 0px);
   }
