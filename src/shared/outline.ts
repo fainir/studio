@@ -46,8 +46,11 @@ export interface OutlineRow {
   onlyTitleAt?: ScreenSize[];
   /** Set when that is so only once the other flagged Heading 1s are made Heading 2, not as the page stands. */
   onlyOnceChanged?: boolean;
-  /** Skips a level: the level before it, and the one that would follow on. */
-  skip?: { after: number; suggest: number };
+  /**
+   * Skips a level: the level before it, and the one that would follow on, with the sizes the skip shows at where that
+   * is not every size its heading shows at (the heading before it there is not the one before it in the list).
+   */
+  skip?: { after: number; suggest: number; at?: ScreenSize[] };
   /** The level that settles what this row is flagged for, when its level can be changed from here. */
   fix?: number;
   /** Its level is chosen once for several headings, or the field choosing it decides more: changing it changes more than this row. */
@@ -66,12 +69,14 @@ export interface PageOutline {
 }
 
 /**
- * The sizes a flagged row's warning holds at: where it is another title, else every size its heading shows at (a
- * skipped level is read from the headings shown together). Empty for a row that is not flagged.
+ * The sizes a flagged row's warning holds at: where it is another title, or where the level it skips shows (every
+ * size its heading shows at when that is nowhere in particular, as a skip read from the list alone). Empty for a row
+ * that is not flagged.
  */
 export function flagSizes(r: OutlineRow): readonly ScreenSize[] {
-  if (!(r.extraTitle || r.skip)) return [];
-  return r.extraTitle && r.extraAt?.length ? r.extraAt : headingSizes(r.heading);
+  if (r.extraTitle) return r.extraAt?.length ? r.extraAt : headingSizes(r.heading);
+  if (r.skip) return r.skip.at ?? headingSizes(r.heading);
+  return [];
 }
 
 /**
@@ -193,6 +198,17 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
   }
   for (const s of review.skips) {
     rows[s.index].skip = { after: s.after, suggest: s.suggest };
+    // Where the skip shows: each size the heading shows at whose own heading before it there is more than one level up.
+    const h = outline[s.index];
+    const sizes = headingSizes(h);
+    const at = sizes.filter((z) => {
+      for (let j = s.index - 1; j >= 0; j--) {
+        const o = outline[j];
+        if (o.owner.kind !== 'shell' && headingSizes(o).includes(z)) return h.level > o.level + 1;
+      }
+      return false;
+    });
+    if (at.length && at.length < sizes.length) rows[s.index].skip!.at = at;
     if (fixable(outline[s.index], s.suggest)) rows[s.index].fix = s.suggest;
   }
   // A page with no Heading 1 at all: its first heading, made one. Where only some sizes lack one, which heading should

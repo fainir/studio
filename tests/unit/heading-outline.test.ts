@@ -1149,6 +1149,37 @@ describe('headings as the generated site renders them', () => {
     // A heading that is not flagged never moves the preview.
     expect(first.extraTitle || first.skip).toBeFalsy();
     expect(warningPreset(first, 390)).toBeNull();
+
+    // A skip read from the list may not show at every size its heading does: a Heading 3 on phones and desktops follows
+    // a desktop Heading 1 in the list, but on phones the heading before it is a Heading 2, so it skips on desktops only.
+    withHeadings(s, home, [
+      {
+        id: 'n_a',
+        tag: 'h1',
+        text: 'Phone title',
+        styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } }
+      },
+      { id: 'n_b', tag: 'h2', text: 'Phone section', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_c', tag: 'h1', text: 'Desktop title', styles: { base: { hidden: true }, desktop: { hidden: false } } },
+      { id: 'n_d', tag: 'h3', text: 'Both', styles: { tablet: { hidden: true }, desktop: { hidden: false } } }
+    ]);
+    const [, , , both] = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(both.skip).toEqual({ after: 1, suggest: 2, at: ['desktop', 'wide'] });
+    expect(warningPreset(both, 800)).toBe('desktop');
+    expect(warningPreset(both, 390)).toBe('desktop');
+    expect(warningPreset(both, 1280)).toBeNull();
+    // A phone Heading 3 straight after the desktop title skips nowhere it shows (on phones the Heading 2 comes before
+    // it): it is still shown where it is, rather than left hidden.
+    const phoneTitle = { id: 'n_a', tag: 'h1', text: 'Phone title', styles: { base: { hidden: true }, phone: { hidden: false } } };
+    withHeadings(s, home, [
+      phoneTitle,
+      { id: 'n_b', tag: 'h2', text: 'Phone section', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_c', tag: 'h1', text: 'Desktop title', styles: { phone: { hidden: true } } },
+      { id: 'n_e', tag: 'h3', text: 'Phone only', styles: { base: { hidden: true }, phone: { hidden: false } } }
+    ]);
+    const phoneOnly = pageOutline(s, home).rows.find((r) => r.heading.nodeId === 'n_e')!;
+    expect(phoneOnly.skip).toEqual({ after: 1, suggest: 2 });
+    expect(warningPreset(phoneOnly, 1280)).toBe('phone');
   });
 
   it('weighs a level several headings share, and a level only a design changes, against every size (#5711)', () => {

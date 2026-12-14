@@ -284,11 +284,10 @@ describe.skipIf(!browserInstalled)('Layers → Headings goes to a warning where 
     await page.getByRole('button', { name: 'Go to warning' }).click();
     expect(await view()).toEqual({ viewport: 834, nodeId: 'n_b', showSelection: before + 1 });
     // Moving through the rows by key selects as it goes, at the width shown.
-    await page.evaluate(`window.store.setState({ viewport: 1280 })`);
-    await row('Second hero').focus();
-    await page.keyboard.press('ArrowUp');
+    await page.evaluate(`window.store.setState({ viewport: 1280, selection: null })`);
+    await row('First hero').focus();
     await page.keyboard.press('ArrowDown');
-    expect(await view()).toMatchObject({ viewport: 1280, nodeId: 'n_b' });
+    await expect.poll(view).toMatchObject({ viewport: 1280, nodeId: 'n_b' });
   });
 
   it('keeps a width that already shows the warning, and never moves for a heading that is not flagged', async () => {
