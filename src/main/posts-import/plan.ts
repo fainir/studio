@@ -4740,12 +4740,12 @@ export function planOperations(
     if (!inFolder || !path || (claims.get(lower(path)) ?? 0) > 1) return;
     const under = lower(path).startsWith(`${lower(home)}/`) ? path.slice(0, home.length) : '';
     const rest = path.slice(under.length);
-    const canBe = (at: string) => !redirectSourceProblem(at) && lower(normalizeRoute(at, { oldAddress: true })) === lower(at);
+    const canBe = (at: string) => !redirectSourceProblem(at) && lower(normalizeOldAddress(at)) === lower(at);
     // In the old site's folder, or at the domain's root, where that folder is part of it.
     if (!canBe(rest) && !canBe(lower(path))) return;
     const now = onWebsite(plan.mount, path);
     const fits = now !== null && canBe(now);
-    const url = written(`${under}${normalizeRoute(rest, { oldAddress: true })}`);
+    const url = written(`${under}${normalizeOldAddress(rest)}`);
     if ((fits && !plan.unplaced) || oldUrlPath(url) === null) return;
     asides.push({ type: 'redirect.add', from: url, oldUrl: url, ...target } as EditOperation);
   };
