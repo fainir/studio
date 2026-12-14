@@ -21,7 +21,7 @@
  */
 import type { EffectiveSeo, SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
-import { lengthStatus, serpLength } from '@shared/serp';
+import { lengthStatus, rangeFor, serpLength, serpSnippet, type SerpDevice } from '@shared/serp';
 import type { ProjectState } from '@shared/types';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
 import { readableState } from '@pipeline/seo-audit';
@@ -38,7 +38,7 @@ import {
 import { seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
 import type { ArchivePage } from '@shared/archives';
 import { auditForHealth, needsFixing, type SeoAuditResult } from './seo-health';
-import { ownSettings } from './seo-preview';
+import { cutDevices, ownSettings, resultDate } from './seo-preview';
 
 /** How a title or description measures up: none at all, shorter or longer than reads well, or within the range. */
 export type SeoTextStatus = 'missing' | 'short' | 'long' | 'good';
@@ -55,6 +55,11 @@ export interface SeoOverviewText {
   text: string;
   chars: number;
   status: SeoTextStatus;
+  /**
+   * Which devices' results likely cut it short, as its length meter has it, for words longer than read well: narrow
+   * letters can be long and still fit, which is none of them (#5702). Left out for any other length.
+   */
+  cutOn?: SerpDevice[];
   /** Whether the words are a fallback (a page's default title, the site's description, an entry's excerpt). */
   fallback: boolean;
   /**
@@ -215,12 +220,36 @@ const levelOf = (problems: readonly SeoOverviewProblem[], listed: boolean): SeoO
 export type SeoOverviewLevel = 'warning' | 'note' | 'ok' | 'excluded';
 const LEVEL_RANK: Record<SeoOverviewLevel, number> = { warning: 0, note: 1, ok: 2, excluded: 3 };
 
-/** A title's or description's words as search results show them, and how their length measures up. */
-export function seoTextStatus(value: string, field: 'title' | 'description'): Pick<SeoOverviewText, 'text' | 'chars' | 'status'> {
+const RANGES = { title: SEO_TITLE_RANGE, description: SEO_DESCRIPTION_RANGE } as const;
+
+/**
+ * A title's or description's words as search results show them, and how their length measures up. `date` is what a
+ * dated result opens its description with (resultDate), which takes some of its room.
+ */
+export function seoTextStatus(
+  value: string,
+  field: 'title' | 'description',
+  date: string | null = null
+): Pick<SeoOverviewText, 'text' | 'chars' | 'status' | 'cutOn'> {
   const text = seoText(value);
   const length = serpLength(text);
-  const range = field === 'title' ? SEO_TITLE_RANGE : SEO_DESCRIPTION_RANGE;
-  return { text, chars: length.chars, status: !length.chars ? 'missing' : lengthStatus(range, length) };
+  const status = !length.chars ? 'missing' : lengthStatus(RANGES[field], length);
+  if (status !== 'long') return { text, chars: length.chars, status };
+  const serp = serpSnippet({ title: '', description: '', [field]: text, datePrefix: date ?? undefined });
+  return { text, chars: length.chars, status, cutOn: cutDevices(serp, field) };
+}
+
+/**
+ * What a document's findings say of a title or description outside the length that reads well. A long one says whether
+ * results likely cut it, and on which devices, so it agrees with the length meter under the field (#5702).
+ */
+export function lengthFinding(t: Pick<SeoOverviewText, 'text' | 'chars' | 'status' | 'cutOn'>, field: 'title' | 'description'): string {
+  const at = `Its ${field === 'title' ? 'search title' : 'description'} is ${t.status === 'short' ? 'short' : 'long'} at ${t.chars} character${t.chars === 1 ? '' : 's'}`;
+  if (t.status !== 'long') return `${at}.`;
+  if (t.cutOn?.length)
+    return `${at}, so it may be cut on ${t.cutOn.map((d) => (d === 'desktop' ? 'computers' : 'phones')).join(' and ')}.`;
+  const reads = rangeFor(RANGES[field], serpLength(t.text));
+  return `${at}. It fits in results, but ${reads.min} to ${reads.max} reads best.`;
 }
 
 function imageStatus(meta: Pick<EffectiveSeo, 'imageSource' | 'image'>): SeoImageStatus {
@@ -358,9 +387,12 @@ export const seoOverviewProblems = (rows: readonly SeoOverviewRow[]): SeoOvervie
   rows.filter((r) => r.level === 'warning' || r.level === 'note');
 
 /** A description as the overview says it: its words, where they come from, and how many listed documents they repeat. */
-function describedText(meta: Pick<EffectiveSeo, 'description' | 'descriptionSource'>, duplicates: number): SeoOverviewText {
+function describedText(
+  meta: Pick<EffectiveSeo, 'description' | 'descriptionSource' | 'published' | 'language'>,
+  duplicates: number
+): SeoOverviewText {
   const from = meta.descriptionSource === 'own' ? undefined : meta.descriptionSource;
-  return { ...seoTextStatus(meta.description, 'description'), fallback: !!from, from, duplicates, peers: [] };
+  return { ...seoTextStatus(meta.description, 'description', resultDate(meta.published, meta.language)), fallback: !!from, from, duplicates, peers: [] };
 }
 
 /**

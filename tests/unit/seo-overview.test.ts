@@ -4,10 +4,12 @@
  * hidden from search engines. Where the audit speaks (published documents search engines may list), the two agree.
  */
 import { describe, expect, it } from 'vitest';
+import type { SeoSubject } from '@shared/seo';
 import type { ProjectState } from '@shared/types';
 import { runSeoAudit } from '@pipeline/seo-audit';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
-import { seoOverview, seoOverviewProblems, seoTextStatus, type SeoOverviewRow } from '../../src/renderer/src/lib/seo-overview';
+import { lengthFinding, seoOverview, seoOverviewProblems, seoTextStatus, type SeoOverviewRow } from '../../src/renderer/src/lib/seo-overview';
+import { lengthMeter, previewDocument } from '../../src/renderer/src/lib/seo-preview';
 import { copy, run, auditSite, POST_BODY } from './fixtures/seo-site';
 import { cpuTime } from './cpu-time';
 
@@ -345,11 +347,59 @@ describe('seoOverview', () => {
     expect(seoTextStatus('   ', 'title').status).toBe('missing');
     // A full-width letter takes the room of two, as the audit and the meters judge it (#2214).
     expect([7, 8, 30, 31].map((n) => seoTextStatus('陶'.repeat(n), 'title'))).toEqual(
-      [7, 8, 30, 31].map((n, i) => ({ text: '陶'.repeat(n), chars: n, status: ['short', 'good', 'good', 'long'][i] }))
+      [7, 8, 30, 31].map((n, i) => ({
+        text: '陶'.repeat(n),
+        chars: n,
+        status: ['short', 'good', 'good', 'long'][i],
+        ...(n === 31 ? { cutOn: ['desktop'] } : {})
+      }))
     );
     expect([24, 25, 48, 81].map((n) => seoTextStatus('あ'.repeat(n), 'description'))).toEqual(
-      [24, 25, 48, 81].map((n, i) => ({ text: 'あ'.repeat(n), chars: n, status: ['short', 'good', 'good', 'long'][i] }))
+      [24, 25, 48, 81].map((n, i) => ({
+        text: 'あ'.repeat(n),
+        chars: n,
+        status: ['short', 'good', 'good', 'long'][i],
+        ...(n === 81 ? { cutOn: ['desktop', 'mobile'] } : {})
+      }))
     );
+  });
+
+  it('says whether a long title or description still fits in results, as its length meter does (#5702)', () => {
+    const said = (text: string, field: 'title' | 'description', date?: string) => lengthFinding(seoTextStatus(text, field, date), field);
+    expect(said('A little list of brilliant ideas for fitting light into small city living spaces', 'title')).toBe(
+      'Its search title is long at 80 characters. It fits in results, but 15 to 60 reads best.'
+    );
+    // The range is in the text's own characters.
+    expect(said('i'.repeat(30) + '陶'.repeat(16), 'title')).toBe(
+      'Its search title is long at 46 characters. It fits in results, but 12 to 44 reads best.'
+    );
+    expect(said('陶'.repeat(31), 'title')).toBe('Its search title is long at 31 characters, so it may be cut on computers.');
+    expect(said('W'.repeat(61), 'title')).toBe('Its search title is long at 61 characters, so it may be cut on computers and phones.');
+    expect(said('Classes', 'title')).toBe('Its search title is short at 7 characters.');
+    // A dated result's date takes some of its description's room.
+    const narrow = 'i'.repeat(200);
+    expect(said(narrow, 'description')).toBe('Its description is long at 200 characters. It fits in results, but 50 to 160 reads best.');
+    expect(said(narrow, 'description', '2 Mar 2027 — ')).toBe('Its description is long at 200 characters, so it may be cut on phones.');
+
+    // Each row agrees with the meter under the document's field, a post's date and a default title included.
+    const { state, services } = auditSite();
+    const set = run(
+      state,
+      { type: 'page.update', pageId: services, title: 'Little light fittings list still in little city', seoTitle: '', description: narrow },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: narrow }
+    );
+    const rows = seoOverview(set).filter((r) => r.subject.kind !== 'archive');
+    for (const r of rows)
+      for (const field of ['title', 'description'] as const)
+        if (r[field].status === 'long') expect(r[field].cutOn).toEqual(lengthMeter(field, previewDocument(set, r.subject as SeoSubject)!).cutOn);
+    expect(rows.find((r) => r.subject.kind === 'page' && r.subject.pageId === services)).toMatchObject({
+      title: { status: 'long', cutOn: [], fallback: true },
+      description: { status: 'long', cutOn: [] }
+    });
+    expect(rows.find((r) => r.subject.kind === 'entry' && r.subject.entryId === 'en_spring')!.description).toMatchObject({
+      status: 'long',
+      cutOn: ['mobile']
+    });
   });
 
   it('agrees with the audit on every title and description finding for published documents', () => {

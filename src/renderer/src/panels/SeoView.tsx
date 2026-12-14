@@ -71,6 +71,7 @@ import { ltrText } from '../lib/i18n';
 import {
   ALWAYS_WARNINGS,
   auditProblem,
+  lengthFinding,
   seoOverviewProblems,
   type SeoImageStatus,
   type SeoOverviewLevel,
@@ -473,9 +474,14 @@ function textNote(
           : null;
   if (problem && problem.id !== lead) return problem;
   // A length is a note, never amber, and terse: the document's meter has the count.
-  if ((t.status === 'short' || t.status === 'long') && lead !== `${field}-length`) return { tone: 'note', label: `Too ${t.status}` };
+  // One that still fits in results is only long, never too long (#5702).
+  if ((t.status === 'short' || t.status === 'long') && lead !== `${field}-length`)
+    return { tone: 'note', label: longButFits(t) ? 'Long' : `Too ${t.status}` };
   return quiet;
 }
+
+/** Whether words longer than read well still fit in results on every device. */
+const longButFits = (t: SeoOverviewText) => t.status === 'long' && !t.cutOn?.length;
 
 const IMAGE_LABELS: Record<SeoImageStatus, string> = {
   own: 'Its own',
@@ -578,9 +584,12 @@ function rowSummary(r: SeoOverviewRow): {
     return said ? `and ${said}` : '';
   };
   // A length leads with which way it is out, as its cell would have said; a picture's file gone is not one never chosen.
+  const measured = first === 'title-length' ? r.title : r.description;
   const label =
     first === 'title-length' || first === 'description-length'
-      ? `${first === 'title-length' ? 'Search title' : 'Description'} too ${(first === 'title-length' ? r.title : r.description).status === 'short' ? 'short' : 'long'}`
+      ? longButFits(measured)
+        ? `Long ${first === 'title-length' ? 'search title' : 'description'}`
+        : `${first === 'title-length' ? 'Search title' : 'Description'} too ${measured.status === 'short' ? 'short' : 'long'}`
       : first === 'image-missing' && r.image === 'gone'
         ? 'Sharing image file missing'
         : PROBLEM_LABELS[first];
@@ -1977,12 +1986,12 @@ function docFindings(
     'home-hidden': 'Home, the site’s main page, asks search engines to leave it out of their results.',
     'title-missing': 'It has no search title.',
     'title-duplicate': `${others(r.title, true)} the same search title, so results can’t tell them apart.`,
-    'title-length': `Its search title is ${r.title.status === 'short' ? 'short' : 'long'} at ${plural(r.title.chars, 'character')}.`,
+    'title-length': lengthFinding(r.title, 'title'),
     'description-missing': 'It has no description.',
     'description-duplicate': `${others(r.description, true)} the same description${r.description.from === 'excerpt' ? ': this one uses its excerpt, so write one of its own' : ''}.`,
     // Said without naming the others: the site's description is Home's, and this one is what needs words (#4212).
     'description-inherited': `It has no description of its own, so it shows the site’s: the same words as ${otherDocs(r.description.duplicates)}. Write one of its own.`,
-    'description-length': `Its description is ${r.description.status === 'short' ? 'short' : 'long'} at ${plural(r.description.chars, 'character')}.`,
+    'description-length': lengthFinding(r.description, 'description'),
     'image-missing':
       r.image === 'gone' ? 'Its sharing image is missing from Assets.' : 'It has no sharing image, so shared links show no picture.',
     'archive-empty':
