@@ -1666,7 +1666,7 @@ describe('an imported post keeps its old address (#399)', () => {
   it('refuses an old address the site cannot have, Home, its own, or one something holds', () => {
     expect(() => create(blog(), '/?p=12')).toThrow(EngineError);
     expect(() => create(blog(), '/?p=12/')).toThrow(
-      /can’t be part of an address: start it with a letter or number, and use only letters, numbers and hyphens/
+      /can’t be part of an old address: use only letters, numbers, spaces, hyphens, underscores and tildes/
     );
     expect(() => create(blog(), '/')).toThrow(/the Home page keeps its own address/);
     // Deeper than an address of the website's own can be, as a dated permalink in a folder is (#5961), but never past any old one's.
