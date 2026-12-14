@@ -2,9 +2,9 @@ import { placeholderHost } from './public-url';
 
 /**
  * Hosted payment links (#5508): a button or link that hands the visitor to a checkout page a payment provider hosts
- * (a Stripe Payment Link, a PayPal payment link or invoice, a Square payment link, a Lemon Squeezy checkout or a
- * Gumroad product), so a small business can take a deposit, an invoice or a single sale without a store. The site
- * holds nothing but the address: no cart, no keys, no script of the provider's.
+ * (a Stripe Payment Link, a PayPal payment link or invoice, a Square payment link or a Gumroad product), so a small
+ * business can take a deposit, an invoice or a single sale without a store. The site holds nothing but the address: no
+ * cart, no keys, no script of the provider's.
  *
  * An address is read for what it is, never fetched. Only an https:// address on one of the providers' own checkout
  * hosts is a payment link; anything else (another scheme, another host, a lookalike) is refused, and a web address link
@@ -12,14 +12,13 @@ import { placeholderHost } from './public-url';
  * can be laid out before the real link exists, and Project health says so before the site goes out.
  */
 
-export type PaymentProvider = 'stripe' | 'paypal' | 'square' | 'lemonsqueezy' | 'gumroad';
+export type PaymentProvider = 'stripe' | 'paypal' | 'square' | 'gumroad';
 
 /** The providers' names as authors know them, in the order the editor lists them. */
 export const PAYMENT_PROVIDERS: Record<PaymentProvider, string> = {
   stripe: 'Stripe',
   paypal: 'PayPal',
   square: 'Square',
-  lemonsqueezy: 'Lemon Squeezy',
   gumroad: 'Gumroad'
 };
 
@@ -61,7 +60,7 @@ const segmentsOf = (path: string) =>
       }
     });
 
-/** One label under a provider's own domain (`shop.lemonsqueezy.com`), never deeper or a lookalike (`lemonsqueezy.com.evil`). */
+/** One label under a provider's own domain (`shop.gumroad.com`), never deeper or a lookalike (`gumroad.com.evil`). */
 const subdomainOf = (host: string, domain: string): string | null => {
   if (!host.endsWith(`.${domain}`)) return null;
   const label = host.slice(0, -domain.length - 1);
@@ -114,14 +113,6 @@ function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids:
     return lower[0] === 'pay-invoice' && second ? { provider: 'square', ids: [second] } : null;
   if (host === 'squareupsandbox.com' || host === 'app.squareupsandbox.com')
     return lower[0] === 'pay-invoice' && second ? { provider: 'square', ids: [second], test: true } : null;
-  // Lemon Squeezy: a store's shareable checkout (<store>.lemonsqueezy.com/checkout/buy/<id>, /buy/<id>).
-  const store = subdomainOf(host, 'lemonsqueezy.com');
-  if (store && store !== 'www' && store !== 'app' && store !== 'api') {
-    if (lower[0] === 'checkout' && (lower[1] === 'buy' || lower[1] === 'custom'))
-      return third ? { provider: 'lemonsqueezy', ids: [store, third] } : null;
-    if (lower[0] === 'buy') return second ? { provider: 'lemonsqueezy', ids: [store, second] } : null;
-    return null;
-  }
   // Gumroad: a product's page (gumroad.com/l/<product>, <creator>.gumroad.com/l/<product>), or its short gum.co link.
   if (host === 'gumroad.com' || host === 'www.gumroad.com' || host === 'app.gumroad.com')
     return lower[0] === 'l' && second ? { provider: 'gumroad', ids: [second] } : null;
