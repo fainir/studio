@@ -299,6 +299,8 @@ describe('an interrupted save that cannot be read (#1435)', () => {
     expect(again.recoveryNotes.join(' ')).toMatch(/Part of it may already be in your files/);
     expect(again.saveFailure).toMatchObject({ kind: 'partial' });
     expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+    const aside = readdirSync(join(dir, '.siteorigin/recovery')).filter((f) => f.startsWith('journal-'));
+    expect(aside.map((f) => readFileSync(join(dir, '.siteorigin/recovery', f), 'utf8'))).toEqual(['']);
   });
 });
 
@@ -376,12 +378,14 @@ describe('an interrupted save stopped part way (#6425)', () => {
     expect((await reopen(dir)).saveFailure).toBeNull();
   });
 
-  it('names the files a save missing data had already changed, and says nothing changed when none had', async () => {
+  it('names the files a save missing data may already have changed, and says nothing changed when none had', async () => {
     const { dir, paths, after } = await stoppedPartWay();
     rmSync(join(dir, '.siteorigin/history/blobs', `${sha(after[2])}.json`));
+    // One it replaced has been saved again since by another editor, with other formatting: it is still not as it was.
+    writeFileSync(join(dir, paths[0]), JSON.stringify(JSON.parse(after[0])));
     const again = await reopen(dir);
     const notes = again.recoveryNotes.join(' ');
-    expect(notes).toContain(`It had already changed ${paths[0]}, ${paths[1]}`);
+    expect(notes).toContain(`It may already have changed ${paths[0]}, ${paths[1]},`);
     expect(notes).not.toMatch(/not changed/);
     expect(again.saveFailure).toMatchObject({ kind: 'partial', message: expect.stringContaining(paths[1]) });
 
@@ -392,6 +396,51 @@ describe('an interrupted save stopped part way (#6425)', () => {
     const clean = await reopen(untouched.dir);
     expect(clean.recoveryNotes.join(' ')).toMatch(/Your files were not changed/);
     expect(clean.saveFailure).toBeNull();
+  });
+
+  it('sets aside a journal naming a file it should not touch as one that may have been part way', async () => {
+    const { dir, paths, after } = await stoppedPartWay();
+    writeFileSync(
+      join(dir, '.siteorigin/journal.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        writes: [paths[0], paths[0]].map((path) => ({ path, blob: sha(after[0]), before: null })),
+        deletes: []
+      })
+    );
+    const again = await reopen(dir);
+    expect(again.recoveryNotes.join(' ')).toMatch(/Part of it may already be in your files/);
+    expect(again.saveFailure).toMatchObject({ kind: 'partial' });
+  });
+
+  it('stops opening on a version of a finished AI change it cannot read just now, never undoing the change for it', async () => {
+    const { dir, s } = await make();
+    expect(await s.beginRun('run_t')).toBeNull();
+    const ops = [{ type: 'site.update' as const, name: 'AI name' }];
+    expect((await s.apply({ operations: ops }, { label: 'AI', source: 'ai', runId: 'run_t', history: false })).ok).toBe(true);
+    // The app stops once the completion's journal is in place, before History is.
+    const rename = fsp.rename.bind(fsp);
+    vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).endsWith('history.json')) throw Object.assign(new Error('injected crash'), { code: 'EIO' });
+      return rename(from, to);
+    });
+    await s.completeRun('AI: test').catch(() => undefined);
+    vi.restoreAllMocks();
+    const journal = JSON.parse(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8'));
+    expect(journal.finishRun).toBe('run_t');
+    const step = journal.history.entries.find((e: { runId?: string }) => e.runId === 'run_t');
+    const blob = (Object.values(step.docs)[0] as { after: string }).after;
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (String(args[0]).endsWith(`${blob}.json`)) throw Object.assign(new Error('injected read failure'), { code: 'EIO' });
+      return real(...args);
+    }) as typeof fsp.readFile);
+    await expect(reopen(dir, 'test', { force: true })).rejects.toThrow(/could not be read just now/);
+    vi.restoreAllMocks();
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(true);
+    const again = await reopen(dir, 'test', { force: true });
+    expect(again.state.site.name).toBe('AI name');
+    expect(again.historyInfo().entries.find((e) => e.runId === 'run_t')?.applied).toBe(true);
   });
 });
 
