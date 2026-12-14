@@ -583,7 +583,7 @@ export function IntegrationFields({
     const id = lastFocused.current as IntegrationId | null;
     if (!id || follow.current || before.includes(id) === added.includes(id)) return;
     follow.current = { id, added: added.includes(id) };
-  }, [addedKey]);
+  }, [added.join()]);
   useLayoutEffect(() => {
     const to = follow.current;
     if (!to || added.includes(to.id as Integration['id']) !== to.added) return;
