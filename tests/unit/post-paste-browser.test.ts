@@ -311,10 +311,17 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
      * selection from the `a` offset of the `a` cell (its index among the table's cells) to the `b` offset of the `b`
      * one. Returns the text read back, what was said, and how many commands ran.
      */
-    const pasteOver = async (html: string, rows: string[][], a: [number, number], b: [number, number] = a, clip?: string) => {
+    const pasteOver = async (
+      html: string,
+      rows: string[][],
+      a: [number, number],
+      b: [number, number] = a,
+      clip?: string,
+      plain = tsv(rows)
+    ) => {
       await page.setContent(`<!doctype html><div id="body" contenteditable="true">${html}</div><script>${script}</script>`);
       return page.evaluate<{ body: RichText; said: string[]; commands: number; caret: string; offset: number }>(`(() => {
-        const { clip, plain, a, b, state } = ${JSON.stringify({ clip: clip ?? timetable(rows), plain: tsv(rows), a, b, state })};
+        const { clip, plain, a, b, state } = ${JSON.stringify({ clip: clip ?? timetable(rows), plain, a, b, state })};
         const el = document.getElementById('body');
         document.execCommand('defaultParagraphSeparator', false, 'p');
         el.focus();
@@ -452,6 +459,48 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
       const mixed = await pasteOver(timetable(before), after, [0, 0], [5, 5], `<p>Times</p>${timetable(after)}`);
       expect(mixed).toMatchObject({ body: original, commands: 0 });
       expect(mixed.said).toHaveLength(1);
+    });
+
+    it('fills the cells from tab-separated text when the copy holds no table (#6010)', async () => {
+      const filled = [{ type: 'table', rows: [row(...after[0]), row(...after[1])] }];
+      // Plain text only, with and without the line break a copy of whole lines ends in.
+      for (const end of ['', '\n', '\r\n']) {
+        const out = await pasteOver(timetable(before), after, [0, 0], [5, 5], '', tsv(after) + end);
+        expect(out).toMatchObject({ body: filled, said: [], commands: 1 });
+      }
+      // A code editor's HTML, which lays the same text out as lines, not as a table.
+      const code = `<div style="white-space: pre;">${after.map((r) => `<div><span>${r.join('\t')}</span></div>`).join('')}</div>`;
+      expect((await pasteOver(timetable(before), after, [0, 0], [5, 5], code)).body).toEqual(filled);
+      // Empty cells, first and last included, and words as written rather than as Markdown.
+      const gaps = [
+        ['', '*River*', '14:05'],
+        ['B', '', '']
+      ];
+      const sparse = await pasteOver(timetable(before), gaps, [0, 0], [5, 5], '', 'A\t\t\n\t\tZ\n');
+      expect(sparse.body).toEqual([{ type: 'table', rows: [row('A', '', ''), row('', '', 'Z')] }]);
+      // A last row left empty empties its cells, and is then no row of the table, as one cleared by hand.
+      const blankLast = await pasteOver(timetable(before), gaps, [0, 0], [5, 5], '', 'A\tB\tC\n\t\t\n');
+      expect(blankLast).toMatchObject({ body: [{ type: 'table', rows: [row('A', 'B', 'C')] }], said: [] });
+      expect((await pasteOver(timetable(before), gaps, [0, 0], [5, 5], '')).body).toEqual([
+        { type: 'table', rows: [row(...gaps[0]), row(...gaps[1])] }
+      ]);
+    });
+
+    it('keeps the cells and says why when tab-separated text doesn’t fit the selection (#6010)', async () => {
+      const original = [{ type: 'table', rows: [row(...before[0]), row(...before[1])] }];
+      for (const [plain, message] of [
+        ['A\tB\tC\nD\tE', 'different lengths'],
+        ['A\tB\tC\n\nD\tE\tF', 'different lengths'],
+        ['\t\t\n\t\t', 'is empty'],
+        ['A\tB\nC\tD', '2 rows of 2 cells']
+      ]) {
+        const out = await pasteOver(timetable(before), after, [0, 0], [5, 5], '', plain);
+        expect(out).toMatchObject({ body: original, commands: 0 });
+        expect(out.said).toEqual([expect.stringContaining(message)]);
+      }
+      // Inside one cell, text that is no block of cells goes in as the text it is.
+      const inside = await pasteOver(timetable(before), after, [1, 0], [1, 7], '', 'Hout\tBay\nTown');
+      expect(inside).toMatchObject({ said: [], commands: 1 });
     });
   });
 
