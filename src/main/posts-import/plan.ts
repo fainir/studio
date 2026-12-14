@@ -186,7 +186,7 @@ import { resolveFontStack } from '@catalogue/fonts';
 import type { PresetStyles } from '@shared/style-preset';
 import { menuOffers, planMenus, type MenuOffer, type PlannedMenu } from './menus';
 import { WORDPRESS_USER_ID } from './wordpress-site';
-import { featuredLeftNote, picturesNotFoundNote } from '@shared/post-import-notes';
+import { absentTypes, absentTypesOnly, featuredLeftNote, picturesNotFoundNote } from '@shared/post-import-notes';
 
 /** The built-in groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -2826,7 +2826,7 @@ export function planPostImport(
     problems.push(
       typesToChoose
         ? `Choose the post types to import from ${source.label}.`
-        : `${source.label} has no posts${source.pages ? ' or pages' : ''} to import.`
+        : [`${source.label} has no posts${source.pages ? ' or pages' : ''} to import.`, absentOnly(source)].filter(Boolean).join(' ')
     );
 
   // Each new page's old address, once the posts have theirs: its route when it kept it, sent on to it where it can be.
@@ -6640,4 +6640,15 @@ export function planOperations(
       ...oldUrl(plan.feedRedirect.from)
     } as EditOperation);
   return ops;
+}
+
+/**
+ * What an export with nothing to import says of the post types its menus link to that it has none of (#6203), as the
+ * review that would list them is never shown: empty when there are none.
+ */
+function absentOnly(source: ParsedSource): string {
+  const types = absentTypes(
+    (source.menus ?? []).flatMap((m) => m.items.map((it) => (it.target.kind === 'lost' ? it.target.absentType : undefined)))
+  );
+  return types.length ? absentTypesOnly(types) : '';
 }

@@ -442,6 +442,14 @@
     line-height: 18px;
     color: var(--text);
   }
+  /* A note of several parts (the menus' links to post types the file has none of, #6203): one after another. */
+  .post-import-choice-note > p,
+  .post-import-choice-note > ul {
+    margin: 0;
+  }
+  .post-import-choice-note > * + * {
+    margin-top: 4px;
+  }
   .post-import-options {
     display: flex;
     flex-direction: column;

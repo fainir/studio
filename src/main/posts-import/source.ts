@@ -663,7 +663,8 @@ export type SourceMenuTarget =
   | { kind: 'home' }
   | { kind: 'url'; url: string }
   | { kind: 'none' }
-  | { kind: 'lost'; why: string };
+  /** `absentType`: it went to an item of that post type, and the source has no item of the type at all (#6203). */
+  | { kind: 'lost'; why: string; absentType?: string };
 
 /** A link of a WordPress menu: its menu item's ID, the item it is under (none at the top level), its words and target. */
 export interface SourceMenuItem {
