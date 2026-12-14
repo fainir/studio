@@ -138,7 +138,9 @@ describe('the HTML reader', () => {
       '<section id="twice"><h2>Twice</h2></section><p id="twice">Again.</p>' +
       '<aside id="side"><h2>Side</h2></aside>';
     const read = (extra: Partial<ReadHtmlOptions>) =>
-      htmlToRichText(html, opts(extra)).flatMap((b) => (b.type === 'h2' ? [[richTextToPlain([b]), 'id' in b ? b.id : null, 'shared' in b]] : []));
+      htmlToRichText(html, opts(extra)).flatMap((b) =>
+        b.type === 'h2' ? [[richTextToPlain([b]), 'id' in b ? b.id : null, 'shared' in b]] : []
+      );
     const expected = [
       ['Ask for a place', 'booking', false],
       // Through a wrapper of its own with no ID.
