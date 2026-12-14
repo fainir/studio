@@ -186,7 +186,8 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
     const [cottage, flat, guide] = source.posts;
     expect(cottage.categories).toEqual([]);
     expect(cottage.customTerms).toEqual({
-      neighbourhood: [{ label: 'Kalk Bay', slug: 'kalk-bay' }],
+      // With the name of the term it is under (#6282).
+      neighbourhood: [{ label: 'Kalk Bay', slug: 'kalk-bay', parent: 'Cape Town' }],
       amenity: [
         { label: 'Garage', slug: 'garage' },
         { label: 'Garden', slug: 'garden' }
@@ -194,12 +195,12 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
       feature: [{ label: 'Garden', slug: 'garden' }]
     });
     expect(flat.customTerms).toEqual({
-      neighbourhood: [{ label: 'Muizenberg', slug: 'muizenberg' }],
+      neighbourhood: [{ label: 'Muizenberg', slug: 'muizenberg', parent: 'Cape Town' }],
       amenity: [{ label: 'Garden', slug: 'garden' }]
     });
     // An ordinary post's own taxonomies are read too.
     expect(guide.categories).toEqual([{ label: 'News', slug: 'news' }]);
-    expect(guide.customTerms).toEqual({ neighbourhood: [{ label: 'Kalk Bay', slug: 'kalk-bay' }] });
+    expect(guide.customTerms).toEqual({ neighbourhood: [{ label: 'Kalk Bay', slug: 'kalk-bay', parent: 'Cape Town' }] });
     // A name made from its key where none was registered; and no folder, which an export never says.
     expect(source.taxonomies).toEqual([
       { key: 'amenity', label: 'Amenities', unknown: 'the export doesn’t say where the old site served them' },
@@ -218,15 +219,21 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
     const source = await fromExport(HAVEN, ['post', 'property']);
     const plan = planPostImport(state, source, '2026-12-14');
     expect(plan.problems).toEqual([]);
+    // Each term remembers the WordPress term it was made of: the site and the slug (#6282).
+    const of = (label: string, slug: string) => ({ label, wordpressSlug: `https://haven.example ${slug}` });
     expect(plan.taxonomies).toEqual({
-      categories: { label: 'Categories', terms: { news: { label: 'News' } } },
+      categories: { label: 'Categories', terms: { news: of('News', 'news') } },
       tags: { label: 'Tags', terms: {} },
-      amenity: { label: 'Amenities', wordpressTaxonomy: 'amenity', terms: { garage: { label: 'Garage' }, garden: { label: 'Garden' } } },
-      feature: { label: 'Feature', wordpressTaxonomy: 'feature', terms: { garden: { label: 'Garden' } } },
+      amenity: {
+        label: 'Amenities',
+        wordpressTaxonomy: 'amenity',
+        terms: { garage: of('Garage', 'garage'), garden: of('Garden', 'garden') }
+      },
+      feature: { label: 'Feature', wordpressTaxonomy: 'feature', terms: { garden: of('Garden', 'garden') } },
       neighbourhood: {
         label: 'Neighbourhoods',
         wordpressTaxonomy: 'neighbourhood',
-        terms: { 'kalk-bay': { label: 'Kalk Bay' }, muizenberg: { label: 'Muizenberg' } }
+        terms: { 'kalk-bay': of('Kalk Bay', 'kalk-bay'), muizenberg: of('Muizenberg', 'muizenberg') }
       }
     });
     const cottage = plan.posts.find((p) => p.title === 'Seaside cottage')!;
@@ -448,7 +455,11 @@ describe('a WordPress site’s own taxonomies (#6153)', () => {
     expect(filledByHand.taxonomies?.amenity).toEqual({
       label: 'Facilities',
       wordpressTaxonomy: 'amenity',
-      terms: { pool: { label: 'Pool' }, garage: { label: 'Garage' }, garden: { label: 'Garden' } }
+      terms: {
+        pool: { label: 'Pool' },
+        garage: { label: 'Garage', wordpressSlug: 'https://haven.example garage' },
+        garden: { label: 'Garden', wordpressSlug: 'https://haven.example garden' }
+      }
     });
   });
 

@@ -84,14 +84,14 @@ describe('a WordPress parent category whose stories are in its children (#6285)'
       [
         'Opening night',
         [
-          { label: 'On stage', slug: 'on-stage' },
+          { label: 'On stage', slug: 'on-stage', parent: 'Culture' },
           { label: 'Culture', slug: 'culture', inherited: true }
         ]
       ],
       [
         'On the wireless',
         [
-          { label: 'Print & radio', slug: 'print-radio' },
+          { label: 'Print & radio', slug: 'print-radio', parent: 'Culture' },
           { label: 'Culture', slug: 'culture', inherited: true }
         ]
       ],
@@ -102,11 +102,13 @@ describe('a WordPress parent category whose stories are in its children (#6285)'
   it('keeps the parent’s archive with both children’s stories, its old address and the links to it; each child keeps its own', async () => {
     const plan = planPostImport(state, await fromDump(), '2026-12-14');
     expect(plan.problems).toEqual([]);
+    // Each remembers the WordPress term it was made of (#6282).
+    const of = (label: string, slug: string) => ({ label, wordpressSlug: `https://dispatch.example ${slug}` });
     expect(plan.taxonomies?.categories.terms).toEqual({
-      'on-stage': { label: 'On stage' },
-      culture: { label: 'Culture' },
-      'print-radio': { label: 'Print & radio' },
-      waterfront: { label: 'Waterfront' }
+      'on-stage': of('On stage', 'on-stage'),
+      culture: of('Culture', 'culture'),
+      'print-radio': of('Print & radio', 'print-radio'),
+      waterfront: of('Waterfront', 'waterfront')
     });
     const filedUnder = (id: string) => plan.posts.filter((p) => p.terms.categories?.includes(id)).map((p) => p.title);
     expect(filedUnder('culture')).toEqual(['Opening night', 'On the wireless']);
@@ -137,8 +139,8 @@ describe('a WordPress parent category whose stories are in its children (#6285)'
       readFrom: 'export'
     });
     expect(source.posts.slice(0, 2).map((p) => p.categories)).toEqual([
-      [{ label: 'On stage', slug: 'on-stage' }],
-      [{ label: 'CULTURE', slug: 'culture-2' }]
+      [{ label: 'On stage', slug: 'on-stage', parent: 'Culture' }],
+      [{ label: 'CULTURE', slug: 'culture-2', parent: 'Culture', namesake: true }]
     ]);
   });
 
@@ -154,7 +156,7 @@ describe('a WordPress parent category whose stories are in its children (#6285)'
       readFrom: 'export'
     });
     expect(source.posts[0].categories).toEqual([
-      { label: 'On stage', slug: 'on-stage' },
+      { label: 'On stage', slug: 'on-stage', parent: 'Culture' },
       { label: 'Culture', slug: 'uncategorized', inherited: true }
     ]);
   });
@@ -223,11 +225,19 @@ describe('a WordPress parent category whose stories are in its children (#6285)'
         '2026-12-14'
       )
     );
-    expect(other.collections.posts.settings.taxonomies?.categories.terms.arts).toEqual({ label: 'Culture' });
+    expect(other.collections.posts.settings.taxonomies?.categories.terms.arts).toEqual({
+      label: 'Culture',
+      wordpressSlug: 'https://dispatch.example arts'
+    });
     const source = await fromDump();
     const merged = planPostImport(other, source, '2026-12-14');
     expect(merged.problems).toEqual([]);
     expect(merged.posts.find((p) => p.title === 'Opening night')?.terms.categories).toEqual(['on-stage']);
+    // One made by hand, which no WordPress term is, isn't the parent's own either.
+    const byHand = structuredClone(other);
+    delete byHand.collections.posts.settings.taxonomies!.categories.terms.arts.wordpressSlug;
+    const handMerged = planPostImport(byHand, source, '2026-12-14');
+    expect(handMerged.posts.find((p) => p.title === 'Opening night')?.terms.categories).toEqual(['on-stage']);
     // The site imported again: the parent's term from the first import is its own, and it is filed there again.
     const again = planPostImport(imported(planPostImport(state, source, '2026-12-14')), await fromDump(), '2026-12-14');
     expect(again.problems).toEqual([]);

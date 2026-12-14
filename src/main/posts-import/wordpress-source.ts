@@ -54,7 +54,9 @@ import {
   type SourceSettings,
   type SourceTaxonomy,
   type SourceTerm,
-  type SourceWidget
+  type SourceWidget,
+  importedTermLabel,
+  namesakeLabels
 } from './source';
 import { entryLink, importedPageLink, linkNotes, lostFrom, pageLink, postLink, reportNotes, type LinkNotes } from './notes';
 import { AIOSEO_META, SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
@@ -565,6 +567,7 @@ export async function wordpressSource(
   const categoryParents = new Map(
     [...termAncestors(site.terms, 'category')].map(([slug, up]) => [slug, up.filter((t) => categoryNames.get(nameKey(t)) === 1)])
   );
+  const parentOf = termFacts(site);
   const listedSlugs = new Set(categorySlugs.values());
   // The language Polylang files each post and page under, and the versions of it in other languages (#6173).
   const polylang = polylangItems(site.terms);
@@ -619,8 +622,8 @@ export async function wordpressSource(
     excerpt: excerptOf(item),
     protected: item.password,
     // Every category the item is in, as the plugins name them: Uncategorized, and two of one name, included.
-    categories: terms(item, 'category', true),
-    tags: terms(item, 'post_tag'),
+    categories: terms(item, 'category', parentOf, true),
+    tags: terms(item, 'post_tag', parentOf),
     categorySlugs,
     listedSlugs,
     date: wordpressDay(item.date, item.dateGmt, item.feedDate ?? ''),
@@ -1123,10 +1126,12 @@ export async function wordpressSource(
           term: (taxonomy, id) => {
             const t = site.terms.find((x) => x.taxonomy === taxonomy && x.id === id);
             // Cut as the plan cuts the names the posts are filed under (see planPostImport).
-            const label = t ? htmlToPlain(t.name.slice(0, FIELD_CHARS)).trim().normalize('NFC').slice(0, 80).trim() : '';
-            return !t || !label || label.includes(',') || (taxonomy === 'category' && decodeSlug(t.slug) === 'uncategorized')
-              ? null
-              : label;
+            const name = t ? htmlToPlain(t.name.slice(0, FIELD_CHARS)) : '';
+            const label = importedTermLabel(name);
+            if (!t || !label || label.includes(',') || (taxonomy === 'category' && decodeSlug(t.slug) === 'uncategorized')) return null;
+            // A term another of the site has the name of is called as the plan first calls it (#6282).
+            const slug = decodeSlug(t.slug);
+            return slug && parentOf.namesake(taxonomy, name, slug) ? namesakeLabels(name, parentOf.parent(taxonomy, slug), slug)[0] : label;
           }
         }
       : undefined;
@@ -1749,7 +1754,7 @@ export async function wordpressSource(
         const shown = about.excerpt || (read.hides ? '' : teaser(withoutListMessages(item.content).text));
         return shown ? { excerpt: shown } : {};
       })(),
-      ...filing(item, ownLanguage, privateKeys, leftPrivate, categoryParents),
+      ...filing(item, ownLanguage, privateKeys, leftPrivate, parentOf, categoryParents),
       body: [...(event?.blocks ?? []), ...(job?.blocks ?? []), ...read.body],
       ...(thumbUrl
         ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) }
@@ -2069,6 +2074,29 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
   const linked = new Set<string>();
   // A taxonomy whose archives' addresses name a term's parents, which only its terms say.
   const nesting = new Set((site.taxonomies ?? []).flatMap((t) => (t.folder && t.hierarchical ? [t.key] : [])));
+  // Any other term under another, with the terms it is under, and any that shares its name with another of its
+  // taxonomy: what tells two terms of one name apart (#6282).
+  const told = new Set<string>();
+  {
+    const byId = new Map(site.terms.map((t) => [`${t.taxonomy}\n${t.id}`, t]));
+    const names = new Map<string, string[]>();
+    for (const t of site.terms) {
+      const key = `${t.taxonomy}\n${termNameKey(htmlToPlain(t.name.slice(0, FIELD_CHARS)))}`;
+      const ids = names.get(key);
+      if (ids) ids.push(`${t.taxonomy}\n${t.id}`);
+      else names.set(key, [`${t.taxonomy}\n${t.id}`]);
+      const parent = t.parent ? byId.get(`${t.taxonomy}\n${t.parent}`) : undefined;
+      if (!parent) continue;
+      told.add(`${t.taxonomy}\n${t.id}`);
+      for (let up = parent; !told.has(`${t.taxonomy}\n${up.id}`);) {
+        told.add(`${t.taxonomy}\n${up.id}`);
+        const next = up.parent ? byId.get(`${t.taxonomy}\n${up.parent}`) : undefined;
+        if (!next) break;
+        up = next;
+      }
+    }
+    for (const ids of names.values()) if (ids.length > 1) for (const id of ids) told.add(id);
+  }
   for (const it of site.items)
     if (it.type === 'nav_menu_item' && (it.meta.get('_menu_item_type') ?? '').trim() === 'taxonomy')
       linked.add(
@@ -2091,7 +2119,13 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     ...(site.seoPlugin ? { seoPlugin: site.seoPlugin } : {}),
     ...(site.aioseoUnread ? { aioseoUnread: true as const } : {}),
     terms: site.terms
-      .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || nesting.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
+      .filter(
+        (t) =>
+          KEPT_TAXONOMIES.has(t.taxonomy) ||
+          nesting.has(t.taxonomy) ||
+          linked.has(`${t.taxonomy}\n${t.id}`) ||
+          told.has(`${t.taxonomy}\n${t.id}`)
+      )
       .map(({ id, taxonomy, slug, name, parent, description }) => ({
         id,
         taxonomy,
@@ -2490,9 +2524,10 @@ function filing(
   ownLanguage: boolean,
   hidden: ReadonlySet<string>,
   left: Map<string, Set<string>>,
+  parentOf: TermFacts,
   categoryParents: ReadonlyMap<string, readonly WordPressTerm[]> = new Map()
 ): { categories: SourceTerm[]; tags: SourceTerm[]; customTerms?: Record<string, SourceTerm[]> } {
-  const categories = terms(item, 'category');
+  const categories = terms(item, 'category', parentOf);
   // Each category's parents after the item's own, as WordPress lists a child's posts on its parents' archives (#6285).
   const seen = new Set(categories.map((c) => c.label.toLowerCase()));
   for (const t of item.terms) {
@@ -2505,11 +2540,11 @@ function filing(
       categories.push({ label, ...(slug ? { slug } : {}), inherited: true });
     }
   }
-  const tags = terms(item, 'post_tag');
+  const tags = terms(item, 'post_tag', parentOf);
   const customTerms: Record<string, SourceTerm[]> = {};
   for (const domain of new Set(item.terms.map((t) => t.taxonomy))) {
     if (!isOwnTaxonomy(domain, ownLanguage)) continue;
-    const own = terms(item, domain);
+    const own = terms(item, domain, parentOf);
     if (hidden.has(domain)) {
       if (own.length) {
         const names = left.get(domain) ?? new Set<string>();
@@ -2554,9 +2589,45 @@ function sourceTaxonomies(site: WordPressSite, keys: ReadonlySet<string>, readFr
   });
 }
 
-/** The post's categories or tags: their names, and the IDs WordPress gave them. WordPress's own "Uncategorized" is left out. */
-/** The item's terms in `domain`, one of each name; with `all`, each term there is, Uncategorized too. */
-function terms(item: WordPressItem, domain: string, all = false): SourceTerm[] {
+/**
+ * What the site says of a term of a taxonomy, by the taxonomy and its slug (decoded): the name of the term it is under,
+ * and whether another term of its taxonomy has its name (#6282), which only its slug then tells apart.
+ */
+interface TermFacts {
+  parent(taxonomy: string, slug: string): string | undefined;
+  namesake(taxonomy: string, label: string, slug: string): boolean;
+}
+
+/** What `site`'s terms, those it defines and those its items are filed under, say of each (TermFacts). */
+function termFacts(site: Pick<WordPressSite, 'terms' | 'items'>): TermFacts {
+  const byId = new Map(site.terms.map((t) => [`${t.taxonomy}\n${t.id}`, t]));
+  const parents = new Map<string, string>();
+  const slugsOf = new Map<string, Set<string>>();
+  const named = (taxonomy: string, name: string, slug: string) => {
+    const key = `${taxonomy}\n${termNameKey(htmlToPlain(name.slice(0, FIELD_CHARS)))}`;
+    slugsOf.set(key, (slugsOf.get(key) ?? new Set()).add(decodeSlug(slug).toLowerCase()));
+  };
+  for (const t of site.terms) {
+    const up = t.parent ? byId.get(`${t.taxonomy}\n${t.parent}`) : undefined;
+    const name = up ? htmlToPlain(up.name.slice(0, FIELD_CHARS)) : '';
+    if (name) parents.set(`${t.taxonomy}\n${decodeSlug(t.slug)}`, name);
+    if (t.slug) named(t.taxonomy, t.name, t.slug);
+  }
+  for (const item of site.items) for (const t of item.terms) if (t.slug) named(t.taxonomy, t.name, t.slug);
+  return {
+    parent: (taxonomy, slug) => parents.get(`${taxonomy}\n${slug}`),
+    namesake: (taxonomy, label, slug) => {
+      const slugs = slugsOf.get(`${taxonomy}\n${termNameKey(label)}`);
+      return !!slugs && slugs.size > 1 && slugs.has(slug.toLowerCase());
+    }
+  };
+}
+
+/**
+ * The item's terms in `domain`, one of each (two of one name with slugs of their own are two terms, #6282), each with the
+ * name of the term it is under and whether another term of the site has its name. WordPress's own "Uncategorized" is left out; with `all`, each term there is, it too.
+ */
+function terms(item: WordPressItem, domain: string, parentOf: TermFacts, all = false): SourceTerm[] {
   const out: SourceTerm[] = [];
   const seen = new Set<string>();
   for (const term of item.terms) {
@@ -2564,10 +2635,12 @@ function terms(item: WordPressItem, domain: string, all = false): SourceTerm[] {
     const label = htmlToPlain(term.name.slice(0, FIELD_CHARS));
     const slug = decodeSlug(term.slug);
     if (!label || (!all && domain === 'category' && slug === 'uncategorized')) continue;
-    const key = all && slug ? slug : label.toLowerCase();
+    const key = slug || label.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ label, ...(slug ? { slug } : {}) });
+    const parent = slug ? parentOf.parent(domain, slug) : undefined;
+    const namesake = !!slug && parentOf.namesake(domain, label, slug);
+    out.push({ label, ...(slug ? { slug } : {}), ...(parent ? { parent } : {}), ...(namesake ? { namesake } : {}) });
   }
   return out;
 }

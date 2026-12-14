@@ -928,9 +928,11 @@ describe('planning an import', () => {
     const { plan, after } = commit(site(), source);
     expect(plan.collection).toEqual({ id: 'posts', name: 'Posts', route: '/blog/', create: true });
     const posts = after.collections.posts;
+    // Each term remembers the WordPress term it was made of: the site and the slug (#6282).
+    const of = (label: string, slug: string) => ({ label, wordpressSlug: source.siteKey ? `${source.siteKey} ${slug}` : slug });
     expect(posts.settings.taxonomies).toEqual({
-      categories: { label: 'Categories', terms: { news: { label: 'News' }, workshops: { label: 'Workshops' } } },
-      tags: { label: 'Tags', terms: { bread: { label: 'Bread' } } }
+      categories: { label: 'Categories', terms: { news: of('News', 'news'), workshops: of('Workshops', 'workshops') } },
+      tags: { label: 'Tags', terms: { bread: of('Bread', 'bread') } }
     });
     const entries = Object.values(posts.entries);
     // The posts' WordPress user is an author profile of the site's directory (#4339), known by the site and their ID.
@@ -3040,7 +3042,10 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       // Its archive takes an ID every system can make a folder of, but the old address can't be one.
       ['/tag/aux/', '"aux" can’t be part of an old address: Windows keeps the name for a device, so the website couldn’t be built there']
     ]);
-    expect(after.collections.posts.settings.taxonomies.tags.terms['aux-2']).toEqual({ label: 'Aux' });
+    expect(after.collections.posts.settings.taxonomies.tags.terms['aux-2']).toEqual({
+      label: 'Aux',
+      wordpressSlug: source.siteKey ? `${source.siteKey} aux` : 'aux'
+    });
     expect(after.site.redirects).toContainEqual({ from: '/tag/legumes/', custom: true, to: '/blog/tag/legumes/', archiveOf: 'posts' });
     expect(after.site.redirects).toContainEqual({
       from: '/tag/field_notes/',

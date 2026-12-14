@@ -907,7 +907,7 @@ function normalizeTaxonomies(
     string,
     {
       label: string;
-      terms?: Record<string, { label: string; seoTitle?: string; description?: string; noindex?: boolean }>;
+      terms?: Record<string, { label: string; seoTitle?: string; description?: string; noindex?: boolean; wordpressSlug?: string }>;
       wordpressTaxonomy?: string;
     }
   >,
@@ -949,11 +949,14 @@ function normalizeTaxonomies(
       };
       const seoTitle = textOf('seoTitle');
       const description = textOf('description');
+      // The WordPress term an import made it of (#6282): kept while a change leaves it out.
+      const slug = term.wordpressSlug ?? keptTerm?.wordpressSlug;
       out[id].terms[termId] = {
         label,
         ...(seoTitle ? { seoTitle } : {}),
         ...(description ? { description } : {}),
-        ...((term.noindex ?? keptTerm?.noindex) === true ? { noindex: true as const } : {})
+        ...((term.noindex ?? keptTerm?.noindex) === true ? { noindex: true as const } : {}),
+        ...(typeof slug === 'string' && slug && slug.length <= 700 ? { wordpressSlug: slug } : {})
       };
     }
   }

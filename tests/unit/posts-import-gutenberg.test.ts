@@ -757,6 +757,17 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2']]);
   });
 
+  it('lists the posts of the one of two categories of one name a Query Loop chose (#6282)', async () => {
+    const s = site();
+    const cat = (id: number, slug: string, name: string, parent = '') =>
+      `<wp:category><wp:term_id>${id}</wp:term_id><wp:category_nicename>${slug}</wp:category_nicename><wp:category_parent>${parent}</wp:category_parent><wp:cat_name><![CDATA[${name}]]></wp:cat_name></wp:category>`;
+    const terms = TERMS + cat(10, 'notes-kiln', 'Notes', 'kiln') + cat(11, 'notes-glaze', 'Notes', 'glaze');
+    const posts = [kilnPost(1, ['notes-kiln', 'Notes']), kilnPost(2, ['notes-glaze', 'Notes'])];
+    const { after } = commit(s, await read(wxr([STORIES(queryLoop({ taxQuery: { category: [11] } })), ...posts], [], terms), s));
+    expect(sections(after, '/stories/').find((x) => x.componentId === 'blog.posts')!.props).toMatchObject({ category: 'Notes (Glaze)' });
+    expect(listed(after, '/stories/')).toEqual([['Kiln note 2']]);
+  });
+
   it('lists a Latest Posts block’s posts, of the one category it names, in a grid as it showed them', async () => {
     const s = site();
     const latest = `<!-- wp:latest-posts {"postsToShow":3,"categories":[{"id":7,"value":"Kiln"}],"displayFeaturedImage":true,"displayPostDate":true,"postLayout":"grid","columns":2} /-->`;

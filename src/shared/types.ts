@@ -3177,6 +3177,11 @@ export interface CollectionTerm {
   description?: string;
   /** The term's archive asks search engines not to list it: it stays on the website for visitors. Absent: it can be listed. */
   noindex?: true;
+  /**
+   * The slug of the WordPress term an import made it of, after its site (#6282): a later import files that term's posts under it
+   * whatever either is called, and never another term's of its name.
+   */
+  wordpressSlug?: string;
 }
 
 /**
