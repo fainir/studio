@@ -124,7 +124,7 @@ describe('the migration record operations', () => {
   });
 
   it('are the host’s and the editor’s alone: no live guest, and no part of the site Content mode keeps to', () => {
-    for (const role of ['viewer', 'commenter', 'collaborator'] as const) {
+    for (const role of ['viewer', 'copy-editor', 'collaborator'] as const) {
       expect(canEditOperation(role, 'wordpressMigration.record')).toBe(false);
       expect(canEditOperation(role, 'wordpressMigration.manage')).toBe(false);
     }
