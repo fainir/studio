@@ -3810,6 +3810,20 @@ export interface PostImportPreview {
    */
   brandTokens?: Array<{ label: string; group: 'color' | 'font'; value: string; theme: boolean }>;
   /**
+   * The languages a WordPress translation plugin (Polylang) gives the pages and posts (#6173), as it gives them
+   * (`fr-FR`), each with how many of either are in it: each new page is in its own. `sets` and `pages`: the sets of
+   * versions that can be linked as translations of each other, and how many pages are in them; `linked`, whether this
+   * review links them, as the author chooses with refreshPostImport (PostImportChoices.translations). `posts`: how many
+   * posts keep their collection's language in place of their own, each saying so in its notes.
+   */
+  translations?: {
+    languages: Array<{ language: string; pages: number; posts: number }>;
+    linked: boolean;
+    sets: number;
+    pages: number;
+    posts: number;
+  };
+  /**
    * The old site's addresses the posts and new pages still link to, each with how many posts (and pages) link to it,
    * most linked first. `to` is where the import keeps it working: an old category's or tag's archive (`pending` while
    * no published post is filed under it, so the archive is not there yet), or an imported post's new address (`post`;
@@ -3951,6 +3965,12 @@ export interface PostImportChoices {
   menus?: { header?: string; footer?: string; store?: string[] };
   /** Whether a plain website's declared colors and fonts (PostImportPreview.brandTokens) are applied to the site's styles with the import (#5513). */
   brandTokens?: boolean;
+  /**
+   * Whether the pages a WordPress translation plugin made versions of each other are linked as translations
+   * (PostImportPreview.translations, #6173), chosen by reading the review again: left out, a read again keeps the
+   * review's choice, linked at first. Each page keeps its language either way.
+   */
+  translations?: boolean;
   /**
    * The posts already here, by their entries (PostImportPreviewPost.key), that updating leaves as they are (#5708): the
    * rest are updated. Only with `update`, and only those the review offers to update.

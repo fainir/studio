@@ -206,6 +206,11 @@ interface PostReviewRead {
    */
   unsureTypes: string[];
   typeBases: Record<string, string>;
+  /**
+   * False when the author left the pages a translation plugin made versions of each other unlinked (#6173): kept by
+   * every read of the review after that doesn't link them again.
+   */
+  translations?: false;
 }
 
 /** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
@@ -1005,6 +1010,8 @@ export class PostsImport {
     const postsPage = choices.postsPage === undefined ? pending.read.postsPage : (choices.postsPage ?? undefined);
     if (postsPage !== undefined && !pending.read.postsPages?.includes(postsPage))
       return { ok: false, message: 'That page can’t be named as the posts page.' };
+    // The translation plugin's sets of pages linked or left apart (#6173); left out, as this review has them.
+    const translations = choices.translations ?? pending.read.translations !== false;
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
@@ -1019,7 +1026,7 @@ export class PostsImport {
       replaceStarter,
       id,
       fields,
-      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, typeBases },
+      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, typeBases, translations },
       pending.password
     );
     pending.reading = planned;
@@ -1370,7 +1377,8 @@ export class PostsImport {
         ...(again?.convertFields && Object.keys(again.convertFields).length ? { convertFields: again.convertFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),
         starting: this.peers.lifecycle.starterSettings(file),
-        ...(choices.content === false ? { content: false } : {})
+        ...(choices.content === false ? { content: false } : {}),
+        ...(choices.translations === false ? { translations: false } : {})
       });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
@@ -1475,6 +1483,7 @@ export class PostsImport {
             : {}),
           customFields: (preview.customFields ?? []).map((f) => f.key),
           chosenFields: customFields,
+          ...(choices.translations === false ? { translations: false as const } : {}),
           conflicts: Object.fromEntries(
             (preview.customFields ?? []).flatMap((f) => (f.conflict ? [[f.key, { own: f.conflict.own, kind: f.conflict.kind }]] : []))
           ),

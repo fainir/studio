@@ -83,6 +83,11 @@ export interface WordPressTerm {
    * category's archive address names it, as a term's of a taxonomy whose addresses name its parents does.
    */
   parent?: string;
+  /**
+   * A Polylang language's settings (#6173), as WordPress keeps the term's description: a PHP-serialized array of its
+   * locale (`fr_FR`), whether it runs right to left, and its flag. Read only for the `language` taxonomy's terms.
+   */
+  description?: string;
 }
 
 /**
@@ -102,6 +107,12 @@ export interface WordPressTaxonomy {
   /** Its archives' addresses name the term's parents before it (`suburb/cape-town/kalk-bay/`). */
   hierarchical?: true;
 }
+
+/** Polylang's taxonomy of languages (#6173): each term is one of the site's languages, and an item filed under one is in it. */
+export const POLYLANG_LANGUAGES = 'language';
+
+/** Polylang's taxonomy of translation sets (#6173): the items filed under one term are versions of each other. */
+export const POLYLANG_TRANSLATIONS = 'post_translations';
 
 export interface WordPressAuthor {
   /** What the site's items name them by (WordPressItem.author): their login in an export, their user ID in a database. */

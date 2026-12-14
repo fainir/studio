@@ -15,6 +15,7 @@ import type { ZipArchive } from '../zip-members';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import {
   authorSlug,
+  POLYLANG_LANGUAGES,
   wordpressSiteKey,
   type WordPressItem,
   type WordPressItemTerm,
@@ -146,7 +147,9 @@ function wxrTerms(channel: XmlElement): WordPressTerm[] {
         const t = term(c, taxonomy, 'wp:term_slug', 'wp:term_name');
         const parent = childText(c, 'wp:term_parent').trim();
         if (parent) parents.set(t, parent);
-        out.push(t);
+        // A Polylang language's locale and direction are in its description (#6173); no other term's is read.
+        const description = taxonomy === POLYLANG_LANGUAGES ? childText(c, 'wp:term_description').trim() : '';
+        out.push(description ? Object.assign(t, { description }) : t);
       }
     }
   }

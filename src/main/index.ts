@@ -2129,17 +2129,19 @@ const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
  */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content, menus, brandTokens, keepPosts, postsPage, convertFields, typeBases, removeStarterContent } = v as {
-    settings?: unknown;
-    content?: unknown;
-    menus?: unknown;
-    brandTokens?: unknown;
-    keepPosts?: unknown;
-    postsPage?: unknown;
-    convertFields?: unknown;
-    typeBases?: unknown;
-    removeStarterContent?: unknown;
-  };
+  const { settings, content, menus, brandTokens, translations, keepPosts, postsPage, convertFields, typeBases, removeStarterContent } =
+    v as {
+      settings?: unknown;
+      content?: unknown;
+      menus?: unknown;
+      brandTokens?: unknown;
+      translations?: unknown;
+      keepPosts?: unknown;
+      postsPage?: unknown;
+      convertFields?: unknown;
+      typeBases?: unknown;
+      removeStarterContent?: unknown;
+    };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
   const header = m ? id(m.header) : undefined;
@@ -2163,6 +2165,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(typeof content === 'boolean' ? { content } : {}),
     ...(typeof brandTokens === 'boolean' ? { brandTokens } : {}),
     ...(typeof removeStarterContent === 'boolean' ? { removeStarterContent } : {}),
+    ...(typeof translations === 'boolean' ? { translations } : {}),
     // A WordPress page's ID (#6127), which the controller takes only when the review offered it, or null for none.
     // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),

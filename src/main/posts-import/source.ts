@@ -143,6 +143,11 @@ export interface SourcePost {
   slug: string;
   /** YYYY-MM-DD, or null when the source has no date the import can read. */
   date: string | null;
+  /**
+   * The language a WordPress translation plugin (Polylang) files it under (#6173), as a code (`fr-FR`): an entry is in
+   * its collection's language, so the plan says when that isn't this one.
+   */
+  language?: string;
   draft: boolean;
   /** Why it arrives as a draft when it isn't one at the source alone (scheduled, private, password-protected...). */
   draftReason?: string;
@@ -225,8 +230,16 @@ export interface SourcePage {
    * with its blocks there (`at`).
    */
   named?: { browser: string; headings: Array<{ text: string; at: number[] }> };
-  /** The language a web page declares (#5980), as written: the plan says which pages keep one of their own. */
+  /**
+   * The language a web page declares (#5980), or a WordPress translation plugin (Polylang) files it under (#6173), as
+   * written: the plan says which pages keep one of their own.
+   */
   language?: string;
+  /**
+   * The set of versions in other languages a WordPress translation plugin (Polylang) puts it in (#6173): the pages of
+   * the import that share it are linked as translations of each other, when the author leaves that chosen.
+   */
+  translationSet?: string;
   /** The slug it had, if any; the plan makes one from the title otherwise. */
   slug: string;
   draft: boolean;

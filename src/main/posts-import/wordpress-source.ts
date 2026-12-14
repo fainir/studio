@@ -63,6 +63,7 @@ import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
 import {
   authorSlug,
   isEmailShaped,
+  POLYLANG_LANGUAGES,
   WORDPRESS_USER_ID,
   wordpressAuthorName,
   wordpressSiteKey,
@@ -70,6 +71,7 @@ import {
   type WordPressItemTerm,
   type WordPressSite
 } from './wordpress-site';
+import { polylangItems } from './polylang';
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
@@ -381,6 +383,8 @@ export async function wordpressSource(
   const ownLanguage = ownKeys.has('language');
   const nested = termPaths(site.terms, 'category');
   const listedSlugs = new Set(categorySlugs.values());
+  // The language Polylang files each post and page under, and the versions of it in other languages (#6173).
+  const polylang = polylangItems(site.terms);
   const language = site.language.slice(0, 40);
   // The site's own settings (#3705): a source that keeps its options (a database) knows them all, an export only the
   // tagline and language its channel gives (#5966), offered with the whole site and never for one collection.
@@ -1264,9 +1268,11 @@ export async function wordpressSource(
     const unfit = unsure ? { unfitAddresses: 1 } : {};
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
+      const failedIn = polylang(item).language;
       add({
         ...failed,
         ...unfit,
+        ...(failedIn ? { language: failedIn } : {}),
         // Who wrote it is known even when its text is not: a new draft of it is credited to them.
         ...credit(item.author),
         ...(status.live ? { wasLive: true as const } : {}),
@@ -1286,6 +1292,7 @@ export async function wordpressSource(
     const { date } = about;
     const notes = [...(event?.notes ?? []), ...read.notes, ...wooBlocksNote(item.content), ...unsureNotes, ...search.notes, ...shared.notes];
     if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
+    const postIn = polylang(item).language;
     add({
       key,
       ...postIdOf(item),
@@ -1293,6 +1300,7 @@ export async function wordpressSource(
       title,
       slug: decodeSlug(item.slug.slice(0, 400)),
       date,
+      ...(postIn ? { language: postIn } : {}),
       draft: status.draft || !date,
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(status.live ? { wasLive: true as const } : {}),
@@ -1362,6 +1370,7 @@ export async function wordpressSource(
     sourcePages.push({
       key,
       ...postIdOf(item),
+      ...polylang(item),
       ...(/^[1-9]\d{0,19}$/.test(parent) ? { parent: `wp:${parent}` } : {}),
       ...(Number.isSafeInteger(menuOrder) && menuOrder ? { menuOrder } : {}),
       ...(failed ? { unread: true as const } : {}),
@@ -1610,7 +1619,14 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     ...(site.seoPlugin ? { seoPlugin: site.seoPlugin } : {}),
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || nesting.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
-      .map(({ id, taxonomy, slug, name, parent }) => ({ id, taxonomy, slug, name, ...(parent ? { parent } : {}) })),
+      .map(({ id, taxonomy, slug, name, parent, description }) => ({
+        id,
+        taxonomy,
+        slug,
+        name,
+        ...(parent ? { parent } : {}),
+        ...(description !== undefined ? { description } : {})
+      })),
     ...(site.taxonomies
       ? {
           taxonomies: site.taxonomies.map(({ key, label, folder, hierarchical }) => ({
@@ -1675,8 +1691,11 @@ const SETTING_OPTIONS: ReadonlySet<string> = new Set([
   ...STORE_PAGE_OPTIONS.map(([name]) => name)
 ]);
 
-/** The taxonomies whose terms a review keeps: categories, which posts' addresses and links name, and tags and menus, which menus link to and are (#3706). */
-const KEPT_TAXONOMIES: ReadonlySet<string> = new Set(['category', 'post_tag', 'nav_menu']);
+/**
+ * The taxonomies whose terms a review keeps: categories, which posts' addresses and links name, tags and menus, which
+ * menus link to and are (#3706), and Polylang's languages, whose locales the pages are in (#6173).
+ */
+const KEPT_TAXONOMIES: ReadonlySet<string> = new Set(['category', 'post_tag', 'nav_menu', POLYLANG_LANGUAGES]);
 
 /**
  * What a review keeps of `item` between its choices (#3699): what wordpressSource reads of it, whatever post types are

@@ -37,6 +37,7 @@ import { postMeta, type PostMeta } from './wordpress-meta';
 import { SEO_META_KEYS } from './wordpress-seo';
 import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 import {
+  POLYLANG_LANGUAGES,
   wordpressSiteKey,
   type NetworkPlace,
   type WordPressItem,
@@ -77,7 +78,8 @@ const TABLES = {
   ],
   postmeta: ['meta_id', 'post_id', 'meta_key', 'meta_value'],
   terms: ['term_id', 'name', 'slug'],
-  // A term's description is kept only for a Polylang translation group's (#6172): which item is each language's.
+  // A term's description is kept only for Polylang's: a translation group's (#6172), which item is each language's, and a
+  // language's (#6173), whose locale and direction it holds.
   term_taxonomy: ['term_taxonomy_id', 'term_id', 'taxonomy', 'parent', 'description'],
   term_relationships: ['object_id', 'term_taxonomy_id'],
   // A user's display name and nicename (the slug their public archive's address spells): never their login, password,
@@ -241,7 +243,7 @@ class Kept {
   /** Each item's meta: its `meta_id`, key and value. */
   readonly meta = new Map<string, Array<[string, string, string]>>();
   readonly terms = new Map<string, { name: string; slug: string }>();
-  readonly taxonomies = new Map<string, { termId: string; taxonomy: string; parent: string }>();
+  readonly taxonomies = new Map<string, { termId: string; taxonomy: string; parent: string; description?: string }>();
   /** Each Polylang translation group's own record of its items (#6172), by its term taxonomy ID: PHP's serialized form. */
   readonly translations = new Map<string, string>();
   /**
@@ -296,10 +298,12 @@ class Kept {
         return;
       case 'term_taxonomy': {
         const taxonomy = trimmed(values, 'taxonomy');
+        const description = taxonomy === POLYLANG_LANGUAGES ? trimmed(values, 'description') : '';
         this.taxonomies.set(idOf(values, 'term_taxonomy_id'), {
           termId: idOf(values, 'term_id'),
           taxonomy,
-          parent: idOf(values, 'parent')
+          parent: idOf(values, 'parent'),
+          ...(description ? { description } : {})
         });
         if (taxonomy === 'post_translations') this.translations.set(idOf(values, 'term_taxonomy_id'), text(values, 'description'));
         return;
@@ -658,7 +662,8 @@ function assemble(
       taxonomy: t.taxonomy,
       slug: term.slug,
       name: term.name,
-      ...(under ? { parent: under } : {})
+      ...(under ? { parent: under } : {}),
+      ...(t.description ? { description: t.description } : {})
     };
     filedAs.set(ttId, entry);
     terms.push(entry);
