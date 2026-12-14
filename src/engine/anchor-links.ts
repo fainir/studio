@@ -19,6 +19,14 @@ export function fragmentOf(hash: unknown): string {
 /** A page's address as a redirect names it: lowercase, without a trailing slash. */
 const pathKey = (path: string) => path.toLowerCase().replace(/\/+$/, '');
 
+/** The anchor a design's root shows on every placement that gives it none: its own, or the design it places. */
+function designAnchor(state: ProjectState, definitionId: string, depth = 0): string | undefined {
+  const tree = depth < 10 ? state.components[definitionId]?.tree : undefined;
+  const root = tree?.rootIds.length === 1 ? tree.nodes[tree.rootIds[0]] : undefined;
+  if (root?.anchor) return root.anchor;
+  return root?.kind === 'instance' ? designAnchor(state, root.definitionId, depth + 1) : undefined;
+}
+
 /** A stored redirect that sends visitors to a section by its address. */
 type SectionRedirect = SiteRedirect & { to: string };
 
@@ -107,14 +115,13 @@ export function anchorFollowers(state: ProjectState, owner: OwnerRef, prev: stri
   if (next && (follow.length || redirects.length)) {
     // An ID a design shows here without one of its own is taken too, though the page's own IDs don't list it.
     for (const tree of [page, ...shells.values()])
-      for (const n of Object.values(tree.nodes)) {
-        if (n.kind !== 'instance' || n.anchor) continue;
-        const design = state.components[n.definitionId]?.tree;
-        const root = design?.rootIds.length === 1 ? design.nodes[design.rootIds[0]] : undefined;
-        if (root?.anchor === next)
-          fail(`“#${next}” is already shown on this page by ${state.components[n.definitionId].name}. Choose another anchor.`);
-      }
+      for (const n of Object.values(tree.nodes))
+        if (n.kind === 'instance' && !n.anchor && designAnchor(state, n.definitionId) === next)
+          fail(
+            `“#${next}” is already shown on this page by ${state.components[n.definitionId]?.name ?? 'a design'}. Choose another anchor.`
+          );
   }
+
   if (stuck.length || stuckRedirects.length) {
     const n = stuck.length + stuckRedirects.length;
     fail(

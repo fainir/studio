@@ -150,12 +150,13 @@ export function guestEditProblem(before: ProjectState, after: ProjectState): str
  * anchor takes the site's redirects to it along, and the site's redirects are the host's.
  */
 function guestRedirectSectionChange(before: ProjectState, after: ProjectState): string | null {
-  // A rule is the same rule by its old address: an imported one's whole old address, kept when a page sets it aside.
+  // A rule is the same rule by its old address: an imported one's whole old address exactly as the import kept it, which
+  // stays when a page sets the rule aside, and any other's address, as the website matches it.
   const rules = (s: ProjectState) => {
     const out = new Map<string, string>();
     for (const r of Array.isArray(s.site?.redirects) ? s.site.redirects : [])
       if (r && typeof r === 'object' && typeof r.to === 'string' && typeof r.from === 'string')
-        out.set((typeof r.oldUrl === 'string' ? r.oldUrl : r.from).toLowerCase(), r.to);
+        out.set(typeof r.oldUrl === 'string' ? `old ${r.oldUrl}` : `from ${r.from.toLowerCase()}`, r.to);
     return out;
   };
   const base = (to: string) => to.split('#')[0];

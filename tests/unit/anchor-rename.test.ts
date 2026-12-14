@@ -214,6 +214,29 @@ describe('changing a section’s Anchor ID', () => {
       /^“#menu” is already shown on this page by Menu/
     );
     expect(prop(t, home, hero, 'primaryLink')).toEqual({ type: 'anchor', target: 'visiting-hours' });
+    // Also through a design whose root places the one that shows it.
+    const wrapped = structuredClone(t);
+    const placement = wrapped.pages[home].nodes.n_menu;
+    wrapped.components.d_wrap = {
+      ...structuredClone(wrapped.components[def]),
+      id: 'd_wrap',
+      name: 'Wrap',
+      tree: { rootIds: ['w_root'], nodes: { w_root: { ...structuredClone(placement), id: 'w_root' } } }
+    };
+    (wrapped.pages[home].nodes.n_menu as { definitionId: string }).definitionId = 'd_wrap';
+    expect(() => run(wrapped, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'menu' })).toThrow(
+      /^“#menu” is already shown on this page by Wrap/
+    );
+  });
+
+  it('leaves a component’s own data that only looks like a link to the section', () => {
+    const { s, home, hero, visit } = site();
+    const t = structuredClone(s);
+    const data = { type: 'anchor', target: 'visiting-hours', note: 'Opening hours' };
+    (t.pages[home].nodes[hero] as { props: Record<string, unknown> }).props.extra = data;
+    const after = run(t, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visit' });
+    expect((after.pages[home].nodes[hero] as { props: Record<string, unknown> }).props.extra).toEqual(data);
+    expect(prop(after, home, hero, 'primaryLink')).toEqual({ type: 'anchor', target: 'visit' });
   });
 
   it('refuses a change a link held in a design would miss', () => {
@@ -281,6 +304,15 @@ describe('changing a section’s Anchor ID', () => {
       { from: '/story/', to: '/#visiting-hours' }
     ];
     expect(guestEditProblem(both, traded)).toMatch(/only the host/);
+    // An imported rule is itself by its whole old address, as the import kept it, letter case included.
+    const imported = structuredClone(t);
+    imported.site.redirects = [
+      { from: '/legacy/', to: '/#visiting-hours', oldUrl: 'https://old.example/legacy/' },
+      { from: 'https://old.example/LEGACY/', to: '/about/', oldUrl: 'https://old.example/LEGACY/' }
+    ];
+    const retargeted = structuredClone(imported);
+    retargeted.site.redirects![0] = { ...imported.site.redirects[0], to: '/#visit' } as (typeof imported.site.redirects)[0];
+    expect(guestEditProblem(imported, retargeted)).toMatch(/only the host/);
     // Also when a page in the same batch takes over another old address, and the list is one shorter.
     both.site.redirects.unshift({ from: '/menu/', to: '/about/' });
     expect(guestEditProblem(both, traded)).toMatch(/only the host/);

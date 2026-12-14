@@ -38,7 +38,7 @@ import { applyOperation } from '@pipeline/apply';
 import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
 import { anchorCapable, anchorsInUse, displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
-import { sectionLinkUses } from '@engine/page-links';
+import { sectionLinkShape, sectionLinkUses } from '@engine/page-links';
 import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
@@ -1666,7 +1666,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     if (Array.isArray(value)) return value.forEach(followMoving);
     if (!value || typeof value !== 'object') return;
     const link = value as Partial<LinkValue>;
-    const via = (a: unknown) => (typeof a === 'string' ? moving.get(a.replace(/^#/, '')) : undefined);
+    const via = (a: unknown) => (typeof a === 'string' && sectionLinkShape(value) ? moving.get(a.replace(/^#/, '')) : undefined);
     if (link.type === 'anchor' && typeof link.target === 'string' && via(link.target)) link.target = via(link.target)!;
     else if (link.type === 'page' && link.target === pageId && via(link.anchor)) link.anchor = via(link.anchor)!;
     Object.values(value).forEach(followMoving);

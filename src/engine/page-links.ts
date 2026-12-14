@@ -97,11 +97,16 @@ export function sectionLinkUses(state: ProjectState, pageId: string | null, anch
   return storedLinks(
     state,
     (v) =>
-      (v.type === 'anchor' && fragment(v.target) === anchor) ||
-      (v.type === 'page' && (pageId === null || v.target === pageId) && fragment(v.anchor) === anchor),
+      sectionLinkShape(v) &&
+      ((v.type === 'anchor' && fragment(v.target) === anchor) ||
+        (v.type === 'page' && (pageId === null || v.target === pageId) && fragment(v.anchor) === anchor)),
     { nodes: true }
   );
 }
+
+/** All a link to a section holds: a value with anything else in it is a component's own data that only looks like one. */
+const SECTION_LINK_KEYS = new Set(['type', 'target', 'anchor', 'newTab']);
+export const sectionLinkShape = (v: object) => Object.keys(v).every((k) => SECTION_LINK_KEYS.has(k));
 
 /**
  * Every stored value `match` takes for a link, from anywhere in the project. `skipPage` and `skipEntries` leave out
