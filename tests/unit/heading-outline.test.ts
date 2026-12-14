@@ -1170,9 +1170,8 @@ describe('headings as the generated site renders them', () => {
     expect(warningPreset(both, 1280)).toBeNull();
     // A phone Heading 3 straight after the desktop title skips nowhere it shows (on phones the Heading 2 comes before
     // it): it is still shown where it is, rather than left hidden.
-    const phoneTitle = { id: 'n_a', tag: 'h1', text: 'Phone title', styles: { base: { hidden: true }, phone: { hidden: false } } };
     withHeadings(s, home, [
-      phoneTitle,
+      { id: 'n_a', tag: 'h1', text: 'Phone title', styles: { base: { hidden: true }, phone: { hidden: false } } },
       { id: 'n_b', tag: 'h2', text: 'Phone section', styles: { base: { hidden: true }, phone: { hidden: false } } },
       { id: 'n_c', tag: 'h1', text: 'Desktop title', styles: { phone: { hidden: true } } },
       { id: 'n_e', tag: 'h3', text: 'Phone only', styles: { base: { hidden: true }, phone: { hidden: false } } }
