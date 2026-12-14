@@ -1286,6 +1286,7 @@ export async function wordpressSource(
     // The database's word stands even when the page's text could not be read.
     const store =
       (item.id ? storeIds.get(item.id) : undefined) ?? (failed ? null : (storePageOfText(item.content) ?? (guessed ? 'shop' : null)));
+    const { url } = ownUrl(item);
     const storeUrl = store && url && /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : undefined;
     // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
