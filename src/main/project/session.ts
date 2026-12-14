@@ -148,6 +148,7 @@ import {
   DiskConflictError,
   foreignJournal,
   GuardRefusal,
+  HISTORY_UNREADABLE,
   historyRevision,
   LOCAL_DIR,
   LOCK_UNCHECKED,
@@ -872,6 +873,17 @@ export class ProjectSession extends EventEmitter {
   readOnly: ReadOnlyInfo | null = null;
   /** History retention: the oldest groups are pruned past this many bytes of history blobs (spec 18.4). */
   historyByteLimit = 512 * 1024 * 1024;
+  /**
+   * History's file was there as the project opened but could not be read, or was empty (#6424). What it holds is unknown,
+   * so it is never written over and nothing its steps may name is collected: History is kept in memory alone until the
+   * project is opened again with the file readable.
+   */
+  private historyUnread = false;
+  /**
+   * The versions in History's store as the project opened with no History file (#6424): any of them may be a step of a
+   * list moved away just then, so none is collected while the project stays open, nor any file its steps may name.
+   */
+  private storedUnlisted: ReadonlySet<string> | null = null;
   private gcCountdown = 0;
   private heartbeat: NodeJS.Timeout | null = null;
   /** The folder was found gone, or holding a different project (#6368): this session never writes or reads it again. */
@@ -1244,7 +1256,12 @@ export class ProjectSession extends EventEmitter {
     // Whatever recovery restored (the configuration among it) is in place: the preview's checks that change nothing
     // run from here while the documents are read, so its start below waits on little (#4396).
     preview?.prepare?.(s);
-    const historyText = await readIfExists(s.local('history', 'history.json'));
+    // A History there but unreadable just now is never taken for none (#6424): opening says so, and nothing is collected.
+    const listed = await readHistoryFile(s.local('history', 'history.json'));
+    const historyText = listed || null;
+    s.historyUnread = listed === false;
+    if (s.historyUnread) s.openNotes.push(HISTORY_UNREADABLE);
+    else if (listed === null) s.storedUnlisted = await storedVersions(s.local('history', 'blobs'));
     // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
     // it is read as the project's and its absence never passes for a change (#6376).
     const missing = await s.holdMissingDocuments(historyText);
@@ -1338,7 +1355,7 @@ export class ProjectSession extends EventEmitter {
    */
   private async holdMissingDocuments(historyText: string | null): Promise<{ held: string[]; note: string | null }> {
     const none = { held: [], note: null };
-    if (this.readOnly) return none;
+    if (this.readOnly || this.historyUnread) return none;
     let history: HistoryFile;
     try {
       history = usableHistory(historyText ? (JSON.parse(historyText) as HistoryFile) : null);
@@ -1373,7 +1390,9 @@ export class ProjectSession extends EventEmitter {
    * an AI request is at work (its documents may yet be put back), a save is unfinished, or the project is another app's.
    */
   private async keepSavedDocuments(): Promise<void> {
-    if (this.readOnly || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder())) return;
+    // The record names History's steps: with History unread (#6424), the one on disk is left as it is.
+    if (this.readOnly || this.historyUnread || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder()))
+      return;
     const hashes = this.designCache.leaves(this.docs);
     const stored = this.designCache.stored;
     const unknown = [...hashes].filter(([path, hash]) => isRecordedPath(path) && !stored.has(hash));
@@ -2088,6 +2107,11 @@ export class ProjectSession extends EventEmitter {
         this.state = shareUnchanged(this.state, this.docs, read.state, nextDocs);
         this.docs = nextDocs;
         this.history = history;
+        // Read whole now, History is the session's to write again (#6424).
+        if (Array.isArray(historyFile?.entries) && this.historyUnread) {
+          this.historyUnread = false;
+          this.openNotes = this.openNotes.filter((n) => n !== HISTORY_UNREADABLE);
+        }
         this.revision = revision;
         // What the files the website's are generated into say is this app's, as a reopen reads it: a claim made only
         // in memory by the save that stopped is not one.
@@ -4486,6 +4510,7 @@ type SessionSees = {
   heartbeat: ProjectSession['heartbeat'];
   history: ProjectSession['history'];
   historyByteLimit: ProjectSession['historyByteLimit'];
+  historyUnread: ProjectSession['historyUnread'];
   holdConflict: ProjectSession['holdConflict'];
   holdDeletedCode: ProjectSession['holdDeletedCode'];
   iconsAsked: ProjectSession['iconsAsked'];
@@ -4607,6 +4632,7 @@ type SessionSees = {
   stopHeartbeat: ProjectSession['stopHeartbeat'];
   storagePlan: ProjectSession['storagePlan'];
   storeBlobs: ProjectSession['storeBlobs'];
+  storedUnlisted: ProjectSession['storedUnlisted'];
   storeVersion: ProjectSession['storeVersion'];
   sweep: ProjectSession['sweep'];
   sweepDelayMs: ProjectSession['sweepDelayMs'];
@@ -4694,6 +4720,26 @@ function partialSaveMessage(p: PartialSave): string {
 
 function emptyHistory(): HistoryFile {
   return { schemaVersion: SCHEMA_VERSION, entries: [], cursor: 0 };
+}
+
+/**
+ * History's file as opening reads it (#6424): its text, null when there is none, or false when it is there but can't be
+ * read just now (denied, a disk error) or holds nothing (emptied by a sync, say). The app never writes it empty.
+ */
+async function readHistoryFile(path: string): Promise<string | null | false> {
+  try {
+    const text = await fs.readFile(path, 'utf8');
+    perf.count('files.read');
+    return text.trim() ? text : false;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : false;
+  }
+}
+
+/** The hashes of the versions History's store holds. */
+async function storedVersions(blobDir: string): Promise<Set<string>> {
+  const names = await fs.readdir(blobDir).catch(() => [] as string[]);
+  return new Set(names.flatMap((n) => /^([a-f0-9]{64})\.json$/.exec(n)?.[1] ?? []));
 }
 
 /** Undo steps hold whole documents, so they are only usable in the format they were written in. */

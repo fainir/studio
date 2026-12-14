@@ -61,6 +61,10 @@ export const writtenByHand = (path: string) =>
 export const UNSETTLED =
   'An earlier save did not finish, so nothing more is saved until it is finished: choose Retry in Project health, or close and reopen the project.';
 
+/** Said as a project opens with History's file there but unreadable just then (#6424): denied, failing or emptied. */
+export const HISTORY_UNREADABLE =
+  'History could not be read as the project opened, so earlier steps can’t be undone for now. It was left as it is: open the project again once it can be read to get them back. Changes you make until then can be undone only until the project closes.';
+
 export const LOCK_UNCHECKED = 'The project lock could not be checked, so nothing was changed. Try again.';
 
 /** A page's document path, capturing the page ID. */
