@@ -3,7 +3,7 @@
  * what ACF says of it, else by its values, and named for the collection it would be a field of; and each post's value
  * as that field keeps it.
  */
-import { queryCollectionOf } from '@engine/collection-sources';
+import { loopCollection, loopMembers, queryCollectionOf } from '@engine/collection-sources';
 import { fieldValue } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
 import { allTrees, displayName } from '@engine/tree';
@@ -14,12 +14,14 @@ import { newFieldSchema } from '@shared/content';
 import { isCalendarDate, isCalendarDateTime } from '@shared/dates';
 import { isLookupKey, validateOperation, type EditOperation } from '@shared/ops';
 import {
+  conditionRef,
   isCollectionLoop,
   type Collection,
   type CollectionFieldSchema,
   type LinkValue,
   type OwnerRef,
-  type ProjectState
+  type ProjectState,
+  type RepeatNode
 } from '@shared/types';
 import { ACF_TYPES, MAX_FIELD_CHARS, type CustomFieldType, type SourceField, type SourceFields } from './wordpress-fields';
 
@@ -446,31 +448,25 @@ export function fieldConversion(
     values[e.id] = next;
     example ??= { from: shown(v), to: shown(next) };
   }
-  // The lists anywhere on the site that read the collection's entries by the field, where the engine finds them (loops,
-  // connected lists and the choices of a form's questions): one that picks entries by a value that changes with the
-  // field, or by whether they have one when an entry without one shows another default, would pick others. One sorted
-  // by it is sorted as the new kind is.
-  const filters: string[] = [];
-  const sorts: string[] = [];
+  // What else on the site picks or hides the collection's entries by the field: a list that filters them by it, wherever
+  // the engine finds lists (loops, connected lists and the choices of a form's questions), or an element shown or hidden
+  // by an entry's value. Its values of the new kind may pick or show others, so the author changes those first. A list
+  // sorted by it is sorted as the new kind is, which the review names.
   const field = `field.${name}`;
-  /** Whether a filter's value is the very same value of the new kind, so it picks the same entries. */
-  const same = (v: unknown) => {
-    const next = asNew(v, schema);
-    return next !== undefined && JSON.stringify(next) === JSON.stringify(v);
-  };
+  const picks: string[] = [];
+  const sorts: string[] = [];
+  const hides: string[] = [];
   const visit = (owner: OwnerRef, where: () => string, raw: unknown) => {
     const q = normalizeCollectionQuery(raw);
     if (!q || queryCollectionOf(state, owner, q)?.settings.id !== id) return;
-    const picks = q.where?.some(
-      (c) => c.field === field && (c.op === 'exists' ? unset > 0 : !(Array.isArray(c.value) ? c.value : [c.value]).every(same))
-    );
-    if (picks) filters.push(where());
+    if (q.where?.some((c) => c.field === field)) picks.push(where());
     if (q.sort?.some((x) => x.field === field)) sorts.push(where());
   };
   if (!blocked)
     for (const { owner, tree, label: page } of allTrees(state)) {
       // A theme's designs are fixed theme data.
       if (owner.kind === 'component' && state.components[owner.id]?.owner === 'theme') continue;
+      let loops: ReadonlyMap<string, RepeatNode> | undefined;
       for (const n of Object.values(tree?.nodes ?? {})) {
         if (!n || typeof n !== 'object') continue;
         const where = () => `“${displayName(state, n)}” in ${page}`;
@@ -478,10 +474,21 @@ export function fieldConversion(
           for (const raw of [...Object.values(n.listSources ?? {}), ...Object.values(n.choiceSources ?? {})])
             visit(owner, where, (raw as { query?: unknown } | undefined)?.query);
         if (n.kind === 'repeat' && isCollectionLoop(n)) visit(owner, where, (n.list as { $query?: unknown }).$query);
+        // Each row of a loop of the collection reads its entry by `$item`, and its layout by `$entry`.
+        const reads = [n.when, n.unless].some((c) => {
+          const ref = conditionRef(c) as { $item?: unknown; $entry?: unknown } | undefined;
+          if (ref?.$entry === field) return owner.kind === 'template' && owner.id === id;
+          if (ref?.$item !== field) return false;
+          const loop = (loops ??= loopMembers(tree)).get(n.id);
+          return !!loop && loopCollection(state, owner, loop)?.settings.id === id;
+        });
+        if (reads) hides.push(where());
       }
     }
-  if (!blocked && filters.length)
-    blocked = `${filters[0]} picks entries of ${settings.name} by their ${label}, and would pick others once it is ${KIND_NAMES[kind]}: change the list first.`;
+  if (!blocked && picks.length)
+    blocked = `${picks[0]} picks entries of ${settings.name} by their ${label}, which may pick others once it is ${KIND_NAMES[kind]}: change the list first.`;
+  else if (!blocked && hides.length)
+    blocked = `${hides[0]} is shown or hidden by each entry’s ${label}, which may change once it is ${KIND_NAMES[kind]}: change its condition first.`;
   // What else of the collection reads the field by its name: each follows its new kind, or is undone by it.
   const reads = (v: unknown) => {
     const json = JSON.stringify(v ?? null);

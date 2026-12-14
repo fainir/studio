@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
-import { displayName } from '@engine/tree';
+import { displayName, templateTrees } from '@engine/tree';
 import { applyOperations } from '@pipeline/apply';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import type { EditOperation } from '@shared/ops';
@@ -779,8 +779,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
           day: ''
         });
     }
-    // A link that is its address alone becomes that address as text, and a list picking entries by that address picks
-    // the same ones after, so it doesn't stand in the way; one sorted by it is named.
+    // A link that is its address alone becomes that address as text, and a list sorted by it is named.
     const plain = structuredClone(
       applyOperations(links, [
         { type: 'entry.update', collectionId: 'posts', entryId: 'hall', values: { site: { type: 'url', target: 'https://hall.example/' } } }
@@ -793,7 +792,6 @@ describe('one meta key imported again with more or less of what ACF says of it (
         items: {
           query: {
             collectionId: 'posts',
-            where: [{ field: 'field.site', op: 'eq', value: 'https://hall.example/' }],
             sort: [{ field: 'field.site' }]
           },
           fields: {}
@@ -848,19 +846,41 @@ describe('one meta key imported again with more or less of what ACF says of it (
     const [moveIn, pets, show] = postImportPreview('r', plan).customFields!;
     const posts = listed.collections.posts.settings.name;
     const list = `“${displayName(listed, node)}” in ${home.title}`;
-    // The number 1 is no yes or no; the loft's 0 counts as a move-in day, and its blank won't.
-    expect(pets.conflict!.conversion).toMatchObject({
-      chosen: false,
-      blocked: `${list} picks entries of ${posts} by their Pets allowed, and would pick others once it is yes or no: change the list first.`
+    // Whatever it compares, by value or by having one, the list may pick others: the author changes it first.
+    for (const [f, label, kind] of [
+      [moveIn, 'Move in', 'a date'],
+      [pets, 'Pets allowed', 'yes or no'],
+      [show, 'On show', 'yes or no']
+    ] as const)
+      expect(f.conflict!.conversion).toMatchObject({
+        chosen: false,
+        blocked: `${list} picks entries of ${posts} by their ${label}, which may pick others once it is ${kind}: change the list first.`
+      });
+    // A list of another collection, or one that only sorts by it, doesn't stand in the way.
+    Object.assign(node, {
+      listSources: { items: { query: { collectionId: 'posts', sort: [{ field: 'field.onShow', direction: 'desc' }] }, fields: {} } }
     });
-    expect(moveIn.conflict!.conversion).toMatchObject({
-      chosen: false,
-      unset: 1,
-      blocked: `${list} picks entries of ${posts} by their Move in, and would pick others once it is a date: change the list first.`
+    const sorted = planPostImport(listed, await read(allContent('20270331', '0', '0')), '2026-12-14', {
+      customFields: KEYS,
+      convertFields: TO_ACF
     });
-    // The loft's 0 and its no are both there.
-    expect(show.conflict!.conversion).toMatchObject({ chosen: true, unset: 0 });
-    expect(show.conflict!.conversion?.blocked).toBeUndefined();
+    expect(postImportPreview('r', sorted).customFields![2].conflict!.conversion).toMatchObject({
+      chosen: true,
+      uses: [`the order of ${list}`]
+    });
+    // An element of the posts' layout shown only for those open this weekend may show otherwise: its condition first.
+    const shown = structuredClone(state);
+    const layout = shown.collections.posts.settings.template!;
+    const badge = Object.values(layout.nodes).find((n) => n.kind === 'text')!;
+    Object.assign(badge, { when: { $entry: 'field.onShow' } });
+    const hidden = planPostImport(shown, await read(allContent('20270331', '0', '0')), '2026-12-14', {
+      customFields: KEYS,
+      convertFields: TO_ACF
+    });
+    expect(postImportPreview('r', hidden).customFields![2].conflict!.conversion).toMatchObject({
+      chosen: false,
+      blocked: `“${displayName(shown, badge)}” in ${templateTrees(shown).find((t) => t.owner.id === 'posts')!.label} is shown or hidden by each entry’s On show, which may change once it is yes or no: change its condition first.`
+    });
     // Content mode keeps the collection's fields as they are: nothing can change, as the session would refuse it.
     const locked = { ...state, manifest: { ...state.manifest, editingMode: 'content' as const } };
     const kept = planPostImport(locked, await read(allContent('20270331', '0', '0')), '2026-12-14', {

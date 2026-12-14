@@ -963,12 +963,16 @@ export class PostsImport {
       Object.hasOwn(conflicts, k) && conflicts[k].own === c.own && conflicts[k].kind === c.kind;
     let convertFields = pending.read.convertFields;
     if (choices.convertFields) {
-      convertFields = {};
+      // No key a post's meta may have (`constructor`, say) reads anything of an object's own.
+      convertFields = Object.create(null) as Record<string, FieldKindChoice[]>;
       for (const [k, made] of Object.entries(pending.read.convertFields)) {
         const kept = made.filter((c) => !asShown(k, c));
         if (kept.length) convertFields[k] = kept;
       }
-      for (const k of choices.convertFields) convertFields[k] = [...(convertFields[k] ?? []), conflicts[k]];
+      for (const k of choices.convertFields) {
+        const made = Object.hasOwn(convertFields, k) ? convertFields[k] : [];
+        if (!made.some((c) => asShown(k, c))) convertFields[k] = [...made, conflicts[k]];
+      }
     }
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
