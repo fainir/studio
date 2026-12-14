@@ -210,7 +210,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     for (const i of [0, 1, 2]) await answer(i);
     await expect.poll(() => frames().count()).toBe(3);
     const zoombar = page.getByRole('toolbar', { name: 'Board zoom' });
-    const fit = zoombar.getByRole('button', { name: 'Fit all' });
+    const fit = zoombar.getByRole('button', { name: 'Fit', exact: true });
     expect(await fit.getAttribute('aria-pressed')).toBe('true');
     const fitted = (await transforms())[0];
     expect(fitted).toMatch(/^scale\(0\.\d+\)$/);
@@ -289,7 +289,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(await page.evaluate('window.store.getState().variantStyle')).toBeNull();
   });
 
-  it('keeps a grid’s frames readable at Fit all on a narrow board, each cell named for the eye by its headers (#5237)', async () => {
+  it('keeps a grid’s frames readable at Fit on a narrow board, each cell named for the eye by its headers (#5237)', async () => {
     await open();
     // A board as narrow as one between the Layers and Inspector panels: every column squeezed across it would draw a
     // 1280 px frame at a sixth of its size.

@@ -6779,9 +6779,11 @@ export function Canvas() {
             <span className="sr-only" role="status">
               {marksAnnouncement(peerMarks.marks, peerMarks.away)}
             </span>
-            {/* Not while the page is outlined: drawn over, they would still take focus and a drag. */}
-            {!outlined && frameHandle('left')}
-            {!outlined && frameHandle('right')}
+            {/* Not while the page is outlined: drawn over, they would still take focus and a drag. Nor under Component
+                Studio's board or a theme component's preview: the grips stand over the panel seams (above the wrap's
+                stacking), so they would be drawn across the designs covering the canvas (#5924). */}
+            {!outlined && !boardShown && !themeShown && frameHandle('left')}
+            {!outlined && !boardShown && !themeShown && frameHandle('right')}
           </div>
         )}
       </div>

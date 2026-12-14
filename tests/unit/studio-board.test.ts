@@ -108,10 +108,15 @@ describe('Component Studio: the board of a variant axis', () => {
 
   it('returns to editing the chosen option, with the board closed', () => {
     const view = { ...NEW_STUDIO, variants: { size: 'lg' }, board: 'tone' };
-    expect(studioBoardChoice(view, 'tone', 'o2')).toStrictEqual({ variants: { size: 'lg', tone: 'o2' }, board: undefined });
+    expect(studioBoardChoice(view, 'tone', 'o2')).toStrictEqual({
+      variants: { size: 'lg', tone: 'o2' },
+      board: undefined,
+      boardWas: 'tone'
+    });
     expect(studioBoardChoice({ ...view, variants: { tone: 'o2' } }, 'tone', 'o0')).toStrictEqual({
       variants: { tone: 'o0' },
-      board: undefined
+      board: undefined,
+      boardWas: 'tone'
     });
   });
 });
@@ -224,7 +229,8 @@ describe('Component Studio: the board as a grid of two axes (#4534)', () => {
     const view: StudioView = { ...NEW_STUDIO, variants: { tone: 't0', shape: 'h1' }, board: 'tone', boardAcross: 'size' };
     expect(studioBoardChoice(view, 'tone', 't2', { axis: 'size', option: 's1' })).toStrictEqual({
       variants: { tone: 't2', shape: 'h1', size: 's1' },
-      board: undefined
+      board: undefined,
+      boardWas: 'tone'
     });
   });
 });
@@ -283,7 +289,7 @@ describe('Component Studio: a board frame as tall as its component (#4534)', () 
   it('keeps the board’s page for a component that fits it, and grows to a taller one’s measured height', () => {
     expect(studioBoardFrameHeight(2600, null)).toBe(2600);
     expect(studioBoardFrameHeight(2600, 900)).toBe(2600);
-    // A 3000 px component at Fit all on a 2600 px page: its foot is shown, not cut off.
+    // A 3000 px component at Fit on a 2600 px page: its foot is shown, not cut off.
     expect(studioBoardFrameHeight(2600, 3000.4)).toBe(3001);
   });
 
@@ -300,7 +306,7 @@ describe('Component Studio: a board frame as tall as its component (#4534)', () 
     // A 1600 px component on a 350 px page (a short board at 100%).
     expect(studioBoardFrameHeight(350, 1600)).toBe(1600);
     expect(studioBoardFrameHeight(350, 30000)).toBe(20000);
-    // A fixed 9000 px component at Fit all on a 1000 px page: all of it.
+    // A fixed 9000 px component at Fit on a 1000 px page: all of it.
     expect(studioBoardFrameHeight(1000, 9000)).toBe(9000);
   });
 

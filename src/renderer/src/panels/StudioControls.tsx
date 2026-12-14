@@ -184,7 +184,8 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
   const axes = axesOf(def);
   // The board compares the options of one axis (the first with several to start with); Preview tries one at a time.
   const compared = boardAxes(def);
-  const compare = compared[0];
+  // Compare opens on the axis it last showed, while that axis still has options to compare (#5924).
+  const compare = compared.find(([axis]) => axis === view.boardWas) ?? compared[0];
   const severalCompared = compared.length > 1;
   const compareName = compare ? compare[1].label || compare[0] : '';
   const stateRows = Object.entries(states).map(([name, value]) => {
