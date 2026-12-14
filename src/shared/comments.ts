@@ -13,6 +13,7 @@
 import type { CollectionComments, CollectionDoc, ProjectState } from './types';
 import { hasDetailPages } from './collections';
 import { CUSDIS_COMMENTS } from './comments-cusdis';
+import { HYVOR_TALK_COMMENTS } from './comments-hyvor-talk';
 import { REMARK42_COMMENTS } from './comments-remark42';
 import { BLOCKED_PORTS } from './public-url';
 import { hostRefusal } from './remote-url';
@@ -34,6 +35,8 @@ export interface CommentField {
   options?: ReadonlyArray<{ value: string; label: string }>;
   /** The longest text it takes, in characters. Absent: COMMENT_VALUE_MAX. */
   max?: number;
+  /** The value out of what an author may paste for it (the provider's embed code), or the text as it was. */
+  paste?(value: string): string;
   /** Why a text value (trimmed, never empty) can't be used, or null. */
   problem?(value: string): string | null;
 }
@@ -43,6 +46,8 @@ export interface CommentAdapter {
   /** Stable lowercase ID, as a collection names its provider: "giscus", "remark42". */
   id: string;
   name: string;
+  /** Where the author sets the service up, offered under the provider's choice. */
+  setup?: { label: string; url: string };
   fields: readonly CommentField[];
   /** Where the service's own code is served from and talks to, whatever a collection's settings (never the author's own address). */
   origins: readonly string[];
@@ -105,10 +110,13 @@ export const commentThread = (collectionId: string, entryId: string): string => 
 /** The longest value a provider's setting takes, unless its field says otherwise. */
 export const COMMENT_VALUE_MAX = 300;
 
+/** The longest paste a field with `paste` takes in its box: what is kept of it has the field's own limit. */
+export const COMMENT_PASTE_MAX = 2000;
+
 const ADAPTER_ID = /^[a-z][a-z0-9-]{0,39}$/;
 
 /** The providers SiteOrigin Studio offers. Each lands as its own adapter (#5798 to #5802). */
-const COMMENT_ADAPTERS: readonly CommentAdapter[] = [CUSDIS_COMMENTS, REMARK42_COMMENTS];
+const COMMENT_ADAPTERS: readonly CommentAdapter[] = [CUSDIS_COMMENTS, REMARK42_COMMENTS, HYVOR_TALK_COMMENTS];
 
 const adapters: CommentAdapter[] = [...COMMENT_ADAPTERS];
 
@@ -203,7 +211,8 @@ export function checkCollectionComments(input: unknown): CommentsCheck {
     const raw = Object.hasOwn(given, f.key) ? given[f.key] : undefined;
     const field = `settings.${f.key}`;
     if (raw !== undefined && typeof raw !== 'string') return { ok: false, message: `${adapter.name}’s ${f.label} is not text.`, field };
-    const value = (raw ?? '').trim();
+    const typed = (raw ?? '').trim();
+    const value = typed && f.paste ? f.paste(typed) : typed;
     if (!value) {
       if (f.required) return { ok: false, message: `${adapter.name} needs its ${f.label}.`, field };
       continue;
