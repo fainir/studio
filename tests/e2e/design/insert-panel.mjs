@@ -58,12 +58,10 @@ async function thumbnailsSettled(state) {
           const r = el.getBoundingClientRect();
           return r.bottom > box.top && r.top < box.bottom;
         };
-        const imgs = [...view.querySelectorAll('img.insert-shot')].filter(onScreen);
-        // A sketch inside `.sparse` was chosen over near-empty artwork; any other is still waiting for its thumbnail.
-        const sketches = [...view.querySelectorAll('.insert-tile.section .sketch, .insert-thumb .sketch')]
-          .filter((s) => !s.closest('.sparse'))
-          .filter(onScreen);
-        return !sketches.length && imgs.every((i) => i.complete && i.naturalWidth > 0);
+        const imgs = [...view.querySelectorAll('.insert-tile.section img, .insert-thumb img')].filter(onScreen);
+        // A section picture marks its state: one still `loading` shows its sketch standing in for the thumbnail.
+        const waiting = [...view.querySelectorAll('[data-thumb="loading"]')].filter(onScreen);
+        return !waiting.length && imgs.every((i) => i.complete && i.naturalWidth > 0);
       },
       null,
       { timeout: 20000 }
@@ -175,10 +173,10 @@ await pause(700);
 await shot('hover-short', '.insert-peek', ['light'], { keepPointer: true, wide: true });
 await win.mouse.move(900, 6);
 await pause(300);
-// A section inserted without its media: its preview adds the layout sketch in a corner.
+// A section inserted without its media: its preview draws its pictures under its heading.
 await panel.getByRole('button', { name: 'Gallery', exact: true }).hover();
 await pause(700);
-await shot('hover-media', '.insert-peek-inset', ['light'], { keepPointer: true, wide: true });
+await shot('hover-media', '.insert-peek [data-media="grid"]', ['light'], { keepPointer: true, wide: true });
 await win.mouse.move(900, 6);
 await pause(300);
 await scrollPanel(0);
@@ -200,7 +198,7 @@ await shot('no-results', '.side-panel-view:not([hidden]) .panel-body', THEMES);
 // Section results carry the theme pack's real thumbnails.
 await search('hero');
 await pause(300);
-await shot('search-sections', '.insert-result .insert-shot', THEMES, { wide: true });
+await shot('search-sections', '.insert-result .insert-thumb [data-thumb="ready"]', THEMES, { wide: true });
 await search('');
 
 // ---- Variants: each option listed as its own tile with its own thumbnail, under its section's name ----

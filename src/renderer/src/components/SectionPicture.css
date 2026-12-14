@@ -1,0 +1,377 @@
+@layer components {
+  /* A theme section pictured as the website (SectionPicture.tsx): its own paper and ink in both editor appearances.
+     Every colour here comes from the section's thumbnail (--sp-*), never from the editor's chrome, so a dark editor
+     still shows a light website as light. Drawn pictures are quiet plates a few steps from the paper, with a complete
+     hairline and a landscape mark that hold their shape at tile size. */
+  .sp-frame,
+  .sp-fallback {
+    display: block;
+    width: 100%;
+  }
+  .sp {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: var(--sp-paper);
+  }
+  .sp-img {
+    position: absolute;
+    max-width: none;
+    user-select: none;
+    pointer-events: none;
+  }
+  .sp-head {
+    position: absolute;
+    top: 0;
+    overflow: hidden;
+  }
+  .sp-below {
+    position: absolute;
+    display: flex;
+    min-height: 0;
+  }
+  .sp-media {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+  }
+  /* A picture still to be added. */
+  .sp-plate {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--sp-plate);
+    box-shadow: inset 0 0 0 1px var(--sp-edge);
+  }
+  .sp-plate.alt {
+    background: var(--sp-plate-2);
+  }
+  .sp-plate > svg {
+    width: 38%;
+    max-width: 28px;
+    height: auto;
+    max-height: 60%;
+    fill: var(--sp-mark);
+  }
+  /* The empty picture a hero's thumbnail shows, drawn over in place, in the colour the theme gave it. */
+  .sp-hole {
+    position: absolute;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .sp-hole > svg {
+    max-width: 34px;
+  }
+  .sp-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 4%;
+  }
+  .sp-grid > .sp-plate {
+    width: 100%;
+    height: 100%;
+  }
+  /* One whole row when there is room for no more, never a second row cut through. */
+  .sp-grid[data-rows='1'] {
+    grid-template-rows: 1fr;
+  }
+  .sp-strip {
+    flex-direction: column;
+    gap: 6%;
+  }
+  /* Slides in a row, the third running off the edge: there are more. */
+  .sp-slides {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 3%;
+  }
+  /* The slide running off the end shows clearly as one more, not as a double border. */
+  .sp-slides > .sp-plate {
+    flex: 0 0 27%;
+  }
+  .sp-strip[data-across='2'] > .sp-slides > .sp-plate {
+    flex-basis: 41%;
+  }
+  .sp-strip[data-across='1'] > .sp-slides > .sp-plate {
+    flex-basis: 78%;
+  }
+  .sp-dots {
+    flex: none;
+    display: flex;
+    gap: 3px;
+    height: 4px;
+  }
+  .sp-dots > i {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--sp-mark);
+  }
+  .sp-dots > i.on {
+    width: 10px;
+    border-radius: 2px;
+    background: var(--sp-ink);
+  }
+  .sp-single {
+    align-items: center;
+    justify-content: center;
+  }
+  /* Under a heading, a single picture runs margin to margin from where the heading starts, as wide as Gallery's grid,
+     and off the frame's bottom edge when it is taller than the room left. */
+  .sp-composed[data-head] .sp-single {
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+  .sp-composed[data-head] .sp-single > .sp-plate.wide {
+    flex: none;
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+  }
+  .sp-single > .sp-plate.wide {
+    height: 100%;
+    max-width: 100%;
+    aspect-ratio: 16 / 9;
+  }
+  /* A play button, drawn whole at any size: a disc in the ink with its triangle in the paper. */
+  .sp-play {
+    flex: none;
+    width: 26%;
+    max-width: 30px;
+    height: auto;
+    aspect-ratio: 1;
+  }
+  .sp-play > circle {
+    fill: var(--sp-ink);
+  }
+  .sp-play > path {
+    fill: var(--sp-paper);
+  }
+  .sp-plate.map > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    fill: none;
+    stroke: var(--sp-mark);
+    stroke-width: 3;
+  }
+  .sp-pin {
+    position: relative;
+    box-shadow: 0 0 0 2px var(--sp-plate);
+    width: 12%;
+    max-width: 14px;
+    aspect-ratio: 1;
+    transform: translateY(-30%) rotate(-45deg);
+    border-radius: 50% 50% 50% 0;
+    background: var(--sp-ink);
+  }
+  /* Its outline is drawn over its browser bar, so the ring stays whole. */
+  .sp-plate.embed::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--sp-edge);
+    pointer-events: none;
+  }
+  .sp-plate.embed {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    place-items: stretch;
+  }
+  .sp-bar {
+    flex: 0 0 14%;
+    display: flex;
+    align-items: center;
+    gap: 3%;
+    padding-inline: 4%;
+    background: var(--sp-plate-2);
+    box-shadow: inset 0 -1px 0 var(--sp-edge);
+  }
+  .sp-bar > i {
+    width: 4%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--sp-mark);
+  }
+  .sp-page {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 8%;
+    padding-inline: 12%;
+  }
+  .sp-page > i {
+    height: 5%;
+    max-height: 3px;
+    border-radius: 2px;
+    background: var(--sp-mark);
+  }
+  .sp-page > i:first-child {
+    width: 55%;
+    background: var(--sp-ink);
+  }
+  .sp-page > i:last-child {
+    width: 75%;
+  }
+  /* An audio player under its heading: play, the track and its progress, the time. On its own (a compact block) it
+     sits mid-frame, as a compact video or map does. */
+  .sp-audio {
+    align-items: center;
+  }
+  .sp-composed[data-head] .sp-audio {
+    align-items: flex-start;
+  }
+  .sp-player {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 5%;
+    height: 46%;
+    max-height: 44px;
+    padding-inline: 3%;
+    border-radius: 999px;
+    background: var(--sp-plate);
+    box-shadow: inset 0 0 0 1px var(--sp-edge);
+  }
+  .sp-player > .sp-play {
+    width: auto;
+    height: 72%;
+  }
+  .sp-track {
+    flex: 1;
+    height: 8%;
+    min-height: 2px;
+    border-radius: 2px;
+    background: var(--sp-mark);
+    overflow: hidden;
+  }
+  .sp-track > i {
+    display: block;
+    width: 38%;
+    height: 100%;
+    background: var(--sp-ink);
+  }
+  .sp-time {
+    flex: none;
+    width: 10%;
+    height: 14%;
+    min-height: 2px;
+    border-radius: 2px;
+    background: var(--sp-text);
+  }
+  /* An empty container: the room it makes, as dashed slots on the paper. */
+  .sp-slots {
+    gap: 6%;
+  }
+  .sp-slots > i {
+    flex: 1;
+    border-radius: 3px;
+    border: 1.5px dashed var(--sp-mark);
+  }
+  /* A mark that tells a section from a look-alike neighbour: Pricing's billing switch, on a chip of its paper. */
+  /* In the blank paper beside the heading, clear of the plans and of the add badge on the tile's corner. */
+  .sp-cue {
+    position: absolute;
+    top: 20%;
+    inset-inline-end: 6%;
+    display: grid;
+    place-items: center;
+    width: 21%;
+    aspect-ratio: 2.2;
+    border-radius: 999px;
+    background: var(--sp-paper);
+    box-shadow: 0 0 0 1px var(--sp-edge);
+  }
+  .sp-switch {
+    position: relative;
+    width: 62%;
+    height: 52%;
+    border-radius: 999px;
+    background: var(--sp-ink);
+  }
+  .sp-switch > i {
+    position: absolute;
+    top: 14%;
+    bottom: 14%;
+    inset-inline-start: 8%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--sp-paper);
+  }
+  .sp-list {
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6%;
+  }
+  .sp-list[data-across='2'] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: 1fr;
+    column-gap: 6%;
+  }
+  .sp-entry {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 4%;
+    align-items: stretch;
+  }
+  .sp-entry > .sp-plate {
+    flex: none;
+    aspect-ratio: 4 / 3;
+  }
+  .sp-entry > .sp-plate > svg {
+    width: 50%;
+  }
+  .sp-entry > span {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 18%;
+  }
+  .sp-entry > span > i {
+    height: 14%;
+    max-height: 3px;
+    width: 80%;
+    border-radius: 2px;
+    background: var(--sp-text);
+  }
+  .sp-entry > span > i.t {
+    width: 50%;
+    max-height: 2px;
+    background: var(--sp-mark);
+  }
+  /* A pattern: its sections top to bottom, each on its own paper from edge to edge; below a short stack the page carries
+     on in the last one's paper. */
+  .sp-stack {
+    display: flex;
+    justify-content: center;
+  }
+  .sp-pile {
+    display: flex;
+    flex-direction: column;
+  }
+  .sp-band {
+    position: relative;
+    flex: none;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--sp-paper);
+  }
+}

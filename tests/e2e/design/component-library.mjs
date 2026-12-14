@@ -62,7 +62,7 @@ async function settled(state) {
         };
         const imgs = [...view.querySelectorAll('img.insert-shot')].filter(onScreen);
         const sketches = [...view.querySelectorAll('.insert-tile.section .sketch, .insert-thumb .sketch')]
-          .filter((s) => !s.closest('.sparse'))
+          .filter((s) => !s.closest('.sparse, [data-thumb="sketch"]'))
           .filter(onScreen);
         // A component's live preview says when it is still loading.
         const loading = document.querySelectorAll('[data-preview-state="loading"]').length;
