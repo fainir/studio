@@ -220,7 +220,9 @@ const keepHint = (n: number | null) =>
 
 /** The numbers of backups offered to keep, with the one set now among them. */
 function keepChoices(now: number | null): number[] {
-  return [...new Set([...BACKUP_KEEPS, ...(now === null ? [] : [now])])].filter((n) => n >= BACKUP_KEEP_MIN && n <= BACKUP_KEEP_MAX).sort((a, b) => a - b);
+  return [...new Set([...BACKUP_KEEPS, ...(now === null ? [] : [now])])]
+    .filter((n) => n >= BACKUP_KEEP_MIN && n <= BACKUP_KEEP_MAX)
+    .sort((a, b) => a - b);
 }
 const BACKUP_KEEPS = [1, 2, 3, 5, 7, 10, 14, 20, 30, 50];
 

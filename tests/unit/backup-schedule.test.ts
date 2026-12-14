@@ -644,7 +644,12 @@ describe('automatic backups', () => {
     expect(await t.backups.setSchedule('o2', 1, 2)).toEqual({ ok: true });
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ keep: 2 });
     expect(await t.backups.backUpNow('o2')).toEqual({ ok: true });
-    expect(readdirSync(t.folder).sort()).toEqual(archive.writes.slice(-2).map((w) => w.name).sort());
+    expect(readdirSync(t.folder).sort()).toEqual(
+      archive.writes
+        .slice(-2)
+        .map((w) => w.name)
+        .sort()
+    );
   });
 
   it('count only the backups still in the folder', async () => {
