@@ -56,4 +56,23 @@ describe('a first run’s grid', () => {
     expect(chooseFirstRunLayout(width, rows(width, 4, 3) - 1, caption, GAP)).toEqual({ cols: 4, rows: 2 });
     for (const room of [rows(900, 3, 3), 5000]) expect(chooseFirstRunLayout(900, room, caption, GAP).rows).toBeLessThanOrEqual(2);
   });
+
+  it('shows a catalogue of four designs or fewer as one row wherever they fit side by side (#5807)', () => {
+    // 660px is under the 2-column switch: without the count, two rows of two, the third design alone under the others.
+    const width = 660;
+    expect(chooseFirstRunLayout(width, 5000, caption, GAP)).toEqual({ cols: 2, rows: 2 });
+    for (const room of [200, 5000]) expect(chooseFirstRunLayout(width, room, caption, GAP, 3)).toEqual({ cols: 3, rows: 1 });
+    // Two designs keep three places, so neither card is stretched; four take four when four fit.
+    expect(chooseFirstRunLayout(width, 5000, caption, GAP, 2)).toEqual({ cols: 3, rows: 1 });
+    expect(chooseFirstRunLayout(900, 5000, caption, GAP, 4)).toEqual({ cols: 4, rows: 1 });
+    // Four that don't fit side by side, and a longer catalogue, are laid out by the room as before.
+    expect(chooseFirstRunLayout(width, 5000, caption, GAP, 4)).toEqual(chooseFirstRunLayout(width, 5000, caption, GAP));
+    expect(chooseFirstRunLayout(900, twoRows(900, 3), caption, GAP, 9)).toEqual({ cols: 3, rows: 2 });
+  });
+
+  it('allows for a card’s pages under its kind of site', () => {
+    const card = 200;
+    const without = captionHeight({ ...CAPTION_DEFAULTS, pages: 0 }, card);
+    expect(captionHeight(CAPTION_DEFAULTS, card)).toBeGreaterThan(without);
+  });
 });
