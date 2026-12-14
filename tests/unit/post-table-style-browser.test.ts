@@ -165,4 +165,22 @@ describe.skipIf(!browserInstalled)('a table in the post writer (#5833)', () => {
         expect(c.hit).toBe(true);
       }
   });
+
+  it('keeps each filled cell’s words inside its own cell in a wide table, however many columns', async () => {
+    for (const [columns, width] of [
+      [8, 460],
+      [16, 460],
+      [30, 460],
+      [30, 640]
+    ]) {
+      await writer(table(Array.from({ length: 2 }, () => Array.from({ length: columns }, () => 'Harbour'))), width);
+      const body = await box('.post-body');
+      expect((await box('.post-body > table')).width, `${columns} at ${width}`).toBeLessThanOrEqual(body.width + 0.5);
+      for (const row of await cells())
+        for (const c of row) {
+          expect(c.text!.x, `${columns} at ${width}`).toBeGreaterThanOrEqual(c.x);
+          expect(c.text!.x + c.text!.width, `${columns} at ${width}`).toBeLessThanOrEqual(c.x + c.width + 0.5);
+        }
+    }
+  });
 });
