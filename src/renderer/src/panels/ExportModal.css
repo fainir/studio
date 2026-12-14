@@ -501,7 +501,6 @@
     padding: 0;
     font-size: 12px;
     line-height: 1.45;
-    cursor: pointer;
   }
   .export-private-notes > input {
     flex: none;
@@ -1470,7 +1469,6 @@
     padding: 5px 10px;
     min-width: 0;
     border-radius: var(--r-sm);
-    cursor: pointer;
   }
   .client-review-pages:not(:disabled) label:hover {
     background: var(--hover);
@@ -1539,7 +1537,6 @@
     padding-block: 0;
     padding-inline: 6px 8px;
     border-radius: var(--r-sm);
-    cursor: pointer;
   }
   .client-review-widths > label:first-of-type {
     margin-inline-start: -6px;
@@ -1803,7 +1800,6 @@
     color: var(--text);
     font: inherit;
     text-align: start;
-    cursor: pointer;
   }
   .publish-checks-toggle[aria-expanded='true'] {
     min-height: 0;

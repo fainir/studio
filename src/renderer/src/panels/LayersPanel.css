@@ -85,6 +85,10 @@
   .layers-tree .layer-row.selected .layer-kind {
     background: transparent;
   }
+  /* A row that can be dragged says so on its glyph, as a page's row does (PagesPanel.css). */
+  .layers-tree .layer-row[draggable='true'] .layer-kind {
+    cursor: grab;
+  }
   /* Focus: the 2px ring, also when keys moved it where the browser would not draw one (Cmd/Ctrl+↓ after a click). On
      the selected row: the ring, then a 1px gap of panel, then the selection fill. */
   .layers-tree[data-keys] [role='treeitem']:focus {

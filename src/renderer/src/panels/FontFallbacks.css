@@ -15,7 +15,6 @@
     gap: 6px;
     min-width: 0;
     padding: 2px 0;
-    cursor: pointer;
     color: var(--text-2);
   }
   .font-fallbacks > summary:hover :is(.font-fallbacks-title, .disclosure-mark),

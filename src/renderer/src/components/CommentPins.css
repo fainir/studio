@@ -252,7 +252,6 @@
     gap: 6px;
     color: var(--text-2);
     font-size: 12px;
-    cursor: pointer;
   }
 
   /* The bar at the canvas's foot (Canvas.css, .preview-pill). */
@@ -278,7 +277,7 @@
    says the status in words beside the glyph. */
 @layer components {
   .comment-pin.sent {
-    cursor: pointer;
+    cursor: default;
   }
   .comment-pin-status {
     position: absolute;

@@ -120,7 +120,7 @@
     padding: 3px;
     border-radius: var(--r-sm);
     background: var(--panel-2);
-    cursor: pointer;
+    cursor: ew-resize;
     touch-action: none;
     user-select: none;
   }

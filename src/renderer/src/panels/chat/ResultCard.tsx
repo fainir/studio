@@ -592,7 +592,7 @@ export function ResultCard({
             </button>
           )}
           {billingUrl && (
-            <button className="btn btn-sm btn-primary" onClick={() => void api.app.openExternal(billingUrl)}>
+            <button data-external-link className="btn btn-sm btn-primary" onClick={() => void api.app.openExternal(billingUrl)}>
               <ExternalLink /> Open billing
             </button>
           )}

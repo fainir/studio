@@ -360,7 +360,6 @@
     font: inherit;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    cursor: pointer;
   }
   .variations-zoom-level:hover {
     background: var(--hover);
@@ -479,7 +478,6 @@
     margin-inline: -6px;
     padding-inline: 6px;
     border-radius: var(--r-sm);
-    cursor: pointer;
   }
   label.adopt-row:hover:not(:has(input:disabled)) {
     background: var(--hover);

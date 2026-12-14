@@ -1662,6 +1662,7 @@ export function SettingsModal() {
   const external = (text: string, url: string | null, { small = true, primary = false } = {}) => (
     <Tooltip state="Opens in your browser">
       <button
+        data-external-link
         type="button"
         className={`btn${small ? ' btn-sm' : ''}${primary ? ' btn-primary' : ''}`}
         onClick={() => url && void api.app.openExternal(url)}
@@ -1754,7 +1755,7 @@ export function SettingsModal() {
         <div className="field-hint">
           Need a new one?{' '}
           <Tooltip state="Opens in your browser">
-            <button type="button" className="link-btn settings-row-link" onClick={openKeys}>
+            <button data-external-link type="button" className="link-btn settings-row-link" onClick={openKeys}>
               Get {withArticle(label)} key <ExternalLink aria-hidden="true" />
             </button>
           </Tooltip>
@@ -1765,7 +1766,7 @@ export function SettingsModal() {
     <div className="field-hint">
       {keyNotice?.provider === provider && keyNotice.kind === 'removed' ? `${label} key removed. ` : ''}Don’t have one?{' '}
       <Tooltip state="Opens in your browser">
-        <button type="button" className="link-btn settings-row-link" onClick={openKeys}>
+        <button data-external-link type="button" className="link-btn settings-row-link" onClick={openKeys}>
           Get {withArticle(label)} key <ExternalLink aria-hidden="true" />
         </button>
       </Tooltip>

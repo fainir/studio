@@ -3627,11 +3627,21 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             // Who made it and where it came from, each a link to its page, and the licence it is under.
             <p className="asset-meta asset-stock" data-testid="asset-stock-credit">
               {sel.stockSource.creator ? `Photo by ${sel.stockSource.creator} on ` : 'Photo from '}
-              <button type="button" className="link-btn" onClick={() => void api.app.openExternal(sel.stockSource!.landingUrl)}>
+              <button
+                data-external-link
+                type="button"
+                className="link-btn"
+                onClick={() => void api.app.openExternal(sel.stockSource!.landingUrl)}
+              >
                 {stockSourceName(sel.stockSource.source)}
               </button>
               ,{' '}
-              <button type="button" className="link-btn" onClick={() => void api.app.openExternal(sel.stockSource!.licenseUrl)}>
+              <button
+                data-external-link
+                type="button"
+                className="link-btn"
+                onClick={() => void api.app.openExternal(sel.stockSource!.licenseUrl)}
+              >
                 {stockLicenseName(sel.stockSource.license, sel.stockSource.licenseVersion)}
               </button>
             </p>

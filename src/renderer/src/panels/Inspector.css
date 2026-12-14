@@ -717,9 +717,6 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  .contract-required > label {
-    cursor: pointer;
-  }
   .contract-missing {
     margin: 0;
   }
@@ -1493,7 +1490,6 @@
     width: 100%;
     min-width: 0;
     text-align: start;
-    cursor: pointer;
   }
   .insp-page-btn .insp-page-title {
     flex: 0 1 auto;
@@ -1561,7 +1557,6 @@
     font-size: 12px;
     line-height: 16px;
     color: var(--text);
-    cursor: pointer;
   }
   .insp-page-name {
     display: flex;
@@ -1779,7 +1774,6 @@
     border-radius: var(--r-sm);
     background: var(--canvas);
     box-shadow: inset 0 0 0 1px var(--border-strong);
-    cursor: pointer;
   }
   .insp-image-thumb img {
     width: 100%;
@@ -1977,7 +1971,6 @@
     color: var(--text);
     font-size: 12px;
     text-align: start;
-    cursor: pointer;
   }
   .insp-image-open:hover {
     background: var(--hover);
@@ -2110,7 +2103,6 @@
     color: var(--text-2);
     font-size: 12px;
     text-align: start;
-    cursor: pointer;
     min-width: 0;
   }
   .insp-pick-tile img,
@@ -2545,7 +2537,6 @@
     border-radius: var(--r-sm);
     background: none;
     color: var(--text);
-    cursor: pointer;
     scroll-margin: 8px 0;
   }
   /* Pointed at, or what Enter in the search takes: one fill, drawn from the picker's own state so a key press moves it. */

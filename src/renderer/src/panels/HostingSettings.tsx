@@ -66,7 +66,7 @@ function LeftAtHost({ provider }: { provider: CloudHostingProviderId }) {
         <div className="settings-hosting-left" data-testid={`settings-hosting-left-${provider}`}>
           <p className="field-hint">{warning.message}</p>
           {warning.revokeUrl && REVOKE_LINKS[provider] && (
-            <button type="button" className="link-btn" onClick={() => void api.app.openExternal(warning.revokeUrl!)}>
+            <button data-external-link type="button" className="link-btn" onClick={() => void api.app.openExternal(warning.revokeUrl!)}>
               {REVOKE_LINKS[provider]} <ExternalLink size={12} aria-hidden />
             </button>
           )}

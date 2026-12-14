@@ -145,7 +145,7 @@ function Missing({ details, onRetry }: { details: PackageRegistryDetails; onRetr
 
 function Links({ name, homepage, repository }: { name: string; homepage: string | null; repository: string | null }) {
   const link = (label: string, url: string) => (
-    <button type="button" className="link-btn packages-link" onClick={() => open(url)}>
+    <button data-external-link type="button" className="link-btn packages-link" onClick={() => open(url)}>
       {label} <ExternalLink aria-hidden="true" />
     </button>
   );
@@ -509,6 +509,7 @@ function InstalledDetails({
               <span className="mono">{update.latest}</span>{' '}
               <span className={`badge${update.kind === 'major' ? ' amber' : ''}`}>{UPDATE_LABEL[update.kind]}</span>{' '}
               <button
+                data-external-link
                 type="button"
                 className="link-btn packages-link"
                 aria-label={`Release notes for ${p.name}`}
@@ -744,7 +745,7 @@ function AddPackage({
                         <p className="packages-result-meta">
                           {l.details.weeklyDownloads != null && <span>{downloadsText(l.details.weeklyDownloads)}</span>}
                           {l.details.license && <span>{l.details.license}</span>}
-                          <button type="button" className="link-btn packages-link" onClick={() => open(npmPage(h.name))}>
+                          <button data-external-link type="button" className="link-btn packages-link" onClick={() => open(npmPage(h.name))}>
                             npm <ExternalLink aria-hidden="true" />
                           </button>
                         </p>

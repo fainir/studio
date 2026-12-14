@@ -69,7 +69,13 @@ export function PublishPreview({
             </span>
           )}
           <span className="publish-receipt-actions">
-            <button type="button" className="btn" aria-describedby={urlId} onClick={() => void api.app.openExternal(preview.url)}>
+            <button
+              data-external-link
+              type="button"
+              className="btn"
+              aria-describedby={urlId}
+              onClick={() => void api.app.openExternal(preview.url)}
+            >
               <ExternalLink size={13} aria-hidden /> Open preview
             </button>
             <button type="button" className="btn" aria-describedby={urlId} onClick={() => copy(preview.url)}>

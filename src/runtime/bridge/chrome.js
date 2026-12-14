@@ -31,7 +31,7 @@ export const CHROME_CSS = `
   form .row { flex-wrap: nowrap; }
   .actions { display: flex; align-items: center; gap: 1px; flex: none; }
   .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; box-sizing: border-box; height: 24px; min-width: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; box-sizing: border-box; height: 24px; min-width: 24px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: default; }
   button.text { padding: 0 8px; }
   button.text svg { margin-left: -2px; width: 14px; height: 14px; }
   button:hover:not([aria-disabled='true']) { background: var(--hover); }
@@ -56,7 +56,7 @@ export const CHROME_CSS = `
   .error { display: flex; align-items: flex-start; gap: 14px; max-width: 100%; box-sizing: border-box; margin: 2px 0 0; padding: 4px 8px 4px 5px; border-radius: 4px; background: var(--refuse); color: #fff; font-weight: 500; }
   .error svg { width: 14px; height: 14px; margin-top: 1px; }
   [role='listbox'] { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 0; }
-  [role='option'] { display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 8px 0 33px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  [role='option'] { display: flex; align-items: center; gap: 12px; height: 24px; padding: 0 8px 0 33px; border-radius: 4px; cursor: default; white-space: nowrap; }
   [role='option'] b { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
   [role='option'] span { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
   [role='option']:hover { background: var(--hover); }

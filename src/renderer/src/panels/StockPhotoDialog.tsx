@@ -398,7 +398,12 @@ export function StockPhotoDialog({
                     <>
                       Photo by{' '}
                       {photo.creatorUrl ? (
-                        <button type="button" className="link-btn" onClick={() => void api.app.openExternal(photo.creatorUrl!)}>
+                        <button
+                          data-external-link
+                          type="button"
+                          className="link-btn"
+                          onClick={() => void api.app.openExternal(photo.creatorUrl!)}
+                        >
                           {photo.creator}
                         </button>
                       ) : (
@@ -409,12 +414,12 @@ export function StockPhotoDialog({
                   ) : (
                     'Photo from '
                   )}
-                  <button type="button" className="link-btn" onClick={() => void api.app.openExternal(photo.landingUrl)}>
+                  <button data-external-link type="button" className="link-btn" onClick={() => void api.app.openExternal(photo.landingUrl)}>
                     {photo.sourceName} <ExternalLink size={11} aria-hidden="true" />
                   </button>
                 </p>
                 <p className="stock-license" data-testid="stock-license">
-                  <button type="button" className="link-btn" onClick={() => void api.app.openExternal(photo.licenseUrl)}>
+                  <button data-external-link type="button" className="link-btn" onClick={() => void api.app.openExternal(photo.licenseUrl)}>
                     {stockLicenseName(photo.license, photo.licenseVersion)}
                   </button>
                   <span className="faint">, {stockLicenseNote(photo.license).toLowerCase()}</span>

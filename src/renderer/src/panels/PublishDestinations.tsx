@@ -307,7 +307,7 @@ export function PublishDestinations({
                       </button>
                     )}
                     {url && (
-                      <button type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(url)}>
+                      <button data-external-link type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(url)}>
                         <ExternalLink size={13} aria-hidden /> Open {d.name}
                       </button>
                     )}

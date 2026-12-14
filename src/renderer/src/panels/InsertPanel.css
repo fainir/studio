@@ -206,7 +206,6 @@
     font: inherit;
     color: inherit;
     text-align: start;
-    cursor: pointer;
   }
   .insert-where-next.go:hover {
     background: var(--hover);

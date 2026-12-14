@@ -138,6 +138,7 @@ export function HostLink({
   const className = emphasis === undefined ? 'link-btn host-plan-link' : emphasis ? 'btn btn-primary host-step-go' : 'btn host-step-go';
   return (
     <button
+      data-external-link
       type="button"
       className={className}
       disabled={disabled}

@@ -250,7 +250,6 @@
     border-radius: var(--r-sm);
     background: none;
     color: var(--text-3);
-    cursor: pointer;
   }
   .page-fold:hover {
     background: var(--panel-2);
@@ -1394,7 +1393,6 @@
     padding-block: 2px;
     box-sizing: border-box;
     min-width: 0;
-    cursor: pointer;
   }
   .pages-collection-checks label > .grow {
     min-width: 0;

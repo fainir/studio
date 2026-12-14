@@ -210,7 +210,12 @@ export function FigmaImportDialog({
           <Field
             label="Figma access token"
             action={
-              <button type="button" className="link-btn figma-import-help" onClick={() => void api.app.openExternal(FIGMA_TOKEN_HELP_URL)}>
+              <button
+                data-external-link
+                type="button"
+                className="link-btn figma-import-help"
+                onClick={() => void api.app.openExternal(FIGMA_TOKEN_HELP_URL)}
+              >
                 How to make one <ExternalLink aria-hidden="true" />
               </button>
             }

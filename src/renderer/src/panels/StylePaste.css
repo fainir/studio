@@ -203,7 +203,6 @@
     grid-template-columns: auto 1fr;
     column-gap: 6px;
     align-items: baseline;
-    cursor: pointer;
   }
   .paste-pick .paste-part {
     grid-column: 2;

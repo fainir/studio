@@ -372,7 +372,6 @@
     align-items: flex-start;
     gap: 8px;
     padding: 6px 8px;
-    cursor: pointer;
     border-radius: var(--r-sm);
   }
   .version-diffs li > details > summary::-webkit-details-marker {

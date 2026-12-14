@@ -2147,7 +2147,6 @@
     font: inherit;
     font-size: 12px;
     font-weight: 500;
-    cursor: pointer;
   }
   .welcome-finder-show:hover:not(:disabled) {
     background: var(--hover);

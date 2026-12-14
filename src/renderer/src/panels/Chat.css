@@ -729,7 +729,6 @@
     text-underline-offset: 2px;
     text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
     overflow-wrap: anywhere;
-    cursor: pointer;
   }
   .md-link:hover {
     text-decoration-color: currentColor;
@@ -3390,7 +3389,6 @@
     align-items: baseline;
     gap: 6px;
     list-style: none;
-    cursor: pointer;
     border-radius: var(--r-sm);
   }
   .queued-message summary::-webkit-details-marker {
@@ -3873,9 +3871,6 @@
     overscroll-behavior: contain;
     cursor: default;
   }
-  .mention-menu .menu-item {
-    cursor: pointer;
-  }
   /* A built-in command's name, in its own column ahead of what it does (#4542). What it does wraps in its column rather
      than being cut short (#5432): a reader new to the commands needs all of it. */
   .slash-menu .menu-item {
@@ -4056,9 +4051,6 @@
     outline-offset: -2px;
     border-radius: var(--r-sm);
   }
-  .chip-list .menu-item {
-    cursor: pointer;
-  }
   .chip-list .menu-label {
     position: sticky;
     top: 0;
@@ -4164,7 +4156,6 @@
     font: inherit;
     font-weight: 500;
     border: none;
-    cursor: pointer;
     display: inline;
     text-align: start;
   }

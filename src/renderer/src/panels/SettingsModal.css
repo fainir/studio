@@ -1185,7 +1185,6 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    cursor: pointer;
   }
   .dictation-tier-choice > input {
     margin: 0;

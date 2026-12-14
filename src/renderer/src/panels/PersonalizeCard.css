@@ -101,7 +101,6 @@
     gap: 6px;
   }
   .personalize-contact > summary {
-    cursor: pointer;
     font-weight: 500;
   }
   .personalize-contact[open] > summary {

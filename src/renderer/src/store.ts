@@ -6157,6 +6157,8 @@ export interface ConfirmRequest {
   title: string;
   body: string;
   confirmLabel: string;
+  /** The confirm button opens a page in the browser. */
+  confirmExternal?: boolean;
   cancelLabel?: string;
   /** The × button's name, for a question asked in the editor's language. */
   closeLabel?: string;

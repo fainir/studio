@@ -239,7 +239,6 @@
     color: var(--text);
     font-size: 12px;
     text-align: start;
-    cursor: pointer;
   }
   .ss-variation:hover:not(:disabled) {
     box-shadow: var(--card-ring-hover);
@@ -589,7 +588,6 @@
     border-radius: var(--r-sm);
     background: var(--panel-2);
     box-shadow: 0 0 0 1px var(--border);
-    cursor: pointer;
   }
   .ss-theme-options:disabled .ss-theme-option {
     cursor: default;
@@ -2994,9 +2992,6 @@
   /* A property's own row when only its sizes or looks keep values: its name, a little tighter than a value's row. */
   .ss-own-row.head {
     min-height: 24px;
-  }
-  button.ss-own-row {
-    cursor: pointer;
   }
   button.ss-own-row:hover {
     background: var(--hover);

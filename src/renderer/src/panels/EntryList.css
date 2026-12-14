@@ -252,7 +252,6 @@
     min-height: 40px;
     padding: 6px 10px;
     border-radius: var(--r-sm);
-    cursor: pointer;
     outline-offset: -2px;
     transition: background 120ms;
   }
@@ -540,7 +539,6 @@
     font: inherit;
     font-size: 12px;
     text-align: start;
-    cursor: pointer;
     outline-offset: -2px;
   }
   .entry-table-sort:hover {

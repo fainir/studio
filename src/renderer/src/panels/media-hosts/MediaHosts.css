@@ -22,7 +22,6 @@
     background: none;
     color: var(--text);
     font: inherit;
-    cursor: pointer;
   }
   .mh-switch:hover,
   .mh-switch[aria-expanded='true'] {
@@ -165,7 +164,6 @@
     font: inherit;
     font-size: 12px;
     text-align: start;
-    cursor: pointer;
   }
   .mh-open[aria-disabled='true'] {
     cursor: default;

@@ -9,7 +9,6 @@
     align-items: center;
     gap: 4px;
     border: 0;
-    cursor: pointer;
   }
   .review-badge svg {
     width: 12px;
@@ -79,7 +78,6 @@
     color: var(--text);
     font-size: 13px;
     text-align: start;
-    cursor: pointer;
   }
   .review-thread:focus-visible {
     outline-offset: -2px;
@@ -339,9 +337,6 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--r-sm);
     background: var(--raised);
-  }
-  label.review-side {
-    cursor: pointer;
   }
   label.review-side:hover:not(.chosen, :has(input:disabled)) {
     border-color: var(--border-control);

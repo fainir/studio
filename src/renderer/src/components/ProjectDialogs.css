@@ -136,7 +136,6 @@
     padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: var(--r-sm);
-    cursor: pointer;
   }
   .duplicate-mode:has(> input:checked) {
     border-color: var(--accent);
@@ -582,7 +581,6 @@
     align-items: center;
     gap: 8px;
     padding: 6px 10px;
-    cursor: pointer;
   }
   .damaged-version + .damaged-version {
     border-top: 1px solid var(--border);
@@ -628,7 +626,6 @@
     align-items: center;
     gap: 10px;
     padding: 7px 10px;
-    cursor: pointer;
   }
   .sites-item + .sites-item {
     border-top: 1px solid var(--border);

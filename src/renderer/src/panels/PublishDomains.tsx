@@ -880,7 +880,7 @@ function DnsHelp({ dns }: { dns: DnsManager | null }) {
       onBlur={(e) => e.target.isConnected && (focused.current = false)}
     >
       {dns?.companies.map((c) => (
-        <button key={c.name} type="button" className="link-btn" onClick={() => void api.app.openExternal(c.help)}>
+        <button data-external-link key={c.name} type="button" className="link-btn" onClick={() => void api.app.openExternal(c.help)}>
           {c.name} DNS help <ExternalLink size={12} aria-hidden />
         </button>
       ))}
@@ -1219,7 +1219,7 @@ function ManagedDnsChoices({
                 : `Once ${host} shows the domain as active, add ${name} here again.`}
             </li>
           </ol>
-          <button type="button" className="btn" onClick={() => void api.app.openExternal(settings)}>
+          <button data-external-link type="button" className="btn" onClick={() => void api.app.openExternal(settings)}>
             Open {host} dashboard <ExternalLink size={12} aria-hidden />
           </button>
         </div>
@@ -1406,6 +1406,7 @@ function DomainRow({
           {domain.status === 'failed' && (
             <span>
               <button
+                data-external-link
                 type="button"
                 className="btn"
                 data-testid="publish-domain-settings"
@@ -1942,6 +1943,7 @@ export function PublishDomainsSection({
           </p>
           <span>
             <button
+              data-external-link
               type="button"
               className="btn"
               data-testid="publish-domains-settings"

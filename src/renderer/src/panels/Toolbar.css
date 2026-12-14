@@ -356,7 +356,6 @@
       inset 0 0 0 1px var(--mark-edge),
       inset 0 0 0 14px transparent,
       var(--shadow-sm);
-    cursor: pointer;
     transition: box-shadow 120ms;
   }
   .toolbar-mark:hover {
@@ -1008,7 +1007,6 @@
     background: none;
     color: var(--text-2);
     text-align: start;
-    cursor: pointer;
   }
   .toolbar .publish-state[data-menu] {
     padding-block: 0;

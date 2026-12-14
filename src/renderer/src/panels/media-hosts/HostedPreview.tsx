@@ -59,6 +59,7 @@ export function HostedPreview({
             <Copy aria-hidden="true" /> {copied === 'yes' ? 'Copied' : 'Copy public address'}
           </button>
           <button
+            data-external-link
             type="button"
             className="btn"
             disabled={!file.url}

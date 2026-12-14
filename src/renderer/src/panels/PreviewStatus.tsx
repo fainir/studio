@@ -136,7 +136,7 @@ function StoppedHelp({ title, detail, onFallback }: { title: string; detail: str
         {copied === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
         {copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy' : 'Copy details'}
       </button>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => void report()}>
+      <button data-external-link type="button" className="btn btn-ghost btn-sm" onClick={() => void report()}>
         Report a problem
       </button>
       <span className="sr-only" role="status">

@@ -105,7 +105,7 @@ export function FailureScreen({ title, children, detail, detailOpen = false, rep
               {copied === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
               {copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Could not copy' : 'Copy details'}
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void openReport()}>
+            <button data-external-link type="button" className="btn btn-ghost btn-sm" onClick={() => void openReport()}>
               Report a problem
             </button>
             <span className="sr-only" role="status">

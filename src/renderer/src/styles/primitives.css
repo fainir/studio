@@ -486,7 +486,6 @@
     border-radius: 50%;
     background: none;
     color: var(--text-3);
-    cursor: pointer;
   }
   .info-tip svg {
     width: 13px;
@@ -1183,7 +1182,6 @@
     text-decoration: underline;
     text-underline-offset: 3px;
     text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
-    cursor: pointer;
   }
   .code-jump:hover {
     text-decoration-color: currentColor;
@@ -1464,7 +1462,6 @@
     color: var(--text);
     font: inherit;
     text-align: start;
-    cursor: pointer;
     transition:
       border-color 120ms,
       box-shadow 120ms;
@@ -1633,7 +1630,6 @@
     padding: 7px 8px;
     border-radius: var(--r-sm);
     color: var(--text);
-    cursor: pointer;
   }
   .option-select-option > .option-select-mark {
     margin-top: 1px;
@@ -3380,5 +3376,20 @@
   }
   .alt-ai-problem > span:first-child {
     color: var(--text);
+  }
+  /* ---------- Cursors ---------- */
+
+  /* The editor follows the desktop's convention: the arrow on everything that operates it (buttons, menu items, rows,
+     tabs, swatches, selects), the hand only on a link that leaves it for the browser, and a cursor of its own only
+     where a drag or the text under it calls for one (grab, a resize cursor, text, not-allowed). A control shows that
+     it can be clicked by how it looks on hover and press, never by the cursor, so no stylesheet writes
+     `cursor: pointer`: renderer-cursor-css.test.ts fails one that does. A link is an `a[href]`, or a control with
+     `data-external-link` (MenuItem's `external`, ConfirmRequest's `confirmExternal`, TextLink's `external`). One that
+     is off has the arrow. */
+  :is(a[href], [data-external-link]) {
+    cursor: default;
+  }
+  :is(a[href], [data-external-link]):where(:not(:disabled, [aria-disabled='true'])) {
+    cursor: pointer;
   }
 }

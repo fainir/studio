@@ -989,7 +989,6 @@
     color: #fff;
     box-shadow: var(--add-rim);
     pointer-events: auto;
-    cursor: pointer;
     outline: none;
     transition:
       background-color 90ms ease-out,
