@@ -5,6 +5,7 @@
  * XML, SQL or any other format's own.
  */
 import type { PostMeta } from './wordpress-meta';
+import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 
 /** A term an item is filed under: its taxonomy (`category`, `post_tag`, `portfolio_type`), slug and name. */
 export interface WordPressItemTerm {
@@ -157,6 +158,11 @@ export interface WordPressSite {
   menus?: WordPressMenu[];
   /** Where its uploads are, when the source says (a database's, #3704). */
   uploads?: WordPressUploads;
+  /**
+   * The one SEO plugin the site has active, when its database says (#6161): only its search settings are what the site
+   * shows, whatever another plugin left behind in the posts' meta. Absent when the source doesn't say, or names none or several.
+   */
+  seoPlugin?: WordpressSeoPlugin;
 }
 
 /**

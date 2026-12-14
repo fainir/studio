@@ -888,6 +888,46 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     );
   });
 
+  it('names the one SEO plugin the site runs, and none when its active plugins say too little (#6161)', async () => {
+    const seoPlugin = async (plugins: unknown, options: Parameters<typeof readDumpSite>[1] = {}) =>
+      (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(plugins)]])), options)).seoPlugin;
+    expect(await seoPlugin(['akismet/akismet.php', 'wp-seopress/seopress.php', 'wp-seopress-pro/seopress-pro.php'])).toBe('seopress');
+    expect(await seoPlugin(['wordpress-seo/wp-seo.php', 'wordpress-seo-premium/wp-seo-premium.php'])).toBe('yoast');
+    expect(await seoPlugin(['seo-by-rank-math/rank-math.php'])).toBe('rank-math');
+    expect(await seoPlugin(['wordpress-seo/bootstrap.php'])).toBe('yoast');
+    // Yoast SEO Premium without Yoast SEO ran on its own before its version 16, and runs nothing since: it says too little.
+    expect(await seoPlugin(['wordpress-seo-premium/wp-seo-premium.php'])).toBeUndefined();
+    expect(await seoPlugin(['wordpress-seo-premium/wp-seo-premium.php', 'wp-seopress/seopress.php'])).toBeUndefined();
+    // None, an add-on without the plugin it runs beside, a folder that only ends like one, or two at once: the backup doesn't say which.
+    expect(await seoPlugin(['akismet/akismet.php'])).toBeUndefined();
+    expect(await seoPlugin(['wp-seopress-pro/seopress-pro.php'])).toBeUndefined();
+    expect(await seoPlugin(['not-wordpress-seo/wp-seo.php'])).toBeUndefined();
+    expect(await seoPlugin(['wordpress-seo/wp-seo.php', 'wp-seopress/seopress.php'])).toBeUndefined();
+    // What holds the dump names it when the dump's own list is blank or missing (#4104), never past one that names plugins.
+    const record = { active: { plugins: ['wp-seopress/seopress.php'] } };
+    expect(await seoPlugin([], record)).toBe('seopress');
+    expect(await seoPlugin(['akismet/akismet.php'], record)).toBeUndefined();
+    // A record that agrees on the SEO plugin changes nothing; one that names another, or a list that can't be read, leaves it unknown.
+    expect(await seoPlugin(['akismet/akismet.php', 'wp-seopress/seopress.php'], record)).toBe('seopress');
+    expect(await seoPlugin(['wp-seopress/seopress.php'], { active: { plugins: ['wordpress-seo/wp-seo.php'] } })).toBeUndefined();
+    const broken = dumpOf(SITES[4], 'wp_', [['active_plugins', 'a:1:{i:0;s:99:"wp-seopress/seopress.php";}']]);
+    expect((await readDumpSite(chunks(broken), record)).seoPlugin).toBeUndefined();
+    for (const list of ['b:0;', 'a:2:{i:0;s:24:"wp-seopress/seopress.php";i:1;b:1;}'])
+      expect((await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', list]])), record)).seoPlugin).toBeUndefined();
+    expect(await seoPlugin(['wp-seopress/seopress.php'], { active: { plugins: [] } })).toBeUndefined();
+    expect(
+      await seoPlugin(['wp-seopress/seopress.php'], {
+        active: { plugins: ['wp-seopress/seopress.php', 'wordpress-seo-premium/wp-seo-premium.php'] }
+      })
+    ).toBeUndefined();
+    const unlisted = database(SITES[4]).map((t) =>
+      t.name === 'options' ? { ...t, rows: t.rows.filter((r) => r[1] !== 'active_plugins') } : t
+    );
+    expect((await readDumpSite(chunks(Buffer.from(mysqldump('wp_', unlisted), 'utf8')), record)).seoPlugin).toBe('seopress');
+    // A network's site may run a plugin the network activates for all its sites, which its own list never names.
+    expect(await seoPlugin(['wp-seopress/seopress.php'], { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } })).toBeUndefined();
+  });
+
   it('addresses what WordPress addresses differently: a product, a numbered attachment, attachments of each other, a file by its place on the server', async () => {
     const at = { home: 'https://riverside.example', siteurl: 'https://riverside.example', structure: '/blog/%postname%/' };
     const extra: Post[] = [
@@ -1589,6 +1629,68 @@ describe('a database dump of a whole WordPress network (#4438)', () => {
     return join(dir, name);
   };
   const stampOf = (path: string) => archiveStamp(statSync(path, { bigint: true }));
+
+  it('names no SEO plugin for a network’s site, which the network may run plugins for that its own list never names (#6161)', async () => {
+    const seopress: Array<[string, string]> = [['active_plugins', ser(['wp-seopress/seopress.php'])]];
+    expect((await readDumpSite(chunks(dumpOf(at, 'wp_', seopress)))).seoPlugin).toBe('seopress');
+    // A network of its main site alone is read as that site, and is still a network's.
+    const alone = Buffer.from(mysqldump('wp_', [...database(at, seopress), blogs([[1, '/', 0, 0]])]), 'utf8');
+    expect((await readDumpSite(chunks(alone))).seoPlugin).toBeUndefined();
+    // A network's own settings tell it too, with its list of sites left out of the dump.
+    const settings: Table = {
+      name: 'sitemeta',
+      columns: cols('#meta_id #site_id meta_key meta_value'),
+      rows: [[1, 1, 'active_sitewide_plugins', ser({ 'wordpress-seo/wp-seo.php': 1700000000 })]]
+    };
+    expect(
+      (await readDumpSite(chunks(Buffer.from(mysqldump('wp_', [...database(at, seopress), settings]), 'utf8')))).seoPlugin
+    ).toBeUndefined();
+    // Or its own sites' tables, or its record of itself (`wp_site`).
+    const others = Buffer.from(
+      mysqldump(
+        'wp_2_',
+        database(at).filter((t) => t.name === 'posts' || t.name === 'options')
+      ),
+      'utf8'
+    );
+    const withOthers = Buffer.concat([Buffer.from(mysqldump('wp_', database(at, seopress)), 'utf8'), others]);
+    expect((await readDumpSite(chunks(withOthers), { prefix: 'wp_' })).seoPlugin).toBeUndefined();
+    const site: Table = { name: 'site', columns: cols('#id domain path'), rows: [[1, 'riverside.example', '/']] };
+    expect(
+      (await readDumpSite(chunks(Buffer.from(mysqldump('wp_', [...database(at, seopress), site]), 'utf8')))).seoPlugin
+    ).toBeUndefined();
+    // Another database's list of sites is another network's.
+    const elsewhere = Buffer.from(
+      mysqldump('wp_', [...database(at, seopress), blogs([[1, '/', 0, 0]])]).replaceAll('`wp_blogs`', '`other`.`wp_blogs`'),
+      'utf8'
+    );
+    expect((await readDumpSite(chunks(elsewhere))).seoPlugin).toBe('seopress');
+    // A site past its main one, whose blank list the backup's record fills.
+    const second = Buffer.from(
+      mysqldump(
+        'wp_2_',
+        database({ ...at, home: kitchen, siteurl: kitchen }, [['active_plugins', ser([])]]).filter(
+          (t) => t.name !== 'users' && t.name !== 'usermeta'
+        )
+      ),
+      'utf8'
+    );
+    const roster = blogs([
+      [1, '/', 0, 0],
+      [2, '/kitchen/', 0, 0]
+    ]);
+    const read = (dump: Buffer, place?: { id: string; main: boolean; base: string }) =>
+      readDumpSite(chunks(dump), {
+        prefix: 'wp_2_',
+        ...(place ? { network: place } : {}),
+        active: { plugins: ['wp-seopress/seopress.php'] }
+      });
+    // Told it is a network's, read by its numbered prefix beside its network's tables, or dumped on its own.
+    const beside = network(roster, second);
+    expect((await read(beside, { id: '2', main: false, base: 'wp_' })).seoPlugin).toBeUndefined();
+    expect((await read(beside)).seoPlugin).toBeUndefined();
+    expect((await read(second)).seoPlugin).toBeUndefined();
+  });
 
   it('offers the sites its wp_blogs lists that have tables of their own, by name and address, from one more read', async () => {
     const path = file(

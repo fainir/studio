@@ -35,6 +35,7 @@ import { blogId, blogPrefix, offeredSite } from './network';
 import { archiveStamp } from './files';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import { SEO_META_KEYS } from './wordpress-seo';
+import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 import {
   wordpressSiteKey,
   type NetworkPlace,
@@ -98,11 +99,14 @@ const WORKING_OPTIONS = new Set([
   'polylang'
 ]);
 
-/** The SEO plugins whose primary category a post's address names while they are active, by their folder, with the meta key each keeps it in. */
-const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string]> = [
-  ['wordpress-seo/', '_yoast_wpseo_primary_category'],
-  ['seo-by-rank-math/', 'rank_math_primary_category'],
-  ['wp-seopress/', '_seopress_robots_primary_cat']
+/**
+ * The SEO plugins whose primary category a post's address names while they are active, by their folder, with the meta
+ * key each keeps it in, and how a migration record names the plugin (the one active one's search settings are read, #6161).
+ */
+const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string, WordpressSeoPlugin]> = [
+  ['wordpress-seo/', '_yoast_wpseo_primary_category', 'yoast'],
+  ['seo-by-rank-math/', 'rank_math_primary_category', 'rank-math'],
+  ['wp-seopress/', '_seopress_robots_primary_cat', 'seopress']
 ];
 
 /**
@@ -435,7 +439,7 @@ async function readSiteItems(open: () => DumpFiles, options: DumpSiteOptions): P
 }
 
 /** readDumpSite's second read: the site, of the items its first kept. */
-async function readSiteRows(open: () => DumpFiles, { kept, any }: SiteItems, options: DumpSiteOptions): Promise<WordPressSite> {
+async function readSiteRows(open: () => DumpFiles, { kept, any, summary }: SiteItems, options: DumpSiteOptions): Promise<WordPressSite> {
   const { addresses, active, network } = options;
   // A network's site shares the network's users, under its base prefix (#3710); of the network's own tables, only which
   // plugins each network activates for all its sites, and which network each site is in, are read (#6172).
@@ -450,7 +454,24 @@ async function readSiteRows(open: () => DumpFiles, { kept, any }: SiteItems, opt
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
   if (!any) throw new DumpError('its WordPress site holds no posts or pages.');
   // Rows stand only once the whole dump has been read: a damaged one fails above, with nothing of it put together.
-  return assemble(kept, addresses, network, active);
+  // The one site of a network that has no other (dumpNetworkSites), or a site of one dumped on its own by its numbered
+  // prefix (`wp_2_`), is still a network's: the network may run a plugin for all its sites that the site's own list
+  // never names (#6161). A network is told by any of its own tables: its list of sites (`wp_blogs`), as dumpNetworkSites
+  // tells one, another site's (`wp_2_posts`), or its settings (`wp_site`, `wp_sitemeta`). A site told as a network's
+  // wrongly only reads every plugin, as one whose backup doesn't say which it runs.
+  const prefix = summary.prefix?.toLowerCase();
+  const networked =
+    !!network ||
+    (prefix !== undefined &&
+      (NUMBERED.test(prefix) ||
+        summary.networkTables.some(
+          (t) =>
+            t.schema === summary.schema &&
+            t.name.toLowerCase().startsWith(prefix) &&
+            /^(?:blogs|\d+_(?:posts|options))$/.test(t.name.toLowerCase().slice(prefix.length))
+        ) ||
+        summary.tables.some((t) => t.toLowerCase() === `${prefix}site` || t.toLowerCase() === `${prefix}sitemeta`)));
+  return assemble(kept, addresses, network, active, networked);
 }
 
 /** What a network's site says of itself in its options (#3710): its name and addresses, as written; each absent when it gives none. */
@@ -587,7 +608,9 @@ function assemble(
   kept: Kept,
   addresses: DumpSiteOptions['addresses'] = {},
   network?: NetworkPlace,
-  active: DumpSiteOptions['active'] = {}
+  active: DumpSiteOptions['active'] = {},
+  /** Whether the site is a network's, whose network may run plugins its own options never name. */
+  networked = !!network
 ): WordPressSite {
   const option = (name: string) => (kept.options.get(name) ?? '').trim();
   const usable = (url: string | undefined) =>
@@ -665,7 +688,24 @@ function assemble(
   // The record stands in only for a list the dump left empty, as the plugin writes it, never for one that names something.
   const left = !listed || (typeof listed === 'object' && Object.keys(listed).length === 0);
   const activePlugins = left ? [...(active.plugins ?? [])] : fromDump;
-  const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => activePlugins.some((a) => a.startsWith(folder))).map(([, key]) => key);
+  const runs = (folder: string) => activePlugins.some((a) => a.startsWith(folder));
+  const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => runs(folder)).map(([, key]) => key);
+  // The one SEO plugin the site runs (#6161), only where nothing the backup holds says otherwise. A network's site may
+  // run one the network activates for all its sites, which its own list never names. Yoast SEO Premium without Yoast
+  // SEO ran on its own before Premium's version 16, and runs nothing since. A list that can't be read whole, or a record
+  // that names other SEO plugins than the list, leaves which runs unknown.
+  const seoOf = (list: readonly string[]) =>
+    [...PRIMARY_CATEGORY_PLUGINS.map(([folder]) => folder), 'wordpress-seo-premium/']
+      .filter((f) => list.some((a) => a.startsWith(f)))
+      .join();
+  const activeSeo = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => runs(folder));
+  const seoUnsure =
+    networked ||
+    (runs('wordpress-seo-premium/') && !runs('wordpress-seo/')) ||
+    (!!option('active_plugins') && !(listed && typeof listed === 'object')) ||
+    (!!listed && typeof listed === 'object' && fromDump.length !== Object.keys(listed).length) ||
+    (!left && active.plugins !== undefined && seoOf(active.plugins) !== seoOf(fromDump));
+  const seoPlugin = !seoUnsure && activeSeo.length === 1 ? activeSeo[0][2] : undefined;
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network, addresses.uploads);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
   const shop = phpUnserialize(option('woocommerce_permalinks'));
@@ -792,7 +832,8 @@ function assemble(
       url: uploadsBase(uploads.url, option('upload_url_path')),
       folders: uploads.folders,
       ...(network ? { network: { id: network.id, main: network.main } } : {})
-    }
+    },
+    ...(seoPlugin ? { seoPlugin } : {})
   };
 }
 

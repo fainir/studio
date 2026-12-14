@@ -10,7 +10,12 @@ import { validateOperation } from '@shared/ops';
 import { findEntry } from '@shared/collections';
 import { createSeoResolver, entryMetadata, pageMetadata } from '@generator/seo-metadata';
 import { entryFile, generateProject, pageFile } from '@generator/index';
-import { readWordPress } from '../../src/main/posts-import/wxr';
+import { gzipSync } from 'node:zlib';
+import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
+import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
+import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
+import { folderLookup } from '../../src/main/posts-import/pictures';
+import { dumpOfSite } from './wordpress-dump-fixture';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import type { ParsedSource } from '../../src/main/posts-import/source';
@@ -788,5 +793,145 @@ describe('SEO template placeholders filled from the item (#2231)', () => {
     ]);
     expect(source.posts.map((p) => p.notes)).toEqual([[], [], []]);
     expect(source.posts[0].categories).toEqual([]);
+  });
+});
+
+describe('the SEO plugin a database backup names as the site’s active one (#6161)', () => {
+  /** A site that moved from Yoast SEO to SEOPress, leaving Yoast’s meta behind (and a little of Rank Math’s). */
+  const moved = () => [
+    post(
+      1,
+      'The first mug',
+      meta('_yoast_wpseo_metadesc', 'Join a small group on Saturday.'),
+      meta('_seopress_titles_desc', 'Weekend clay intensives are on hold.'),
+      meta('_yoast_wpseo_canonical', 'https://arts.example.test/winter/tide-kiln/'),
+      meta('_seopress_robots_canonical', 'https://gallery.example.test/2027/autumn-award/'),
+      meta('_yoast_wpseo_meta-robots-noindex', '2'),
+      meta('rank_math_robots', 'a:1:{i:0;s:5:"index";}'),
+      meta('_seopress_robots_index', 'yes'),
+      meta('_seopress_social_twitter_title', 'Clay on X')
+    ),
+    // Only the plugin left behind gave it words and a sharing picture: the live site shows none of them.
+    post(
+      2,
+      'Left behind',
+      meta('_yoast_wpseo_title', 'An old campaign'),
+      meta('_yoast_wpseo_meta-robots-noindex', '2'),
+      meta('_yoast_wpseo_meta-robots-nofollow', '1'),
+      meta('_yoast_wpseo_meta-robots-adv', 'noarchive'),
+      meta('_yoast_wpseo_twitter-title', 'Old words for X'),
+      meta('_yoast_wpseo_opengraph-image', 'https://old.example/wp-content/uploads/old-campaign.jpg')
+    ),
+    post(
+      3,
+      'Workshops',
+      meta('_yoast_wpseo_metadesc', 'Join a small group on Saturday.'),
+      meta('_seopress_titles_desc', 'Weekend clay intensives are on hold. Join an evening group instead.'),
+      meta('_yoast_wpseo_opengraph-title', 'Saturday groups'),
+      meta('_seopress_social_fb_title', 'Evening groups'),
+      meta('_yoast_wpseo_opengraph-image', 'https://old.example/wp-content/uploads/saturday.jpg'),
+      meta('_seopress_social_fb_img', 'https://old.example/wp-content/uploads/evening.jpg')
+    ).replace('<wp:post_type>post</wp:post_type>', '<wp:post_type>page</wp:post_type>')
+  ];
+  /** `active_plugins` as WordPress serializes it. */
+  const active = (...files: string[]) => `a:${files.length}:{${files.map((f, i) => `i:${i};s:${Buffer.byteLength(f)}:"${f}";`).join('')}}`;
+  const fromDump = async (plugins: string | undefined) => {
+    const site = readWxr(readFileSync(wxr(moved()), 'utf8'), 'export.xml');
+    const file = join(mkdtempSync(join(scratch, 'dump-')), 'site.sql.gz');
+    writeFileSync(file, gzipSync(dumpOfSite(site, plugins === undefined ? {} : { options: [['active_plugins', plugins]] })));
+    const read = await readWordPressDump(file, {}, undefined, undefined, true);
+    if (!('posts' in read)) throw new Error('expected one site');
+    return read;
+  };
+  /** The addresses of the pictures an item is shared with. */
+  const sharedWith = (source: ParsedSource, keys: string[] | undefined) => keys?.map((k) => source.media.find((m) => m.key === k)?.ref);
+  const disagree = (what: string) => `Its SEO plugins disagree on its ${what}, so Yoast SEO’s was kept: check it in Search & sharing.`;
+  const xNote = 'Its title for X differs, and one sharing title is used for every network. It read: “Clay on X”';
+
+  it('reads only the active plugin’s search settings, as the live site shows them', async () => {
+    const source = await fromDump(active('akismet/akismet.php', 'wp-seopress/seopress.php'));
+    expect(source.posts.map((p) => p.seo)).toEqual([
+      {
+        description: 'Weekend clay intensives are on hold.',
+        canonical: 'https://gallery.example.test/2027/autumn-award/',
+        noindex: true
+      },
+      undefined
+    ]);
+    expect(source.posts.map((p) => p.notes)).toEqual([[xNote], []]);
+    expect(source.posts.map((p) => p.socialImages)).toEqual([undefined, undefined]);
+    expect(source.posts.map((p) => p.migration?.seo)).toEqual([{ description: 'seopress', canonical: 'seopress' }, undefined]);
+    const [page] = source.pages!;
+    expect([page.seo, page.notes]).toEqual([
+      { description: 'Weekend clay intensives are on hold. Join an evening group instead.', socialTitle: 'Evening groups' },
+      []
+    ]);
+    expect(sharedWith(source, page.socialImages)).toEqual(['https://old.example/wp-content/uploads/evening.jpg']);
+    // Its page asks search engines not to list it, as the live site's does.
+    const { plan, after } = commit(site(), source);
+    expect(entryMetadata(after, plan.collection.id, plan.posts[0].entryId)!.noindex).toBe(true);
+  });
+
+  it('reads Yoast SEO’s or Rank Math’s alone when it is the one the site runs', async () => {
+    const yoast = await fromDump(active('wordpress-seo/wp-seo.php'));
+    expect(yoast.posts.map((p) => [p.seo, p.notes])).toEqual([
+      [{ description: 'Join a small group on Saturday.', canonical: 'https://arts.example.test/winter/tide-kiln/', noindex: false }, []],
+      [
+        { title: 'An old campaign', noindex: false, nofollow: true },
+        [
+          'Its title for X differs, and one sharing title is used for every network. It read: “Old words for X”',
+          'Its SEO plugin’s “noarchive” robots setting was left out: pages here have no setting for it.'
+        ]
+      ]
+    ]);
+    expect(yoast.pages!.map((p) => p.seo)).toEqual([{ description: 'Join a small group on Saturday.', socialTitle: 'Saturday groups' }]);
+    expect(sharedWith(yoast, yoast.pages![0].socialImages)).toEqual(['https://old.example/wp-content/uploads/saturday.jpg']);
+    expect(sharedWith(yoast, yoast.posts[1].socialImages)).toEqual(['https://old.example/wp-content/uploads/old-campaign.jpg']);
+    const rankMath = await fromDump(active('seo-by-rank-math/rank-math.php'));
+    expect(rankMath.posts.map((p) => [p.seo, p.notes])).toEqual([
+      // Rank Math's list follows the links unless it says nofollow (#6158).
+      [{ noindex: false, nofollow: false }, []],
+      [undefined, []]
+    ]);
+    expect(rankMath.pages!.map((p) => [p.seo, p.socialImages])).toEqual([[undefined, undefined]]);
+  });
+
+  it('keeps the first plugin and the disagreement notes when the backup names no single SEO plugin', async () => {
+    for (const plugins of [undefined, active('akismet/akismet.php'), active('wordpress-seo/wp-seo.php', 'wp-seopress/seopress.php')]) {
+      const source = await fromDump(plugins);
+      expect(source.posts[0].seo).toEqual({
+        description: 'Join a small group on Saturday.',
+        canonical: 'https://arts.example.test/winter/tide-kiln/',
+        nofollow: false
+      });
+      expect(source.posts[0].notes).toEqual([
+        disagree('search description'),
+        xNote,
+        disagree('canonical address'),
+        'Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.'
+      ]);
+      expect(source.posts[1].seo).toEqual({ title: 'An old campaign', noindex: false, nofollow: true });
+    }
+  });
+
+  it('remembers the active plugin in what a review keeps of the site, and reads the posts page’s sharing words by it', async () => {
+    const site = readWxr(readFileSync(wxr(moved()), 'utf8'), 'export.xml');
+    const read = (s: typeof site) =>
+      wordpressSource(s, { label: 'site', pictures: folderLookup('/nowhere', '/nowhere'), pages: {}, withPages: true, readFrom: 'export' });
+    const withActive = { ...site, seoPlugin: 'seopress' as const };
+    const kept = { ...keptSiteHeader(withActive), items: withActive.items.map((i) => keptItem(i)) };
+    expect((await read(kept)).posts.map((p) => p.seo)).toEqual((await read(withActive)).posts.map((p) => p.seo));
+    expect((await read(kept)).posts[0].seo?.description).toBe('Weekend clay intensives are on hold.');
+    // Workshops as the page that lists the posts: its sharing words are told, the active plugin's alone.
+    const asIndex = {
+      ...withActive,
+      options: new Map([
+        ['show_on_front', 'page'],
+        ['page_for_posts', '3']
+      ])
+    };
+    const told = await read(asIndex);
+    expect(told.postsPage).toEqual({ id: '3', oldPath: '/2019/03/post-3/' });
+    expect(told.skipped.filter((n) => n.includes('sharing'))).toEqual(['The page “Workshops”: its sharing title read: “Evening groups”']);
   });
 });

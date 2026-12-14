@@ -43,12 +43,14 @@ export interface DumpOptions {
   prefix?: string;
   /** WordPress's `permalink_structure`: dated post names by default, as the fixture export's addresses are. */
   structure?: string;
+  /** More of the site's options, such as `active_plugins`, after the ones every dump holds. */
+  options?: Array<[string, string]>;
 }
 
 /** The database dump of WordPress `site`, as WordPress itself would keep it. */
 export function dumpOfSite(
   site: WordPressSite,
-  { prefix = 'wp_', structure = '/%year%/%monthnum%/%postname%/' }: DumpOptions = {}
+  { prefix = 'wp_', structure = '/%year%/%monthnum%/%postname%/', options: more = [] }: DumpOptions = {}
 ): string {
   const zero = '0000-00-00 00:00:00';
   const users = site.authors.map((a, i) => ({ id: i + 1, ...a }));
@@ -108,7 +110,8 @@ export function dumpOfSite(
     ['permalink_structure', structure],
     ['default_category', '1'],
     ['show_on_front', 'posts'],
-    ['WPLANG', site.language.replace('-', '_')]
+    ['WPLANG', site.language.replace('-', '_')],
+    ...more
   ];
   return mysqldump(prefix, [
     {
