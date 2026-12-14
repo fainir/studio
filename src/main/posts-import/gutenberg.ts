@@ -266,11 +266,16 @@ export function withoutListMessages(text: string): { text: string; damaged: bool
 }
 
 /**
- * How many lists of posts a block-editor text holds (#6159): Query Loops and Latest Posts blocks, wherever they are,
- * read as leniently as its layouts are, so each one they make a Posts section of is counted.
+ * How many lists of posts a block-editor text holds (#6159): Query Loops and Latest Posts blocks, and Spectra's grids,
+ * masonry, carousels and timelines of posts (#6283), wherever they are, read as leniently as its layouts are, so each
+ * one they make a Posts section of is counted, and each they don't is said to be left out.
  */
 export function postListCount(text: string): number {
-  return (text.match(/<!--\s*wp:(?:core\/)?(?:query|latest-posts)(?=\s+\{|\s*\/?-->|\s+\/\s*-->)/g) ?? []).length;
+  return (
+    text.match(
+      /<!--\s*wp:(?:(?:core\/)?(?:query|latest-posts)|uagb\/post-(?:grid|masonry|carousel|timeline))(?=\s+\{|\s*\/?-->|\s+\/\s*-->)/g
+    ) ?? []
+  ).length;
 }
 
 // ---------------------------------------------------------------------------
@@ -699,6 +704,66 @@ function latestPostsOf(b: Block): GutenbergLayout | null {
   };
 }
 
+/** How many posts a Spectra Post Grid shows when it doesn't say (its `postsToShow`). */
+const SPECTRA_POSTS = 6;
+
+/**
+ * A Spectra Post Grid (#6283) as a list of the site's newest posts: of ordinary posts, newest first, its sticky posts
+ * among them by their date (Spectra ignores them), of one category or tag or none, each its title and, as the block
+ * says, its picture, date, author, terms, excerpt and a Read more link, each only where its card layout (`layoutConfig`)
+ * holds it. Never one of another order, type or offset, or showing each post whole or without its title. Its comment
+ * counts aren't shown: a Posts section has none.
+ */
+function spectraPostGridOf(b: Block): GutenbergLayout | null {
+  const a = b.attrs;
+  const count = countOf(a.postsToShow, SPECTRA_POSTS);
+  if (count === null || innerBlocks(b).length || ownWords(b)) return null;
+  if ((a.postType !== undefined && a.postType !== 'post') || (a.order !== undefined && a.order !== 'desc')) return null;
+  if (a.orderBy !== undefined && a.orderBy !== 'date') return null;
+  // Spectra skips posts only when its offset is on and isn't 0.
+  if (a.enableOffset !== undefined && a.enableOffset !== false && !unset(a.postsOffset)) return null;
+  // The parts each card shows: all of them unless it names its own. WordPress reads a setting of the wrong type as unset.
+  const config = Array.isArray(a.layoutConfig) ? (a.layoutConfig as unknown[]) : null;
+  const parts = new Set(
+    config === null
+      ? ['post-image', 'post-taxonomy', 'post-title', 'post-meta', 'post-excerpt', 'post-button']
+      : config.map((x) => (Array.isArray(x) && typeof x[0] === 'string' ? x[0].replace(/^uagb\//, '') : ''))
+  );
+  if (!parts.has('post-title') || a.displayPostTitle === false) return null;
+  const excerpt = parts.has('post-excerpt') && a.displayPostExcerpt !== false;
+  if (excerpt && a.displayPostContentRadio === 'full_post') return null;
+  const taxonomy = a.taxonomyType === undefined ? 'category' : a.taxonomyType;
+  // Its terms show above the title or, by default, among its date and author.
+  const terms =
+    a.displayPostTaxonomy === true && parts.has(a.displayPostTaxonomyAboveTitle === 'aboveTitle' ? 'post-taxonomy' : 'post-meta');
+  // Spectra filters by any term it names, even 0, which lists none: one that isn't words is no setting to WordPress.
+  let filter: Extract<GutenbergLayout, { type: 'posts' }>['filter'] = null;
+  if (typeof a.categories === 'string' && a.categories !== '') {
+    const id = termId(a.categories);
+    if (!id || (taxonomy !== 'category' && taxonomy !== 'post_tag')) return null;
+    filter = { taxonomy, id };
+  }
+  // Another taxonomy's terms, shown, a Posts section can't show.
+  if (terms && taxonomy !== 'category' && taxonomy !== 'post_tag') return null;
+  const columns = a.columns === undefined ? 3 : a.columns;
+  return {
+    type: 'posts',
+    count,
+    columns: columnsIn(true, columns),
+    filter,
+    paged: a.postPagination === true,
+    sticky: false,
+    show: {
+      image: parts.has('post-image') && a.displayPostImage !== false,
+      excerpt,
+      date: parts.has('post-meta') && a.displayPostDate !== false,
+      author: parts.has('post-meta') && a.displayPostAuthor === true,
+      categories: terms && taxonomy === 'category',
+      ...(parts.has('post-button') && a.displayPostLink !== false ? { more: typeof a.ctaText === 'string' ? a.ctaText : '' } : {})
+    }
+  };
+}
+
 /** A layout block as a layout, or null when it is not one a section holds whole. */
 function layoutOf(text: string, b: Block): GutenbergLayout | null {
   if (damaged(b)) return null;
@@ -720,6 +785,8 @@ function layoutOf(text: string, b: Block): GutenbergLayout | null {
       return queryOf(b);
     case 'latest-posts':
       return latestPostsOf(b);
+    case 'uagb/post-grid':
+      return spectraPostGridOf(b);
     default:
       return null;
   }
