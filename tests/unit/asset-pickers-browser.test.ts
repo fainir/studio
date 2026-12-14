@@ -339,8 +339,10 @@ describe.skipIf(!browserInstalled)(
         expect(await focusedAt()).toBe(IMAGES);
         await page.keyboard.press('Home');
         expect(await focusedAt()).toBe(1);
-        // The chosen image is in the order below the grid, by its name.
-        expect(await page.locator('.insp-pick-order').textContent()).toContain(lib.state.assets.assets[order()[IMAGES - 1]].name);
+        // The chosen image joins the gallery's sequence, by its name, numbered by its place there (#5935).
+        expect(await page.locator('.insp-pick-seq button.seq-tile').last().getAttribute('aria-label')).toBe(
+          `${lib.state.assets.assets[order()[IMAGES - 1]].name}, 1 of 1, new`
+        );
       });
     });
 
@@ -365,7 +367,18 @@ describe.skipIf(!browserInstalled)(
       };
       const imports = () => page.evaluate<string[][]>('window.imports');
       const finish = (...ids: string[]) => page.evaluate(`window.finishImport(${JSON.stringify(ids.map(record))})`);
-      const orderNames = () => page.locator('.insp-pick-order-name').allTextContents();
+      // The chosen images in the gallery's sequence, by name, in order (#5935).
+      const orderNames = () =>
+        page
+          .locator('.insp-pick-seq button.seq-tile')
+          .evaluateAll((els) =>
+            els.map((el) =>
+              ((el as unknown as { getAttribute(n: string): string | null }).getAttribute('aria-label') ?? '').replace(
+                /, \d+ of \d+(, new)?$/,
+                ''
+              )
+            )
+          );
       const drop = (...names: string[]) =>
         page.evaluate(
           `(() => { const dt = new DataTransfer(); for (const n of ${JSON.stringify(names)}) dt.items.add(new File(['x'], n, { type: 'image/png' })); document.querySelector('.insp-pick-many').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); })()`

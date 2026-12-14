@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
-import { ArrowDown, ArrowUp, ImageOff, Images, Plus, TriangleAlert, Upload, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowRight, ImageOff, Images, Plus, TriangleAlert, Upload, X } from 'lucide-react';
 import type { ListItem, ListProp, ProjectState } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { api, getState, setState, toast, useStore } from '../store';
@@ -12,6 +13,7 @@ import { AssetOrderControls, narrowedTo, shortName, useAssetGroup, useAssetSerie
 import { assetLabels, inSeries, sortAssets } from '@shared/asset-order';
 import { matchesSearch, searchTerms } from '@shared/asset-search';
 import { inGroup } from '@shared/asset-groups';
+import { listItemImage, listRowTitle } from '@shared/fields';
 import { isImeComposing } from '../lib/ime';
 import {
   joinPicks,
@@ -19,7 +21,9 @@ import {
   mergeChoice,
   movePick,
   overNote,
+  pickPosition,
   pickRoom,
+  placePick,
   sampleRows,
   startingSamples,
   togglePick
@@ -27,6 +31,7 @@ import {
 import { importImages } from '../lib/import-images';
 import { isRemoteShell } from '../lib/remote-session';
 import { StockPhotoDialog } from './StockPhotoDialog';
+import { GallerySequence } from './prop-editors/gallery-sequence';
 
 /**
  * Changes when a picture's files go missing, are damaged or come back, so a preview that gave up on a file tries it
@@ -49,7 +54,8 @@ export function pickGridKeys(e: ReactKeyboardEvent<HTMLDivElement>, onMove?: (to
   const tiles = [...e.currentTarget.querySelectorAll<HTMLElement>('.insp-pick-tile')];
   const i = tiles.indexOf(document.activeElement as HTMLElement);
   if (i < 0) return;
-  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 }[e.key];
+  const across = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1;
+  const step = { ArrowRight: across, ArrowLeft: -across, ArrowDown: 3, ArrowUp: -3 }[e.key];
   const to =
     e.key === 'Home' ? 0 : e.key === 'End' ? tiles.length - 1 : step !== undefined ? Math.max(0, Math.min(tiles.length - 1, i + step)) : -1;
   if (to < 0) return;
@@ -79,7 +85,9 @@ export function windowedPickKeys(
       ? Number(at.getAttribute('aria-posinset')) - 1
       : -1;
   if (!(i >= 0) || (modifiers && (e.altKey || e.metaKey || e.ctrlKey))) return;
-  const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: down, ArrowUp: -down }[e.key];
+  // Across follows the writing direction: Left is forward in a right-to-left Inspector.
+  const across = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1;
+  const step = { ArrowRight: across, ArrowLeft: -across, ArrowDown: down, ArrowUp: -down }[e.key];
   const to = e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : step !== undefined ? Math.max(0, Math.min(count - 1, i + step)) : -1;
   if (to < 0) return;
   e.preventDefault();
@@ -95,6 +103,11 @@ export function windowedPickKeys(
  * resolves to whether the change was made; the picker stays open with the choice when it was not. While it is being
  * made, the choice can't be changed or dismissed, so what lands is what the picker shows.
  *
+ * The gallery is shown as it will be once they are added (#5935): its photographs, then the chosen ones after them,
+ * as one numbered sequence of pictures, drawn in `seqSlot` (where the list shows its photographs) when the list gives
+ * one. Each chosen picture in the library carries the number it will have in the gallery. The chosen one last picked
+ * (or picked in the sequence) has its moves and Leave out beside the sequence.
+ *
  * Pictures can be imported from disk here too (Import…, or files dropped on the picker, #4090). They join Assets as any
  * import does and come in chosen, after what was chosen before, while the list has room; Add waits for them. Cancel
  * doesn't: the files are kept in Assets either way.
@@ -104,13 +117,22 @@ export function ImagesPicker({
   items,
   state,
   onAdd,
-  onClose
+  onClose,
+  seqSlot,
+  onTotal,
+  noteOf
 }: {
   schema: ListProp;
   items: ListItem[];
   state: ProjectState;
   onAdd: (assetIds: string[], replace: string[]) => Promise<boolean>;
   onClose: (refocus: boolean) => void;
+  /** Where the gallery's sequence is drawn: the list's own place for its photographs. Without one, in the picker. */
+  seqSlot?: HTMLElement | null;
+  /** How many images the gallery will have once the choice is added; null while nothing is chosen, and on close. */
+  onTotal?: (total: number | null) => void;
+  /** What the list says of one of its rows under its name (its picture's own focus point), said on its tile too. */
+  noteOf?: (itemId: string) => string | undefined;
 }) {
   const runtime = useStore((s) => s.runtime);
   const snapshot = useStore((s) => s.snapshot);
@@ -135,12 +157,35 @@ export function ImagesPicker({
   const [chosenRaw, setChosen] = useState<string[]>([]);
   // An image removed from Assets meanwhile drops out of the choice, and Add asks for the smaller choice to be confirmed.
   const chosen = chosenRaw.filter((id) => Object.hasOwn(assets, id) && assets[id].kind === 'image');
+  // The chosen image whose moves show beside the sequence: the one picked last, or picked in the sequence.
+  const [actingRaw, setActing] = useState<string | null>(null);
+  const acting = actingRaw && chosen.includes(actingRaw) ? actingRaw : (chosen[chosen.length - 1] ?? null);
   const [notice, setNotice] = useState('');
   const gone = chosenRaw.length - chosen.length;
   // Samples are replaced by default only while the list is exactly the rows its component started with.
   const [replace, setReplace] = useState(() => startingSamples(schema, items));
   const replacing = replace ? samples.length : 0;
   const room = pickRoom(schema, items.length, replacing);
+  // The rows staying in the gallery, in its order: the new images go after them.
+  const kept = items.filter((it) => !(replace && samples.includes(it.id)));
+  const keptTiles = kept.map((it, i) => {
+    const image = listItemImage(schema, it, assets);
+    return {
+      id: `kept-${it.id}`,
+      asset: image?.kind === 'image' ? image : null,
+      name: listRowTitle(schema, it, i, image?.name),
+      note: noteOf?.(it.id),
+      // Its file gone, or some of its copies, as Assets says (damageOf, below, for the chosen ones).
+      missing: (() => {
+        const m = image && snapshot?.missingAssets.find((x) => x.assetId === image.id);
+        return m ? (m.original ? ('original' as const) : ('copies' as const)) : null;
+      })(),
+      inert: true
+    };
+  });
+  // Where each picture the gallery already shows is in it, from 1, so its library tile can say so.
+  const keptAt = new Map<string, number>();
+  keptTiles.forEach((t, i) => t.asset && !keptAt.has(t.asset.id) && keptAt.set(t.asset.id, i + 1));
   const tooMany = overNote(chosen.length, room);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
@@ -159,20 +204,22 @@ export function ImagesPicker({
   // What the last change to the order did, said to screen readers.
   const [said, setSaid] = useState('');
   // Where focus goes once the order is drawn again: the same control on the row moved, or the next row's.
-  const refocus = useRef<{ id: string; control: 'up' | 'down' | 'out' } | null>(null);
-  const orderRef = useRef<HTMLOListElement>(null);
+  const refocus = useRef<{ id: string; control: 'up' | 'down' | 'out' | 'tile' } | null>(null);
+  const seqRef = useRef<HTMLDivElement>(null);
   const addBtn = useRef<HTMLButtonElement>(null);
   const fixBtn = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const orderId = useId();
   const overId = useId();
   const brokenId = useId();
+  const seqNoteId = useId();
   const alive = useRef(true);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     alive.current = true;
-    // The picker comes into view from its heading, so the images show and not only the fields above it.
-    root.current?.scrollIntoView({ block: 'start' });
+    // The picker comes into view from the gallery's sequence above it, when it has one, else from its heading, so the
+    // images show and not only the fields above it.
+    (seqSlot ?? root.current)?.scrollIntoView({ block: 'start' });
     // Focus starts on the search, else the first image, else the way to Assets: once, when the picker opens, so a
     // grid drawn again later never takes focus from what the author is typing in.
     (
@@ -311,18 +358,38 @@ export function ImagesPicker({
   };
   // Another image with the same name is told apart by its ID.
   const nameOf = (id: string) => labels.get(id)?.label ?? assets[id]?.name ?? 'Image';
+  // Where a chosen image will be in the gallery, from 1, and how many the gallery will have.
+  const placeOf = (id: string) => pickPosition(kept.length, chosen.indexOf(id));
+  const total = kept.length + chosen.length;
+  useEffect(() => {
+    onTotal?.(chosen.length ? total : null);
+  }, [total, chosen.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onTotal?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   const move = (id: string, direction: 'up' | 'down') => {
     const i = chosen.indexOf(id);
     const to = direction === 'up' ? i - 1 : i + 1;
     if (busy || i < 0 || to < 0 || to >= chosen.length) return;
     refocus.current = { id, control: direction };
+    setActing(id);
     choose(movePick(chosen, id, direction));
-    setSaid(`${nameOf(id)} is now ${to + 1} of ${chosen.length}.`);
+    setSaid(`${nameOf(id)} is now ${pickPosition(kept.length, to)} of ${total}.`);
+  };
+  // To a place in the choice from the sequence itself: dragged there, or moved with Alt and an arrow key on its picture.
+  const moveTo = (id: string, index: number) => {
+    const i = chosen.indexOf(id);
+    const to = Math.max(0, Math.min(chosen.length - 1, index));
+    if (busy || i < 0 || to === i) return;
+    refocus.current = { id, control: 'tile' };
+    setActing(id);
+    choose(placePick(chosen, id, to));
+    setSaid(`${nameOf(id)} is now ${pickPosition(kept.length, to)} of ${total}.`);
   };
   const leaveOut = (id: string) => {
     if (busy) return;
     const i = chosen.indexOf(id);
-    refocus.current = { id: chosen[i + 1] ?? chosen[i - 1] ?? '', control: 'out' };
+    const next = chosen[i + 1] ?? chosen[i - 1] ?? '';
+    refocus.current = { id: next, control: 'out' };
+    if (next) setActing(next);
     choose(chosen.filter((x) => x !== id));
     setSaid(`${nameOf(id)} left out.`);
   };
@@ -344,13 +411,17 @@ export function ImagesPicker({
     const want = refocus.current;
     if (!want) return;
     refocus.current = null;
-    const row = want.id ? orderRef.current?.querySelector<HTMLElement>(`li[data-pick="${CSS.escape(want.id)}"]`) : null;
-    // A move button that can go no further hands focus to the other one, so it never drops to the page.
-    const order = want.control === 'up' ? ['up', 'down', 'out'] : want.control === 'down' ? ['down', 'up', 'out'] : ['out'];
-    for (const c of order) {
-      const b = row?.querySelector<HTMLButtonElement>(`[data-control="${c}"]`);
-      if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') return b.focus();
+    // Moved with Alt and an arrow key on its picture, or dragged: its picture keeps the focus.
+    if (want.control === 'tile') {
+      seqRef.current?.querySelector<HTMLElement>(`#pick-seq-${CSS.escape(want.id)}`)?.focus();
+      return;
     }
+    // The moves beside the sequence are the image's own, and keep the focus: a move that can go no further stays
+    // focused, said to be unavailable, so a second press never undoes the first; once an image is left out, the next
+    // one's Leave out has it.
+    const bar = want.id ? seqRef.current?.querySelector<HTMLElement>('.insp-pick-act') : null;
+    const b = bar?.querySelector<HTMLButtonElement>(`[data-control="${want.control}"]`);
+    if (b) return b.focus();
     root.current?.querySelector<HTMLElement>('.insp-pick-tile[tabindex="0"], input[type="search"]')?.focus();
   }, [chosenRaw]);
   // The grid gives up some height once there is a choice, so the order shows: the tile in use stays in view.
@@ -360,6 +431,149 @@ export function ImagesPicker({
     if (hasChoice && at instanceof HTMLElement && at.closest('.insp-pick-grid')) at.scrollIntoView({ block: 'nearest' });
   }, [hasChoice]);
   const left = Number.isFinite(room) ? room - chosen.length : Infinity;
+  // The held foot's height, however its notes wrap, so whatever the picker scrolls into view clears it (Inspector.css):
+  // watched from whenever the foot is there (an empty library has none until its first picture arrives).
+  const [foot, setFoot] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = root.current;
+    if (!el || !foot || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => el.style.setProperty('--pick-foot-h', `${Math.ceil(foot.offsetHeight)}px`));
+    ro.observe(foot);
+    return () => ro.disconnect();
+  }, [foot]);
+  // Escape while a search has words in it clears the search, wherever focus is in the picker or its sequence, and
+  // keeps the choice; the next Escape closes.
+  const escape = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'Escape' || isImeComposing(e)) return;
+    e.stopPropagation();
+    if (q) {
+      e.preventDefault();
+      setQ('');
+      root.current?.querySelector<HTMLElement>('input[type="search"]')?.focus();
+      return;
+    }
+    close();
+  };
+  const actName = acting ? nameOf(acting) : '';
+  const actAt = acting ? chosen.indexOf(acting) : -1;
+  // The gallery as it will be: its photographs, then the chosen ones, numbered by their places in it.
+  const sequence =
+    images.length > 0 && (kept.length > 0 || chosen.length > 0) ? (
+      // Part of the picker wherever it is drawn: Escape there is the picker's.
+      <div ref={seqRef} className={`field insp-pick-seq${seqSlot ? ' in-list' : ''}`} onKeyDown={escape}>
+        {/* Drawn in the list, the list's own label and count head it; the note under it says how many it will have. */}
+        {!seqSlot && (
+          <div className="field-label" id={orderId}>
+            <span className="grow">{chosen.length ? 'With the new images' : 'In the gallery now'}</span>
+            <span className="insp-count">
+              {total} {total === 1 ? 'image' : 'images'}
+            </span>
+          </div>
+        )}
+        <GallerySequence
+          label={chosen.length ? 'The gallery with the new images' : 'The gallery now'}
+          tiles={[...keptTiles, ...chosen.map((id) => ({ id, asset: assets[id], name: nameOf(id), fresh: true, missing: damageOf(id) }))]}
+          active={acting}
+          tileId={(id) => `pick-seq-${id}`}
+          describedBy={() => seqNoteId}
+          onActivate={(id) => !busy && setActing(id)}
+          onMove={(id, at) => moveTo(id, (at > kept.length + chosen.indexOf(id) ? at - 1 : at) - kept.length)}
+          movable={(id) => !busy && chosen.includes(id)}
+          canLand={(_, at) => at >= kept.length}
+          devUrl={devUrl}
+        />
+        <p className="faint insp-note" id={seqNoteId}>
+          {!chosen.length
+            ? 'The images you choose go after these, in the order you choose them.'
+            : chosen.length > 1
+              ? 'Drag the new ones to reorder.'
+              : 'The new image goes at the end.'}
+        </p>
+        {acting && (
+          <div
+            className="insp-pick-act"
+            role="group"
+            aria-label={`${actName}, number ${placeOf(acting)} of ${total}`}
+            // Alt with an arrow key moves it from its moves as from its picture (the shortcut their tooltips show).
+            onKeyDown={(e) => {
+              if (!e.altKey || e.metaKey || e.ctrlKey) return;
+              const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+              const earlier = e.key === 'ArrowUp' || e.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
+              const later = e.key === 'ArrowDown' || e.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
+              if (!earlier && !later) return;
+              e.preventDefault();
+              move(acting, earlier ? 'up' : 'down');
+            }}
+          >
+            <span className="insp-pick-order-thumb" aria-hidden="true">
+              {damageOf(acting) === 'original' || !devUrl ? (
+                <ImageOff />
+              ) : (
+                <AssetImage
+                  key={missingKey(snapshot, acting)}
+                  asset={assets[acting]}
+                  devUrl={devUrl}
+                  cover={!fitFor(assets[acting]).contain}
+                  className={fitFor(assets[acting]).contain ? 'contain' : undefined}
+                  alt=""
+                  loading="lazy"
+                />
+              )}
+            </span>
+            {/* The whole name, wrapped, since the author checks the order by it; what is wrong goes under it in words. */}
+            <span className="insp-pick-order-name grow">
+              <span>{actName}</span>
+              {lost(acting) && (
+                <span className="insp-pick-order-miss">
+                  <TriangleAlert aria-hidden="true" /> {damageOf(acting) === 'copies' ? `Copy ${copiesOf(acting)}` : 'Missing'}
+                </span>
+              )}
+            </span>
+            <span className="insp-count insp-pick-act-at">
+              {placeOf(acting)} of {total}
+            </span>
+            <span className="insp-pick-order-acts">
+              <Tooltip label="Move earlier" shortcut="pickUp" state={actAt === 0 ? 'Already first of the new images' : undefined}>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  data-control="up"
+                  aria-label={`Move ${actName} earlier`}
+                  aria-disabled={actAt === 0 || busy ? true : undefined}
+                  onClick={() => move(acting, 'up')}
+                >
+                  <ArrowLeft className="seq-arrow" />
+                </button>
+              </Tooltip>
+              <Tooltip label="Move later" shortcut="pickDown" state={actAt === chosen.length - 1 ? 'Already last' : undefined}>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  data-control="down"
+                  aria-label={`Move ${actName} later`}
+                  aria-disabled={actAt === chosen.length - 1 || busy ? true : undefined}
+                  onClick={() => move(acting, 'down')}
+                >
+                  <ArrowRight className="seq-arrow" />
+                </button>
+              </Tooltip>
+              <Tooltip label="Leave out">
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  data-control="out"
+                  aria-label={`Leave out ${actName}`}
+                  aria-disabled={busy ? true : undefined}
+                  onClick={() => leaveOut(acting)}
+                >
+                  <X />
+                </button>
+              </Tooltip>
+            </span>
+          </div>
+        )}
+      </div>
+    ) : null;
   return (
     <>
       <div
@@ -368,32 +582,22 @@ export function ImagesPicker({
         {...dropProps}
         role="group"
         aria-labelledby={titleId}
-        onKeyDown={(e) => {
-          if (e.key !== 'Escape' || isImeComposing(e)) return;
-          e.stopPropagation();
-          // Escape while a search has words in it clears the search, wherever focus is in the picker, and keeps the
-          // choice; the next Escape closes.
-          if (q) {
-            e.preventDefault();
-            setQ('');
-            root.current?.querySelector<HTMLElement>('input[type="search"]')?.focus();
-            return;
-          }
-          close();
-        }}
+        onKeyDown={escape}
       >
-        <div className="insp-group-title" id={titleId}>
+        {/* Under the list's own Choose images… (which shows and hides it), the title only names the group. */}
+        <div className={seqSlot ? 'sr-only' : 'insp-group-title'} id={titleId}>
           Choose images
         </div>
-        <p className="faint insp-note">
-          {images.length === 0
-            ? canImport
+        {/* How many it takes is said by the foot (Room for …); where they go, by the sequence. */}
+        {images.length === 0 ? (
+          <p className="faint insp-note">
+            {canImport
               ? 'No images in Assets yet. Import some to choose them here.'
-              : 'No images in Assets yet. Import them there, then choose them here.'
-            : Number.isFinite(room) && room > 0
-              ? `Choose up to ${room} ${room === 1 ? 'image' : 'images'} in the order you want them, then check the order below.`
-              : 'Choose images in the order you want them, then check the order below.'}
-        </p>
+              : 'No images in Assets yet. Import them there, then choose them here.'}
+          </p>
+        ) : (
+          !seqSlot && <p className="faint insp-note">Choose them in the order you want.</p>
+        )}
         {/* One row whether the library is empty or not, so Import… keeps focus as the first pictures arrive. */}
         <div className="insp-pick-tools">
           {(images.length > 6 || !!q) && (
@@ -507,13 +711,24 @@ export function ImagesPicker({
                         role="option"
                         aria-selected={at >= 0}
                         aria-disabled={blocked || busy ? true : undefined}
-                        aria-label={`${label}${at >= 0 ? `, number ${at + 1}` : ''}`}
+                        // The number it will have in the gallery, after the images already there.
+                        aria-label={`${label}${
+                          at >= 0
+                            ? `, number ${pickPosition(kept.length, at)} in the gallery`
+                            : keptAt.has(a.id)
+                              ? `, already number ${keptAt.get(a.id)} in the gallery`
+                              : ''
+                        }`}
                         aria-posinset={i + 1}
                         aria-setsize={shown.length}
                         tabIndex={a.id === roving ? 0 : -1}
                         onFocus={() => setActiveTile(a.id)}
                         className={`insp-pick-tile${at >= 0 ? ' current' : ''}${missing ? ' missing' : ''}`}
-                        onClick={() => (at >= 0 || !missing) && choose(togglePick(chosen, a.id, room))}
+                        onClick={() => {
+                          if (at < 0 && missing) return;
+                          if (at < 0 && !full) setActing(a.id);
+                          choose(togglePick(chosen, a.id, room));
+                        }}
                       >
                         {/* A picture whose file is gone is an empty frame, as in Assets and the order, never a faded memory of it. */}
                         {hurt === 'original' || !devUrl ? (
@@ -533,7 +748,7 @@ export function ImagesPicker({
                         )}
                         {at >= 0 && (
                           <span className="insp-pick-num" aria-hidden="true">
-                            {at + 1}
+                            {pickPosition(kept.length, at)}
                           </span>
                         )}
                         <span className="insp-pick-name" aria-hidden="true">
@@ -541,6 +756,12 @@ export function ImagesPicker({
                         </span>
                         {/* Another image has this name: its ID, on a line of its own, tells them apart. */}
                         {labels.get(a.id)?.label !== labels.get(a.id)?.name && <span className="ellipsis insp-pick-id">{a.id}</span>}
+                        {/* A picture the gallery already shows says so, so a second copy is never chosen by mistake. */}
+                        {at < 0 && keptAt.has(a.id) && (
+                          <span className="ellipsis insp-pick-id" aria-hidden="true">
+                            In gallery
+                          </span>
+                        )}
                         {/* What is wrong, in words under the name, the same chip as in the order: never over the picture. */}
                         {missing && (
                           <span className="insp-pick-gone" aria-hidden="true">
@@ -590,116 +811,12 @@ export function ImagesPicker({
                 hint={replace ? 'Rows you have changed are kept.' : 'The samples stay, and your images go after them.'}
               />
             )}
-            {chosen.length > 0 && (
-              <div className="field">
-                <div className="field-label" id={orderId}>
-                  <span className="grow">Order</span>
-                  <span className="insp-count">{chosen.length} chosen</span>
-                </div>
-                {/* Shown on keyboard focus only: a long order is three stops a row, and this goes straight past it to Add. */}
-                <button
-                  type="button"
-                  className="btn btn-sm insp-pick-skip"
-                  onClick={() => (broken.length ? fixBtn.current : addBtn.current)?.focus()}
-                >
-                  {broken.length ? 'Skip to missing files' : 'Skip to Add'}
-                </button>
-                <ol
-                  ref={orderRef}
-                  className="insp-pick-order"
-                  aria-labelledby={orderId}
-                  onKeyDown={(e) => {
-                    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-                    const id = (e.target as HTMLElement).closest<HTMLElement>('li[data-pick]')?.dataset.pick;
-                    if (!id) return;
-                    e.preventDefault();
-                    move(id, e.key === 'ArrowUp' ? 'up' : 'down');
-                  }}
-                >
-                  {chosen.map((id, i) => (
-                    <li key={id} data-pick={id} className={lost(id) ? 'missing' : undefined}>
-                      <span className="insp-pick-order-num" aria-hidden="true">
-                        {i + 1}
-                      </span>
-                      <span className="insp-pick-order-thumb" aria-hidden="true">
-                        {damageOf(id) === 'original' || !devUrl ? (
-                          <ImageOff />
-                        ) : (
-                          <AssetImage
-                            key={missingKey(snapshot, id)}
-                            asset={assets[id]}
-                            devUrl={devUrl}
-                            cover={!fitFor(assets[id]).contain}
-                            className={fitFor(assets[id]).contain ? 'contain' : undefined}
-                            alt=""
-                            loading="lazy"
-                          />
-                        )}
-                      </span>
-                      {/* The whole name, wrapped, since the author checks the order by it; what is wrong goes under it in words. */}
-                      <span className="insp-pick-order-name grow">
-                        <span>{nameOf(id)}</span>
-                        {lost(id) && (
-                          <span className="insp-pick-order-miss">
-                            <TriangleAlert aria-hidden="true" /> {damageOf(id) === 'copies' ? `Copy ${copiesOf(id)}` : 'Missing'}
-                          </span>
-                        )}
-                      </span>
-                      <span className="insp-pick-order-acts">
-                        <Tooltip label="Move up" shortcut="pickUp" state={i === 0 ? 'Already first' : undefined}>
-                          <button
-                            className="icon-btn sm"
-                            data-control="up"
-                            aria-label={`Move ${nameOf(id)} up`}
-                            disabled={i === 0}
-                            aria-disabled={busy ? true : undefined}
-                            onClick={() => move(id, 'up')}
-                          >
-                            <ArrowUp />
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Move down" shortcut="pickDown" state={i === chosen.length - 1 ? 'Already last' : undefined}>
-                          <button
-                            className="icon-btn sm"
-                            data-control="down"
-                            aria-label={`Move ${nameOf(id)} down`}
-                            disabled={i === chosen.length - 1}
-                            aria-disabled={busy ? true : undefined}
-                            onClick={() => move(id, 'down')}
-                          >
-                            <ArrowDown />
-                          </button>
-                        </Tooltip>
-                        <Tooltip label="Leave out">
-                          <button
-                            className="icon-btn sm"
-                            data-control="out"
-                            aria-label={`Leave out ${nameOf(id)}`}
-                            aria-disabled={busy ? true : undefined}
-                            onClick={() => leaveOut(id)}
-                          >
-                            <X />
-                          </button>
-                        </Tooltip>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-                {!replacing && items.length > 0 && (
-                  <p className="faint insp-note">
-                    {chosen.length === 1 ? 'It goes' : 'They go'}{' '}
-                    {items.length === 1
-                      ? 'after the image already in this gallery.'
-                      : `after the ${items.length} images already in this gallery.`}
-                  </p>
-                )}
-              </div>
-            )}
+            {!seqSlot && sequence}
             <p className="sr-only" role="status">
               {said}
             </p>
             {/* The foot stays in view however long the choice gets: what stops Add, then Add, Cancel and the room left. */}
-            <div className="insp-pick-foot">
+            <div className="insp-pick-foot" ref={setFoot}>
               {tooMany && (
                 <p className="field-error" id={overId}>
                   {tooMany}
@@ -746,6 +863,8 @@ export function ImagesPicker({
           </>
         )}
       </div>
+      {/* In the list's own place for its photographs, where they stay while more are chosen. */}
+      {seqSlot && sequence && createPortal(sequence, seqSlot)}
       {/* Outside the picker: a key pressed or a file dropped in the dialog is not the picker's. */}
       {stock && stock === snapshot?.workspaceKey && (
         <StockPhotoDialog
