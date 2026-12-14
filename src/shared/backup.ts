@@ -71,6 +71,8 @@ export interface BackupStatus {
   unavailable?: string;
   /** Still being looked at, just after the project opened: nothing is said yet. */
   checking?: true;
+  /** Why this computer's records of backups couldn't be read, while they can't: nothing is changed in them till then. */
+  unreadable?: string;
 }
 
 export type BackupTone = 'ok' | 'warn' | 'danger';
@@ -92,6 +94,17 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
       ? `The project is checked in to a Git repository with a remote at ${c.host}. Commit and push to keep that copy up to date.`
       : `The project folder is in ${c.provider}, which keeps a copy while it syncs.`
   );
+  if (status.unreadable)
+    return {
+      tone: 'danger',
+      title: 'Backup settings couldn’t be read.',
+      detail: [
+        status.unreadable,
+        'They are read again a while from now, and the backups already made stay where they are.',
+        ...(auto ? [autoLine(auto)] : []),
+        ...places
+      ].join(' ')
+    };
   if (auto?.failure)
     return {
       tone: 'danger',
