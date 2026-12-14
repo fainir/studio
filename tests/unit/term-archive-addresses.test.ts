@@ -361,6 +361,63 @@ describe("a renamed term's archive", () => {
     );
   });
 
+  it('sends an address the archive of a term reusing the name has at a move to that archive, as any archive page there', () => {
+    const art = run(
+      journal(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Art' } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_one', terms: { tags: ['art'] } } as EditOperation
+    );
+    // Art renamed Drawing, then a new Art with the other post, exported there.
+    const reused = run(
+      exported(art),
+      renameTerm('tags', 'art', 'Drawing'),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Art' } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', terms: { tags: ['art'] } } as EditOperation
+    );
+    const moved = run(exported(reused), { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation);
+    expect(sent(moved)['/journal/tag/art/']).toBe('/notes/tag/art/');
+    expect(sent(moved)['/journal/tag/drawing/']).toBe('/notes/tag/drawing/');
+  });
+
+  it('never loops once the grouping of two swapped terms is removed', () => {
+    const s = run(
+      journal(),
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        taxonomies: {
+          categories: { label: 'Categories', terms: { news: { label: 'News' } } },
+          tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } },
+          topics: { label: 'Topics', terms: { craft: { label: 'Craft' }, tools: { label: 'Tools' } } }
+        }
+      } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_one', terms: { topics: ['craft'] } } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', terms: { topics: ['tools'] } } as EditOperation
+    );
+    const swapped = run(
+      exported(s),
+      renameTerm('topics', 'craft', 'Spare'),
+      renameTerm('topics', 'tools', 'Craft'),
+      renameTerm('topics', 'spare', 'Tools')
+    );
+    expect(swapped.site.redirects!.map((r) => [r.from, r.to])).toEqual(
+      expect.arrayContaining([
+        ['/journal/topics/craft/', '/journal/topics/tools/'],
+        ['/journal/topics/tools/', '/journal/topics/craft/']
+      ])
+    );
+    const removed = run(swapped, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      taxonomies: {
+        categories: { label: 'Categories', terms: { news: { label: 'News' } } },
+        tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } }
+      }
+    } as EditOperation);
+    expect(resolveRedirects(removed, 'website').problems.filter((p) => p.kind === 'loop' || p.kind === 'self')).toEqual([]);
+    expect(validateState(removed).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
+  });
+
   it('keeps the addresses when renamed while the term archives are off, working once they are on', () => {
     const off = run(exported(journal()), { type: 'collection.update', collectionId: 'posts', termArchives: false } as EditOperation);
     const renamed = run(off, renameTerm('tags', 'reading', 'Book reviews'));

@@ -553,8 +553,12 @@ function keepArchiveAddresses(
     const folder = /^([a-z0-9-]+)\//.exec(rest.toLowerCase())?.[1];
     return folder !== undefined && folder !== 'page' && !folders.includes(folder);
   };
+  // An address a page of the archive had as it moved follows that page, as any delivered address does: an old address
+  // kept there behind it for a term that had it before (#5734) gives way, whatever the website served there since.
+  const shown = new Set(before.filter((p) => !p.authorId).map((p) => p.route.toLowerCase()));
   const list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (r?.archiveOf !== collectionId || typeof r.to !== 'string') return [r];
+    if (typeof r.from === 'string' && shown.has(r.from.toLowerCase()) && isTermArchiveAddress(from, r.from, read)) return [];
     // One leading to a page of the archive at the old address, or kept at one while the archive was off there. Its
     // query and section go with it.
     const target = splitRedirectTarget(r.to);
