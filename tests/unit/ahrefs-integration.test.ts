@@ -34,8 +34,6 @@ describe('Ahrefs Web Analytics', () => {
       `<script src='https://analytics.ahrefs.com/analytics.js' data-key='${KEY}' async></script>`,
       `<script\n  data-key=${KEY}\n  src="https://analytics.ahrefs.com/analytics.js"></script>`,
       `data-key="${KEY}"`,
-      // The snippet for a tag manager, which adds the script itself.
-      `<script>\n  var s = document.createElement('script');\n  s.async = true;\n  s.src = 'https://analytics.ahrefs.com/analytics.js';\n  s.setAttribute('data-key', '${KEY}');\n  document.getElementsByTagName('head')[0].appendChild(s);\n</script>`,
       // However a browser would read the tag, and whatever was left commented out beside it.
       TAG.replace('src="https:', 'SRC=" '),
       TAG.replace('data-key', 'x-data-key="AnotherAttributes00000" data-key'),
@@ -57,6 +55,7 @@ describe('Ahrefs Web Analytics', () => {
       [{ dataKey: `${KEY}"><script>` }, /An Ahrefs data key is/],
       [{ dataKey: OTHER }, /An Ahrefs data key is/],
       [{ dataKey: `<!-- ${TAG} -->` }, /An Ahrefs data key is/],
+      [{ dataKey: TAG.replace(KEY, `AnOldProjectsKey000000 ${KEY}`) }, /An Ahrefs data key is/],
       // Which of two keys, or of two scripts, is meant is the author's to say; another service's is none of Ahrefs'.
       [{ dataKey: `${OTHER}\n${TAG}` }, /An Ahrefs data key is/],
       [{ dataKey: `${OTHER}\n${TAG.replace(/ data-key="[^"]*"/, '')}` }, /An Ahrefs data key is/],

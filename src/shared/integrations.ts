@@ -497,11 +497,10 @@ export const AHREFS_SCRIPT = 'https://analytics.ahrefs.com/analytics.js';
 const AHREFS_PASTE_MAX = 1000;
 /** An Ahrefs data key: opaque, 22 characters of base64 in the ones given today, so nothing in it needs escaping. */
 const AHREFS_KEY = /^[A-Za-z0-9+/_-]{16,64}={0,2}$/;
-/** What an author may paste for the data key, each the whole of the paste: its attribute, Ahrefs' tag, or the script that adds one. */
+/** What an author may paste for the data key, each the whole of the paste: its attribute alone, or Ahrefs' script tag. */
 const AHREFS_PASTES = [
-  /^data-key\s*=\s*["']?([^\s"'<>]+)["']?$/i,
-  /^<script(?=[^>]*\ssrc\s*=\s*["']?\s*(?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js)[^>]*\sdata-key\s*=\s*["']?([^\s"'>]+)[^>]*>\s*(?:<\/script\s*>)?$/i,
-  /^(?:<script\b[^>]*>)?(?=[^<]*["'](?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js["'])[^<]*["']data-key["']\s*,\s*["']([^"']+)["'][^<]*(?:<\/script\s*>)?$/i
+  /^data-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i,
+  /^<script(?=[^>]*\ssrc\s*=\s*["']?\s*(?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js)[^>]*\sdata-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))[^>]*>\s*(?:<\/script\s*>)?$/i
 ];
 /**
  * What is typed for Ahrefs' data key, as kept: the key alone, also out of what AHREFS_PASTES takes, leaving out what is
@@ -514,7 +513,7 @@ function ahrefsKeyText(v: unknown): string {
   const text = t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
   if ((text.match(/(?<![\w-])data-key\b/gi) ?? []).length !== 1) return t;
   for (const paste of AHREFS_PASTES) {
-    const key = paste.exec(text)?.[1];
+    const key = paste.exec(text)?.slice(1).find(Boolean)?.trim();
     if (key) return key;
   }
   return t;
