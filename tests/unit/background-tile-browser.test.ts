@@ -417,7 +417,9 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
     expect(await width.inputValue()).toBe('64');
     // Shown quietly, as coming from elsewhere: nothing is saved here until it is changed.
     expect(await width.getAttribute('class')).toContain('is-inherited');
-    expect(await page.locator('.style-custom-hint').textContent()).toContain('Showing the layers from All sizes.');
+    expect(await page.locator('.style-custom-hint').textContent()).toBe(
+      'Uses the layers from All sizes. A change here makes a copy for this size.'
+    );
     expect(await saved()).toEqual([]);
     await page.goto(`${SITE}/`);
   });
@@ -426,6 +428,12 @@ describe.skipIf(!browserInstalled)('the Tile option in the panel (#1137)', { tim
     const fill = page.getByLabel('Background layers: Picture: fill', { exact: true });
     const width = page.getByRole('textbox', { name: 'Background layers: Picture: width in pixels' });
     const focus = page.getByRole('group', { name: 'Focus', exact: true });
+    // A stack of two shows as its lines at first: the picture's settings show once its line is opened (#5952).
+    const line = page.getByRole('button', { name: 'Picture, a_grain', exact: true });
+    expect(await line.getAttribute('aria-expanded')).toBe('false');
+    expect(await fill.count()).toBe(0);
+    await line.click();
+    expect(await line.getAttribute('aria-expanded')).toBe('true');
     await fill.waitFor();
     expect(await width.count()).toBe(0);
     expect(await focus.count()).toBe(1);

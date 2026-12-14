@@ -14,3 +14,11 @@ export function linkAt(ref: string, alpha: number): string {
   const pct = Math.round(Math.min(1, Math.max(0, alpha)) * 1000) / 10;
   return pct >= 100 ? ref : `color-mix(in srgb, ${ref} ${pct}%, transparent)`;
 }
+/**
+ * The opacity a site colour chosen for a stop takes: the stop's own, so a see-through stop stays as see-through, except
+ * for a stop that is wholly clear (`transparent`, say), where the colour kept at 0% would change nothing: it takes the
+ * colour whole. A stop whose colour can't be read takes it whole too.
+ */
+export function chosenAlpha(stopAlpha: number | undefined): number {
+  return stopAlpha === undefined || !(stopAlpha > 0) ? 1 : stopAlpha;
+}

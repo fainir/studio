@@ -1,8 +1,9 @@
 /**
- * The colour picker's Gradient mode (#4520), on a background stack's gradient layer in the panel, in a real browser with the
- * app's own stylesheet: a gradient opens populated, a stop dragged along the bar shows on the thumbnail at every step
- * and saves once as it is let go (with the site colour it follows and the picture's settings kept), a press on the bar
- * adds a stop, Delete removes one down to two, Escape calls a drag off, and the kind, centre, size and angle each save.
+ * The gradient editor (#4520), built into a background stack's gradient layer in the panel (#5952), in a real browser
+ * with the app's own stylesheet: a gradient opens populated, a stop dragged along the bar shows on the thumbnail at every
+ * step and saves once as it is let go (with the site colour it follows and the picture's settings kept), a press on the
+ * bar adds a stop, Delete removes one down to two, Escape calls a drag off, and the kind, centre, size and angle each
+ * save.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -57,7 +58,7 @@ const ENTRY = [
   'function Host() {',
   '  const [value, setValue] = useState(window.__start);',
   '  window.__set = (v) => flushSync(() => setValue(v));',
-  "  return h('div', { className: 'style-controls', style: { width: 300, padding: 12 } }, h('div', { className: 'style-row' }, h('div', { className: 'style-control' }, h(BackgroundImageControl, { label: 'Background image', value, tokens: window.__tokens, underText: '', scope: 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); return new Promise((done) => setTimeout(() => { setValue(v ?? undefined); done({ ok: true, revision: 1 }); }, 0)); } }))));",
+  "  return h('div', { className: 'style-controls', style: { width: 300, padding: 12 } }, h('div', { className: 'style-row' }, h('div', { className: 'style-control' }, h(BackgroundImageControl, { label: 'Background image', value, tokens: window.__tokens, underText: '', scope: 'base', size: 'desktop', previewed: false, onSet: (v) => { window.__saved.push(v); return new Promise((done) => setTimeout(() => { setValue(v ?? undefined); window.__landed = window.__saved.length; done({ ok: true, revision: 1 }); }, 0)); } }))));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"
 ].join('\n');
@@ -121,7 +122,7 @@ const fromStack = (v: BackgroundImageValue | undefined): Overlay | undefined => 
 
 const FOLLOWING = 'linear-gradient(var(--so-color-background) 0%, rgba(0, 0, 0, 0.8) 100%)';
 
-describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4520)', { timeout: 120_000 }, () => {
+describe.skipIf(!browserInstalled)('the gradient editor in a gradient layer’s settings (#4520, #5952)', { timeout: 120_000 }, () => {
   let browser: Browser;
   let bundled: { script: string; styles: string };
   const project = JSON.stringify(studio()).replace(/</g, '\\u003c');
@@ -134,7 +135,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await browser?.close();
   }, 60_000);
 
-  /** The panel with an overlay already custom, its picker open. */
+  /** The panel with an overlay already custom, its gradient layer opened from its line. */
   async function open(start: Overlay): Promise<{ page: Page; errors: string[] }> {
     const page = await (await browser.newContext({ viewport: { width: 420, height: 1100 } })).newPage();
     const errors: string[] = [];
@@ -150,14 +151,29 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
       });
     });
     await page.goto(`${SITE}/`);
-    await page.getByRole('button', { name: /^Background image: Gradient, / }).click();
-    await page.getByRole('dialog').waitFor();
+    // A stack of two shows as its lines until one is opened (#5952): the gradient's line opens its editor below them.
+    const line = gradientLine(page);
+    expect(await line.getAttribute('aria-expanded')).toBe('false');
+    expect(await editor(page).count()).toBe(0);
+    await line.click();
+    expect(await line.getAttribute('aria-expanded')).toBe('true');
+    await editor(page).waitFor();
     return { page, errors };
   }
 
+  /** The gradient layer's line in the stack: its kind, and what it paints. */
+  const gradientLine = (page: Page) => page.getByRole('button', { name: /^Gradient, (Linear|Radial|Conic), \d+ stops/ });
+  /** The open gradient layer's settings, named for its layer. */
+  const editor = (page: Page) => page.getByRole('group', { name: 'Background image: Gradient', exact: true });
+  /** Open the chosen stop's colour picker, which waits under "Pick a color" until it is asked for (#5952). */
+  const pickColor = async (page: Page) => {
+    await editor(page).getByText('Pick a color', { exact: true }).click();
+    await page.locator('.gradient-stop-color .color-pop-area').waitFor();
+  };
+
   const saved = (page: Page) => page.evaluate<BackgroundImageValue[]>('window.__saved');
   const last = async (page: Page) => fromStack((await saved(page)).at(-1));
-  const stops = (page: Page) => page.getByRole('dialog').getByRole('slider', { name: /^Stop \d+ of \d+/ });
+  const stops = (page: Page) => editor(page).getByRole('slider', { name: /^Stop \d+ of \d+/ });
   /** The overlay the thumbnail paints. */
   const thumb = (page: Page) =>
     page.evaluate<string>("getComputedStyle(document.querySelector('.style-layer .style-layer-thumb')).backgroundImage");
@@ -168,8 +184,8 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
 
   it('opens a gradient populated, and saves a stop dragged along the bar once, as it is let go', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', position: '30% 20%', scrim: FOLLOWING });
-    const picker = page.getByRole('dialog');
-    expect(await picker.getByRole('radio', { name: 'Gradient', exact: true }).getAttribute('aria-checked')).toBe('true');
+    const picker = editor(page);
+    expect(await picker.getByRole('combobox', { name: 'Background image: Gradient: kind' }).inputValue()).toBe('gradient');
     expect(await picker.getByRole('radio', { name: 'Linear', exact: true }).getAttribute('aria-checked')).toBe('true');
     expect(await stops(page).count()).toBe(2);
     expect(await stops(page).nth(0).getAttribute('aria-valuenow')).toBe('0');
@@ -221,16 +237,17 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await page.waitForTimeout(100);
     expect(await saved(page)).toEqual([]);
     expect(await thumb(page)).toBe(before);
-    // Escape went to the drag, not the picker: it is still open.
-    expect(await page.getByRole('dialog').isVisible()).toBe(true);
+    // Escape went to the drag, not the layer: its settings are still open.
+    expect(await editor(page).isVisible()).toBe(true);
+    expect(await gradientLine(page).getAttribute('aria-expanded')).toBe('true');
     expect(errors).toEqual([]);
     await page.context().close();
   });
 
   it('adds a stop where the bar is pressed, and removes stops with Delete down to two', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#000000, #ffffff)' });
-    // Focus elsewhere in the picker as the bar is pressed: it still goes to the stop added, wherever that sorts to.
-    await page.getByRole('dialog').getByRole('slider', { name: 'Angle' }).focus();
+    // Focus elsewhere in the editor as the bar is pressed: it still goes to the stop added, wherever that sorts to.
+    await editor(page).getByRole('slider', { name: 'Angle' }).focus();
     const bar = (await page.locator('.gradient-bar').boundingBox())!;
     await page.mouse.click(bar.x + 7 + (bar.width - 14) * 0.5, bar.y + bar.height / 2);
     await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#000000, #808080 50%, #ffffff)');
@@ -260,7 +277,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#000000, #ffffff 90%)');
     expect(await saved(page)).toHaveLength(1);
     // The place typed in percent.
-    const place = page.getByRole('textbox', { name: 'Stop 2 place, 0 to 100%' });
+    const place = page.getByRole('textbox', { name: 'Stop 2 position, 0 to 100%' });
     await place.fill('75');
     await place.press('Enter');
     await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#000000, #ffffff 75%)');
@@ -270,7 +287,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
 
   it('makes it radial with a centre and a size, conic with a start angle, and repeating', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#000000, #ffffff)' });
-    const picker = page.getByRole('dialog');
+    const picker = editor(page);
     await picker.getByRole('radio', { name: 'Radial', exact: true }).click();
     await expect.poll(async () => (await last(page))?.scrim).toBe('radial-gradient(#000000, #ffffff)');
     await picker.getByRole('radio', { name: 'Top left', exact: true }).click();
@@ -293,7 +310,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
 
   it('lets a stop follow a site colour once one is chosen for it, and turns the angle with the keyboard', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(rgba(0, 0, 0, 0.5) 0%, transparent 100%)' });
-    const picker = page.getByRole('dialog');
+    const picker = editor(page);
     await stops(page).nth(1).focus();
     await picker
       .getByRole('toolbar', { name: 'Use a site color for this stop' })
@@ -314,12 +331,25 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
       .poll(async () => (await last(page))?.scrim)
       .toBe('linear-gradient(195deg, rgba(0, 0, 0, 0.5) 0%, var(--so-color-background) 100%)');
     expect(await saved(page)).toHaveLength(2);
+    // A see-through stop given a site colour keeps its opacity, and follows the colour at it (#5952).
+    await stops(page).nth(0).focus();
+    await picker
+      .getByRole('toolbar', { name: 'Use a site color for this stop' })
+      .getByRole('button')
+      .filter({ hasText: /background/i })
+      .first()
+      .click();
+    await expect
+      .poll(async () => (await last(page))?.scrim)
+      .toBe('linear-gradient(195deg, color-mix(in srgb, var(--so-color-background) 50%, transparent) 0%, var(--so-color-background) 100%)');
+    expect(await saved(page)).toHaveLength(3);
     expect(errors).toEqual([]);
     await page.context().close();
   });
 
   it('calls a stop colour drag off with Escape or a pointer the browser takes back, and saves nothing as it is let go', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#000000, #ffffff)' });
+    await pickColor(page);
     const area = (await page.locator('.gradient-stop-color .color-pop-area').boundingBox())!;
     // Escape mid-drag, then the pointer moved on and let go: the colour area still follows it, but nothing counts.
     await page.mouse.move(area.x + area.width * 0.2, area.y + area.height * 0.2);
@@ -352,6 +382,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
 
   it('saves a hue drag once at release, even with Shift let go while the pointer is held', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#ff0000, #ffffff)' });
+    await pickColor(page);
     const hue = (await page.locator('.gradient-stop-color .color-pop-track.hue').boundingBox())!;
     await page.mouse.move(hue.x + hue.width * 0.1, hue.y + hue.height / 2);
     await page.keyboard.down('Shift');
@@ -372,6 +403,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
   it('puts the hue back where it was when a hue drag is called off, so the next key steps from the saved colour', async () => {
     const { page, errors } = await open({ assetId: 'a_hero', scrim: 'linear-gradient(#ff0000, #ffffff)' });
     await stops(page).nth(0).focus();
+    await pickColor(page);
     const hue = (await page.locator('.gradient-stop-color .color-pop-track.hue').boundingBox())!;
     await page.mouse.move(hue.x + 2, hue.y + hue.height / 2);
     await page.mouse.down();
@@ -382,7 +414,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await page.waitForTimeout(100);
     expect(await saved(page)).toEqual([]);
     // One step up from red is still red, not from the blue the drag reached.
-    await page.getByRole('dialog').getByRole('slider', { name: 'Hue' }).press('ArrowRight');
+    await editor(page).getByRole('slider', { name: 'Hue' }).press('ArrowRight');
     await expect.poll(async () => (await last(page))?.scrim).toMatch(/^linear-gradient\(#ff0[0-9a-f]00, #ffffff\)$/);
     expect(errors).toEqual([]);
     await page.context().close();
@@ -393,7 +425,7 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     const field = page.getByRole('textbox', { name: 'Stop 1 color' });
     await field.fill('90deg, #ff0000');
     await field.press('Enter');
-    await page.getByRole('dialog').getByRole('alert').waitFor();
+    await editor(page).getByRole('alert').waitFor();
     await page.waitForTimeout(100);
     expect(await saved(page)).toEqual([]);
     // Nor a colour function a browser would drop, with the whole gradient.
@@ -418,7 +450,9 @@ describe.skipIf(!browserInstalled)('the gradient editor in the colour picker (#4
     await page.keyboard.up('Shift');
     await expect.poll(async () => (await last(page))?.scrim).toBe('linear-gradient(#000000, #ffffff 90%)');
     await expect.poll(() => thumb(page)).not.toBe(before);
-    // Undo: the saved overlay goes back to A.
+    // The save lands, then an Undo takes the saved overlay back to A (an Undo sent before the save had landed would be
+    // written over by it).
+    await expect.poll(() => page.evaluate<number | undefined>('window.__landed')).toBe(1);
     await page.evaluate(`window.__set(${JSON.stringify(toStack({ assetId: 'a_hero', scrim: A }))})`);
     await expect.poll(() => thumb(page)).toBe(before);
     expect(errors).toEqual([]);

@@ -959,6 +959,8 @@ export function BackgroundImageControl({
             const problem = backgroundLayerError(l, isScrim);
             const { kind, name } = named(l, i);
             const isOpen = key === detailKey;
+            const lineKind = choosing === key ? 'Picture' : kind;
+            const lineSummary = problem ? 'Can’t be shown' : choosing === key ? 'Choose one' : summary(l);
             return (
               <li className={`style-layer${isOpen ? ' is-open' : ''}`} key={key} data-layer={key}>
                 <div className="style-layer-head">
@@ -967,6 +969,9 @@ export function BackgroundImageControl({
                     className="style-layer-toggle"
                     aria-expanded={isOpen}
                     aria-controls={isOpen ? `${id}-body` : undefined}
+                    // Named in so many words: its kind and summary are two lines, and a name read from them would
+                    // take a space between them before the comma ("Gradient , Linear").
+                    aria-label={`${lineKind}, ${lineSummary}`}
                     data-layer-open
                     onClick={() => {
                       open(isOpen ? null : key);
@@ -975,12 +980,9 @@ export function BackgroundImageControl({
                   >
                     <ChevronRight className="style-layer-chevron" aria-hidden="true" />
                     <span className="style-layer-thumb" style={problem ? undefined : thumb(l, i)} aria-hidden="true" />
-                    <span className="style-layer-text">
-                      <span className="style-layer-kind">{choosing === key ? 'Picture' : kind}</span>
-                      <span className="sr-only">, </span>
-                      <span className="style-layer-summary">
-                        {problem ? 'Can’t be shown' : choosing === key ? 'Choose one' : summary(l)}
-                      </span>
+                    <span className="style-layer-text" aria-hidden="true">
+                      <span className="style-layer-kind">{lineKind}</span>
+                      <span className="style-layer-summary">{lineSummary}</span>
                     </span>
                   </button>
                   {layers.length > 1 && (
