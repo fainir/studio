@@ -20,11 +20,13 @@ export function fragmentOf(hash: unknown): string {
 const pathKey = (path: string) => path.toLowerCase().replace(/\/+$/, '');
 
 /** The anchor a design's root shows on every placement that gives it none: its own, or the design it places. */
-function designAnchor(state: ProjectState, definitionId: string, depth = 0): string | undefined {
-  const tree = depth < 10 ? state.components[definitionId]?.tree : undefined;
+function designAnchor(state: ProjectState, definitionId: string, seen = new Set<string>()): string | undefined {
+  if (seen.has(definitionId)) return undefined;
+  seen.add(definitionId);
+  const tree = state.components[definitionId]?.tree;
   const root = tree?.rootIds.length === 1 ? tree.nodes[tree.rootIds[0]] : undefined;
   if (root?.anchor) return root.anchor;
-  return root?.kind === 'instance' ? designAnchor(state, root.definitionId, depth + 1) : undefined;
+  return root?.kind === 'instance' ? designAnchor(state, root.definitionId, seen) : undefined;
 }
 
 /** A stored redirect that sends visitors to a section by its address. */
