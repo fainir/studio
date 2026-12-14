@@ -62,7 +62,7 @@ import { CollectionIndexDates } from './CollectionIndexDates';
 import { redirectRecords } from '@shared/redirects';
 import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, useStore } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
-import { ltrText } from '../lib/i18n';
+import { ltrPath, ltrText } from '../lib/i18n';
 import { pageAddress, previewPlace } from '../lib/preview-place';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -93,7 +93,7 @@ import { contentJumpsOffered } from '../lib/collection-jumps';
 import { openCollectionPage, selectCollectionPage, showIndexSettings } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
-import { pageDirection, pageLanguage, translationGroup } from '@shared/languages';
+import { collectionLanguage, pageDirection, pageLanguage, translationGroup } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
@@ -261,6 +261,8 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
   const shown = rel !== route && words.some((w) => fold(route).includes(w) && !fold(rel).includes(w)) ? route : rel;
   const chars = [...shown];
   const hit = found(shown, words);
+  // What is drawn for each character: a slash carries the mark that keeps right-to-left segments in their order.
+  const drawn = ltrPath(shown) === shown ? chars : chars.map((c) => (c === '/' ? '\u200e/' : c));
   const cut = chars.length > 1 ? chars.lastIndexOf('/', chars.length - 2) : 0;
   const folderOnly = hit.some(Boolean) && !hit.slice(cut).some(Boolean);
   // Its length is on it, so a long address keeps some of its line whatever shares it, and a short one needs only its own.
@@ -271,7 +273,7 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
       <span className="page-route" dir="ltr" style={sized}>
         <span className="page-route-leaf">
           <bdi dir="ltr">
-            <Runs chars={chars} hit={hit} />
+            <Runs chars={drawn} hit={hit} />
           </bdi>
         </span>
       </span>
@@ -281,12 +283,12 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
       {/* Shortened from its start, so what stays is the part next to the page's own segment. */}
       <span className="page-route-dir">
         {'\u200e'}
-        <Runs chars={chars} hit={hit} to={cut} />
+        <Runs chars={drawn} hit={hit} to={cut} />
         {'\u200e'}
       </span>
       <span className="page-route-leaf">
         <bdi dir="ltr">
-          <Runs chars={chars} hit={hit} from={cut} />
+          <Runs chars={drawn} hit={hit} from={cut} />
         </bdi>
       </span>
     </span>
@@ -3028,7 +3030,9 @@ function CollectionRow({
         <Library aria-hidden="true" />
       </span>
       <span className="pages-collection-info">
-        <span className="pages-collection-name">{name}</span>
+        <span className="pages-collection-name">
+          <bdi {...contentLanguage(state.site, page?.language ?? collectionLanguage(state, c.settings))}>{name}</bdi>
+        </span>
         <span className="pages-collection-meta one-line">
           <span>
             {count}
@@ -3037,7 +3041,7 @@ function CollectionRow({
           {page ? (
             <span className="pages-collection-link">
               {held ? <Eye aria-hidden="true" /> : <Pencil aria-hidden="true" />}
-              <bdi dir="ltr">{page.route}</bdi>
+              <bdi dir="ltr">{ltrPath(page.route)}</bdi>
             </span>
           ) : paged && route ? (
             <span className="pages-collection-route">

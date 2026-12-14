@@ -2379,15 +2379,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* A title in its own direction: only as wide as its words, so it starts where the other rows do, and cut at its own
-     end. */
-  .menu-item .menu-name {
-    display: inline-block;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    vertical-align: top;
-  }
   /* The highlight is a quiet accent tint, so icons, shortcuts and group labels stay readable on it. */
   .menu-item[data-highlighted],
   .menu-item:hover:not(:disabled, [data-disabled], [aria-disabled='true']),

@@ -11,6 +11,7 @@ import {
   pageChoices,
   pageMenuItems
 } from '../../src/renderer/src/lib/page-switch';
+import { ltrPath } from '../../src/renderer/src/lib/i18n';
 
 /** The issue's studio site: two pages titled Portfolio, at /lookbook/ and /portfolio-archive/. */
 function twoPortfolios() {
@@ -42,11 +43,13 @@ describe('page switchers', () => {
 
   it("gives each row its title's language and direction, and reads its address left to right (#6082)", () => {
     const { s, a, b } = twoPortfolios();
+    // A page with a language of its own that runs left to right, beside one that runs right to left.
+    s.pages[a].language = 'de';
     s.pages[a].route = '/2027/submissions/writing/';
     s.pages[b].language = 'ar-EG';
     s.pages[b].title = 'زوروا A2!';
     const rows = pageMenuItems(s, a, () => {});
-    expect(rows.find((r) => r.id === a)).toMatchObject({ labelLanguage: { lang: s.site.language ?? 'en', dir: 'ltr' }, hintDir: 'ltr' });
+    expect(rows.find((r) => r.id === a)).toMatchObject({ labelLanguage: { lang: 'de', dir: 'ltr' }, hintDir: 'ltr' });
     expect(rows.find((r) => r.id === b)).toMatchObject({ labelLanguage: { lang: 'ar-EG', dir: 'rtl' }, hintDir: 'ltr' });
     expect(rows.every((r) => r.hintDir === 'ltr')).toBe(true);
   });
@@ -174,5 +177,12 @@ describe('page switchers', () => {
       { id: 'exact', detail: '/departments/transport/' }
     ];
     expect(exactDetailFirst(entries, '/departments/transport')[0].id).toBe('exact');
+  });
+});
+
+describe('an address in a left-to-right run', () => {
+  it('keeps right-to-left segments apart at each slash, and leaves any other address as it is (#6082)', () => {
+    expect(ltrPath('/2027/submissions/writing/')).toBe('/2027/submissions/writing/');
+    expect(ltrPath('/مدونة/اخبار/')).toBe('‎/مدونة‎/اخبار‎/');
   });
 });

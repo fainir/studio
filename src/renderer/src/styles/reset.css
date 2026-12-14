@@ -156,6 +156,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A title in its own direction, inside a line of the editor's: only as wide as its words, so it starts where the
+     words beside it do, and cut at its own end. */
+  .directed-title {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: top;
+  }
   .drag {
     -webkit-app-region: drag;
   }

@@ -372,6 +372,8 @@
   }
   .page-title {
     min-width: 0;
+    /* Its own direction (dir) orders and cuts it; it still starts where the list does. */
+    text-align: -webkit-match-parent;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;

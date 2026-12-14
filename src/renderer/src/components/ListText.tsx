@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { fold, folded } from '@shared/fold';
 import type { ContentLanguage } from '../lib/content-language';
+import { ltrPath } from '../lib/i18n';
 
 export { fold, folded };
 
@@ -113,7 +114,7 @@ export function ListPeek({
       {text && <span className="list-peek-text">{text}</span>}
       {route && (
         <span className="list-peek-route">
-          <bdi dir={routeDir}>{route}</bdi>
+          {routeDir ? <bdi dir={routeDir}>{ltrPath(route)}</bdi> : route}
         </span>
       )}
       {note && <span className="list-peek-route">{note}</span>}

@@ -95,7 +95,7 @@ import {
 } from '../lib/draft-copies';
 import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
-import { useEditorDirection } from '../lib/i18n';
+import { ltrPath, useEditorDirection } from '../lib/i18n';
 import { rowStep } from '../lib/row-keys';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';
@@ -718,7 +718,7 @@ export function Menu({
             ) : (
               <span className="grow">
                 {it.labelLanguage ? (
-                  <bdi className="menu-name" lang={it.labelLanguage.lang} dir={it.labelLanguage.dir}>
+                  <bdi className="directed-title" lang={it.labelLanguage.lang} dir={it.labelLanguage.dir}>
                     {it.label}
                   </bdi>
                 ) : (
@@ -730,7 +730,7 @@ export function Menu({
             {it.badge && !it.description && <span className="badge menu-badge">{it.badge}</span>}
             {it.hint && (
               <span className="hint" dir={it.hintDir}>
-                {it.hint}
+                {it.hintDir ? ltrPath(it.hint) : it.hint}
               </span>
             )}
             {it.action && <span className="menu-action">{it.action}</span>}

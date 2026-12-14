@@ -150,7 +150,7 @@ import { perfCount } from '../lib/perf';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems, collectionPages, indexRowId } from '../lib/collection-pages';
 import { contentLanguage, pageContentLanguage, type ContentLanguage } from '../lib/content-language';
-import { directedText } from '../lib/i18n';
+import { directedText, ltrPath } from '../lib/i18n';
 import { previewAddress, pageAddress, previewPlace } from '../lib/preview-place';
 import { selectCollectionPage, showIndexSettings } from './collection-preview';
 import {
@@ -589,11 +589,13 @@ function LayersSubject({
   subject,
   language,
   shown = subject,
+  tip = directedText(subject, language?.dir),
   menu
 }: {
   subject: string;
-  /** The subject as it is drawn, when part of it is in a language of its own. */
+  /** The subject as it is drawn and as its tooltip says it, when part of it is in a language of its own. */
   shown?: ReactNode;
+  tip?: string;
   /** How the subject reads: a page's title in its own language, an address left to right; else as the editor does. */
   language?: Partial<ContentLanguage>;
   menu: ReturnType<typeof useMenu>;
@@ -613,7 +615,7 @@ function LayersSubject({
   };
   return (
     <h3 className="layers-subject-head">
-      <Tooltip side="right" label={directedText(subject, language?.dir)} clipped>
+      <Tooltip side="right" label={tip} clipped>
         <button
           className="layers-subject"
           {...menu.triggerProps('subject')}
@@ -653,12 +655,15 @@ function PreviewLayers({ path }: { path: string }) {
           subject={place.kind === 'index' ? place.name : path}
           language={place.kind === 'index' ? undefined : { dir: 'ltr' }}
           shown={
-            index && (
+            index ? (
               <>
                 <bdi {...contentLanguage(state.site, index.language)}>{index.title}</bdi> index
               </>
+            ) : (
+              ltrPath(path)
             )
           }
+          tip={index ? `${directedText(index.title, contentLanguage(state.site, index.language).dir)} index` : undefined}
           menu={menu}
         />
       </div>

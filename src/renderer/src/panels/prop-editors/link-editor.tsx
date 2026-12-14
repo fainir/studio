@@ -6,6 +6,7 @@ import { storefrontPath } from '@shared/storefront/routes';
 import { checkPaymentLink, PAYMENT_PRICE_MAX, PAYMENT_PROVIDERS, paymentLinkCaution, priceText, providerList } from '@shared/payment-links';
 import { type PendingEdit, toast, useStore } from '../../store';
 import { pageContentLanguage } from '../../lib/content-language';
+import { ltrPath } from '../../lib/i18n';
 import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
 import { DraftInput, SwitchRow } from '../../components/ui';
@@ -915,7 +916,7 @@ export function PagePicker({
             </span>
             {draft && <span className="badge">Draft</span>}
             <span className="insp-page-route" dir="ltr">
-              {page.route}
+              {ltrPath(page.route)}
             </span>
           </>
         ) : (
@@ -970,14 +971,14 @@ export function PagePicker({
                 onClick={() => choose(p)}
               >
                 <span className="insp-page-name">
-                  <bdi className="insp-page-title" {...pageContentLanguage(state.site, state.pages[p])}>
-                    {state.pages[p].title}
-                  </bdi>
+                  <span className="insp-page-title">
+                    <bdi {...pageContentLanguage(state.site, state.pages[p])}>{state.pages[p].title}</bdi>
+                  </span>
                   {isDraftPage(state, state.pages[p]) && <span className="badge">Draft</span>}
                 </span>
-                <bdi className="insp-page-route" dir="ltr">
-                  {state.pages[p].route}
-                </bdi>
+                <span className="insp-page-route">
+                  <bdi dir="ltr">{ltrPath(state.pages[p].route)}</bdi>
+                </span>
                 {p === value && (
                   <>
                     <Check aria-hidden="true" className="insp-page-check" />

@@ -156,6 +156,7 @@ import { platformKeys } from './CopyPaste';
 import { pageChoices, matchesWords, matchesNear, commandText, exactDetailFirst, isAddress } from '../lib/page-switch';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
 import { contentLanguage, pageContentLanguage, type ContentLanguage } from '../lib/content-language';
+import { ltrPath, ltrText } from '../lib/i18n';
 import { pageAddress, previewPlace, readyMadeIndex } from '../lib/preview-place';
 import { selectCollectionPage } from './collection-preview';
 import { fold, folded } from '@shared/fold';
@@ -2531,11 +2532,13 @@ export function CommandMenu() {
                 const current = c.id === `page:${pageShown}`;
                 // A long title takes the whole first line and its address goes under it, so neither is cut short twice.
                 const stacked = !c.place && !!c.detail && c.label.length - (c.verb?.length ?? 0) + c.detail.length > LONG_ROW;
+                // A page's address, as against a summary: it reads left to right.
+                const path = c.detail?.startsWith('/') ? ltrPath(c.detail) : undefined;
                 const address = !c.place && c.detail && (
-                  <Tooltip label={c.detail} side="top">
+                  <Tooltip label={path ? ltrText(path) : c.detail} side="top">
                     <span className={stacked ? 'cmdk-place cmdk-address' : 'hint cmdk-address'} dir="rtl">
-                      <bdi dir={c.detail.startsWith('/') ? 'ltr' : undefined}>
-                        <Marked text={c.detail} query={q} />
+                      <bdi dir={path ? 'ltr' : undefined}>
+                        <Marked text={path ?? c.detail} query={q} />
                       </bdi>
                     </span>
                   </Tooltip>
@@ -2553,7 +2556,7 @@ export function CommandMenu() {
                         {c.label.slice(c.label.lastIndexOf('”'))}
                       </>
                     ) : c.titleLanguage ? (
-                      <bdi lang={c.titleLanguage.lang} dir={c.titleLanguage.dir}>
+                      <bdi className="directed-title" lang={c.titleLanguage.lang} dir={c.titleLanguage.dir}>
                         <Marked text={c.label.slice(c.verb?.length ?? 0)} query={q} />
                       </bdi>
                     ) : (

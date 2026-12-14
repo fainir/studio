@@ -80,7 +80,7 @@ import { sizeCompareAllowed } from '../lib/size-compare';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems, collectionPages, indexRowId } from '../lib/collection-pages';
 import { contentLanguage, pageContentLanguage, type ContentLanguage } from '../lib/content-language';
-import { directedText } from '../lib/i18n';
+import { directedText, ltrPath } from '../lib/i18n';
 import { collectionLanguage } from '@shared/languages';
 import { selectCollectionPage } from './collection-preview';
 import { templateOwner } from '@shared/template-view';
@@ -1076,6 +1076,11 @@ export function Toolbar() {
       : appRows.current;
   // The place in front, with the glyph that says what it is: the home page, a component, a layout, an entry, SEO.
   const previewedIndex = previewed?.kind === 'index' ? collectionPages(state).get(indexRowId(previewed.collectionId)) : undefined;
+  const placeAddress = previewed?.kind === 'address' || shown?.kind === 'address';
+  // The same name in a tooltip, which is plain text.
+  const placeTip = previewedIndex
+    ? `${directedText(previewedIndex.title, contentLanguage(state.site, previewedIndex.language).dir)} index`
+    : directedText(placeAddress ? ltrPath(placeName) : placeName, placeLanguage.dir);
   const placeGlyph = seo ? (
     <SearchCheck aria-hidden="true" />
   ) : siteSetting ? (
@@ -1108,6 +1113,8 @@ export function Toolbar() {
           <>
             <bdi {...contentLanguage(state.site, previewedIndex.language)}>{previewedIndex.title}</bdi> index
           </>
+        ) : placeAddress ? (
+          ltrPath(placeName)
         ) : (
           placeName
         )}
@@ -1195,7 +1202,7 @@ export function Toolbar() {
             </span>
             {pageMenu ? (
               <Tooltip
-                label={defName ? `Editing ${defName} everywhere` : directedText(placeName, placeLanguage.dir)}
+                label={defName ? `Editing ${defName} everywhere` : placeTip}
                 clipped={!defName}
                 state={defName || layoutName ? 'Switch page' : 'Switch page, or add one'}
               >
@@ -1211,7 +1218,7 @@ export function Toolbar() {
             ) : (
               // A workspace that is not a page (the SEO view, Content) is named here, and has no page list.
               <Tooltip
-                label={seo ? 'The SEO view' : siteSetting ? 'Site settings' : `${directedText(placeName, placeLanguage.dir)}, in Content`}
+                label={seo ? 'The SEO view' : siteSetting ? 'Site settings' : `${placeTip}, in Content`}
                 state={escapeTo ? `Esc goes back to ${escapeTo}` : undefined}
               >
                 <span className="toolbar-page">{place}</span>

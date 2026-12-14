@@ -66,7 +66,7 @@ import { entrySlugProblem } from '@engine/collections';
 import { PageAddressField } from '../components/PageAddressField';
 import { entryNounLower } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
-import { ltrText } from '../lib/i18n';
+import { directedText, ltrPath, ltrText } from '../lib/i18n';
 import {
   allClear,
   ALWAYS_WARNINGS,
@@ -189,7 +189,7 @@ export function SeoPanel() {
       aria-setsize={of}
       className={`seo-row${d.key === chosen ? ' current' : ''}`}
     >
-      <Tooltip label={d.title} state={ltrText(d.address)} skip={untruncated}>
+      <Tooltip label={directedText(d.title, language.dir)} state={ltrText(ltrPath(d.address))} skip={untruncated}>
         <button
           className="seo-open"
           data-seo={d.key}
@@ -200,11 +200,13 @@ export function SeoPanel() {
         >
           <span className="seo-row-title">
             {d.home && <House role="img" aria-label="Home page" />}
-            <span className="ellipsis">{d.title}</span>
+            <span className="ellipsis" lang={language.lang} dir={language.dir}>
+              {d.title}
+            </span>
           </span>
           <span className="seo-row-meta">
             <span className="seo-row-address ellipsis" dir="ltr">
-              {d.address}
+              {ltrPath(d.address)}
             </span>
             {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
             {d.draft ? <span className="badge">Draft</span> : d.scheduled && <span className="badge">Scheduled</span>}
