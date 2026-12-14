@@ -64,6 +64,46 @@ const SURFACES: ReadonlyArray<[StudioBoardSurface, string]> = [
   ['checker', 'Checkerboard']
 ];
 
+/**
+ * How far a list scrolls along one direction to show a card at `start`, `size` long, within the room from `from` to
+ * `to`: as little as does it, and from the card's start when it is longer than the room, where its name is.
+ */
+const revealBy = (start: number, size: number, from: number, to: number) =>
+  start < from || size > to - from ? start - from : Math.max(0, start + size - to);
+
+/**
+ * Bring the cell the canvas shows into view in a grid (#5900), clear of the sticky names and the zoom bar: once for
+ * each `chosen`, which names the grid's variants and the pair shown, so previews prepared again leave the author's
+ * panning alone. Frames grow as their previews load, so it is held there until the author moves the list.
+ */
+function useRevealChosen(list: React.RefObject<HTMLUListElement | null>, chosen: string | null) {
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || chosen === null) return;
+    const reveal = () => {
+      const card = el.querySelector('.studio-board-card.current');
+      if (!card) return;
+      const box = el.getBoundingClientRect();
+      const at = card.getBoundingClientRect();
+      // The room the names and the zoom bar leave: the list's own scroll padding, which keyboard focus keeps too.
+      const pad = getComputedStyle(el);
+      const inset = (side: string) => parseFloat(side) || 0;
+      el.scrollLeft += revealBy(at.left - box.left, at.width, inset(pad.scrollPaddingLeft), el.clientWidth);
+      el.scrollTop += revealBy(at.top - box.top, at.height, inset(pad.scrollPaddingTop), el.clientHeight - inset(pad.scrollPaddingBottom));
+    };
+    reveal();
+    const ro = new ResizeObserver(reveal);
+    for (const child of el.children) ro.observe(child);
+    const moves = ['wheel', 'pointerdown', 'touchstart', 'keydown', 'focusin'];
+    const release = () => {
+      ro.disconnect();
+      for (const type of moves) el.removeEventListener(type, release);
+    };
+    for (const type of moves) el.addEventListener(type, release, { passive: true });
+    return release;
+  }, [list, chosen]);
+}
+
 /** The axes a board can show: those with more than one option to compare. */
 export const boardAxes = (def: Pick<ComponentDefinition, 'variantAxes'>) =>
   axesOf(def).filter(([, a]) => Object.keys(a.options).length > 1);
@@ -176,6 +216,9 @@ export function StudioBoard({
     ro.observe(el);
     return () => ro.disconnect();
   }, [shown]);
+  // Named once the list is measured, so the cell is looked for where it will stand.
+  const current = board?.grid && size.w > 0 ? board.frames.find((f) => f.current) : undefined;
+  useRevealChosen(rowRef, current ? JSON.stringify([def.id, board!.axis, board!.grid!.axis, current.option, current.across]) : null);
   // The board takes focus as it opens, so the keyboard is on its frames rather than the canvas under it. As it closes
   // with focus in it, focus goes back to the way it was opened (the axis's select once a frame is chosen).
   useEffect(() => {
