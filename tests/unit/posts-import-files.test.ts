@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, LinkValue, ProjectState, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { normalizeRichText } from '@engine/values';
+import { normalizeLink, normalizeRichText } from '@engine/values';
 import { validateState } from '@pipeline/validate';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { linkFromTarget, linkToTarget, spanRuns } from '@shared/richtext';
@@ -521,6 +521,8 @@ describe('what the site does with a File block’s two actions (#6191)', () => {
     expect(normalizeRichText('[Guide](document:a_guide?open)', state, 'Body')).toEqual([
       { type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide', open: true } }] }
     ]);
+    expect(normalizeLink('document:a_guide?open', state, 'Link')).toEqual({ type: 'document', target: 'a_guide', open: true });
+    expect(resolveLink(link, { state } as Parameters<typeof resolveLink>[1])).toMatchObject({ newTab: true, mime: 'application/pdf' });
     // A download still takes no tab of its own.
     expect(
       normalizeRichText(
@@ -538,6 +540,17 @@ describe('a File block however its markup is written (#6191)', () => {
     link: () => ({ type: 'document' as const, target: 'a_guide' }),
     wordpress: { footnotes: [] }
   };
+
+  it('opens any kind of file from its title, and keeps a space between links inside a paragraph', () => {
+    const html = `<div class="wp-block-file"><p><a href="${UP}/pack.zip">Pack</a><a href="${UP}/pack.zip" download>Save</a></p></div>`;
+    const body = htmlToRichText(html, opts);
+    expect(links(body)[0]).toEqual(['Pack', { type: 'document', target: 'a_guide', open: true }]);
+    expect(
+      spanRuns(body[0])
+        .flat()
+        .map((s) => s.text)
+    ).toEqual(['Pack', ' ', 'Save']);
+  });
 
   it('keeps both actions when the classic editor wraps them in a paragraph, and a named download downloads', () => {
     const html = `<div class="wp-block-file"><p><a href="${UP}/guide.pdf" target="_blank">Guide</a><a href="${UP}/guide.pdf" download="visitor.pdf">Save</a></p></div>`;

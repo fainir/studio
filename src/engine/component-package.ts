@@ -173,6 +173,8 @@ const isSiteLink = (v: unknown, inText = false): boolean =>
   typeof v.target === 'string' &&
   (v.rel === undefined || Array.isArray(v.rel)) &&
   (v.count === undefined || isRecord(v.count)) &&
+  // And its `open` is a yes or no: an object with any other is the author's own settings.
+  (v.open === undefined || typeof v.open === 'boolean') &&
   (v.term === undefined || (isRecord(v.term) && typeof v.term.taxonomy === 'string' && typeof v.term.id === 'string')) &&
   Object.keys(v).every((k) =>
     (inText

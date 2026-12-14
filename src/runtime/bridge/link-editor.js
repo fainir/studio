@@ -375,7 +375,7 @@ export function linkChecked(payload) {
   const rels = web ? authoredRels(was) : [];
   const event = web ? was.getAttribute(LINK_EVENT_ATTR) : null;
   // A link that opened a file still opens the one at its new address; an address that is no file ignores this.
-  const type = one && href.startsWith('/') ? was.getAttribute('type') : null;
+  const type = one && href.startsWith('/') && !was.hasAttribute('download') ? was.getAttribute('type') : null;
   closeLinkEditor(true);
   document.execCommand('createLink', false, href);
   const sel = getSelection();
