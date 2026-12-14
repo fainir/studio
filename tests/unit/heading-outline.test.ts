@@ -1118,7 +1118,12 @@ describe('headings as the generated site renders them', () => {
     // tablets alone; and a heading below them that skips a level, shown on desktops and up.
     withHeadings(s, home, [
       { id: 'n_a', tag: 'h1', text: 'First hero', styles: { phone: { hidden: true } } },
-      { id: 'n_b', tag: 'h1', text: 'Second hero', styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } } },
+      {
+        id: 'n_b',
+        tag: 'h1',
+        text: 'Second hero',
+        styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } }
+      },
       { id: 'n_c', tag: 'h3', text: 'Then, at full size', styles: { base: { hidden: true }, desktop: { hidden: false } } }
     ]);
     const rows = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
