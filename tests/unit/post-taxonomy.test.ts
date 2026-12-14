@@ -136,6 +136,18 @@ describe('adding a term', () => {
     ).toMatchObject({ termId: 'kyoto-trip' });
   });
 
+  it('treats canonically equivalent spellings as one name, and keeps accent-free names apart', () => {
+    for (const taxonomyId of ['categories', 'tags']) {
+      const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label: 'Caf\u00e9' });
+      expect(refused(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label: 'Cafe\u0301' })).toMatch(
+        /already a term called “Caf\u00e9”/
+      );
+      expect(result(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label: 'Cafe' })).toMatchObject({
+        termId: 'cafe-2'
+      });
+    }
+  });
+
   it('refuses a name another term of the grouping has, an ID that is taken, and a grouping the collection lacks', () => {
     const s = blog();
     expect(refused(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'NEWS' })).toMatch(

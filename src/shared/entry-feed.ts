@@ -17,7 +17,8 @@ import {
   entryTitleKey,
   findEntry,
   isDraftEntry,
-  siteEntries
+  siteEntries,
+  termNameKey
 } from './collections';
 import { cardPicture, entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
 
@@ -164,7 +165,7 @@ export function termNamed(collection: Collection, taxonomy: string, wanted: stri
   if (own(terms, wanted)) return wanted;
   const key = wanted.toLowerCase();
   return Object.keys(terms).find(
-    (id) => id.toLowerCase() === key || (typeof terms[id]?.label === 'string' && terms[id].label.trim().toLowerCase() === key)
+    (id) => id.toLowerCase() === key || (typeof terms[id]?.label === 'string' && termNameKey(terms[id].label) === termNameKey(wanted))
   );
 }
 
@@ -185,7 +186,9 @@ export function termsNamed(collection: Collection, taxonomy: string, wanted: str
       .split(',')
       .map((w) => w.trim())
       .join(',')
-      .toLowerCase();
+      .normalize('NFC')
+      .toLowerCase()
+      .normalize('NFC');
   // As termNamed reads one: an exact ID first, then the first term, in order, whose ID or label it is (ignoring case).
   const byName = new Map<string, string>();
   let longest = 1;
@@ -194,7 +197,7 @@ export function termsNamed(collection: Collection, taxonomy: string, wanted: str
     for (const name of [id.toLowerCase(), label.trim() ? norm(label) : '']) if (name && !byName.has(name)) byName.set(name, id);
     longest = Math.max(longest, label.split(',').length);
   }
-  const named = (run: string) => (Object.hasOwn(terms, run) ? run : byName.get(run.toLowerCase()));
+  const named = (run: string) => (Object.hasOwn(terms, run) ? run : byName.get(termNameKey(run)));
   // A label may hold a comma itself ("Arts, Culture"): the longest run of pieces that names a term is taken first.
   const pieces = wanted.split(',').map((w) => w.trim());
   const found = new Set<string>();
