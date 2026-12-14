@@ -112,6 +112,8 @@ describe('terms named in another script', () => {
     s = run(s, valid({ type: 'collection.update', collectionId: 'posts', termSearch: search }));
     s = run(s, valid({ type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'tags', termId: id, label: `${label} b` }));
     const renamed = Object.keys(s.collections.posts.settings.taxonomies.tags.terms).find((t) => t.includes('𠮷'))!;
+    expect(renamed).toBe(`${id}-b`);
+    expect(s.collections.posts.settings.taxonomies.tags.terms[renamed]).toMatchObject({ label: `${label} b` });
     s = run(s, valid({ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: renamed }));
     expect(Object.keys(s.collections.posts.settings.taxonomies.tags.terms).some((t) => t.includes('𠮷'))).toBe(false);
   });
