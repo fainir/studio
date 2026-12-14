@@ -44,8 +44,9 @@ import {
   showsWithGoogle,
   type MapPlaceProp
 } from '@shared/map';
-import { isEmbedContract, embedBookingDefaults, embedBookingOps, embedFieldNotes, calendlyLink } from '@shared/embed';
+import { isEmbedContract, embedBookingDefaults, embedBookingOps, embedFieldNotes, calendlyLink, calcomLink } from '@shared/embed';
 import { CalendlyOptions } from './calendly-options';
+import { CalcomOptions } from './calcom-options';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
 import { scopeForWidth, placementStyleControls, partStacksInCode } from '@shared/styles';
@@ -924,8 +925,9 @@ export function InstanceInspector({
       `Show ${subjectWords(state, here)} with Google Maps`
     );
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
-  // A Calendly address, widget or frame code is kept as the scheduling link it names (#5780), once the field is left.
-  const storedEmbed = (value: unknown) => calendlyLink(value) ?? value;
+  // A Calendly address, widget or frame code is kept as the scheduling link it names (#5780), and Cal.com's booking link
+  // or inline embed code as its booking link with the settings it gives (#5782), once the field is left.
+  const storedEmbed = (value: unknown) => calendlyLink(value) ?? calcomLink(value) ?? value;
   // A booking calendar a preset recognises (#5769) is offered the height its month and times need, in place of an
   // aspect ratio that crops it, in one step, where the placement can choose it (Content mode protects the shape).
   const booking = embed && !readOnly && !inContentMode ? embedBookingDefaults(def, node.props) : null;
@@ -1366,6 +1368,13 @@ export function InstanceInspector({
       </Section>
       {embed && !readOnly && !inContentMode && (
         <CalendlyOptions
+          url={node.props.url ?? def.properties.url?.default}
+          level={LEVEL}
+          onChange={(url, edit) => claim('url', {}, () => set('url', url, edit))}
+        />
+      )}
+      {embed && !readOnly && !inContentMode && (
+        <CalcomOptions
           url={node.props.url ?? def.properties.url?.default}
           level={LEVEL}
           onChange={(url, edit) => claim('url', {}, () => set('url', url, edit))}
