@@ -2463,6 +2463,17 @@ describe('update_site_brand', () => {
     expect(String(session.state.tokens.overrides['font.body'])).toMatch(/^'Lora Variable', .*serif$/);
   });
 
+  it('never makes a redirect out to be an imported site’s (#5961)', async () => {
+    const add = { type: 'redirect.add', from: '/salt/', to: '/about/', oldUrl: 'https://old.example/salt/' };
+    const { session, adapter, run } = await setup([
+      () => [call('t1', 'apply_operations', { expectedRevision: session.revision, operations: [add] })],
+      () => finish()
+    ]);
+    await run('Across the whole site, send the old address /salt/ to About');
+    expect(JSON.stringify(lastResult(adapter.requests[1]).error)).toMatch(/does not take an oldUrl/);
+    expect(session.state.site.redirects).toBeUndefined();
+  });
+
   it('refuses a type scale it does not have, naming the field, and changes nothing', async () => {
     const { session, adapter, run } = await setup([
       () => [call('t1', 'update_site_brand', { headingFont: 'Lora', typeScale: 'huge' })],

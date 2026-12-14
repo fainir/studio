@@ -3,9 +3,9 @@
  * keep working whichever folder the website is then published in, and come back whenever the website can answer them.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
@@ -16,6 +16,7 @@ import { validateState } from '@pipeline/validate';
 import { publishedState } from '@engine/published-state';
 import { generateHostRedirects } from '@generator/host-redirects';
 import { redirectsRead } from '../../src/agent/context';
+import { readProject, stateToDocs } from '../../src/main/project/documents';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 
@@ -31,22 +32,22 @@ function item(id: number, type: string, link: string, title: string, rest = ''):
   return `<item><title>${title}</title><link>${link}</link><dc:creator>rose</dc:creator><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_type>${type}</wp:post_type><wp:post_date>2025-01-01 00:00:00</wp:post_date><content:encoded><![CDATA[<p>Salt and smoke.</p>]]></content:encoded>${rest}</item>`;
 }
 
-async function source() {
+async function source(OLD_SITE = OLD) {
   const file = join(scratch, 'export.xml');
   const terms =
     '<category domain="category" nicename="field-notes"><![CDATA[Field Notes]]></category><category domain="post_tag" nicename="salt"><![CDATA[Salt]]></category>';
   writeFileSync(
     file,
-    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD}/</wp:base_site_url><wp:base_blog_url>${OLD}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', `${OLD}/2025/01/01/first-supper/`, 'First supper', terms)}${item(2, 'page', `${OLD}/suppliers/`, 'Suppliers')}${item(3, 'post', `${OLD}/newsletter/second-supper/`, 'Second supper', terms)}</channel></rss>`
+    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', `${OLD_SITE}/2025/01/01/first-supper/`, 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', `${OLD_SITE}/newsletter/second-supper/`, 'Second supper', terms)}</channel></rss>`
   );
   return readWordPress(file, {}, () => undefined, undefined, true);
 }
 
 /** The project once the export is imported into `state`, each operation checked as the app checks it. */
-async function imported(state = site()): Promise<ProjectState> {
-  const plan = selectPlan(planPostImport(state, await source(), '2026-11-24'), 'skip');
+async function imported(state = site(), from = OLD): Promise<ProjectState> {
+  const plan = selectPlan(planPostImport(state, await source(from), '2026-11-24'), 'skip');
   expect(plan.problems).toEqual([]);
-  expect(plan.posts.map((p) => p.lostAddress)).toEqual([undefined, undefined]);
+  if (from === OLD && !state.site.baseUrl) expect(plan.posts.map((p) => p.lostAddress)).toEqual([undefined, undefined]);
   const operations = planOperations(plan, new Map()).map((op) => {
     const v = validateOperation(op);
     expect(v).toMatchObject({ ok: true });
@@ -177,6 +178,158 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     const out = run(s, { type: 'redirect.update', from: '/salty/', to: '/about/' });
     expect(redirectFrom(out, '/newsletter/tag/salt/').from).toBe('/tag/salt/');
     expect(rulesOf(out)).toContain('/newsletter/tag/salt/ /newsletter/about/ 301');
+  });
+
+  it('keeps what the website could not answer yet at the import, for the Public URL that can', async () => {
+    const all = [...BOOKMARKS.map(([from, to]) => [from, to]), ['/newsletter/suppliers/', '/suppliers/']];
+    // Imported while the Public URL named another folder: each is set aside at once.
+    const elsewhere = await imported(publish(site(), 'https://harbourkitchen.example/library'));
+    expect(elsewhere.site.redirects!.map((r) => r.from).sort()).toEqual(
+      all.map(([from]) => `https://harbourkitchen.example${from}`).sort()
+    );
+    expect(elsewhere.site.redirects!.every(isParkedRedirect)).toBe(true);
+    for (const [from, to] of BOOKMARKS) expect(rulesOf(publish(elsewhere, OLD))).toContain(`${from} /newsletter${to} 301`);
+    for (const [from, to] of all) expect(rulesOf(publish(elsewhere, 'https://harbourkitchen.example'))).toContain(`${from} ${to} 301`);
+    // Kept once, as the author has it since, when an import brings it again.
+    const again = { from: `${OLD}/feed/`, oldUrl: `${OLD}/feed/` };
+    const sent = run(elsewhere, { type: 'redirect.update', from: again.from, to: '/about/' });
+    expect(run(sent, { type: 'redirect.add', to: '/contact/', ...again }).site.redirects).toEqual(sent.site.redirects);
+
+    // A folder no address of the website can have in it, though a Public URL can.
+    const odd = 'https://harbourkitchen.example/my_blog';
+    const s = publish(await imported(site(), odd), odd);
+    for (const [from, to] of BOOKMARKS.slice(0, 5))
+      expect(rulesOf(s)).toContain(`${from.replace('/newsletter', '/my_blog')} /my_blog${to} 301`);
+    expect(errors(s)).toEqual([]);
+  });
+
+  it('works at a draft page’s address until it is published, whichever came first', async () => {
+    const draft: EditOperation = { type: 'page.create', pageId: 'pg_salt0001', title: 'Salt', route: '/tag/salt/', draft: true };
+    const url: EditOperation = { type: 'site.update', baseUrl: OLD };
+    for (const batch of [
+      [draft, url],
+      [url, draft]
+    ]) {
+      const s = run(await imported(), ...batch);
+      expect(rulesOf(s)).toContain('/newsletter/tag/salt/ /newsletter/blog/tag/salt/ 301');
+      const live = run(s, { type: 'page.update', pageId: 'pg_salt0001', draft: false });
+      expect(isParkedRedirect(redirectFrom(live, '/newsletter/tag/salt/'))).toBe(true);
+      expect(errors(live)).toEqual([]);
+    }
+  });
+
+  it('keeps following its archive, and whom it was kept for, through moves and renames while set aside', async () => {
+    const s = publish(await imported(), OLD);
+    // The collection moves to the very address an imported one had, and away again.
+    const there = run(s, { type: 'collection.update', collectionId: 'posts', route: '/category/' });
+    const back = run(there, { type: 'collection.update', collectionId: 'posts', route: '/journal/' });
+    expect(rulesOf(publish(back, 'https://harbourkitchen.example'))).toContain(
+      '/newsletter/category/field-notes/ /journal/category/field-notes/ 301'
+    );
+    // One at the very page a collection comes to have is its archive's address again, and an old one elsewhere.
+    const moved = run(
+      s,
+      { type: 'collection.update', collectionId: 'posts', route: '/journal/' },
+      {
+        type: 'redirect.add',
+        from: '/diary/category/field-notes/',
+        to: '/journal/category/field-notes/',
+        archiveOf: 'posts',
+        oldUrl: `${OLD}/diary/category/field-notes/`
+      }
+    );
+    const diary = run(moved, { type: 'collection.update', collectionId: 'posts', route: '/diary/' });
+    expect(isParkedRedirect(redirectFrom(diary, '/newsletter/diary/category/field-notes/'))).toBe(true);
+    expect(rulesOf(publish(diary, 'https://harbourkitchen.example'))).toContain(
+      '/newsletter/diary/category/field-notes/ /diary/category/field-notes/ 301'
+    );
+    // One set aside, sent to another page of the archive, is still the archive's.
+    const aside = publish(s, 'https://harbourkitchen.example/library');
+    const { from } = redirectFrom(aside, '/newsletter/author/rose/');
+    const edited = run(aside, { type: 'redirect.update', from, to: '/blog/category/field-notes/' });
+    expect(redirectFrom(edited, '/newsletter/author/rose/')).toMatchObject({ archiveOf: 'posts' });
+    expect(rulesOf(publish(edited, OLD))).toContain('/newsletter/author/rose/ /newsletter/blog/category/field-notes/ 301');
+  });
+
+  it('goes to what replaces a removed post, once, though the post took its old address back first', async () => {
+    const s = publish(await imported(), OLD);
+    const move = run(s, { type: 'collection.update', collectionId: 'posts', route: '/newsletter/' });
+    const post = Object.values(move.collections.posts.entries).find((e) => e.title === 'Second supper')!;
+    expect(isParkedRedirect(redirectFrom(move, '/newsletter/newsletter/second-supper/'))).toBe(true);
+    const about = Object.values(move.pages).find((p) => p.route === '/about/')!;
+    const gone = run(move, { type: 'entry.remove', collectionId: 'posts', entryId: post.id, replacementPageId: about.id });
+    expect(gone.site.redirects!.filter((r) => r.from === '/newsletter/second-supper/')).toEqual([
+      { from: '/newsletter/second-supper/', custom: true, pageId: about.id, oldUrl: `${OLD}/newsletter/second-supper/` }
+    ]);
+    // In one batch: the address it took back is not kept a second time, for a redirect no import knows.
+    const at = (s: ProjectState) => s.site.redirects!.filter((r) => r.oldUrl === undefined);
+    const first = Object.values(s.collections.posts.entries).find((e) => e.title === 'First supper')!;
+    const alias = run(s, { type: 'redirect.add', from: '/blog/supper/', entryId: first.id, oldUrl: `${OLD}/blog/supper/` });
+    const once = run(
+      alias,
+      { type: 'entry.update', collectionId: 'posts', entryId: first.id, slug: 'supper' },
+      { type: 'entry.remove', collectionId: 'posts', entryId: first.id, replacementPageId: about.id }
+    );
+    expect(at(once).filter((r) => r.from === '/blog/supper/')).toEqual([]);
+    expect(redirectFrom(once, '/newsletter/blog/supper/')).toMatchObject({ from: '/blog/supper/', pageId: about.id });
+  });
+
+  it('goes with the published project while what it leads to does', async () => {
+    const s = run(publish(await imported(), 'https://harbourkitchen.example/library'), {
+      type: 'page.create',
+      pageId: 'pg_draft001',
+      title: 'Draft',
+      route: '/draft/',
+      draft: true
+    });
+    const live = publishedState(s);
+    expect(live).not.toBe(s);
+    expect(live.site.redirects).toEqual(s.site.redirects);
+    const first = Object.values(s.collections.posts.entries).find((e) => e.title === 'First supper')!;
+    const held = publishedState(run(s, { type: 'entry.update', collectionId: 'posts', entryId: first.id, draft: true }));
+    expect(held.site.redirects!.some((r) => r.entryId === first.id)).toBe(false);
+    // And, working, through a published project worked out without its drafts.
+    const working = publishedState(publish(s, OLD));
+    expect(redirectFrom(working, '/newsletter/tag/salt/').from).toBe('/tag/salt/');
+  });
+
+  it('is put right as a project whose Public URL was changed on disk is read', async () => {
+    const dir = mkdtempSync(join(scratch, 'project-'));
+    const before = await imported();
+    for (const [path, text] of stateToDocs(before)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    const file = join(dir, 'siteorigin/site.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), baseUrl: OLD }));
+    expect(rulesOf((await readProject(dir)).state)).toContain('/newsletter/feed/ /newsletter/rss.xml 301');
+  });
+
+  it('never comes back to lead to its own whole address', async () => {
+    const aside = publish(await imported(), 'https://harbourkitchen.example/library');
+    const { from } = redirectFrom(aside, '/newsletter/tag/salt/');
+    const s = run(aside, { type: 'redirect.update', from, to: `${OLD}/tag/salt/` }, { type: 'site.update', baseUrl: OLD });
+    expect(rulesOf(s).filter((l) => l.startsWith('/newsletter/tag/salt/ '))).toEqual([]);
+  });
+
+  it('reads a whole address as an address, or not at all', () => {
+    const at = (oldUrl: unknown, baseUrl = '') => oldUrlOnSite({ baseUrl }, oldUrl);
+    expect(at('https://old.example/%E5%A1%A9/')).toBe('/塩/');
+    expect(at('https://old.example/Blog/Salt/', 'https://old.example/Blog')).toBe('/salt/');
+    expect(at('https://old.example/Blog/Salt/', 'https://old.example/blog')).toBeNull();
+    for (const bad of [
+      7,
+      '/salt/',
+      'https://old.example',
+      'https://old.example/?p=1',
+      'https://old.example/a/#b',
+      'https://old.example/%ZZ/',
+      'https://me:pw@old.example/a/'
+    ])
+      expect(at(bad)).toBeNull();
+    const damaged = site();
+    damaged.site.redirects = [{ from: '/salt/', to: '/about/', oldUrl: 'https://old.example/%ZZ/' }];
+    expect(errors(damaged).map((d) => d.code)).toEqual(['REDIRECT_INVALID']);
   });
 
   it('refuses a whole address that is not the one kept, and leaves a site at its domain’s root as it was', async () => {

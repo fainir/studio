@@ -33,6 +33,7 @@ import { formatRefusal, isOtherFormat } from '@shared/format';
 import { FolderPass, inBatches, passPerTurn, readIfExists, safeJoinLooking, toJson } from './fsutil';
 import { perf } from '../perf';
 import { isFrozenThrough } from '@engine/draft';
+import { settleOldUrls } from '@engine/old-urls';
 import { sameValue } from '@shared/same';
 import type { CloudCopy } from '@shared/api';
 
@@ -502,7 +503,10 @@ export async function readProject(dir: string, opts: ReadOptions = {}): Promise<
   const readWith = async (pass?: FolderPass): Promise<ReadProject> => {
     const raw = new Map<string, string>();
     const cloudCopies: CloudCopy[] = [];
-    return { state: await readStoredState(dir, opts, raw, cloudCopies, pass), raw, cloudCopies };
+    const state = await readStoredState(dir, opts, raw, cloudCopies, pass);
+    // A Public URL changed on disk (by hand, or by a merge) moves the imported old addresses as one changed here does.
+    if (!opts.only) settleOldUrls(state);
+    return { state, raw, cloudCopies };
   };
   // The folders on the way to the documents are checked once for the whole read, each document's own file every time.
   // Should a folder it trusted have changed by the end, whatever the read came to is dropped and it is made again with

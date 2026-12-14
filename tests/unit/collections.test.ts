@@ -1671,6 +1671,7 @@ describe('an imported post keeps its old address (#399)', () => {
     expect(() => create(blog(), '/')).toThrow(/the Home page keeps its own address/);
     // Deeper than an address of the website's own can be, as a dated permalink in a folder is (#5961), but never past any old one's.
     expect(create(blog(), '/2019/03/01/a/b/').state.site.redirects).toEqual([{ from: '/2019/03/01/a/b/', entryId: 'en_import' }]);
+    expect(create(blog(), '/2019/03/01/a/b/c/d/').state.site.redirects).toHaveLength(1);
     expect(() => create(blog(), '/2019/03/01/a/b/c/d/e/')).toThrow(/levels/);
     expect(() => create(blog(), '/blog/winter-workshop/')).toThrow(/its own address/);
     expect(() => create(blog(), '/about/')).toThrow(/already the address of the page/);

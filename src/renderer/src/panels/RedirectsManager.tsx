@@ -373,7 +373,7 @@ export function RedirectsFields({
     if (!words) return true;
     const where = destination(state, entryById, r, live.get(r.from));
     return (
-      [r.from, where.title, where.path, where.gone].some((t) => t?.toLowerCase().includes(words)) ||
+      [r.from, r.oldUrl, where.title, where.path, where.gone].some((t) => t?.toLowerCase().includes(words)) ||
       (!!wordsPath && [r.from, where.path?.startsWith('/') ? where.path : undefined].some((t) => t?.toLowerCase().includes(wordsPath)))
     );
   };

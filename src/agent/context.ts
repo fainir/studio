@@ -412,7 +412,7 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
     const row: Record<string, unknown> = {
       from: rule.from,
       ...(rule.pageId !== undefined ? { pageId: rule.pageId } : rule.entryId !== undefined ? { entryId: rule.entryId } : { to: rule.to }),
-      source: kept ? 'published' : rule.custom ? 'author' : 'move',
+      source: kept ? 'published' : rule.oldUrl !== undefined ? 'import' : rule.custom ? 'author' : 'move',
       ...(rule.temporary ? { temporary: true } : {}),
       ...(rule.archiveOf !== undefined ? { archiveOf: rule.archiveOf } : {})
     };

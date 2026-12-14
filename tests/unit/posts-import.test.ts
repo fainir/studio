@@ -7667,6 +7667,7 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     const deep = await at('/company/about/regions/africa/team/');
     expect(deep.post.redirectFrom).toBe('/company/about/regions/africa/team/');
     expect(redirectRecords(commit(posted, deep.again, 'update').after).map((r) => r.from)).toContain('/company/about/regions/africa/team/');
+    expect((await at('/a/b/c/d/e/f/team/')).post.redirectFrom).toBe('/a/b/c/d/e/f/team/');
     const tooDeep = await at('/a/b/c/d/e/f/g/team/');
     expect(tooDeep.post.redirectFrom).toBeUndefined();
     expect(tooDeep.post.lostAddress).toBe('/a/b/c/d/e/f/g/team/');

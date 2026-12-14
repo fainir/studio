@@ -3,7 +3,7 @@
  * every address held once across pages, old page addresses, collections and entries; links to entries kept or
  * pointed elsewhere when an entry goes; pictures and links in entries pointing at things that exist.
  */
-import { oldEntryAddressProblem, redirectTargetKey, splitRedirectTarget, withoutAddress } from '@shared/redirects';
+import { oldEntryAddressProblem, oldUrlOnSite, redirectTargetKey, splitRedirectTarget, withoutAddress } from '@shared/redirects';
 import { isLinkedFileKind } from '@shared/document-files';
 import type {
   ArchiveDates,
@@ -466,8 +466,12 @@ function releaseArchiveAddresses(
     if (!only) return !isTermArchiveAddress(prefix, from, folders) || (typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`));
     return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
   };
-  const rest = list.filter((r) => !(r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to)));
-  if (rest.length !== list.length) setKeptAddresses(state, rest);
+  const taken = (r: SiteRedirect) => r?.archiveOf === collectionId && typeof r.from === 'string' && takes(r.from, r.to);
+  if (list.some(taken))
+    setKeptAddresses(
+      state,
+      list.flatMap((r) => (taken(r) ? withoutAddress(r) : [r]))
+    );
 }
 
 /** The key an old address of collection `collectionId`'s archive is known by in ArchivesAtStart: its ID and the address in lowercase. */
@@ -562,15 +566,8 @@ function keepArchiveAddresses(
   // An address an export delivered for the archive, with a page of it there as it moved, follows that page, as any
   // delivered address does: an old address kept there behind it for a term that had it before (#5734) gives way.
   const shown = new Set(before.filter((p) => !p.authorId).map((p) => p.route.toLowerCase()));
-  const list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
-    if (r?.archiveOf !== collectionId || typeof r.to !== 'string') return [r];
-    if (
-      typeof r.from === 'string' &&
-      shown.has(r.from.toLowerCase()) &&
-      isTermArchiveAddress(from, r.from, read) &&
-      publishedArchiveAt(state, r.from) === collectionId
-    )
-      return withoutAddress(r);
+  const follow = (r: SiteRedirect): SiteRedirect[] => {
+    if (typeof r.to !== 'string') return [r];
     // One leading to a page of the archive at the old address, or kept at one while the archive was off there. Its
     // query and section go with it.
     const target = splitRedirectTarget(r.to);
@@ -580,6 +577,17 @@ function keepArchiveAddresses(
     if (to.toLowerCase() === r.from.toLowerCase()) return archived ? withoutAddress({ ...r, to: to + target.query + target.hash }) : [r];
     const occupied = held ?? (gone(rest) ? (index ??= routeIndex(state)) : undefined);
     return occupied?.(to, { collectionId }) ? [r] : [{ ...r, to: to + target.query + target.hash }];
+  };
+  const list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
+    if (r?.archiveOf !== collectionId || typeof r.to !== 'string') return [r];
+    const gives =
+      typeof r.from === 'string' &&
+      shown.has(r.from.toLowerCase()) &&
+      isTermArchiveAddress(from, r.from, read) &&
+      publishedArchiveAt(state, r.from) === collectionId;
+    // An imported old site's is set aside (#5961), still following the page it leads to.
+    if (gives) return withoutAddress(r).flatMap(follow);
+    return follow(r);
   });
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   const visited = before.length ? atStart?.get() : undefined;
@@ -637,8 +645,7 @@ function keepArchiveAddresses(
       from: route,
       to: to + target.query + target.hash,
       archiveOf: collectionId,
-      ...(was?.temporary ? { temporary: true as const } : {}),
-      ...(was?.oldUrl !== undefined ? { oldUrl: was.oldUrl } : {})
+      ...(was?.temporary ? { temporary: true as const } : {})
     });
   }
   const replaced = new Set(moves.map((m) => m.from));
@@ -650,7 +657,10 @@ function keepArchiveAddresses(
     list.splice(
       0,
       list.length,
-      ...list.filter((r) => !(r?.archiveOf === collectionId && typeof r.to === 'string' && freed.has(r.from?.toLowerCase()))),
+      // An imported old site's there is set aside, for the visitors it was kept for (#5961).
+      ...list.flatMap((r) =>
+        r?.archiveOf === collectionId && typeof r.to === 'string' && freed.has(r.from?.toLowerCase()) ? withoutAddress(r) : [r]
+      ),
       ...taken
     );
   }
@@ -770,12 +780,11 @@ export function keepAuthorArchiveAddresses(state: ProjectState, authorId: string
       const held = (destination ??= routeIndex(state))(to, { collectionId: collectionId! });
       if (held && !(held.kind === 'redirect' && 'archiveOf' in held && held.archiveOf === collectionId)) continue;
     }
-    // An imported old site's address kept there goes on being that one's (#5961).
-    const was = list.find((r) => alias(r) && r.archiveOf === collectionId && r.from.toLowerCase() === route);
-    moves.push({ from: route, to, archiveOf: collectionId!, ...(was?.oldUrl !== undefined ? { oldUrl: was.oldUrl } : {}) });
+    moves.push({ from: route, to, archiveOf: collectionId! });
   }
   const replaced = new Set(moves.map((m) => `${m.archiveOf}\n${m.from}`));
-  list = list.filter((r) => !(alias(r) && replaced.has(`${r.archiveOf}\n${r.from.toLowerCase()}`)));
+  // An imported old site's there is set aside, for the visitors it was kept for (#5961).
+  list = list.flatMap((r) => (alias(r) && replaced.has(`${r.archiveOf}\n${r.from.toLowerCase()}`) ? withoutAddress(r) : [r]));
   const owner = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   for (const m of moves) if (!owner(m.from!)) list.push(m);
   // Old addresses that now lead round into each other (two authors who swapped slugs) give way: one an archive page
@@ -2611,7 +2620,9 @@ export function entryRemove(
     );
     if (heir) for (const from of delivered) rest.push({ from, ...heir });
     if (reclaimed && heir) {
-      rest.push({ from: current!, ...heir });
+      // One an imported old site had there comes back to it by itself (#5961).
+      if (!rest.some((r) => r?.oldUrl !== undefined && oldUrlOnSite(state.site, r.oldUrl)?.toLowerCase() === current!.toLowerCase()))
+        rest.push({ from: current!, ...heir });
       handed.push(current!);
     }
     setKeptAddresses(state, rest);

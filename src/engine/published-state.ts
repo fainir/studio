@@ -1,7 +1,7 @@
 import type { PageDoc, ProjectState, Collection, EntryDoc, SiteRedirect } from '@shared/types';
-import { redirectRecords, resolveRedirects, type OverruledRedirect } from '@shared/redirects';
+import { isParkedRedirect, redirectRecords, resolveRedirects, type OverruledRedirect } from '@shared/redirects';
 import { archivePages } from '@shared/archives';
-import { isDraftEntry } from '@shared/collections';
+import { findEntry, isDraftEntry } from '@shared/collections';
 import { liveShell } from './tree';
 import { creditedAuthorIds, projectAuthors } from '@shared/authors';
 
@@ -53,6 +53,15 @@ export function publishedState(state: ProjectState): ProjectState {
       }
     ];
   });
+  // An imported old address set aside (#5961) is no redirect of the website, but goes with the project while what it
+  // leads to does.
+  for (const r of redirectRecords(state))
+    if (
+      isParkedRedirect(r) &&
+      (r.pageId === undefined || (Object.hasOwn(state.pages, r.pageId) && !drafts.has(r.pageId))) &&
+      (r.entryId === undefined || !unpublished(findEntry(state, r.entryId)?.entry))
+    )
+      redirects.push(r);
   const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)), ...(shell ? { shell } : {}) };
   if (redirects.length) site.redirects = redirects;
   else delete site.redirects;

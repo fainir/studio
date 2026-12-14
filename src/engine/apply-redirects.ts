@@ -15,6 +15,7 @@ import {
   destinationPath,
   destinationProblem,
   oldUrlOnSite,
+  isParkedRedirect,
   libraryFileAt,
   oldAddressNamed,
   redirectRecord,
@@ -252,8 +253,46 @@ function leadsToArchiveOf(state: ProjectState, collectionId: string, from: strin
   );
 }
 
+/**
+ * Whether collection `collectionId` may keep `r` at `from`, inside its archive folders, as redirect.add has it: an alias
+ * of its own where it never generates a page, an author's old address, or a term's the archive has given up.
+ */
+export function keepsInArchive(state: ProjectState, collectionId: string, r: SiteRedirect, from: string): boolean {
+  if (r.archiveOf !== collectionId) return false;
+  const c = state.collections[collectionId];
+  return (
+    !isArchiveAddressOf(c, from) ||
+    (typeof c.settings.route === 'string' && authorArchiveTail(c.settings.route, from) !== null) ||
+    (!!vacantArchiveAddress(state, collectionId, from) && leadsToArchiveOf(state, collectionId, from, r.to))
+  );
+}
+
+/**
+ * Keep an old address of an imported site the website can't answer now, set aside by its whole address (#5961): one
+ * outside the folder the website is published in, say. It comes to its own address once the website can (settleOldUrls).
+ */
+function redirectAside(state: ProjectState, op: Op<'redirect.add'>, oldUrl: string): OpResult {
+  const target = redirectTarget(state, op, oldUrl);
+  if (op.archiveOf !== undefined) {
+    const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
+    if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path))
+      fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
+  }
+  const temporary = op.temporary ? { temporary: true as const } : {};
+  const archiveOf = op.archiveOf !== undefined ? { archiveOf: op.archiveOf } : {};
+  appendRedirect(state, { from: oldUrl, custom: true, ...target, ...temporary, ...archiveOf, oldUrl } as SiteRedirect);
+  return { from: oldUrl, ...target, ...temporary };
+}
+
 /** Keep an old address working: an author's own redirect, refused at an address the site already has. */
 export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
+  if (op.oldUrl !== undefined) {
+    // One the site keeps already (the same site imported again) stays as it is, wherever the author sent it since.
+    const list: unknown = state.site.redirects;
+    const was = Array.isArray(list) ? (list as SiteRedirect[]).find((r) => r?.oldUrl === op.oldUrl) : undefined;
+    if (was) return { from: was.from };
+    if (op.from === op.oldUrl) return redirectAside(state, op, op.oldUrl);
+  }
   const from = typedOldPath(op.from);
   if (from === '/') fail('The Home page address cannot send visitors elsewhere.', AT_OLD_ADDRESS);
   const err = redirectSourceProblem(from);
@@ -381,8 +420,13 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   if (ownFolder && target.to !== undefined && (was.to === undefined || redirectTargetKey(target.to) !== redirectTargetKey(was.to)))
     refuseAuthorPage(state, state.collections[owner.collectionId], was.from, target.to);
   const sameArchivePage = target.to !== undefined && was.to !== undefined && redirectTargetKey(target.to) === redirectTargetKey(was.to);
+  // One set aside is in no folder now: it stays the collection's while it leads to that collection's archive.
+  const asideIn = isParkedRedirect(was) && was.archiveOf !== undefined ? own(state.collections, was.archiveOf) : undefined;
+  const ownAside = !!asideIn && target.to !== undefined && isArchiveAddressOf(asideIn, splitRedirectTarget(target.to).path);
   const archiveOf =
-    was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};
+    was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder || ownAside)
+      ? { archiveOf: was.archiveOf }
+      : {};
   const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
   // One a term's rename kept stays its grouping's while it leads into that grouping's archive (#5734).
   const keptPrefix =
