@@ -44,7 +44,8 @@ import {
   showsWithGoogle,
   type MapPlaceProp
 } from '@shared/map';
-import { isEmbedContract, embedBookingDefaults, embedBookingOps, embedFieldNotes } from '@shared/embed';
+import { isEmbedContract, embedBookingDefaults, embedBookingOps, embedFieldNotes, calendlyLink } from '@shared/embed';
+import { CalendlyOptions } from './calendly-options';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
 import { scopeForWidth, placementStyleControls, partStacksInCode } from '@shared/styles';
@@ -923,6 +924,10 @@ export function InstanceInspector({
       `Show ${subjectWords(state, here)} with Google Maps`
     );
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
+  // Calendly's widget or frame code is kept as the scheduling link it names (#5780). An address as typed stays as typed:
+  // rewritten while the author types, it would move under them.
+  const storedEmbed = (value: unknown) =>
+    typeof value === 'string' && value.trim().startsWith('<') ? (calendlyLink(value) ?? value) : value;
   // A booking calendar a preset recognises (#5769) is offered the height its month and times need, in place of an
   // aspect ratio that crops it, in one step, where the placement can choose it (Content mode protects the shape).
   const booking = embed && !readOnly && !inContentMode ? embedBookingDefaults(def, node.props) : null;
@@ -1198,7 +1203,9 @@ export function InstanceInspector({
                       )
                     }
                     value={node.props[key] ?? ruled.fallback(key)}
-                    onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
+                    onChange={(v, edit) =>
+                      claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, embed && key === 'url' ? storedEmbed(v) : v, edit))
+                    }
                     onField={(field, v, edit) =>
                       claim(key, { field }, () =>
                         applyWith(
@@ -1359,6 +1366,13 @@ export function InstanceInspector({
           </FieldHome>
         </CountsLinks.Provider>
       </Section>
+      {embed && !readOnly && !inContentMode && (
+        <CalendlyOptions
+          url={node.props.url ?? def.properties.url?.default}
+          level={LEVEL}
+          onChange={(url, edit) => claim('url', {}, () => set('url', url, edit))}
+        />
+      )}
       <FooterNewsletterSection state={state} owner={owner} node={node} level={LEVEL} />
       <PlacedSlotsSection state={state} owner={owner} node={node} selection={selection} onSelect={selectAndFocus} level={LEVEL} />
       <ColumnLayout owner={owner} def={def} node={node} variants={node.variants} tokens={tokens} onSet={onShownStyle} />

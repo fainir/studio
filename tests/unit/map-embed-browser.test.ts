@@ -27,12 +27,12 @@ const GEN = '\0gen:';
 const PLACE = { provider: 'openstreetmap', latitude: '51.4545', longitude: '-2.5879', address: '12 Harbour Street' };
 const MAP = mapFrameUrl(readMap(PLACE)!);
 const BOOKING = 'https://cal.com/harbour-studio/consultation';
-const WIDGET_SCRIPT = 'https://assets.calendly.com/assets/external/widget.js';
+const WIDGET_SCRIPT = 'https://assets.booking.example/widget.js';
 /** A booking service the reader recognises (#5769): a fixture, so no real provider's rules are tested here. */
 const BOOKING_PRESET = { id: 'fixture', name: 'Fixture', hosts: ['booking.example'], height: 680, title: 'Book a call' };
 const CALENDAR = 'https://booking.example/harbour/consultation';
 const OTHER_CALENDAR = 'https://booking.example/harbour/follow-up';
-const WIDGET = `<div class="calendly-inline-widget" data-url="https://calendly.com/harbour-studio" style="min-width:320px;height:700px;"></div> <script type="text/javascript" src="${WIDGET_SCRIPT}" async></script>`;
+const WIDGET = `<div class="booking-inline-widget" data-url="https://booking.example/harbour-studio" style="min-width:320px;height:700px;"></div> <script type="text/javascript" src="${WIDGET_SCRIPT}" async></script>`;
 /** A site that asks visitors for consent, with the widget placed on its home page (#5511). */
 function widgetSite() {
   const s = createStarterState('business', 'Test Studio', false);
@@ -428,7 +428,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         await settle(site);
         expect(await site.locator('.so-embed__widget').count()).toBe(0);
         expect(await site.locator('button[data-so-consent="open"]').textContent()).toBe('Privacy settings');
-        expect(await site.getByText('This content loads from assets.calendly.com.', { exact: false }).count()).toBe(1);
+        expect(await site.getByText('This content loads from assets.booking.example.', { exact: false }).count()).toBe(1);
         // A widget has no page of its own to link to.
         expect(await site.locator('.so-embed__open').count()).toBe(0);
         expect(hosts).toEqual([]);
@@ -442,9 +442,9 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
           expect(hosts).toEqual([]);
           await show.click();
         }
-        const mount = site.locator('.so-embed__widget .calendly-inline-widget');
+        const mount = site.locator('.so-embed__widget .booking-inline-widget');
         await expect.poll(() => mount.count()).toBe(1);
-        expect(await mount.getAttribute('data-url')).toBe('https://calendly.com/harbour-studio');
+        expect(await mount.getAttribute('data-url')).toBe('https://booking.example/harbour-studio');
         expect(await mount.getAttribute('style')).toBe('min-width: 320px; height: 700px');
         expect(await site.locator('.so-embed__widget script').getAttribute('src')).toBe(WIDGET_SCRIPT);
         await expect.poll(() => hosts).toEqual([WIDGET_SCRIPT]);
@@ -461,7 +461,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
       { before: `document.documentElement.setAttribute('data-so-consent-analytics', 'accept')` }
     );
     try {
-      await expect.poll(() => accepted.site.locator('.so-embed__widget .calendly-inline-widget').count()).toBe(1);
+      await expect.poll(() => accepted.site.locator('.so-embed__widget .booking-inline-widget').count()).toBe(1);
       expect(await accepted.site.locator('[data-so-consent="open"]').count()).toBe(0);
       await expect.poll(() => accepted.site.evaluate('window.__widgetRan')).toBe(1);
     } finally {
@@ -474,10 +474,10 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         `document.documentElement.setAttribute('data-so-consent-analytics', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`
       );
       await settle(site);
-      expect(await site.getByText('A widget that loads from assets.calendly.com on your published site.', { exact: false }).count()).toBe(
-        1
-      );
-      expect(await site.locator('.so-embed script, .calendly-inline-widget').count()).toBe(0);
+      expect(
+        await site.getByText('A widget that loads from assets.booking.example on your published site.', { exact: false }).count()
+      ).toBe(1);
+      expect(await site.locator('.so-embed script, .booking-inline-widget').count()).toBe(0);
       expect(hosts).toEqual([]);
     } finally {
       await page.close();

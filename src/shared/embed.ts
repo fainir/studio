@@ -152,14 +152,17 @@ export function bookingPreset(src: string, presets: readonly BookingPreset[] = B
 export function checkEmbedUrl(raw: unknown, presets: readonly BookingPreset[] = BOOKING_PRESETS): EmbedCheck {
   if (typeof raw !== 'string' || !raw.trim()) return { status: 'empty' };
   if (raw.length > MAX_EMBED_PASTE) return { status: 'unsupported', message: `This is longer than ${MAX_EMBED_PASTE} characters.` };
-  // Code with a script in it is a widget, or nothing an embed can show.
-  if (isWidgetPaste(raw)) {
+  // Calendly's inline widget is its scheduling page in a frame, so none of its script is run.
+  const snippet = calendlySnippet(raw);
+  if (snippet && 'error' in snippet) return { status: 'unsupported', message: snippet.error };
+  // Other code with a script in it is a widget, or nothing an embed can show.
+  if (!snippet && isWidgetPaste(raw)) {
     const read = parseWidget(raw);
     if ('error' in read) return { status: 'unsupported', message: read.error };
     const [first] = read.widget.scripts;
     return { status: 'ok', source: { src: first.src, host: read.widget.hosts[0], widget: read.widget } };
   }
-  const pasted = pastedAddress(raw);
+  const pasted = snippet ?? pastedAddress(raw);
   if ('error' in pasted) return { status: 'unsupported', message: pasted.error };
   let s = pasted.url;
   if (s.length > MAX_URL || CONTROL.test(s) || /[\s\\]/.test(s)) return { status: 'unsupported', message: 'This isn’t a web address.' };
@@ -182,7 +185,10 @@ export function checkEmbedUrl(raw: unknown, presets: readonly BookingPreset[] = 
     return { status: 'unsupported', message: 'Embedded content must load over a secure connection: its address starts with https://.' };
   if (u.username || u.password || u.port || !HOSTNAME.test(u.hostname) || /^[\d.]+$/.test(u.hostname))
     return { status: 'unsupported', message: 'This isn’t the address of a website.' };
-  const src = spotifyEmbed(u);
+  const calendly = calendlyAddress(u);
+  // The widget's address is a scheduling page of Calendly's, never another site's.
+  if (calendly === null || (snippet && calendly === undefined)) return { status: 'unsupported', message: CALENDLY_PAGE_REFUSED };
+  const src = calendly ?? spotifyEmbed(u);
   if (src === null)
     return {
       status: 'unsupported',
@@ -475,6 +481,115 @@ function spotifyEmbed(u: URL): string | null {
   if (u.hostname !== 'open.spotify.com' || SPOTIFY_PLAYER.test(u.pathname)) return u.href;
   const page = SPOTIFY_PAGE.exec(u.pathname);
   return page ? `https://open.spotify.com/embed/${page[1].toLowerCase()}/${page[2]}` : null;
+}
+
+/** Code that is Calendly's inline widget, or loads its script. */
+const CALENDLY_MARK = /calendly-inline-widget|assets\.calendly\.com\/assets\/external\/widget\./i;
+/** The inline widget as Calendly gives it: its empty box, then its script. */
+const CALENDLY_SNIPPET =
+  /^<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>(?:\s*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/script\s*>)?$/i;
+const CALENDLY_SCRIPT = /^(?:https:)?\/\/assets\.calendly\.com\/assets\/external\/widget\.js$/;
+const CALENDLY_CODE_REFUSED =
+  'This Calendly code is more than its inline widget. Paste your scheduling link instead, such as calendly.com/your-name/30min.';
+const CALENDLY_PAGE_REFUSED = 'This isn’t a Calendly booking page. Paste your scheduling link, such as calendly.com/your-name/30min.';
+
+/** Every value one attribute of a tag has. */
+const attributeValues = (raw: string, name: string): string[] =>
+  [...raw.matchAll(ATTRIBUTE)].filter((m) => m[1].toLowerCase() === name).map((m) => decode(m[2] ?? m[3] ?? m[4] ?? '').trim());
+
+/**
+ * The scheduling address Calendly's inline widget code names (its data-url), why code of Calendly's can't be read, or
+ * null for code that is none of Calendly's. Nothing of the code but that address reaches the site, and code with
+ * anything more in it is refused, so it never runs as a widget. The site’s copy (embedJs) reads it the same way.
+ */
+function calendlySnippet(raw: string): { url: string } | { error: string } | null {
+  if (!raw.trim().startsWith('<') || !CALENDLY_MARK.test(raw)) return null;
+  const shape = CALENDLY_SNIPPET.exec(raw.replace(/<!--[\s\S]*?-->/g, '').trim());
+  if (!shape) return { error: CALENDLY_CODE_REFUSED };
+  const [, box, script] = shape;
+  const urls = attributeValues(box, 'data-url');
+  const boxed = attributeValues(box, 'class').some((c) => c.split(/\s+/).includes('calendly-inline-widget'));
+  const scripts = script === undefined ? null : attributeValues(script, 'src');
+  if (!boxed || urls.length !== 1 || !urls[0] || (scripts && (scripts.length !== 1 || !CALENDLY_SCRIPT.test(scripts[0]))))
+    return { error: CALENDLY_CODE_REFUSED };
+  return { url: urls[0] };
+}
+
+/** Pages of calendly.com that book nothing: its own, where a scheduling link has its owner's name. */
+const CALENDLY_RESERVED = new Set(
+  (
+    'about app assets blog careers enterprise features help integrations legal log-in login logout password pricing ' +
+    'privacy resources security sign-up signup solutions terms users'
+  ).split(' ')
+);
+const CALENDLY_SEGMENT = /^[A-Za-z0-9_.~-]+$/;
+/** The settings of a Calendly frame that are on or off, and its colours, in the order an address writes them. */
+export const CALENDLY_FLAGS = ['hide_event_type_details', 'hide_gdpr_banner'] as const;
+export const CALENDLY_COLORS = ['background_color', 'text_color', 'primary_color'] as const;
+export type CalendlySetting = (typeof CALENDLY_FLAGS)[number] | (typeof CALENDLY_COLORS)[number];
+
+/** A colour as Calendly takes one, six hex digits without the "#", or null for anything else. */
+export function calendlyColor(value: string): string | null {
+  const hex = value.trim().replace(/^#/, '').toLowerCase();
+  return /^[0-9a-f]{6}$/.test(hex) ? hex : null;
+}
+
+/**
+ * A Calendly address's query as the frame takes it: what describes the embedding page dropped (the frame says it
+ * itself), each setting it knows written once in a fixed order or dropped where it says nothing usable, and everything
+ * else (campaign tracking, say) as it was.
+ */
+function calendlyQuery(search: string): string {
+  const kept: string[] = [];
+  const settings = new Map<string, string[]>();
+  for (const piece of search.slice(1).split('&')) {
+    if (!piece) continue;
+    const [entry] = new URLSearchParams(piece);
+    const [key, value] = entry ?? ['', ''];
+    if (key === 'embed_domain' || key === 'embed_type') continue;
+    if ((CALENDLY_FLAGS as readonly string[]).includes(key) || (CALENDLY_COLORS as readonly string[]).includes(key))
+      settings.set(key, [...(settings.get(key) ?? []), value]);
+    else kept.push(piece);
+  }
+  for (const key of [...CALENDLY_FLAGS, ...CALENDLY_COLORS]) {
+    const flag = (CALENDLY_FLAGS as readonly string[]).includes(key);
+    const values = (settings.get(key) ?? []).map((v) => (flag ? (v === '1' ? v : null) : calendlyColor(v)));
+    if (values[0] && values.every((v) => v === values[0])) kept.push(`${key}=${values[0]}`);
+  }
+  return kept.length ? `?${kept.join('&')}` : '';
+}
+
+/**
+ * The frame address for a Calendly scheduling link (a person's page, one of their events, or a shared event type's
+ * /d/ link); null for any other page of Calendly's, and undefined for another site's address. The site’s copy
+ * (embedJs) reads Calendly the same way.
+ */
+function calendlyAddress(u: URL): string | null | undefined {
+  if (!/(?:^|\.)calendly\.com$/.test(u.hostname)) return undefined;
+  if (u.hostname !== 'calendly.com' && u.hostname !== 'www.calendly.com') return null;
+  const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
+  const first = parts[0].toLowerCase();
+  if (first === 'd' ? parts.length !== 3 : parts.length > 2 || CALENDLY_RESERVED.has(first)) return null;
+  if (!parts.every((p) => CALENDLY_SEGMENT.test(p))) return null;
+  return `https://calendly.com/${parts.join('/')}${calendlyQuery(u.search)}`;
+}
+
+/** The Calendly frame address a paste names, or null for anything that is none. */
+export function calendlyLink(raw: unknown): string | null {
+  const source = parseEmbedUrl(raw);
+  return source && !source.widget && source.host === 'calendly.com' ? source.src : null;
+}
+
+/** A Calendly frame address with one of its settings given `value`, or left to Calendly's own where `value` is empty. */
+export function withCalendlySetting(src: string, key: CalendlySetting, value: string): string {
+  const u = new URL(src);
+  const pieces = u.search
+    .slice(1)
+    .split('&')
+    .filter((piece) => piece && !new URLSearchParams(piece).has(key));
+  if (value) pieces.push(`${key}=${encodeURIComponent(value)}`);
+  u.search = pieces.join('&');
+  return calendlyAddress(u) ?? src;
 }
 
 /** The content a paste names, or null for anything an embed cannot show. */
