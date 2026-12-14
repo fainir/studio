@@ -94,50 +94,79 @@ const escapeHtml = (s: string) =>
 
 /** A copy's opening marker, which names its recipe, or its closing one. */
 const MARKER = /<!--\s*(End\s+)?WPRM Recipe\b(?:\s+(\d{1,20}))?\s*-->/gi;
-/** The parts of a copy its card showed the facts before, by their class: its equipment, ingredients, steps or notes. */
-const PARTS = /\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
+/**
+ * A tag of the parts of a copy its card showed the facts before, by its class attribute (never another attribute that
+ * ends in `class`): its equipment, ingredients, steps or notes.
+ */
+const PART_TAG = /(?:^|\s)class\s*=\s*(?:"[^"]*|'[^']*|[^\s"'>]*)\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
 /** A copy's own container, which a copy holds one of: a second is another copy's, whose opening marker is lost. */
 const CONTAINER = /\bwprm-fallback-recipe(?![\w-])/gi;
 /**
  * The mark that follows the facts written into a copy, by the copy's place in its text: two private-use characters
- * around its number's digits, written as private-use characters too. What the item brings is read for them
- * (withoutRecipeMarks), which says whose facts it shows and takes them out.
+ * around its number's digits, written as private-use characters too, none of them one the HTML reader uses itself.
+ * What the item brings is read for them (withoutRecipeMarks), which says whose facts it shows and takes them out. A
+ * text that holds any of them already is never marked: its own could pass for one.
  */
-const MARK = '\uE000';
-const mark = (n: number) => `${MARK}${[...String(n)].map((d) => String.fromCharCode(0xe001 + Number(d))).join('')}${MARK}`;
-const MARKS = /\uE000([\uE001-\uE00A]{1,6})\uE000/g;
+const MARK = '';
+const mark = (n: number) => `${MARK}${[...String(n)].map((d) => String.fromCharCode(0xf8e1 + Number(d))).join('')}${MARK}`;
+const MARKS = /([-]{1,6})/g;
+const MARK_CHARS = /[-]/;
 
 /**
- * `value` (an item's text as read, its widgets, any of their words) without the marks the facts written carry, each
- * mark found added to `seen` by its copy's place.
+ * `value` (an item's text as read, its widgets) without the marks the facts written carry, each mark found in words it
+ * shows (a span's `text`, never an address or a description) added to `seen` by its copy's place.
  */
-export function withoutRecipeMarks<T>(value: T, seen: Set<number>): T {
+export function withoutRecipeMarks<T>(value: T, seen: Set<number>, shown = false): T {
   if (typeof value === 'string') {
     if (!value.includes(MARK)) return value;
-    return value
-      .replace(MARKS, (_m, digits: string) => {
-        seen.add(Number([...digits].map((d) => d.charCodeAt(0) - 0xe001).join('')));
-        return '';
-      })
-      .replaceAll(MARK, '') as T;
+    return value.replace(MARKS, (_m, digits: string) => {
+      if (shown) seen.add(Number([...digits].map((d) => d.charCodeAt(0) - 0xf8e1).join('')));
+      return '';
+    }) as T;
   }
   if (Array.isArray(value)) return value.map((v) => withoutRecipeMarks(v, seen)) as T;
   if (value && typeof value === 'object')
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutRecipeMarks(v, seen)])) as T;
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutRecipeMarks(v, seen, k === 'text')])) as T;
   return value;
 }
+
 /** The longest name a note gives a copy. */
 const NAME_CHARS = 200;
 
 /** Facts joined in words: `a`, `a and b`, `a, b and c`. */
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
-/** Where in a copy its card showed the facts: at the element of the first of its parts, else at its end. */
+/**
+ * Where in a copy its card showed the facts: at the tag of the first of its parts, else at its end. Its tags are read
+ * one by one, each to its end outside any quoted value, so a `<` in an attribute's words is never taken for one.
+ */
 function factsAt(inner: string): number {
-  const part = PARTS.exec(inner);
-  if (!part) return inner.length;
-  const tag = inner.lastIndexOf('<', part.index);
-  return tag >= 0 ? tag : inner.length;
+  let i = 0;
+  while ((i = inner.indexOf('<', i)) >= 0) {
+    if (inner.startsWith('<!--', i)) {
+      const end = inner.indexOf('-->', i + 4);
+      if (end < 0) break;
+      i = end + 3;
+      continue;
+    }
+    if (!/[a-z]/i.test(inner[i + 1] ?? '')) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    let quote = '';
+    for (; j < inner.length; j++) {
+      const c = inner[j];
+      if (quote) {
+        if (c === quote) quote = '';
+      } else if (c === '"' || c === "'") quote = c;
+      else if (c === '>') break;
+    }
+    if (j >= inner.length) break;
+    if (PART_TAG.test(inner.slice(i + 1, j))) return i;
+    i = j + 1;
+  }
+  return inner.length;
 }
 
 /** A copy's name, as plain words: empty when it names none. */
@@ -184,6 +213,8 @@ export function withRecipeFacts(
   recipes: ReadonlyMap<string, readonly RecipeFact[]>
 ): { content: string; marked: boolean; notes: (seen: ReadonlySet<number>) => string[] } {
   if (!/<!--\s*WPRM Recipe\b/i.test(content)) return { content, marked: false, notes: () => [] };
+  // A text with marks' characters of its own is never marked, and its facts are then never named as brought.
+  const marking = !MARK_CHARS.test(content);
   /** Each copy given facts, in the text's order: one recipe's twice is two. */
   const written: Array<{ id: string; name: string; facts: readonly RecipeFact[] }> = [];
   const missing = new Map<string, string>();
@@ -213,7 +244,7 @@ export function withRecipeFacts(
     const at = open.end + factsAt(inner);
     // The last line carries the copy's mark, in its words, so the mark is read wherever those are.
     const n = written.length - 1;
-    out += `${content.slice(from, at)}${facts.map((f, i) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}${i === facts.length - 1 ? mark(n) : ''}</p>`).join('')}`;
+    out += `${content.slice(from, at)}${facts.map((f, i) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}${marking && i === facts.length - 1 ? mark(n) : ''}</p>`).join('')}`;
     from = at;
   });
   const notes = (seen: ReadonlySet<number>): string[] => {
@@ -247,5 +278,5 @@ export function withRecipeFacts(
       );
     return notes;
   };
-  return { content: `${out}${content.slice(from)}`, marked: written.length > 0, notes };
+  return { content: `${out}${content.slice(from)}`, marked: marking && written.length > 0, notes };
 }

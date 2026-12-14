@@ -181,7 +181,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       'Stray marker'
     ]);
     // The marks that say whose facts are brought never stay in what is brought.
-    expect(JSON.stringify(src.posts)).not.toMatch(/[\uE000-\uE00A]/);
+    expect(JSON.stringify(src.posts)).not.toMatch(/[\uF8E0-\uF8EA]/);
     const two = lines(byTitle(src, 'Two breads'));
     const at = (line: string) => two.indexOf(line);
     const rye = at('Rye loaf');
@@ -269,6 +269,18 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     expect(plaits.body.some((b) => 'assetId' in b)).toBe(false);
   });
 
+  it('names the facts as written beside a code block, whose reader keeps its own private characters', async () => {
+    const coded = EXPORT.replace(P('This week, two breads.'), '<pre><code>let x = 1;</code></pre>');
+    expect(coded).not.toBe(EXPORT);
+    const site = readWxr(coded, 'export.xml');
+    const two = byTitle(await read(site), 'Two breads');
+    expect(lines(two)).toContain('**Total time:** 45 minutes');
+    expect(two.notes).toContain(
+      'Its recipes’ servings and times are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
+    );
+    expect(JSON.stringify(two)).not.toMatch(/[\uF8E0-\uF8EA]/);
+  });
+
   it('asks for the facts by hand where markup the reader drops held them', async () => {
     const hidden = byTitle(await read(readWxr(EXPORT, 'export.xml')), 'Hidden');
     expect(lines(hidden)).toEqual(['Intro.']);
@@ -336,13 +348,28 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     expect(lost.notes(new Set())).toEqual([
       'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.'
     ]);
+    // A `<` in an attribute's words is no tag, nor a `data-class` a class: the facts go before the part itself.
+    const attr = withRecipeFacts(
+      bare(1).replace(
+        '<p class="wprm-fallback-recipe-summary">',
+        '<p class="wprm-fallback-recipe-summary"><img alt="See <span> wprm-fallback-recipe-ingredients" data-class="wprm-fallback-recipe-ingredients" src="x.jpg">'
+      ),
+      recipes
+    );
+    expect(attr.content).toMatch(/<p><strong>Servings:<\/strong> 4[\uF8E0-\uF8EA]+<\/p>\n?<div class="wprm-fallback-recipe-ingredients">/);
+    expect(attr.content).toContain('alt="See <span> wprm-fallback-recipe-ingredients"');
+    // A text with marks' characters of its own is never marked: its facts are written, and named for adding by hand.
+    const own = withRecipeFacts(`<p>\uF8E0\uF8E1\uF8E0</p>${bare(1)}`, recipes);
+    expect(own.marked).toBe(false);
+    expect(own.content.match(/[\uF8E0-\uF8EA]/g)).toHaveLength(3);
+    expect(own.notes(new Set())[0]).toMatch(/add them by hand/);
     // An unquoted class is a class.
     const unquoted = withRecipeFacts(
       bare(1).replace('class="wprm-fallback-recipe-ingredients"', 'class=wprm-fallback-recipe-ingredients'),
       recipes
     );
     expect(unquoted.content).toMatch(
-      /<p><strong>Servings:<\/strong> 4[\uE000-\uE00A]+<\/p>\n?<div class=wprm-fallback-recipe-ingredients>/
+      /<p><strong>Servings:<\/strong> 4[\uF8E0-\uF8EA]+<\/p>\n?<div class=wprm-fallback-recipe-ingredients>/
     );
     expect(unquoted.notes(new Set([0]))).toHaveLength(1);
   });
