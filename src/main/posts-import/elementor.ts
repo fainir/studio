@@ -429,7 +429,7 @@ const shows = (w: SoWidget) =>
     ? !!w.title ||
       /<(?:img|hr|iframe|table)\b/i.test(w.html) ||
       !!wordsOf(w.html)
-        .replace(/&nbsp;/gi, '')
+        .replace(/&(?:nbsp|#160|#xa0);/gi, '')
         .trim()
     : w.kind !== 'unsupported';
 
