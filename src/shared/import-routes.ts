@@ -113,7 +113,7 @@ export const IMPORT_PLATFORMS: readonly ImportPlatform[] = [
         chooses: 'file',
         title: 'Its pages, from a ZIP of its code',
         how: [
-          'In Webflow, Export code (on a paid Workspace plan) saves a ZIP file of the site’s pages, pictures and styles. Import the ZIP file as it is: its CMS items come separately, as CSV files.'
+          'In Webflow, Export code (on a paid Workspace plan) saves a ZIP file of the site’s pages, pictures and styles. Its CMS items come separately, as CSV files.'
         ]
       },
       {

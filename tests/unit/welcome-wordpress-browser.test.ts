@@ -321,6 +321,17 @@ describe.skipIf(!browserInstalled)('starting a new project from a WordPress site
     expect(await newProject().count()).toBe(0);
   });
 
+  it('gives a Webflow export’s pages one instruction, the folder its chooser takes (#6242)', async () => {
+    await page.getByRole('button', { name: 'More ways to import…' }).click();
+    const guide = page.getByRole('dialog', { name: 'More ways to import' });
+    await guide.getByRole('button', { name: /^Webflow/ }).click();
+    const way = guide.locator('.import-route-way', { hasText: 'Its pages, from a ZIP of its code' });
+    expect(await way.locator('.import-route-note').innerText()).toBe('For its ZIP file, unzip it first, then choose the folder it makes.');
+    // Nothing beside it says to hand over the ZIP file itself, which this chooser can't take.
+    expect(await way.innerText()).not.toMatch(/as it is|import the zip/i);
+    expect(await way.getByRole('button').allInnerTexts()).toEqual(['Choose the folder…']);
+  });
+
   it('reads a website’s folder once its project is open, and shows its review only as a website’s (#4562)', async () => {
     await so('mountEditor');
     await so('set', { wordpressImport: { path: SITE_FOLDER.path, opening: '/sites/riverside#2', kind: 'static-site' } });
