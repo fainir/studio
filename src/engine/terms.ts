@@ -21,7 +21,7 @@ import type {
 } from '@shared/types';
 import { isBindingRef, isEntryBinding } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { assignedTermIds, collectionKind, entriesWithTerm, isTermId, termIdFor, termNameKey } from '@shared/collections';
+import { assignedTermIds, collectionKind, entriesWithTerm, isSyncedCollection, isTermId, termIdFor, termNameKey } from '@shared/collections';
 import {
   codeEntryQueries,
   entryQuery,
@@ -38,7 +38,7 @@ import { defFile } from '@shared/component-paths';
 import { queryTermSlots } from './collection-sources';
 import { MAX_TAXONOMIES, MAX_TERMS, getCollection, keepTermArchiveAddresses } from './collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
-import { settleTermLinks } from './page-links';
+import { collectionLinkUses, settleTermLinks } from './page-links';
 
 type OpResult = Record<string, unknown>;
 
@@ -529,6 +529,25 @@ export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>)
   // Its archive's old addresses lead to its new one (#5734).
   if (termId !== op.termId) keepTermArchiveAddresses(state, c.settings.id, op.taxonomyId, op.termId, termId);
   return { ...result, feeds: feeds + followed.size };
+}
+
+/**
+ * The terms of a grouping that keep their name and stay, because renaming or deleting one would change entries synced
+ * from a source, which are read-only (#6183): `filed` when its synced collection's entries are filed under it, `linked`
+ * when a synced entry's text links to its archive. New terms can still be added to a synced collection, for a sync to
+ * file its entries under. One walk of the project's links.
+ */
+export function syncedTermHolds(state: ProjectState, collectionId: string, taxonomyId: string): Map<string, 'filed' | 'linked'> {
+  const out = new Map<string, 'filed' | 'linked'>();
+  const c = own(state.collections ?? {}, collectionId);
+  if (!c) return out;
+  if (isSyncedCollection(c.settings)) for (const id of assignedTermIds(c, taxonomyId)) out.set(id, 'filed');
+  for (const { link, owner } of collectionLinkUses(state, collectionId)) {
+    const term = link.term;
+    if (!term || term.taxonomy !== taxonomyId || out.has(term.id) || owner.kind !== 'entry') continue;
+    if (isSyncedCollection(own(state.collections ?? {}, owner.collectionId)?.settings)) out.set(term.id, 'linked');
+  }
+  return out;
 }
 
 /** The places that list entries by the term in its collection (or may, reading their choice where they are shown), which deleting it would change. */

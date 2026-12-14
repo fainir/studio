@@ -2227,12 +2227,15 @@ export function PostsPanel() {
               }
             ]
           : []),
-        ...(groupings.length > 0 && canDesign && !synced
+        // A synced collection's too (#6183): its entries stay read-only, but a sync files them only under terms it has.
+        ...(groupings.length > 0 && canDesign
           ? [
               {
                 label: `${termsManagerTitle(collection)}…`,
                 icon: <Tags />,
-                description: `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}.`,
+                description: synced
+                  ? `Add the ${termsManagerTitle(collection).toLowerCase()} its source names, for a sync to file ${pluralNoun(noun)} under.`
+                  : `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}.`,
                 onSelect: () => setManaging(true)
               }
             ]
@@ -3139,8 +3142,14 @@ export function PostsPanel() {
                 </button>
               </Tooltip>
             )}
-            {groupings.length > 0 && canDesign && !synced && (
-              <Tooltip state={`Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}`}>
+            {groupings.length > 0 && canDesign && (
+              <Tooltip
+                state={
+                  synced
+                    ? `Add the ${termsManagerTitle(collection).toLowerCase()} its source names`
+                    : `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}`
+                }
+              >
                 <button className="btn btn-sm btn-ghost" aria-haspopup="dialog" onClick={() => setManaging(true)}>
                   <Tags aria-hidden="true" /> {termsManagerTitle(collection)}
                 </button>

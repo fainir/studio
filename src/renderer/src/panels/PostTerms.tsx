@@ -1,12 +1,12 @@
 import './PostTerms.css';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Collection, EntryDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, entriesWithTerm, hasArchivePages, isArchiveGrouping, termIdFor, termNameKey } from '@shared/collections';
 import { archiveRoute, defaultArchiveDescription } from '@shared/archives';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { termFeedUses } from '@engine/terms';
+import { syncedTermHolds, termFeedUses } from '@engine/terms';
 import { commitOps, confirmDialog, getState, shownAt, toast, undoAction, useStore } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { DisclosureMark, DraftInput, Modal, Tabs } from '../components/ui';
@@ -819,6 +819,16 @@ function TermList({
   const count = (n: number) => entriesCount(collection, n);
   const state = useStore((s) => s.snapshot?.state);
   const site = state?.site;
+  /** Terms renaming or deleting would change synced entries with (#6183): they stay as they are, new ones are added. */
+  const holds = useMemo(
+    () => (state ? syncedTermHolds(state, collectionId, taxonomy.id) : new Map<string, 'filed' | 'linked'>()),
+    [state, collectionId, taxonomy.id]
+  );
+  /** Why a held term keeps its name and stays. */
+  const holdNote = (hold: 'filed' | 'linked') =>
+    hold === 'filed'
+      ? `Synced ${entries} are filed under it, so it can’t be renamed or deleted here.`
+      : `Synced text links to its archive, so it can’t be renamed or deleted here.`;
   const archiveTaxonomy = isArchiveGrouping(taxonomy.id) ? taxonomy.id : undefined;
   const archived = !!archiveTaxonomy && hasArchivePages(collection.settings) && collection.settings.termArchives !== false;
   // Only a category's archive has a description of its own to edit here; a tag's says the default wording.
@@ -903,6 +913,8 @@ function TermList({
     const all = termsOf(c, taxonomy.id);
     const term = all.find((t) => t.id === termId);
     if (!s || !c || !term) return;
+    const hold = syncedTermHolds(s.state, collectionId, taxonomy.id).get(termId);
+    if (hold) return toast(holdNote(hold), 'error');
     // A list of posts that chooses it would list nothing without it: said on the row, and again here if asked.
     const uses = termFeedUses(s.state, collectionId, taxonomy.id, termId);
     if (uses.length)
@@ -1001,6 +1013,7 @@ function TermList({
               : t.id;
             const moves = open && archived && editing.text.trim() && editing.text.trim() !== t.label && next !== t.id;
             const uses = state ? termFeedUses(state, collectionId, taxonomy.id, t.id) : [];
+            const hold = holds.get(t.id);
             const description = collection.settings.taxonomies.categories?.terms[t.id]?.description ?? '';
             const describe = !open && describable && !!site && describing === t.id;
             const main = (
@@ -1062,7 +1075,12 @@ function TermList({
                     Its archive moves from {archiveOf(t.id)} to {archiveOf(next)}. Its {entries} and lists of {entries} follow it.
                   </span>
                 )}
-                {uses.length > 0 && !open && (
+                {hold && !open && (
+                  <span className="term-blocked" id={`${uid}-${t.id}-synced`}>
+                    {holdNote(hold)}
+                  </span>
+                )}
+                {!hold && uses.length > 0 && !open && (
                   <span className="term-blocked" id={`${uid}-${t.id}-blocked`}>
                     {uses.map((u) => u.where).join(', ')} {uses.length === 1 ? 'lists' : 'list'} {entries} by it. Choose something else
                     there to delete it.
@@ -1132,7 +1150,10 @@ function TermList({
                   <button
                     className="icon-btn sm term-rename-btn"
                     aria-label={`Rename “${t.label}”`}
+                    aria-disabled={!!hold || undefined}
+                    aria-describedby={hold ? `${uid}-${t.id}-synced` : undefined}
                     onClick={() =>
+                      !hold &&
                       void (async () =>
                         (!editing || (await rename())) && (setDescribing(null), setEditing({ termId: t.id, text: t.label })))()
                     }
@@ -1144,8 +1165,8 @@ function TermList({
                   <button
                     className="icon-btn sm"
                     aria-label={`Delete “${t.label}”`}
-                    aria-disabled={uses.length > 0 || undefined}
-                    aria-describedby={uses.length ? `${uid}-${t.id}-blocked` : undefined}
+                    aria-disabled={!!hold || uses.length > 0 || undefined}
+                    aria-describedby={hold ? `${uid}-${t.id}-synced` : uses.length ? `${uid}-${t.id}-blocked` : undefined}
                     onClick={() => void remove(t.id)}
                   >
                     <Trash2 />

@@ -382,6 +382,9 @@ export function entriesInSentence(collection: Pick<Collection, 'settings'> | und
 
 /** What a grouping's empty list in the terms manager says, naming the collection's own entries ("…while writing a project"). */
 export function termsEmptyNote(collection: Pick<Collection, 'settings'> | undefined, taxonomy: { id: string; label: string }): string {
+  // A synced collection's entries are written by its source, filed under the terms it names that are added here (#6183).
+  if (isSyncedCollection(collection?.settings))
+    return `No ${taxonomy.label.toLowerCase()} yet. Add the ones its source names above, then sync again to file its ${pluralNoun(entryNounLower(collection))} under them.`;
   return `No ${taxonomy.label.toLowerCase()} yet. Add the first one above, or type a new ${termNoun(taxonomy.id)} while writing ${withArticle(entryNounLower(collection))}.`;
 }
 

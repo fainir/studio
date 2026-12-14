@@ -626,8 +626,9 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
     addRef.current?.querySelector<HTMLElement>('button:not(:disabled), input')?.focus();
   }, [adding, addOpening]);
   // Its groupings' terms are managed from its list as from the sidebar's options (#4078): the host's, over a project
-  // open to change, never one synced from a source, whose terms come with its entries.
-  const canTerms = canDesign && !!listed && !isReadOnlyCollection(listed) && postTaxonomies(listed).length > 0;
+  // open to change. A synced collection's too (#6183): a sync files its entries only under terms it has, so the terms
+  // its source names are added here, while its entries stay read-only.
+  const canTerms = canDesign && !!listed && postTaxonomies(listed).length > 0;
   // Who can add an entry, as the list's New does: the host, and a live session's writing guests while not paused.
   const role = useStore(viewRole);
   const paused = useStore(guestHeld);
@@ -789,7 +790,13 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
                     <Settings2 aria-hidden="true" /> Collection settings
                   </button>
                   {canTerms && (
-                    <Tooltip state={`Add, rename or delete ${termsManagerTitle(listed).toLowerCase()}`}>
+                    <Tooltip
+                      state={
+                        isReadOnlyCollection(listed)
+                          ? `Add the ${termsManagerTitle(listed).toLowerCase()} its source names`
+                          : `Add, rename or delete ${termsManagerTitle(listed).toLowerCase()}`
+                      }
+                    >
                       <button className="btn btn-sm btn-ghost" onClick={() => setTerms(listed.settings.id)}>
                         <Tags aria-hidden="true" /> {termsManagerTitle(listed)}…
                       </button>
