@@ -854,6 +854,8 @@ export interface VersionRestoreItem {
   path: string;
   /** Its title as the version has it, or a media file's own name. */
   title: string;
+  /** A page's or entry's title as the site has it now, when that differs from `title` (#5730): which one it replaces. */
+  titleNow?: string;
   /** Where it is: a page's address, an entry's collection, the folder of a media file. */
   detail: string;
   /** `back`: gone from the site since the version was saved; `changed`: there now and different. */

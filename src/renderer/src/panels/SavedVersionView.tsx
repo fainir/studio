@@ -13,7 +13,8 @@ import { ArchiveRestore, Bookmark, CircleAlert, Eye } from 'lucide-react';
 import type { SavedVersionInfo, SavedVersionPageInfo } from '@shared/api';
 import { StudioLoads } from '@shared/studio';
 import { api, useStore } from '../store';
-import { Spinner } from '../components/ui';
+import { VIEWPORT_PRESET_NAMES, presetForWidth } from '@shared/styles';
+import { Facts, Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '@shared/bridge';
 import { MEASURING_SESSION_PREFIX } from '@shared/measuring-frame';
@@ -24,6 +25,67 @@ import { fullWhen, lowerDay } from '../lib/when';
 const PREPARE_MS = 15_000;
 /** The width the page is laid out at when the canvas has none yet. */
 const DEFAULT_WIDTH = 1280;
+/** The pasteboard around the page (#5730): room beside it, and above it, where it starts. It runs off the bottom. */
+const BOARD_X = 24;
+/** What “As saved” means, in its tooltip and read with the heading. */
+const AS_SAVED =
+  'These are this version’s pages as it saved them, not as they are now. Looking at them changes nothing, and their links and forms do nothing here: choose another page from the list.';
+const BOARD_TOP = 16;
+
+/**
+ * Which of History's two widths a saved version is shown in (#5730), the same for its pages and its review so the
+ * dialog keeps its place between them: wide enough for a desktop page at full size where the window allows, and a
+ * narrower one for a phone or tablet page, which would otherwise sit in a field of empty pasteboard.
+ */
+export const versionSpan = (width: number): 'wide' | 'narrow' => (width > 1000 ? 'wide' : 'narrow');
+
+/**
+ * A saved version's name, and when it was saved, as both its pages and its review head them (#5730), so the version is
+ * recognised at once and stays put between the two. `controls` sit across from the name and `facts` across from when
+ * it was saved, so each line of the band pairs what belongs together.
+ */
+export function VersionHead({
+  version,
+  twin,
+  heading,
+  id,
+  describedBy,
+  badge,
+  controls,
+  facts
+}: {
+  version: SavedVersionInfo;
+  twin?: { precise: string; place: string };
+  heading: RefObject<HTMLHeadingElement | null>;
+  /** The step's own prefix: its when line is `{id}-when`. */
+  id: string;
+  describedBy: string;
+  /** A status said first on the when line. */
+  badge?: ReactNode;
+  controls?: ReactNode;
+  facts?: ReactNode;
+}) {
+  return (
+    <div className="version-head">
+      <h3 ref={heading} tabIndex={-1} aria-describedby={describedBy}>
+        {version.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
+        <span>{version.name}</span>
+      </h3>
+      <p className="muted version-review-when">
+        {badge}
+        <Tooltip label={fullWhen(version.time)}>
+          <span id={`${id}-when`}>
+            {version.restored ? 'Saved automatically after a restore, ' : version.auto ? 'Saved automatically, ' : 'Saved '}
+            {lowerDay(savedAt(version.time))}
+            {twin && ` (${twin.precise}, ${twin.place})`}
+          </span>
+        </Tooltip>
+      </p>
+      {controls && <div className="version-head-controls">{controls}</div>}
+      {facts && <div className="version-head-facts">{facts}</div>}
+    </div>
+  );
+}
 
 /** What the frame holds: the page prepared (its key and title), its address on the preview server, and the frame's own session. */
 interface Shown {
@@ -38,7 +100,9 @@ export function SavedVersionView({
   twin,
   active,
   heading,
-  note
+  note,
+  page: startPage = null,
+  onPage
 }: {
   version: SavedVersionInfo;
   /** For a version sharing its name with another: the second it was saved and its place among them. */
@@ -48,6 +112,10 @@ export function SavedVersionView({
   heading: RefObject<HTMLHeadingElement | null>;
   /** History's notes on what is held up and what failed, under when it was saved. */
   note?: ReactNode;
+  /** The page to open on, chosen earlier in this visit (back from its review): null for the version's Home. */
+  page?: string | null;
+  /** Told of each page chosen, so a visit to its review and back comes back to it. */
+  onPage?: (id: string) => void;
 }) {
   const runtime = useStore((s) => s.runtime);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
@@ -56,7 +124,7 @@ export function SavedVersionView({
   const loads = useMemo(() => new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined)), []);
   useEffect(() => () => loads.end(), [loads]);
   /** The page asked for: null for the one the version opens on (its Home). */
-  const [asked, setAsked] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(startPage);
   const [pages, setPages] = useState<SavedVersionPageInfo[] | null>(null);
   /** The page in the frame (or being put there): its ID. */
   const [pageId, setPageId] = useState<string | null>(null);
@@ -130,7 +198,8 @@ export function SavedVersionView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, url, workspaceKey, version.id, asked, tries, loads]);
 
-  // Laid out at the canvas's width, scaled to the room the view has, and as tall as that room.
+  // Laid out at the canvas's width on a pasteboard, as the canvas shows a page: centred, scaled down only to fit the
+  // room beside it, and running off the bottom, where the page scrolls on.
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => {
@@ -138,7 +207,9 @@ export function SavedVersionView({
     if (!el) return;
     // A moment with no size (laid out again, or its tab hidden) keeps the last room: the frame stays, and its page with it.
     const measure = () => {
-      if (el.clientWidth > 0 && el.clientHeight > 0) setRoom({ w: el.clientWidth, h: el.clientHeight });
+      const w = el.clientWidth - 2 * BOARD_X;
+      const h = el.clientHeight - BOARD_TOP;
+      if (w > 0 && h > 0) setRoom({ w, h });
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -148,6 +219,9 @@ export function SavedVersionView({
   // A room not laid out yet (its tab hidden) has no size to fit the page to: the frame waits for one.
   const fits = !!room;
   const scale = fits ? Math.min(1, room.w / width) : 1;
+  // The page's size as it is on screen.
+  const shownWidth = Math.round(width * scale);
+  const preset = presetForWidth(width);
 
   const starting = runtime.state === 'starting' || runtime.state === 'preparing';
   const stopped = runtime.state === 'error' || runtime.state === 'unavailable';
@@ -204,53 +278,57 @@ export function SavedVersionView({
   const alert = problem ?? (stopped ? waiting : null);
   const showing = !!shown && ready && !waiting && !problem;
   const page = pages?.find((p) => p.id === pageId);
+  // The width the page is laid out at, named as the canvas's sizes name it, and how far it is scaled down to fit.
+  const widthSaid = `${preset ? `${VIEWPORT_PRESET_NAMES[preset]}, ` : ''}${width} px wide${scale < 1 ? `, shown at ${Math.round(scale * 100)}%` : ''}`;
   return (
-    <div className="history-scroll version-review version-view" data-testid="version-view">
-      <h3 ref={heading} tabIndex={-1} aria-describedby="version-view-when version-view-note">
-        {version.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
-        <span>{version.name}</span>
-      </h3>
-      <Tooltip label={fullWhen(version.time)}>
-        <p id="version-view-when" className="muted version-review-when">
-          {version.restored ? 'Saved automatically after a restore, ' : version.auto ? 'Saved automatically, ' : 'Saved '}
-          {lowerDay(savedAt(version.time))}
-          {twin && ` (${twin.precise}, ${twin.place})`}
-        </p>
-      </Tooltip>
+    <div className="history-scroll version-review version-view" data-testid="version-view" data-span={versionSpan(width)}>
+      <VersionHead
+        version={version}
+        twin={twin}
+        heading={heading}
+        id="version-view"
+        describedBy="version-view-when version-view-note"
+        badge={
+          // What is shown is not the site as it is: said first, as a status, with the reason it changes nothing.
+          <Tooltip label={AS_SAVED}>
+            <span className="badge version-view-badge">
+              <Eye aria-hidden="true" /> As saved
+              <span id="version-view-note" className="sr-only">
+                {AS_SAVED}
+              </span>
+            </span>
+          </Tooltip>
+        }
+        controls={
+          <label className="version-view-page">
+            <span>Page</span>
+            <select
+              className="select"
+              value={pageId ?? ''}
+              disabled={!pages?.length}
+              onChange={(e) => {
+                setPageId(e.target.value);
+                setAsked(e.target.value);
+                onPage?.(e.target.value);
+              }}
+            >
+              {!pages && <option value="">Loading pages…</option>}
+              {pages?.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title} ({p.route})
+                </option>
+              ))}
+            </select>
+          </label>
+        }
+        facts={
+          <Facts className="muted version-view-facts">
+            {page && pages && pages.length > 1 ? `${pages.indexOf(page) + 1} of ${pages.length} pages` : ''}
+            {widthSaid}
+          </Facts>
+        }
+      />
       {note}
-      {/* History's pinned note (HistoryNote), in its neutral face: what is shown is not the site as it is. */}
-      <div className="scope-note info history-note version-view-note">
-        <Eye aria-hidden="true" />
-        <span id="version-view-note">
-          These are this version’s pages as it saved them, not as they are now. Looking at them changes nothing.
-        </span>
-      </div>
-      <div className="version-view-bar">
-        <label className="version-view-page">
-          <span>Page</span>
-          <select
-            className="select"
-            value={pageId ?? ''}
-            disabled={!pages?.length}
-            onChange={(e) => {
-              setPageId(e.target.value);
-              setAsked(e.target.value);
-            }}
-          >
-            {!pages && <option value="">Loading pages…</option>}
-            {pages?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title} ({p.route})
-              </option>
-            ))}
-          </select>
-        </label>
-        {page && pages && pages.length > 1 && (
-          <span className="muted version-view-count">
-            {pages.indexOf(page) + 1} of {pages.length} pages
-          </span>
-        )}
-      </div>
       {partial && showing && (
         <p className="version-view-partial" role="status">
           <CircleAlert aria-hidden="true" /> Part of this page couldn’t be shown as it was saved, and is left out: {partial}
@@ -258,20 +336,28 @@ export function SavedVersionView({
       )}
       <div className="version-view-frame" ref={box} data-state={alert ? 'problem' : showing ? 'ready' : 'loading'}>
         {framed && shown && room && (
-          <iframe
-            key={shown.session}
-            ref={frame}
-            name={shown.session}
-            title={`“${shown.page}” as saved in “${version.name}”`}
-            src={shown.src}
-            sandbox="allow-scripts allow-same-origin"
+          <div
+            className="version-view-sheet"
             style={{
-              width,
-              height: Math.max(1, Math.round(room.h / scale)),
-              transform: `scale(${scale})`,
+              width: shownWidth,
+              height: room.h,
               visibility: showing ? undefined : 'hidden'
             }}
-          />
+          >
+            <iframe
+              key={shown.session}
+              ref={frame}
+              name={shown.session}
+              title={`“${shown.page}” as saved in “${version.name}”, ${width} px wide`}
+              src={shown.src}
+              sandbox="allow-scripts allow-same-origin"
+              style={{
+                width,
+                height: Math.max(1, Math.round(room.h / scale)),
+                transform: `scale(${scale})`
+              }}
+            />
+          </div>
         )}
         {alert ? (
           <div className="version-view-state" role="alert">

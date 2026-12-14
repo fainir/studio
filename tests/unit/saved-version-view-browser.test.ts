@@ -175,7 +175,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     // Its heading takes focus, so what is shown is read out; the note says it is not the site as it is now.
     await expect.poll(focused).toBe('Before launch');
     await expect(view().textContent()).resolves.toContain(
-      'These are this version’s pages as it saved them, not as they are now. Looking at them changes nothing.'
+      'These are this version’s pages as it saved them, not as they are now. Looking at them changes nothing, and their links and forms do nothing here: choose another page from the list.'
     );
     expect(await view().getByRole('heading', { name: 'Before launch' }).getAttribute('aria-describedby')).toBe(
       'version-view-when version-view-note'
@@ -183,7 +183,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     expect(await calls()).toEqual([['prepare', 'v1', null, 'w1']]);
     const iframe = frame().locator('iframe');
     expect(await iframe.getAttribute('src')).toBe(`${DEV}/__siteorigin/component/${key(1)}/`);
-    expect(await iframe.getAttribute('title')).toBe('“Home” as saved in “Before launch”');
+    expect(await iframe.getAttribute('title')).toBe('“Home” as saved in “Before launch”, 1280 px wide');
     expect(await iframe.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin');
     // Shown as visitors see it, at the canvas's width scaled to fit.
     const inside = page.frameLocator('.version-view-frame iframe');
@@ -219,7 +219,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await run('window.release()');
     await expect.poll(() => frame().locator('iframe').getAttribute('src')).toBe(`${DEV}/__siteorigin/component/${key(2)}/`);
     expect((await calls()).length).toBe(3);
-    expect(await frame().locator('iframe').getAttribute('title')).toBe('“About” as saved in “Before launch”');
+    expect(await frame().locator('iframe').getAttribute('title')).toBe('“About” as saved in “Before launch”, 1280 px wide');
     await frame().and(page.locator('[data-state="ready"]')).waitFor();
   });
 
@@ -304,7 +304,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await frameSaying("{ key: location.pathname.split('/')[3], mounted: false, error: 'Boom' }");
     await view().getByRole('combobox', { name: 'Page' }).selectOption('p_about');
     await expect(view().getByRole('alert').textContent()).resolves.toContain('The page could not be shown: Boom');
-    expect(await frame().locator('iframe').getAttribute('style')).toContain('visibility: hidden');
+    expect(await frame().locator('.version-view-sheet').getAttribute('style')).toContain('visibility: hidden');
     expect(await view().locator('.version-view-partial').count()).toBe(0);
   });
 
@@ -320,7 +320,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await frame().locator('iframe').waitFor({ state: 'attached' });
     await page.waitForTimeout(400);
     expect(await frame().getAttribute('data-state')).toBe('loading');
-    expect(await frame().locator('iframe').getAttribute('style')).toContain('visibility: hidden');
+    expect(await frame().locator('.version-view-sheet').getAttribute('style')).toContain('visibility: hidden');
   });
 
   it('prepares nothing while its tab is put away, and shows the page again when it is back', async () => {

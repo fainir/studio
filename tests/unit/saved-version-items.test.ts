@@ -117,7 +117,15 @@ describe('restoring one item of a saved version (#4619)', () => {
 
     const { review } = await ok(s.reviewVersion(saved.id!));
     const row = item(review, pagePath(home))!;
-    expect(row).toMatchObject({ kind: 'page', status: 'changed', title: homeTitle, detail: '/', design: true });
+    // Renamed since: the review names it as it is now too, so the author knows which page it replaces (#5730).
+    expect(row).toMatchObject({
+      kind: 'page',
+      status: 'changed',
+      title: homeTitle,
+      titleNow: 'Redesigned home',
+      detail: '/',
+      design: true
+    });
     expect(row.current).toMatch(/^[a-f0-9]{64}$/);
     expect(item(review, pagePath(other))).toMatchObject({ kind: 'page', status: 'changed' });
 
@@ -146,6 +154,7 @@ describe('restoring one item of a saved version (#4619)', () => {
     expect(item(review, pagePath('pg_later'))).toBeUndefined();
     const row = item(review, pagePath('pg_services'))!;
     expect(row).toMatchObject({ kind: 'page', status: 'back', current: null, title: 'Services', detail: '/services/' });
+    expect(row.titleNow).toBeUndefined();
 
     await ok(s.restoreVersionItem(saved.id!, review!.revision, row));
     expect(s.state.pages.pg_services.route).toBe('/services/');
@@ -220,7 +229,7 @@ describe('restoring one item of a saved version (#4619)', () => {
     const { review } = await ok(s.reviewVersion(saved.id!));
     expect(item(review, entryPath('posts', 'en_after'))).toBeUndefined();
     const row = item(review, entryPath('posts', 'en_kept'))!;
-    expect(row).toMatchObject({ kind: 'entry', status: 'changed', title: 'Kept post', design: false });
+    expect(row).toMatchObject({ kind: 'entry', status: 'changed', title: 'Kept post', titleNow: 'Rewritten post', design: false });
     expect(row.problem).toBeUndefined();
     const page = await s.restoreVersionItem(saved.id!, review!.revision, item(review, pagePath(home))!);
     expect(page).toMatchObject({ ok: false, message: expect.stringMatching(/brings back its design too\. Content mode protects/) });

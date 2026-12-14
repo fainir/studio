@@ -43,18 +43,10 @@
     border-radius: 6px;
     overflow: hidden;
     background: white;
+    /* On the dark pasteboard a dark page section would lose the page's edge: --page-ring is a faint light ring there. */
     box-shadow:
-      0 0 0 1px var(--border),
+      0 0 0 1px var(--page-ring),
       var(--shadow-md);
-  }
-  /* On the dark pasteboard a dark page section would lose the page's edge: a faint light ring keeps it. */
-  :where(:root[data-appearance='dark']) {
-    .frame-box,
-    .frame-leaving {
-      box-shadow:
-        0 0 0 1px rgb(255 255 255 / 0.14),
-        var(--shadow-md);
-    }
   }
   .frame-box iframe,
   .frame-leaving iframe {

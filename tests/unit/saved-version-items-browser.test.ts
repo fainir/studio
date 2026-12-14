@@ -109,6 +109,7 @@ const items: VersionRestoreItem[] = [
     kind: 'page',
     path: 'siteorigin/pages/pg_about.json',
     title: 'About',
+    titleNow: 'About the studio',
     detail: '/about/',
     status: 'changed',
     current: 'a'.repeat(64),
@@ -243,7 +244,8 @@ describe.skipIf(!browserInstalled)('restoring one item from a saved version’s 
       })
     );
     expect(text).toEqual([
-      ['Changed', 'About', 'Page at /about/', null],
+      // Renamed since: the page it replaces is named as the site has it now (#5730).
+      ['Changed', 'About', 'Page at /about/, now called “About the studio”', null],
       ['Deleted', 'Winter workshop', 'Entry in Posts', null],
       ['Deleted', 'Old news', 'Entry in News', items[2].problem],
       ['Changed', 'logo.png', 'File in static/assets', null],

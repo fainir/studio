@@ -31,14 +31,16 @@ import {
   fileName,
   othersOnly,
   restoredNotice,
+  reviewScope,
   savedAt,
+  type ScopeGroup,
   twinsOf,
   filterVersions,
   VERSION_FILTERS,
   type VersionFilter
 } from '../lib/versions';
-import { fullWhen, lowerDay } from '../lib/when';
-import { SavedVersionView } from './SavedVersionView';
+import { fullWhen } from '../lib/when';
+import { SavedVersionView, VersionHead, versionSpan } from './SavedVersionView';
 import { useCanvasBranch } from './CanvasBranchStatus';
 import { canvasMayBeBranch, restoringBranchNote, savingBranchNote } from '../lib/canvas-branch';
 import { isRemoteShell } from '../lib/remote-session';
@@ -132,6 +134,9 @@ export function SavedVersionsPanel({
   shownNow.current = open;
   // A version whose pages are being looked at as they were saved (#4062), in place of the list and of any review.
   const [viewing, setViewing] = useState<SavedVersionInfo | null>(null);
+  // The page last looked at in this visit to a version (#5730): its review and back comes back to it, not to its Home.
+  const [viewPage, setViewPage] = useState<{ version: string; page: string } | null>(null);
+  const canvasWidth = useStore((s) => s.viewport);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const renamingNow = useRef(renaming);
   renamingNow.current = renaming;
@@ -245,7 +250,7 @@ export function SavedVersionsPanel({
     setRefreshFailed(null);
     const got = r.review;
     const says = (v: VersionReview) => JSON.stringify([v.problem, v.unchanged, describeReview(v), v.missing, v.replaced.length, v.others]);
-    if (!quiet) setReviewSaid('Review ready.');
+    if (!quiet) setReviewSaid(reviewSummary(got));
     else if (shown && says(shown) !== says(got)) setReviewSaid('The site changed: review updated.');
     setOpen((o) => (o?.version.id === version.id ? { version, review: got } : o));
   };
@@ -414,6 +419,7 @@ export function SavedVersionsPanel({
     setReviewSaid('');
     setOpen(null);
     setViewing(null);
+    setViewPage(null);
     requestAnimationFrame(() => {
       if (scrollRef.current) scrollRef.current.scrollTop = listTop.current;
       focusRow(id, from);
@@ -428,6 +434,8 @@ export function SavedVersionsPanel({
     setReviewSaid('');
     setError(null);
     if (!open && !viewing) listTop.current = scrollRef.current?.scrollTop ?? 0;
+    // Another version starts on its own Home.
+    setViewPage((p) => (p?.version === version.id ? p : null));
     setOpen(null);
     setViewing(version);
   };
@@ -551,7 +559,6 @@ export function SavedVersionsPanel({
   const items = open && r && r.restorable.length > 0 && (
     <VersionItems
       items={r.restorable}
-      versionName={open.version.name}
       restoring={restoringItem}
       held={!!blocked || busy || stale || !!refreshFailed}
       contentMode={contentMode}
@@ -595,10 +602,13 @@ export function SavedVersionsPanel({
         className="btn btn-primary"
         data-testid="restore-version"
         aria-describedby={restoringNote && !r?.unchanged ? 'version-review-branch' : undefined}
-        onClick={() => void restore()}
+        // The second click of a double-click on Restore… lands here once the review is quick to come: a restore
+        // is only ever a click of its own.
+        onClick={(e) => e.detail > 1 || void restore()}
         disabled={!canRestore}
       >
-        {busy ? <Spinner decorative /> : <ArchiveRestore />} Restore this version
+        {/* Waiting, not working, while one item goes back on its own: that item's row has the spinner. */}
+        {busy && !restoringItem ? <Spinner decorative /> : <ArchiveRestore />} Restore this version
       </button>
     </>
   ) : (
@@ -644,24 +654,18 @@ export function SavedVersionsPanel({
           active={active}
           heading={heading}
           note={note}
+          page={viewPage?.version === viewing.id ? viewPage.page : null}
+          onPage={(page) => setViewPage({ version: viewing.id, page })}
         />
       ) : open ? (
-        <div className="history-scroll version-review" data-testid="version-review">
-          <h3
-            ref={heading}
-            tabIndex={-1}
-            aria-describedby={restoringNote && !r?.unchanged ? 'version-review-when version-review-branch' : 'version-review-when'}
-          >
-            {open.version.auto ? <ArchiveRestore aria-hidden="true" /> : <Bookmark aria-hidden="true" />}
-            <span>{open.version.name}</span>
-          </h3>
-          <Tooltip label={fullWhen(open.version.time)}>
-            <p id="version-review-when" className="muted version-review-when">
-              {open.version.restored ? 'Saved automatically after a restore, ' : open.version.auto ? 'Saved automatically, ' : 'Saved '}
-              {lowerDay(savedAt(open.version.time))}
-              {reviewTwin && ` (${reviewTwin.precise}, ${reviewTwin.place})`}
-            </p>
-          </Tooltip>
+        <div className="history-scroll version-review" data-testid="version-review" data-span={versionSpan(canvasWidth || 1280)}>
+          <VersionHead
+            version={open.version}
+            twin={reviewTwin}
+            heading={heading}
+            id="version-review"
+            describedBy={restoringNote && !r?.unchanged ? 'version-review-when version-review-branch' : 'version-review-when'}
+          />
           {/* Nothing to say of what restoring changes once the site already matches the version. */}
           {restoringNote && !r?.unchanged && (
             <HistoryNote id="version-review-branch" tone="info" icon={<GitBranch aria-hidden="true" />}>
@@ -712,33 +716,32 @@ export function SavedVersionsPanel({
           ) : r.unchanged ? (
             <p>Your site already matches this version.</p>
           ) : (
-            <>
-              <p className="version-review-lead">Restoring it:</p>
-              <ul className="storage-steps">
-                {describeReview(r).map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-              {r.missing.length > 0 && (
-                <p className="muted">
-                  {plural(r.missing.length, 'file was', 'files were')} missing when it was saved, so restoring can’t bring{' '}
-                  {r.missing.length === 1 ? 'it' : 'them'} back: {r.missing.map(fileName).join(', ')}.
-                </p>
-              )}
-              {r.replaced.length > 0 ? (
-                <p className="muted">
-                  Restoring this version saves your current work first as a version of its own. Undo takes back the pages and settings in
-                  one step, but not the {plural(r.replaced.length, 'file', 'files')} it replaces: restore that saved work to get{' '}
-                  {r.replaced.length === 1 ? 'it' : 'them'} back.
-                </p>
-              ) : (
-                <p className="muted">
-                  Restoring this version saves your current work first as a version of its own, and Undo takes it back in one step.
-                </p>
-              )}
-              {diffs}
+            // What the whole version changes, then what can go back on its own beside it (#5730): the scope is read
+            // before any button, and the dialog keeps the size its pages had.
+            <div className={`version-review-body${items ? ' with-items' : ''}`}>
+              <div className="version-review-main">
+                <VersionScope review={r} order={r.restorable.map((i) => i.title)} />
+                {r.missing.length > 0 && (
+                  <p className="muted">
+                    {plural(r.missing.length, 'file was', 'files were')} missing when it was saved, so restoring can’t bring{' '}
+                    {r.missing.length === 1 ? 'it' : 'them'} back: {r.missing.map(fileName).join(', ')}.
+                  </p>
+                )}
+                {r.replaced.length > 0 ? (
+                  <p className="muted">
+                    Restoring this version saves your current work first as a version of its own. Undo takes back the pages and settings in
+                    one step, but not the {plural(r.replaced.length, 'file', 'files')} it replaces: restore that saved work to get{' '}
+                    {r.replaced.length === 1 ? 'it' : 'them'} back.
+                  </p>
+                ) : (
+                  <p className="muted">
+                    Your current work is saved as a version of its own first, and Undo takes back the restore in one step.
+                  </p>
+                )}
+                {diffs}
+              </div>
               {items}
-            </>
+            </div>
           )}
         </div>
       ) : (
@@ -1047,8 +1050,10 @@ function itemStatus(item: VersionRestoreItem): string {
 
 /** Where a review item is, in words: a page at its address, an entry in its collection, a file in its folder. */
 function itemPlace(item: VersionRestoreItem): string {
-  if (item.kind === 'page') return `Page at ${item.detail}`;
-  if (item.kind === 'entry') return `Entry in ${item.detail}`;
+  // Renamed since: the one it replaces is named as the site has it now.
+  const now = item.titleNow ? `, now called “${item.titleNow}”` : '';
+  if (item.kind === 'page') return `Page at ${item.detail}${now}`;
+  if (item.kind === 'entry') return `Entry in ${item.detail}${now}`;
   return item.detail ? `File in ${item.detail}` : 'File';
 }
 
@@ -1059,14 +1064,12 @@ function itemPlace(item: VersionRestoreItem): string {
  */
 function VersionItems({
   items,
-  versionName,
   restoring,
   held,
   contentMode,
   onRestore
 }: {
   items: VersionRestoreItem[];
-  versionName: string;
   restoring: string | null;
   held: boolean;
   contentMode: boolean;
@@ -1075,7 +1078,7 @@ function VersionItems({
   return (
     <section className="version-items" aria-labelledby="version-items-heading" data-testid="version-items">
       <h4 id="version-items-heading">Restore one at a time</h4>
-      <p className="muted">Puts back just that one from “{versionName}”, and leaves the rest of your site as it is.</p>
+      <p className="muted">Puts back one item as this version has it, and leaves the rest of your site as it is.</p>
       <ul>
         {items.map((item, i) => {
           const why = item.problem ?? (contentMode && item.design ? `Part of the site’s design. ${CONTENT_MODE_UNLOCK}` : null);
@@ -1107,7 +1110,8 @@ function VersionItems({
                 disabled={held || !!why}
                 onClick={() => onRestore(item)}
               >
-                {restoring === item.path ? <Spinner decorative /> : <ArchiveRestore />} Restore
+                {/* The whole version's Restore carries the glyph: one at a time, the word is enough. */}
+                {restoring === item.path && <Spinner decorative />} Restore
               </button>
             </li>
           );
@@ -1115,4 +1119,71 @@ function VersionItems({
       </ul>
     </section>
   );
+}
+
+/** What a scope group is, as its badge says it: what restoring does to the things it names. */
+const SCOPE_VERB: Record<ScopeGroup['change'], string> = { gone: 'Removes', changed: 'Changes', back: 'Brings back' };
+
+/**
+ * What restoring a whole version changes, to be judged at a glance (#5730): each kind of change a row of its own, led by
+ * its word and its count, with every page, entry or collection named beneath it (removals first, since they are what
+ * a restore loses), then what changes across the site. `order`: the titles in the order the review's own rows have
+ * them, so a page is in the same place in both.
+ */
+function VersionScope({ review, order }: { review: VersionReview; order: string[] }) {
+  const { groups, site } = reviewScope(review);
+  const at = (t: string) => {
+    const i = order.indexOf(t);
+    return i < 0 ? order.length : i;
+  };
+  return (
+    <section className="version-scope" aria-labelledby="version-scope-heading" data-testid="version-scope">
+      <h4 id="version-scope-heading">What restoring this version changes</h4>
+      <ul className="version-scope-rows">
+        {groups.map((g) => (
+          <li key={`${g.change}:${g.count}`} className={`version-scope-row ${g.change}`}>
+            <span className="version-scope-what">
+              <span className={`badge${g.change === 'gone' ? ' amber' : ''}`}>{SCOPE_VERB[g.change]}</span>
+              <strong className="version-scope-count">{g.count}</strong>
+            </span>
+            <ul className="version-scope-names" aria-label={`${SCOPE_VERB[g.change]} ${g.count}`}>
+              {[...g.names]
+                .sort((a, b) => at(a) - at(b))
+                .map((name, i) => (
+                  <li key={`${name}:${i}`}>
+                    <bdi>{name}</bdi>
+                  </li>
+                ))}
+            </ul>
+          </li>
+        ))}
+        {site.length > 0 && (
+          <li className="version-scope-row site">
+            <span className="version-scope-label">Across the site</span>
+            <ul className="version-scope-lines">
+              {site.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
+/** What a review says aloud once it is ready: its scope in a sentence, so it is heard before any button. */
+function reviewSummary(r: VersionReview): string {
+  if (r.problem) return 'Review ready.';
+  if (r.unchanged)
+    return r.others.length
+      ? `Review ready: your pages, settings and media already match this version. ${plural(r.others.length, 'other file differs', 'other files differ')}, and restoring doesn’t copy ${r.others.length === 1 ? 'it' : 'them'}.`
+      : 'Review ready: your site already matches this version.';
+  const { groups, site } = reviewScope(r);
+  const parts = groups.map((g) => `${SCOPE_VERB[g.change].toLowerCase()} ${g.count}`);
+  // Each site-wide line up to its colon: “changes site settings”, not the list of what they are.
+  parts.push(...site.map((line) => line.charAt(0).toLowerCase() + line.slice(1).replace(/:.*$/, '')));
+  if (!parts.length) return 'Review ready.';
+  const said = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+  return `Review ready: restoring it ${said}.`;
 }

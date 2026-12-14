@@ -163,7 +163,7 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
   const reviewV1 = async () => {
     await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
     await page.getByTestId('restore-version').waitFor();
-    await page.getByText('Restoring it:').waitFor();
+    await page.getByTestId('version-scope').waitFor();
   };
 
   it('names the branch on the canvas, not the conversation the chat has open, when saving and restoring', async () => {
@@ -200,6 +200,20 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
       .toEqual([['restore', 'v1', 1, { files: [], replaced: [], others: [], designOwner: 'c_fork' }, 'w1']]);
   });
 
+  it('restores the whole version only on a click of its own, never on the second click of a double-click (#5730)', async () => {
+    await open({ designOwner: 'c_fork' });
+    await reviewV1();
+    // Restore… sits where Restore this version comes: a double-click on it would land its second click here.
+    const box = (await page.getByTestId('restore-version').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 150)));
+    expect(await page.evaluate('window.saves')).toEqual([]);
+    await page.getByTestId('restore-version').click();
+    await expect.poll(() => page.evaluate('window.saves')).toHaveLength(1);
+  });
+
   it('follows a switch’s Undo and Redo while a review is open', async () => {
     await open({ designOwner: 'c_fork' });
     await reviewV1();
@@ -208,7 +222,7 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
     // Undo of the switch gives the site back to the main conversation's design: nothing is said of a branch.
     await page.evaluate('window.reviewAt = 2; window.canvas(2, { designOwner: "c_root" })');
     await expect.poll(() => restoring().count()).toBe(0);
-    await page.getByText('Restoring it:').waitFor();
+    await page.getByTestId('version-scope').waitFor();
 
     // Redo puts the branch back on the canvas: the review names it again.
     await page.evaluate('window.reviewAt = 3; window.canvas(3, { designOwner: "c_fork" })');
@@ -247,7 +261,7 @@ describe.skipIf(!browserInstalled)('Saved versions names the design branch on th
     await open({ designOwner: 'c_fork' });
     await page.evaluate('window.review = { ...window.review, unchanged: true }');
     await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
-    await page.getByText('Your site already matches this version.').waitFor();
+    await page.getByTestId('version-review').getByText('Your site already matches this version.').waitFor();
     expect(await restoring().count()).toBe(0);
     expect(await page.locator('.version-review h3').getAttribute('aria-describedby')).toBe('version-review-when');
   });

@@ -42,6 +42,48 @@ export function describeReview(r: VersionReview): string[] {
     lines.push(`Removes ${plural(d.gone.length, 'external data source', 'external data sources')} it doesn’t have: ${titles(d.gone)}`);
   if (d.changed.length)
     lines.push(`Changes ${plural(d.changed.length, 'external data source', 'external data sources')}: ${titles(d.changed)}`);
+  return [...lines, ...siteWide(r)];
+}
+
+/** What a review changes in kind: things a restore brings back, removes or changes, each named. */
+export type ScopeChange = 'gone' | 'changed' | 'back';
+
+/** One kind of change to one kind of thing: “Removes 9 pages”, with every one named, in the order the review has them. */
+export interface ScopeGroup {
+  change: ScopeChange;
+  /** What they are, counted: “9 pages”, “1 entry”. */
+  count: string;
+  names: string[];
+}
+
+/**
+ * What restoring a version changes, laid out to be judged at a glance (#5730): the named things it removes, changes
+ * or brings back (removals first, since they are what a restore loses), then what it changes across the site, one line
+ * each, as describeReview says them.
+ */
+export function reviewScope(r: VersionReview): { groups: ScopeGroup[]; site: string[] } {
+  const kinds: [{ back: string[]; gone: string[]; changed: string[] }, string, string][] = [
+    [r.pages, 'page', 'pages'],
+    [r.entries, 'entry', 'entries'],
+    [r.collections, 'collection', 'collections'],
+    [r.sources, 'external data source', 'external data sources']
+  ];
+  const groups: ScopeGroup[] = [];
+  for (const change of ['gone', 'changed', 'back'] as const)
+    for (const [list, one, many] of kinds)
+      if (list[change].length)
+        groups.push({
+          change,
+          // A collection that changes has its own settings changed: its entries are counted apart.
+          count: `${change === 'changed' && list === r.collections ? 'the settings of ' : ''}${plural(list[change].length, one, many)}`,
+          names: list[change]
+        });
+  return { groups, site: siteWide(r) };
+}
+
+/** What a review changes beyond named pages, entries, collections and sources, one line each. */
+function siteWide(r: VersionReview): string[] {
+  const lines: string[] = [];
   if (r.site) lines.push('Changes site settings: the name, header, footer or page order');
   if (r.styles) lines.push('Changes site styles: colors, fonts and spacing');
   if (r.components) lines.push(`Changes ${plural(r.components, 'component', 'components')}`);
