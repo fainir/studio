@@ -923,6 +923,8 @@ describe('pictures that are links (#5976)', () => {
       { type: 'none', target: '' }
     ]);
     expect(notes).toContain('A picture in its text was a link, and no longer is: where it went could not be kept.');
+    const still = await imported(booking, galleryWith(['none', 'link'], { type: 'none', target: '' }));
+    expect(still.items.map((i) => i.action)).toEqual(['link']);
   });
 
   it('says so when the site’s gallery has no links for its pictures', async () => {

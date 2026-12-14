@@ -499,7 +499,13 @@ describe('the links around pictures (#5976)', () => {
     const kept = (href: string, img: string) => expect(at(href, img)).toEqual({ type: 'url', target: href });
     kept('https://partner.example/pot.jpg', 'src="https://old.example/pot.jpg"');
     kept('https://old.example/image?q=booking', 'src="https://old.example/image?q=preview"');
-    kept('https://old.example/image.jpg?id=pot', 'src="https://old.example/image.jpg?id=pot-300x200.jpg"');
+    kept('https://old.example/image.jpg?id=pot.jpg', 'src="https://old.example/image.jpg?id=pot-300x200.jpg"');
+    kept('https://old.example/image.jpg?q=booking', 'src="https://old.example/image.jpg?q=preview"');
+    // Only a picture file is a copy of the picture, whatever its address looks like.
+    kept('https://old.example/book.html', 'src="https://old.example/book-300x200.html"');
+    kept('https://old.example/book/', 'src="https://old.example/offer.jpg" srcset="https://old.example/book/ 2x"');
+    expect(at('/book/', 'src="https://cdn.example/book/"')).not.toBeUndefined();
+    expect(at('/image?id=pot', 'src="/image?id=pot"')).toBeUndefined();
     expect(at('https://old.example/up/pot.jpg', 'src="https://old.example/up/pot-scaled.jpg"')).toBeUndefined();
     kept('https://old.example/pot.jpg', 'src="https://old.example/media/pot.jpg"');
     expect(read('<a href="https://old.example/pot.jpg" download><img src="https://old.example/pot.jpg"></a>').links).toEqual([
@@ -533,7 +539,9 @@ describe('the links around pictures (#5976)', () => {
 
   it('gives a picture with no description its link’s own name, and keeps the one it has', () => {
     const alt = (html: string) => read(html).blocks.map((b) => 'alt' in b && b.alt);
-    expect(alt('<a href="https://example.com/" aria-label="Book a session"><img src="a.jpg" alt=""></a>')).toEqual(['Book a session']);
+    expect(alt(`<a href="https://example.com/" aria-label="${' '.repeat(320)}Book a session"><img src="a.jpg" alt=""></a>`)).toEqual([
+      'Book a session'
+    ]);
     expect(alt('<a href="https://example.com/" title="Book"><img src="a.jpg" alt="Kiln"><img src="b.jpg"></a>')).toEqual(['Kiln', 'Book']);
   });
 

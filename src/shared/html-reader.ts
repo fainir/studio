@@ -1484,7 +1484,7 @@ export function srcsetCandidates(srcset: string): Array<{ url: string; w?: numbe
 }
 
 /** Query names that ask for a picture file at another size or quality, or past a cache: never for another picture. */
-const SAME_PICTURE = ['w', 'h', 'width', 'height', 'resize', 'fit', 'quality', 'q', 'strip', 'ssl', 'dpr', 'v', 'ver'];
+const SAME_PICTURE = ['w', 'h', 'width', 'height', 'resize', 'fit', 'quality', 'strip', 'ssl', 'dpr', 'v', 'ver'];
 
 /** Where a picture's address, or a link's, leads, read as the page's own. */
 interface FileAddress {
@@ -1492,7 +1492,9 @@ interface FileAddress {
   host: string;
   /** Its path and query. */
   path: string;
-  /** The same for the file it is a copy of, as WordPress names one at another size (`-300x200`, `-scaled`). */
+  /** Whether it names a picture file: nothing else is taken for a copy of one. */
+  picture: boolean;
+  /** Its path and query for the file it is a copy of, as WordPress names one at another size (`-300x200`, `-scaled`). */
   whole: string;
 }
 
@@ -1507,10 +1509,10 @@ function fileAddress(address: string): FileAddress | null {
   } catch {
     return null;
   }
-  // A script that draws pictures (`/image?q=kiln`) has names of its own.
-  if (/\.(?:avif|gif|jpe?g|png|webp)$/i.test(u.pathname)) for (const name of SAME_PICTURE) u.searchParams.delete(name);
+  const picture = /\.(?:avif|gif|jpe?g|png|webp)$/i.test(u.pathname);
+  if (picture) for (const name of SAME_PICTURE) u.searchParams.delete(name);
   const whole = u.pathname.replace(/-\d+x\d+(\.\w+)$/, '$1').replace(/-scaled(\.\w+)$/, '$1');
-  return { host: /^\/(?!\/)/.test(text) ? '' : u.host, path: u.pathname + u.search, whole: whole + u.search };
+  return { host: /^\/(?!\/)/.test(text) ? '' : u.host, path: u.pathname + u.search, picture, whole: whole + u.search };
 }
 
 /** A link around pictures: where it leads, as fileAddress reads it, what the import makes of it, and its own name, each read once. */
@@ -1520,15 +1522,23 @@ interface PictureAnchor {
   name?: string;
 }
 
-/** Whether a link to `file` only opens `img`: its own file, the file it is a smaller copy of as WordPress names one, or one it names. */
+/**
+ * Whether a link to `file` only opens `img`: the picture's own address, or the picture file it shows, at another size as
+ * its candidates or WordPress name one. A link to anything but a picture file is never taken for a copy of the picture.
+ */
 function opensItself(file: FileAddress | null, img: HtmlImage): boolean {
   if (!file) return false;
+  const read = (addresses: Array<string | undefined>) => addresses.flatMap((s) => (s?.trim() ? (fileAddress(s) ?? []) : []));
+  const own = read([img.src, img.lazy]);
+  if (own.some((o) => o.host === file.host && o.path === file.path)) return true;
+  if (!file.picture) return false;
   const candidates = [img.srcset, img.lazySrcset].flatMap((s) => (s ? srcsetCandidates(s).map((c) => c.url) : []));
-  return [img.src, img.lazy, ...candidates].some((s) => {
-    const own = s?.trim() ? fileAddress(s) : null;
-    if (!own || (own.host && file.host && own.host !== file.host)) return false;
-    return own.path === file.path || (own.whole !== own.path && own.whole === file.whole);
-  });
+  return [...own, ...read(candidates)].some(
+    (o) =>
+      o.picture &&
+      (!o.host || !file.host || o.host === file.host) &&
+      (o.path === file.path || (o.whole !== o.path && o.whole === file.whole))
+  );
 }
 
 /** The link around each picture in `el`, the nearest to it: `around` for one with none nearer. */
@@ -1565,7 +1575,8 @@ function pictureIn(
     anchor.link = link && link.type !== 'anchor' && (link.type !== 'url' || URL.canParse(link.target)) ? link : null;
   }
   linked.pictures.push({ key, link: anchor.link });
-  if (!img.alt && anchor.link) anchor.name ??= oneLine((a.attrs['aria-label'] || a.attrs.title || '').slice(0, MAX_LINK_NAME));
+  if (!img.alt && anchor.link)
+    anchor.name ??= oneLine((a.attrs['aria-label']?.trim() || a.attrs.title?.trim() || '').slice(0, MAX_LINK_NAME));
   return { assetId: `${LINKED}${linked.pictures.length - 1}`, alt: img.alt || anchor.name || '' };
 }
 const LINKED = '\u0000linked:';
