@@ -345,13 +345,13 @@ describe('custom post types in a WordPress export (#2132)', () => {
       expect(by['Seconds box']).toMatchObject({
         draft: true,
         wasLive: true,
-        draftReason: 'the shop hid it from its catalog and its search'
+        draftReason: 'the shop kept it out of its catalog and its search results'
       });
-      expect(by['Sample pack']).toMatchObject({ draft: true, wasLive: true, draftReason: 'the shop showed it in search results only' });
+      expect(by['Sample pack']).toMatchObject({ draft: true, wasLive: true, draftReason: 'the shop kept it out of its catalog' });
       expect(by['Gift card']).toMatchObject({
         draft: true,
         wasLive: true,
-        draftReason: 'the shop showed it in its catalog only, never in search'
+        draftReason: 'the shop kept it out of its search results'
       });
       // A draft on the old site is one here already, with nothing more to say.
       expect([by['Kiln shelf'].draft, by['Kiln shelf'].draftReason, by['Kiln shelf'].wasLive]).toEqual([true, undefined, undefined]);

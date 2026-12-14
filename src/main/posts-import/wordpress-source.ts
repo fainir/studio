@@ -117,9 +117,9 @@ function unlistedReason(item: WordPressItem): string | undefined {
   const hidden = new Set(item.terms.filter((t) => t.taxonomy === 'product_visibility').map((t) => decodeSlug(t.slug)));
   const catalog = hidden.has('exclude-from-catalog');
   const search = hidden.has('exclude-from-search');
-  if (catalog && search) return 'the shop hid it from its catalog and its search';
-  if (catalog) return 'the shop showed it in search results only';
-  if (search) return 'the shop showed it in its catalog only, never in search';
+  if (catalog && search) return 'the shop kept it out of its catalog and its search results';
+  if (catalog) return 'the shop kept it out of its catalog';
+  if (search) return 'the shop kept it out of its search results';
   return undefined;
 }
 
