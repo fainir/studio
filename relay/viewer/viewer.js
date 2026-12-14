@@ -1478,7 +1478,7 @@ function setPhase(next) {
   }
   // What the region said belonged to the view just left (waiting, watching, a note sent): it goes. Waiting and the
   // room say what is true now; any other screen is told by its heading, which takes focus, so it is not said twice.
-  if (changed) quiet();
+  if (changed) unsay();
   render();
   // One ending replacing another (its reason arriving) keeps focus where it is, on the screen's heading.
   if (changed && started && !(isFinal(previous) && isFinal(next))) focusView();
@@ -1532,7 +1532,7 @@ function announce(/** @type {string} */ text) {
  * Empty the status region, and drop what this turn was about to say: none of it is true of the view that replaced
  * the last one (#5822). The region stays in the page, so what the new view says next is still heard.
  */
-function quiet() {
+function unsay() {
   toSay = [];
   stateSaid = '';
   if (!sayQueued) ui.announcer.textContent = '';
