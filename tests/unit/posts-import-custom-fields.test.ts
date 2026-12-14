@@ -963,7 +963,11 @@ describe('the custom fields a post already here differs in (#6226)', () => {
         'property',
         'Lantern House',
         'lantern-house',
-        meta('price', price) + meta('listing_status', status) + meta('pets', pets) + meta('floors', floors) + meta('agent_note', note)
+        meta('price', price) +
+          meta('listing_status', status) +
+          acf('pets', 'field_pets', pets) +
+          meta('floors', floors) +
+          meta('agent_note', note)
       ),
       acfField(961, 'field_pets', 'Pets allowed', 'pets', 'true_false')
     ]);
