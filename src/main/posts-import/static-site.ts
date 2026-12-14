@@ -363,7 +363,9 @@ function ownMarkup(html: string): string {
 }
 
 /**
- * What a page holds for its import: its title, description, the HTML of its text, and where it sends visitors on. With
+ * What a page holds for its import: its title, description, the HTML of its text, where it sends visitors on, and
+ * whether its head asks search engines not to list it (#5969: a robots meta saying `noindex` or `none`; one naming a
+ * single crawler, as `googlebot`, is not for them all). With
  * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one, `shown` takes it for one a
  * browser shows, and no element its platform adds (`added`, #5644) holds it; otherwise its whole body, navigation and
  * all, where which parts a screen shows is told apart as everything else in it is.
@@ -372,16 +374,22 @@ export function pageParts(
   html: string,
   shown?: (attrs: Record<string, string>) => boolean,
   added?: (attrs: Record<string, string>) => boolean
-): { title: string; description: string; body: string; refresh: string | null } {
+): { title: string; description: string; body: string; refresh: string | null; noindex: boolean } {
   // Never a title, a text or a link from what isn't shown as the page's.
   const text = ownMarkup(html);
   const head = inside(text, 'head') ?? '';
   const title = htmlToPlain(inside(head || text, 'title') ?? '', { autop: false });
   let description = '';
   let refresh: string | null = null;
+  let noindex = false;
+  // Past where its body starts, a head never closed is its text.
+  let inBody = false;
   for (const t of tagsOf(head || text)) {
+    if (t.name === 'body') inBody = true;
     if (t.close || t.name !== 'meta') continue;
     const a = attributes(t.text);
+    if (!inBody && (a.name ?? '').toLowerCase() === 'robots' && /(?:^|[\s,])(?:noindex|none)(?=$|[\s,])/i.test(a.content ?? ''))
+      noindex = true;
     if ((a.name ?? '').toLowerCase() === 'description' && !description) description = a.content?.replace(/\s+/g, ' ').trim() ?? '';
     if ((a['http-equiv'] ?? '').toLowerCase() === 'refresh') {
       const to = /url\s*=\s*['"]?([^'"]+)/i.exec(a.content ?? '')?.[1]?.trim();
@@ -425,11 +433,12 @@ export function pageParts(
         title,
         description: description.slice(0, 1000),
         body: inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'),
-        refresh
+        refresh,
+        noindex
       };
   }
   const body = main ?? withoutElements(inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'), 'nav', 'keep');
-  return { title, description: description.slice(0, 1000), body, refresh };
+  return { title, description: description.slice(0, 1000), body, refresh, noindex };
 }
 
 /**
@@ -891,7 +900,10 @@ export async function readStaticSite(
       body,
       oldPath,
       ...(home ? { frontPage: true as const } : {}),
-      ...(parts.description ? { seo: { description: parts.description } } : {}),
+      // Never `false`: a page that asks for nothing leaves what the project's own page has.
+      ...(parts.description || parts.noindex
+        ? { seo: { ...(parts.description ? { description: parts.description } : {}), ...(parts.noindex ? { noindex: true } : {}) } }
+        : {}),
       notes
     });
   }

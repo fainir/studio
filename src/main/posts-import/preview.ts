@@ -106,6 +106,15 @@ function pageAddresses(plan: PostImportPlan): PostImportPreview['pageAddresses']
  * (the default) brings it. With posts already here, `update` says what updating them instead brings.
  */
 export function postImportPreview(id: string, plan: PostImportPlan): PostImportPreview {
+  // A new page of a website folder that asked not to be listed (#5969) says so, apart from those kept as drafts.
+  const hidden = (p: PostImportPlan['pages'][number]) =>
+    plan.source.kind !== 'static-site' || p.existing || !p.seo?.noindex
+      ? []
+      : [
+          p.draft
+            ? 'It asked search engines not to list it, so Hide from search engines is on for when you publish it.'
+            : 'It asked search engines not to list it, so Hide from search engines is on. It is still published, and its address still opens it.'
+        ];
   const labels = (tax: 'categories' | 'tags', ids: string[] | undefined) => (ids ?? []).map((t) => plan.termLabels[tax][t] ?? t);
   const existing = plan.posts.filter((p) => p.existing).length;
   const skip = selectPlan(plan, 'skip');
@@ -171,7 +180,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.lostAddress ? { lostAddress: p.lostAddress } : {}),
       ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}), ...(p.existing.kept ? { kept: true } : {}) } : {}),
-      notes: p.notes
+      notes: [...p.notes, ...hidden(p)]
     })),
     ...(plan.frontPage ? { frontPage: plan.frontPage } : {}),
     ...(plan.starterPages ? { starterPages: plan.starterPages } : {}),
