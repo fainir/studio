@@ -1307,7 +1307,7 @@ export async function wordpressSource(
       item.linkUnsure && fromHere(href) ? lost(href.trim(), picture === true) : onSite(href, newTab, rel, picture);
     // A Query Loop's message for no results is WordPress's to show while it finds none, never the page's words (#6159).
     const listMessages = withoutListMessages(item.content);
-    // What each recipe it holds a copy of serves and how long it takes (#6224), beside the copy's ingredients.
+    // What each recipe it holds a copy of serves and how long it takes (#6224), written into the copy (withRecipeFacts).
     const recipe = withRecipeFacts(listMessages.text, recipes);
     const { content } = recipe;
     // Classic posts are stored without paragraphs; block-editor posts have them.
