@@ -805,9 +805,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  /* Synced without a picture that would not load (#6238), beside the title. */
+  /* Synced without a picture that would not load (#6238): before the title, so a long title is what the cell cuts. */
   .entry-cell-flag {
-    margin-inline-start: 6px;
+    margin-inline-end: 6px;
   }
   .entry-cell-quiet {
     color: var(--text-2);

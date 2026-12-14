@@ -830,8 +830,8 @@ export function EntryTable({
     if (c.kind === 'title')
       return (
         <>
-          <Marked text={r.title} words={words} />
           {r.missingPicture && <span className="badge amber entry-cell-flag">{MISSING_PICTURE}</span>}
+          <Marked text={r.title} words={words} />
         </>
       );
     if (c.kind === 'status')
