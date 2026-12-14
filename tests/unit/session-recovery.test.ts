@@ -539,6 +539,69 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     expect(existsSync(join(dir, MARKER))).toBe(false);
   });
 
+  it('changes none of its files until every one can be rolled back, so its documents stay in step', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_page');
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.create', title: 'AI page' }] },
+          { label: 'AI', source: 'ai', runId: 'run_page', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const marker = read(dir, MARKER);
+    const page = Object.keys(marker.paths).find((p) => p.startsWith('siteorigin/pages/') && marker.paths[p].before === null)!;
+    await s.releaseLock();
+    // The page order the run wrote names the page it added: removing the page alone would leave it naming none.
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${marker.paths[SITE].before}.json`), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(existsSync(join(dir, page))).toBe(true);
+    } finally {
+      readable();
+    }
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(existsSync(join(dir, page))).toBe(false);
+    expect(Object.values(again.state.pages).some((p) => p.title === 'AI page')).toBe(false);
+  });
+
+  it('puts back a project file the run changed with Retry, and tells the preview', async () => {
+    const { dir, s } = await make();
+    const quote = 'src/routes/api/quote/+server.js';
+    mkdirSync(join(dir, 'src/routes/api/quote'), { recursive: true });
+    writeFileSync(join(dir, quote), 'v1');
+    await s.beginRun('run_quote');
+    expect(await s.writeRunFiles('run_quote', [{ path: quote, expected: 'v1', next: 'v2' }])).toEqual({ ok: true });
+    const before = read(dir, MARKER).files[quote].before as string;
+    await s.releaseLock();
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${before}.json`), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(readFileSync(join(dir, quote), 'utf8')).toBe('v2');
+    } finally {
+      readable();
+    }
+    const told: string[][] = [];
+    again.on('run-files', (paths: string[]) => told.push(paths));
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(readFileSync(join(dir, quote), 'utf8')).toBe('v1');
+    expect(told.flat()).toContain(quote);
+  });
+
+  it('takes a folder in the place of its record as damaged, and opens as before', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    mkdirSync(join(dir, MARKER));
+    const again = await reopen(dir);
+    expect(again.saveUnfinished).toBe(false);
+    expect(again.state.site.name).toBe('Persist');
+  });
+
   it('rolls back as before when it can be read', async () => {
     const { dir } = await crashedRun();
     const again = await reopen(dir);
