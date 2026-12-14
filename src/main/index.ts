@@ -197,7 +197,8 @@ import { createWebPageHost } from './web-page/host';
 import { threadParser } from './web-page/parse';
 import { liveHostAi } from './live/host-ai';
 import { RELAY_URL_ENV } from '@shared/live/relay-url';
-import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
+import { discoverLocalContext, LocalAdapter, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
+import { teacherServerKey } from '@shared/teacher-endpoints';
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { runThreadTask, spawnTaskThread, stopThreadPool, trimThreadPool } from './thread-client';
@@ -1030,6 +1031,8 @@ if (automated) installHostingTestHook(globalThis, controller.hostingProviders, c
 const AI_TURNS_SPENT = 'This test session allows no more AI requests (its limit or its time is used up), so nothing was sent.';
 /** Why nothing is sent while AI features are off (#3385): no request of any kind reaches a provider then. */
 const AI_OFF = AI_OFF_MESSAGE;
+const TEACHER_NO_GUEST_AI =
+  'This launch records teaching chats and sends them to its teacher alone, so it sends nothing to the AI of a live session you joined.';
 // The flag closes admission the moment AI features go off, before the settings change is even written (app:setSettings).
 const aiFeaturesOff = async () => !aiFeaturesOn || !(await loadSettings()).settings.ai.enabled;
 /** In a test with a deadline, a provider call that would start after it is refused, wherever in a request it comes. */
@@ -1384,6 +1387,21 @@ const siteOriginOptions = (signal?: AbortSignal) => {
   return { origin: siteOriginOrigin(), auth: siteOriginSession().auth, fetch: gated, onCheck: recordSiteOriginCheck };
 };
 
+/** Why teacher mode was asked for at launch and could not start (learning.ts): then no request is sent anywhere. */
+let teacherRefused: string | null = null;
+const TEACHER_ONLY =
+  'This launch records teaching chats, so it sends only the open project’s chats, and only to its teacher. Quit and open SiteOrigin Studio without --learning-teacher for anything else.';
+
+/**
+ * Teacher mode (#4919, @agent/teacher): the recipient every author request in this launch goes to, the open model that
+ * teaches (named at launch, @shared/teacher-endpoints), or why none can; null in any other launch.
+ */
+function teacherRecipient(): Recipient | { error: string } | null {
+  if (teacherRefused) return { error: `Teacher mode could not start, so nothing is sent: ${teacherRefused}` };
+  const endpoint = learning?.teacherEndpoint;
+  return endpoint ? { provider: 'local', model: endpoint.model, localServer: teacherServerKey(endpoint.host) } : null;
+}
+
 async function orchestratorAdapter(signal?: AbortSignal) {
   return orchestratorDeps.adapter(signal);
 }
@@ -1393,6 +1411,27 @@ const orchestratorDeps = {
     const s = (await loadSettings()).settings.ai;
     // Every request reaches a provider through here (chat, a collaborator's, a code fix): none while AI is off.
     if (!aiFeaturesOn || !s.enabled) return { error: AI_OFF, repair: 'settings' };
+    // A teacher launch (#4919) sends only to its teacher, opened here and nowhere else, so only its runs teach
+    // (teacherFor). Not the Welcome chat, a code fix or a request for any other model: none of them would be recorded as
+    // teaching, and an AI driving the launch is told so rather than having them answered by another model.
+    const teaching = teacherRecipient();
+    if (teaching) {
+      const endpoint = learning?.teacherEndpoint;
+      if ('error' in teaching || !endpoint) return { error: 'error' in teaching ? teaching.error : TEACHER_ONLY };
+      if (want?.provider !== 'local' || want.localServer !== teaching.localServer || want.model !== endpoint.model)
+        return { error: TEACHER_ONLY };
+      const adapter = new LocalAdapter(
+        { baseURL: endpoint.baseURL, model: endpoint.model, apiKey: endpoint.key, allowRemote: true, toolMode: 'native' },
+        deadlineFetch ? { fetch: deadlineFetch } : {}
+      );
+      return {
+        adapter,
+        model: endpoint.model,
+        provider: 'local' as const,
+        localServer: teaching.localServer!,
+        teacher: { host: endpoint.host, model: endpoint.model }
+      };
+    }
     // The conversation's own model (#3393), or the default model for a request that names none.
     const provider = want?.provider ?? s.provider;
     if (!provider) return { error: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' };
@@ -1443,7 +1482,14 @@ const orchestratorDeps = {
     want?: Recipient | null,
     pinned?: boolean
   ) => Promise<
-    | { adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string }
+    | {
+        adapter: import('@agent/types').AgentModelAdapter;
+        model: string;
+        provider: ProviderId;
+        auto?: boolean;
+        localServer?: string;
+        teacher?: import('@shared/teacher-endpoints').TeacherEndpointId;
+      }
     | { error: string; repair?: 'settings' | 'key' }
   >;
 };
@@ -1489,7 +1535,7 @@ async function describerFacts() {
   const endpoint = s.routing === 'fixed' && s.provider === 'local' ? await localEndpoint(s) : null;
   return {
     facts: {
-      on: aiFeaturesOn && s.enabled,
+      on: aiFeaturesOn && s.enabled && !teacherRecipient(),
       routing: s.routing,
       provider: s.provider,
       frontier: s.frontier,
@@ -1538,7 +1584,8 @@ const disclosedTries = new Map<string, { tries: Describer[]; server: string | nu
  * chosen from one reading of Settings, as chat would reach it, and only a small copy of the picture is sent.
  */
 const imageDescriber = createImageDescriber({
-  aiOn: () => aiFeaturesOn,
+  // A teacher launch describes no picture: only its teacher may answer anything in it, and the students take no pictures.
+  aiOn: () => aiFeaturesOn && !teacherRecipient(),
   facts: describerFacts,
   device: () => onDeviceModels.describer(),
   key: async (provider) => (await getKey(provider))?.key ?? null,
@@ -1564,7 +1611,7 @@ const imageDescriber = createImageDescriber({
  * features are on, and only for the project open now.
  */
 const autoAlt = createAutoAlt({
-  route: () => (aiFeaturesOn ? savedAutoAlt() : null),
+  route: () => (aiFeaturesOn && !teacherRecipient() ? savedAutoAlt() : null),
   choose: () => imageDescriber.choose(),
   describe: (target, route, signal, current) =>
     imageDescriber.describe(target, { route, signal, current: () => !controller.quitting && current() })
@@ -1930,6 +1977,8 @@ const projectAssistant = projectChat(() => controller.openingKey, {
   // The model a request that names none goes to (#5169), bound as it is admitted so that it waits its turn on the
   // right model and never goes to another.
   defaultRecipient,
+  teacher: teacherRecipient,
+  automated,
   autoCompact: async () => (await loadSettings()).settings.ai.autoCompact,
   emit: (e) => {
     aiJournal?.record(e);
@@ -2713,14 +2762,19 @@ function registerIpc() {
   handle('remote:ai', (joinId: unknown) => controller.remote.ai(joinId));
   // A guest's own AI features off (#3385) send nothing to the host's AI either.
   // One turned off while the host was taking it is stopped as soon as the host names it (LiveGuestManager.stopOwnAi).
+  // A teacher launch (#4919) sends its chats to its teacher alone: never a guest's to another computer's AI.
   handle('remote:aiSend', async (joinId: unknown, text: unknown, context: unknown) =>
-    (await aiFeaturesOff()) ? { ok: false, message: AI_OFF } : controller.remote.aiSend(joinId, text, context)
+    teacherRecipient()
+      ? { ok: false, message: TEACHER_NO_GUEST_AI }
+      : (await aiFeaturesOff())
+        ? { ok: false, message: AI_OFF }
+        : controller.remote.aiSend(joinId, text, context)
   );
   handle('remote:aiStop', (joinId: unknown, runId: unknown) => controller.remote.aiStop(joinId, runId));
   handle(
     'remote:aiAnswer',
     async (joinId: unknown, runId: unknown, questionId: unknown, answer: unknown) =>
-      !(await aiFeaturesOff()) && controller.remote.aiAnswer(joinId, runId, questionId, answer)
+      !teacherRecipient() && !(await aiFeaturesOff()) && controller.remote.aiAnswer(joinId, runId, questionId, answer)
   );
   handle('remote:notes', (joinId: unknown) => controller.remote.notes(joinId));
   handle('remote:addNote', (joinId: unknown, draft: unknown) => controller.remote.addNote(joinId, draft));
@@ -5720,7 +5774,10 @@ learning = openLearning({
   // default, read without asking for userData, which would make the folder (#4919).
   ordinary: [join(app.getPath('appData'), app.name, 'learning')],
   app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
-  log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m)))
+  log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m))),
+  refused: (why) => {
+    teacherRefused = why;
+  }
 });
 /**
  * Whether the app is still writing what it must not be cut off in: learning mode's last records, saved credentials, or

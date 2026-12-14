@@ -166,6 +166,8 @@ type ChatMessage = {
   tool_calls?: unknown[];
   tool_call_id?: string;
   name?: string;
+  /** The reasoning behind a tool call, which a thinking model that asks for it (LocalModelProfile.replayReasoning) is sent back. */
+  reasoning_content?: string;
 };
 
 /** Two user messages as one, with the same break between them whether either carries a picture or not. */
@@ -693,6 +695,7 @@ export class LocalAdapter implements AgentModelAdapter {
           out.push({
             role: 'assistant',
             content: it.text,
+            ...this.replayedReasoning(it.providerData),
             tool_calls: it.toolCalls.map((c) => ({
               id: c.id,
               type: 'function',
@@ -715,6 +718,18 @@ export class LocalAdapter implements AgentModelAdapter {
     return out;
   }
 
+  /**
+   * The reasoning a tool-call turn is replayed with, for a model whose profile asks for it (replayReasoning): DeepSeek's
+   * thinking mode refuses a conversation with a tool-call turn that has none. A turn whose reasoning was not kept (an
+   * earlier request's, read back from the transcript, or a request fitted without provider data) is sent an empty one,
+   * which it takes.
+   */
+  private replayedReasoning(providerData: unknown): { reasoning_content?: string } {
+    if (!this.profile.replayReasoning) return {};
+    const kept = (providerData as { reasoning?: unknown } | undefined)?.reasoning;
+    return { reasoning_content: typeof kept === 'string' ? kept : '' };
+  }
+
   private body(req: CanonicalModelRequest, constrained: boolean, corrections: ChatMessage[], replyCap = Infinity): Record<string, unknown> {
     // A request with no instructions (a picture read on its own, #4261) sends no empty system message.
     const system = constrained ? req.system + envelopeInstructions(req.tools) : req.system;
@@ -727,7 +742,9 @@ export class LocalAdapter implements AgentModelAdapter {
       ]),
       max_tokens: Math.min(req.maxOutputTokens, this.profile.maxOutput, replyCap),
       temperature: this.profile.temperature,
-      stream: true
+      stream: true,
+      // A hosted model's own request fields, such as its reasoning effort (LocalModelProfile.requestFields).
+      ...this.profile.requestFields
     };
     if (this.usageOption) body.stream_options = { include_usage: true };
     if (constrained) {
@@ -1089,6 +1106,8 @@ export class LocalAdapter implements AgentModelAdapter {
     let opening = true;
     let head = '';
     let reasoned = false;
+    // Kept only for a model that must be sent it back (replayReasoning).
+    let reasoning = '';
     const calls = new ToolCallAssembler();
 
     arm(firstMs, 'first');
@@ -1178,6 +1197,7 @@ export class LocalAdapter implements AgentModelAdapter {
             fragments.some((f) => f?.id || f?.function?.name || f?.function?.arguments);
           if (!finish && progress) arm(idleMs, 'idle');
           if (delta.reasoning_content || delta.reasoning) reasoned = true;
+          if (this.profile.replayReasoning && typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
           if (content) {
             raw += content;
             if (!constrained) {
@@ -1273,7 +1293,7 @@ export class LocalAdapter implements AgentModelAdapter {
     const toolCalls = calls.calls();
     if (!toolCalls) return { kind: 'unusable', problem: 'a tool call in it was incomplete or contradictory', raw };
     const text = stripThinking(raw).trim();
-    if (toolCalls.length) return stop('tool_use', text, toolCalls);
+    if (toolCalls.length) return stop('tool_use', text, toolCalls, reasoning ? { reasoning } : undefined);
     if (finish === 'tool_calls') return { kind: 'unusable', problem: 'it announced a tool call but sent none', raw };
     // An empty answer must not read as "finished, nothing to change".
     if (!text) return { kind: 'error', error: { code: 'unknown', message: 'The local model returned an empty response.' } };

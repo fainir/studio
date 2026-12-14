@@ -10,13 +10,16 @@ import { createReadStream, existsSync, readdirSync, realpathSync, statSync } fro
 import { createInterface } from 'node:readline';
 import { chmod, mkdir, open, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep, isAbsolute } from 'node:path';
-import { exportTeacher, formatExportReport, type ExportReport } from '@agent/learning-export';
+import { applyVerdicts, exportTeacher, formatExportReport, type ExportReport, type VerdictSummary } from '@agent/learning-export';
+import type { VerdictRecord } from '@agent/learning-judge';
 import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
 
 export const EXPORT_FILES = {
   examples: 'examples.jsonl',
   router: 'router-examples.jsonl',
   trajectories: 'trajectories.jsonl',
+  /** With --verdicts: the runs the judge would have taught again, each with its hint for the teacher. */
+  reruns: 'reruns.jsonl',
   report: 'summary.json',
   summary: 'summary.txt'
 } as const;
@@ -25,14 +28,17 @@ export interface ExportArgs {
   target?: TeacherTarget;
   out: string;
   inputs: string[];
+  /** The judge's verdicts (npm run learning:judge): only the runs it kept are exported. */
+  verdicts?: string;
 }
 
-export const USAGE = `Usage: npm run learning:export -- [--target ${TEACHER_TARGETS.join('|')}] --out <new folder> <recording.jsonl or folder>...`;
+export const USAGE = `Usage: npm run learning:export -- [--target ${TEACHER_TARGETS.join('|')}] [--verdicts <verdicts.jsonl>] --out <new folder> <recording.jsonl or folder>...`;
 
 /** The command line as `--out <folder>` (or `--out=<folder>`) and the recordings, or what is wrong with it. */
 export function parseExportArgs(argv: readonly string[]): ExportArgs | { error: string } {
   let out: string | undefined;
   let target: TeacherTarget | undefined;
+  let verdicts: string | undefined;
   const inputs: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -40,6 +46,10 @@ export function parseExportArgs(argv: readonly string[]): ExportArgs | { error: 
       const value = a === '--target' ? argv[++i] : a.slice('--target='.length);
       if (target || !isTeacherTarget(value)) return { error: `Choose one --target from ${TEACHER_TARGETS.join(', ')}. ${USAGE}` };
       target = value;
+    } else if (a === '--verdicts' || a.startsWith('--verdicts=')) {
+      const value = a === '--verdicts' ? argv[++i] : a.slice('--verdicts='.length);
+      if (!value || value.startsWith('--')) return { error: `--verdicts needs the judge's verdicts file. ${USAGE}` };
+      verdicts = value;
     } else if (a === '--out') {
       out = argv[++i];
       if (out?.startsWith('--')) return { error: `--out needs a folder, not ${out}. ${USAGE}` };
@@ -49,7 +59,7 @@ export function parseExportArgs(argv: readonly string[]): ExportArgs | { error: 
   }
   if (!out) return { error: `Name a folder for the export with --out. ${USAGE}` };
   if (!inputs.length) return { error: `Name at least one recording or folder of recordings. ${USAGE}` };
-  return { out, inputs, ...(target ? { target } : {}) };
+  return { out, inputs, ...(target ? { target } : {}), ...(verdicts ? { verdicts } : {}) };
 }
 
 /**
@@ -83,7 +93,9 @@ export async function readLines(file: string): Promise<string[]> {
  * Exports the recordings to `out`. Throws (with a message for the person running it) when a recording cannot be read
  * or the output folder is not one the export may write to; records the exporter cannot use are reported, not thrown.
  */
-export async function runLearningExport(args: ExportArgs): Promise<{ report: ExportReport; files: string[]; out: string }> {
+export async function runLearningExport(
+  args: ExportArgs
+): Promise<{ report: ExportReport; files: string[]; out: string; verdicts?: VerdictSummary }> {
   const files: string[] = [];
   const folders: string[] = [];
   /** A recording, and the folders that hold it: the one it was named in, and the one its link leads to. */
@@ -115,7 +127,11 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
 
   const inputs = [];
   for (const file of unique) inputs.push({ file, jsonl: await readLines(file) });
-  const { examples, routerExamples, trajectories, report } = exportTeacher(inputs, args.target);
+  const exported = exportTeacher(inputs, args.target);
+  const { report } = exported;
+  // Read before anything is written, so a verdicts file that can't be read leaves no export behind.
+  const judged = args.verdicts ? applyVerdicts(exported, await readVerdicts(args.verdicts)) : null;
+  const { examples, routerExamples, trajectories } = judged ?? exported;
   // Made here, not found: a folder (or a link) that appeared since the check above is refused. Private, as the
   // recordings are (src/main/learning.ts): the examples hold whole chats.
   if (!existsSync(out)) {
@@ -138,7 +154,53 @@ export async function runLearningExport(args: ExportArgs): Promise<{ report: Exp
   await lines(EXPORT_FILES.examples, examples);
   await lines(EXPORT_FILES.router, routerExamples);
   await lines(EXPORT_FILES.trajectories, trajectories);
-  await write(EXPORT_FILES.report, JSON.stringify(report, null, 2) + '\n');
-  await write(EXPORT_FILES.summary, formatExportReport(report));
-  return { report, files: unique, out };
+  if (judged) await lines(EXPORT_FILES.reruns, judged.reruns);
+  await write(EXPORT_FILES.report, JSON.stringify(judged ? { ...report, verdicts: judged.summary } : report, null, 2) + '\n');
+  await write(EXPORT_FILES.summary, formatExportReport(report) + (judged ? formatVerdictSummary(judged.summary) : ''));
+  return { report, files: unique, out, ...(judged ? { verdicts: judged.summary } : {}) };
+}
+
+/** A verdicts file (learning:judge): one verdict a line, the last for a run winning. A line that can't be read stops the export. */
+export async function readVerdicts(file: string): Promise<VerdictRecord[]> {
+  if (!existsSync(file)) throw new Error(`${file} does not exist.`);
+  const out: VerdictRecord[] = [];
+  for (const [i, line] of (await readLines(file)).entries()) {
+    if (!line.trim()) continue;
+    let v: unknown;
+    try {
+      v = JSON.parse(line);
+    } catch {
+      throw new Error(`Line ${i + 1} of ${file} is not JSON: judge the export again, or remove the line.`);
+    }
+    const r = v as Partial<VerdictRecord>;
+    // Which verdict counts, and whether its judge and answer do, is the export's to decide (applyVerdicts): a row only
+    // has to say which run of which trajectory it is about, and who judged it, as learning:judge reads a row.
+    if (
+      !v ||
+      typeof v !== 'object' ||
+      typeof r.runId !== 'string' ||
+      typeof r.conversationId !== 'string' ||
+      typeof r.digest !== 'string' ||
+      typeof r.v !== 'number' ||
+      !r.judge ||
+      typeof r.judge !== 'object' ||
+      typeof r.judge.host !== 'string' ||
+      typeof r.judge.model !== 'string' ||
+      !r.model ||
+      typeof r.model !== 'object'
+    )
+      throw new Error(`Line ${i + 1} of ${file} is not a verdict.`);
+    out.push(v as VerdictRecord);
+  }
+  return out;
+}
+
+export function formatVerdictSummary(s: VerdictSummary): string {
+  return [
+    '',
+    'Judged (--verdicts):',
+    `  ${s.kept} of ${s.runs} runs kept, ${s.maskedSteps} wasted steps kept with no weight; ${s.rerun} to teach again (reruns.jsonl), ${s.dropped} dropped.`,
+    `  Left out unjudged: ${s.unjudged} with no verdict, ${s.stale} judged on another export or rubric, ${s.withoutTrajectory} with no trajectory to judge.`,
+    ''
+  ].join('\n');
 }

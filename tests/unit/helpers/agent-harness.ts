@@ -2,6 +2,7 @@
  * The scripted harness the agent tests (tests/unit/agent*.test.ts) drive the orchestrator with: a fake model adapter
  * that replays turns, and `setup`, a starter project opened in a session of its own with an orchestrator around it.
  */
+import type { TeacherEndpointId } from '@shared/teacher-endpoints';
 import { afterAll, afterEach, expect } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -126,6 +127,8 @@ export interface SetupOptions {
   routeToolGroups?: ConstructorParameters<typeof Orchestrator>[0]['routeToolGroups'];
   /** Learning mode's recorder (#1566). */
   learning?: ConstructorParameters<typeof Orchestrator>[0]['learning'];
+  /** The open model that teaches, as a teacher launch opens it (#4919): the fake model then answers as the teacher. */
+  teacher?: TeacherEndpointId;
 }
 
 export async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -141,7 +144,7 @@ export async function setup(turns: Turn[], opts: SetupOptions = {}) {
   const waiting: Array<() => void> = [];
   const orch = new Orchestrator({
     session: () => session,
-    adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
+    adapter: async () => ({ adapter, model: 'fake', provider: 'openai', ...(opts.teacher ? { teacher: opts.teacher } : {}) }),
     emit: (e) => events.push(e),
     compileAll: opts.compileAll ? () => opts.compileAll!(session) : async () => [],
     inspectLayout: opts.inspectLayout ?? (async () => ({ issues: [] })),

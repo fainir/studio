@@ -273,7 +273,7 @@ import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
 import { recordedAdapter, recordedStream, withoutPictures, type CallContext, type ChatRecord } from './learning';
 import { askCodeWriter, codeWriterName, codeWriterOutside, type CodeWriterAnswer } from './code-writer';
-import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal, teacherTools } from './teacher';
+import { teacherCapabilities, teacherFor, teacherNote, teacherRefusal, teacherTools, withTeacherNote } from './teacher';
 import { editorRequest, recordedEditorContext } from './editor-message';
 import { askToolRouter, TOOL_ROUTER_TIMEOUT_MS, type ToolRouterInput } from './tool-router';
 import { checkEditBatch } from '@shared/live/capabilities';
@@ -763,6 +763,15 @@ export class Orchestrator extends ConversationStore {
     run.steerable = false;
     run.message.result = { status, summary, changes: [], validation: [], canUndo: false };
     if (run.message.model) run.message.model.unanswered = true;
+    // A teacher's turn (#4919) keeps the teacher it was admitted for, so its conversation stays the teacher's own.
+    else if (run.teacher && run.recipient?.model)
+      run.message.model = {
+        provider: run.recipient.provider,
+        id: run.recipient.model,
+        label: run.recipient.model,
+        ...(run.recipient.localServer ? { localServer: run.recipient.localServer } : {}),
+        unanswered: true
+      };
     // Ended before anything is told of it, so a listener that throws never leaves it in the registry, or its end unsettled.
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
     // A variation's draft, and anything prepared of it, go with it (#5176).
@@ -1276,8 +1285,30 @@ export class Orchestrator extends ConversationStore {
     // be read) it goes to the free tier the composer showed, never to whatever model Settings name. A request that names
     // no model goes to the one Settings name now, bound so that it never goes to another once it starts.
     const mode: ChatMode = context.mode === 'ask' ? 'ask' : 'edit';
-    const routed = !!intended?.routed && !delegation && !!this.deps.routes;
-    const named = !intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended;
+    /**
+     * Teacher mode (#4919, teacher.ts): every author request goes to the open model that teaches, whatever the composer
+     * or Settings name, never routed or handed on. Only in a conversation that model has answered alone: an earlier
+     * turn by another model would be in what the teacher is sent, and so in what its recordings teach. A collaborator's
+     * request is not taught.
+     */
+    const teaching = this.deps.teacher?.() ?? null;
+    if (teaching) {
+      if ('error' in teaching) return { ok: false, message: teaching.error };
+      if (delegation) return { ok: false, message: TEACHER_ONLY_AUTHOR };
+      // The same model on the same host: another teacher of a later launch is another model. A turn left unanswered,
+      // or with no model named, counts too: its request is still in the history the teacher would be sent.
+      const other = (m: (typeof earlier)[number]) =>
+        m.role === 'assistant' && (!m.model || m.model.localServer !== teaching.localServer || m.model.id !== teaching.model);
+      if (earlier.some(other)) return { ok: false, message: TEACHER_OWN_CONVERSATION };
+      // A conversation the request names is told to the model in digest, with its answers: whoever gave them.
+      if (conversationMentions(mentions).length) return { ok: false, message: TEACHER_NO_CONVERSATIONS };
+      // The composer promised this computer, or a server the author named, alone: the teacher is a hosted model, so
+      // nothing is sent. A driven launch's local server is its driver's stand-in, which no author reads.
+      const localPick = intended?.provider === 'local' && intended.localServer !== teaching.localServer;
+      if (intended?.onDevice || (localPick && !this.deps.automated)) return { ok: false, message: TEACHER_NOT_ON_DEVICE };
+    }
+    const routed = !teaching && !!intended?.routed && !delegation && !!this.deps.routes;
+    const named = teaching ?? (!intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended);
     // A request whose turn here has its result is still letting go of what it held: the next one goes in once it has
     // (a follow-up the editor sends as soon as it hears the result), so it never refuses a thread that is done.
     const ending = this.openingRuns().find((r) => r.transcript.conv.id === conv.id);
@@ -1410,7 +1441,8 @@ export class Orchestrator extends ConversationStore {
     if (refusal) return handBack({ ok: false, message: refusal });
     // What the author told the startup chat (#5341) goes with their first request admitted from here, once: never a
     // collaborator's. The variations of one Try variations share it, taken as the first of them is admitted.
-    const startupBrief = delegation ? null : this.takeStartupBrief(session, variation?.startupBrief);
+    // Nor in teacher mode: the brief was written with another model, whose words a teacher's request would carry.
+    const startupBrief = delegation || teaching ? null : this.takeStartupBrief(session, variation?.startupBrief);
     // Sent in, it is the conversation whose design the site holds, whichever was shown as the project opened.
     if (!elsewhere && !asIs && !draft) this.knownOwner(conv);
     conv.messages.push(userMsg, assistant);
@@ -1461,6 +1493,7 @@ export class Orchestrator extends ConversationStore {
       transcript,
       learn,
       teacher: learn ? (recorder?.teacher ?? null) : null,
+      teacherNote: learn ? (recorder?.teacherNote ?? null) : null,
       dispatched: false,
       lane,
       seq: this.admissions++,
@@ -1523,6 +1556,8 @@ export class Orchestrator extends ConversationStore {
     const clears = this.clears;
     if (this.switchingNow) await this.switched();
     const unreadable = { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    // A teacher launch (#4919) records one conversation a request: nothing is saved or forked for variations.
+    if (this.deps.teacher?.()) return { ok: false, message: TEACHER_NO_VARIATIONS };
     if (count !== 2 && count !== 3) return unreadable;
     if (typeof text !== 'string' || !context || typeof context !== 'object' || Array.isArray(context)) return unreadable;
     if (!text.trim()) return { ok: false, message: 'Say what to try first, then choose Try variations.' };
@@ -1727,6 +1762,8 @@ export class Orchestrator extends ConversationStore {
     const clears = this.clears;
     if (this.switchingNow) await this.switched();
     const unreadable = { ok: false, message: 'Those design directions could not be read. Try again.' };
+    // A teacher launch (#4919) records one conversation a request: nothing is forked for directions.
+    if (this.deps.teacher?.()) return { ok: false, message: TEACHER_NO_DIRECTIONS };
     if (typeof conversationId !== 'string' || typeof messageId !== 'string' || !Array.isArray(directionIds)) return unreadable;
     const ids = [...new Set(directionIds)];
     if (!ids.length || ids.length > MAX_DIRECTIONS || !ids.every((id): id is string => typeof id === 'string')) return unreadable;
@@ -2140,6 +2177,9 @@ export class Orchestrator extends ConversationStore {
     const run = this.runs.get(runId);
     const said = typeof text === 'string' ? text.trim() : '';
     if (!said) return { ok: false, message: 'Write a message first.' };
+    // A teacher launch's run (#4919) takes nothing more: the message carries no model, so it could be one the composer
+    // said would stay on this computer. The editor sends it after the run, through send() and its checks.
+    if (run?.teacher || this.deps.teacher?.()) return { ok: false, message: TEACHER_NO_STEER };
     if (!run || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.status === 'stopping')
       return { ok: false, message: 'The request is finishing, so your message can’t be added to it.' };
     if (run.delegation) return { ok: false, message: 'Only the collaborator who sent this request can add to it.' };
@@ -2603,7 +2643,7 @@ export class Orchestrator extends ConversationStore {
      * an attempt handed on from a smaller model (#3866): it is there because that model could not do it, and its
      * request says so, which its target's own request never would.
      */
-    const teacher = ctl.carried ? null : teacherFor(run.teacher, ad.provider);
+    const teacher = ctl.carried ? null : teacherFor(run.teacher, ad);
     const adCaps = () => (teacher ? teacherCapabilities(teacher) : ad.adapter.capabilities());
     // The message goes only where the composer said it would. The local server may offer another model first now, or
     // its address may have changed since: then nothing is sent, and the composer shows where the next one goes.
@@ -6704,9 +6744,14 @@ export class Orchestrator extends ConversationStore {
         const sentTools = teacher ? teacherTools(tools, current.tools) : tools;
         const taught = teacher
           ? {
-              system: systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, false),
+              system: withTeacherNote(
+                systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, false),
+                run.teacherNote
+              ),
               note: teacherNote(
                 teacher,
+                ad.teacher!,
+                !!run.teacherNote,
                 { text: system, stable: stableSystem, tools },
                 current,
                 TOOL_GROUPS.filter(groupOpen),
@@ -8078,6 +8123,25 @@ const OFFLINE_REMOTE =
 /** A routed request sent offline with no model on this computer to take it (#5178). */
 const OFFLINE_UNROUTED =
   'This computer is offline, and no AI model on it can take this request, so it was not sent. Send it again once you are back online.';
+/** Teacher mode (#4919): a collaborator's request, which is never taught. */
+const TEACHER_ONLY_AUTHOR = 'This launch records teaching chats, so it takes requests only from the author, not from collaborators.';
+/** Teacher mode (#4919): a request the composer said stays on this computer, which the hosted teacher would take. */
+const TEACHER_NOT_ON_DEVICE =
+  'This launch records teaching chats, and sends every chat to its teacher, an open model on a hosted service, never to a model on this computer or a local server. Choose another model in the composer to send it there.';
+/** Teacher mode (#4919): steering, as a message added to a run carries no model of its own to check. */
+const TEACHER_NO_STEER = 'This launch records one request a run, so nothing is added to a run: send it once this one finishes.';
+/** Teacher mode (#4919): design directions, which fork the conversation before any brief is sent. */
+const TEACHER_NO_DIRECTIONS =
+  'This launch records teaching chats one at a time, so it does not compare directions. Send one direction on its own.';
+/** Teacher mode (#4919): variations, which fork the conversation and save its request before any is sent. */
+const TEACHER_NO_VARIATIONS =
+  'This launch records teaching chats one at a time, so it does not try variations. Send the request on its own.';
+/** Teacher mode (#4919): a request that names another conversation. */
+const TEACHER_NO_CONVERSATIONS =
+  'This launch records teaching chats, and a conversation named with @ would bring another model’s answers into this one. Send the request without naming a conversation.';
+/** Teacher mode (#4919): a request in a conversation another model has answered. */
+const TEACHER_OWN_CONVERSATION =
+  'Another AI model answered earlier in this conversation, and this launch records teaching chats only in conversations its teacher has answered alone. Start a new conversation and send it there.';
 const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 /** The limits a routed lower tier hands the request on at (#3866), and why. */
 const STALLS: Partial<Record<string, EscalationReason>> = {

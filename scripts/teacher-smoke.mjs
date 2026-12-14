@@ -8,14 +8,14 @@
 // for the conversation, outside the project, whose `header` names the teacher target and the session, whose `request`
 // lines are the run's, and whose last line is the run's `outcome`, with the status the chat showed.
 //
-// A frontier model's request (OpenAI or Anthropic) must carry the student's system message and the `teacher` block.
-// That needs a real provider, which costs money, so this is never part of `npm test` or `npm run test:e2e`: run it on
-// purpose, after `npm run build`, with the key and the driver's live opt-in in its environment:
+// Only an open model teaches (@shared/teacher-endpoints): Kimi K3.1 Pro on Fireworks unless SITEORIGIN_TEACHER_BASE_URL
+// and SITEORIGIN_TEACHER_MODEL name another that is listed. Its request must carry the student's system message and the
+// `teacher` block naming it. That needs a real provider, which costs money, so this is never part of `npm test` or
+// `npm run test:e2e`: run it on purpose, after `npm run build`, with the key and the driver's live opt-in:
 //
-//   SITEORIGIN_DRIVER_LIVE=1 OPENAI_API_KEY=… npm run test:teacher-smoke
-//   SITEORIGIN_DRIVER_LIVE=1 ANTHROPIC_API_KEY=… npm run test:teacher-smoke -- --provider anthropic --model <id>
-//   npm run test:teacher-smoke -- --scripted     # free: the driver's scripted local model, which records ordinary
-//                                                # requests (only a frontier model teaches), to check the plumbing
+//   SITEORIGIN_DRIVER_LIVE=1 FIREWORKS_API_KEY=… npm run test:teacher-smoke
+//   npm run test:teacher-smoke -- --scripted     # free: a teacher launch given no key (no live opt-in) must send
+//                                                # nothing and record no request, rather than ask another model
 //
 // The recordings are kept in .tmp/teacher-smoke/<run>/recordings/, with summary.json beside them; the session's own
 // artifacts (artifacts/) are kept there too until the recording has been checked.
@@ -26,21 +26,29 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Session, TEACHER_TARGET } from '../tests/driver/session.ts';
 import { isTeacherTarget, TEACHER_TARGETS, studentModel } from '../src/shared/ai-students.ts';
+import { localKeyProblem } from '../src/shared/local.ts';
+import { readTeacherEndpoint, TEACHER_MODES } from '../src/shared/teacher-endpoints.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const { values: opts } = parseArgs({
   options: {
     scripted: { type: 'boolean', default: false },
     target: { type: 'string', default: TEACHER_TARGET },
-    provider: { type: 'string', default: 'openai' },
-    model: { type: 'string' },
+    // The caller's mode, for a live run; a scripted one checks the refusal and needs none.
+    mode: { type: 'string', default: (!process.argv.includes('--scripted') && process.env.SITEORIGIN_TEACHER_MODE?.trim()) || 'strong' },
+
     timeout: { type: 'string', default: '180' }
   }
 });
-if (opts.provider !== 'openai' && opts.provider !== 'anthropic') throw new Error('--provider is openai or anthropic.');
 const SCRIPTED = opts.scripted;
+// A scripted smoke is free whatever the shell exports: without the live opt-in the session passes no teacher key on.
+if (SCRIPTED) delete process.env.SITEORIGIN_DRIVER_LIVE;
+if (!SCRIPTED && process.env.SITEORIGIN_DRIVER_LIVE !== '1')
+  throw new Error('A live teacher smoke costs money: set SITEORIGIN_DRIVER_LIVE=1 and the teacher’s key, or pass --scripted.');
+if (!SCRIPTED && !TEACHER_MODES.includes(opts.mode)) throw new Error(`Choose --mode from ${TEACHER_MODES.join(', ')}.`);
+const TEACHER = readTeacherEndpoint({ ...process.env, SITEORIGIN_TEACHER_MODE: opts.mode }, 'teacher', localKeyProblem);
+if (!SCRIPTED && 'refused' in TEACHER) throw new Error(`The teacher can't be used: ${TEACHER.refused}`);
 if (!isTeacherTarget(opts.target)) throw new Error(`Choose --target from ${TEACHER_TARGETS.join(', ')}.`);
-const MODEL = opts.model?.trim() || undefined;
 // How long the run may take once the session is ready, as the driver's live limit allows (LIVE_LIMITS: up to 900 s).
 const TIMEOUT_S = Number(opts.timeout);
 const TIMEOUT_MS = TIMEOUT_S * 1000;
@@ -53,7 +61,7 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const PARENT = join(ROOT, '.tmp', 'teacher-smoke');
 mkdirSync(PARENT, { recursive: true });
 // A folder of each run's own, however close together two runs start.
-const RUN = mkdtempSync(join(PARENT, `${stamp}${SCRIPTED ? '-scripted' : `-${opts.provider}`}-`));
+const RUN = mkdtempSync(join(PARENT, `${stamp}${SCRIPTED ? '-scripted' : `-${TEACHER.host}`}-`));
 const RECORDINGS = join(RUN, 'recordings');
 const WORK = join(RUN, 'work');
 // The session's artifacts (its replay record, the app's log), kept beside the recordings until they are checked.
@@ -63,7 +71,7 @@ mkdirSync(WORK, { recursive: true });
 const step = (s) => console.log(`- ${s}`);
 const session = new Session({
   parentDir: WORK,
-  teacher: { dir: RECORDINGS, target: opts.target, labels: { experiment: 'teacher-smoke' } }
+  teacher: { dir: RECORDINGS, target: opts.target, ...(SCRIPTED ? {} : { mode: opts.mode }), labels: { experiment: 'teacher-smoke' } }
 });
 let n = 0;
 const ok = async (op, args, extra = {}) => {
@@ -89,22 +97,10 @@ let wait = null;
 let closed = null;
 let failed = true;
 try {
-  step(`start: business-v1, ${SCRIPTED ? 'the scripted model' : `${opts.provider}${MODEL ? ` ${MODEL}` : ''}`}, teacher mode`);
-  await session.start(
-    {
-      fixture: 'business-v1',
-      keepArtifacts: 'always',
-      artifactsDir: ARTIFACTS,
-      ...(SCRIPTED
-        ? {}
-        : {
-            provider: 'configured',
-            live: { provider: opts.provider, ...(MODEL ? { model: MODEL } : {}), maxTurns: 1, timeoutMs: TIMEOUT_MS }
-          })
-    },
-    { timeoutMs: 180_000 }
-  );
-  if (SCRIPTED) await ok('assistant.script', { scenario: 'answer', params: { text: ANSWER } });
+  step(`start: business-v1, teacher mode, ${SCRIPTED ? 'with no key' : `${TEACHER.model} on ${TEACHER.host}`}`);
+  // The scripted model is the one Settings name: a teacher launch sends to its teacher whatever Settings name.
+  await session.start({ fixture: 'business-v1', keepArtifacts: 'always', artifactsDir: ARTIFACTS }, { timeoutMs: 180_000 });
+  await ok('assistant.script', { scenario: 'answer', params: { text: ANSWER } });
 
   step('ask one question from the AI panel, in Ask mode');
   // A project opens with the AI closed (#2964).
@@ -115,15 +111,22 @@ try {
   await ok('ui.fill', { target: { ref: box.ref }, text: QUESTION });
   const at = (await ok('assistant.observe', {})).next;
   await ok('ui.press', { key: 'Enter' });
-  const started = await startedBy(at, QUESTION);
 
-  step('wait for the run to end');
-  wait = await ok('assistant.wait', { runId: started.runId, after: at }, { timeoutMs: TIMEOUT_MS + 30_000 });
-  assert.equal(wait.reason, 'terminal', `the run ended rather than asking: ${JSON.stringify(wait.run?.question ?? null)}`);
-  // A run cut off after some text had arrived ends too, cancelled: only an answered question passes.
-  assert.equal(wait.run.result?.status, 'no-changes', `the run answered: ${JSON.stringify(wait.run.result ?? null)}`);
-  assert.ok(wait.run.text.trim(), 'the run answered');
-  if (SCRIPTED) assert.equal(wait.run.text.trim(), ANSWER);
+  if (SCRIPTED) {
+    step('no run starts: the launch has no teacher to send to, and sends to no other model');
+    await new Promise((r) => setTimeout(r, 5000));
+    const entries = (await ok('assistant.observe', { after: at })).entries;
+    assert.ok(!entries.some((e) => e.type === 'run.started'), 'nothing was sent');
+  } else {
+    const started = await startedBy(at, QUESTION);
+    step('wait for the run to end');
+    wait = await ok('assistant.wait', { runId: started.runId, after: at }, { timeoutMs: TIMEOUT_MS + 30_000 });
+    assert.equal(wait.reason, 'terminal', `the run ended rather than asking: ${JSON.stringify(wait.run?.question ?? null)}`);
+    // A run cut off after some text had arrived ends too, cancelled: only an answered question passes.
+    assert.equal(wait.run.result?.status, 'no-changes', `the run answered: ${JSON.stringify(wait.run.result ?? null)}`);
+    assert.ok(wait.run.text.trim(), 'the run answered');
+    assert.notEqual(wait.run.text.trim(), ANSWER, 'the teacher answered, not the model Settings name');
+  }
   failed = false;
 } finally {
   step('close the session: the app quits and writes its last records');
@@ -139,6 +142,20 @@ try {
 
 assert.equal(closed.ended, 'quit', 'the app quit on its own, so learning mode wrote its last records');
 assert.ok(!existsSync(session.paths.root), 'the session removed its run folder');
+
+if (SCRIPTED) {
+  const recorded = existsSync(RECORDINGS)
+    ? readdirSync(RECORDINGS)
+        .filter((f) => f.endsWith('.jsonl'))
+        .flatMap((f) => readFileSync(join(RECORDINGS, f), 'utf8').split('\n').filter(Boolean))
+        .map((l) => JSON.parse(l))
+    : [];
+  assert.ok(!recorded.some((r) => r.type === 'request'), 'no request was recorded');
+  writeFileSync(join(RUN, 'summary.json'), `${JSON.stringify({ mode: 'scripted', sent: 0 }, null, 2)}\n`);
+  rmSync(ARTIFACTS, { recursive: true, force: true });
+  console.log('PASS teacher smoke (scripted): a teacher launch with no key sent nothing and recorded no request.');
+  process.exit(0);
+}
 
 step('read the recording');
 const files = readdirSync(RECORDINGS).filter((f) => f.endsWith('.jsonl'));
@@ -182,18 +199,15 @@ assert.ok(typeof user.project === 'string' && !outside(session.paths.root, user.
 assert.ok(outside(user.project, file), `the recording is outside the project ${user.project}`);
 const requests = records.filter((r) => r.type === 'request' && r.runId === runId && r.call === 'turn');
 assert.ok(requests.length >= 1, "the run's requests are recorded");
+assert.deepEqual(header.teacherEndpoint, { host: TEACHER.host, model: TEACHER.model }, 'the header names the open model that taught');
+assert.ok(!readFileSync(file, 'utf8').includes(TEACHER.key), "the teacher's key is in no record");
 for (const r of requests) {
-  if (SCRIPTED) {
-    // Only a frontier model teaches: the scripted local model's requests are recorded as usual.
-    assert.equal(r.student, undefined, 'a local model has no student');
-    assert.equal(r.teacher, undefined);
-    continue;
-  }
-  assert.equal(r.provider, opts.provider);
-  if (MODEL) assert.equal(r.model, MODEL);
+  assert.equal(r.provider, 'local');
+  assert.equal(r.model, TEACHER.model);
   assert.ok(typeof r.student?.system === 'string' && r.student.system.trim(), "the request carries the student's system message");
   assert.ok(typeof r.request?.system === 'string' && r.request.system !== r.student.system, 'the teacher was sent its own');
-  assert.equal(r.teacher?.v, 3);
+  assert.equal(r.teacher?.v, 4);
+  assert.deepEqual(r.teacher?.endpoint, { host: TEACHER.host, model: TEACHER.model });
   assert.equal(r.teacher?.target, opts.target);
   assert.equal(r.teacher?.studentModel, studentModel(opts.target));
   assert.equal(r.teacher?.toolMode, 'ask');
@@ -221,8 +235,8 @@ assert.equal(outcome.runId, runId);
 assert.equal(outcome.status, wait.run.result.status, 'the outcome is the one the chat showed');
 
 const summary = {
-  mode: SCRIPTED ? 'scripted' : opts.provider,
-  model: MODEL ?? null,
+  mode: TEACHER.host,
+  model: TEACHER.model,
   file: relative(ROOT, file),
   records: Object.fromEntries([...new Set(records.map((r) => r.type))].map((t) => [t, records.filter((r) => r.type === t).length])),
   requests: requests.length,

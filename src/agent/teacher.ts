@@ -1,5 +1,5 @@
 /**
- * Teacher mode (#4919): a frontier model answers chats as one of SiteOrigin Studio's students would receive them, so
+ * Teacher mode (#4919): an open model answers chats as one of SiteOrigin Studio's students would receive them, so
  * learning mode (#1566) records turns to fine-tune that model on. The run is held to the chosen student's contract: its
  * capabilities (window, output cap, no pictures, and the fine-tuned profile's tools in their short descriptions with
  * an editor context written without indentation), request_tools for its domains, and the budget its requests are
@@ -8,10 +8,11 @@
  * for, and each request's record keeps beside them the short system message and the tools the student would have been
  * sent from the same project state (#5498).
  *
- * Only a frontier model teaches. A run on the hosted tier itself, a local model or a code fix is recorded as usual.
+ * Only an open model on a host listed in @shared/teacher-endpoints teaches, opened by the main process from the launch's
+ * own settings (never Settings, and never OpenAI or Anthropic, whose terms forbid training a model that could stand in
+ * for theirs on their outputs). A run on any other model, or a code fix, is recorded as usual.
  */
-import type { ProviderId } from '@shared/api';
-import { isFrontierProvider } from '@shared/ai-routing';
+import { isApprovedEndpoint, type TeacherEndpointId } from '@shared/teacher-endpoints';
 import { canonicalJson } from '@catalogue/starter-mark';
 import { sha256Hex } from '@shared/sha256';
 import { studentModel, type TeacherTarget } from '@shared/ai-students';
@@ -24,11 +25,24 @@ import type { CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefiniti
 export { type TeacherTarget, studentModel, TEACHER_TARGETS, isTeacherTarget } from '@shared/ai-students';
 
 /** The version of a request record's `teacher` block: raised whenever its fields, or what they mean, change. */
-export const TEACHER_RECORD_VERSION = 3;
+export const TEACHER_RECORD_VERSION = 4;
 
-/** The target a run sent to `provider` teaches for, or null: only a frontier model teaches. */
-export function teacherFor(target: TeacherTarget | null | undefined, provider: ProviderId): TeacherTarget | null {
-  return target && isFrontierProvider(provider) ? target : null;
+/**
+ * The target a run teaches for, or null: only a run whose adapter the main process opened for the launch's teacher
+ * (`teacher`, an open model on a listed host) teaches. The same model reached through Settings never does.
+ */
+export function teacherFor(target: TeacherTarget | null | undefined, opened: { teacher?: TeacherEndpointId }): TeacherTarget | null {
+  return target && isApprovedEndpoint(opened.teacher) ? target : null;
+}
+
+/** A note for the teacher alone (a hindsight note on another attempt), added to its system message, never the student's. */
+export function withTeacherNote<S extends { text: string }>(system: S, note: string | null | undefined): S {
+  return note
+    ? {
+        ...system,
+        text: `${system.text}\n\n<teacher_note>\nAn earlier attempt at this request was reviewed. Keep this in mind: ${note}\n</teacher_note>`
+      }
+    : system;
 }
 
 /** What a teacher run's model is taken to be able to do: its target's capabilities, whatever the teacher's own. */
@@ -92,6 +106,10 @@ export interface TeacherNote {
     v: typeof TEACHER_RECORD_VERSION;
     /** The profile the run was held to. */
     target: TeacherTarget;
+    /** The open model that taught, and its host. */
+    endpoint: TeacherEndpointId;
+    /** Its system message carried a note for the teacher alone (withTeacherNote). */
+    noted?: true;
     /** The student model's ID, as its own requests name it. */
     studentModel: string;
     /** The run's tool mode (RunTools.mode): `page`, `site`, `selection`, `ask` and so on. */
@@ -111,6 +129,8 @@ const sorted = (groups: readonly string[]) => [...new Set(groups)].sort();
 
 export function teacherNote(
   target: TeacherTarget,
+  endpoint: TeacherEndpointId,
+  noted: boolean,
   student: { text: string; stable: number; tools: readonly ToolDefinition[] },
   run: { mode: string; focused: boolean; operationGroups?: Readonly<Record<string, string>> },
   groups: readonly string[],
@@ -122,6 +142,8 @@ export function teacherNote(
     teacher: {
       v: TEACHER_RECORD_VERSION,
       target,
+      endpoint: { host: endpoint.host, model: endpoint.model },
+      ...(noted ? { noted: true as const } : {}),
       studentModel: studentModel(target),
       toolMode: run.mode,
       focused: run.focused,

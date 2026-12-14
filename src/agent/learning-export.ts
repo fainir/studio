@@ -17,6 +17,16 @@ import { canonicalJson } from '@catalogue/starter-mark';
 import { recordedEditorContext } from './editor-message';
 import { InvalidStudentCall, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
+import { isApprovedEndpoint, teacherModeOf, type TeacherEndpointId, type TeacherMode } from '@shared/teacher-endpoints';
+import {
+  codedChecks,
+  combineVerdict,
+  JUDGE_RUBRIC_VERSION,
+  parseVerdict,
+  runRequest,
+  trajectoryDigest,
+  type VerdictRecord
+} from './learning-judge';
 import {
   ASK_LOCATE_NUDGE,
   ASK_REPEAT_NUDGE,
@@ -32,7 +42,7 @@ import { decodeToolArgs } from './tools';
 import type { CanonicalItem, ToolCall, ToolDefinition } from './types';
 
 /** The version of an exported example's `meta` and of the report: raised whenever their fields, or what they mean, change. */
-export const LEARNING_EXPORT_VERSION = 3;
+export const LEARNING_EXPORT_VERSION = 4;
 
 /** One recording: its path (for the report only) and its text. */
 export interface LearningInput {
@@ -74,6 +84,8 @@ export interface LearningInput {
  * - `unresolved_compile_error`: the run's last source patch left components that do not build, and its end does not
  *   say the build passed.
  * - `ambiguous_run`: the run's records are in more than one file.
+ * - `unapproved_teacher`: a request of the run went to a model that may not teach (@shared/teacher-endpoints), or the
+ *   run's requests went to more than one.
  */
 export type RejectReason =
   | 'unreadable_line'
@@ -103,7 +115,8 @@ export type RejectReason =
   | 'undone'
   | 'rolled_back'
   | 'unresolved_compile_error'
-  | 'ambiguous_run';
+  | 'ambiguous_run'
+  | 'unapproved_teacher';
 
 /**
  * Why a kept example is not a first-pass clean one, so a training pipeline can include, weight or exclude it:
@@ -128,8 +141,11 @@ export type RepairReason = 'retry' | 'resend' | 'step_repeated' | 'after_tool_er
  * - `history_changed`: a later request does not carry the earlier ones' replies and results as they were (the app
  *   folded the history, or a reply changed), so the steps are no one conversation.
  * - `unreadable_run`: the run datasets could not be made from records the steps' checks passed.
+ * - `masked_turns` (router examples only): a step of the run made a call that failed, which its trajectory keeps with
+ *   no weight; the run's tools are not all a router's choice to label.
  */
-export type DatasetSkipReason = 'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'history_changed' | 'unreadable_run';
+export type DatasetSkipReason =
+  'unclean_run' | 'steered' | 'no_run_message' | 'unlabelled_call' | 'history_changed' | 'unreadable_run' | 'masked_turns';
 
 /** Something the exporter found: where, and what. */
 export interface ExportFinding {
@@ -246,12 +262,18 @@ export interface TrajectoryTurn {
   overrides: Array<{ index: number; message: WireMessage }>;
   repaired: boolean;
   repairReasons: RepairReason[];
+  /**
+   * Whether this step's reply is trained: 0 for a step whose call failed (a mistake the next step recovered from) or
+   * one a hindsight judge found wasted (applyVerdicts), which stays in the conversation as context; 1 otherwise.
+   */
+  lossWeight: 0 | 1;
 }
 
 /**
  * One clean run as a single multi-turn conversation (#5500): every message once, in order, with `turns` naming the
- * assistant messages the run's own steps wrote. Only those are trained (assistant-only loss on the listed turns);
- * earlier assistant messages are an earlier run's, and context.
+ * assistant messages the run's own steps wrote. Only those with `lossWeight` 1 are trained (assistant-only loss on the
+ * listed turns); earlier assistant messages are an earlier run's, and context. A run may hold a step whose call failed,
+ * kept with no weight, when the steps after it recovered and the run ended well.
  */
 export interface TrajectoryExample {
   /** The conversation, beginning with the first step's student system message. */
@@ -270,8 +292,13 @@ export interface TrajectoryExample {
     studentModel: string;
     toolMode: string;
     focused: boolean;
+    /** The open model that taught the run, and the mode that model is listed for on its host (null for one listed for none). */
+    teacher: TeacherEndpointId | null;
+    teacherMode: TeacherMode | null;
     outcome: string;
     repaired: boolean;
+    /** Steps kept with no weight (lossWeight 0). */
+    masked: number;
   };
 }
 
@@ -676,6 +703,28 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
       mismatch.no,
       `The whole run must be recorded for ${target} (${studentModel(target)}). Check --target.`
     );
+  // Only an open model on a listed host teaches (@shared/teacher-endpoints), and one alone answers the whole run: a
+  // request the run sent anywhere else (another model, or the same one reached another way) leaves none of it usable.
+  const endpointOf = (l: Line) => (isObj(l.record.teacher) ? l.record.teacher.endpoint : undefined);
+  const firstEndpoint = requests.map(endpointOf).find((e) => isApprovedEndpoint(e));
+  const untaught = requests.find((l) => {
+    if (l.record.call === 'fixer') return false;
+    const e = endpointOf(l);
+    if (!taught(l) || !isApprovedEndpoint(e) || !firstEndpoint) return true;
+    // The stamp must agree with where the request was sent: the teacher runs through the open-model adapter.
+    const sentTo =
+      l.record.provider === 'local' &&
+      l.record.model === e.model &&
+      isObj(l.record.request) &&
+      (l.record.request as { model?: unknown }).model === e.model;
+    return !sentTo || e.host !== firstEndpoint.host || e.model !== firstEndpoint.model;
+  });
+  if (untaught)
+    runFinding(
+      'unapproved_teacher',
+      untaught.no,
+      'Every request of the run must go to one open model that teaches (an OpenAI or Anthropic answer never trains a student).'
+    );
   const outcomes = lines.filter((l) => l.record.type === 'outcome' && l.record.call !== 'fixer');
   const resultOf = (l: Line) => (isObj(l.record.message) && isObj(l.record.message.result) ? l.record.message.result : {});
   // Two outcomes agree only when they say the same about everything the export weighs.
@@ -865,20 +914,35 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
    * teacher request of it exported but a provider error that was retried, which left nothing in the conversation.
    */
   function datasets() {
-    const kept = turns.filter((t) => t.example);
+    const exported = turns.filter((t) => t.example);
     const retried = (t: Turn) =>
       t.errored &&
       !t.reply &&
       t.step !== null &&
       t.reasons.every((r) => r === 'model_error') &&
-      kept.some((k) => k.line.no > t.line.no && k.step === t.step);
-    if (out.runRejected || !kept.length || !turns.every((t) => t.example || retried(t))) {
+      exported.some((k) => k.line.no > t.line.no && k.step === t.step);
+    // A step whose only fault is a call that failed, with a trained step after it: the mistake and its recovery.
+    // Kept in the trajectory with no weight, so the student learns from what followed it and never from it.
+    const mistake = (t: Turn) =>
+      !t.example &&
+      !!t.reply &&
+      !!t.items &&
+      !!t.tools &&
+      !!t.system &&
+      t.reasons.length > 0 &&
+      t.reasons.every((r) => r === 'tool_error') &&
+      exported.some((k) => k.line.no > t.line.no);
+    if (out.runRejected || !exported.length || !turns.every((t) => t.example || retried(t) || mistake(t))) {
       out.routerSkip = out.trajectorySkip = 'unclean_run';
       return;
     }
-    const routed = routerExample(turns[0], kept);
-    if (typeof routed === 'string') out.routerSkip = routed;
-    else out.router = routed;
+    const kept = turns.filter((t) => t.example || mistake(t));
+    if (kept.length > exported.length) out.routerSkip = 'masked_turns';
+    else {
+      const routed = routerExample(turns[0], kept);
+      if (typeof routed === 'string') out.routerSkip = routed;
+      else out.router = routed;
+    }
     const trajectory = trajectoryExample(kept);
     if (typeof trajectory === 'string') out.trajectorySkip = trajectory;
     else out.trajectory = trajectory;
@@ -1043,7 +1107,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         tools = toolSets.push(wired) - 1;
       }
       for (const w of wired) union.set(w.function.name, w);
-      const meta = t.example!.meta;
+      const meta = t.example?.meta ?? { repaired: true, repairReasons: [] as RepairReason[] };
       steps.push({
         messageIndex: messages.length,
         requestIndex: t.requestIndex,
@@ -1054,7 +1118,8 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         toolsDigest: t.toolsDigest,
         overrides,
         repaired: meta.repaired,
-        repairReasons: meta.repairReasons
+        repairReasons: meta.repairReasons,
+        lossWeight: t.example ? 1 : 0
       });
     }
     // The last step's calls, with what they did.
@@ -1079,8 +1144,14 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         studentModel: str(kept[0].teacher.studentModel) ?? studentModel(target),
         toolMode: str(kept[0].teacher.toolMode) ?? '',
         focused: kept[0].teacher.focused === true,
+        // The open model that taught, and the mode its model is listed for: a strong model's runs and a fast one's apart.
+        teacher: isApprovedEndpoint(kept[0].teacher.endpoint)
+          ? { host: kept[0].teacher.endpoint.host, model: kept[0].teacher.endpoint.model }
+          : null,
+        teacherMode: isApprovedEndpoint(kept[0].teacher.endpoint) ? teacherModeOf(kept[0].teacher.endpoint) : null,
         outcome,
-        repaired: steps.some((t) => t.repaired)
+        repaired: steps.some((t) => t.repaired),
+        masked: steps.filter((t) => t.lossWeight === 0).length
       }
     };
   }
@@ -1410,4 +1481,99 @@ export function fewestGroups(needs: readonly ToolGroup[][][], order: readonly To
     if (found) return { groups: found, exact: true };
   }
   return { groups: pool, exact: true };
+}
+
+/** What applying the judge's verdicts (learning-judge.ts) made of an export. */
+export interface VerdictSummary {
+  /** Runs with a trajectory, and what became of them. */
+  runs: number;
+  kept: number;
+  rerun: number;
+  dropped: number;
+  /** No verdict for the run, or one made for another export of it or an older rubric: left out until judged. */
+  unjudged: number;
+  stale: number;
+  /** Steps kept as context with no weight because the judge found them wasted. */
+  maskedSteps: number;
+  /** Runs left out because they gave no trajectory, so could not be judged. */
+  withoutTrajectory: number;
+}
+
+/** A run to teach again: its request and the hint for the teacher's next attempt (TEACHER_ENV.note). */
+export interface RerunRequest {
+  runId: string;
+  conversationId: string;
+  request: string;
+  hint: string;
+}
+
+/**
+ * The export as training data: only runs the judge kept (a verdict for this very trajectory, under this rubric), each
+ * trajectory step the judge found wasted kept with no weight, and their per-step examples and router examples without
+ * those steps. Every run not judged, judged on another export of it, or not kept is left out.
+ */
+export function applyVerdicts(
+  result: ExportResult,
+  verdicts: readonly VerdictRecord[]
+): Pick<ExportResult, 'examples' | 'routerExamples' | 'trajectories'> & { summary: VerdictSummary; reruns: RerunRequest[] } {
+  // A run is its conversation's: the same run ID in two recordings is two runs.
+  const key = (m: { conversationId: string; runId: string }) => `${m.conversationId}\u0000${m.runId}`;
+  const byRun = new Map<string, VerdictRecord[]>();
+  for (const v of verdicts) byRun.set(key(v), [...(byRun.get(key(v)) ?? []), v]);
+  const summary: VerdictSummary = { runs: 0, kept: 0, rerun: 0, dropped: 0, unjudged: 0, stale: 0, maskedSteps: 0, withoutTrajectory: 0 };
+  const reruns: RerunRequest[] = [];
+  const trajectories: TrajectoryExample[] = [];
+  /** The requests of each kept run that are trained, by run. */
+  const trained = new Map<string, Set<number>>();
+  const masked = new Set<string>();
+  for (const t of result.trajectories) {
+    summary.runs++;
+    const all = byRun.get(key(t.meta));
+    if (!all) {
+      summary.unjudged++;
+      continue;
+    }
+    // The latest verdict on this very trajectory, under this rubric, whose answer reads as the judge's reply does: the
+    // run is decided again from that answer and the checks made in code, never from the file's decision as written.
+    const digest = trajectoryDigest(t);
+    const answer = (r: VerdictRecord) =>
+      parseVerdict(
+        JSON.stringify({ verdict: r.model?.verdict, issues: r.model?.issues, wasted_steps: r.model?.wastedSteps, hint: r.model?.hint }),
+        t.turns.length
+      );
+    // Only an approved open model's verdict counts: no other model selects training data.
+    const v = all.findLast(
+      (r) => r.v === JUDGE_RUBRIC_VERSION && r.digest === digest && isApprovedEndpoint(r.judge, 'judge') && !('error' in answer(r))
+    );
+    const model = v ? answer(v) : null;
+    if (!model || 'error' in model) {
+      summary.stale++;
+      continue;
+    }
+    const decided = combineVerdict(t, model, codedChecks(t));
+    if (decided.final !== 'keep') {
+      if (decided.final === 'rerun') {
+        summary.rerun++;
+        reruns.push({ runId: t.meta.runId, conversationId: t.meta.conversationId, request: runRequest(t), hint: decided.hint });
+      } else summary.dropped++;
+      continue;
+    }
+    summary.kept++;
+    const mask = new Set(decided.mask);
+    const turns = t.turns.map((s, i) => (mask.has(i + 1) && s.lossWeight === 1 ? { ...s, lossWeight: 0 as const } : s));
+    const newlyMasked = turns.filter((s, i) => s.lossWeight !== t.turns[i].lossWeight).length;
+    summary.maskedSteps += newlyMasked;
+    if (newlyMasked || t.meta.masked) masked.add(key(t.meta));
+    trained.set(key(t.meta), new Set(turns.filter((s) => s.lossWeight === 1).map((s) => s.requestIndex)));
+    trajectories.push({ ...t, turns, meta: { ...t.meta, masked: turns.filter((s) => s.lossWeight === 0).length } });
+  }
+  const judged = new Set(result.trajectories.map((t) => key(t.meta)));
+  summary.withoutTrajectory = new Set(result.examples.map((e) => key(e.meta)).filter((id) => !judged.has(id))).size;
+  return {
+    examples: result.examples.filter((e) => trained.get(key(e.meta))?.has(e.meta.requestIndex)),
+    routerExamples: result.routerExamples.filter((r) => trained.has(key(r.meta)) && !masked.has(key(r.meta))),
+    trajectories,
+    summary,
+    reruns
+  };
 }

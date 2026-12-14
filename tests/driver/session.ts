@@ -24,12 +24,14 @@ import { _electron as electron } from 'playwright';
 import type { ElectronApplication, ElementHandle, Page } from 'playwright';
 import { MockOpenAIServer } from '../unit/mock-openai-server.ts';
 import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '../../src/shared/ai-students.ts';
+import { TEACHER_MODES, type TeacherMode } from '../../src/shared/teacher-endpoints.ts';
 import { parseAction, raiseWindowKeys, runAction } from './act.ts';
 import type { WindowKey } from './act.ts';
 import {
   AssistantTracker,
   Script,
   journalInMain,
+  LIVE_OPT_IN,
   liveSettings,
   liveSetup,
   parseLive,
@@ -210,7 +212,32 @@ export interface TeacherCapture {
   dir: string;
   /** Labels for every recorded chat, beside the session's own (TEACHER_LABELS). */
   labels?: Record<string, string>;
+  /**
+   * A note for the teacher alone, added to its system message and never to the student's (a hindsight note on another
+   * attempt at a request the judge sent back, reruns.jsonl).
+   */
+  note?: string;
+  /**
+   * How it teaches (@shared/teacher-endpoints TeacherMode): `strong` (Kimi K3.1 Pro, the default) for a complex task,
+   * `fast` (DeepSeek V4.1 Flash) for a simple one. The script that drives the session chooses, task by task.
+   */
+  mode?: TeacherMode;
 }
+
+/**
+ * What a teacher session's app is given of the driver's own environment, with the live opt-in (LIVE_OPT_IN) alone:
+ * the open model that teaches (@shared/teacher-endpoints) and the key for it, which costs money.
+ */
+export const TEACHER_ENV_PASSED = [
+  'SITEORIGIN_TEACHER_BASE_URL',
+  'SITEORIGIN_TEACHER_MODEL',
+  'SITEORIGIN_TEACHER_MODE',
+  'SITEORIGIN_TEACHER_API_KEY',
+  'FIREWORKS_API_KEY',
+  'TOGETHER_API_KEY',
+  'DEEPSEEK_API_KEY'
+] as const;
+const TEACHER_KEYS: readonly string[] = ['SITEORIGIN_TEACHER_API_KEY', 'FIREWORKS_API_KEY', 'TOGETHER_API_KEY', 'DEEPSEEK_API_KEY'];
 
 /** The model a teacher session teaches by default. */
 export const TEACHER_TARGET = 'siteorigin';
@@ -242,7 +269,18 @@ export function parseTeacher(teacher: TeacherCapture): TeacherCapture {
   const resolved = resolve(dir);
   if (resolved !== resolved.trim())
     throw new DriverError('BAD_REQUEST', 'A teacher session records into an absolute folder ("teacher.dir"), with no space around it.');
-  return { dir: resolved, labels, ...(teacher.target ? { target: teacher.target } : {}) };
+  if (teacher.note !== undefined && (typeof teacher.note !== 'string' || teacher.note.length > 2000))
+    throw new DriverError('BAD_REQUEST', 'A teacher note is text of at most 2,000 characters.');
+  const note = teacher.note?.trim();
+  if (teacher.mode !== undefined && !TEACHER_MODES.includes(teacher.mode))
+    throw new DriverError('BAD_REQUEST', `Choose teacher.mode from ${TEACHER_MODES.join(', ')}.`);
+  return {
+    dir: resolved,
+    labels,
+    ...(teacher.target ? { target: teacher.target } : {}),
+    ...(note ? { note } : {}),
+    ...(teacher.mode ? { mode: teacher.mode } : {})
+  };
 }
 
 /**
@@ -315,13 +353,25 @@ export function sessionLaunch(
     base?: NodeJS.ProcessEnv;
     platform?: NodeJS.Platform;
   } = {}
-): { env: Record<string, string>; args: string[] } {
+): { env: Record<string, string>; args: string[]; keys: string[] } {
   const env = sessionEnv(paths, { headed, base, platform });
   // The profile from the first instruction the app runs, so even a build that ignores SITEORIGIN_USER_DATA never
   // takes the single-instance lock of a copy of SiteOrigin Studio already running in the person's own profile.
   const args = [`--user-data-dir=${paths.profile}`];
-  if (!teacher) return { env, args };
+  if (!teacher) return { env, args, keys: [] };
   const all = { ...teacher.labels, ...labels };
+  // The teacher and its key only with the live opt-in: without them the app sends nothing and says why.
+  const keys: string[] = [];
+  if (base[LIVE_OPT_IN] === '1')
+    for (const name of TEACHER_ENV_PASSED) {
+      const value = base[name]?.trim();
+      if (!value) continue;
+      env[name] = value;
+      if (TEACHER_KEYS.includes(name)) keys.push(value);
+    }
+  if (teacher.note) env.SITEORIGIN_TEACHER_NOTE = teacher.note;
+  // The session's own mode wins over the driver's; with neither, the app's default (strong).
+  if (teacher.mode) env.SITEORIGIN_TEACHER_MODE = teacher.mode;
   Object.assign(env, {
     SITEORIGIN_LEARNING: '1',
     SITEORIGIN_LEARNING_DIR: teacher.dir,
@@ -330,7 +380,7 @@ export function sessionLaunch(
       .join(',')
   });
   args.push(`--learning-teacher=${teacher.target ?? TEACHER_TARGET}`);
-  return { env, args };
+  return { env, args, keys };
 }
 
 /**
@@ -2838,7 +2888,14 @@ export class Session {
     // Nothing is launched once the session is closing; a launch already under way is ended as its process appears.
     left();
     at('app.spawned');
-    const { env, args } = sessionLaunch(this.paths, { headed: this.args.headed, teacher: this.teacher, labels: this.teacherLabels() });
+    const { env, args, keys } = sessionLaunch(this.paths, {
+      headed: this.args.headed,
+      teacher: this.teacher,
+      labels: this.teacherLabels()
+    });
+    // A teacher's key is a credential the session knows, as a live provider's is: kept out of every reply and picture.
+    for (const k of keys) this.secrets.add(k);
+    const keyed = !!this.live || keys.length > 0;
     const launch = startElectron({
       env,
       cwd: this.appRoot,
@@ -2852,7 +2909,7 @@ export class Session {
         this.pid = child.pid!;
         void identify(child.pid!).then((e) => e && this.seen.set(e.pid, e));
         // A live session's app talks to a real provider: what it prints is not kept, in case it quotes the key.
-        if (this.live) this.appLog.write("The app's output is not kept in a session with a configured provider.\n");
+        if (keyed) this.appLog.write("The app's output is not kept in a session with a configured provider.\n");
         else {
           child.stdout?.on('data', (d) => this.appLog.write(d));
           child.stderr?.on('data', (d) => this.appLog.write(d));

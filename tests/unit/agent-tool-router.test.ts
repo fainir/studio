@@ -9,6 +9,7 @@ import { estimateRequestTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
 import { askToolRouter, TOOL_ROUTER_TIMEOUT_MS, type ToolRouter, type ToolRouterInput } from '@agent/tool-router';
 import type { ChatRecord } from '@agent/learning';
 import type { CanonicalModelRequest } from '@agent/types';
+import { KIMI_FIREWORKS } from '@shared/teacher-endpoints';
 import { call, finish, setup, useTempDirs, type SetupOptions, type Turn } from './helpers/agent-harness';
 
 useTempDirs();
@@ -229,7 +230,8 @@ describe('the pre-turn tool router (#5501)', () => {
     await routed(router, undefined, { capabilities: { ...STUDENT, toolCalling: 'constrained-json' } });
     // A teacher's recordings teach the choice through request_tools (#5498).
     await routed(router, undefined, {
-      learning: () => ({ record: () => undefined, teacher: 'local-2b' })
+      learning: () => ({ record: () => undefined, teacher: 'local-2b' }),
+      teacher: { host: 'fireworks', model: KIMI_FIREWORKS }
     });
     expect(router).not.toHaveBeenCalled();
   });

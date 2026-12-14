@@ -18,6 +18,8 @@ export interface ChatRecorder {
    * recorded. Null or absent: runs are recorded as they are.
    */
   readonly teacher?: TeacherTarget | null;
+  /** Teacher mode: a note for the teacher alone, added to its system message (teacher.ts withTeacherNote). */
+  readonly teacherNote?: string | null;
 }
 
 /** Where one conversation's steps go. */

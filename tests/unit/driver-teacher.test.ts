@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseLearningLabels } from '../../src/main/learning';
 import type { Failure, Reply } from '../driver/protocol.ts';
-import { Session, TEACHER_TARGET, checkTeacherDir, isInside, parseTeacher, sessionLaunch } from '../driver/session.ts';
+import { Session, TEACHER_ENV_PASSED, TEACHER_TARGET, checkTeacherDir, isInside, parseTeacher, sessionLaunch } from '../driver/session.ts';
 import type { SessionPaths, StartPhase, TeacherCapture } from '../driver/session.ts';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'driver-teacher-')));
@@ -81,6 +81,71 @@ describe('launching a session', () => {
       SITEORIGIN_HEADLESS: '1',
       OPENAI_API_KEY: ''
     });
+  });
+});
+
+describe("a teacher session's open model (#4919)", () => {
+  const keyed = {
+    ...ambient,
+    FIREWORKS_API_KEY: 'fw-secret',
+    TOGETHER_API_KEY: 'tg-secret',
+    DEEPSEEK_API_KEY: 'ds-secret',
+    SITEORIGIN_TEACHER_API_KEY: 'own-secret',
+    SITEORIGIN_TEACHER_MODEL: 'accounts/fireworks/models/kimi-k3p1-pro',
+    SITEORIGIN_TEACHER_NOTE: 'An ambient note'
+  };
+  const teacher = { dir: '/data/t' };
+
+  it('passes the teacher and its key to the app only with the live opt-in, and names the key as a secret', () => {
+    const off = sessionLaunch(paths, { teacher, base: keyed });
+    for (const name of TEACHER_ENV_PASSED) expect(off.env[name] || undefined, name).toBeUndefined();
+    expect(off.keys).toEqual([]);
+    const on = sessionLaunch(paths, { teacher, base: { ...keyed, SITEORIGIN_DRIVER_LIVE: '1' } });
+    expect(on.env).toMatchObject({
+      FIREWORKS_API_KEY: 'fw-secret',
+      TOGETHER_API_KEY: 'tg-secret',
+      DEEPSEEK_API_KEY: 'ds-secret',
+      SITEORIGIN_TEACHER_API_KEY: 'own-secret',
+      SITEORIGIN_TEACHER_MODEL: 'accounts/fireworks/models/kimi-k3p1-pro'
+    });
+    expect(on.keys.sort()).toEqual(['ds-secret', 'fw-secret', 'own-secret', 'tg-secret']);
+    // A note is the session's alone, never one the driver's shell exports.
+    expect(on.env.SITEORIGIN_TEACHER_NOTE).toBeUndefined();
+  });
+
+  it('never passes them to a session that is not a teacher one', () => {
+    const { env, keys } = sessionLaunch(paths, { base: { ...keyed, SITEORIGIN_DRIVER_LIVE: '1' } });
+    for (const name of [...TEACHER_ENV_PASSED, 'SITEORIGIN_TEACHER_NOTE']) expect(env[name] || undefined, name).toBeUndefined();
+    expect(keys).toEqual([]);
+  });
+
+  it("gives the teacher a session's note, checked, and nothing for a blank one", () => {
+    const noted = parseTeacher({ ...teacher, note: '  Use the supplied copy word for word.  ' });
+    expect(sessionLaunch(paths, { teacher: noted, base: ambient }).env.SITEORIGIN_TEACHER_NOTE).toBe(
+      'Use the supplied copy word for word.'
+    );
+    expect(
+      sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, note: '  ' }), base: ambient }).env.SITEORIGIN_TEACHER_NOTE
+    ).toBeUndefined();
+    expect(() => parseTeacher({ ...teacher, note: 'x'.repeat(2001) })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    expect(parseTeacher({ ...teacher, note: 'x'.repeat(2000) }).note).toHaveLength(2000);
+  });
+
+  it('teaches in the mode the session chooses, and in no mode it does not know', () => {
+    expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, mode: 'fast' }), base: ambient }).env.SITEORIGIN_TEACHER_MODE).toBe(
+      'fast'
+    );
+    expect(sessionLaunch(paths, { teacher: parseTeacher(teacher), base: ambient }).env.SITEORIGIN_TEACHER_MODE).toBeUndefined();
+    expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, mode: 'strong' }), base: ambient }).env.SITEORIGIN_TEACHER_MODE).toBe(
+      'strong'
+    );
+    // With the live opt-in, the driver's own mode is passed on unless the session names one; the app refuses a bad one.
+    const live = { ...ambient, SITEORIGIN_DRIVER_LIVE: '1', SITEORIGIN_TEACHER_MODE: 'fast' };
+    expect(sessionLaunch(paths, { teacher: parseTeacher(teacher), base: live }).env.SITEORIGIN_TEACHER_MODE).toBe('fast');
+    expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, mode: 'strong' }), base: live }).env.SITEORIGIN_TEACHER_MODE).toBe(
+      'strong'
+    );
+    expect(() => parseTeacher({ ...teacher, mode: 'quick' as never })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
   });
 });
 

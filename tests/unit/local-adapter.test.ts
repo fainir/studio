@@ -2571,3 +2571,90 @@ describe('compact schemas on the wire (#364)', () => {
     });
   });
 });
+
+describe('hosted open models (teacher.ts)', () => {
+  const DEEPSEEK = 'accounts/fireworks/models/deepseek-v4p1-flash-1017';
+  const reasonedCall = (reasoning: string) => {
+    const reply = toolCallReply('read_page', { pageId: 'p' });
+    return {
+      frames: [
+        reply.frames![0],
+        sseChunk({ reasoning_content: reasoning.slice(0, 5) }),
+        sseChunk({ reasoning_content: reasoning.slice(5) }),
+        ...reply.frames!.slice(1)
+      ]
+    };
+  };
+
+  it('profiles hosted DeepSeek, Kimi and GLM by the names their hosts give them', () => {
+    for (const id of [
+      DEEPSEEK,
+      'deepseek-flash',
+      'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+      'accounts/fireworks/models/kimi-k3p1-pro',
+      'moonshotai/Kimi-K3.1-Pro',
+      'zai-org/GLM-5.3',
+      'deepseek-v4-pro'
+    ])
+      expect(localModelProfile(id), id).toMatchObject({
+        toolCalling: 'native',
+        contextWindow: 1_000_000,
+        maxOutput: 32_768,
+        replayReasoning: true,
+        requestFields: { reasoning_effort: 'high' }
+      });
+    expect(localModelProfile(DEEPSEEK).vision).toBe(true);
+    expect(localModelProfile('accounts/fireworks/models/kimi-k3p1-pro').vision).toBe(true);
+    expect(localModelProfile('qwen3.5:2b').replayReasoning).toBeUndefined();
+  });
+
+  it("keeps a thinking model's reasoning with its call and sends it back with the call", async () => {
+    server.script(reasonedCall('Read the page first.'), textReply('Done.'));
+    const a = adapter({ model: DEEPSEEK });
+    const first = doneOf(await run(a, { model: DEEPSEEK }));
+    expect(first.providerData).toEqual({ reasoning: 'Read the page first.' });
+    await run(a, {
+      model: DEEPSEEK,
+      items: [
+        { kind: 'user', text: 'Hello' },
+        { kind: 'assistant', text: '', toolCalls: first.toolCalls, providerData: first.providerData },
+        { kind: 'tool_result', callId: first.toolCalls[0].id, name: 'read_page', content: '{"ok":true}' }
+      ]
+    });
+    const sent = posts()[1].body as { messages: Array<{ role: string; reasoning_content?: string }>; reasoning_effort?: string };
+    expect(sent.messages.find((m) => m.role === 'assistant')?.reasoning_content).toBe('Read the page first.');
+    expect(sent.reasoning_effort).toBe('high');
+  });
+
+  it('sends an empty reasoning with a call whose reasoning was not kept, which DeepSeek requires', async () => {
+    server.script(textReply('Done.'));
+    await run(adapter({ model: DEEPSEEK }), {
+      model: DEEPSEEK,
+      items: [
+        { kind: 'user', text: 'Hello' },
+        { kind: 'assistant', text: '', toolCalls: [{ id: 'c1', name: 'read_page', arguments: '{"pageId":"p"}' }] },
+        { kind: 'tool_result', callId: 'c1', name: 'read_page', content: '{"ok":true}' }
+      ]
+    });
+    const sent = posts()[0].body as { messages: Array<{ role: string; reasoning_content?: string }> };
+    expect(sent.messages.find((m) => m.role === 'assistant')).toHaveProperty('reasoning_content', '');
+  });
+
+  it("neither keeps nor sends reasoning for a model that doesn't ask for it", async () => {
+    server.script(reasonedCall('Read the page first.'), textReply('Done.'));
+    const a = adapter({ model: 'llama-3.3', toolMode: 'native' });
+    const first = doneOf(await run(a, { model: 'llama-3.3' }));
+    expect(first.providerData).toBeUndefined();
+    await run(a, {
+      model: 'llama-3.3',
+      items: [
+        { kind: 'user', text: 'Hello' },
+        { kind: 'assistant', text: '', toolCalls: first.toolCalls },
+        { kind: 'tool_result', callId: first.toolCalls[0].id, name: 'read_page', content: '{"ok":true}' }
+      ]
+    });
+    const sent = posts()[1].body as { messages: Array<{ role: string }>; reasoning_effort?: string };
+    expect(sent.messages.find((m) => m.role === 'assistant')).not.toHaveProperty('reasoning_content');
+    expect(sent).not.toHaveProperty('reasoning_effort');
+  });
+});

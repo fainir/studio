@@ -14,6 +14,10 @@ import {
 } from '@agent/learning-export';
 import { wireMessages, wireTools } from '@agent/student-wire';
 import { TEACHER_RECORD_VERSION, teacherTools, toolsDigest } from '@agent/teacher';
+import { KIMI_FIREWORKS } from '@shared/teacher-endpoints';
+
+/** The open model the launch taught with. */
+const TEACHER_ID = { host: 'fireworks', model: KIMI_FIREWORKS };
 import { GROUP_TOOLS, offeredGroups, requestToolsTool, TOOL_GROUPS, type ToolGroup } from '@agent/tool-groups';
 import { minimalTool } from '@agent/tools';
 import type { CanonicalItem, ToolDefinition } from '@agent/types';
@@ -98,12 +102,15 @@ class Run {
     teacher?: boolean;
     /** The student's system message, when the step's differs. */
     system?: string;
+    /** The model that taught: the launch's open model, unless given. */
+    endpoint?: { host: string; model: string };
   }) {
-    const ctx = { call: 'turn', provider: 'openai', requestIndex: this.rec.nextIndex(), step: opts.step, attempt: opts.attempt ?? 0 };
+    const ctx = { call: 'turn', provider: 'local', requestIndex: this.rec.nextIndex(), step: opts.step, attempt: opts.attempt ?? 0 };
+    const endpoint = opts.endpoint ?? TEACHER_ID;
     const tools = opts.tools ?? BASE_TOOLS;
     const sent = teacherTools(tools, opts.full ?? tools);
     const initialMenu = (this.initialMenu ??= offeredGroups(tools.find((t) => t.name === 'request_tools')));
-    const request = { model: 'gpt-6.2-sol', system: TEACHER_SYSTEM, items: opts.items, tools: sent, maxOutputTokens: 4096 };
+    const request = { model: endpoint.model, system: TEACHER_SYSTEM, items: opts.items, tools: sent, maxOutputTokens: 4096 };
     const teacher =
       opts.teacher === false
         ? {}
@@ -112,6 +119,7 @@ class Run {
             teacher: {
               v: TEACHER_RECORD_VERSION,
               target: 'siteorigin',
+              endpoint,
               studentModel: SITEORIGIN_AI_MODEL.id,
               toolMode: 'site',
               focused: true,
@@ -125,7 +133,7 @@ class Run {
               initialMenu
             }
           };
-    this.add({ type: 'request', ...ctx, model: 'gpt-6.2-sol', request, ...teacher });
+    this.add({ type: 'request', ...ctx, model: endpoint.model, request, ...teacher });
     if (opts.resend) this.add({ type: 'resend', ...ctx, kind: 'resend', reason: 'server fallback' });
     const calls = (opts.reply?.calls ?? []).map((c) => ({
       id: c.id,
@@ -505,6 +513,101 @@ describe('hosted teacher export (#4922)', () => {
     ]);
     // The repaired turn's history keeps the failure it answers.
     expect(out[1].messages.some((m) => m.role === 'tool' && m.content.includes('INVALID_ARGUMENT'))).toBe(true);
+  });
+
+  it('keeps a run that recovered from a failed call as a trajectory, the failed step trained with no weight', () => {
+    const rec = new Recording('c_recover');
+    const run = rec.run('run_recover', 'Read the home page.');
+    const ask: CanonicalItem = { kind: 'user', text: 'Read the home page.' };
+    const first = run.turn({
+      step: 1,
+      items: [ask],
+      reply: { calls: [{ id: 'r1', name: 'read_page', args: { pageId: 'nope' } }] },
+      results: [
+        {
+          id: 'r1',
+          ok: false,
+          content: { ok: false, error: { code: 'INVALID_ARGUMENT' } },
+          error: { code: 'INVALID_ARGUMENT', message: 'No page.' }
+        }
+      ]
+    });
+    const failed = [ask, assistant('', first.calls), result('r1', 'read_page', { ok: false, error: { code: 'INVALID_ARGUMENT' } }, true)];
+    const second = run.turn({
+      step: 2,
+      items: failed,
+      reply: { calls: [{ id: 'r2', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 'r2', ok: true, content: { ok: true } }]
+    });
+    run.turn({
+      step: 3,
+      items: [...failed, assistant('', second.calls), result('r2', 'read_page', { ok: true })],
+      reply: { text: 'Read.' }
+    });
+    run.end();
+    const r = exportTeacher([{ file: 'recover.jsonl', jsonl: rec.jsonl }]);
+    // The failed step is no example of its own; the steps after it are.
+    expect(byRun(r, 'run_recover').map((e) => e.meta.requestIndex)).toEqual([2, 3]);
+    expect(r.trajectories).toHaveLength(1);
+    expect(r.trajectories[0].turns.map((t) => t.lossWeight)).toEqual([0, 1, 1]);
+    expect(r.trajectories[0].meta.masked).toBe(1);
+    // Which open model taught it, and in which mode.
+    expect(r.trajectories[0].meta).toMatchObject({ teacher: TEACHER_ID, teacherMode: 'strong' });
+    // A router example labels every tool the run used: not one with a step it does not train.
+    expect(r.routerExamples).toHaveLength(0);
+    expect(r.report.routerSkippedBy).toEqual({ masked_turns: 1 });
+  });
+
+  it('keeps no run that any model but one open teacher answered', () => {
+    const rec = new Recording('c_frontier');
+    const run = rec.run('run_frontier', 'Say hello.');
+    run.turn({
+      step: 1,
+      items: [{ kind: 'user', text: 'Say hello.' }],
+      reply: { text: 'Hello.' },
+      endpoint: { host: 'openai', model: 'gpt-6.2-sol' }
+    });
+    run.end();
+    const mixed = rec.run('run_mixed', 'Say hello.');
+    const ask: CanonicalItem = { kind: 'user', text: 'Say hello.' };
+    const first = mixed.turn({
+      step: 1,
+      items: [ask],
+      reply: { calls: [{ id: 'm1', name: 'read_page', args: { pageId: 'home' } }] },
+      results: [{ id: 'm1', ok: true, content: { ok: true } }]
+    });
+    mixed.turn({
+      step: 2,
+      items: [ask, assistant('', first.calls), result('m1', 'read_page', { ok: true })],
+      reply: { text: 'Hello.' },
+      endpoint: { host: 'deepseek', model: 'deepseek-flash' }
+    });
+    mixed.end();
+    const r = exportTeacher([{ file: 'frontier.jsonl', jsonl: rec.jsonl }]);
+    expect(r.examples).toEqual([]);
+    expect(r.trajectories).toEqual([]);
+    expect(r.report.rejectedBy).toMatchObject({ unapproved_teacher: 3 });
+  });
+
+  it('keeps no run whose teacher stamp names an open model the request was not sent to', () => {
+    const rec = new Recording('c_stamp');
+    const run = rec.run('run_stamp', 'Say hello.');
+    run.turn({ step: 1, items: [{ kind: 'user', text: 'Say hello.' }], reply: { text: 'Hello.' } });
+    run.end();
+    expect(exportTeacher([{ file: 'stamp.jsonl', jsonl: rec.jsonl }]).examples).toHaveLength(1);
+    for (const sent of [{ provider: 'openai' }, { model: 'gpt-6.2-sol' }, { requestModel: 'gpt-6.2-sol' }]) {
+      const lines = rec.lines.map((l) => {
+        const r = JSON.parse(l);
+        if (r.type !== 'request') return l;
+        if (sent.provider) r.provider = sent.provider;
+        if (sent.model) r.model = sent.model;
+        if (sent.requestModel) r.request.model = sent.requestModel;
+        return JSON.stringify(r);
+      });
+      const r = exportTeacher([{ file: 'stamp.jsonl', jsonl: lines.join('\n') }]);
+      expect(r.examples, JSON.stringify(sent)).toEqual([]);
+      expect(r.report.rejectedBy).toMatchObject({ unapproved_teacher: 1 });
+    }
   });
 
   it('rejects a source patch that applied but did not build, and marks the turns that repaired it', () => {
