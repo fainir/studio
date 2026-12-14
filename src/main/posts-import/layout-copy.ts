@@ -56,7 +56,21 @@ function quote(plain: string, words: Word[], from: number, to: number): string {
 
 /** What a layout's parts say, as HTML: its widgets' words without their pictures, as the import brings them. */
 const partsHtml = (parts: SoPart[]) =>
-  parts.map((p) => ('html' in p ? p.html : p.widgets.map((w) => widgetHtml(w, () => null, (h) => h)).join('\n'))).join('\n');
+  parts
+    .map((p) =>
+      'html' in p
+        ? p.html
+        : p.widgets
+            .map((w) =>
+              widgetHtml(
+                w,
+                () => null,
+                (h) => h
+              )
+            )
+            .join('\n')
+    )
+    .join('\n');
 
 /**
  * Where the layout a page builder keeps apart from an item's text (`layout`, its parts as the import reads them) says

@@ -3005,10 +3005,22 @@ describe('a page builder the site has turned off, from a compressed database dum
   // Four rooms that moved to another editor, each keeping the old builder's layout: two to Beaver Builder, one to
   // plain HTML and one to blocks.
   const ROOMS: Post[] = [
-    room(901, 'portrait', 'Portrait studio', beaver('Portrait studio', '£135, by the garden entrance.'), elementorLayout('Portrait studio', '£45, by the old mill entrance.')),
+    room(
+      901,
+      'portrait',
+      'Portrait studio',
+      beaver('Portrait studio', '£135, by the garden entrance.'),
+      elementorLayout('Portrait studio', '£45, by the old mill entrance.')
+    ),
     room(902, 'supper', 'Supper', beaver('Supper', '£156 including plates.'), panels('Supper', '£81, bring crockery.')),
     room(903, 'kitchen', 'Kitchen', '<h2>Kitchen</h2><p>£96 a head.</p>', elementorLayout('Kitchen', '£34 a head.')),
-    room(904, 'library', 'Library', '<!-- wp:paragraph --><p>Library £39 at 09:30.</p><!-- /wp:paragraph -->', panels('Library', '£12 at 06:00.'))
+    room(
+      904,
+      'library',
+      'Library',
+      '<!-- wp:paragraph --><p>Library £39 at 09:30.</p><!-- /wp:paragraph -->',
+      panels('Library', '£12 at 06:00.')
+    )
   ];
   const NOW: Array<[string, string, string]> = [
     ['Portrait studio', '£135', '£45'],
@@ -3062,17 +3074,27 @@ describe('a page builder the site has turned off, from a compressed database dum
   it('reads which builders the site runs only from a list that names what it runs, and keeps it for the review', async () => {
     const builders = async (list: string, options: Parameters<typeof readDumpSite>[1] = {}) =>
       (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', list]])), options)).pageBuilders;
-    expect(await builders(ser(['elementor/elementor.php', 'elementor-pro/elementor-pro.php']))).toEqual({ elementor: true, pageBuilder: false });
+    expect(await builders(ser(['elementor/elementor.php', 'elementor-pro/elementor-pro.php']))).toEqual({
+      elementor: true,
+      pageBuilder: false
+    });
     // By the plugin's own file, whatever folder it was installed in.
-    expect(await builders(ser(['akismet/akismet.php', 'page-builder/siteorigin-panels.php']))).toEqual({ elementor: false, pageBuilder: true });
+    expect(await builders(ser(['akismet/akismet.php', 'page-builder/siteorigin-panels.php']))).toEqual({
+      elementor: false,
+      pageBuilder: true
+    });
     // A list left empty may be one a backup blanked; what holds the dump names them then (#4104).
     expect(await builders(ser([]))).toBeUndefined();
     expect(await builders(ser([]), { active: { plugins: ['elementor/elementor.php'] } })).toEqual({ elementor: true, pageBuilder: false });
     // One that can't be read, or a network's site whose network may run either for all its sites.
     expect(await builders('b:0;')).toBeUndefined();
     expect(await builders('a:1:{i:0;s:99:"elementor/elementor.php";}')).toBeUndefined();
-    expect(await builders(ser(['elementor/elementor.php']), { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } })).toBeUndefined();
-    const site = await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(['siteorigin-panels/siteorigin-panels.php'])]])));
+    expect(
+      await builders(ser(['elementor/elementor.php']), { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } })
+    ).toBeUndefined();
+    const site = await readDumpSite(
+      chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(['siteorigin-panels/siteorigin-panels.php'])]]))
+    );
     expect(keptSiteHeader(site).pageBuilders).toEqual({ elementor: false, pageBuilder: true });
   });
 });

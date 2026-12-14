@@ -1521,13 +1521,29 @@ describe('a layout a page builder left behind when the page moved to another edi
   };
 
   it('brings the layout an item’s text says it has now, and holds back one whose text says otherwise for its author to compare', async () => {
-    const studio = [container({}, widget('heading', { title: 'Studio hire' }), widget('button', { link: { url: 'https://old.example/book/' } }))];
+    const studio = [
+      container({}, widget('heading', { title: 'Studio hire' }), widget('button', { link: { url: 'https://old.example/book/' } }))
+    ];
     const source = await read(
       wxr([
-        entry('page', 30, 'Portrait studio', 'portrait', beaver('Portrait studio', '£135, by the garden entrance.'), layout('Portrait studio', '£45, by the old mill entrance.')),
+        entry(
+          'page',
+          30,
+          'Portrait studio',
+          'portrait',
+          beaver('Portrait studio', '£135, by the garden entrance.'),
+          layout('Portrait studio', '£45, by the old mill entrance.')
+        ),
         entry('page', 31, 'Supper', 'supper', beaver('Supper', '£156 including plates.'), panels('Supper', '£81, bring crockery.')),
         entry('page', 32, 'Kitchen', 'kitchen', '<h2>Kitchen</h2><p>£96 a head.</p>', layout('Kitchen', '£34 a head.')),
-        entry('page', 33, 'Library', 'library', '<!-- wp:paragraph --><p>Library £39 at 09:30.</p><!-- /wp:paragraph -->', panels('Library', '£12 at 06:00.')),
+        entry(
+          'page',
+          33,
+          'Library',
+          'library',
+          '<!-- wp:paragraph --><p>Library £39 at 09:30.</p><!-- /wp:paragraph -->',
+          panels('Library', '£12 at 06:00.')
+        ),
         // Its text is the copy Elementor wrote of its layout: the layout is what the old site shows.
         entry('page', 34, 'Studio hire', 'studio-hire', copyOf(studio), elementor(studio)),
         entry('post', 5, 'Kitchen news', 'kitchen-news', '<p>Supper club, £96 a head.</p>', layout('Supper club', '£34 a head.'))
