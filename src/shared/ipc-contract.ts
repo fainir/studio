@@ -219,6 +219,7 @@ const postImportChoices = shape({
   brandTokens: opt(bool),
   translations: opt(bool),
   keepPosts: opt(strings),
+  keepPages: opt(strings),
   postsPage: opt(nullable(str)),
   convertFields: opt(strings),
   removeStarterContent: opt(bool)
@@ -728,8 +729,9 @@ export const IPC = {
     opt(postImportChoices)
   ),
   'project:commitPostImport': ch('project.commitPostImport', str, str, bool, opt(oneOf('skip', 'update')), opt(postImportChoices)),
-  'project:reviewPostImportKeep': ch('project.reviewPostImportKeep', str, str, strings),
+  'project:reviewPostImportKeep': ch('project.reviewPostImportKeep', str, str, strings, opt(strings)),
   'project:comparePostImport': ch('project.comparePostImport', str, str, str, strings),
+  'project:comparePageImport': ch('project.comparePageImport', str, str, str, strings),
   'project:cancelPostImport': ch('project.cancelPostImport', str),
   'project:stopPostRead': ch('project.stopPostRead', str),
   'project:exportCollectionCsv': ch('project.exportCollectionCsv', str, str),

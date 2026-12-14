@@ -14,8 +14,10 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { richTextToPlain } from '@shared/richtext';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { readWordPress } from '../../src/main/posts-import/wxr';
-import { planOperations, planPostImport, selectPlan, type PostImportPlan } from '../../src/main/posts-import/plan';
+import { keptPagesOf, knownPosts, planOperations, planPostImport, selectPlan, type PostImportPlan } from '../../src/main/posts-import/plan';
+import { postImportPreview, updateSummary } from '../../src/main/posts-import/preview';
 import { differingRuns, stampedSize } from '../../src/main/posts-import/compare';
+import { keptPageNotes, settleNotes } from '@shared/kept-page-notes';
 import type { ParsedSource } from '../../src/main/posts-import/source';
 
 const FIXTURES = join(__dirname, 'fixtures', 'posts-import');
@@ -283,3 +285,290 @@ function validOp(op: Record<string, unknown>): EditOperation {
   expect(v).toMatchObject({ ok: true });
   return (v as { op: EditOperation }).op;
 }
+
+describe('comparing the pages already here with a WordPress export, and keeping them (#6213)', () => {
+  const entry = (id: number, type: 'post' | 'page', title: string, link: string, body: string) =>
+    `<item><wp:post_id>${id}</wp:post_id><wp:post_type>${type}</wp:post_type><title><![CDATA[${title}]]></title>` +
+    `<link><![CDATA[${link}]]></link><wp:post_name><![CDATA[${link.split('/').at(-2) || 'home'}]]></wp:post_name>` +
+    `<wp:status><![CDATA[publish]]></wp:status><wp:post_date><![CDATA[2026-0${id}-01 10:00:00]]></wp:post_date>` +
+    `<content:encoded><![CDATA[${body}]]></content:encoded></item>`;
+  const exportOf = (hours: string) => {
+    const dir = mkdtempSync(join(scratch, 'wxr-pages-'));
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${[
+        entry(1, 'post', 'Remote work', 'https://old.example/2026/remote/', '<p>Work from home on Fridays.</p>'),
+        entry(2, 'post', 'Clinic', 'https://old.example/2026/clinic/', `<p>${hours}</p>`),
+        entry(3, 'page', 'Welcome', 'https://old.example/', '<p>Jobs in the city.</p>'),
+        entry(4, 'page', 'Application advice', 'https://old.example/advice/', '<p>Send your CV.</p>'),
+        entry(5, 'page', 'Opening times', 'https://old.example/opening-times/', '<p>Nine to five.</p>')
+      ].join('')}</channel></rss>`
+    );
+    return join(dir, 'export.xml');
+  };
+  const read = (file: string, s: ProjectState) => readWordPress(file, pages(s), undefined, knownPosts(s), true);
+  const pageAt = (s: ProjectState, route: string) => Object.values(s.pages).find((p) => p.route === route)!;
+  /** The words of the text sections the import made on a page, in order. */
+  const importedText = (s: ProjectState, pageId: string) =>
+    s.pages[pageId].rootIds
+      .filter((id) => /^n_wptext\d+$/.test(id))
+      .map((id) => {
+        const n = s.pages[pageId].nodes[id] as { props: Record<string, unknown> };
+        return words(n.props.body as RichText);
+      });
+  const rewrite = (s: ProjectState, pageId: string, text: string) => {
+    const nodeId = s.pages[pageId].rootIds.find((id) => /^n_wptext\d+$/.test(id))!;
+    return applyOperations(s, [
+      validOp({
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: pageId },
+        nodeId,
+        prop: 'body',
+        value: [{ type: 'p', spans: [{ text }] }]
+      })
+    ]).state;
+  };
+
+  it('finds the pages edited here, Home among them, keeps those chosen and updates the rest with the posts in one change', async () => {
+    const s = site();
+    const before = exportOf('Open on Tuesdays.');
+    const first = land(s, planPostImport(s, await read(before, s), '2026-12-14', { frontPage: 'home' }));
+    const home = first.site.homePageId;
+    const advice = pageAt(first, '/advice/').id;
+    const contact = pageAt(first, '/opening-times/').id;
+    expect(importedText(first, home)).toEqual(['Jobs in the city.']);
+    // Read again unchanged, no page differs: the comparison reads each page as the update writes it.
+    const same = planPostImport(first, await read(before, first), '2026-12-14');
+    expect(same.pages.filter((p) => p.existing).map((p) => [p.title, p.existing?.differs ?? []])).toEqual([
+      ['Welcome', []],
+      ['Application advice', []],
+      ['Opening times', []]
+    ]);
+
+    // Here: Home's and Application advice's imported text rewritten. At the source: the clinic's hours.
+    const edited = rewrite(
+      rewrite(first, home, 'Jobs in the city, with step-free access.'),
+      advice,
+      'Send your CV, and ask about step-free directions.'
+    );
+    const plan = planPostImport(edited, await read(exportOf('Open on Tuesdays and Wednesdays.'), edited), '2026-12-14');
+    const byId = Object.fromEntries(plan.pages.map((p) => [p.pageId, p]));
+    expect(byId[home].existing?.differs).toEqual(['text']);
+    expect(byId[advice].existing?.differs).toEqual(['text']);
+    expect(byId[contact].existing?.differs).toBeUndefined();
+    expect(byId[advice].existing?.compare).toEqual({
+      fields: [],
+      runs: [{ here: ['Send your CV, and ask about step-free directions.'], incoming: ['Send your CV.'] }]
+    });
+    // The review names each page already here by its ID, with what differs and the two side by side.
+    const review = postImportPreview('r', plan);
+    expect(review.pages.map((p) => [p.key, p.differs ?? []])).toEqual([
+      [home, ['text']],
+      [advice, ['text']],
+      [contact, []]
+    ]);
+    expect(review.pages.find((p) => p.key === advice)?.compare?.runs).toHaveLength(1);
+
+    // Updating with Home and Application advice kept: the posts and Contact update, the two pages keep their edits.
+    const keepPages = keptPagesOf(plan, [home, advice, 'pg_nowhere']);
+    expect([...keepPages].sort()).toEqual([home, advice].sort());
+    const chosen = selectPlan(plan, 'update', undefined, keepPages);
+    expect(updateSummary(chosen)).toMatchObject({ posts: 2, pages: 1 });
+    expect(updateSummary(selectPlan(plan, 'update'))).toMatchObject({ posts: 2, pages: 3 });
+    const after = land(edited, chosen);
+    expect(importedText(after, home)).toEqual(['Jobs in the city, with step-free access.']);
+    expect(importedText(after, advice)).toEqual(['Send your CV, and ask about step-free directions.']);
+    expect(after.pages[home]).toEqual(edited.pages[home]);
+    expect(after.pages[advice]).toEqual(edited.pages[advice]);
+    expect(words(entryNamed(after, 'Clinic').body)).toBe('Open on Tuesdays and Wednesdays.');
+    // Updating them all puts the export's words back over both.
+    const all = land(edited, selectPlan(plan, 'update'));
+    expect(importedText(all, home)).toEqual(['Jobs in the city.']);
+    expect(importedText(all, advice)).toEqual(['Send your CV.']);
+  });
+
+  it('names a longer heading written over the introduction, which updating puts the title back over', async () => {
+    const long = `Application advice for every role we advertise in the city and the region around it`;
+    const exportWith = () => {
+      const dir = mkdtempSync(join(scratch, 'wxr-heading-'));
+      writeFileSync(
+        join(dir, 'export.xml'),
+        `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${entry(4, 'page', long, 'https://old.example/advice/', '<p>Send your CV.</p>')}</channel></rss>`
+      );
+      return join(dir, 'export.xml');
+    };
+    const s = site();
+    const first = land(s, planPostImport(s, await read(exportWith(), s), '2026-12-14'));
+    const advice = pageAt(first, '/advice/');
+    expect(advice.title.endsWith('…')).toBe(true);
+    const intro = advice.rootIds.find((id) => (advice.nodes[id] as { props?: Record<string, unknown> }).props?.heading === advice.title)!;
+    // The author writes the whole heading, and more, which still shortens to the page's title.
+    const written = `${long} and beyond`;
+    const edited = applyOperations(first, [
+      validOp({ type: 'instance.setProp', owner: { kind: 'page', id: advice.id }, nodeId: intro, prop: 'heading', value: written })
+    ]).state;
+    const p = planPostImport(edited, await read(exportWith(), edited), '2026-12-14').pages.find((x) => x.pageId === advice.id)!;
+    expect(p.existing?.differs).toEqual(['title']);
+    expect(p.existing?.compare?.fields).toEqual([{ label: 'Heading', here: written, incoming: advice.title }]);
+  });
+
+  it('keeps a link’s note honest about a page kept as it is that updating would have made a draft', async () => {
+    const withStatus = (status: string) => {
+      const dir = mkdtempSync(join(scratch, 'wxr-draft-'));
+      const advice = entry(4, 'page', 'Application advice', 'https://old.example/advice/', '<p>Send your CV.</p>').replace(
+        '<wp:status><![CDATA[publish]]></wp:status>',
+        `<wp:status><![CDATA[${status}]]></wp:status>`
+      );
+      writeFileSync(
+        join(dir, 'export.xml'),
+        `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${entry(1, 'post', 'Remote work', 'https://old.example/2026/remote/', '<p>Read <a href="https://old.example/advice/">the advice</a>.</p>')}${advice}</channel></rss>`
+      );
+      return join(dir, 'export.xml');
+    };
+    const s = site();
+    const first = land(s, planPostImport(s, await read(withStatus('publish'), s), '2026-12-14'));
+    const advice = pageAt(first, '/advice/').id;
+    const plan = planPostImport(first, await read(withStatus('draft'), first), '2026-12-14');
+    const note = (x: PostImportPlan) =>
+      x.posts.find((p) => p.title === 'Remote work')!.notes.filter((n) => n.includes('the advice') || n.includes('Application advice'));
+    expect(note(selectPlan(plan, 'update'))).toEqual([
+      'It links to the page “Application advice”, which updating the pages already here makes a draft: publish that page, or change the link, before the website is exported.'
+    ]);
+    // Kept as it is, the page stays published: nothing to say.
+    expect(note(selectPlan(plan, 'update', undefined, new Set([advice])))).toEqual([]);
+  });
+
+  it('finds a page whose text was moved past the import’s gallery here, which updating moves back', async () => {
+    const dir = mkdtempSync(join(scratch, 'wxr-gallery-'));
+    for (const f of ['a.jpg', 'b.jpg', 'c.jpg']) {
+      mkdirSync(join(dir, 'uploads', '2026', '01'), { recursive: true });
+      writeFileSync(join(dir, 'uploads', '2026', '01', f), `picture ${f}`);
+    }
+    const pictures = ['a', 'b', 'c'].map((n) => `<img src="https://old.example/wp-content/uploads/2026/01/${n}.jpg" alt="${n}">`).join('');
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${entry(4, 'page', 'Our office', 'https://old.example/office/', `<p>Before the pictures.</p>${pictures}<p>After the pictures.</p>`)}</channel></rss>`
+    );
+    const file = join(dir, 'export.xml');
+    const s = site();
+    const first = land(s, planPostImport(s, await read(file, s), '2026-12-14'));
+    const office = pageAt(first, '/office/');
+    const roots = office.rootIds.filter((id) => /^n_wp(?:text|gallery)\d+$/.test(id));
+    expect(roots.map((id) => id.replace(/\d+$/, ''))).toEqual(['n_wptext', 'n_wpgallery', 'n_wptext']);
+    // Read again as it is: the same, galleries and all.
+    const same = planPostImport(first, await read(file, first), '2026-12-14').pages.find((p) => p.pageId === office.id)!;
+    expect(same.existing?.differs).toBeUndefined();
+    // The closing text moved above the gallery here.
+    const moved = applyOperations(first, [
+      validOp({ type: 'node.move', owner: { kind: 'page', id: office.id }, nodeId: roots[2], index: office.rootIds.indexOf(roots[1]) })
+    ]).state;
+    const p = planPostImport(moved, await read(file, moved), '2026-12-14').pages.find((x) => x.pageId === office.id)!;
+    expect(p.existing?.differs).toEqual(['text']);
+    // Here above the gallery, in the export below it.
+    expect(p.existing?.compare?.runs).toEqual([
+      { here: ['A new section begins', 'After the pictures.'], incoming: [] },
+      { here: [], incoming: ['After the pictures.'] }
+    ]);
+    // The gallery taken away here, and an export without the pictures: its two sections become one, the second one
+    // removed with whatever was set on it, though the words are the same.
+    const plain = join(dir, 'plain.xml');
+    writeFileSync(
+      plain,
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${entry(4, 'page', 'Our office', 'https://old.example/office/', '<p>Before the pictures.</p><p>After the pictures.</p>')}</channel></rss>`
+    );
+    const bare = applyOperations(first, [validOp({ type: 'node.remove', owner: { kind: 'page', id: office.id }, nodeId: roots[1] })]).state;
+    const merged = planPostImport(bare, await read(plain, bare), '2026-12-14').pages.find((x) => x.pageId === office.id)!;
+    expect(merged.sections).toHaveLength(1);
+    expect(merged.existing?.textNodes).toHaveLength(2);
+    expect(merged.existing?.differs).toEqual(['text']);
+    // Even where the export has a paragraph of its own between them that reads as the comparison's marker does.
+    const lookalike = join(dir, 'lookalike.xml');
+    writeFileSync(
+      lookalike,
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${entry(4, 'page', 'Our office', 'https://old.example/office/', '<p>Before the pictures.</p><p>A new section begins</p><p>After the pictures.</p>')}</channel></rss>`
+    );
+    const looks = planPostImport(bare, await read(lookalike, bare), '2026-12-14').pages.find((x) => x.pageId === office.id)!;
+    expect(looks.sections).toHaveLength(1);
+    expect(looks.existing?.differs).toEqual(['text']);
+  });
+
+  it('finds an unedited page of several sections the same, each section where it was', async () => {
+    const dir = mkdtempSync(join(scratch, 'wxr-sections-'));
+    writeFileSync(
+      join(dir, 'export.xml'),
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${entry(4, 'page', 'Our office', 'https://old.example/office/', '<p>We are in town.</p><h2>Hours</h2><p>Nine to five.</p><h2>Parking</h2><p>Behind the shop.</p>')}</channel></rss>`
+    );
+    const file = join(dir, 'export.xml');
+    const s = site();
+    const first = land(s, planPostImport(s, await read(file, s), '2026-12-14'));
+    const again = planPostImport(first, await read(file, first), '2026-12-14').pages.find((p) => p.route === '/office/')!;
+    expect(again.existing?.textNodes.length).toBeGreaterThan(1);
+    expect(again.existing?.differs).toBeUndefined();
+  });
+
+  it('names which of two pages of the same title a link’s note is about, and settles only the kept one’s', async () => {
+    const withStatus = (status: string) => {
+      const dir = mkdtempSync(join(scratch, 'wxr-twins-'));
+      const at = (x: string) => x.replace('<wp:status><![CDATA[publish]]></wp:status>', `<wp:status><![CDATA[${status}]]></wp:status>`);
+      writeFileSync(
+        join(dir, 'export.xml'),
+        `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${[
+          entry(1, 'post', 'Remote work', 'https://old.example/2026/remote/', '<p>Ask <a href="https://old.example/contact/">us</a>.</p>'),
+          entry(2, 'post', 'Clinic', 'https://old.example/2026/clinic/', '<p>Ask <a href="https://old.example/contact-us/">them</a>.</p>'),
+          at(entry(6, 'page', 'Contact', 'https://old.example/contact/', '<p>Call.</p>')),
+          at(entry(7, 'page', 'Contact', 'https://old.example/contact-us/', '<p>Write.</p>'))
+        ].join('')}</channel></rss>`
+      );
+      return join(dir, 'export.xml');
+    };
+    const s = site();
+    const first = land(s, planPostImport(s, await read(withStatus('draft'), s), '2026-12-14'));
+    const plan = planPostImport(first, await read(withStatus('publish'), first), '2026-12-14');
+    const contacts = plan.pages.filter((p) => p.existing && p.title === 'Contact');
+    expect(contacts).toHaveLength(2);
+    const [one, other] = contacts;
+    const said = (x: PostImportPlan) => x.posts.flatMap((p) => p.notes.filter((n) => n.includes('Contact')));
+    const unless = (route: string) =>
+      `It links to the page “Contact” at ${route}, which is a draft unless the pages already here are updated: publish that page, or change the link, before the website is exported.`;
+    expect(said(selectPlan(plan, 'update')).sort()).toEqual([unless(one.route), unless(other.route)].sort());
+    // Kept as a draft, the one says it is one; the other is still published by updating.
+    expect(said(selectPlan(plan, 'update', undefined, new Set([one.pageId]))).sort()).toEqual(
+      [
+        `It links to the page “Contact” at ${one.route}, which is a draft: publish that page, or change the link, before the website is exported.`,
+        unless(other.route)
+      ].sort()
+    );
+  });
+
+  it('settles a link’s note for a kept page alone, and leaves one another page of the same title says too', () => {
+    const updates =
+      'It links to the page “Advice”, which updating the pages already here makes a draft: publish that page, or change the link, before the website is exported.';
+    const unless =
+      'It links to the page “Hours”, which is a draft unless the pages already here are updated: publish that page, or change the link, before the website is exported.';
+    const isDraft = (t: string) =>
+      `It links to the page “${t}”, which is a draft: publish that page, or change the link, before the website is exported.`;
+    const notes = {
+      a: { updates, isDraft: isDraft('Advice') },
+      b: { updates, isDraft: isDraft('Advice') },
+      h: { unless, isDraft: isDraft('Hours') }
+    };
+    const said = ['Before.', updates, unless];
+    expect(settleNotes(said, keptPageNotes(notes, new Set()))).toBe(said);
+    expect(settleNotes(said, keptPageNotes(notes, new Set(['h'])))).toEqual(['Before.', updates, isDraft('Hours')]);
+    // Two pages called “Advice” say the same: keeping one leaves the note, which may be about the other.
+    expect(settleNotes(said, keptPageNotes(notes, new Set(['a'])))).toBe(said);
+    expect(settleNotes(said, keptPageNotes(notes, new Set(['a', 'b', 'h'])))).toEqual(['Before.', isDraft('Hours')]);
+  });
+
+  it('names a page’s title and status when they differ from the export', async () => {
+    const s = site();
+    const first = land(s, planPostImport(s, await read(exportOf('Open.'), s), '2026-12-14'));
+    const contact = pageAt(first, '/opening-times/').id;
+    const renamed = applyOperations(first, [
+      validOp({ type: 'page.update', pageId: contact, title: 'Get in touch', draft: true, seoTitle: 'Reach us' })
+    ]).state;
+    const p = planPostImport(renamed, await read(exportOf('Open.'), renamed), '2026-12-14').pages.find((x) => x.pageId === contact)!;
+    expect(p.existing?.differs).toEqual(['title', 'status']);
+    expect(p.existing?.compare?.fields).toEqual([{ label: 'Title', here: 'Get in touch', incoming: 'Opening times' }]);
+  });
+});

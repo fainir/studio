@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { keptPageNotes, settleNotes } from '@shared/kept-page-notes';
 import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
 import type {
   ContentImportTarget,
@@ -415,8 +416,9 @@ function Comparison({ c, from, more }: { c: PostImportComparison; from: string; 
 }
 
 /**
- * A post already here that differs from the source's version of it (#5708): its title, what differs, and a disclosure
- * to compare the two. While the posts already here are updated, a box keeps this one as it is instead.
+ * A post already here that differs from the source's version of it (#5708), or a page (#6213): its title, what differs,
+ * and a disclosure to compare the two. While the posts and pages already here are updated, a box keeps this one as it
+ * is instead.
  */
 function DifferRow({
   p,
@@ -428,14 +430,14 @@ function DifferRow({
   compareId,
   said
 }: {
-  p: PostImportPreviewPost;
+  p: { title: string; draft: boolean; route: string };
   from: string;
-  /** What it says of the post: what updating it changes, or that it stays as it is. */
+  /** What it says of the post or page: what updating it changes, or that it stays as it is. */
   said: string;
   notes: string[];
   keep?: { on: boolean; disabled: boolean; set: (on: boolean) => void };
   compare: { c?: PostImportComparison; more?: { busy: boolean; show: () => void } };
-  /** How its controls name it: its title, with its address where another post here has the same title. */
+  /** How its controls name it: its title, with its address where another one here has the same title. */
   named: string;
   compareId: string;
 }) {
@@ -538,12 +540,12 @@ function importLabel(made: number, updated: number, pages = 0, updatedPages = 0)
 
 /**
  * What an import did, for its notice: "Imported 3 posts.", "Updated 2 posts.", "Imported 3 posts and updated 2.",
- * "Imported 3 posts and 2 pages.", and the posts already here kept as they were (#5708): "Updated a post. Kept 1 post
- * as it was."
+ * "Imported 3 posts and 2 pages.", and the posts and pages already here kept as they were (#5708, #6213): "Updated a
+ * post. Kept 1 post and 2 pages as they were."
  */
-function importedLabel(made: number, updated: number, pages = 0, updatedPages = 0, kept = 0): string {
-  const make = made || pages || (!updated && !updatedPages && !kept) ? `Imported ${madeLabel(made, pages)}` : '';
-  const keptSaid = kept ? `Kept ${plural(kept, 'post', 'posts')} as ${kept === 1 ? 'it was' : 'they were'}.` : '';
+function importedLabel(made: number, updated: number, pages = 0, updatedPages = 0, kept = 0, keptPages = 0): string {
+  const make = made || pages || (!updated && !updatedPages && !kept && !keptPages) ? `Imported ${madeLabel(made, pages)}` : '';
+  const keptSaid = kept || keptPages ? `Kept ${updatedNames(kept, keptPages)} as ${kept + keptPages === 1 ? 'it was' : 'they were'}.` : '';
   const did =
     !updated && !updatedPages
       ? make
@@ -607,8 +609,11 @@ const titlesSaid = (titles: string[]) => {
 /** A page's new address, and the old one it keeps working when that is another. */
 const pageMeta = (p: PostImportPreviewPage) => (p.redirectFrom ? `${p.route} (was ${p.redirectFrom})` : p.route);
 
-/** A page with something to read: its title and state, its address, then each change on the way in. */
-function PageRow({ p }: { p: PostImportPreviewPage }) {
+/**
+ * A page with something to read: its title and state, its address, then each change on the way in. One already here
+ * has a box that keeps it as it is while the rest are updated (#6213).
+ */
+function PageRow({ p, keep }: { p: PostImportPreviewPage; keep?: KeepBox }) {
   const changes = [p.draftReason ? `Kept as a draft: ${p.draftReason}.` : '', ...p.notes];
   return (
     <li className={`import-review-row post-import-row${p.draft ? ' draft' : ''}`} data-testid="post-import-page-row">
@@ -617,6 +622,20 @@ function PageRow({ p }: { p: PostImportPreviewPage }) {
         {p.draft && <span className="badge">Draft</span>}
       </div>
       <span className="import-review-meta">{pageMeta(p)}</span>
+      {keep && (
+        <label className="post-import-keep">
+          <input
+            type="checkbox"
+            checked={keep.on}
+            disabled={keep.disabled}
+            aria-label={`Keep the version in this project: “${p.title}”`}
+            onChange={(e) => keep.set(e.target.checked)}
+            onKeyDown={(e) => enterToggles(e, () => keep.set(!keep.on))}
+            data-testid="post-import-page-keep"
+          />{' '}
+          Keep the version in this project
+        </label>
+      )}
       <ul className="post-import-notes">
         {changes.filter(Boolean).map((n, i) => (
           <li key={i}>{n}</li>
@@ -626,23 +645,47 @@ function PageRow({ p }: { p: PostImportPreviewPage }) {
   );
 }
 
-/** Pages that come in as they are, or are already here: one line each, their title, state and address. */
-function PlainPages({ pages }: { pages: PostImportPreviewPage[] }) {
+/**
+ * Pages that come in as they are, or are already here: one line each, their title, state and address. While the pages
+ * already here are updated, each one's box keeps it as it is instead (#6213).
+ */
+function PlainPages({ pages, keep }: { pages: PostImportPreviewPage[]; keep?: (p: PostImportPreviewPage) => KeepBox | undefined }) {
   return (
     <ul className="post-import-lines">
       {pages.map((p, i) => (
-        <li key={i} className={`post-import-line${p.draft ? ' draft' : ''} full`} data-testid="post-import-page-row">
-          <span className="post-import-line-title">
-            <b>{p.title}</b>
-            {p.draft && <span className="badge">Draft</span>}
-          </span>
-          {/* Its whole address and the one it had, wrapping rather than cut short. */}
-          <span className="post-import-line-more">
-            <span className="import-review-meta">{pageMeta(p)}</span>
-          </span>
-        </li>
+        // By the page, so a box keeps its page when the lines around it change.
+        <PlainPageRow key={p.key ?? `#${i}`} p={p} keep={keep?.(p)} />
       ))}
     </ul>
+  );
+}
+
+function PlainPageRow({ p, keep }: { p: PostImportPreviewPage; keep?: KeepBox }) {
+  return (
+    <li className={`post-import-line${p.draft ? ' draft' : ''} full`} data-testid="post-import-page-row">
+      {keep && (
+        <label className="post-import-line-keep">
+          <input
+            type="checkbox"
+            checked={keep.on}
+            disabled={keep.disabled}
+            aria-label={`Keep the version in this project: “${p.title}”`}
+            onChange={(e) => keep.set(e.target.checked)}
+            onKeyDown={(e) => enterToggles(e, () => keep.set(!keep.on))}
+            data-testid="post-import-page-keep"
+          />{' '}
+          Keep
+        </label>
+      )}
+      <span className="post-import-line-title">
+        <b>{p.title}</b>
+        {p.draft && <span className="badge">Draft</span>}
+      </span>
+      {/* Its whole address and the one it had, wrapping rather than cut short. */}
+      <span className="post-import-line-more">
+        <span className="import-review-meta">{pageMeta(p)}</span>
+      </span>
+    </li>
   );
 }
 
@@ -750,7 +793,23 @@ export function PostImportReviewModal({
   target?: ContentImportTarget;
 }) {
   // The review shown: the first, or one read again with other post types chosen (#2132).
-  const [preview, setPreview] = useState(first);
+  const [read, setPreview] = useState(first);
+  // Posts imported before are skipped unless the author chooses to update them from the source (#1519).
+  const [existing, setExisting] = useState<PostImportExisting>('skip');
+  // While they are updated, those kept as they are instead, by their entries (#5708).
+  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
+  // And the pages already here kept as they are, by their IDs (#6213).
+  const [keptPages, setKeptPages] = useState<ReadonlySet<string>>(() => new Set());
+  // With pages kept as they are, what the texts linking to them say of their becoming drafts (#6213), as importing says.
+  const preview = useMemo(() => {
+    const changed = existing === 'update' ? keptPageNotes(read.draftLinkNotes, keptPages) : null;
+    if (!changed?.size) return read;
+    const settle = <T extends { notes: string[] }>(x: T): T => {
+      const notes = settleNotes(x.notes, changed);
+      return notes === x.notes ? x : { ...x, notes };
+    };
+    return { ...read, posts: read.posts.map(settle), pages: read.pages.map(settle) };
+  }, [read, existing, keptPages]);
   const [busy, setBusy] = useState(false);
   // The post types ticked, which the review shown brings once it is read again with them.
   const [types, setTypes] = useState(() => chosenTypes(first));
@@ -914,17 +973,14 @@ export function PostImportReviewModal({
   // Places opened from the result (#3779), counted: the latest is the author's choice, and neither the first post
   // opening late nor an earlier choice still saving the writer takes them away from it.
   const chose = useRef(0);
-  // Posts imported before are skipped unless the author chooses to update them from the source (#1519).
-  const [existing, setExisting] = useState<PostImportExisting>('skip');
-  // While they are updated, those kept as they are instead, by their entries (#5708).
-  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
   // What updating brings with those kept, as the main process counted it for them (`keys`: theirs, sorted), or why not,
-  // and the posts it writes otherwise than updating them all, with what each changes then.
+  // and the posts and pages it writes otherwise than updating them all, with what each changes then.
   const [keptReview, setKeptReview] = useState<{
     id: string;
     keys: string;
     update: NonNullable<PostImportPreview['update']> | null;
     posts?: Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }>;
+    pages?: Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }>;
   } | null>(null);
   // Each post's whole comparison, asked for when the review carried only its first pages (#5708), by the review, the
   // posts kept as it was asked for, and the post: one asked for another choice is never shown for this one.
@@ -932,6 +988,7 @@ export function PostImportReviewModal({
   // The posts a recount has shown among those that differ: their rows stay there for this review, so none goes from
   // under a choice made in it.
   const [shownHere, setShownHere] = useState<ReadonlySet<string>>(() => new Set());
+  const [pagesShownHere, setPagesShownHere] = useState<ReadonlySet<string>>(() => new Set());
   // The Import button that had focus is gone once the result shows: focus goes to what the result says.
   useEffect(() => {
     if (done) resultRef.current?.focus();
@@ -984,9 +1041,9 @@ export function PostImportReviewModal({
       close();
     }
   });
-  // The posts kept, counted for what updating brings by the main process once they change: Import waits for that.
-  const keepKeys = [...kept].sort().join('\n');
-  const keeping = existing === 'update' && !!preview.update && kept.size > 0;
+  // The posts and pages kept, counted for what updating brings by the main process once they change: Import waits for that.
+  const keepKeys = `${[...kept].sort().join('\n')}\u0000${[...keptPages].sort().join('\n')}`;
+  const keeping = existing === 'update' && !!preview.update && (kept.size > 0 || keptPages.size > 0);
   const keptNow = keeping && keptReview?.id === preview.id && keptReview.keys === keepKeys ? keptReview : null;
   const counting = keeping && !keptNow;
   // A recount that failed leaves Import off until the posts kept or the way of importing change, which counts again.
@@ -995,18 +1052,27 @@ export function PostImportReviewModal({
     if (!keeping || keptNow) return;
     const id = preview.id;
     const keys = keepKeys;
+    const [postKeys, pageKeys] = keys.split('\u0000').map((k) => (k ? k.split('\n') : []));
     let gone = false;
     // A run of ticks is counted once, after the last.
     const t = setTimeout(() => {
       void api.project
-        .reviewPostImportKeep(id, opening, keys.split('\n'))
+        .reviewPostImportKeep(id, opening, postKeys, ...(pageKeys.length ? [pageKeys] : []))
         .catch(() => ({ ok: false as const, message: undefined }))
         .then((r) => {
           if (gone) return;
           if (!r.ok && r.message) toast(r.message, 'error');
-          setKeptReview({ id, keys, update: r.ok ? r.update : null, ...(r.ok && r.posts ? { posts: r.posts } : {}) });
+          setKeptReview({
+            id,
+            keys,
+            update: r.ok ? r.update : null,
+            ...(r.ok && r.posts ? { posts: r.posts } : {}),
+            ...(r.ok && r.pages ? { pages: r.pages } : {})
+          });
           const shown = r.ok ? (r.posts ?? []).flatMap((x) => (x.differs.length ? [x.key] : [])) : [];
           if (shown.length) setShownHere((was) => new Set([...was, ...shown]));
+          const shownPages = r.ok ? (r.pages ?? []).flatMap((x) => (x.differs.length ? [x.key] : [])) : [];
+          if (shownPages.length) setPagesShownHere((was) => new Set([...was, ...shownPages]));
         });
     }, 200);
     return () => {
@@ -1016,9 +1082,12 @@ export function PostImportReviewModal({
   }, [keeping, keptNow, keepKeys, preview.id, opening]);
   const updating = existing === 'update' && preview.update ? (keptNow?.update ?? preview.update) : null;
   const isKept = (p: { key?: string }) => keeping && !!p.key && kept.has(p.key);
+  const isPageKept = (p: { key?: string }) => keeping && !!p.key && keptPages.has(p.key);
   // A post or page already here shows as the chosen way leaves it: as it is now, or as updating it makes it (#2276).
-  const asChosen = <T extends { draft: boolean; draftHere?: boolean; unread?: boolean; kept?: boolean; key?: string }>(p: T): T =>
-    !updating || p.unread || p.kept || isKept(p) ? { ...p, draft: p.draftHere ?? p.draft } : p;
+  const asChosen = <T extends { draft: boolean; draftHere?: boolean; unread?: boolean; kept?: boolean; key?: string }>(
+    p: T,
+    keptHere: (p: T) => boolean = isKept
+  ): T => (!updating || p.unread || p.kept || keptHere(p) ? { ...p, draft: p.draftHere ?? p.draft } : p);
   const fresh = preview.posts.filter((p) => !p.existing);
   // Skipped or kept, one already here takes none of the old addresses its settings give since.
   // With some kept, a post the recount for this very choice says updating writes otherwise than updating them all, as
@@ -1053,16 +1122,24 @@ export function PostImportReviewModal({
             ? 'Updating leaves it as it is.'
             : `It is the same as in ${fromSource}.`;
   // Whole comparisons by the choice they were asked for: the posts kept while updating, else none.
-  const wholeKey = (key: string) => `${preview.id}\n${keeping ? keepKeys : ''}\n${key}`;
+  // A page's by the posts kept alone, which are all its text depends on (#6213).
+  const wholeKey = (key: string, page = false) =>
+    page
+      ? `${preview.id}\npage\n${keeping ? [...kept].sort().join('\n') : ''}\n${key}`
+      : `${preview.id}\n${keeping ? keepKeys : ''}\n${key}`;
   // The button that asked goes once the rest is shown: focus goes back to the comparison it opened.
-  const compareId = (key: string) => `post-import-compare-${preview.id}-${key}`;
-  const showWhole = (key: string) => {
-    const at = wholeKey(key);
+  const compareId = (key: string, page = false) => `post-import-compare-${preview.id}-${page ? 'page-' : ''}${key}`;
+  const showWhole = (key: string, page = false) => {
+    const at = wholeKey(key, page);
     // Focus goes back only while it is still where the author asked, or lost with the button that asked.
     const asked = document.activeElement;
     setWhole((was) => ({ ...was, [at]: 'busy' }));
-    void api.project
-      .comparePostImport(preview.id, opening, key, keeping ? [...kept] : [])
+    const keepPosts = keeping ? [...kept] : [];
+    void (
+      page
+        ? api.project.comparePageImport(preview.id, opening, key, keepPosts)
+        : api.project.comparePostImport(preview.id, opening, key, keepPosts)
+    )
       .catch(() => null)
       .then((c) => {
         setWhole(({ [at]: _was, ...rest }) => (c ? { ...rest, [at]: c } : rest));
@@ -1070,7 +1147,7 @@ export function PostImportReviewModal({
         else
           requestAnimationFrame(() => {
             const now = document.activeElement;
-            if (now === asked || !now || now === document.body) document.getElementById(compareId(key))?.focus();
+            if (now === asked || !now || now === document.body) document.getElementById(compareId(key, page))?.focus();
           });
       });
   };
@@ -1090,9 +1167,52 @@ export function PostImportReviewModal({
             })
         }
       : undefined;
-  // A WordPress export's pages (#1847): those imported before are skipped or updated with the posts (#2276).
+  // A WordPress export's pages (#1847): those imported before are skipped or updated with the posts (#2276), each one
+  // kept as it is while the rest are updated when the author chooses (#6213), as the recount for this choice has it.
   const newPages = preview.pages.filter((p) => !p.existing);
-  const pagesHere = preview.pages.filter((p) => p.existing).map(asChosen);
+  const pageRecount = new Map((keptNow?.pages ?? []).map((x) => [x.key, x]));
+  const pagesHere = preview.pages
+    .filter((p) => p.existing)
+    .map((p) => {
+      const v = p.key ? pageRecount.get(p.key) : undefined;
+      return v ? { ...p, differs: v.differs.length ? v.differs : undefined, compare: v.compare } : p;
+    })
+    .map((p) => asChosen(isPageKept(p) ? { ...p, redirectFrom: undefined } : p, isPageKept));
+  // Those whose update would change them, shown together to compare and, while updating, to keep, as the posts are.
+  const pagesSaidToDiffer = new Set(preview.pages.flatMap((p) => (p.key && p.differs?.length ? [p.key] : [])));
+  const pagesDiffering = pagesHere.filter(
+    (p) => !p.unread && !p.kept && (!!p.differs?.length || (!!p.key && (pagesSaidToDiffer.has(p.key) || pagesShownHere.has(p.key))))
+  );
+  const pageDifferCount = pagesDiffering.filter((p) => p.differs?.length).length;
+  // The pages updating could put the export's over: each one's box keeps it as it is instead.
+  const keepablePages = pagesHere.filter((p) => p.key && !p.unread && !p.kept);
+  const pageKeepBox = (p: PostImportPreviewPage): KeepBox | undefined =>
+    updating && p.key && !p.unread && !p.kept
+      ? {
+          on: keptPages.has(p.key),
+          disabled: busy || reading,
+          set: (on) =>
+            setKeptPages((was) => {
+              const next = new Set(was);
+              if (on) next.add(p.key!);
+              else next.delete(p.key!);
+              return next;
+            })
+        }
+      : undefined;
+  // Every one of them kept at once: only the posts are updated.
+  const allPagesKept = keepablePages.length > 0 && keepablePages.every((p) => keptPages.has(p.key!));
+  const keepAllPages = (on: boolean) => setKeptPages(on ? new Set(keepablePages.map((p) => p.key!)) : new Set());
+  const pageSaid = (p: PostImportPreviewPage) =>
+    p.differs?.length
+      ? differsSaid(p.differs, fromSource)
+      : isPageKept(p)
+        ? 'It stays as it is in this project.'
+        : keeping
+          ? 'With the posts kept, updating leaves it as it is.'
+          : updating
+            ? 'Updating leaves it as it is.'
+            : `It is the same as in ${fromSource}.`;
   const pageDrafts = newPages.filter((p) => p.draft).length;
   const withPosts = preview.posts.length > 0;
   // What the chosen way of importing brings: the new posts, and the posts already here when they are updated.
@@ -1394,7 +1514,9 @@ export function PostImportReviewModal({
     // that it still offers to keep (#5708).
     setExisting((was) => (was === 'update' && r.preview.update ? 'update' : 'skip'));
     setKept((was) => new Set([...was].filter((k) => r.preview.posts.some((p) => p.key === k && p.existing && !p.unread))));
+    setKeptPages((was) => new Set([...was].filter((k) => r.preview.pages.some((p) => p.key === k && p.existing && !p.unread && !p.kept))));
     setShownHere(new Set());
+    setPagesShownHere(new Set());
     if (download) refocusDownload.current = true;
     else refocus.current = from;
   };
@@ -1423,8 +1545,11 @@ export function PostImportReviewModal({
               }
             ]
           : [];
-      // The posts already here kept as they are while the rest are updated (#5708).
-      const choices = [...(withMenus.length || keeping ? [{ ...(withMenus[0] ?? {}), ...(keeping ? { keepPosts: [...kept] } : {}) }] : [])];
+      // The posts (#5708) and pages (#6213) already here kept as they are while the rest are updated.
+      const keepChoice = keeping
+        ? { ...(kept.size ? { keepPosts: [...kept] } : {}), ...(keptPages.size ? { keepPages: [...keptPages] } : {}) }
+        : {};
+      const choices = [...(withMenus.length || keeping ? [{ ...(withMenus[0] ?? {}), ...keepChoice }] : [])];
       r = await api.project.commitPostImport(preview.id, opening, offersMenu && toMenu, existing, ...choices);
     } catch {
       r = { ok: false, message: `The ${withPosts || !preview.pages.length ? 'posts' : 'pages'} could not be imported. Try again.` };
@@ -1481,7 +1606,14 @@ export function PostImportReviewModal({
         : !broughtAny && toStyles && !r.menus
           ? 'Applied the colors and fonts the site’s stylesheets declare.'
           : broughtAny || !r.menus
-            ? importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates, r.kept ?? 0)
+            ? importedLabel(
+                r.imported ?? n,
+                r.updated ?? 0,
+                r.importedPages ?? newPages.length,
+                r.updatedPages ?? pageUpdates,
+                r.kept ?? 0,
+                r.keptPages ?? 0
+              )
             : '';
     if (!stays)
       toast(
@@ -1766,7 +1898,8 @@ export function PostImportReviewModal({
           done.updated ?? 0,
           done.importedPages ?? newPages.length,
           done.updatedPages ?? pageUpdates,
-          done.kept ?? 0
+          done.kept ?? 0,
+          done.keptPages ?? 0
         ).slice(0, -1)}
         icon={pictureLoss ? <TriangleAlert className="import-review-warn" /> : <CircleCheck className="import-result-done" />}
         onClose={close}
@@ -2122,8 +2255,8 @@ export function PostImportReviewModal({
   // The Home page, which the export has as a draft, is never updated.
   const homeKept = pagesHere.some((p) => p.kept && !p.unread);
   const updatesAll = pagesHere.length ? updatedNames(updates, pageUpdates) || 'none' : updates.toLocaleString();
-  // Those the author keeps as they are while the rest are updated (#5708).
-  const keptHere = already.filter(isKept).length;
+  // Those the author keeps as they are while the rest are updated: posts (#5708) and pages (#6213).
+  const keptHere = already.filter(isKept).length + pagesHere.filter(isPageKept).length;
   const alreadyLabel = !updating
     ? `${hereAll}, so ${hereCount === 1 ? 'it' : 'they'} will be ${leftAs(hereCount)}`
     : !unreadAll && !homeKept && !keptHere
@@ -2147,16 +2280,29 @@ export function PostImportReviewModal({
   // reading notes with them: the source was read the same way when they came in.
   const updatedToCheck = updating ? already.filter((p) => p.unread) : [];
   // A page updating leaves as it is shows why.
+  // The pages updating would make drafts or publish, as the review said before any was kept.
+  const pagesFlipping = new Set(
+    preview.pages.flatMap((p) => (p.existing && p.key && p.draftHere !== undefined && p.draft !== p.draftHere ? [p.key] : []))
+  );
   const updatedPagesToCheck = updating
-    ? pagesHere.filter((p) => p.unread || p.kept || pageNeedsCheck(p) || (p.draftHere !== undefined && p.draft !== p.draftHere))
+    ? pagesHere.filter(
+        (p) =>
+          !pagesDiffering.includes(p) &&
+          (p.unread ||
+            p.kept ||
+            pageNeedsCheck(p) ||
+            (p.draftHere !== undefined && p.draft !== p.draftHere) ||
+            // Kept, it shows as it is now, and stays where its box was ticked.
+            (!!p.key && pagesFlipping.has(p.key)))
+      )
     : [];
   // A fold of what is already here counts the rows inside it, those shown open above it being "other".
   const hereFold = (k: number, other: boolean, one: string, many: string) =>
     `${plural(k, `${other ? 'other ' : ''}${one} already here`, `${other ? 'other ' : ''}${many} already here`)}, ${updating ? `updated from ${fromSource}` : leftAs(k)}`;
   const postsHereRest = already.filter((p) => !updatedToCheck.includes(p) && !differing.includes(p));
   // Every one of them compared and found the same as the source's: the fold says so (#5708).
-  const sameFold = (k: number, other: boolean) =>
-    `${plural(k, `${other ? 'other ' : ''}post already here is`, `${other ? 'other ' : ''}posts already here are`)} the same as in ${fromSource}`;
+  const sameFold = (k: number, other: boolean, one = 'post', many = 'posts') =>
+    `${plural(k, `${other ? 'other ' : ''}${one} already here is`, `${other ? 'other ' : ''}${many} already here are`)} the same as in ${fromSource}`;
   // What updating does to whether each is published: the export's say over the one here (#2276).
   const statusChanged = (want: boolean) =>
     updating
@@ -2168,12 +2314,12 @@ export function PostImportReviewModal({
   const toPublished = statusChanged(false);
   // Before Update is chosen, what it would do to whether they are published, from the review's own say (#2276).
   const flips = (want: boolean) =>
-    [...preview.posts, ...preview.pages].filter(
-      (p) =>
+    [...preview.posts.map((p) => ({ p, keptHere: kept })), ...preview.pages.map((p) => ({ p, keptHere: keptPages }))].filter(
+      ({ p, keptHere }) =>
         p.existing &&
         !p.unread &&
         !('kept' in p && p.kept) &&
-        !('key' in p && p.key && kept.has(p.key)) &&
+        !(p.key && keptHere.has(p.key)) &&
         p.draftHere !== undefined &&
         p.draft === want &&
         p.draftHere !== want
@@ -2187,7 +2333,53 @@ export function PostImportReviewModal({
       : p.draft
         ? 'Updating makes it a draft, so it comes off the site at the next publish.'
         : 'Updating publishes it at the next publish.';
-  const pagesHereRest = pagesHere.filter((p) => !updatedPagesToCheck.includes(p));
+  const pagesHereRest = pagesHere.filter((p) => !updatedPagesToCheck.includes(p) && !pagesDiffering.includes(p));
+  // The pages already here whose update would change them (#6213), as the posts that do are shown.
+  const pageDifferGroup = pagesDiffering.length > 0 && (
+    <section className="import-review-group" aria-labelledby="post-import-pages-differ" data-testid="post-import-pages-differ">
+      <ReviewHeading id="post-import-pages-differ">
+        {pageDifferCount === 1
+          ? `A page already here differs from ${fromSource}`
+          : pageDifferCount
+            ? `${plural(pageDifferCount, 'page', 'pages')} already here differ from ${fromSource}`
+            : `Pages already here, compared with ${fromSource}`}
+      </ReviewHeading>
+      <p className="import-review-what">
+        {updating
+          ? `Updating puts the version in ${fromSource} over each one you don’t keep. Sections added here stay.`
+          : `Skipping leaves ${pagesDiffering.length === 1 ? 'it' : 'each'} as it is in this project.`}
+      </p>
+      <ul className="import-review post-import-checks">
+        {pagesDiffering.map((p) => {
+          const key = p.key ?? p.title;
+          const got = whole[wholeKey(key, true)];
+          return (
+            <DifferRow
+              key={key}
+              p={p}
+              from={fromSource}
+              said={pageSaid(p)}
+              named={pagesDiffering.some((o) => o !== p && o.title === p.title) ? `“${p.title}” (${p.route})` : `“${p.title}”`}
+              compareId={compareId(key, true)}
+              notes={
+                updating && !isPageKept(p)
+                  ? [statusNote(p), p.draftReason ? `Kept as a draft: ${p.draftReason}.` : '', ...p.notes].filter(Boolean)
+                  : []
+              }
+              keep={pageKeepBox(p)}
+              compare={{
+                c: got && got !== 'busy' ? got : p.compare,
+                more:
+                  p.key && (p.compare?.more || p.compare?.cut) && !(got && got !== 'busy')
+                    ? { busy: got === 'busy', show: () => showWhole(p.key!, true) }
+                    : undefined
+              }}
+            />
+          );
+        })}
+      </ul>
+    </section>
+  );
   // The posts already here whose update would change them (#5708): each to compare with the source's version, and while
   // they are updated, to keep as it is instead. Said as differing, never as changed on either side.
   const differGroup = differing.length > 0 && (
@@ -2271,7 +2463,13 @@ export function PostImportReviewModal({
           updatedPagesToCheck.length === 1
             ? 'Check this page already here'
             : `Check these ${plural(updatedPagesToCheck.length, 'page', 'pages')} already here`,
-          updatedPagesToCheck.map((p, i) => <PageRow key={i} p={statusNote(p) ? { ...p, notes: [statusNote(p), ...p.notes] } : p} />)
+          updatedPagesToCheck.map((p, i) => (
+            <PageRow
+              key={p.key ?? i}
+              p={statusNote(p) && !isPageKept(p) ? { ...p, notes: [statusNote(p), ...p.notes] } : p}
+              keep={pageKeepBox(p)}
+            />
+          ))
         )}
     </>
   );
@@ -2324,10 +2522,15 @@ export function PostImportReviewModal({
       {pagesHereRest.length > 0 && (
         <ReviewDisclosure
           className="import-review-group"
-          summary={hereFold(pagesHereRest.length, updatedPagesToCheck.length > 0, 'page', 'pages')}
+          summary={
+            // Each one compared (a review names each page it compares by its ID) and found the same.
+            pagesHereRest.every((p) => !!p.key && !p.unread && !p.kept)
+              ? sameFold(pagesHereRest.length, updatedPagesToCheck.length + pagesDiffering.length > 0, 'page', 'pages')
+              : hereFold(pagesHereRest.length, updatedPagesToCheck.length + pagesDiffering.length > 0, 'page', 'pages')
+          }
           testId="post-import-pages-existing"
         >
-          <PlainPages pages={pagesHereRest} />
+          <PlainPages pages={pagesHereRest} keep={pageKeepBox} />
         </ReviewDisclosure>
       )}
     </>
@@ -2418,6 +2621,16 @@ export function PostImportReviewModal({
   // Enter chooses a radio, as Space and the arrows do.
   const enterChooses = (choose: () => void) => (e: KeyboardEvent<HTMLInputElement>) => enterToggles(e, choose);
   const kindsHere = already.length && pagesHere.length ? 'posts and pages' : pagesHere.length ? 'pages' : 'posts';
+  // What the author can keep as it is while the rest are updated: the posts and pages whose text could be read.
+  const keepablePosts = already.filter((p) => !p.unread).length;
+  const keepableSaid =
+    keepablePosts && keepablePages.length
+      ? `posts and pages as they are`
+      : keepablePosts
+        ? `posts as ${already.length === 1 ? 'it is' : 'they are'}`
+        : keepablePages.length
+          ? `pages as ${pagesHere.length === 1 ? 'it is' : 'they are'}`
+          : '';
   // The Blog link’s choice: titled among the other choices, or under its own group heading when alone (#5953).
   const siteMenuChoice = (titled: boolean) => (
     <div key="menu" className="post-import-choice">
@@ -2469,11 +2682,30 @@ export function PostImportReviewModal({
               data-testid="post-import-update"
             />,
             `Update them from ${fromSource}`,
-            `Their text and settings come in again from ${fromSource}, over any changes made to them here.${wouldDraft ? ` ${plural(wouldDraft, 'published one becomes a draft', 'published ones become drafts')}.` : ''}${wouldPublish ? ` ${plural(wouldPublish, 'draft is', 'drafts are')} published.` : ''}${already.some((p) => !p.unread) ? ` You can keep any of the posts as ${already.length === 1 ? 'it is' : 'they are'} instead, below.` : ''}`,
+            `Their text and settings come in again from ${fromSource}, over any changes made to them here.${wouldDraft ? ` ${plural(wouldDraft, 'published one becomes a draft', 'published ones become drafts')}.` : ''}${wouldPublish ? ` ${plural(wouldPublish, 'draft is', 'drafts are')} published.` : ''}${keepableSaid ? ` You can keep any of the ${keepableSaid} instead, below.` : ''}`,
             `post-import-update-${preview.id}`,
             existing === 'update'
           )}
         </span>
+        {/* Every page already here left as it is while the posts are updated (#6213): each page's own box below says the same. */}
+        {updating && keepablePages.length > 0 && already.some((p) => !p.unread) && (
+          <span className="post-import-options">
+            {option(
+              <input
+                type="checkbox"
+                checked={allPagesKept}
+                disabled={busy || reading}
+                onChange={(e) => keepAllPages(e.target.checked)}
+                onKeyDown={(e) => enterToggles(e, () => keepAllPages(!allPagesKept))}
+                aria-describedby={`post-import-keep-pages-${preview.id}`}
+                data-testid="post-import-keep-pages"
+              />,
+              keepablePages.length === 1 ? 'Keep the page as it is' : 'Keep every page as it is',
+              `Only the posts are updated. ${keepablePages.length === 1 ? 'The page stays' : 'The pages stay'} as ${keepablePages.length === 1 ? 'it is' : 'they are'} in this project.`,
+              `post-import-keep-pages-${preview.id}`
+            )}
+          </span>
+        )}
       </div>
     ),
     settingRows.length > 0 && (
@@ -3713,6 +3945,7 @@ export function PostImportReviewModal({
           );
         })()}
       {differGroup}
+      {pageDifferGroup}
       {picturesSection}
       {menuLater && menuGroup}
       {filesSection}

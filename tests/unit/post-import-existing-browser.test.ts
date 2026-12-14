@@ -41,6 +41,7 @@ const BRIDGE = `
     : key === 'cancelPostImport' ? async (...a) => void window.__calls.push(['cancel', ...a])
     : key === 'reviewPostImportKeep' ? async (...a) => (window.__calls.push(['keep', ...a]), window.__keep ? window.__keep(a[2]) : { ok: false })
     : key === 'comparePostImport' ? async (...a) => (window.__calls.push(['compare', ...a]), window.__compare ?? null)
+    : key === 'comparePageImport' ? async (...a) => (window.__calls.push(['comparePage', ...a]), window.__compare ?? null)
     : key === 'refreshPostImport' ? async (...a) => (window.__calls.push(['refresh', ...a]), await window.__reading, window.__refresh)
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
@@ -881,6 +882,145 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await page.waitForFunction('window.__modal === null');
     expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update']]);
     expect(await page.evaluate('window.__toasts')).toEqual(['Updated 1 page.']);
+  });
+
+  it('issue 6213: lists the pages that differ, Home among them, keeps the one chosen or every page while the posts update', async () => {
+    const runs = (here: string, incoming: string) => ({ fields: [], runs: [{ here: [here], incoming: [incoming] }] });
+    const p = preview(
+      [
+        post('Remote work', {
+          existing: true,
+          key: 'e_remote',
+          differs: ['text'],
+          compare: runs('Core hours ten to three.', 'Work from home on Fridays.')
+        })
+      ],
+      {
+        pages: [
+          wpPage('Welcome', {
+            route: '/',
+            existing: true,
+            key: 'pg_home',
+            differs: ['text'],
+            compare: runs('Jobs in the city, with step-free access.', 'Jobs in the city.')
+          }),
+          wpPage('Advice', {
+            existing: true,
+            key: 'pg_adv',
+            differs: ['text'],
+            compare: runs('Ask about step-free directions.', 'Send your CV.')
+          }),
+          wpPage('Hours', { existing: true, key: 'pg_hours' })
+        ]
+      }
+    );
+    await open(p);
+    const group = page.getByTestId('post-import-pages-differ');
+    expect(await group.getByRole('heading').textContent()).toBe('2 pages already here differ from the export');
+    expect(await group.getByTestId('post-import-differs-row').allInnerTexts()).toEqual([
+      'Welcome\n/\n\nIts text differs from the export.\n\nCompare',
+      'Advice\n/advice/\n\nIts text differs from the export.\n\nCompare'
+    ]);
+    expect(await page.getByTestId('post-import-pages-existing').locator('summary').innerText()).toBe(
+      '1 other page already here is the same as in the export'
+    );
+    // Compared side by side, as a post is.
+    await page.getByLabel('Compare the versions of “Advice”').click();
+    const compared = group.getByTestId('post-import-compare');
+    expect(await compared.getByRole('group', { name: 'In this project' }).innerText()).toContain('Ask about step-free directions.');
+    expect(await compared.getByRole('group', { name: 'In the export' }).innerText()).toContain('Send your CV.');
+    // Skipping offers nothing to keep.
+    expect(await page.getByTestId('post-import-keep').count()).toBe(0);
+    expect(await page.getByTestId('post-import-keep-pages').count()).toBe(0);
+
+    // Updating, each page may be kept, Home too, and every page at once; Import counts again for the choice.
+    await page.evaluate(`window.__keep = () => ({ ok: true, update: { ...${JSON.stringify(p.update)}, pages: window.__pagesLeft } })`);
+    await page.getByTestId('post-import-update').check();
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Update 1 post and 3 pages');
+    expect(await page.getByLabel('Keep the version in this project: “Welcome”').count()).toBe(1);
+    await page.evaluate('window.__pagesLeft = 2');
+    await page.getByLabel('Keep the version in this project: “Advice”').check();
+    await page.getByText('Update 1 post and 2 pages', { exact: true }).last().waitFor();
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toContain('1 you chose to keep will be left as it is');
+    expect(await page.getByTestId('post-import-keep-pages').isChecked()).toBe(false);
+    await page.evaluate('window.__pagesLeft = 0');
+    await page.getByLabel('Keep every page as it is').check();
+    await page.getByText('Update 1 post', { exact: true }).last().waitFor();
+    expect(await page.getByLabel('Keep the version in this project: “Welcome”').isChecked()).toBe(true);
+    expect(await page.getByLabel('Keep the version in this project: “Hours”').isChecked()).toBe(true);
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toContain('3 you chose to keep will be left as they are');
+    await page.evaluate(`window.__result = ${JSON.stringify({ ok: true, imported: 0, updated: 1, updatedPages: 0, keptPages: 3 })}`);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    const calls = (await page.evaluate('window.__calls')) as unknown[][];
+    expect(calls.filter((c) => c[0] === 'keep').map((c) => c.slice(3))).toEqual([
+      [[], ['pg_adv']],
+      [[], ['pg_adv', 'pg_home', 'pg_hours']]
+    ]);
+    expect(calls.at(-1)).toEqual(['commit', 'r1', 'w1', false, 'update', { keepPages: ['pg_home', 'pg_adv', 'pg_hours'] }]);
+    expect(await page.evaluate('window.__toasts')).toEqual(['Updated 1 post. Kept 3 pages as they were.']);
+  });
+
+  it('issue 6213: keeps a page to check where it is, and lets every page go again', async () => {
+    const p = preview([post('Remote work', { existing: true, key: 'e_remote' })], {
+      pages: [
+        wpPage('Contact', { existing: true, key: 'pg_contact', draft: true, draftHere: false, draftReason: 'it was private' }),
+        wpPage('Hours', { existing: true, key: 'pg_hours' })
+      ]
+    });
+    await open(p);
+    await page.evaluate(`window.__keep = () => ({ ok: true, update: { ...${JSON.stringify(p.update)}, pages: window.__pagesLeft ?? 2 } })`);
+    await page.getByTestId('post-import-update').check();
+    const check = page.getByRole('region', { name: 'Check this page already here' });
+    expect(await check.getByTestId('post-import-page-row').innerText()).toContain(
+      'Updating makes it a draft, so it comes off the site at the next publish.'
+    );
+    // Kept from its row, it stays there, as it is now: published, with nothing updating would do to it.
+    await page.evaluate('window.__pagesLeft = 1');
+    await check.getByLabel('Keep the version in this project: “Contact”').check();
+    await page.getByText('Update 1 post and 1 page', { exact: true }).last().waitFor();
+    const row = check.getByTestId('post-import-page-row');
+    expect(await row.innerText()).not.toContain('Updating makes it a draft');
+    expect(await row.getByLabel('Keep the version in this project: “Contact”').isChecked()).toBe(true);
+    // Every page kept, then none again.
+    await page.evaluate('window.__pagesLeft = 0');
+    await page.getByLabel('Keep every page as it is').check();
+    await page.getByText('Update 1 post', { exact: true }).last().waitFor();
+    await page.getByLabel('Keep every page as it is').uncheck();
+    expect(await page.getByLabel('Keep the version in this project: “Contact”').isChecked()).toBe(false);
+    expect(await page.getByLabel('Keep the version in this project: “Hours”').isChecked()).toBe(false);
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Update 1 post and 2 pages');
+  });
+
+  it('issue 6213: says no more that updating drafts a page linked to once that page is kept', async () => {
+    const updates =
+      'It links to the page “Contact”, which updating the pages already here makes a draft: publish that page, or change the link, before the website is exported.';
+    const p = {
+      ...preview([post('Remote work', { notes: [updates] }), post('Old news', { existing: true, key: 'e_old' })], {
+        pages: [
+          wpPage('Contact', { existing: true, key: 'pg_contact', draft: true, draftHere: false }),
+          wpPage('Jobs', { notes: [updates] })
+        ]
+      }),
+      draftLinkNotes: {
+        pg_contact: {
+          updates,
+          isDraft:
+            'It links to the page “Contact”, which is a draft: publish that page, or change the link, before the website is exported.'
+        }
+      }
+    };
+    await open(p);
+    await page.evaluate(`window.__keep = () => ({ ok: true, update: ${JSON.stringify(p.update)} })`);
+    await page.getByTestId('post-import-update').check();
+    const dialog = page.getByRole('dialog');
+    expect(await dialog.innerText()).toContain(updates);
+    await page.getByLabel('Keep the version in this project: “Contact”').check();
+    // Neither the post nor the page linking to it says so.
+    await expect.poll(() => dialog.getByText(updates, { exact: true }).count()).toBe(0);
+    // Let go again, the note is back.
+    await page.getByLabel('Keep the version in this project: “Contact”').uncheck();
+    await expect.poll(() => dialog.getByText(updates, { exact: true }).count()).toBe(2);
   });
 
   it('issue 2132: reads the export again with the post types ticked, and imports only the review it then shows', async () => {

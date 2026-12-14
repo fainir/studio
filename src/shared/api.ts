@@ -1,3 +1,4 @@
+import type { DraftLinkNotes } from './kept-page-notes';
 import type { BackupStatus } from './backup';
 import type { AppDownload, DownloadProgress, DownloadResult, SavedFont, SavedPreviews } from './downloads';
 import type { HostingDestinationChange, HostingDestinationsResult } from './hosting-destinations';
@@ -3549,6 +3550,12 @@ export interface PostImportPreviewPage {
   existing?: boolean;
   unread?: boolean;
   kept?: boolean;
+  /** For one already here: its ID, which names it among the pages kept as they are (PostImportChoices.keepPages, #6213). */
+  key?: string;
+  /** For one already here: what updating it would change (#6213), none when it is the same as the source's. */
+  differs?: PostImportDifference[];
+  /** For one already here that differs: it beside the source's version, to compare (#6213). */
+  compare?: PostImportComparison;
   /** What reading it left out or changed, in plain words. */
   notes: string[];
 }
@@ -3749,6 +3756,8 @@ export interface PostImportPreview {
    * puts it there (`into`) rather than at an address of its own. The author chooses with refreshPostImport.
    */
   starterPages?: Array<{ key: string; title: string; route: string; starter: string; into: boolean }>;
+  /** What keeping a page already here as it is changes of the notes of texts linking to it, by its ID (#6213, keptPageNotes). */
+  draftLinkNotes?: DraftLinkNotes;
   /**
    * The published pages of a WordPress export the author can name as the one that listed the old site's latest posts
    * (#6127), which an export, unlike a database, doesn't say: each by its WordPress `id`, its `title` and its old `path`
@@ -4011,6 +4020,11 @@ export interface PostImportChoices {
    */
   keepPosts?: string[];
   /**
+   * The pages already here, by their IDs (PostImportPreviewPage.key), that updating leaves as they are (#6213): the rest
+   * are updated. Only with `update`, and only those the review offers to update.
+   */
+  keepPages?: string[];
+  /**
    * The page of a WordPress export that listed the old site's latest posts (#6127), by an ID the review offers
    * (PostImportPreview.postsPage), or null for none: a review read again without it keeps the one named before.
    */
@@ -4058,6 +4072,8 @@ export type PostImportKeepResult =
        * goes elsewhere. Any other post changes as the review said.
        */
       posts?: Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }>;
+      /** The same of the pages already here (#6213): keeping a post can leave a page's link to an archive going elsewhere. */
+      pages?: Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }>;
     }
   | { ok: false; message?: string };
 
@@ -4269,6 +4285,8 @@ export interface PostImportResult {
   updated?: number;
   /** Posts already in the project that updating left as they are, as the author chose (#5708). */
   kept?: number;
+  /** Pages already in the project that updating left as they are, as the author chose (#6213). */
+  keptPages?: number;
   /** Pages already in the project updated from the export (#2276). */
   updatedPages?: number;
   /** New pages made from the export's pages (#1847). */
@@ -5530,13 +5548,18 @@ export interface BuilderApi {
      * What review `id` brings when the posts already here are updated but those of `keepPosts` (#5708), as its `update`
      * says it for updating them all: the counts, what stops it, and the menus as it leaves them. Nothing changes.
      */
-    reviewPostImportKeep(id: string, opening: string, keepPosts: string[]): Promise<PostImportKeepResult>;
+    reviewPostImportKeep(id: string, opening: string, keepPosts: string[], keepPages?: string[]): Promise<PostImportKeepResult>;
     /**
      * Post `key` of review `id`, already here, beside the source's version of it in full (#5708), as updating it writes
      * it with the posts `keepPosts` kept as they are: the review itself carries only the first pages of a long one. Null
      * once the review is gone or the project has changed.
      */
     comparePostImport(id: string, opening: string, key: string, keepPosts: string[]): Promise<PostImportComparison | null>;
+    /**
+     * Page `pageId` of review `id`, already here, beside the source's version of it in full (#6213), as updating it
+     * writes it with the posts `keepPosts` kept as they are. Null once the review is gone or the project has changed.
+     */
+    comparePageImport(id: string, opening: string, pageId: string, keepPosts: string[]): Promise<PostImportComparison | null>;
     /**
      * Forget review `id`, or a network backup's choice of site by its id (#3710): nothing of it is imported, and a read
      * of it in progress is stopped.

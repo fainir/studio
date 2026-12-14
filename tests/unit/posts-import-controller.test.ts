@@ -1938,6 +1938,64 @@ describe('keeping chosen posts already here while the rest are updated (#5708)',
   });
 });
 
+describe('keeping chosen pages already here while the rest are updated (#6213)', { timeout: 60_000 }, () => {
+  it('finds the page edited here, keeps it while the posts update, counts it, and takes it all back with one Undo', async () => {
+    const c = await open();
+    const dir = await exportFolder();
+    const file = join(dir, 'export.xml');
+    const key = () => c.snapshot()!.workspaceKey;
+    expect(await c.commitPostImport((await review(c, file)).id, key(), false)).toMatchObject({ ok: true, importedPages: 1 });
+    // The same export again: the page is the same as the export's, and named by its ID.
+    const same = await review(c, file);
+    const here = same.pages.find((p) => p.existing)!;
+    expect([here.key, here.differs]).toEqual([expect.stringMatching(/^pg_/), undefined]);
+    c.cancelPostImport(same.id);
+    const pageId = here.key!;
+    // Its imported text rewritten here, as the canvas does; a post's title changed in a later export.
+    const page = () => c.snapshot()!.state.pages[pageId];
+    const textNode = page().rootIds.find((id) => /^n_wptext\d+$/.test(id))!;
+    const ours = [{ type: 'p' as const, spans: [{ text: 'Step-free directions: use the side entrance.' }] }];
+    expect(
+      (
+        await c.apply({
+          operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: textNode, prop: 'body', value: ours }]
+        })
+      ).ok
+    ).toBe(true);
+    writeFileSync(
+      join(dir, 'later.xml'),
+      readFileSync(file, 'utf8').replace('<title><![CDATA[Spring menu]]></title>', '<title><![CDATA[Spring menu, revised]]></title>')
+    );
+    const mixed = await review(c, join(dir, 'later.xml'));
+    const row = mixed.pages.find((p) => p.key === pageId)!;
+    expect(row.differs).toEqual(['text']);
+    expect(row.compare?.runs[0].here).toEqual(['Step-free directions: use the side entrance.']);
+    expect(mixed.update).toMatchObject({ posts: 3, pages: 1 });
+    // Kept: the review counts the posts alone as updated, and shows the whole page on request.
+    expect(await c.reviewPostImportKeep(mixed.id, key(), [], [pageId])).toMatchObject({ ok: true, update: { posts: 3, pages: 0 } });
+    // A page the review doesn't offer to keep is no choice.
+    expect(await c.reviewPostImportKeep(mixed.id, key(), [], ['pg_nowhere'])).toMatchObject({ ok: true, update: { pages: 1 } });
+    const whole = await c.comparePageImport(mixed.id, key(), pageId);
+    expect(whole?.runs[0].here).toEqual(['Step-free directions: use the side entrance.']);
+    expect(whole?.runs[0].incoming).toEqual(row.compare?.runs[0].incoming);
+    const revision = c.snapshot()!.revision;
+    const r = await c.commitPostImport(mixed.id, key(), false, 'update', { keepPages: [pageId, 'pg_nowhere'] });
+    expect(r).toMatchObject({ ok: true, imported: 0, updated: 3, updatedPages: 0, keptPages: 1 });
+    expect(r).not.toHaveProperty('kept');
+    expect(c.snapshot()!.revision).toBe(revision + 1);
+    const spring = () => posts(c).find((e) => e.title.startsWith('Spring menu'))!;
+    expect(spring().title).toBe('Spring menu, revised');
+    const bodyOf = () => (page().nodes[textNode] as { props: Record<string, unknown> }).props.body;
+    expect(bodyOf()).toEqual(ours);
+    // One Undo takes the update back, and the page edited here stays as it was.
+    expect((await c.undo())?.ok).toBe(true);
+    expect(spring().title).toBe('Spring menu');
+    expect(bodyOf()).toEqual(ours);
+    // The review is used up.
+    expect(await c.comparePageImport(mixed.id, key(), pageId)).toBeNull();
+  });
+});
+
 describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000 }, () => {
   /** The bakery's export, with a portfolio of its own beside its posts. */
   async function withPortfolio(): Promise<string> {

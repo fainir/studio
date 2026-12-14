@@ -2129,19 +2129,31 @@ const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
  */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content, menus, brandTokens, translations, keepPosts, postsPage, convertFields, typeBases, removeStarterContent } =
-    v as {
-      settings?: unknown;
-      content?: unknown;
-      menus?: unknown;
-      brandTokens?: unknown;
-      translations?: unknown;
-      keepPosts?: unknown;
-      postsPage?: unknown;
-      convertFields?: unknown;
-      typeBases?: unknown;
-      removeStarterContent?: unknown;
-    };
+  const {
+    settings,
+    content,
+    menus,
+    brandTokens,
+    translations,
+    keepPosts,
+    keepPages,
+    postsPage,
+    convertFields,
+    typeBases,
+    removeStarterContent
+  } = v as {
+    settings?: unknown;
+    content?: unknown;
+    menus?: unknown;
+    brandTokens?: unknown;
+    translations?: unknown;
+    keepPosts?: unknown;
+    keepPages?: unknown;
+    postsPage?: unknown;
+    convertFields?: unknown;
+    typeBases?: unknown;
+    removeStarterContent?: unknown;
+  };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
   const header = m ? id(m.header) : undefined;
@@ -2170,8 +2182,17 @@ function postImportChoices(v: unknown): PostImportChoices {
     // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),
     ...(bases ? { typeBases: bases } : {}),
-    ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}), ...(store.length ? { store } : {}) } } : {}),
+    ...(m
+      ? {
+          menus: {
+            ...(header !== undefined ? { header } : {}),
+            ...(footer !== undefined ? { footer } : {}),
+            ...(store.length ? { store } : {})
+          }
+        }
+      : {}),
     ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {}),
+    ...(Array.isArray(keepPages) ? { keepPages: keptPosts(keepPages) } : {}),
     ...(Array.isArray(convertFields)
       ? {
           convertFields: [
@@ -2182,7 +2203,10 @@ function postImportChoices(v: unknown): PostImportChoices {
   };
 }
 
-/** The posts already here an import keeps as they are (#5708), by their entries' IDs: each once, and no more than a review holds. */
+/**
+ * The posts already here an import keeps as they are (#5708), by their entries' IDs, or the pages (#6213) by theirs: each
+ * once, and no more than a review holds.
+ */
 function keptPosts(v: unknown[]): string[] {
   return [...new Set(v.filter((k): k is string => typeof k === 'string' && k.length > 0 && k.length <= 200))].slice(0, 100_000);
 }
@@ -3213,8 +3237,21 @@ function registerIpc() {
       postImportChoices(choices)
     )
   );
-  handle('project:reviewPostImportKeep', (id: unknown, opening: unknown, keepPosts: unknown) =>
-    controller.reviewPostImportKeep(String(id ?? ''), String(opening ?? ''), Array.isArray(keepPosts) ? keptPosts(keepPosts) : [])
+  handle('project:reviewPostImportKeep', (id: unknown, opening: unknown, keepPosts: unknown, keepPages: unknown) =>
+    controller.reviewPostImportKeep(
+      String(id ?? ''),
+      String(opening ?? ''),
+      Array.isArray(keepPosts) ? keptPosts(keepPosts) : [],
+      Array.isArray(keepPages) ? keptPosts(keepPages) : []
+    )
+  );
+  handle('project:comparePageImport', (id: unknown, opening: unknown, pageId: unknown, keepPosts: unknown) =>
+    controller.comparePageImport(
+      String(id ?? ''),
+      String(opening ?? ''),
+      String(pageId ?? ''),
+      Array.isArray(keepPosts) ? keptPosts(keepPosts) : []
+    )
   );
   handle('project:comparePostImport', (id: unknown, opening: unknown, key: unknown, keepPosts: unknown) =>
     controller.comparePostImport(

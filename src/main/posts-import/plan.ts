@@ -167,16 +167,19 @@ import { anchorCapable, anchorsInUse, RESERVED_ANCHORS } from '@engine/tree';
 import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { planTranslations, type PlannedTranslations } from './plan-translations';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
+import { keptPageNotes, settleNotes, type DraftLinkNotes } from '@shared/kept-page-notes';
 import { clipAtWord } from '@shared/clip-text';
 import type { PostImportComparison, PostImportDifference, PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
 import {
   BRIEF_COMPARE_LIMIT,
+  comparePage,
   comparePost,
   comparisonSize,
   fieldWords,
   REVIEW_COMPARE_BUDGET,
   REVIEW_COMPARE_LIMIT,
-  type CompareContext
+  type CompareContext,
+  type CompareLimit
 } from './compare';
 import { dtcgFontFamily, dtcgThemeTokens, mapImportTokens } from '@shared/dtcg';
 import { resolveFontStack } from '@catalogue/fonts';
@@ -438,6 +441,8 @@ export interface PlannedPage {
    * the Home page, which the source has as a draft; either way it is never put over the page. `galleries`: the runs of
    * galleries the import made that it still has (#2230), each its nodes in order; `textGaps`: how many of them come
    * before each of `textNodes`; `rootIds`: the page's sections as they are, which new text is placed among.
+   * `differs`: what updating it would change (#6213), with the two side by side (`compare`); absent when updating
+   * changes nothing of it (comparePage).
    */
   existing?: {
     draft: boolean;
@@ -450,6 +455,8 @@ export interface PlannedPage {
     galleries: string[][];
     textGaps: number[];
     rootIds: string[];
+    differs?: PostImportDifference[];
+    compare?: PostImportComparison;
   };
   notes: string[];
 }
@@ -483,6 +490,17 @@ const NOTHING_KEPT: ReadonlySet<string> = new Set();
 export function keptPostsOf(plan: PostImportPlan, keys: readonly string[]): Set<string> {
   const asked = new Set(keys);
   return new Set(plan.posts.flatMap((p) => (p.existing && !p.existing.unread && asked.has(p.entryId) ? [p.entryId] : [])));
+}
+
+/**
+ * Of `keys`, the pages already here that `plan` offers to update (#6213), by their IDs: those an import may keep as
+ * they are while it updates the rest. Any other is no choice this review offers, and is left out.
+ */
+export function keptPagesOf(plan: PostImportPlan, keys: readonly string[]): Set<string> {
+  const asked = new Set(keys);
+  return new Set(
+    plan.pages.flatMap((p) => (p.existing && !p.existing.unread && !p.existing.kept && asked.has(p.pageId) ? [p.pageId] : []))
+  );
 }
 
 export interface PostImportPlan {
@@ -653,9 +671,9 @@ export interface PostImportPlan {
    * site spelled it, with why it can't be. Absent for a Markdown folder, an import that brings no post, and an address
    * already sent to the feed. `skipped` is the route it is kept at when skipping the posts already here frees it, and
    * `heldBy` the posts already here whose old addresses hold it once they are updated (#5708): keeping each of them as
-   * it is frees it too. Absent with `skipped` when a page already here holds it.
+   * it is frees it too, and `heldByPages` the pages already here that hold it (#6213), by their IDs, likewise.
    */
-  feedRedirect?: { from: string; lost?: string; skipped?: string; heldBy?: string[] };
+  feedRedirect?: { from: string; lost?: string; skipped?: string; heldBy?: string[]; heldByPages?: string[] };
   /** The old site's feed address as the website's route, when a redirect the project has sends it to the website's feed already (#5770). */
   feedKept?: string;
   /**
@@ -705,6 +723,12 @@ export interface PostImportPlan {
   chooseTypes?: true;
   /** What stops only updating the posts already in the project. */
   updateProblems: string[];
+  /**
+   * The notes a text linking to a page already here has because updating that page makes it a draft (`updates`), or
+   * because only updating publishes it (`unless`), by the page's ID (#6213): keeping the page as it is takes the first
+   * away and leaves the second saying it is a draft (`isDraft`). See selectPlan.
+   */
+  draftLinkNotes?: DraftLinkNotes;
 }
 
 /** What has a term's or author's archive there once the import is in (PostImportPlan.archiveLife, #5708). */
@@ -1238,7 +1262,12 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
  * would have brought, and the old addresses only they would have kept. A plan with no post already here is returned as
  * it is.
  */
-export function selectPlan(plan: PostImportPlan, existing: ExistingPosts, keep: ReadonlySet<string> = NOTHING_KEPT): PostImportPlan {
+export function selectPlan(
+  plan: PostImportPlan,
+  existing: ExistingPosts,
+  keep: ReadonlySet<string> = NOTHING_KEPT,
+  keepPages: ReadonlySet<string> = NOTHING_KEPT
+): PostImportPlan {
   if (!plan.posts.some((p) => p.existing) && !plan.pages.some((p) => p.existing)) return plan;
   const posts = plan.posts.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread && !keep.has(p.entryId)));
   // The posts already here this choice updates: every archive is there or not as they leave it (archiveLive).
@@ -1250,8 +1279,12 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts, keep: 
     posts.flatMap((p) => (p.existing?.keepCredits ? [] : (p.credits ?? []).filter(isProfileCredit).map((c) => c.authorId)))
   );
   const authors = plan.authors?.filter((a) => credited.has(a.authorId));
-  // The pages already here are updated with the posts (#2276), but one whose text could not be read.
-  const pages = plan.pages.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread && !p.existing.kept));
+  // The pages already here are updated with the posts (#2276), but one whose text could not be read, and those `keepPages`
+  // names by their IDs (#6213), each left as it is as skipping leaves it.
+  const pages = plan.pages.filter(
+    (p) => !p.existing || (existing === 'update' && !p.existing.unread && !p.existing.kept && !keepPages.has(p.pageId))
+  );
+  const pageUpdated = new Set(pages.flatMap((p) => (p.existing ? [p.pageId] : [])));
   const keys = new Set(posts.map((p) => p.key));
   const used = new Set<string>();
   for (const p of posts) {
@@ -1343,7 +1376,9 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts, keep: 
   );
   // The old site's feed, when only posts already here would hold its address: free while none of them is updated.
   const feed = plan.feedRedirect;
-  const feedFreed = !!feed?.skipped && (existing === 'skip' || (!!feed.heldBy && !feed.heldBy.some(isUpdated)));
+  const feedFreed =
+    !!feed?.skipped &&
+    (existing === 'skip' || (!!feed.heldBy && !feed.heldBy.some(isUpdated) && !(feed.heldByPages ?? []).some((id) => pageUpdated.has(id))));
   const postAddresses = Object.fromEntries(
     Object.entries(plan.postAddresses).flatMap(([at, a]) => {
       if (unkept.has(at)) return [];
@@ -1362,6 +1397,14 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts, keep: 
       })
     : [];
   const { authors: _authors, ...rest } = plan;
+  // A page already here kept as it is (#6213) is neither made a draft nor published by the import: what a text linking
+  // to it says of that follows.
+  const keptNotes = existing === 'update' ? keptPageNotes(plan.draftLinkNotes, keepPages) : new Map<string, string | null>();
+  const settled = <T extends { notes: string[] }>(x: T): T => {
+    const notes = settleNotes(x.notes, keptNotes);
+    return notes === x.notes ? x : { ...x, notes };
+  };
+  const linked = termLinksFor(plan, posts, pages, existing, isUpdated);
   return {
     ...rest,
     ...(authors?.length ? { authors } : {}),
@@ -1378,7 +1421,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts, keep: 
     ...(archiveSeen ? { archiveSeen } : {}),
     // The feed lists the posts: an import that brings none keeps no feed address for them.
     feedRedirect: !posts.length ? undefined : feedFreed ? { from: feed!.skipped! } : feed,
-    ...termLinksFor(plan, posts, pages, existing, isUpdated),
+    ...(keptNotes.size ? { posts: linked.posts.map(settled), pages: linked.pages.map(settled) } : linked),
     problems: existing === 'update' ? [...plan.problems, ...plan.updateProblems] : [...plan.problems],
     updateProblems: []
   };
@@ -2184,26 +2227,47 @@ export function planPostImport(
     if (i === undefined || !pagesHere.has(key) || sourcePages[i].unread) return pageDraft(key);
     return (sourcePages[i].draft || pageTexts[i].cut) && pageIds.get(key) !== state.site.homePageId;
   };
+  // Pages already here of the same title, which a note names by address too, so each says which it is about (#6213).
+  const titlesHere = new Map<string, number>();
+  for (const key of pagesHere) {
+    const i = sourcePageAt.get(key);
+    if (i === undefined) continue;
+    const t = clipAtWord(sourcePages[i].title, 200).text;
+    titlesHere.set(t, (titlesHere.get(t) ?? 0) + 1);
+  }
+  /** The notes about a page already here that keeping it as it is changes (#6213, PostImportPlan.draftLinkNotes). */
+  const draftLinkNotes: NonNullable<PostImportPlan['draftLinkNotes']> = {};
   /** What a published text says of the imported pages it links to that arrive as drafts, skipping or updating those here. */
   const draftPageNotes = (linked: Iterable<string>) =>
     [...new Set(linked)].flatMap((key) => {
       const i = sourcePageAt.get(key);
       if (i === undefined) return [];
-      const title = clipAtWord(sourcePages[i].title, 200).text;
+      const clipped = clipAtWord(sourcePages[i].title, 200).text;
+      const named =
+        pagesHere.has(key) && (titlesHere.get(clipped) ?? 0) > 1
+          ? `“${clipped}” at ${state.pages[pageIds.get(key)!].route}`
+          : `“${clipped}”`;
       const now = pageDraft(key);
       const updated = pageUpdatedDraft(key);
+      const isDraft = `It links to the page ${named}, which is a draft: publish that page, or change the link, before the website is exported.`;
+      const said = (kind: 'updates' | 'unless', note: string) => {
+        if (pagesHere.has(key)) (draftLinkNotes[pageIds.get(key)!] ??= { isDraft })[kind] = note;
+        return [note];
+      };
       if (now && !updated)
-        return [
-          `It links to the page “${title}”, which is a draft unless the pages already here are updated: publish that page, or change the link, before the website is exported.`
-        ];
+        return said(
+          'unless',
+          `It links to the page ${named}, which is a draft unless the pages already here are updated: publish that page, or change the link, before the website is exported.`
+        );
       if (now)
         return [
-          `It links to the page “${title}”, which ${pagesHere.has(key) ? 'is a draft' : 'arrives as a draft'}: publish that page, or change the link, before the website is exported.`
+          `It links to the page ${named}, which ${pagesHere.has(key) ? 'is a draft' : 'arrives as a draft'}: publish that page, or change the link, before the website is exported.`
         ];
       if (updated)
-        return [
-          `It links to the page “${title}”, which updating the pages already here makes a draft: publish that page, or change the link, before the website is exported.`
-        ];
+        return said(
+          'updates',
+          `It links to the page ${named}, which updating the pages already here makes a draft: publish that page, or change the link, before the website is exported.`
+        );
       return [];
     });
 
@@ -3626,8 +3690,9 @@ export function planPostImport(
                         : null));
       // An address a post or page already here now has goes to it only when it is updated: skipping, it is free.
       const here = !lost && !was && (aliases.has(k) || posts.some((p) => !!p.existing && claims(p)));
-      // The posts already here that hold it once updated (#5708): keeping each as it is frees it, as skipping them does.
-      const page = !!aliases.get(k)?.page;
+      // The posts already here that hold it once updated (#5708), and the page (#6213): keeping each as it is frees it,
+      // as skipping them does.
+      const page = aliases.get(k)?.page;
       const holders = [
         ...new Set([
           ...(aliases.get(k)?.post?.existing ? [aliases.get(k)!.post!.entryId] : []),
@@ -3640,7 +3705,8 @@ export function planPostImport(
           from: address,
           lost: 'it is the old address of a post or page already here, which updating it keeps',
           skipped: from!,
-          ...(page ? {} : { heldBy: holders })
+          heldBy: holders,
+          ...(page ? { heldByPages: [page.pageId] } : {})
         };
       else if (!was) feedRedirect = { from: from! };
       else feedKept = from!;
@@ -3802,6 +3868,7 @@ export function planPostImport(
     ...(archiveSeen.length ? { archiveSeen } : {}),
     archiveSources,
     archiveLife,
+    ...(Object.keys(draftLinkNotes).length ? { draftLinkNotes } : {}),
     archiveLostSources,
     archiveTermsLive,
     mount,
@@ -3813,7 +3880,9 @@ export function planPostImport(
   // What updating each post already here would change of it, beside the entry as it is now (#5708): its text as updating
   // them all writes it, its links to the old site's archives sent on here. One whose text could not be read is never
   // updated, so it is not compared. Past the review's budget, each carries only its first lines; the rest is asked for.
-  if (posts.some((p) => p.existing && !p.existing.unread)) {
+  // The pages already here the same (#6213), after the posts, within the same budget.
+  const comparesPages = plan.pages.some((p) => p.existing && !p.existing.unread && !p.existing.kept);
+  if (posts.some((p) => p.existing && !p.existing.unread) || comparesPages) {
     const compareWith: CompareContext = {
       media: (key) => media.get(key),
       assets: state.assets.assets,
@@ -3821,7 +3890,8 @@ export function planPostImport(
       groupingLabel: (tax) => taxonomies[tax]?.label ?? tax,
       ...fieldWords(state, plan)
     };
-    const written = new Map(selectPlan(plan, 'update').posts.map((p) => [p.entryId, p]));
+    const updateAll = selectPlan(plan, 'update');
+    const written = new Map(updateAll.posts.map((p) => [p.entryId, p]));
     let carried = 0;
     for (const p of posts) {
       const was = p.existing && !p.existing.unread ? already.get(p.key) : undefined;
@@ -3836,9 +3906,106 @@ export function planPostImport(
       if (compare) carried += comparisonSize(compare);
       if (differs.length) p.existing = { ...p.existing!, differs, ...(compare ? { compare } : {}) };
     }
+    const pagesWritten = new Map(updateAll.pages.map((p) => [p.pageId, p]));
+    for (const p of plan.pages) {
+      const as = p.existing && !p.existing.unread && !p.existing.kept ? pagesWritten.get(p.pageId) : undefined;
+      if (!as) continue;
+      const { differs, compare } = comparePageHere(
+        state,
+        plan,
+        as,
+        compareWith,
+        carried < REVIEW_COMPARE_BUDGET ? REVIEW_COMPARE_LIMIT : BRIEF_COMPARE_LIMIT
+      );
+      if (compare) carried += comparisonSize(compare);
+      if (differs.length) p.existing = { ...p.existing!, differs, ...(compare ? { compare } : {}) };
+    }
   }
   if (opts.check !== false) checkPlan(state, plan);
   return plan;
+}
+
+/** How a comparison of a page's text shows a run of the galleries the import made (comparePageHere). */
+const GALLERY_SHOWN = 'A gallery of the page’s pictures';
+/** And where one of its text sections ends and the next begins. */
+const SECTION_BREAK_SHOWN = 'A new section begins';
+
+/**
+ * Page `p` already here (#6213), as `plan` (chosen to update it, selectPlan) writes it, beside the page as it is in
+ * `state`: what updating it would change, and the two side by side within `limit` (comparePage). Its text is that of the
+ * text sections the import made, each section's heading first where the design's text section takes one, which
+ * updating puts the source's over; the sections the author added and the galleries stay, so they are not compared.
+ */
+export function comparePageHere(
+  state: ProjectState,
+  plan: PostImportPlan,
+  p: PlannedPage,
+  ctx: CompareContext,
+  limit: CompareLimit
+): { differs: PostImportDifference[]; compare?: PostImportComparison } {
+  const here = Object.hasOwn(state.pages, p.pageId) ? state.pages[p.pageId] : undefined;
+  if (!here || !p.existing) return { differs: [] };
+  const headed = Object.hasOwn(plan.pageText, 'heading');
+  const heading = (h: unknown): RichText => (headed && typeof h === 'string' && h.trim() ? [{ type: 'h2', spans: [{ text: h }] }] : []);
+  const richOf = (v: unknown): RichText =>
+    Array.isArray(v) ? (v as RichText) : typeof v === 'string' && v ? [{ type: 'p', spans: [{ text: v }] }] : [];
+  // Between the runs of galleries the import made, as updating places the text (planOperations): a section moved past a
+  // gallery here is moved back, so each run stands in both sides' text where it is. And section by section, as updating
+  // writes them: one more here than in the export is removed, with whatever was set on it, its text going to another.
+  const runs = p.existing.galleries.length;
+  const gallery: RichText = [{ type: 'p', spans: [{ text: GALLERY_SHOWN }] }];
+  const sectionBreak: RichText = [{ type: 'p', spans: [{ text: SECTION_BREAK_SHOWN }] }];
+  const around = <T>(items: T[], gapOf: (i: number) => number, show: (item: T) => RichText): RichText =>
+    Array.from({ length: runs + 1 }, (_, g) => [
+      ...items.filter((_, i) => Math.min(gapOf(i), runs) === g).flatMap((item, i) => [...(i > 0 ? sectionBreak : []), ...show(item)]),
+      ...(g < runs ? gallery : [])
+    ]).flat();
+  const was = around(
+    p.existing.textNodes,
+    (i) => p.existing!.textGaps[i] ?? 0,
+    (id) => {
+      const n = themeSection(state, here, id, PAGE_TEXT_SECTION);
+      return n ? [...heading(n.props.heading), ...richOf(n.props.body)] : [];
+    }
+  );
+  const wanted = p.textGaps ?? p.sections.map(() => 0);
+  // The split itself, so no paragraph of the page's own that reads like a marker hides a change to it.
+  const shape = (count: number, gapOf: (i: number) => number) =>
+    Array.from(
+      { length: runs + 1 },
+      (_, g) => Array.from({ length: count }, (_, i) => i).filter((i) => Math.min(gapOf(i), runs) === g).length
+    ).join(',');
+  const to = around(
+    p.sections,
+    (i) => wanted[i] ?? 0,
+    (section) => {
+      const props = textSectionProps(plan, section);
+      return [...heading(props.heading), ...richOf(props.body)];
+    }
+  );
+  // The introduction showing its title, whose heading updating puts the export's over.
+  const intro = p.existing.introNodeId ? themeSection(state, here, p.existing.introNodeId, PAGE_INTRO_SECTION) : undefined;
+  const introHeading = typeof intro?.props.heading === 'string' ? intro.props.heading : undefined;
+  return comparePage(
+    {
+      title: here.title,
+      draft: !!here.draft,
+      seo: here.seo,
+      text: was,
+      shape: shape(p.existing.textNodes.length, (i) => p.existing!.textGaps[i] ?? 0),
+      ...(introHeading !== undefined ? { heading: introHeading } : {})
+    },
+    {
+      title: p.title,
+      shape: shape(p.sections.length, (i) => wanted[i] ?? 0),
+      ...(introHeading !== undefined ? { heading: p.heading ?? p.title } : {}),
+      draft: p.draft,
+      ...(p.seo ? { seo: p.seo } : {}),
+      text: to
+    },
+    ctx,
+    limit
+  );
 }
 
 /** Why a page read by its address (#5617) is a draft, whatever its site has it as. */
