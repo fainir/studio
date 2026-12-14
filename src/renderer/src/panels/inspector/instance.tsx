@@ -222,6 +222,26 @@ function formServiceHint(service: FormServiceSetup, value: unknown, pick?: (rout
   );
 }
 
+/**
+ * Under a Signup form's newsletter provider settings (#5775): what is wrong with each one's text, beside it, and at the
+ * first the provider's setup words, with their links, and how its form sends. Undefined for a setting with nothing to
+ * say, which keeps its own description.
+ */
+function newsletterHint(service: FormServiceSetup, key: string): ReactNode {
+  const newsletter = service.newsletter;
+  if (!newsletter?.props.includes(key)) return undefined;
+  const error = newsletter.errors[key];
+  const first = key === newsletter.props[0];
+  if (!error && !first) return undefined;
+  return (
+    <>
+      {error && <span className="field-warning">{error}</span>}
+      {first && <FormServiceText text={service.setup} links={service.links} />}
+      {first && newsletter.note && <span className="field-hint-note">{newsletter.note}</span>}
+    </>
+  );
+}
+
 function turnstileHint({ setup, problem }: NonNullable<FormServiceSetup['turnstile']>): ReactNode {
   return (
     <>
@@ -966,7 +986,8 @@ export function InstanceInspector({
             onGo={() => goToField(service.prop)}
             go={`Go to ${(def.properties[service.prop]?.label ?? 'the setting').replace(/^Form /, '')}`}
           >
-            <strong>This form can’t send messages yet.</strong> {service.problem}
+            <strong>{service.newsletter ? 'This form can’t take sign-ups yet.' : 'This form can’t send messages yet.'}</strong>{' '}
+            {service.problem}
           </Problem>
         )}
         {video && (video.url?.error || videoEmpty) && (
@@ -1121,7 +1142,7 @@ export function InstanceInspector({
                     hint={
                       hostWarning && key === 'provider' ? (
                         <span className="field-warning">{hostWarning}</span>
-                      ) : service && key === service.prop ? (
+                      ) : service && !service.newsletter && key === service.prop ? (
                         formServiceHint(
                           service,
                           node.props[key] ?? schema.default,
@@ -1143,7 +1164,8 @@ export function InstanceInspector({
                           </button>
                         </>
                       ) : (
-                        (fieldHint(fieldNote(key)) ??
+                        ((service && newsletterHint(service, key)) ??
+                        fieldHint(fieldNote(key)) ??
                         siteNameHint(
                           state,
                           node,

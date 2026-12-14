@@ -56,7 +56,10 @@ function offers(registry: NewsletterRegistry) {
  * where each placement of that design says, so then the pages and layouts are walked as they render, and each such
  * form is found with its placement's settings.
  */
-export function findNewsletters(state: ProjectState, registry: NewsletterRegistry = NEWSLETTER_PROVIDERS): Array<[string, NewsletterDestination]> {
+export function findNewsletters(
+  state: ProjectState,
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
+): Array<[string, NewsletterDestination]> {
   const found = new Map<string, NewsletterDestination>();
   if (!registry.providers.length) return [];
   const offering = offers(registry);

@@ -692,7 +692,11 @@ function resolveDestination(
     if (!form || !url) return unresolved;
     // Plain data, as the website holds it: the embed's own data only where it has some.
     const shown: NewsletterProviderForm = { kind: form.kind, url, ...(form.data ? { data: { ...form.data } } : {}) };
-    return { status: 'connected', texts, destination: { provider: id, label, mode: 'provider-form', form: shown, confirmsDelivery: false } };
+    return {
+      status: 'connected',
+      texts,
+      destination: { provider: id, label, mode: 'provider-form', form: shown, confirmsDelivery: false }
+    };
   }
   const made = provider.action(values);
   const action = made && onHosts(made, provider.hosts);
@@ -743,7 +747,10 @@ function resolveNewsletter(
   if (resolved.status !== 'connected') return resolved;
   const { destination } = resolved;
   if (destination.mode === 'provider-form')
-    return { status: 'connected', submission: { provider: destination.provider, mode: destination.mode, form: destination.form, confirmsDelivery: false } };
+    return {
+      status: 'connected',
+      submission: { provider: destination.provider, mode: destination.mode, form: destination.form, confirmsDelivery: false }
+    };
   // The form's own fields go to the provider: its email address field (the first), and its name field where it takes one.
   const list = exported(def, props, 'fields');
   if (isBinding(list)) return { status: 'unknown' };
@@ -755,7 +762,8 @@ function resolveNewsletter(
   }
   const mapped = newsletterFieldNames(destination.names, destination.hidden, fields);
   if (mapped.email === undefined) return { status: 'invalid', prop: 'fields', message: NEWSLETTER_WORDS.email(provider.label) };
-  if (mapped.clash !== undefined) return { status: 'invalid', prop: 'fields', message: NEWSLETTER_WORDS.clash(provider.label, mapped.clash) };
+  if (mapped.clash !== undefined)
+    return { status: 'invalid', prop: 'fields', message: NEWSLETTER_WORDS.clash(provider.label, mapped.clash) };
   const key = (i: number) => formFieldKey(fields[i] ?? {}, i);
   return {
     status: 'connected',
@@ -790,7 +798,11 @@ export function newsletterDestination(
 }
 
 /** Whether a placed form's newsletter settings are bound from outside, so only where it renders says where it sends. */
-export function newsletterBound(def: ComponentDefinition, props: Record<string, unknown>, registry: NewsletterRegistry = NEWSLETTER_PROVIDERS): boolean {
+export function newsletterBound(
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
+): boolean {
   const provider = exported(def, props, 'provider');
   if (isBinding(provider)) return newsletterProvidersOf(def, registry).length > 0;
   const chosen = registry.get(provider);

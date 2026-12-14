@@ -103,7 +103,9 @@ function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; lab
             const sent = newsletterSubmission(def, props, registry);
             forms.push({
               where: label,
-              what: sent ? `${newsletter.label} newsletter sign-ups${signupsGo(sent)}` : `${newsletter.label} newsletter sign-ups (not set up yet)`
+              what: sent
+                ? `${newsletter.label} newsletter sign-ups${signupsGo(sent)}`
+                : `${newsletter.label} newsletter sign-ups (not set up yet)`
             });
             return;
           }
