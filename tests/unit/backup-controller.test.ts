@@ -6,6 +6,7 @@
 import { EventEmitter } from 'node:events';
 import {
   copyFileSync,
+  cpSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -40,17 +41,22 @@ const env = vi.hoisted(() => ({
   userData: '',
   chosen: null as string | null,
   duringCopy: null as null | (() => Promise<void>),
+  beforeCopy: null as null | (() => Promise<void>),
   copies: 0,
   // What the final move of an unpacked project does instead of moving it, when set.
   move: null as null | (() => Promise<void>)
 }));
-// The project's files copied as Duplicate project copies them, with a hook to change the project meanwhile.
+// The project's files copied as Duplicate project copies them, with hooks to change the project meanwhile.
 vi.mock('../../src/main/export', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/export')>();
   return {
     ...real,
     copyProjectSource: async (...args: Parameters<typeof real.copyProjectSource>) => {
       env.copies++;
+      // Changed as the copy starts, before its first look at the folder.
+      const first = env.beforeCopy;
+      env.beforeCopy = null;
+      await first?.();
       const copied = await real.copyProjectSource(...args);
       // Changed once the files are copied: the copy holds the project as it was.
       const hook = env.duringCopy;
@@ -94,6 +100,7 @@ beforeEach(() => {
   env.chosen = null;
   env.duringCopy = null;
   env.move = null;
+  env.beforeCopy = null;
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -502,5 +509,67 @@ describe('automatic backups of the open project', () => {
     const status = await backupKnown(second);
     expect(status.automatic).toMatchObject({ folder, intervalHours: 1, keep: 2 });
     expect(record().pending).toBe(true);
+  });
+
+  it.each([
+    ['as the copy begins', 'beforeCopy', false],
+    // Its files replaced around this app's lock (#6368), which still reads as this session's own.
+    ['with this one’s lock, as the copy begins', 'beforeCopy', true],
+    ['once its files are copied', 'duringCopy', false]
+  ] as const)('never back up another project put in the folder %s, nor prune for it (#6449)', async (_when, hook, lock) => {
+    const project = await makeProject();
+    const c = controller();
+    expect((await c.trustAndOpen(project)).ok).toBe(true);
+    const opening = c.openingKey!;
+    await backupKnown(c);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await c.chooseBackupFolder(opening)).toEqual({ ok: true });
+    // Keeping one: a backup counted for this project would remove the only good one.
+    expect(await c.setBackupSchedule(opening, 1, 1)).toEqual({ ok: true });
+    const brief = (notes: string) =>
+      c.apply({ operations: [{ type: 'brief.update', description: 'The shop', notes }] }, { label: 'Edit brief', opening });
+    expect((await brief('Client A 371')).ok).toBe(true);
+    expect(await c.flush()).toBe(true);
+    expect(await c.backUpNow(opening)).toEqual({ ok: true });
+    const kept = readdirSync(folder);
+    expect(kept).toHaveLength(1);
+    const bytes = readFileSync(join(folder, kept[0]!));
+    const lastAt = record().lastAt;
+    expect((await brief('Client A 372')).ok).toBe(true);
+    expect(await c.flush()).toBe(true);
+    await quiet(project);
+
+    // A different project under the same name beside it, made before the backup is asked for, with every file this
+    // one has (none of them written since the copy began) and, unless its files were replaced around it, none of this
+    // app's own: what a sync or a move puts in its place.
+    const other = join(dirname(project), 'storefront-other');
+    cpSync(project, other, { recursive: true, filter: (p) => lock || p !== join(project, '.siteorigin') });
+    const manifest = JSON.parse(readFileSync(join(other, 'siteorigin.project.json'), 'utf8'));
+    const otherId = `${manifest.projectId}-other`;
+    writeFileSync(join(other, 'siteorigin.project.json'), toJson({ ...manifest, projectId: otherId }));
+    const otherBrief = JSON.parse(readFileSync(join(other, 'siteorigin', 'brief.json'), 'utf8'));
+    writeFileSync(join(other, 'siteorigin', 'brief.json'), toJson({ ...otherBrief, notes: 'Client B 903' }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    // The project moved away and the other put where it was. No edit is made, and no file of it is written.
+    env[hook] = async () => {
+      renameSync(project, `${project}-moved`);
+      renameSync(other, project);
+    };
+    const r = await c.backUpNow(opening);
+    expect(r).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/different project, also called “Storefront”,.*wasn’t backed up/)
+    });
+    // The last good backup is the one still there, as it was, and a backup is still owed.
+    expect(readdirSync(folder)).toEqual(kept);
+    expect(readFileSync(join(folder, kept[0]!)).equals(bytes)).toBe(true);
+    expect(record()).toMatchObject({ pending: true, lastAt });
+    expect(c.snapshot()!.backup!.automatic!.failure?.message).toMatch(/wasn’t backed up/);
+    // The other project is as it was, and this one's latest work is where it was moved to.
+    expect(JSON.parse(readFileSync(join(project, 'siteorigin.project.json'), 'utf8')).projectId).toBe(otherId);
+    expect(JSON.parse(readFileSync(join(project, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client B 903');
+    expect(JSON.parse(readFileSync(join(`${project}-moved`, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client A 372');
   });
 });

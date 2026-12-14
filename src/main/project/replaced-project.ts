@@ -30,6 +30,14 @@ export function replacedInfo(other: string, own: string): ReadOnlyInfo {
   };
 }
 
+/**
+ * Why a backup wasn't made (#6449): a different project was in the folder as its files were copied, so the copy was of
+ * that one. It is never kept as this project's backup, nor counted with its backups and pruned for.
+ */
+export function replacedBackupMessage(other: string, own: string): string {
+  return `${otherNamed(other, own)} was in this project’s folder as it was copied, so it wasn’t backed up. The backups already made are kept as they are.`;
+}
+
 /** What a reopening (Unlock, or once a missing theme is installed) says when a different project is in the folder (#6368). */
 export function replacedReopenMessage(other: string, own: string): string {
   return `${otherNamed(other, own)} is now in this project’s folder, so nothing was reopened in its place: that would edit the other project. Open this project from where it was moved to, or open the other project to edit that one instead.`;
