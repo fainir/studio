@@ -209,7 +209,7 @@ describe('exporting a project with a draft', () => {
     writeFileSync(join(dir, 'static/press/index.html'), '<h1>Press</h1>\n');
     writeFileSync(join(dir, 'static/press.md'), '# Press\n');
     writeFileSync(join(dir, 'static/price-list.txt'), 'Prices\n');
-    const c = await open(dir);
+    let c = await open(dir);
     const out = temp('out');
     env.pick = async () => out;
     const r = await c.exportStatic('folder');
@@ -233,6 +233,12 @@ describe('exporting a project with a draft', () => {
     expect(existsSync(join(dir, 'src/routes/members/+page.svelte'))).toBe(true);
     expect(existsSync(join(dir, 'static/press/index.html'))).toBe(true);
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).not.toContain('so-holding');
+    // The files hold no post, and the record says so, after a reopening too (#5709).
+    expect(c.snapshot()!.heldExport).toBe(true);
+    await vi.waitFor(() => expect(readFileSync(join(dir, '.siteorigin/export-history.json'), 'utf8')).toContain('"holding": true'));
+    await c.close();
+    c = await open(dir);
+    expect(c.snapshot()!.heldExport).toBe(true);
 
     // Public again, the next export is the whole website.
     expect(
@@ -260,6 +266,7 @@ describe('exporting a project with a draft', () => {
         'sitemap.xml'
       ])
     );
+    expect(c.snapshot()!.heldExport).toBeUndefined();
     expect(readFileSync(join(whole.path!, 'index.html'), 'utf8')).not.toContain('so-holding');
   });
 

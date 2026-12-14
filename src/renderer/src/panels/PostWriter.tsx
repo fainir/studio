@@ -17,6 +17,7 @@ import {
   Eye,
   FileCheck,
   FileText,
+  HardDriveDownload,
   LoaderCircle,
   FileX,
   ImageOff,
@@ -223,6 +224,7 @@ import {
   postStandingWord,
   hostOwnsWhy,
   postLiveDetail,
+  postsExport,
   publishReview,
   scheduledTimeOf,
   websiteUpdate,
@@ -468,6 +470,7 @@ function PostLiveMark({ at }: { at: PostLive }) {
   if (at === 'live') return <CircleCheck aria-hidden="true" className="is-live" />;
   if (at === 'publishing' || at === 'removing') return <LoaderCircle aria-hidden="true" className="spin" />;
   if (at === 'published') return <Check aria-hidden="true" />;
+  if (at === 'exported') return <HardDriveDownload aria-hidden="true" />;
   if (at === 'queued') return <FileCheck aria-hidden="true" />;
   if (at === 'unknown' || at === 'draft-unknown') return <CircleHelp aria-hidden="true" />;
   return <CircleDot aria-hidden="true" />;
@@ -2358,6 +2361,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const clicked = getState();
     // Moved back to drafts before it ever went out: the website has nothing of it to take down, so nothing is published.
     const queuedOnly = draftOn && standing === 'queued';
+    // Only ever exported from this computer (#5709): there is no website to take it off.
+    const exportedOnly = draftOn && (standing === 'exported' || standing === 'export-changed');
     const bound =
       queuedOnly || (clicked.hostingRun?.busy && clicked.hostingRun.opening === clicked.snapshot?.workspaceKey)
         ? null
@@ -2483,6 +2488,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // project publishes to in one click, it gets there once the live site is updated, which the notice offers (#3068).
     if (!opening || getState().snapshot?.workspaceKey !== opening) return;
     if (queuedOnly) return toast(`Moved to drafts: it is no longer in the next publish.`, 'success');
+    if (exportedOnly) return toast(`Moved to drafts: the next export leaves it out. Files already exported still have it.`, 'success');
     const when = websiteUpdate(boundSite(getState()));
     const where = hasDetailPages(collection.settings)
       ? `It ${when.lands}, with every other saved change.`
@@ -2653,7 +2659,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // Where this post stands against the website visitors get (#3261 follow-up): a draft, waiting for the next site
   // publish, going out in one, or live as it is, read from what the host was last sent, entry by entry.
   const publishStatus = useStore((s) => s.snapshot?.publishStatus);
-  const unexported = useStore((s) => s.snapshot?.unexported);
+  const unexported = useStore((s) => postsExport(s.snapshot));
   // A publish under way carries the post as it was when it started: edited since (added, changed, moved to drafts), it
   // waits for the next one, and says so rather than Publishing….
   const carried = useStore((s) => carriedByRun(s, post.collectionId, post.entryId, entry));
@@ -3493,9 +3499,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             description:
               standing === 'queued'
                 ? `Takes the ${nounLower} out of the next publish`
-                : liveSite
-                  ? `Takes the ${nounLower} off the website and publishes the site to ${liveSite} now`
-                  : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`,
+                : standing === 'exported' || standing === 'export-changed'
+                  ? `Leaves the ${nounLower} out of the next export`
+                  : liveSite
+                    ? `Takes the ${nounLower} off the website and publishes the site to ${liveSite} now`
+                    : `Takes the ${nounLower} off the website ${websiteUpdate(site).at}`,
             disabled: held,
             onSelect: () => void publish(true)
           }

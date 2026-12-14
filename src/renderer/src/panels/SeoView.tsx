@@ -103,7 +103,7 @@ import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { browseChoices } from '@shared/collection-browse';
-import { POST_LIVE_WORDS, hostOwnsWhy, postAt, postLive, scheduledMoment } from '../lib/posts';
+import { POST_LIVE_WORDS, hostOwnsWhy, inNextPublish, postAt, postLive, postsExport, scheduledMoment } from '../lib/posts';
 import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, usePanelHidden, useShownValue } from '../lib/hideable';
@@ -412,13 +412,13 @@ function kindOf(d: SeoDocument, collectionName: string | undefined): string {
 
 /**
  * A document's status badge in the bar: a draft page's Draft, or an entry's as the Content list words it: a draft,
- * scheduled for later (#5504), or out of drafts and waiting for the next site publish (postLive's `queued`). Null for a
+ * scheduled for later (#5504), or out of drafts and waiting for the next site publish (inNextPublish). Null for a
  * published page, an archive, or an entry the website already carries, which needs no badge.
  */
 function entryStatus(
   d: SeoDocument | undefined,
   state: ProjectState | undefined,
-  snap: Pick<ProjectSnapshot, 'publishStatus' | 'unexported'> | null
+  snap: Pick<ProjectSnapshot, 'publishStatus' | 'unexported' | 'heldExport'> | null
 ): string | null {
   if (d?.subject.kind === 'page') return d.draft && !d.home ? 'Draft' : null;
   if (!d || d.subject.kind !== 'entry' || !state) return null;
@@ -428,7 +428,7 @@ function entryStatus(
   if (!entry) return null;
   if (entry.draft !== false) return 'Draft';
   if (isScheduledEntry(entry)) return 'Scheduled';
-  return postLive(entryId, false, snap?.publishStatus, snap?.unexported, false) === 'queued' ? POST_LIVE_WORDS.queued : null;
+  return inNextPublish(postLive(entryId, false, snap?.publishStatus, postsExport(snap), false)) ? POST_LIVE_WORDS.queued : null;
 }
 
 const plural = (n: number, word: string, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
@@ -1335,7 +1335,7 @@ function SeoViewDocument({
   const hostsOwn = writingGuest && ownEntry?.draft === false;
   // Why, worded by where the post stands against the website, as the post bar's badge says it.
   const publishStatus = useStore((s) => s.snapshot?.publishStatus);
-  const unexported = useStore((s) => s.snapshot?.unexported);
+  const unexported = useStore((s) => postsExport(s.snapshot));
   const hostsWhy =
     hostsOwn && subject.kind === 'entry' && ownEntry
       ? hostOwnsWhy(postLive(subject.entryId, false, publishStatus, unexported, false, isScheduledEntry(ownEntry)))

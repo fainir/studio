@@ -1,6 +1,6 @@
 import { ArrowLeft, Eye, Library, Newspaper, FileText, House, MousePointerClick } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
-import { postShown, postAt, postLive, postStandingWord } from '../../lib/posts';
+import { postShown, postAt, postLive, postStandingWord, postsExport } from '../../lib/posts';
 import { isDraftEntry, isScheduledEntry } from '@shared/collections';
 import { entryNounLower, isArticleCollection, previewShowingNote, isReadOnlyCollection } from '@shared/content';
 import { useStore, setState } from '../../store';
@@ -43,7 +43,7 @@ export function PostOverview({ state }: { state: ProjectState }) {
   const opened = postAt(state, post);
   // Where the entry previewed stands against the website, so its heading says what the post bar's badge does.
   const publishStatus = useStore((s) => s.snapshot?.publishStatus);
-  const unexported = useStore((s) => s.snapshot?.unexported);
+  const unexported = useStore((s) => postsExport(s.snapshot));
   // The entry the writer has open, by its own collection's noun: a visitor's link may go on to another's.
   const openedCollection = post ? state.collections[post.collectionId] : undefined;
   const openedTitle = opened ? `“${opened.title || 'Untitled'}”` : `the ${openedCollection ? entryNounLower(openedCollection) : 'entry'}`;
