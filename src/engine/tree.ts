@@ -202,7 +202,13 @@ export function itemSharedTexts(def: ComponentDefinition, listProp: string): Set
       if (!to || (isBinding(to) && '$item' in to)) continue;
       if (enclosingRepeatProp(def, n.id) === listProp) out.add(words.$item);
     }
-  } else if (def.kind === 'code') for (const l of codeItemLinks(def.source ?? '', listProp)) if (l.blocked) out.add(l.text);
+  } else if (def.kind === 'code') {
+    const links = codeItemLinks(def.source ?? '', listProp);
+    for (const l of links) if (l.blocked) out.add(l.text);
+    // A marker on a tag that is no SoLink (a plain <a>) shows the item's words with that tag's own destination.
+    for (const [name, count] of markedProps(def.source ?? '', listProp))
+      if (count > links.filter((l) => l.text === name).length) out.add(name);
+  }
   return out;
 }
 
@@ -398,11 +404,16 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
   return out;
 }
 
-/** How many times a source's markup marks each of the design's own texts (`so_text?.('actionLabel')`). */
-function markedProps(source: string): Map<string, number> {
+/**
+ * How many times a source's markup marks each of the design's own texts (`so_text?.('actionLabel')`), or, given a list,
+ * each field of its items (`so_text?.('items.value', item.id)`).
+ */
+function markedProps(source: string, list?: string): Map<string, number> {
   const out = new Map<string, number>();
   const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').replace(/<!--[\s\S]*?-->/g, '');
-  for (const m of markup.matchAll(new RegExp(`${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\1\\s*\\)`, 'g')))
+  const name = list === undefined ? '([A-Za-z][\\w]*)' : `${list.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\.([A-Za-z][\\w]*)`;
+  const close = list === undefined ? '\\s*\\)' : '\\s*,';
+  for (const m of markup.matchAll(new RegExp(`${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])${name}\\1${close}`, 'g')))
     out.set(m[2], (out.get(m[2]) ?? 0) + 1);
   return out;
 }

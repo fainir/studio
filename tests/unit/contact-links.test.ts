@@ -463,6 +463,9 @@ describe('contact details keep their link with the visible address or number', (
     // And on a link whose spread could set its destination.
     const spread = `<SoLink {...buttonAttrs} data-so-text={so_text?.('items.value', item.id)} link={item.chat}>{item.value}</SoLink>`;
     expect(list(`{#each items as item}${call}${spread}{/each}`)).toEqual(new Set(['value']));
+    // And on a tag that is no SoLink, which the editor's marker still names.
+    const plain = `<a href="tel:+442079460018" data-so-text={so_text?.('items.value', item.id)}>{item.value}</a>`;
+    expect(list(`{#each items as item}${call}${plain}{/each}`)).toEqual(new Set(['value']));
     // The call pair itself is still the editor's to follow.
     expect(itemLinkPairs({ ...shipped, source: `{#each items as item}${call}${chat}{/each}` } as ComponentDefinition, 'items')).toEqual([
       { text: 'value', link: 'link' }
