@@ -4,7 +4,18 @@
  * making one; never two at once; a failure said and tried again later without stopping anything; and nothing more once
  * the project closes.
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  promises,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1031,6 +1042,80 @@ describe('automatic backups', () => {
     await vi.advanceTimersByTimeAsync(3 * 24 * HOUR);
     await settle();
     expect(archive.writes).toHaveLength(2);
+  });
+
+  it('put a backup owed on record once the records can be written again, and say it isn’t until then (#6453)', async () => {
+    const t = setUp();
+    // Studio's records can't be written while `full`: the rename onto their file fails, as on a full disk.
+    let full = false;
+    const rename = promises.rename.bind(promises);
+    const spy = vi.spyOn(promises, 'rename').mockImplementation(async (from, to) => {
+      if (full && String(to) === t.storeFile)
+        throw Object.assign(new Error(`ENOSPC: no space left on device, rename '${String(from)}' -> '${String(to)}'`), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    try {
+      await t.backups.attach(t.session, 'o1');
+      await t.backups.setFolder('o1', t.folder);
+      expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+      await settle();
+      const unrecorded = () => t.backups.status(t.session)!.automatic!.unrecorded;
+      const said = /couldn’t record that the changes saved since the last backup still need one \(ENOSPC\)/;
+
+      // One write fails, for the first save only.
+      full = true;
+      t.backups.changed(t.session);
+      await settle();
+      full = false;
+      expect((await t.record())!.pending).toBe(false);
+      expect(unrecorded()).toMatch(said);
+      expect(backupSummary(t.backups.status(t.session)!)).toMatchObject({
+        tone: 'warn',
+        title: 'A backup is owed, but couldn’t be recorded.'
+      });
+      // A later save, with the records writable again: on record at once, and no longer said.
+      t.backups.changed(t.session);
+      await settle();
+      expect((await t.record())!.pending).toBe(true);
+      expect(unrecorded()).toBeUndefined();
+      // Owed across a restart before it is due: the next run makes it, with no save after.
+      await vi.advanceTimersByTimeAsync(HOUR);
+      t.close();
+      await t.reopen('o2');
+      await vi.advanceTimersByTimeAsync(24 * HOUR);
+      await settle();
+      expect(archive.writes).toHaveLength(2);
+      expect((await t.record())!.pending).toBe(false);
+
+      // With no later save: tried again a while later, said until the records can be written.
+      full = true;
+      t.backups.changed(t.session);
+      await settle();
+      await vi.advanceTimersByTimeAsync(BACKUP_WAIT_MS);
+      await settle();
+      expect(unrecorded()).toMatch(said);
+      full = false;
+      await vi.advanceTimersByTimeAsync(BACKUP_WAIT_MS);
+      await settle();
+      expect((await t.record())!.pending).toBe(true);
+      expect(unrecorded()).toBeUndefined();
+
+      // Closed while it can't be recorded, the records writable again as it closes: written then.
+      await vi.advanceTimersByTimeAsync(24 * HOUR);
+      await settle();
+      expect(archive.writes).toHaveLength(3);
+      expect((await t.record())!.pending).toBe(false);
+      full = true;
+      t.backups.changed(t.session);
+      await settle();
+      expect(unrecorded()).toMatch(said);
+      full = false;
+      t.close();
+      await settle();
+      expect((await t.record())!.pending).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('tell a project opened again while a backup of the opening before was failing that one is owed', async () => {
