@@ -1,9 +1,10 @@
 /**
  * A WordPress post's search settings as its SEO plugin kept them in the post's meta (#1514): Yoast SEO's first, then
- * Rank Math's, then SEOPress's, then All in One SEO's (#6156), field by field. A value written with the plugin's placeholders (`%%title%% %%sep%%
+ * Rank Math's, then SEOPress's, then All in One SEO's (#6156), then The SEO Framework's (#6171), field by field. A value written with the plugin's placeholders (`%%title%% %%sep%%
  * %%sitename%%`) is filled in as the plugin filled it, from what the export holds about the item; the plugin's stock
- * title is left out, since the post's page shows its title and the site's name without one. When the site's backup
- * names the one plugin it runs (#6161), only that plugin's are read: the others' are what the site left behind.
+ * title is left out, since the post's page shows its title and the site's name without one. The SEO Framework has no
+ * placeholders: its title is written as it is, and it adds the site's name itself. When the site's backup names the one
+ * plugin it runs (#6161), only that plugin's are read: the others' are what the site left behind.
  */
 import { checkCanonicalUrl, seoText } from '@shared/seo';
 import type { PostMeta } from './wordpress-meta';
@@ -61,6 +62,8 @@ export interface SeoItem {
   site: string;
   /** The site's tagline: empty when it has none. */
   tagline: string;
+  /** Its tagline, given for the static front page alone, whose title The SEO Framework follows with it instead (#6171). */
+  frontTagline?: string;
   /** The excerpt the author wrote, as plain text. */
   excerpt: string;
   /** Its excerpt is held back, as the plugins hold back a password-protected post's. */
@@ -129,10 +132,13 @@ const PLUGINS: ReadonlyArray<{
   xTitle: readonly string[];
   xDescription: readonly string[];
   canonical: readonly string[];
-  token: RegExp;
+  /** How it writes a placeholder; absent when it has none, and its words are taken as written. */
+  token?: RegExp;
   /** The placeholders the plugin knows, when it knows only some: any other match is text, as the plugin leaves it. */
   known?: ReadonlySet<string>;
   names: Record<string, Value>;
+  /** The meta that stops it adding the site's name after a title of the post's own; absent when it never adds it. */
+  bareTitle?: string;
 }> = [
   {
     name: 'Yoast SEO',
@@ -284,6 +290,20 @@ const PLUGINS: ReadonlyArray<{
       post_modified_date: 'modified',
       author_name: 'author'
     }
+  },
+  {
+    // It reads the meta the Genesis theme's own settings left, so a site that used those is read by it too.
+    name: 'The SEO Framework',
+    id: 'seo-framework',
+    title: ['_genesis_title'],
+    description: ['_genesis_description'],
+    socialTitle: ['_open_graph_title'],
+    socialDescription: ['_open_graph_description'],
+    xTitle: ['_twitter_title'],
+    xDescription: ['_twitter_description'],
+    canonical: ['_genesis_canonical_uri'],
+    names: {},
+    bareTitle: '_tsf_title_no_blogname'
   }
 ];
 
@@ -444,6 +464,12 @@ type Filled = { text: string } | { stock: true } | { unknown: string };
  */
 function fill(raw: string, plugin: (typeof PLUGINS)[number], meta: PostMeta, about: SeoItem, isTitle: boolean): Filled {
   const text = decodeEntities(raw.slice(0, META_CHARS), true);
+  const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, META_CHARS);
+  if (!plugin.token) {
+    const after = about.frontTagline ?? about.site;
+    const branded = isTitle && plugin.bareTitle && after && metaText(meta, plugin.bareTitle) !== '1';
+    return { text: oneLine(branded ? `${text} ${SEPARATOR} ${after}` : text) };
+  }
   const found = new Map<string, string>();
   const used = new Set<Value>();
   /** Whether a match is one of the plugin's placeholders, rather than text it leaves as it is. */
@@ -462,7 +488,7 @@ function fill(raw: string, plugin: (typeof PLUGINS)[number], meta: PostMeta, abo
     return { stock: true };
   const filled = text.replace(plugin.token, (whole, name: string) => (placeholder(name) ? (found.get(whole) ?? '') : whole));
   // A placeholder used many times never makes more text than a value read.
-  return { text: filled.replace(/\s+/g, ' ').trim().slice(0, META_CHARS) };
+  return { text: oneLine(filled) };
 }
 
 /** A URL part with its percent escapes in capitals, so `%C3%A9` and `%c3%a9` are one letter; `%26` stays apart from `&`. */
@@ -553,6 +579,16 @@ function robots(
     said(AIOSEO_TABLE.nofollow, follow);
     for (const word of UNKEPT_ROBOTS) if (metaText(meta, AIOSEO_TABLE[word]) === '1') unkept.add(word);
   }
+  // The SEO Framework keeps each as a number: 1 on, -1 off whatever the site's setting, and 0, or none, left to the site.
+  for (const [key, said] of [
+    ['_genesis_noindex', index],
+    ['_genesis_nofollow', follow]
+  ] as const) {
+    const n = Number(text('seo-framework', key));
+    if (n >= 1) said.push(true);
+    else if (n <= -1) said.push(false);
+  }
+  if (Number(text('seo-framework', '_genesis_noarchive')) >= 1) unkept.add('noarchive');
   const i = agreed(index);
   const f = agreed(follow);
   return {
@@ -627,6 +663,17 @@ export function wordpressSeo(
     }
     if (refused) notes.push(refused);
   }
+  // The SEO Framework's “Remove the site title” switch with no title of any plugin's: the post's title alone (#6171).
+  const framework = plugins.some((x) => x.id === 'seo-framework');
+  if (
+    framework &&
+    about.title &&
+    metaText(meta, '_tsf_title_no_blogname') === '1' &&
+    plugins.every((x) => !x.title.some((key) => metaText(meta, key)))
+  ) {
+    seo.title = about.title;
+    sources.title = 'seo-framework';
+  }
   notes.push(...xWords(meta, about, seo, plugins));
   let own: URL | undefined;
   try {
@@ -687,7 +734,36 @@ export function wordpressSeo(
       'Its SEO plugins disagree on whether search engines may follow its links, so they are followed as the site’s other posts’ are: check Search & sharing.'
     );
   if (r.unkept.length) notes.push(unkeptNote(r.unkept));
+  if (framework) {
+    if (frameworkText(meta, 'exclude_local_search') === '1') seo.searchHidden = true;
+    notes.push(...frameworkNotes(meta));
+  }
   return { ...(Object.keys(seo).length ? { seo } : {}), ...(Object.keys(sources).length ? { sources } : {}), notes };
+}
+
+/** A key The SEO Framework saves without a `_`: empty where ACF's reference beside it says the field is the site's own. */
+function frameworkText(meta: PostMeta, key: string): string {
+  return metaText(meta, `_${key}`).startsWith('field_') ? '' : metaText(meta, key);
+}
+
+/**
+ * Notes on The SEO Framework's controls that no page here has a setting for (#6171): its redirect, its card type for X,
+ * and keeping the page out of archive lists. `redirect` is a plain enough key for anything to have used, so the
+ * note names the field and says what that plugin did with it.
+ */
+function frameworkNotes(meta: PostMeta): string[] {
+  const notes: string[] = [];
+  const redirect = frameworkText(meta, 'redirect');
+  if (/^https?:\/\/\S+$/i.test(redirect))
+    notes.push(
+      `Its “redirect” field names ${redirect.slice(0, 200)}: The SEO Framework sends visitors there, and the new page doesn’t redirect, so add a redirect if the old one did.`
+    );
+  if (frameworkText(meta, 'exclude_from_archive') === '1')
+    notes.push('The SEO Framework kept it out of archive lists: that setting was left out, so check where it now appears.');
+  const card = metaText(meta, '_tsf_twitter_card_type');
+  if (card === 'summary' || card === 'summary_large_image')
+    notes.push(`The SEO Framework’s card type for X (“${card}”) was left out: pages here choose it by their picture.`);
+  return notes;
 }
 
 /** The text settings read, each with the name a note gives it. */
@@ -731,7 +807,8 @@ const SOCIAL_FIELDS: ReadonlyArray<[string | null, string, WordpressSeoPlugin]> 
   ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image', 'yoast'],
   ['rank_math_facebook_image_id', 'rank_math_facebook_image', 'rank-math'],
   ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img', 'seopress'],
-  [null, AIOSEO_TABLE.image, 'aioseo']
+  [null, AIOSEO_TABLE.image, 'aioseo'],
+  ['_social_image_id', '_social_image_url', 'seo-framework']
 ];
 
 /** Every meta key the readers here look at (#3699): what a review keeps of an item's meta between its choices. */
@@ -745,6 +822,17 @@ export const SEO_META_KEYS: ReadonlySet<string> = new Set([
     ...p.xDescription,
     ...p.canonical
   ]),
+  ...PLUGINS.flatMap((p) => (p.bareTitle ? [p.bareTitle] : [])),
+  '_genesis_noindex',
+  '_genesis_nofollow',
+  '_genesis_noarchive',
+  'redirect',
+  'exclude_local_search',
+  'exclude_from_archive',
+  '_redirect',
+  '_exclude_local_search',
+  '_exclude_from_archive',
+  '_tsf_twitter_card_type',
   'rank_math_twitter_use_facebook',
   '_yoast_wpseo_primary_category',
   '_seopress_robots_primary_cat',
@@ -769,7 +857,7 @@ export const SEO_META_KEYS: ReadonlySet<string> = new Set([
 
 /**
  * The picture each SEO plugin shares an item with, by its `meta`, on social media (#2230), in the order its search settings are read
- * (Yoast SEO, Rank Math, SEOPress, All in One SEO): each as the attachment ID the plugin keeps and the address it keeps beside it,
+ * (Yoast SEO, Rank Math, SEOPress, All in One SEO, The SEO Framework): each as the attachment ID the plugin keeps and the address it keeps beside it,
  * either of which may be empty, and the plugin (#5770). A plugin that names neither is left out, and so is every plugin
  * but `only`, the one the site runs, when its backup says (#6161).
  */

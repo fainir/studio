@@ -1531,7 +1531,8 @@ export async function wordpressSource(
     const frontPage = options ? front === 'page' && item.id === frontId : exportFront(item);
     const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
     const { meta } = item;
-    const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin, site.seoPlugin);
+    const about = { ...seoItem(item, title), ...(frontPage ? { frontTagline: tagline } : {}) };
+    const search = wordpressSeo(meta, about, ownLink, siteOrigin, site.seoPlugin);
     noteAioseo(meta);
     const read = readText(item, meta, true);
     const failed = 'failed' in read;

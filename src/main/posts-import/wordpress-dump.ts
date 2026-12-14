@@ -140,10 +140,12 @@ const WORKING_OPTIONS = new Set([
  * The SEO plugins whose primary category a post's address names while they are active, by their folder, with the meta
  * key each keeps it in, and how a migration record names the plugin (the one active one's search settings are read, #6161).
  */
-const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string, WordpressSeoPlugin]> = [
+const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string | null, WordpressSeoPlugin]> = [
   ['wordpress-seo/', '_yoast_wpseo_primary_category', 'yoast'],
   ['seo-by-rank-math/', 'rank_math_primary_category', 'rank-math'],
-  ['wp-seopress/', '_seopress_robots_primary_cat', 'seopress']
+  ['wp-seopress/', '_seopress_robots_primary_cat', 'seopress'],
+  // The SEO Framework's primary category is not read for addresses: it is listed as a plugin the site may run (#6171).
+  ['autodescription/', null, 'seo-framework']
 ];
 
 /**
@@ -182,7 +184,7 @@ export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
   ...ELEMENTOR_KIT_META,
   'footnotes',
   ...SEO_META_KEYS,
-  ...PRIMARY_CATEGORY_PLUGINS.map(([, key]) => key),
+  ...PRIMARY_CATEGORY_PLUGINS.flatMap(([, key]) => key ?? []),
   RANK_MATH_PRIMARY_PRODUCT_CAT,
   YOAST_PRIMARY_PRODUCT_CAT,
   ...ATTACHMENT_META,
@@ -822,7 +824,7 @@ function assemble(
   const left = !listed || (typeof listed === 'object' && Object.keys(listed).length === 0);
   const activePlugins = left ? [...(active.plugins ?? [])] : fromDump;
   const runs = (folder: string) => activePlugins.some((a) => a.startsWith(folder));
-  const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => runs(folder)).map(([, key]) => key);
+  const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => runs(folder)).flatMap(([, key]) => key ?? []);
   // The one SEO plugin the site runs (#6161), only where nothing the backup holds says otherwise. A network's site may
   // run one the network activates for all its sites, which its own list never names. Yoast SEO Premium without Yoast
   // SEO ran on its own before Premium's version 16, and runs nothing since. A list that can't be read whole, or a record

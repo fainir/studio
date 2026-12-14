@@ -61,6 +61,9 @@ const META_KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const PLUGIN_KEYS =
   /^(footnotes$|panels_data$|enclosure$|classic-editor-remember$|inline_featured_image$|sharing_disabled$|switch_like_status$|jabber_published$|email_notification$|timeline_notification$|spay_|jetpack|wpcom_|wp_|yoast|wpseo|rank_math|aioseo|seopress|elementor|siteorigin|so_|fl_builder|vc_|wpb_|tve_|ct_builder|oxygen|brizy|fusion_|avada_|et_|mfn-|ocean_|neve_|generate_|kadence_|astra|ast-|site-sidebar-layout$|site-content-layout$|site-post-title$|theme-transparent-header-meta$|slide_template$|amp_|ampforwp|essb_|geo_|wpml_|_?edit_)/i;
 
+/** The SEO Framework's switches, saved without a `_`: its own, read elsewhere (#6171), unless ACF defines a field of that name. */
+const PLUGIN_SWITCHES = new Set(['exclude_local_search', 'exclude_from_archive']);
+
 /** The kinds of collection field a custom field can become. */
 export type CustomFieldType = 'string' | 'number' | 'boolean' | 'date' | 'link';
 
@@ -257,6 +260,8 @@ export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField
     if (!values.length) continue;
     const [value, ...more] = values;
     const def = acfOf(key);
+    // ACF's reference beside it says it is the site's own, whether or not the export defines the field.
+    if (PLUGIN_SWITCHES.has(key) && !meta.get(`_${key}`)?.trim().startsWith('field_')) continue;
     // A field inside another, or one ACF keeps as something other than one plain value (a picture's ID, the posts a
     // relationship names), is left to the author.
     if (def && (def.nested || !Object.hasOwn(ACF_TYPES, def.type))) continue;

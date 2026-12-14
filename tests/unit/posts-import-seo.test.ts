@@ -9,10 +9,12 @@ import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
 import { findEntry } from '@shared/collections';
 import { createSeoResolver, entryMetadata, pageMetadata } from '@generator/seo-metadata';
-import { entryFile, generateProject, pageFile } from '@generator/index';
+import { entryFile, generateProject, generateSitemap, pageFile } from '@generator/index';
 import { gzipSync } from 'node:zlib';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
+import { postMeta } from '../../src/main/posts-import/wordpress-meta';
+import { wordpressSeo } from '../../src/main/posts-import/wordpress-seo';
 import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { dumpOfSite } from './wordpress-dump-fixture';
@@ -113,6 +115,77 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     // The post without settings keeps falling back to its excerpt.
     expect(entryMetadata(after, plan.collection.id, plan.posts[3].entryId)!.description).toBe('A short excerpt for Plain.');
     expect(postImportPreview('r', planPostImport(site(), source, '2026-11-24')).searchSettings).toBe(3);
+  });
+
+  it('reads The SEO Framework’s title, description, canonical address and robots settings, explicit ones only (#6171)', async () => {
+    const source = await read(
+      post(1, 'Booking received', meta('_genesis_noindex', '1'), meta('_genesis_nofollow', '1')),
+      post(
+        2,
+        'Autumn offer',
+        meta('_genesis_title', 'Garden Studio for two'),
+        meta('_genesis_description', 'Two nights &amp; breakfast.'),
+        meta('_genesis_canonical_uri', 'https://travel.example.test/stays/autumn/'),
+        meta('_open_graph_title', 'Autumn in the garden'),
+        meta('_twitter_title', 'Autumn, briefly'),
+        meta('_genesis_noindex', '-1'),
+        meta('_genesis_nofollow', '0'),
+        meta('_genesis_noarchive', '1'),
+        meta('_tsf_twitter_card_type', 'summary')
+      ),
+      post(3, 'Bare', meta('_genesis_title', 'Only this'), meta('_tsf_title_no_blogname', '1')),
+      post(
+        4,
+        'Moved',
+        meta('redirect', 'https://elsewhere.example/moved/'),
+        meta('exclude_local_search', '1'),
+        meta('exclude_from_archive', '1')
+      ),
+      post(5, 'Plain'),
+      post(6, 'No suffix', meta('_tsf_title_no_blogname', '1')),
+      // The site's own ACF field of the same name says nothing about search.
+      post(7, 'Own field', meta('exclude_local_search', '1'), meta('_exclude_local_search', 'field_5a1b2c'))
+    );
+    expect(source.posts.map((p) => p.seo)).toEqual([
+      { noindex: true, nofollow: true },
+      {
+        title: 'Garden Studio for two - Old & Grazing',
+        description: 'Two nights & breakfast.',
+        socialTitle: 'Autumn in the garden',
+        canonical: 'https://travel.example.test/stays/autumn/',
+        noindex: false
+      },
+      { title: 'Only this' },
+      { searchHidden: true },
+      undefined,
+      { title: 'No suffix' },
+      undefined
+    ]);
+    expect(source.posts.map((p) => p.notes)).toEqual([
+      [],
+      [
+        'Its title for X differs, and one sharing title is used for every network. It read: “Autumn, briefly”',
+        'Its SEO plugin’s “noarchive” robots setting was left out: pages here have no setting for it.',
+        'The SEO Framework’s card type for X (“summary”) was left out: pages here choose it by their picture.'
+      ],
+      [],
+      [
+        'Its “redirect” field names https://elsewhere.example/moved/: The SEO Framework sends visitors there, and the new page doesn’t redirect, so add a redirect if the old one did.',
+        'The SEO Framework kept it out of archive lists: that setting was left out, so check where it now appears.'
+      ],
+      [],
+      [],
+      []
+    ]);
+    const { plan, after, entry } = commit(site(), source);
+    expect(entry(3).seo).toEqual({ searchHidden: true });
+    expect(entry(4).seo).toBeUndefined();
+    const page = entryMetadata(after, plan.collection.id, plan.posts[0].entryId)!;
+    expect(page.noindex).toBe(true);
+    // The hidden confirmation stays out of the sitemap, and the offer is credited to its publisher.
+    const sitemap = generateSitemap({ ...after, site: { ...after.site, baseUrl: 'https://orchard.example.test' } })!;
+    expect(sitemap).toContain('post-5');
+    expect(sitemap).not.toContain('post-1');
   });
 
   it('counts the new pages that bring search settings apart from the posts (#2775)', async () => {
@@ -894,6 +967,53 @@ describe('the SEO plugin a database backup names as the site’s active one (#61
       [undefined, []]
     ]);
     expect(rankMath.pages!.map((p) => [p.seo, p.socialImages])).toEqual([[undefined, undefined]]);
+  });
+
+  it('follows the front page’s title with the tagline, as The SEO Framework did (#6171)', () => {
+    const about = {
+      title: 'Home',
+      site: 'Orchard Rooms',
+      tagline: '',
+      excerpt: '',
+      protected: false,
+      categories: [],
+      tags: [],
+      categorySlugs: new Map(),
+      listedSlugs: new Set<string>(),
+      date: null,
+      modified: null,
+      author: '',
+      language: 'en-US'
+    };
+    const title = (frontTagline?: string) =>
+      wordpressSeo(postMeta([['_genesis_title', 'Stay with us']]), { ...about, frontTagline }, '', undefined).seo?.title;
+    expect([title(), title('Rooms by the orchard'), title('')]).toEqual([
+      'Stay with us - Orchard Rooms',
+      'Stay with us - Rooms by the orchard',
+      'Stay with us'
+    ]);
+  });
+
+  it('reads The SEO Framework alone when it is the one the site runs, and never beside another (#6171)', async () => {
+    const left = post(
+      1,
+      'Booking received',
+      meta('_genesis_noindex', '1'),
+      meta('exclude_local_search', '1'),
+      meta('_yoast_wpseo_meta-robots-noindex', '2')
+    );
+    const read = async (plugin: string) => {
+      const source = readWxr(readFileSync(wxr([left]), 'utf8'), 'export.xml');
+      const file = join(mkdtempSync(join(scratch, 'dump-')), 'site.sql.gz');
+      writeFileSync(file, gzipSync(dumpOfSite(source, { options: [['active_plugins', active(plugin)]] })));
+      const dumped = await readWordPressDump(file, {}, undefined, undefined, true);
+      if (!('posts' in dumped)) throw new Error('expected one site');
+      return dumped.posts[0];
+    };
+    const framework = await read('autodescription/autodescription.php');
+    expect([framework.seo, framework.notes]).toEqual([{ noindex: true, searchHidden: true }, []]);
+    const yoast = await read('wordpress-seo/wp-seo.php');
+    expect([yoast.seo, yoast.notes]).toEqual([{ noindex: false }, []]);
   });
 
   it('keeps the first plugin and the disagreement notes when the backup names no single SEO plugin', async () => {
