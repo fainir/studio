@@ -36,7 +36,7 @@ export class CredentialsLockedError extends Error {}
 /** What to do when the key didn't unlock `files`, however many there are. */
 const keyAdvice = (files: string[]): string => {
   const names = files.length > 1 ? `${files.slice(0, -1).join(', ')} and ${files.at(-1)}` : files[0];
-  return `They are encrypted with a key kept by ${keyPlace}, which didn’t unlock them. Quit SiteOrigin Studio, open it again, and allow access if you’re asked. If that key is gone for good, remove ${names} from the app’s data folder to start again.`;
+  return `They are encrypted with a key kept by ${keyPlace}, which didn’t unlock them. ${retry} If that key is gone for good, remove ${names} from the app’s data folder to start again.`;
 };
 /** Encrypted, and the key kept by the system did not unlock it: `file` is what to remove when that key is gone for good. */
 class KeyDidNotUnlockError extends CredentialsLockedError {
@@ -51,6 +51,15 @@ class KeyDidNotUnlockError extends CredentialsLockedError {
 const KEY_PLACES: Partial<Record<NodeJS.Platform, string>> = { darwin: 'the macOS Keychain', win32: 'Windows data protection' };
 /** Where this computer keeps the key. */
 const keyPlace = KEY_PLACES[process.platform] ?? 'your desktop’s keyring';
+/**
+ * What to do so the key is given next time. macOS asks to allow it; a Linux keyring that holds it back is most often
+ * locked, so it is unlocked rather than waited on; Windows data protection asks nothing.
+ */
+const RETRIES: Partial<Record<NodeJS.Platform, string>> = {
+  darwin: 'Quit SiteOrigin Studio, open it again, and allow access if you’re asked.',
+  win32: 'Quit SiteOrigin Studio and open it again.'
+};
+const retry = RETRIES[process.platform] ?? 'Unlock your desktop’s keyring if it’s locked, then quit SiteOrigin Studio and open it again.';
 
 let keys: CredentialKeys | null = null;
 /** Encrypt and decrypt with `next` from now on; null: never reach the operating system's keys (an automated launch). */
@@ -135,7 +144,7 @@ async function encrypt(bytes: Buffer, kept: string): Promise<Buffer> {
     const why =
       e instanceof NoKeyringError
         ? 'no keyring answered on this desktop. Install or unlock GNOME Keyring or KWallet, then open SiteOrigin Studio again.'
-        : `${keyPlace} didn’t give SiteOrigin Studio its key. Quit SiteOrigin Studio, open it again, and allow access if you’re asked.`;
+        : `${keyPlace} didn’t give SiteOrigin Studio its key. ${retry}`;
     throw new CredentialsLockedError(`${kept}: ${why}`, { cause: e });
   }
 }
@@ -295,8 +304,7 @@ async function problemWith(
     if (data && !on) throw new CredentialsLockedError(ENCRYPTED_WHILE_OFF);
     if (data) await unlock(file, data);
     // What a crash during a change left, where the launch after it could not finish (resumeCredentialProtection).
-    else if (on && bytes?.length)
-      return { text: `${label} are not encrypted yet. Quit SiteOrigin Studio, open it again, and allow access if you’re asked.` };
+    else if (on && bytes?.length) return { text: `${label} are not encrypted yet. ${retry}` };
     return null;
   } catch (e) {
     return { text: unreadableCredentials(label, e), ...(e instanceof KeyDidNotUnlockError ? { lost: e.file } : {}) };
