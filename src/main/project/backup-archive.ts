@@ -3,6 +3,9 @@
  * drafts, brief and to-do list included; its history, tools, builds and private files such as .env left out), written
  * to the folder the author chose and checked there before it counts.
  *
+ * It holds a mark saying when it was made (handover-marker.ts), so opening it lists the project in Saved versions as a
+ * recovered backup (#5898): the versions saved in the project itself are no part of it.
+ *
  * The ZIP is made and checked on this computer first: read back as File › Open Project reads a project ZIP file
  * (readProjectZip), every file unpacked with its CRC checked (extractEntries), and the project read from what was
  * unpacked as opening it reads it (readProject, its generated files' manifest, and the checks that keep a project with
@@ -27,6 +30,7 @@ import { extractEntries, isLocalState, readProjectZip } from '../unzip';
 import { coreValidation } from '../../pipeline/validate';
 import { readProject } from './documents';
 import { atomicWrite, safeJoin, syncDir } from './fsutil';
+import { markHandover } from './handover-marker';
 import { isPrivateFileName } from './private-files';
 import { FATAL_CODES } from './session-shared';
 
@@ -252,10 +256,12 @@ export async function writeBackup(opts: {
   try {
     const project = join(staging, 'project');
     await fs.mkdir(project);
+    const captured = new Date().toISOString();
     await opts.capture(project);
     signal?.throwIfAborted();
     // Nothing opening the ZIP file would leave out goes in: a vendored checkout's own Git history and remotes, say.
     await removeLocalState(project);
+    await markHandover(project, captured);
     const zip = join(staging, name);
     const root =
       name

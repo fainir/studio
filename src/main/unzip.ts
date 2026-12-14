@@ -14,7 +14,7 @@ import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createInflateRaw, crc32 } from 'node:zlib';
 import { replaceEmptyFolder } from './export';
-import { markHandover } from './project/handover-marker';
+import { backupMarked, markHandover } from './project/handover-marker';
 import { foldName } from './project/snapshot-inventory';
 import { isCredentialFile } from './project/private-files';
 
@@ -572,7 +572,7 @@ export function expectedFolder(parent: string, name: string): string {
  * file is written and checked, so a folder that is there already, or appears meanwhile, is never written into or
  * replaced. `beforePublish` runs once the empty folder is claimed, before the project appears in it. Aborting `signal`
  * any time before the final move removes everything written; the ZIP file itself is only read. With `handover` the
- * project is marked as handed over (#2405) before it moves into place, so it never appears without its mark.
+ * project is marked as handed over (#2405), or as the backup it is (#5898), before it moves into place, so it never appears without its mark.
  */
 export async function unpackProject(
   file: string,
@@ -592,7 +592,8 @@ export async function unpackProject(
   const tmp = await fs.mkdtemp(join(parent, '.siteorigin-open-'));
   try {
     await extractEntries(file, project.entries, project.root, tmp, signal, onProgress && ((done) => onProgress(done, total)));
-    if (handover) await markHandover(tmp);
+    // A backup's own mark says when it was made, and stays (#5898).
+    if (handover) await markHandover(tmp, await backupMarked(tmp));
     for (let i = 1; i <= MAX_NAMES; i++) {
       signal?.throwIfAborted();
       const dest = join(parent, i === 1 ? base : `${base}-${i}`);

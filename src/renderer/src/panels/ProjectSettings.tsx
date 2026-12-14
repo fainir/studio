@@ -46,19 +46,19 @@ export function ProjectSettingsFields() {
   return <ProjectFields key={opening} />;
 }
 
-/** The way back to the project as it was handed over (#2405), while a saved version of that is kept. */
+/** The way back to the project as it was handed over (#2405) or recovered from a backup (#5898), while a saved version of that is kept. */
 function Recovery() {
-  const handover = useStore((s) => s.snapshot?.versions?.list.find((v) => v.handover)?.id);
+  const first = useStore((s) => s.snapshot?.versions?.list.find((v) => v.handover || v.recovered));
   const opening = useStore((s) => s.snapshot?.workspaceKey);
-  if (!handover) return null;
+  if (!first) return null;
   return (
     <div className="brief-recovery">
       <button
         type="button"
         className="link-btn"
-        onClick={() => setState({ modal: { kind: 'history', tab: 'versions', versionId: handover, opening } })}
+        onClick={() => setState({ modal: { kind: 'history', tab: 'versions', versionId: first.id, opening } })}
       >
-        <ArchiveRestore aria-hidden="true" /> Restore original handover…
+        <ArchiveRestore aria-hidden="true" /> {first.recovered ? 'Restore recovered backup…' : 'Restore original handover…'}
       </button>
     </div>
   );

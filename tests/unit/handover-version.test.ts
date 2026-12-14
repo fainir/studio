@@ -2,14 +2,28 @@
  * A project handed over (#2405): the editable export marks it, its first writable opening saves "Original handover",
  * pinned, and a pinned version can't be deleted until it is unpinned.
  */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { ORIGINAL_HANDOVER, ProjectSession, STARTING_VERSION } from '../../src/main/project/session';
-import { HANDOVER_MARKER, markHandover } from '../../src/main/project/handover-marker';
+import { RECOVERED_BACKUP } from '../../src/main/project/session-saved-versions';
+import { backupMarked, HANDOVER_MARKER, markHandover } from '../../src/main/project/handover-marker';
 import { copyProjectSource } from '../../src/main/export';
+import { writeBackup } from '../../src/main/project/backup-archive';
+import { readProjectZip, unpackProject } from '../../src/main/unzip';
 import { VersionStore } from '../../src/main/project/versions';
 
 const dirs: string[] = [];
@@ -156,6 +170,83 @@ describe('the first opening of a project handed over', () => {
     const s = await session(dir);
     expect(await s.recordStartingVersion()).toBe(true);
     expect(rows(s)).toEqual([{ name: ORIGINAL_HANDOVER, pinned: true, handover: true }]);
+  });
+});
+
+describe('the first opening of a project recovered from an automatic backup (#5898)', () => {
+  /** A backup of a project with a pinned version of its own, made and then opened as File › Open Project opens it. */
+  async function recovered() {
+    const from = temp();
+    const s = await ProjectSession.create(from, createStarterState('business', 'Backed Up', false));
+    open.push(s);
+    const approved = await s.saveVersion('Approved');
+    await s.pinVersion(approved.id!, true);
+    const folder = temp();
+    const before = Date.now();
+    await writeBackup({
+      folder,
+      name: 'backed-up.zip',
+      scratch: temp(),
+      capture: (dest) => copyProjectSource(from, dest, { keepPrivate: true })
+    });
+    const after = Date.now();
+    expect(marked(from)).toBe(false);
+    const zip = join(folder, readdirSync(folder)[0]!);
+    const read = await readProjectZip(zip);
+    if (read.kind !== 'project') throw new Error('not a project ZIP');
+    return { dir: await unpackProject(zip, read, temp(), 'backed-up', { handover: true }), before, after };
+  }
+  const list = (s: ProjectSession) => s.versionsInfo().list;
+
+  it('saves one pinned "Recovered backup" saying when the backup was made, and none of the original’s versions', async () => {
+    const { dir, before, after } = await recovered();
+    const made = await backupMarked(dir);
+    expect(Date.parse(made!)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(made!)).toBeLessThanOrEqual(after);
+    const s = await session(dir);
+    expect(await s.recordStartingVersion()).toBe(true);
+    expect(list(s)).toHaveLength(1);
+    expect(list(s)[0]).toMatchObject({ name: RECOVERED_BACKUP, pinned: true, recovered: made });
+    expect(list(s)[0]!.handover).toBeUndefined();
+    expect(marked(dir)).toBe(false);
+    await s.close();
+    // Kept in the project's own list.
+    expect(list(await session(dir))).toMatchObject([{ name: RECOVERED_BACKUP, recovered: made }]);
+  });
+
+  it('still knows it is a backup when the first attempt to save it failed', async () => {
+    const { dir } = await recovered();
+    const made = await backupMarked(dir);
+    const s = await session(dir);
+    vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(new Error('The disk is full.'));
+    expect(await s.recordStartingVersion()).toBe(false);
+    expect(readFileSync(join(dir, HANDOVER_MARKER), 'utf8')).toMatch(/^documents: /m);
+    await s.close();
+    const again = await session(dir);
+    expect(await again.recordStartingVersion()).toBe(true);
+    expect(list(again)).toMatchObject([{ name: RECOVERED_BACKUP, pinned: true, recovered: made }]);
+  });
+
+  it('calls one changed before it could be saved neither', async () => {
+    const { dir } = await recovered();
+    const s = await session(dir);
+    expect((await s.apply({ operations: [{ type: 'site.update', name: 'Changed' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    expect(await s.recordStartingVersion()).toBe(true);
+    expect(list(s).map((v) => [v.name, v.pinned, v.recovered])).toEqual([[STARTING_VERSION, undefined, undefined]]);
+  });
+
+  it('takes no time from a mark that gives none that can be read', async () => {
+    const dir = temp();
+    expect(await backupMarked(dir)).toBeNull();
+    for (const text of [
+      '',
+      'backup: yesterday\n',
+      'backup: 2026-99-99T00:00:00.000Z\n',
+      `backup: 2026-12-14T00:00:00.000Z\n${'x'.repeat(5000)}`
+    ]) {
+      writeFileSync(join(dir, HANDOVER_MARKER), text);
+      expect(await backupMarked(dir)).toBeNull();
+    }
   });
 });
 

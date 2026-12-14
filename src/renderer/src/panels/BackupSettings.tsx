@@ -104,8 +104,13 @@ export function BackupSettingsCard() {
       </h3>
       <BackupStatusLine status={status} />
       <p className="field-hint">
-        Automatic backups are ZIP files of the editable project, drafts, brief and to-do list included, that File › Open Project opens.
-        Private files such as .env stay out. Choose a folder your cloud drive syncs, or one on another drive.
+        Each automatic backup is a ZIP file of the editable project as it was when the backup was made, drafts, brief and to-do list
+        included. File › Open Project opens it as a separate project. Private files such as .env stay out. Choose a folder your cloud drive
+        syncs, or one on another drive.
+      </p>
+      <p className="field-hint" id="project-backups-history">
+        Saved versions, pinned ones included, and local Git history stay with this project and aren’t in its backups. How many backups you
+        keep decides which earlier states of the site you can recover from them.
       </p>
       <div className="backup-folder">
         <HardDrive aria-hidden="true" />
@@ -146,7 +151,7 @@ export function BackupSettingsCard() {
                 ))}
               </select>
             </Field>
-            <Field label="Backups kept" hint="The oldest is removed once there are more.">
+            <Field label="Backups kept" hint={keepHint(auto.keep)}>
               <select
                 id="project-backup-keep"
                 className="input"
@@ -198,6 +203,12 @@ export function BackupSettingsCard() {
     </section>
   );
 }
+
+/** What keeping `n` backups leaves to recover. */
+const keepHint = (n: number) =>
+  n === 1
+    ? 'You can recover only the latest backup. The one before it is removed once a new one is safely written.'
+    : `You can recover the site from any of the newest ${n}. The oldest is removed once there are more.`;
 
 /** The numbers of backups offered to keep, with the one set now among them. */
 function keepChoices(now: number): number[] {

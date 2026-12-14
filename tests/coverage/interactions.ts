@@ -748,6 +748,11 @@ export const INTERACTIONS: Interaction[] = [
       'dialog:Welcome note › Start editing',
       'dialog:Welcome note › Set up the AI assistant',
       'dialog:Welcome note › Export the site'
+      'panel:Site settings › Project › Restore recovered backup…',
+      'dialog:Welcome to the site › Show it there',
+      'dialog:Welcome to the site › Start editing',
+      'dialog:Welcome to the site › Connect an AI provider',
+      'dialog:Welcome to the site › Export the site'
     ],
     outcome:
       'The note is kept in the project and its editable exports, never on the website or with live-session guests; it greets whoever opens the project on another computer once, never its author',

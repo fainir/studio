@@ -765,6 +765,12 @@ export function SavedVersionsPanel({
             {snap?.backup && !snap.backup.checking && (
               <div className="history-backup">
                 <BackupStatusLine status={snap.backup} held={busy} onOpenSettings={() => setState({ modal: null })} />
+                {snap.backup.automatic && (
+                  <p className="field-hint" data-testid="versions-not-backed-up">
+                    Automatic backups leave out the versions listed here. Each one recovers only the site as it was when that backup was
+                    made.
+                  </p>
+                )}
               </div>
             )}
             <form className="version-save" hidden={!!info?.problem} onSubmit={(e) => void save(e)}>
@@ -932,6 +938,7 @@ export function SavedVersionsPanel({
                                   <Pin aria-hidden="true" /> Pinned
                                 </span>
                               )}
+                              {v.recovered && `From the backup made ${savedAt(v.recovered)}`}
                               {v.restored ? 'Saved automatically after a restore' : v.auto ? 'Saved automatically' : ''}
                               {/* Versions sharing a name are told apart by the second each was saved. */}
                               {twin ? savedAt(v.time).replace(/\d{1,2}:\d{2}(\s?[AP]M)?$/i, twin.precise) : savedAt(v.time)}

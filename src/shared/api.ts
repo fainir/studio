@@ -752,6 +752,8 @@ export interface SavedVersionInfo {
   pinned?: boolean;
   /** The project as it was handed over (#2405). */
   handover?: boolean;
+  /** The project as it was recovered from an automatic backup (#5898): when that backup was made (ISO time). */
+  recovered?: string;
   /** How many pages it holds. */
   pages: number;
   /**
