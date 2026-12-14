@@ -943,6 +943,18 @@ describe('one block of an entry’s text (#1120)', () => {
     expect(entry(now(), 'en_winter').body.slice(4)).toEqual(before.slice(4));
   });
 
+  it('changes a block beside a link to a page since removed, which stays (#5934)', async () => {
+    const s = article();
+    const gone = { type: 'p' as const, spans: [{ text: 'Order', link: { type: 'page' as const, target: 'pg_0eyzw0ef' } }] };
+    s.collections.posts.entries.en_winter.body = [...entry(s, 'en_winter').body, gone];
+    const { h, now } = host(s);
+    const p = await read(h);
+    const r = await edit(h, { block: 0, hash: p.blocks[0].hash, revision: p.revision, text: 'Doors open at nine.' });
+    expect(r.content).not.toHaveProperty('error');
+    expect(entry(now(), 'en_winter').body[0]).toEqual({ type: 'p', spans: [{ text: 'Doors open at nine.' }] });
+    expect(entry(now(), 'en_winter').body.at(-1)).toEqual(gone);
+  });
+
   it('refuses a stale hash or revision, the first duplicate’s hash for the second, and a paragraph added since, applying nothing', async () => {
     const s = article();
     const { h, grants, now } = host(s);

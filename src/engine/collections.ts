@@ -2248,7 +2248,8 @@ function applyEntryFields(
     entry.values = values;
   }
   if (op.body !== undefined) {
-    const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { article: true });
+    const held = Array.isArray(entry.body) ? entry.body : [];
+    const body = normalizeRichText(op.body ?? [], state, `${label} text`, undefined, { article: true, held });
     if (body.length && !collectionHasBody(c.settings))
       fail(`${label}: entries of ${c.settings.name} have no text of their own. Use a rich text field for words they show.`);
     entry.body = body;
