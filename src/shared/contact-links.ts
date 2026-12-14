@@ -72,7 +72,7 @@ function phone(text: string, asDialled = false): Contact | null {
 }
 
 /** A run of text that may be a number: a +, a digit or an opening bracket, then what a number is written with. */
-const NUMBER_RUN = /(?<![\p{L}\p{N}_+])\+?[0-9(][0-9 \u00a0\u2007\u2009\u202f().\-/\u2010-\u2013]*/gu;
+const NUMBER_RUN = /(?<![\p{L}\p{N}_+])\+?[0-9(][0-9 \u00a0\u2007\u2009\u202f().\-/\u2010-\u2013\uff0d]*/gu;
 
 /** One number in a label's words: where it is (`end` exclusive), as written, and what it dials (null: too long to be one). */
 export interface NumberSpan {
@@ -153,7 +153,7 @@ export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan
 }
 
 /** What may stand between the digits of a number as written: spaces (non-breaking ones too), brackets, stops, dashes, slashes. */
-const GAP = '[\\s\\u00a0\\u2007\\u2009\\u202f().\\-/\\u2010-\\u2013]*';
+const GAP = '[\\s\\u00a0\\u2007\\u2009\\u202f().\\-/\\u2010-\\u2013\\uff0d]*';
 
 /**
  * Where words show `value`, a number as Site details has it, among others ("Call +49 30/1234567 today"): its digits in
@@ -312,7 +312,7 @@ export function contactMismatch(
   const shown = contactInText(text);
   // A whole number shown beside a short one the link dials: no repair, as the link's number may be the one meant.
   if (shown && short)
-    return shown.kind === 'tel' && dialString(String(text)) === opens.digits
+    return shown.kind === 'tel' && opens.kind === 'tel' && dialString(String(text)) === opens.digits
       ? null
       : { kind: shown.kind, shown: String(text).trim(), opens: opened, repair: null };
   if (shown) {

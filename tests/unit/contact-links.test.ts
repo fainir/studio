@@ -582,6 +582,9 @@ describe('contact details keep their link with the visible address or number', (
     // So does one inside a block whose destination the script makes.
     const local = `${PROPS}${marked}{#snippet bar()}<SoLink link={whatsappLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>{/snippet}`;
     expect(propLinkPairs({ ...shipped, source: local } as ComponentDefinition)).toEqual([]);
+    // And one on a tag that is no SoLink, which the editor's marker still names.
+    const anchor = `${PROPS}${marked}<a href="tel:4155550199" data-so-text={so_text?.('actionLabel')}>{actionLabel}</a>`;
+    expect(propLinkPairs({ ...shipped, source: anchor } as ComponentDefinition)).toEqual([]);
     expect(propLinkPairs({ ...sticky, source: stuck } as ComponentDefinition, { every: true })).toEqual([
       { text: 'actionLabel', link: 'actionLink' }
     ]);

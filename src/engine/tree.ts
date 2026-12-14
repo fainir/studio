@@ -231,7 +231,15 @@ export function propLinkPairs(
       else if (words && (n.kind === 'link' || (n.kind === 'text' && n.link)))
         shown.push({ text: words, link: `${OTHER}${n.id}`, blocked: true });
     }
-  } else if (def.kind === 'code' && object === undefined) shown.push(...codeItemLinks(def.source ?? '', PROPS));
+  } else if (def.kind === 'code' && object === undefined) {
+    const links = codeItemLinks(def.source ?? '', PROPS);
+    shown.push(...links);
+    // The editor's marker names every text a code component shows; one on a tag read above as no link (a plain <a>, a
+    // <span>) still shows the words, with whatever destination that tag has.
+    for (const [name, count] of markedProps(def.source ?? ''))
+      for (let k = links.filter((l) => l.text === name).length; k < count; k++)
+        shown.push({ text: name, link: `${OTHER}marked:${k}`, blocked: true });
+  }
   const holder = object === undefined ? undefined : Object.hasOwn(def.properties, object) ? def.properties[object] : undefined;
   if (object !== undefined && holder?.type !== 'object') return [];
   const fields = holder?.type === 'object' ? holder.fields : def.properties;
@@ -387,6 +395,15 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     // The item's words on a link to somewhere else (`link={whatsapp}`, an href) are shown with another destination.
     else out.push({ list: hook[2], text, link: `${OTHER}${at}`, blocked: true });
   }
+  return out;
+}
+
+/** How many times a source's markup marks each of the design's own texts (`so_text?.('actionLabel')`). */
+function markedProps(source: string): Map<string, number> {
+  const out = new Map<string, number>();
+  const markup = source.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  for (const m of markup.matchAll(new RegExp(`${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\1\\s*\\)`, 'g')))
+    out.set(m[2], (out.get(m[2]) ?? 0) + 1);
   return out;
 }
 
