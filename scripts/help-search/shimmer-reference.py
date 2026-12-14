@@ -251,6 +251,9 @@ def main() -> None:
         "removed": ranges(removed),
         "space": ranges(space),
         "marks": ranges(marks),
+        # The marks with a nonzero canonical combining class, which the tokenizer may drop before NFD: removing one
+        # from a run NFD sorts leaves the others in the same order, and saves sorting a long run of them.
+        "sortedMarks": ranges([cp for cp in marks if unicodedata.combining(chr(cp))]),
         "punctuation": ranges(punctuation),
     }
     write(CLASSES_OUT, json.dumps(classes, separators=(",", ":")))

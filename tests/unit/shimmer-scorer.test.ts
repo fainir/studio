@@ -8,6 +8,7 @@ import { isBuiltin } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildQueryData, compilePostings, loadPinnedShimmerModel, writeSafetensors } from '../../scripts/help-search/shimmer-encoder';
+// @ts-expect-error A plain script, without types.
 import { importsOf } from '../../scripts/check-boundaries.mjs';
 import { ShimmerDataError } from '../../src/shared/help-search/shimmer/errors';
 import { readSafetensors } from '../../src/shared/help-search/shimmer/safetensors';
@@ -148,6 +149,11 @@ describe('the data the scorer refuses', () => {
     return out;
   };
 
+  it('reads an empty tensor of any shape', () => {
+    const file = readSafetensors(rawFile('{"t":{"dtype":"F32","shape":[2,0],"data_offsets":[0,0]}}'), 'empty');
+    expect(file.tensors.get('t')!.bytes.byteLength).toBe(0);
+  });
+
   it('accepts the files it was given before they are changed', () => {
     expect(() => loadShimmerScorer({ ...data, queryData: queryFile({}), postings: postingsFile({}) })).not.toThrow();
   });
@@ -186,7 +192,7 @@ describe('the data the scorer refuses', () => {
     [
       'a shape whose product overflows before a zero',
       { queryData: rawFile('{"t":{"dtype":"F32","shape":[4294967296,4294967296,0],"data_offsets":[0,0]}}') },
-      /shape larger than the file/
+      /shape whose size overflows/
     ],
     ['another format', { queryData: queryFile({ format: 'siteorigin-shimmer-postings' }) }, /not siteorigin-shimmer-query/],
     ['another format version', { postings: postingsFile({ version: '2' }) }, /version "2"/],
@@ -215,7 +221,7 @@ describe('the data the scorer refuses', () => {
       { postings: postingsFile({}, { offsets: changed(offsets, later + 1, offsets[later] - 1) }) },
       /must not decrease/
     ],
-    ['a section out of range', { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared], 99) }) }, /in range/],
+    ['a section out of range', { postings: postingsFile({}, { ids: changed(sectionIds, offsets[shared], 99) }) }, /out of range/],
     ['sections in descending order', { postings: postingsFile({}, { ids: swapped }) }, /increasing order/],
     [
       'a repeated section',

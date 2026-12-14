@@ -68,13 +68,14 @@ export function readSafetensors(bytes: Uint8Array, name: string): SafetensorsFil
     }
     const [start, end] = offsets as [number, number];
     if (start > end || end > dataLength) fail(`tensor ${key} lies outside the file`);
-    // Dimension by dimension, so a product past the file's size is refused before a later zero could hide it.
-    let elements = 1;
+    // In 64 bits, as the reference reader counts: a product that overflows is refused even when a later zero would
+    // hide it.
+    let elements = 1n;
     for (const d of shape as number[]) {
-      elements *= d;
-      if (elements > dataLength) fail(`tensor ${key} has a shape larger than the file`);
+      elements *= BigInt(d);
+      if (elements >= 2n ** 64n) fail(`tensor ${key} has a shape whose size overflows`);
     }
-    if (end - start !== elements * DTYPE_BYTES[dtype as SafetensorsDtype])
+    if (BigInt(end - start) !== elements * BigInt(DTYPE_BYTES[dtype as SafetensorsDtype]))
       fail(`tensor ${key} has ${end - start} bytes for shape [${shape}]`);
     ranges.push({ name: key, start, end });
     tensors.set(key, {

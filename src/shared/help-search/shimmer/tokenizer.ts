@@ -208,6 +208,8 @@ const isRemoved = rangeSet(classes.removed, 'removed');
 const isSpace = rangeSet(classes.space, 'space');
 /** What its accent stripping drops after NFD: the nonspacing marks of the reference's Unicode tables. */
 const isMark = rangeSet(classes.marks, 'marks');
+/** The marks among those that NFD reorders (a nonzero combining class), which can be dropped before it. */
+const isSortedMark = rangeSet(classes.sortedMarks, 'sortedMarks');
 /** What the pre-tokenizer isolates: ASCII punctuation and symbols, and the reference's Unicode punctuation. */
 const isPunctuation = rangeSet(classes.punctuation, 'punctuation');
 
@@ -234,7 +236,9 @@ function normalize(text: string): string {
   let staged = '';
   for (const ch of text) {
     const cp = ch.codePointAt(0)!;
-    if ((cp >= 0xd800 && cp <= 0xdfff) || isRemoved(cp)) continue;
+    // A sorted mark goes before NFD rather than after: the marks left keep their order, and NFD has no long run of
+    // marks to sort, which costs quadratic time.
+    if ((cp >= 0xd800 && cp <= 0xdfff) || isRemoved(cp) || isSortedMark(cp)) continue;
     if (isSpace(cp)) staged += ' ';
     // CJK padding comes before NFD, which maps a compatibility ideograph to its unified one inside the spaces.
     else if (isChineseChar(cp)) staged += ` ${ch} `;

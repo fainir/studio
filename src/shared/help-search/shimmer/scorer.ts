@@ -107,8 +107,9 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
     const end = offsets[token + 1];
     if (end < start) throw new ShimmerDataError('postings offsets must not decrease');
     for (let k = start; k < end; k++) {
-      if (sectionIds[k] >= sections.length || (k > start && sectionIds[k] <= sectionIds[k - 1])) {
-        throw new ShimmerDataError(`postings of token ${token} must name sections in increasing order and in range`);
+      if (sectionIds[k] >= sections.length) throw new ShimmerDataError(`postings of token ${token} name a section out of range`);
+      if (k > start && sectionIds[k] <= sectionIds[k - 1]) {
+        throw new ShimmerDataError(`postings of token ${token} must name sections in increasing order`);
       }
       if (!(Number.isFinite(weights[k]) && weights[k] > 0))
         throw new ShimmerDataError(`postings of token ${token} have a weight that is not positive and finite`);
