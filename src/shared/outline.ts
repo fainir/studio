@@ -23,7 +23,7 @@ import {
   type HeadingReview,
   type OutlineHeading
 } from '@generator/checks';
-import { shippedOutline } from '@generator/shipped-outlines';
+import { bundledOutline } from '@generator/shipped-outlines';
 import { scopeForWidth, type ScreenSize } from '@shared/responsive-scopes';
 import { VIEWPORT_PRESETS, type ViewportPreset } from '@shared/styles';
 import { isCodePart, partIdFor, treeFor } from '@shared/model';
@@ -402,14 +402,14 @@ export function selectionPlace(state: ProjectState, of: OwnerRef, rows: OutlineR
     }
   }
   if (selection.itemPath?.length) narrowed = narrowed.filter((r) => startsWith(r.heading.itemPath, selection.itemPath!));
-  // The design the selection is in, down the placements entered: a design's own tree, or the one a Foundation
-  // section's headings are read through, whose parts have its names.
+  // The design the selection is in, down the placements entered: a design's own tree, or the one a first-party
+  // section's headings are read through (its release's outline, as the heading outline reads it), whose parts have its names.
   let def: ComponentDefinition | undefined;
   let read: ComponentDefinition | undefined;
   let nodes = tree.nodes;
   for (const id of selection.instancePath) {
     def = placedBy(state, nodes[id]);
-    read = def?.kind === 'code' ? shippedOutline(state, def) : def;
+    read = def?.kind === 'code' ? bundledOutline(state, def) : def;
     nodes = read?.tree?.nodes ?? {};
   }
   const partNode =

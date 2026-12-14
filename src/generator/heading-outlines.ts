@@ -14,7 +14,7 @@ import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
-import { headingInMarkdownOnly, itemHeadingTag, shippedOutline, shownWhenChosen } from './shipped-outlines';
+import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, shownWhenChosen } from './shipped-outlines';
 import {
   HEADING,
   codePartsHidden,
@@ -379,8 +379,9 @@ function headingsIn(
     around = [];
     walking = tree;
     walkRendered(state, tree, {
-      // Foundation's sections, through the designs that stand for their markup (as the Markdown copies read them).
-      outline: (def) => shippedOutline(state, def),
+      // Every first-party theme's sections that render exactly as a release ships them, through the designs their
+      // release's outline makes for their markup, as the Markdown copies read them (#6331). Other code stays unread.
+      outline: (def) => bundledOutline(state, def),
       // In the design read for a shipped section (not a stored definition): a part hidden at every size, by itself, a
       // part around it or its placement's styles for those parts, and a tab's panel other than the one open at first.
       prune: (n, scope, _reportId, def) => {

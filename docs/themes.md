@@ -209,9 +209,10 @@ links, with the conditions that decide whether they show.
   (a heading, an item of a list, a quote, a link and where it goes), and nothing else is, except what is listed there
   for that release with a reason: decoration left out, unmarked words shown, and words read otherwise. A section with
   no outline needs a reason listed there too.
-- The Markdown copies read every first-party theme's outlines (`bundledOutline` in `src/generator/shipped-outlines.ts`).
-  Find and Replace, the site's search and Project health read the marked text itself instead, with `shownWhen`
-  (below), and read outlines only for Foundation's sections.
+- The Markdown copies and the page's heading outline (its review in Project health included) read every first-party
+  theme's outlines (`bundledOutline` in `src/generator/shipped-outlines.ts`). Find and Replace, the site's search and
+  Project health's other checks read the marked text itself instead, with `shownWhen` (below), and read outlines only
+  for Foundation's sections.
 
 ### Words Find and Replace and Project health read
 
