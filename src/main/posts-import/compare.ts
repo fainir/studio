@@ -41,25 +41,40 @@ export interface CompareContext {
 
 /**
  * How a comparison names the custom fields of plan `plan`'s collection and the links they hold (#6226): by the field's
- * label in the collection, else the review's, and a link to an entry by its title, the project's or the one the import
- * gives it.
+ * label in the collection, else the review's; a link to an entry or a page by its title, the project's or the one the
+ * import gives it, with what follows its address and whether it opens in a new tab, so two links that differ never read
+ * the same.
  */
 export function fieldWords(
   state: ProjectState,
-  plan: Pick<PostImportPlan, 'collection' | 'customFields' | 'posts'>
+  plan: Pick<PostImportPlan, 'collection' | 'customFields' | 'posts' | 'pages'>
 ): Pick<CompareContext, 'field' | 'linkSaid'> {
   const own = state.collections?.[plan.collection.id]?.settings.fields ?? {};
   const offers = new Map((plan.customFields?.offers ?? []).map((o) => [o.name, o.label]));
   const titles = new Map(plan.posts.map((p) => [p.entryId, p.title]));
+  const pages = new Map((plan.pages ?? []).map((p) => [p.pageId, p]));
   return {
     field: (name) => {
       const schema = Object.hasOwn(own, name) ? own[name] : undefined;
       return { label: schema?.label || offers.get(name) || name, ...(schema ? { schema } : {}) };
     },
-    linkSaid: (l) =>
-      l.type === 'entry' ? (findEntry(state, l.target)?.entry.title ?? titles.get(l.target) ?? l.target) : describeLink(state, l)
+    linkSaid: (l) => {
+      const made = l.type === 'page' && !Object.hasOwn(state.pages ?? {}, l.target) ? pages.get(l.target) : undefined;
+      const to =
+        l.type === 'entry'
+          ? `${findEntry(state, l.target)?.entry.title ?? titles.get(l.target) ?? l.target}${l.anchor ? ` #${l.anchor}` : ''}`
+          : made
+            ? `${made.title} (${made.route}${l.anchor ? `#${l.anchor}` : ''})`
+            : describeLink(state, l);
+      const query = (l.type === 'entry' || l.type === 'page') && l.query ? ` ${l.query}` : '';
+      return `${to}${query}${l.newTab ? ', in a new tab' : ''}`;
+    }
   };
 }
+
+/** What kind of value a field holds, said where two values of different kinds would otherwise read the same. */
+const kindSaid = (v: unknown) =>
+  typeof v === 'string' ? 'text' : typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'yes or no' : 'link';
 
 /**
  * A custom field's value as a comparison shows it (#6226), each kind of nothing told apart: none at all is '' (the
@@ -410,17 +425,29 @@ export function comparePost(
   if (!p.existing?.keepCredits && JSON.stringify(p.credits ?? []) !== JSON.stringify(was.authors ?? [])) differs.add('byline');
   // Each custom field the update writes that differs, by its label, with its value on each side (#6226); those that
   // match, and those of the entry's own the update leaves as they are, only counted.
+  // Past the comparison's room, the rest are left for the whole comparison, as long text is.
   let fieldsSame = 0;
+  let fieldRoom = limit.chars;
   for (const [k, v] of Object.entries(p.values ?? {})) {
     const before = was.values && Object.hasOwn(was.values, k) ? was.values[k] : undefined;
     if (JSON.stringify(v) === JSON.stringify(before)) {
       fieldsSame++;
       continue;
     }
+    differs.add('fields');
+    if (fieldRoom <= 0) {
+      cut = true;
+      continue;
+    }
     const f = ctx.field(k);
     const h = valueShown(before, f, ctx.linkSaid);
     const n = valueShown(v, f, ctx.linkSaid);
-    differs.add('fields');
+    // A value changed to another kind that reads the same (a field converted, #6144) says which kind each is.
+    if (h.text && h.text === n.text && typeof before !== typeof v) {
+      h.text = `${h.text} (${kindSaid(before)})`;
+      n.text = `${n.text} (${kindSaid(v)})`;
+    }
+    fieldRoom -= h.text.length + n.text.length;
     fields.push({
       label: f.label,
       here: clip(h.text),
@@ -465,19 +492,18 @@ export const addressDifference = (p: PlannedPost): PostImportDifference[] =>
   p.existing && !p.existing.unread && (!!p.redirectFrom || !!p.addressRedirects?.length) ? ['addresses'] : [];
 
 /** The archives here a post's text links to, as archiveLife names them: a term's, or an author's (#4339). */
-const linkedArchives = (p: PlannedPost): string[] =>
-  p.body.flatMap((b) =>
-    spanRuns(b).flatMap((run) =>
-      run.flatMap((sp) => {
-        const l = sp.link;
-        if (l?.type !== 'collection') return [];
-        return l.term ? [`${l.term.taxonomy}\n${l.term.id}`] : l.authorId ? [`@author\n${l.authorId}`] : [];
-      })
-    )
-  );
+const linkedArchives = (p: PlannedPost): string[] => {
+  const archive = (l: LinkValue | undefined) =>
+    l?.type !== 'collection' ? [] : l.term ? [`${l.term.taxonomy}\n${l.term.id}`] : l.authorId ? [`@author\n${l.authorId}`] : [];
+  return [
+    ...p.body.flatMap((b) => spanRuns(b).flatMap((run) => run.flatMap((sp) => archive(sp.link)))),
+    // A link field's too, which the choice sends to the index the same way (#6136, #6226).
+    ...Object.values(p.values ?? {}).flatMap((v) => (v && typeof v === 'object' ? archive(v as LinkValue) : []))
+  ];
+};
 
 /**
- * The posts already here whose text, as read, links to an archive here that is there or not by which posts already here
+ * The posts already here whose text or link fields, as read, link to an archive here that is there or not by which posts already here
  * are kept (#5708): the only ones any choice of posts to keep writes otherwise than updating them all. An archive a new
  * post or an entry no update touches has there, or that one post's update has there however it goes, is there whatever
  * is kept; one nothing would have there never is.
@@ -505,7 +531,7 @@ export function choiceDependent(plan: PostImportPlan): Set<string> {
  * `updateAll` (selectPlan's choice to update them all) does (#5708), each with what updating it changes under this
  * choice: keeping a post can leave an archive here with no published post, so another post's link to it goes to the
  * collection's index instead. Only the posts of `only` are looked at (choiceDependent's, as the caller has them), and
- * only those whose text the choice writes otherwise are compared again, with the review's pictures (`reviewed`) and
+ * only those whose text or fields the choice writes otherwise are compared again, with the review's pictures (`reviewed`) and
  * the project as it is.
  */
 export function compareChosen(
@@ -531,7 +557,12 @@ export function compareChosen(
     const was = read.get(p.entryId);
     if (!only.has(p.entryId) || !p.existing || p.existing.unread || !was) continue;
     // Written the same as when they are all updated: the review says what that changes already.
-    if (p.body === all.get(p.entryId)?.body || JSON.stringify(p.body) === JSON.stringify(all.get(p.entryId)?.body)) continue;
+    const whole = all.get(p.entryId);
+    if (
+      (p.body === whole?.body || JSON.stringify(p.body) === JSON.stringify(whole?.body)) &&
+      (p.values === whole?.values || JSON.stringify(p.values) === JSON.stringify(whole?.values))
+    )
+      continue;
     const entry = findEntry(state, p.entryId)?.entry;
     if (!entry) continue;
     const next = comparePost(entry, p, ctx, carried < REVIEW_COMPARE_BUDGET ? REVIEW_COMPARE_LIMIT : BRIEF_COMPARE_LIMIT);

@@ -327,13 +327,13 @@ export const differsSaid = (d: PostImportDifference[], from: string) =>
 
 /**
  * The custom fields a comparison counts instead of listing (#6226): "2 other custom fields are the same. 1 custom field
- * isn’t part of this update, so it stays as it is."
+ * isn’t part of this update, so it keeps its value."
  */
 export const customFieldsRest = ({ same, left }: { same: number; left: number }) =>
   [
     same ? plural(same, 'other custom field is the same.', 'other custom fields are the same.') : '',
     left
-      ? `${plural(left, 'custom field isn’t', 'custom fields aren’t')} part of this update, so ${left === 1 ? 'it stays as it is' : 'they stay as they are'}.`
+      ? `${plural(left, 'custom field isn’t', 'custom fields aren’t')} part of this update, so ${left === 1 ? 'it keeps its value' : 'they keep their values'}.`
       : ''
   ]
     .filter(Boolean)

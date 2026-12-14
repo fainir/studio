@@ -372,7 +372,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
           fields: [
             { label: 'Price in rand', here: '4250000', incoming: '0' },
             { label: 'Pets allowed', here: 'Yes', incoming: 'No' },
-            { label: 'Agent note', here: '', incoming: '', blank: { incoming: true } }
+            { label: 'Agent note', here: '', incoming: '', blank: { incoming: true } },
+            { label: 'Suburb', here: '', incoming: 'Oranjezicht', blank: { here: true } }
           ],
           runs: [],
           customFields: { same: 14, left: 1 }
@@ -385,10 +386,11 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await compared.locator('tbody tr').allInnerTexts()).toEqual([
       'Price in rand\t4250000\t0',
       'Pets allowed\tYes\tNo',
-      'Agent note\tNone\tEmpty text'
+      'Agent note\tNone\tEmpty text',
+      'Suburb\tEmpty text\tOranjezicht'
     ]);
     expect(await page.getByTestId('post-import-compare-fields-rest').innerText()).toBe(
-      '14 other custom fields are the same. 1 custom field isn’t part of this update, so it stays as it is.'
+      '14 other custom fields are the same. 1 custom field isn’t part of this update, so it keeps its value.'
     );
   });
 
