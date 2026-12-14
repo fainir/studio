@@ -24,6 +24,7 @@ import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE, tasksDocProblem } from '@shared/tasks';
 import { PUBLISHED_FILE, publishedDocProblem } from '@shared/published';
 import { AUTHORS_FILE, authorsDocProblem } from '@shared/authors';
+import { WORDPRESS_MIGRATION_FILE, wordpressMigrationDocProblem, type WordpressMigrationDoc } from '@shared/wordpress-migration';
 import { isCollectionId, isEntryId } from '@shared/collections';
 import { CONVERTER_FILE, isSourceId, MAX_CONVERTER, sourceDocProblem } from '@shared/sources';
 import { shopifyConnectionProblem } from '@shared/shopify/connection';
@@ -45,7 +46,7 @@ const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 export function isCanonicalPath(p: string): boolean {
   return (
     p === MANIFEST_FILE ||
-    /^siteorigin\/(site|tokens|assets|theme-lock|brief|tasks|handover|published|authors)\.json$/.test(p) ||
+    /^siteorigin\/(site|tokens|assets|theme-lock|brief|tasks|handover|published|authors|wordpress-migration)\.json$/.test(p) ||
     /^siteorigin\/pages\/[A-Za-z0-9_-]+\.json$/.test(p) ||
     /^siteorigin\/components\/[A-Za-z0-9][A-Za-z0-9._-]*\/component\.json$/.test(p) ||
     collectionPathOf(p) !== null ||
@@ -210,6 +211,8 @@ export function stateToDocs(state: ProjectState): Map<string, string> {
   if (state.published) docs.set(PUBLISHED_FILE, textOf(state.published));
   // Only while it holds a profile: an empty author directory is no file.
   if (state.authors) docs.set(AUTHORS_FILE, textOf(state.authors));
+  // Only once a WordPress import recorded what it found, until the author clears it.
+  if (state.wordpressMigration) docs.set(WORDPRESS_MIGRATION_FILE, textOf(state.wordpressMigration));
   for (const id of Object.keys(state.pages).sort()) docs.set(`${DOC_DIR}/pages/${id}.json`, textOf(state.pages[id]));
   for (const id of Object.keys(state.components).sort()) {
     const def = state.components[id];
@@ -269,7 +272,18 @@ export function shareUnchanged(
   const keep = <T>(a: T, b: T, ...paths: string[]): T => (same(...paths) && sameValue(a, b) ? a : b);
   const out: ProjectState = { ...next };
   const single = <
-    K extends 'manifest' | 'site' | 'tokens' | 'assets' | 'themeLock' | 'brief' | 'tasks' | 'handover' | 'published' | 'authors'
+    K extends
+      | 'manifest'
+      | 'site'
+      | 'tokens'
+      | 'assets'
+      | 'themeLock'
+      | 'brief'
+      | 'tasks'
+      | 'handover'
+      | 'published'
+      | 'authors'
+      | 'wordpressMigration'
   >(
     k: K,
     path: string
@@ -286,6 +300,7 @@ export function shareUnchanged(
   single('handover', HANDOVER_FILE);
   single('published', PUBLISHED_FILE);
   single('authors', AUTHORS_FILE);
+  single('wordpressMigration', WORDPRESS_MIGRATION_FILE);
   out.pages = record(prev.pages, next.pages, (id, a, b) => keep(a, b, `${DOC_DIR}/pages/${id}.json`));
   out.components = record(prev.components, next.components, (id, a, b) =>
     keep(a, b, componentDocPath(id), ...(b.sourcePath && b.source !== undefined ? [b.sourcePath] : []))
@@ -355,7 +370,9 @@ export type DocReader = (abs: string, rel: string) => Promise<string | null>;
 export async function foreignDocument(dir: string, read: DocReader = readDoc): Promise<{ path: string; version: number } | null> {
   const paths = [
     MANIFEST_FILE,
-    ...['site', 'tokens', 'assets', 'theme-lock', 'brief', 'tasks', 'handover', 'authors'].map((d) => `${DOC_DIR}/${d}.json`)
+    ...['site', 'tokens', 'assets', 'theme-lock', 'brief', 'tasks', 'handover', 'authors', 'wordpress-migration'].map(
+      (d) => `${DOC_DIR}/${d}.json`
+    )
   ];
   const names = async (rel: string) => (existsSync(join(dir, rel)) ? (await fs.readdir(join(dir, rel)).catch(() => [])).sort() : []);
   for (const f of await names(`${DOC_DIR}/pages`)) if (f.endsWith('.json')) paths.push(`${DOC_DIR}/pages/${f}`);
@@ -732,6 +749,8 @@ async function readStoredState(
   if (exists(HANDOVER_FILE)) state.handover = handoverDoc(await load<unknown>(HANDOVER_FILE, true));
   if (exists(PUBLISHED_FILE)) state.published = publishedDoc(await load<unknown>(PUBLISHED_FILE, true));
   if (exists(AUTHORS_FILE)) state.authors = authorsDoc(await load<unknown>(AUTHORS_FILE, true));
+  if (exists(WORDPRESS_MIGRATION_FILE))
+    state.wordpressMigration = wordpressMigrationDoc(await load<unknown>(WORDPRESS_MIGRATION_FILE, true));
   // External sources: each folder's settings, checked to hold no credential before anything else reads them.
   const sources: Record<string, SourceDoc> = {};
   for (const d of await list(`${DOC_DIR}/sources`, (p) => sourcePathOf(p))) {
@@ -800,6 +819,13 @@ function authorsDoc(doc: unknown): AuthorsDoc {
   const problem = authorsDocProblem(doc);
   if (problem) throw damagedFile(AUTHORS_FILE, `${AUTHORS_FILE} ${problem}. Restore it from a copy, or correct it.`);
   return doc as AuthorsDoc;
+}
+
+/** A stored WordPress migration record (#5770), checked whole, or the project is not read. Kept as stored. */
+function wordpressMigrationDoc(doc: unknown): WordpressMigrationDoc {
+  const problem = wordpressMigrationDocProblem(doc);
+  if (problem) throw damagedFile(WORDPRESS_MIGRATION_FILE, `${WORDPRESS_MIGRATION_FILE} ${problem}. Restore it from a copy, or remove it.`);
+  return doc as WordpressMigrationDoc;
 }
 
 /** A stored handover note (#2406), checked: its note is text, or the project is not read. Kept as stored. */
@@ -893,6 +919,9 @@ export function docsToState(docs: Map<string, string>, current: ProjectState): P
   // An author directory the documents lack is none: it is only a file while it holds a profile.
   const authors = parse<AuthorsDoc>(AUTHORS_FILE);
   if (authors) next.authors = authors;
+  // A migration record the documents lack is none: undoing the import that made it takes it away.
+  const migration = parse<WordpressMigrationDoc>(WORDPRESS_MIGRATION_FILE);
+  if (migration) next.wordpressMigration = migration;
   for (const [p, c] of docs) {
     const pm = p.match(/^siteorigin\/pages\/(.+)\.json$/);
     if (pm) next.pages[pm[1]] = JSON.parse(c);

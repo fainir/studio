@@ -1,0 +1,151 @@
+/**
+ * The batch a WordPress import records in the migration record (#5770, main/posts-import/wordpress-migration), from a
+ * plan made by hand: what each address row says, and that the record never stops an import, however long what the
+ * review says. A real import through the controller is tested in posts-import-controller.test.ts.
+ */
+import { describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import { WORDPRESS_MIGRATION_BATCH } from '@shared/wordpress-migration';
+import { createStarterState } from '@catalogue/starters';
+import { migrationBatch } from '../../src/main/posts-import/wordpress-migration';
+import type { PlannedPage, PlannedPost, PostImportPlan } from '../../src/main/posts-import/plan';
+
+const before = (): ProjectState => createStarterState('business', 'Harbour Pottery', false);
+
+const post = (over: Partial<PlannedPost>): PlannedPost =>
+  ({ key: 'wp:10', entryId: 'e_one', route: '/blog/one/', body: [], ...over }) as PlannedPost;
+const page = (over: Partial<PlannedPage>): PlannedPage =>
+  ({ key: 'wp:2', pageId: 'p_about', route: '/about/', sections: [], ...over }) as PlannedPage;
+
+/** A plan with the posts and pages given and nothing else. */
+const plan = (posts: PlannedPost[], pages: PlannedPage[] = [], over: Partial<PostImportPlan> = {}): PostImportPlan =>
+  ({
+    source: { kind: 'wordpress', siteKey: 'https://old.example' },
+    collection: { id: 'blog' },
+    mount: '',
+    media: [],
+    missing: [],
+    posts,
+    pages,
+    postAddresses: {},
+    archiveRedirects: [],
+    archiveSeen: [],
+    ...over
+  }) as unknown as PostImportPlan;
+
+const batchOf = (p: PostImportPlan, state = before()) =>
+  migrationBatch({
+    id: 'wm_test1234',
+    importedAt: '2026-12-01T10:00:00.000Z',
+    plan: p,
+    reviewed: p,
+    assetIds: new Map(),
+    refused: [],
+    before: state
+  });
+
+describe('the batch a WordPress import records (#5770)', () => {
+  it('keeps no record for an import from anything but WordPress', () => {
+    expect(batchOf({ ...plan([post({ oldPath: '/one/' })]), source: { kind: 'markdown' } } as unknown as PostImportPlan)).toBeNull();
+  });
+
+  it('clips a long reason and leaves out what the record can’t keep, rather than stopping the import', () => {
+    const long = `it already sends visitors to /offers/?${'q'.repeat(900)}`;
+    const b = batchOf(
+      plan([
+        post({ oldPath: '/2019/one/', lostAddress: '/2019/one/', lostReason: long }),
+        // A key no record keeps: its post comes, but the record does not name it.
+        post({ key: `wp:${'9'.repeat(300)}`, entryId: 'e_two', route: '/blog/two/', oldPath: `/${'x'.repeat(5000)}/` })
+      ])
+    )!;
+    expect(WORDPRESS_MIGRATION_BATCH.safeParse(b).success).toBe(true);
+    expect(b.items.map((i) => i.key)).toEqual(['wp:10']);
+    expect(b.urls).toHaveLength(1);
+    const [row] = b.urls;
+    expect(row).toMatchObject({ kind: 'post', from: '/2019/one/', status: 'unmapped' });
+    expect(row.reason).toHaveLength(500);
+    expect(row.reason!.startsWith(long.slice(0, 499))).toBe(true);
+    expect(row.reason!.endsWith('…')).toBe(true);
+  });
+
+  it('says the old front page’s address stays with Home when it became a page of its own', () => {
+    const state = before();
+    const into = batchOf(plan([], [page({ pageId: state.site.homePageId, route: '/', oldPath: '/' })]), state)!;
+    expect(into.urls).toEqual([
+      { kind: 'page', from: '/', status: 'matched', target: { kind: 'page', pageId: state.site.homePageId }, to: '/' }
+    ]);
+    const own = batchOf(plan([], [page({ pageId: 'p_welcome', route: '/welcome/', oldPath: '/', frontPage: true })]), state)!;
+    expect(own.urls).toEqual([
+      {
+        kind: 'page',
+        from: '/',
+        status: 'unmapped',
+        target: { kind: 'page', pageId: 'p_welcome' },
+        reason: 'it was the old website’s front page, whose address stays with the Home page'
+      }
+    ]);
+  });
+
+  it('counts an address an export delivered for the page as kept only while the website still keeps it', () => {
+    const state = before();
+    const about = Object.values(state.pages).find((p) => p.id !== state.site.homePageId)!;
+    // Moved since an export delivered it at /about/.
+    about.route = '/about-us/';
+    state.published = { schemaVersion: 1, pages: { '/about/': about.id } } as unknown as ProjectState['published'];
+    const p = plan([], [page({ pageId: about.id, route: about.route, oldPath: '/about/' })]);
+    expect(batchOf(p, state)!.urls).toEqual([
+      { kind: 'page', from: '/about/', status: 'existing', target: { kind: 'page', pageId: about.id }, to: about.route }
+    ]);
+    // Let go of by the author: no longer kept, whatever the export record says.
+    state.site.droppedAddresses = [{ from: '/about/', pageId: about.id }];
+    expect(batchOf(p, state)!.urls).toEqual([
+      { kind: 'page', from: '/about/', status: 'unmapped', target: { kind: 'page', pageId: about.id } }
+    ]);
+  });
+
+  it('names a featured picture whose attachment the export left out', () => {
+    const b = batchOf(plan([post({ migration: { missingFeatured: '999' } })]))!;
+    expect(b.items).toEqual([
+      {
+        key: 'wp:10',
+        target: { kind: 'entry', collectionId: 'blog', entryId: 'e_one' },
+        seo: {},
+        missing: [{ ref: 'attachment:999', reason: 'missing' }]
+      }
+    ]);
+  });
+
+  it('says a matched archive waits for a published post', () => {
+    const b = batchOf(
+      plan([post({})], [], {
+        archiveSeen: [
+          {
+            address: '/blog/category/news/',
+            route: '/blog/category/news/',
+            kind: 'category',
+            status: 'matched',
+            to: '/blog/category/news/',
+            taxonomy: 'categories',
+            termId: 'news',
+            keys: ['wp:10'],
+            pending: true
+          },
+          {
+            address: '/blog/tag/bread/',
+            route: '/blog/tag/bread/',
+            kind: 'tag',
+            status: 'matched',
+            to: '/blog/tag/bread/',
+            taxonomy: 'tags',
+            termId: 'bread',
+            keys: ['wp:10']
+          }
+        ]
+      })
+    )!;
+    expect(b.urls.map((u) => [u.from, u.status, !!u.pending])).toEqual([
+      ['/blog/category/news/', 'matched', true],
+      ['/blog/tag/bread/', 'matched', false]
+    ]);
+  });
+});

@@ -6,6 +6,7 @@ import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@sh
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
 import { isTaskOp, notesTickedOff, type TaskWriteGrant, taskWriteRefusal } from '@shared/tasks';
 import { authorWriteRefusal, isAuthorOp, isProfileCredit, type AuthorWriteGrant } from '@shared/authors';
+import { isWordpressMigrationOp } from '@shared/wordpress-migration';
 import { isShopifyOp, type ShopifyWriteGrant } from '@shared/shopify-setup';
 import { shopifyGrantRefusal, unverifiedShopifyBindings } from '@engine/shopify-bindings';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
@@ -2535,6 +2536,17 @@ export class ProjectSession extends EventEmitter {
               ok: false,
               revision: rev(),
               error: { code: 'SCOPE_MISMATCH', message: 'Project health checks can only be changed in the editor.', recoverable: true }
+            };
+          // What a WordPress import found (#5770) is recorded by the import itself, and put away in the editor alone.
+          if ((opts.source === 'ai' || opts.runId) && ops.some(isWordpressMigrationOp))
+            return {
+              ok: false,
+              revision: rev(),
+              error: {
+                code: 'SCOPE_MISMATCH',
+                message: 'The WordPress migration record can only be changed by an import or in the editor.',
+                recoverable: true
+              }
             };
           // The handover note is the author's word to whoever the project goes to (#2406): written in the editor alone.
           if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'handover.update'))

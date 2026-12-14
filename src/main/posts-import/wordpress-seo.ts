@@ -8,6 +8,7 @@ import { checkCanonicalUrl, seoText } from '@shared/seo';
 import type { PostMeta } from './wordpress-meta';
 import { decodeEntities } from '@shared/html-entities';
 import type { SourceSeo, SourceTerm } from './source';
+import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
 
 /** The most characters of a search title or description read: the plan shortens what it keeps to the project's limits, and says so. */
 const META_CHARS = 4000;
@@ -73,6 +74,8 @@ const COMMON: Record<string, Value> = {
  */
 const PLUGINS: ReadonlyArray<{
   name: string;
+  /** How a migration record names it (#5770). */
+  id: WordpressSeoPlugin;
   title: string;
   description: string;
   canonical: string;
@@ -81,6 +84,7 @@ const PLUGINS: ReadonlyArray<{
 }> = [
   {
     name: 'Yoast SEO',
+    id: 'yoast',
     title: '_yoast_wpseo_title',
     description: '_yoast_wpseo_metadesc',
     canonical: '_yoast_wpseo_canonical',
@@ -98,6 +102,7 @@ const PLUGINS: ReadonlyArray<{
   },
   {
     name: 'Rank Math',
+    id: 'rank-math',
     title: 'rank_math_title',
     description: 'rank_math_description',
     canonical: 'rank_math_canonical_url',
@@ -117,6 +122,7 @@ const PLUGINS: ReadonlyArray<{
   },
   {
     name: 'SEOPress',
+    id: 'seopress',
     title: '_seopress_titles_title',
     description: '_seopress_titles_desc',
     canonical: '_seopress_robots_canonical',
@@ -336,7 +342,8 @@ function robots(meta: PostMeta): { noindex?: boolean; conflict?: true } {
 }
 
 /**
- * The search settings an item's SEO plugin gave it in its `meta`, and notes on what was left out. `about` is what the export says of
+ * The search settings an item's SEO plugin gave it in its `meta`, the plugin each of those set came from (`sources`, for
+ * the migration record, #5770; a canonical naming the item's own address sets none), and notes on what was left out. `about` is what the export says of
  * the item, which fills the plugins' placeholders, and `ownLink` the post's address on the old site, which a canonical address naming it leaves to
  * the new site (each page tells search engines its own).
  */
@@ -345,8 +352,9 @@ export function wordpressSeo(
   about: SeoItem,
   ownLink: string,
   siteOrigin: string | undefined
-): { seo?: SourceSeo; notes: string[] } {
+): { seo?: SourceSeo; sources?: WordpressSeoSources; notes: string[] } {
   const seo: SourceSeo = {};
+  const sources: WordpressSeoSources = {};
   const notes: string[] = [];
   for (const field of ['title', 'description'] as const) {
     const what = field === 'title' ? 'search title' : 'search description';
@@ -371,6 +379,7 @@ export function wordpressSeo(
       }
       if (f.text) {
         seo[field] = f.text;
+        sources[field] = plugin.id;
         refused = undefined;
         kept = plugin;
       }
@@ -416,6 +425,7 @@ export function wordpressSeo(
       continue;
     }
     seo.canonical = check.url;
+    sources.canonical = plugin.id;
     if (siteOrigin && url.origin === siteOrigin)
       notes.push(
         `Its canonical address (${check.url}) is on the old site: change it in Search & sharing if the new site replaces that address.`
@@ -429,14 +439,14 @@ export function wordpressSeo(
     notes.push(
       'Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.'
     );
-  return { ...(Object.keys(seo).length ? { seo } : {}), notes };
+  return { ...(Object.keys(seo).length ? { seo } : {}), ...(Object.keys(sources).length ? { sources } : {}), notes };
 }
 
 /** Each plugin's sharing picture, as the attachment ID it keeps and the address beside it. */
-const SOCIAL_FIELDS: ReadonlyArray<[string, string]> = [
-  ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image'],
-  ['rank_math_facebook_image_id', 'rank_math_facebook_image'],
-  ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img']
+const SOCIAL_FIELDS: ReadonlyArray<[string, string, WordpressSeoPlugin]> = [
+  ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image', 'yoast'],
+  ['rank_math_facebook_image_id', 'rank_math_facebook_image', 'rank-math'],
+  ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img', 'seopress']
 ];
 
 /** Every meta key the readers here look at (#3699): what a review keeps of an item's meta between its choices. */
@@ -447,18 +457,18 @@ export const SEO_META_KEYS: ReadonlySet<string> = new Set([
   '_yoast_wpseo_meta-robots-noindex',
   'rank_math_robots',
   '_seopress_robots_index',
-  ...SOCIAL_FIELDS.flat()
+  ...SOCIAL_FIELDS.flatMap(([id, url]) => [id, url])
 ]);
 
 /**
  * The picture each SEO plugin shares an item with, by its `meta`, on social media (#2230), in the order its search settings are read
  * (Yoast SEO, Rank Math, SEOPress): each as the attachment ID the plugin keeps and the address it keeps beside it,
- * either of which may be empty. A plugin that names neither is left out.
+ * either of which may be empty, and the plugin (#5770). A plugin that names neither is left out.
  */
-export function wordpressSocialImages(meta: PostMeta): Array<{ id: string; url: string }> {
-  return SOCIAL_FIELDS.flatMap(([idKey, urlKey]) => {
+export function wordpressSocialImages(meta: PostMeta): Array<{ id: string; url: string; plugin: WordpressSeoPlugin }> {
+  return SOCIAL_FIELDS.flatMap(([idKey, urlKey, plugin]) => {
     const id = metaText(meta, idKey);
     const url = metaText(meta, urlKey);
-    return /^[1-9]\d*$/.test(id) || url ? [{ id: /^[1-9]\d*$/.test(id) ? id : '', url }] : [];
+    return /^[1-9]\d*$/.test(id) || url ? [{ id: /^[1-9]\d*$/.test(id) ? id : '', url, plugin }] : [];
   });
 }

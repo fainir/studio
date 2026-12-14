@@ -64,15 +64,19 @@ describe('WordPress post meta as plain keys and values (#3690)', () => {
     const fromRows = wordpressSeo(meta, about, OWN, 'https://old.example');
     expect(fromRows).toEqual({
       seo: { title: 'Counting for Fields - Old Grazing', description: 'Grazing & counting: Herds, tallied.', noindex: false },
+      // The plugin each came from, for the migration record (#5770).
+      sources: { title: 'yoast', description: 'yoast' },
       notes: []
     });
-    expect(wordpressSocialImages(meta)).toEqual([{ id: '', url: SHARE }]);
+    expect(wordpressSocialImages(meta)).toEqual([{ id: '', url: SHARE, plugin: 'yoast' }]);
     expect(footnotesOf(meta)).toEqual([{ id: 'fn-1', content: 'The first note.' }]);
 
     const file = exportFile();
     const source = await readWordPress(file, {});
     const [post] = source.posts;
     expect(post.seo).toEqual(fromRows.seo);
+    expect(post.migration?.seo).toEqual(fromRows.sources);
+    expect(Object.values(post.migration?.social ?? {})).toEqual(['yoast']);
     expect(post.socialImages?.map((key) => source.media.find((m) => m.key === key)?.ref)).toEqual([SHARE]);
     expect(JSON.stringify(post.body)).toContain('The first note.');
     expect(post.notes).toEqual(['Its footnote is under a Footnotes heading, and its number no longer links to it.']);
@@ -93,5 +97,57 @@ describe('WordPress post meta as plain keys and values (#3690)', () => {
     expect(meta.get('panels_data')).toBeUndefined();
     expect(footnotesOf(postMeta([['footnotes', '[{"id":']]))).toEqual([]);
     expect(wordpressSeo(postMeta([]), about, '', undefined)).toEqual({ notes: [] });
+  });
+});
+
+describe('which SEO plugin each search setting came from (#5770)', () => {
+  it('names the plugin of each value kept, field by field, and none for a value left out or the item’s own address', () => {
+    const mixed = wordpressSeo(
+      postMeta([
+        ['rank_math_title', 'Counting fields'],
+        ['_seopress_titles_desc', 'Tallies of the herd.'],
+        ['rank_math_canonical_url', 'https://elsewhere.example/counting/']
+      ]),
+      about,
+      OWN,
+      'https://old.example'
+    );
+    expect(mixed.sources).toEqual({ title: 'rank-math', description: 'seopress', canonical: 'rank-math' });
+    // The first plugin's value is the one kept, and only its plugin is named.
+    const both = wordpressSeo(
+      postMeta([
+        ['_yoast_wpseo_title', 'Counting fields'],
+        ['rank_math_title', 'Counting fields']
+      ]),
+      about,
+      OWN,
+      'https://old.example'
+    );
+    expect(both.sources).toEqual({ title: 'yoast' });
+    // A placeholder it can't fill leaves the title out, and the next plugin's is the one kept; a canonical naming the
+    // item's own address gives no address of its own.
+    const refused = wordpressSeo(
+      postMeta([
+        ['_yoast_wpseo_title', '%%cf_mystery%% counting'],
+        ['_seopress_titles_title', 'Counting, by SEOPress'],
+        ['_yoast_wpseo_canonical', OWN]
+      ]),
+      about,
+      OWN,
+      'https://old.example'
+    );
+    expect(refused.seo).toMatchObject({ title: 'Counting, by SEOPress', canonical: '' });
+    expect(refused.sources).toEqual({ title: 'seopress' });
+    expect(
+      wordpressSocialImages(
+        postMeta([
+          ['rank_math_facebook_image_id', '12'],
+          ['_seopress_social_fb_img', SHARE]
+        ])
+      )
+    ).toEqual([
+      { id: '12', url: '', plugin: 'rank-math' },
+      { id: '', url: SHARE, plugin: 'seopress' }
+    ]);
   });
 });

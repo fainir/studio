@@ -75,6 +75,7 @@ import {
   AUTHOR_URL,
   ENTRY_AUTHORS
 } from './authors';
+import { WORDPRESS_MIGRATION_BATCH } from './wordpress-migration';
 
 /**
  * An integration's settings in site.update (shared/integrations.ts): each field it asks for, at most as long as it
@@ -2854,6 +2855,16 @@ export const OPERATION_SCHEMAS = {
     imported: AUTHOR_IMPORTED.nullable().optional().describe('Internal: null takes the record of an import away.')
   }),
   'author.remove': z.object({ type: z.literal('author.remove'), authorId: AUTHOR_ID }),
+  // Editor only: what a WordPress import committed here found and kept (#5770, shared/wordpress-migration), which never
+  // reaches the website. An import records its batch in its own transaction; the author dismisses the scorecard (the
+  // evidence stays), restores it, or clears the record. Never offered to a run.
+  'wordpressMigration.record': z
+    .object({ type: z.literal('wordpressMigration.record'), batch: WORDPRESS_MIGRATION_BATCH })
+    .describe('Internal: a WordPress import records what it found and kept. Not offered to the model.'),
+  'wordpressMigration.manage': z.object({
+    type: z.literal('wordpressMigration.manage'),
+    action: z.enum(['dismiss', 'restore', 'clear'])
+  }),
 
   'storefront.customize': z
     .object({ type: z.literal('storefront.customize'), kind: z.enum(['product', 'collection']) })

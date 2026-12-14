@@ -63,7 +63,7 @@ export interface LiveProjectSnapshot {
  */
 export type LiveProjectState = Omit<
   ProjectState,
-  'brief' | 'tasks' | 'handover' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets' | 'authors'
+  'brief' | 'tasks' | 'handover' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets' | 'authors' | 'wordpressMigration'
 > & {
   manifest: Omit<ProjectManifest, 'workingCopyName' | 'editingMode' | 'publishPostsLive' | 'generatedPackageName'>;
   /** The author directory's public fields (#4327): never the WordPress user a profile was imported from. */
@@ -374,6 +374,8 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     tasks: _tasks,
     handover: _handover,
     sources: _sources,
+    // What a WordPress import found (#5770) is the host's own evidence of the move, never a guest's.
+    wordpressMigration: _migration,
     manifest,
     components,
     collections,

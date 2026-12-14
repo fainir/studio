@@ -258,6 +258,9 @@ function operationProblem(
     case 'handover.update':
     // Nor do Project health's rules (#4553), which only change what the project's checks report.
     case 'health.setRule':
+    // Nor does what a WordPress import found (#5770): its evidence of the move, which only the project keeps.
+    case 'wordpressMigration.record':
+    case 'wordpressMigration.manage':
     case 'task.add':
     case 'task.update':
     case 'task.setDone':

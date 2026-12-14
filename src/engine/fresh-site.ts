@@ -52,6 +52,8 @@ export function startFreshSite(state: ProjectState, name: string): string | null
   for (const page of Object.values(state.pages)) delete page.liveAddress;
   delete state.brief;
   delete state.tasks;
+  // What the first client's WordPress import found (#5770) is evidence of their move, not the new site's.
+  delete state.wordpressMigration;
   // The first client's writers are theirs, as their publisher is (#4325): no post is credited to one, nor any
   // collection's new posts (#4327). A name a post wrote out stays with its words.
   delete state.authors;

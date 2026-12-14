@@ -9,6 +9,7 @@ import type { RichText } from '@shared/types';
 import type { ImportEntry } from '@shared/dtcg';
 import type { SoSection } from './siteorigin';
 import type { SourceFields } from './wordpress-fields';
+import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
 
 export type SourceKind = 'wordpress' | 'markdown' | 'static-site' | 'web-page';
 
@@ -59,6 +60,20 @@ export function importedPageId(siteKey: string, postId: string): string {
  */
 export function importedFolderId(realRoot: string): string {
   return createHash('sha256').update(realRoot).digest('hex').slice(0, 24);
+}
+
+/**
+ * What a WordPress post's or page's reading leaves for the migration record (#5770): the plugin each search setting it
+ * gives came from, the plugin of each picture it is shared with (by media key), the shortcodes removed from its text,
+ * and its old address when that had a query (`/?p=42`), which no website's address can be.
+ */
+export interface SourceMigration {
+  seo?: WordpressSeoSources;
+  social?: Record<string, WordpressSeoPlugin>;
+  shortcodes?: string[];
+  queryAddress?: string;
+  /** The attachment ID of a featured picture the export left out. */
+  missingFeatured?: string;
 }
 
 /** A post's search settings as the source gave them (#1514): each one left out falls back as an entry's does. */
@@ -135,6 +150,8 @@ export interface SourcePost {
   seo?: SourceSeo;
   /** A WordPress post's own custom fields (#3879), by meta key: what the review offers to make fields of the collection. */
   customFields?: SourceFields;
+  /** What the migration record keeps of a WordPress post (#5770), when there is any. */
+  migration?: SourceMigration;
   /** What reading it left out or changed, in plain words. */
   notes: string[];
 }
@@ -185,6 +202,8 @@ export interface SourcePage {
   menuOrder?: number;
   /** Its search settings, when the source gives any. */
   seo?: SourceSeo;
+  /** What the migration record keeps of it (#5770), when there is any. */
+  migration?: SourceMigration;
   /** What reading it left out or changed, in plain words. */
   notes: string[];
 }

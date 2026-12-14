@@ -140,6 +140,7 @@ import {
   tokenSetMotion
 } from '@engine/apply-site';
 import { authorOp } from '@engine/apply-authors';
+import { wordpressMigrationOp } from '@engine/apply-wordpress-migration';
 import {
   componentCreate,
   copyDefinition,
@@ -471,6 +472,9 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'author.update':
     case 'author.remove':
       return authorOp(state, op);
+    case 'wordpressMigration.record':
+    case 'wordpressMigration.manage':
+      return wordpressMigrationOp(state, op);
     case 'storefront.customize':
       return storefrontCustomize(state, op);
     case 'component.create':

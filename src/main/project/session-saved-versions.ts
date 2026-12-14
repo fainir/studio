@@ -11,6 +11,7 @@ import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE } from '@shared/published';
 import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
+import { WORDPRESS_MIGRATION_FILE } from '@shared/wordpress-migration';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
 import type {
   AiTurnChanges,
@@ -533,11 +534,12 @@ export async function versionMediaPaths(session: SavedVersionsHost, docs: Map<st
   } catch {
     return [...out].sort();
   }
-  // The brief, the to-do list and the handover note are notes: a file they name is not one the site uses.
+  // The brief, the to-do list and the handover note are notes: a file they name is not one the site uses. Nor is one the
+  // WordPress migration record names, which says what an import could not bring (#5770).
   // A cropped or turned picture's source is the library's (above), but the copies made of it before it was edited are
   // no one's (#2280): the asset document is read without its edit sources.
   const texts = [...docs]
-    .filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE && p !== HANDOVER_FILE)
+    .filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE && p !== HANDOVER_FILE && p !== WORDPRESS_MIGRATION_FILE)
     .map(([p, t]) => (p === ASSETS_DOC ? (assetSearchText(withoutOriginalNames(t))?.text ?? withoutOriginalNames(t)) : t));
   const byAddress = (rel: string) => {
     const address = rel.slice('static'.length);
@@ -1383,6 +1385,7 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
         review.other = true;
         if (p === MANIFEST_FILE) label = 'Project settings';
         else if (p === HANDOVER_FILE) label = 'Handover note';
+        else if (p === WORDPRESS_MIGRATION_FILE) label = 'WordPress migration record';
       }
       docItems.push({ path: p, label, change });
     }
@@ -2526,6 +2529,13 @@ export async function unloadedEdit(session: SavedVersionsHost, given: Set<string
     return PUBLISHED_FILE;
   // Or an author directory.
   if (!session.docs.has(AUTHORS_FILE) && !skip.has(AUTHORS_FILE) && existsSync(join(session.dir, AUTHORS_FILE))) return AUTHORS_FILE;
+  // Or a WordPress migration record.
+  if (
+    !session.docs.has(WORDPRESS_MIGRATION_FILE) &&
+    !skip.has(WORDPRESS_MIGRATION_FILE) &&
+    existsSync(join(session.dir, WORDPRESS_MIGRATION_FILE))
+  )
+    return WORDPRESS_MIGRATION_FILE;
   for (const f of await fs.readdir(join(session.dir, DOC_DIR, 'pages')).catch(() => [] as string[])) {
     const path = `${DOC_DIR}/pages/${f}`;
     if (isCanonicalPath(path) && !session.docs.has(path) && !skip.has(path)) return path;
@@ -3671,6 +3681,7 @@ export function docName(session: SavedVersionsHost, path: string): string {
   if (path === TASKS_FILE) return 'the to-do list';
   if (path === HANDOVER_FILE) return 'the handover note';
   if (path === AUTHORS_FILE) return 'the author directory';
+  if (path === WORDPRESS_MIGRATION_FILE) return 'the WordPress migration record';
   const source = sourcePathOf(path) ?? converterPathOf(path);
   if (source !== null) return session.state.sources?.[source]?.name ?? 'an external source';
   const component = Object.values(session.state.components).find((d) => componentDocPath(d.id) === path || d.sourcePath === path);

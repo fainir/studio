@@ -2806,7 +2806,10 @@ export class Orchestrator extends ConversationStore {
     let guestRead: { from: ProjectState; view: ProjectState } | null = null;
     const guestView = (state: ProjectState): ProjectState => {
       if (guestRead?.from !== state)
-        guestRead = { from: state, view: { ...state, brief: undefined, tasks: undefined, sources: undefined } };
+        guestRead = {
+          from: state,
+          view: { ...state, brief: undefined, tasks: undefined, sources: undefined, wordpressMigration: undefined }
+        };
       return guestRead.view;
     };
     // A collaborator's question reads the site as it was asked about, as guests are given it (#1806).

@@ -45,6 +45,7 @@ import {
   type WordPressFolders,
   type ParsedSource,
   type ReportProgress,
+  type SourceMigration,
   type SourcePage,
   type SourcePost,
   type SourceSettings,
@@ -53,6 +54,7 @@ import {
 } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
+import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
 import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField } from './wordpress-fields';
 import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
 import {
@@ -592,7 +594,14 @@ export async function wordpressSource(
     itemMeta: PostMeta,
     asPage = false
   ):
-    | { body: RichText; widgets?: SourceWidget[]; builder?: string; galleryHeadings?: SourcePage['galleryHeadings']; notes: string[] }
+    | {
+        body: RichText;
+        widgets?: SourceWidget[];
+        builder?: string;
+        galleryHeadings?: SourcePage['galleryHeadings'];
+        shortcodes: string[];
+        notes: string[];
+      }
     | { failed: string } => {
     const report = emptyReport();
     const footnotes = footnotesOf(itemMeta);
@@ -870,6 +879,7 @@ export async function wordpressSource(
       body,
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
+      shortcodes: [...report.shortcodes],
       notes: [...reportNotes(report), ...links.list(), ...layoutNotes]
     };
   };
@@ -879,15 +889,42 @@ export async function wordpressSource(
    * address beside it, the attachment's own file first, as the kept address may be a size of it the folder has. Each is
    * looked for in the chosen folder with the text's pictures. A note says when the export lists none of them.
    */
-  const sharing = (named: Array<{ id: string; url: string }>): { keys: { socialImages?: string[] }; notes: string[] } => {
-    const refs = [
-      ...new Set(
-        named.flatMap(({ id, url }) => [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])])
-      )
-    ];
+  const sharing = (
+    named: Array<{ id: string; url: string; plugin?: WordpressSeoPlugin }>
+  ): { keys: { socialImages?: string[] }; social: Record<string, WordpressSeoPlugin>; notes: string[] } => {
+    // The plugin of each, the first that names it (#5770): a featured picture standing in names none.
+    const by = new Map<string, WordpressSeoPlugin | undefined>();
+    for (const { id, url, plugin } of named)
+      for (const ref of [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])])
+        if (!by.has(ref)) by.set(ref, plugin);
+    const refs = [...by.keys()];
     const socialImages = refs.map((ref) => media.key(ref));
+    const social: Record<string, WordpressSeoPlugin> = {};
+    refs.forEach((ref, i) => {
+      const plugin = by.get(ref);
+      if (plugin && !Object.hasOwn(social, socialImages[i])) social[socialImages[i]] = plugin;
+    });
     const notes = !socialImages.length && named.some(({ id }) => id) ? [`Its sharing picture was left out: ${notIncluded}`] : [];
-    return { keys: socialImages.length ? { socialImages } : {}, notes };
+    return { keys: socialImages.length ? { socialImages } : {}, social, notes };
+  };
+  /** What the migration record keeps of an item (#5770): only what there is. */
+  const migrationOf = (
+    search: { sources?: WordpressSeoSources },
+    shared: { social: Record<string, WordpressSeoPlugin> },
+    shortcodes: readonly string[],
+    ownLink: string,
+    oldPath: string | undefined,
+    missingFeatured?: string
+  ): { migration?: SourceMigration } => {
+    const queryAddress = oldPath ? undefined : queryAddressOf(ownLink, siteOrigin);
+    const m: SourceMigration = {
+      ...(search.sources ? { seo: search.sources } : {}),
+      ...(Object.keys(shared.social).length ? { social: shared.social } : {}),
+      ...(shortcodes.length ? { shortcodes: [...shortcodes] } : {}),
+      ...(queryAddress ? { queryAddress } : {}),
+      ...(missingFeatured ? { missingFeatured: missingFeatured.slice(0, 100) } : {})
+    };
+    return Object.keys(m).length ? { migration: m } : {};
   };
 
   // Each post and page read is a step on: they are what takes the time once the export is read.
@@ -919,6 +956,7 @@ export async function wordpressSource(
         ...shared.keys,
         ...custom,
         ...(search.seo ? { seo: search.seo } : {}),
+        ...migrationOf(search, shared, [], ownLink, oldPath),
         notes: [...failed.notes, ...search.notes, ...shared.notes]
       });
       continue;
@@ -958,6 +996,7 @@ export async function wordpressSource(
       ...(oldPath ? { oldPath } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       ...custom,
+      ...migrationOf(search, shared, read.shortcodes, ownLink, oldPath, thumbId && !thumbUrl ? thumbId : undefined),
       notes
     });
   }
@@ -1002,6 +1041,7 @@ export async function wordpressSource(
       ...(oldPath ? { oldPath } : {}),
       ...(frontPage ? { frontPage: true } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
+      ...migrationOf(search, shared, failed ? [] : read.shortcodes, ownLink, oldPath),
       notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...shared.notes]
     });
   }
@@ -1349,6 +1389,22 @@ function oldPathOf(linkUrl: string, siteOrigin: string | undefined): string | un
     const url = new URL(linkUrl, siteOrigin ? `${siteOrigin}/` : undefined);
     // An address longer than a site's addresses can be is no old address to keep (and never worth reading whole).
     if (!url.search && (!siteOrigin || url.origin === siteOrigin) && url.pathname.length <= MAX_OLD_PATH) return sitePath(url.pathname);
+  } catch {
+    // No address at all.
+  }
+  return undefined;
+}
+
+/**
+ * The address a post's `<link>` gives it on the old site when that has a query (`/?p=42`, #5770): one of the site's
+ * own, from its host's root, which no website's address can be. Kept for the migration record alone.
+ */
+function queryAddressOf(linkUrl: string, siteOrigin: string | undefined): string | undefined {
+  if (!linkUrl) return undefined;
+  try {
+    const url = new URL(linkUrl, siteOrigin ? `${siteOrigin}/` : undefined);
+    const address = `${url.pathname}${url.search}`;
+    if (url.search && (!siteOrigin || url.origin === siteOrigin) && address.length <= MAX_OLD_PATH) return address;
   } catch {
     // No address at all.
   }

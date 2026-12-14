@@ -100,6 +100,7 @@ import {
   type SourcePage,
   type SourceCredit,
   type SourcePost,
+  type SourceMigration,
   type SourceSeo,
   type SourceSettings,
   type SourceSiteFiles,
@@ -213,6 +214,8 @@ export interface PlannedPost {
   lostAddresses?: number;
   /** The old address it had, when that one can't keep working (its note says why). */
   lostAddress?: string;
+  /** Why, in the note's words, for the migration record (#5770). */
+  lostReason?: string;
   oldPath?: string;
   /** The WordPress post or Markdown file it came from, which its new entry keeps. */
   imported?: EntryImport;
@@ -229,6 +232,8 @@ export interface PlannedPost {
   keepFeatured?: true;
   /** The search settings a new entry is given, or that updating puts over the entry's own, within the project's limits. */
   seo?: SourceSeo;
+  /** What the migration record keeps of it (#5770), as its reading left it. */
+  migration?: SourceMigration;
   notes: string[];
 }
 
@@ -246,6 +251,8 @@ export interface PlannedPage {
   redirectFrom?: string;
   /** That old address, when it can't keep working (its note says why). */
   lostAddress?: string;
+  /** Why, in the note's words, for the migration record (#5770). */
+  lostReason?: string;
   /**
    * Its route is the address it was live at on the old site: the page keeps that address working once it moves, as
    * an exported one is, since visitors and search engines had it before any export (#3092).
@@ -291,6 +298,8 @@ export interface PlannedPage {
   socialImage?: string;
   /** The search settings the new page is given, or that updating puts over the page's own, within the project's limits. */
   seo?: SourceSeo;
+  /** What the migration record keeps of it (#5770), as its reading left it. */
+  migration?: SourceMigration;
   /**
    * It was imported before and is still in the project, at `route`: skipped, or updated in place (#2276, see
    * selectPlan). `draft` is the page's own. `textNodes`: the text sections the import made that it still has, in
@@ -451,6 +460,16 @@ export interface PostImportPlan {
    * already sent to the feed. `skipped` is the route it is kept at when skipping the posts already here frees it.
    */
   feedRedirect?: { from: string; lost?: string; skipped?: string };
+  /** The old site's feed address as the website's route, when a redirect the project has sends it to the website's feed already (#5770). */
+  feedKept?: string;
+  /**
+   * Every category, tag, author and posts-page archive address of the old site the import decided on (#5770), for the
+   * migration record: as the old site spelled it, the website's route for it (null outside the website's folder), what
+   * it leads to, and whether the import sends it there (`redirect`), it is that address already (`matched`), a redirect
+   * the project has does (`existing`), or it can't be kept (`unmapped`, with why). `keys` are the posts and pages that
+   * bring it, as for the redirects (selectPlan keeps only those a post or page imported brings).
+   */
+  archiveSeen?: ArchiveSeen[];
   /**
    * Each of those addresses (kept or lost) by its spelling in lowercase: the posts that bring its term, which importing
    * must bring for it to be kept (the old posts page's, #4102: any post or page), and whether its archive waits for a published post once the posts already here are
@@ -477,6 +496,27 @@ export interface PostImportPlan {
   problems: string[];
   /** What stops only updating the posts already in the project. */
   updateProblems: string[];
+}
+
+/** An archive address the import decided on (#5770, PostImportPlan.archiveSeen). */
+export interface ArchiveSeen {
+  address: string;
+  route: string | null;
+  kind: 'category' | 'tag' | 'author' | 'page';
+  status: 'redirect' | 'matched' | 'existing' | 'unmapped';
+  to: string;
+  taxonomy?: TaxonomyId;
+  termId?: string;
+  authorId?: string;
+  reason?: string;
+  keys: string[];
+  /**
+   * Matched: the archive at its address waits for a published post filed under its term or crediting its author, when
+   * the posts already here are skipped (`pending`) or updated (`updatePending`). selectPlan keeps the one its choice
+   * makes as `pending`.
+   */
+  pending?: true;
+  updatePending?: true;
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -522,7 +562,7 @@ function homeOf(siteKey: string): string | null {
  * the folder the website is published in (`mount`, "/reading", or "" at the host's root) taken off, since the website
  * adds it to each of its addresses (`/2025/12/list/`); null for one outside that folder, which the website can't keep.
  */
-function onWebsite(mount: string, path: string): string | null {
+export function onWebsite(mount: string, path: string): string | null {
   if (!mount) return path;
   return path.startsWith(`${mount}/`) ? path.slice(mount.length) : null;
 }
@@ -532,7 +572,7 @@ function onWebsite(mount: string, path: string): string | null {
  * page at `/about/`, spelled as routes are, where it is wanted, its own address kept working beside it. Any other
  * address is itself.
  */
-function pageAddress(at: string | null): string | null {
+export function pageAddress(at: string | null): string | null {
   return at !== null && isFileAddress(at) && /\.html?$/i.test(at) ? normalizeRoute(at.replace(/\.html?$/i, '/')) : at;
 }
 
@@ -543,7 +583,7 @@ function websiteRoute(mount: string, path: string): string | null {
 }
 
 /** Why an old address outside the folder the website is published in can't keep working. */
-const outside = (mount: string) => `it is outside ${mount}/, where the website is published`;
+export const outside = (mount: string) => `it is outside ${mount}/, where the website is published`;
 
 /** A note saying an old address can't keep working, and why. */
 const lostNote = (address: string, why: string) =>
@@ -916,6 +956,12 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     return [{ from: r.from, to: r.to, ...(pending ? { pending: true as const } : {}) }];
   });
   const archiveRedirectsLost = plan.archiveRedirectsLost.filter((r) => (plan.archiveLostSources[lower(r.from)] ?? []).some(bringing));
+  // The archive addresses the migration record names (#5770): those a post or page imported brings, as for the redirects.
+  const archiveSeen = plan.archiveSeen
+    ?.filter((a) => a.keys.some(bringing) && !(a.authorId && unmade.has(a.authorId)))
+    .map(({ pending: skipping, updatePending, ...a }) =>
+      (existing === 'update' ? updatePending : skipping) ? { ...a, pending: true as const } : a
+    );
   // The old site's links of the posts imported, each saying where it is sent when it is one of those.
   const sent = new Map(archiveRedirects.map((r) => [lower(r.from), r]));
   const home = plan.source.kind === 'wordpress' && plan.source.siteKey ? homeOf(plan.source.siteKey) : null;
@@ -962,6 +1008,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     oldSiteLinks,
     archiveRedirects,
     archiveRedirectsLost,
+    ...(archiveSeen ? { archiveSeen } : {}),
     // The feed lists the posts: an import that brings none keeps no feed address for them.
     feedRedirect: !posts.length
       ? undefined
@@ -1798,10 +1845,12 @@ export function planPostImport(
     }
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
+    let lostReason: string | undefined;
     // A post already here keeps its own address and old addresses.
     const from = !was && p.oldPath ? onWebsite(mount, p.oldPath) : undefined;
     if (from === null) {
       lostAddress = p.oldPath;
+      lostReason = outside(mount);
       notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${outside(mount)}.`);
     } else if (from && lower(from) !== lower(entryRoute)) {
       // A draft keeps its old address as a published post does: the website sends visitors there once it is published.
@@ -1826,6 +1875,7 @@ export function planPostImport(
         redirects.set(lower(from), p.key);
       } else if (why) {
         lostAddress = p.oldPath;
+        lostReason = why;
         notes.push(lostNote(p.oldPath!, why));
       }
     }
@@ -1895,7 +1945,7 @@ export function planPostImport(
       ...(featuredAlt ? { featuredAlt } : {}),
       ...(socialImage ? { socialImage } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
-      ...(lostAddress ? { lostAddress } : {}),
+      ...(lostAddress ? { lostAddress, ...(lostReason ? { lostReason } : {}) } : {}),
       ...(addressRedirects.length ? { addressRedirects } : {}),
       ...(lostAddresses ? { lostAddresses } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
@@ -1915,6 +1965,7 @@ export function planPostImport(
         : {}),
       ...(keepFeatured ? { keepFeatured: true as const } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),
+      ...(p.migration ? { migration: p.migration } : {}),
       notes
     };
   });
@@ -1984,6 +2035,7 @@ export function planPostImport(
     if (!draft) notes.push(...draftPageNotes(pageTexts[i].linked), ...draftPostNotes(pageTexts[i].linkedPosts, pageTexts[i].linkedEntries));
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
+    let lostReason: string | undefined;
     const at = oldAt(p);
     // WordPress's static front page, kept at the website's own address: Home answers there, as it did on the old site.
     const frontPage = at === '/' && !!p.frontPage;
@@ -2005,6 +2057,7 @@ export function planPostImport(
       // Nothing to send on.
     } else if (p.oldPath && at === null) {
       lostAddress = p.oldPath;
+      lostReason = outside(mount);
       notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${outside(mount)}.`);
     } else if (frontPage) {
       // WordPress's static front page: its address is the website's own, which goes on showing the Home page there.
@@ -2046,6 +2099,7 @@ export function planPostImport(
         }
       } else {
         lostAddress = p.oldPath;
+        lostReason = why;
         notes.push(
           `Its old address (${p.oldPath}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`
         );
@@ -2061,7 +2115,7 @@ export function planPostImport(
       route: pr,
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
-      ...(lostAddress ? { lostAddress } : {}),
+      ...(lostAddress ? { lostAddress, ...(lostReason ? { lostReason } : {}) } : {}),
       ...(liveAddress ? { liveAddress: true as const } : {}),
       ...(frontPage ? { frontPage: true as const } : {}),
       ...(p === intoHome
@@ -2090,6 +2144,7 @@ export function planPostImport(
       ...(heroFirst ? { heroFirst: true as const } : {}),
       ...(socialImage ? { socialImage } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),
+      ...(p.migration ? { migration: p.migration } : {}),
       notes
     };
   });
@@ -2140,6 +2195,7 @@ export function planPostImport(
       aliases.set(k, owner);
     } else {
       target.lostAddress = target.oldPath;
+      target.lostReason = why;
       target.notes.push(
         `Its old address (${target.oldPath}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`
       );
@@ -2261,6 +2317,8 @@ export function planPostImport(
   const archiveLostSources: PostImportPlan['archiveLostSources'] = {};
   const archiveTermsLive: PostImportPlan['archiveTermsLive'] = { skip: [], update: [] };
   let feedRedirect: PostImportPlan['feedRedirect'];
+  let feedKept: string | undefined;
+  const archiveSeen: ArchiveSeen[] = [];
   // The link a menu's address of an old author's archive becomes (#4339), once the authors are known.
   let menuAuthorLink: ((url: string) => LinkValue | null) | undefined;
   // The old site's own installation: a Markdown folder names none, so it has no archive addresses to keep.
@@ -2373,17 +2431,35 @@ export function planPostImport(
         : tax
           ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1)
           : route;
+      // What the migration record says of it (#5770): a term's, an author's, or the old posts page's (no term at all).
+      const see = (status: ArchiveSeen['status'], reason?: string, waiting?: Pick<ArchiveSeen, 'pending' | 'updatePending'>) =>
+        archiveSeen.push({
+          address,
+          route: from,
+          kind: tax ? (tax === 'categories' ? 'category' : 'tag') : term.id === '' ? 'page' : 'author',
+          status,
+          to,
+          ...(tax ? { taxonomy: tax, termId: term.id } : {}),
+          ...(author ? { authorId: author } : {}),
+          ...(reason ? { reason } : {}),
+          keys: term.keys,
+          ...waiting
+        });
       // The review names it as the old site spelled it.
       const lose = (reason: string) => {
         archiveRedirectsLost.push({ from: address, to, reason });
         archiveLostSources[lower(address)] = term.keys;
+        see('unmapped', reason);
         return null;
       };
       if (from === null) return lose(outside(mount));
       if (misspelled) return lose('its address can’t be spelled as an address of the website');
       const k = lower(from);
       // An imported post's own old address goes on to that post.
-      if (redirects.has(k)) return null;
+      if (redirects.has(k)) {
+        see('unmapped', 'it is the old address of an imported post, which goes on to that post');
+        return null;
+      }
       if (pageRoutes.has(k) || pageRedirects.has(k)) return lose('it is the address of an imported page');
       const problem = redirectSourceProblem(from);
       if (problem) return lose(problem.replace(/\.$/, ''));
@@ -2399,7 +2475,10 @@ export function planPostImport(
         let end = was;
         for (let hops = 0; typeof end.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++)
           end = kept.get(redirectTargetKey(end.to))!;
-        if (typeof end.to === 'string' && redirectTargetKey(end.to) === lower(to)) return null;
+        if (typeof end.to === 'string' && redirectTargetKey(end.to) === lower(to)) {
+          see('existing');
+          return null;
+        }
         // An author's archive in another collection, which an import into that one sent it to (#4339): it stays there.
         const elsewhere =
           typeof end.to === 'string'
@@ -2416,7 +2495,12 @@ export function planPostImport(
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
-      if (lower(to) === k) return null;
+      if (lower(to) === k) {
+        const skipping = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
+        const updating = tax ? liveUpdating(tax, term.id) : author ? authorLiveUpdating(author) : true;
+        see('matched', undefined, { ...(skipping ? {} : { pending: true }), ...(updating ? {} : { updatePending: true }) });
+        return null;
+      }
       // Another author's archive in the collection's own author folder (#4339): theirs, whatever a redirect there says.
       const shelf = authorsOn ? authorArchiveTail(route, from) : null;
       const owner = shelf?.page === 1 ? slugHolders.find((a) => a.id !== author && lower(a.slug) === shelf.slug) : undefined;
@@ -2433,6 +2517,7 @@ export function planPostImport(
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
       sent.set(asked, to);
+      see('redirect');
       const waits = (live: boolean) => (live ? {} : { pending: true as const });
       archiveRedirects.push({
         from,
@@ -2643,6 +2728,7 @@ export function planPostImport(
           skipped: from!
         };
       else if (!was) feedRedirect = { from: from! };
+      else feedKept = from!;
     }
   }
   // An old category's or tag's address a post or page already here now has (its permalink changed to it) goes on to
@@ -2653,6 +2739,7 @@ export function planPostImport(
     if (!target) continue;
     delete target.redirectFrom;
     target.lostAddress = target.oldPath;
+    target.lostReason = 'it is the old address of a category’s or tag’s archive the import keeps';
     target.notes.push(
       `Its old address (${target.oldPath}) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.`
     );
@@ -2744,6 +2831,8 @@ export function planPostImport(
     archiveRedirects,
     archiveRedirectsLost,
     ...(feedRedirect ? { feedRedirect } : {}),
+    ...(feedKept ? { feedKept } : {}),
+    ...(archiveSeen.length ? { archiveSeen } : {}),
     archiveSources,
     archiveLostSources,
     archiveTermsLive,
@@ -2859,6 +2948,7 @@ function plannedPageHere(
     sections: text.sections,
     textGaps: text.gaps,
     ...(seo && Object.keys(seo).length ? { seo } : {}),
+    ...(p.migration ? { migration: p.migration } : {}),
     existing,
     notes
   };

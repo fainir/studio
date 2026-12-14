@@ -122,6 +122,7 @@ const NEEDS_APP: Partial<Record<OperationType, string>> = {
   'asset.edit': 'crops or turns a library image, which only the app draws',
   'asset.convert': 'gives a library image a converted file, which only the app makes',
   'component.import': 'lands a component package the app has read and checked',
+  'wordpressMigration.record': 'records what a WordPress import found, which only the app imports',
   'component.upsert': 'builds a design the app compiles before saving it',
   'node.paste': "places what the editor copied, which the CLI doesn't have",
   'theme.refresh': 'updates components, or the site, to a theme release the app installs',

@@ -12,6 +12,7 @@ import type { ImageEdit } from './image-edit';
 import type { ArchivePreset } from './archive-presets';
 import type { PaintNode } from './section-paint';
 import type { HealthRules } from './health-rules';
+import type { WordpressMigrationDoc } from './wordpress-migration';
 import { RESPONSIVE_SCOPES, type ResponsiveScope } from './responsive-scopes';
 
 export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, RichText, RichTextBlock } from './richtext';
@@ -3377,6 +3378,8 @@ export interface ProjectState {
   published?: PublishedDoc;
   /** The site's public author directory (#4325, shared/authors). Absent while it has no profile. */
   authors?: AuthorsDoc;
+  /** What the WordPress imports committed here found and kept (#5770, shared/wordpress-migration). Absent until one is. */
+  wordpressMigration?: WordpressMigrationDoc;
 }
 
 /**
