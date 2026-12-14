@@ -55,7 +55,7 @@ export function withDarkPalette(tokens: TokenDef[], dark: TokensDoc['darkOverrid
  * every pair a theme sets against each other stays readable: dark grounds, light text, and a lightened brand with
  * dark text on it. A dark section stays dark, a step off the page.
  */
-const ROLE_LIGHTNESS: Record<string, number> = {
+const DARK_ROLE_LIGHTNESS: Record<string, number> = {
   'color.background': 0.17,
   'color.surface': 0.21,
   'color.surface-alt': 0.25,
@@ -73,8 +73,33 @@ const ROLE_LIGHTNESS: Record<string, number> = {
   'color.error-on-inverse': 0.78
 };
 
-/** The most colourful a made colour gets (OKLCH chroma): enough to keep the brand's hue, never a neon on black. */
-const MAX_CHROMA = 0.1;
+/**
+ * The same roles in a light palette made from a dark one (#5771), as a light theme sets them (Foundation's own):
+ * light grounds, dark text, a deep brand with light text on it, and a dark section that stays dark.
+ */
+const LIGHT_ROLE_LIGHTNESS: Record<string, number> = {
+  'color.background': 0.985,
+  'color.surface': 1,
+  'color.surface-alt': 0.955,
+  'color.text': 0.22,
+  'color.muted': 0.48,
+  'color.brand': 0.43,
+  'color.brand-strong': 0.35,
+  'color.on-brand': 1,
+  'color.accent': 0.7,
+  'color.inverse': 0.23,
+  'color.on-inverse': 0.95,
+  'color.border': 0.9,
+  'color.focus': 0.55,
+  'color.error': 0.5,
+  'color.error-on-inverse': 0.78
+};
+
+/**
+ * The most colourful a made colour gets (OKLCH chroma): in the dark, enough to keep the brand's hue, never a neon on
+ * black; in the light, as colourful as a light theme's brand and error colours are.
+ */
+const MAX_CHROMA = { dark: 0.1, light: 0.16 } as const;
 
 /** A colour token's CSS in `tokens`, links followed; null for a dangling or circular link. */
 export function resolvedCss(tokens: readonly TokenDef[], id: string): string | null {
@@ -110,27 +135,29 @@ function madeColor(L: number, from: { h: number; c: number } | null, chroma: num
 const mirrored = (L: number) => Math.min(0.96, Math.max(0.12, 1.1 - L));
 
 /**
- * A dark palette made from the light one: each common colour role at its dark lightness, keeping the hue of the
- * colour it has now (the theme's, when the site's own cannot be read). Any other colour of the theme is mirrored in
- * lightness. A colour that follows another keeps following it, where that still reads well. Colours of the site's
- * own keep their light value. The result is checked against the theme's contrast pairs: when a kept link or a strong
- * hue spoils one, the palette is made again without links, then without hue; what still fails shows in Site styles.
- * Pure and deterministic, so the same light palette always makes the same dark one.
+ * A palette of the other kind made from `from`: each common colour role at the target's lightness, keeping the hue of
+ * the colour it has now (the theme's, when the site's own cannot be read). Any other colour of the theme is mirrored
+ * in lightness. A colour that follows another keeps following it, where that still reads well. Colours of the site's
+ * own keep their value. The result is checked against the theme's contrast pairs: when a kept link or a strong hue
+ * spoils one, the palette is made again without links, then without hue; what still fails shows in Site styles. Pure
+ * and deterministic, so the same palette always makes the same counterpart.
  */
-export function deriveDarkPalette(
-  light: readonly TokenDef[],
+function derivePalette(
+  target: PaletteScheme,
+  from: readonly TokenDef[],
   themeDefaults: readonly TokenDef[],
-  pairs: readonly ContrastPair[] = []
+  pairs: readonly ContrastPair[]
 ): Record<string, DarkColorValue> {
+  const roles = target === 'dark' ? DARK_ROLE_LIGHTNESS : LIGHT_ROLE_LIGHTNESS;
   const themeIds = new Set(themeDefaults.filter((t) => t.group === 'color').map((t) => t.id));
-  const colors = light.filter((t) => t.group === 'color' && themeIds.has(t.id));
+  const colors = from.filter((t) => t.group === 'color' && themeIds.has(t.id));
   /**
    * The lightness a theme colour gets: its role's, or its own (the theme's, when the site's cannot be read) mirrored.
-   * None for one that cannot be read, or a translucent one (a scrim, an overlay), which keeps its light value.
+   * None for one that cannot be read, or a translucent one (a scrim, an overlay), which keeps its value.
    */
   const lightness = (id: string): number | undefined => {
-    if (Object.hasOwn(ROLE_LIGHTNESS, id)) return ROLE_LIGHTNESS[id];
-    const rgb = parseColor(resolvedCss(light, id) ?? '') ?? parseColor(resolvedCss(themeDefaults, id) ?? '');
+    if (Object.hasOwn(roles, id)) return roles[id];
+    const rgb = parseColor(resolvedCss(from, id) ?? '') ?? parseColor(resolvedCss(themeDefaults, id) ?? '');
     return rgb && rgb.a >= 1 ? mirrored(rgbToOklab(rgb)[0]) : undefined;
   };
   const attempt = (keepLinks: boolean, chroma: number): Record<string, DarkColorValue> => {
@@ -139,21 +166,52 @@ export function deriveDarkPalette(
       const L = lightness(t.id);
       if (L === undefined) {
         // A colour whose theme value follows the text around it (a secondary button's, #4184), given one of the site's
-        // own that cannot be mirrored (a translucent one): in the dark palette it follows the text there again, rather
-        // than keep a light colour made for light grounds.
+        // own that cannot be mirrored (a translucent one): in the palette made it follows the text there again, rather
+        // than keep a colour made for the other palette's grounds.
         const theme = themeDefaults.find((d) => d.id === t.id)?.value;
-        const own = resolvedCss(light, t.id) ?? '';
+        const own = resolvedCss(from, t.id) ?? '';
         if (typeof theme === 'string' && /\bcurrentcolor\b/i.test(theme) && !/\bcurrentcolor\b/i.test(own)) out[t.id] = theme;
         continue;
       }
       const ref = refOf(t.value);
       if (keepLinks && ref && themeIds.has(ref)) continue;
-      out[t.id] = madeColor(L, hueOf(resolvedCss(light, t.id)) ?? hueOf(resolvedCss(themeDefaults, t.id)), chroma);
+      out[t.id] = madeColor(L, hueOf(resolvedCss(from, t.id)) ?? hueOf(resolvedCss(themeDefaults, t.id)), chroma);
     }
     return out;
   };
-  const readable = (dark: Record<string, DarkColorValue>) =>
-    !evaluatePairs(withDarkPalette([...light], dark), pairs).some((r) => r.status === 'fail');
-  const tries = [attempt(true, MAX_CHROMA), attempt(false, MAX_CHROMA), attempt(false, 0)];
+  // The made colours laid over `from`, as the dark palette's are over the light one.
+  const readable = (made: Record<string, DarkColorValue>) =>
+    !evaluatePairs(withDarkPalette([...from], made), pairs).some((r) => r.status === 'fail');
+  const tries = [attempt(true, MAX_CHROMA[target]), attempt(false, MAX_CHROMA[target]), attempt(false, 0)];
   return tries.find(readable) ?? tries[tries.length - 1];
+}
+
+/** A dark palette made from the light one (see derivePalette): dark grounds, light text, the brand's hue kept. */
+export function deriveDarkPalette(
+  light: readonly TokenDef[],
+  themeDefaults: readonly TokenDef[],
+  pairs: readonly ContrastPair[] = []
+): Record<string, DarkColorValue> {
+  return derivePalette('dark', light, themeDefaults, pairs);
+}
+
+/**
+ * A light palette made from a dark one (#5771), for a site whose own colours are already dark: light grounds, dark
+ * text, the brand's hue kept. The same theme colours as deriveDarkPalette, so the two palettes cover the same ones.
+ */
+export function deriveLightPalette(
+  dark: readonly TokenDef[],
+  themeDefaults: readonly TokenDef[],
+  pairs: readonly ContrastPair[] = []
+): Record<string, DarkColorValue> {
+  return derivePalette('light', dark, themeDefaults, pairs);
+}
+
+/**
+ * Whether a palette reads as dark: its page background, links followed, is darker than mid grey (OKLab lightness
+ * under 0.5). A site whose own colours do is offered a light palette made from them, its own kept as the dark one.
+ */
+export function paletteReadsDark(tokens: readonly TokenDef[]): boolean {
+  const rgb = parseColor(resolvedCss(tokens, 'color.background') ?? '');
+  return !!rgb && rgb.a >= 1 && rgbToOklab(rgb)[0] < 0.5;
 }
