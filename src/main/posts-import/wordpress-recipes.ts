@@ -101,35 +101,6 @@ const MARKER = /<!--\s*(End\s+)?WPRM Recipe\b(?:\s+(\d{1,20}))?\s*-->/gi;
 const PART_TAG = /(?:^|\s)class\s*=\s*(?:"[^"]*|'[^']*|[^\s"'>]*)\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
 /** A copy's own container, which a copy holds one of: a second is another copy's, whose opening marker is lost. */
 const CONTAINER = /\bwprm-fallback-recipe(?![\w-])/gi;
-/**
- * The mark that follows the facts written into a copy, by the copy's place in its text: two private-use characters
- * around its number's digits, written as private-use characters too, none of them one the HTML reader uses itself.
- * What the item brings is read for them (withoutRecipeMarks), which says whose facts it shows and takes them out. A
- * text that holds any of them already is never marked: its own could pass for one.
- */
-const MARK = '';
-const mark = (n: number) => `${MARK}${[...String(n)].map((d) => String.fromCharCode(0xf8e1 + Number(d))).join('')}${MARK}`;
-const MARKS = /([-]{1,6})/g;
-const MARK_CHARS = /[-]/;
-
-/**
- * `value` (an item's text as read, its widgets) without the marks the facts written carry, each mark found in words it
- * shows (a span's `text`, never an address or a description) added to `seen` by its copy's place.
- */
-export function withoutRecipeMarks<T>(value: T, seen: Set<number>, shown = false): T {
-  if (typeof value === 'string') {
-    if (!value.includes(MARK)) return value;
-    return value.replace(MARKS, (_m, digits: string) => {
-      if (shown) seen.add(Number([...digits].map((d) => d.charCodeAt(0) - 0xf8e1).join('')));
-      return '';
-    }) as T;
-  }
-  if (Array.isArray(value)) return value.map((v) => withoutRecipeMarks(v, seen)) as T;
-  if (value && typeof value === 'object')
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutRecipeMarks(v, seen, k === 'text')])) as T;
-  return value;
-}
-
 /** The longest name a note gives a copy. */
 const NAME_CHARS = 200;
 
@@ -154,13 +125,16 @@ function factsAt(inner: string): number {
       continue;
     }
     let j = i + 1;
+    // A quote opens a value only right after its `=`: an apostrophe in an unquoted value is a letter.
     let quote = '';
+    let after = '';
     for (; j < inner.length; j++) {
       const c = inner[j];
       if (quote) {
         if (c === quote) quote = '';
-      } else if (c === '"' || c === "'") quote = c;
+      } else if ((c === '"' || c === "'") && after === '=') quote = c;
       else if (c === '>') break;
+      if (!/\s/.test(c)) after = c;
     }
     if (j >= inner.length) break;
     if (PART_TAG.test(inner.slice(i + 1, j))) return i;
@@ -202,19 +176,15 @@ function which(names: string[]): string {
  * An item's text with what each recipe it holds a copy of serves and how long it takes written beside the copy's
  * ingredients (#6224), from `recipes`, the export's recipes by ID. A copy counts only where its markers pair up plainly:
  * its opening marker after a closing one (or none), and its closing one next. One cut short, or holding another's
- * opening marker, could be either recipe's, so it gets none. The facts written carry each copy's mark (`marked` when
- * any do), and `notes` accounts for every copy by the marks what the item brings shows (`seen`, from
- * withoutRecipeMarks): it asks the author to check the facts it shows, to add by hand those it doesn't (a layout read
- * in place of the text, markup the reader drops), and those of each copy whose recipe the export doesn't hold or that
- * is cut short.
+ * opening marker, could be either recipe's, so it gets none. Its `notes` ask the author to check that the facts
+ * written into the text show with each recipe (a layout read in place of the text, or markup its reader drops, can
+ * leave them out), and to add by hand those of each copy whose recipe the export doesn't hold or that is cut short.
  */
 export function withRecipeFacts(
   content: string,
   recipes: ReadonlyMap<string, readonly RecipeFact[]>
-): { content: string; marked: boolean; notes: (seen: ReadonlySet<number>) => string[] } {
-  if (!/<!--\s*WPRM Recipe\b/i.test(content)) return { content, marked: false, notes: () => [] };
-  // A text with marks' characters of its own is never marked, and its facts are then never named as brought.
-  const marking = !MARK_CHARS.test(content);
+): { content: string; notes: string[] } {
+  if (!/<!--\s*WPRM Recipe\b/i.test(content)) return { content, notes: [] };
   /** Each copy given facts, in the text's order: one recipe's twice is two. */
   const written: Array<{ id: string; name: string; facts: readonly RecipeFact[] }> = [];
   const missing = new Map<string, string>();
@@ -242,41 +212,30 @@ export function withRecipeFacts(
     if (!facts.length) return;
     written.push({ id: open.id, name: nameOf(inner), facts });
     const at = open.end + factsAt(inner);
-    // The last line carries the copy's mark, in its words, so the mark is read wherever those are.
-    const n = written.length - 1;
-    out += `${content.slice(from, at)}${facts.map((f, i) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}${marking && i === facts.length - 1 ? mark(n) : ''}</p>`).join('')}`;
+    out += `${content.slice(from, at)}${facts.map((f) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}</p>`).join('')}`;
     from = at;
   });
-  const notes = (seen: ReadonlySet<number>): string[] => {
-    // A recipe is named once, however many of its copies there are.
-    const byId = (list: typeof written) => [...new Map(list.map((c) => [c.id, c])).values()];
-    const kept = byId(written.filter((_c, n) => seen.has(n)));
-    const left = byId(written.filter((_c, n) => !seen.has(n)));
-    const notes: string[] = [];
-    if (kept.length) {
-      const kinds = new Set(kept.flatMap((c) => c.facts.map((f) => f.kind)));
-      const what = listed([...(kinds.has('servings') ? ['servings'] : []), ...(kinds.has('time') ? ['times'] : [])]);
-      notes.push(
-        kept.length === 1
-          ? `Its recipe’s ${what} are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.`
-          : `Its recipes’ ${what} are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.`
-      );
-    }
-    if (left.length)
-      notes.push(
-        `${which(left.map((c) => c.name))} had servings and times on the old site that couldn’t be brought with its text: add them by hand where the recipe shows, if it does.`
-      );
-    if (missing.size) {
-      const one = missing.size === 1;
-      notes.push(
-        `${which([...missing.values()])} came from WP Recipe Maker, which kept what ${one ? 'it serves and how long it takes' : 'they serve and how long they take'} apart from the text, and the export doesn’t hold ${one ? 'that recipe' : 'those recipes'} (or only in the trash): add the servings and times by hand if the old site showed them.`
-      );
-    }
-    if (broken)
-      notes.push(
-        'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.'
-      );
-    return notes;
-  };
-  return { content: `${out}${content.slice(from)}`, marked: marking && written.length > 0, notes };
+  const notes: string[] = [];
+  // A recipe is named once, however many of its copies there are.
+  const copies = [...new Map(written.map((c) => [c.id, c])).values()];
+  if (copies.length) {
+    const kinds = new Set(copies.flatMap((c) => c.facts.map((f) => f.kind)));
+    const what = listed([...(kinds.has('servings') ? ['servings'] : []), ...(kinds.has('time') ? ['times'] : [])]);
+    notes.push(
+      copies.length === 1
+        ? `Its recipe’s ${what} are written into its text beside its ingredients, as the old site’s recipe card showed them: check they show with the recipe before the site goes live, and add them by hand where they don’t.`
+        : `Its recipes’ ${what} are written into its text beside each one’s ingredients, as the old site’s recipe cards showed them: check they show with each recipe before the site goes live, and add them by hand where they don’t.`
+    );
+  }
+  if (missing.size) {
+    const one = missing.size === 1;
+    notes.push(
+      `${which([...missing.values()])} came from WP Recipe Maker, which kept what ${one ? 'it serves and how long it takes' : 'they serve and how long they take'} apart from the text, and the export doesn’t hold ${one ? 'that recipe' : 'those recipes'} (or only in the trash): add the servings and times by hand if the old site showed them.`
+    );
+  }
+  if (broken)
+    notes.push(
+      'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.'
+    );
+  return { content: `${out}${content.slice(from)}`, notes };
 }

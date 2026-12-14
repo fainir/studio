@@ -83,7 +83,7 @@ import {
 import { polylangItems } from './polylang';
 import { MENU_ITEM_META, blockMenuTerms, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
-import { RECIPE_META_KEYS, recipeFacts, withRecipeFacts, withoutRecipeMarks, type RecipeFact } from './wordpress-recipes';
+import { RECIPE_META_KEYS, recipeFacts, withRecipeFacts, type RecipeFact } from './wordpress-recipes';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 import { isOwnTaxonomy, taxonomyLabel, termPaths } from './wordpress-taxonomies';
 import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
@@ -1559,19 +1559,13 @@ export async function wordpressSource(
               : `a Posts section can’t list the posts ${unlisted === 1 ? 'it' : 'they'} chose.`
         }`
       );
-    // Whose recipe facts what it brings shows (#6224), their marks taken out.
-    const seen = new Set<number>();
-    if (recipe.marked) {
-      body = withoutRecipeMarks(body, seen);
-      widgets = withoutRecipeMarks(widgets, seen);
-    }
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
     return {
       body,
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
       shortcodes: [...report.shortcodes],
-      notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...recipe.notes(seen)],
+      notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...recipe.notes],
       ...(hides ? { hides: true as const } : {})
     };
   };

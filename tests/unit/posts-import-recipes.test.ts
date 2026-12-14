@@ -180,8 +180,6 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       'Hidden',
       'Stray marker'
     ]);
-    // The marks that say whose facts are brought never stay in what is brought.
-    expect(JSON.stringify(src.posts)).not.toMatch(/[\uF8E0-\uF8EA]/);
     const two = lines(byTitle(src, 'Two breads'));
     const at = (line: string) => two.indexOf(line);
     const rye = at('Rye loaf');
@@ -210,7 +208,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     // Each recipe's steps and notes stay where they were, under its own facts.
     expect(two.join('\n')).toMatch(/Bake\.[\s\S]*Cool it before slicing\.[\s\S]*And for the morning:/);
     expect(byTitle(src, 'Two breads').notes).toContain(
-      'Its recipes’ servings and times are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
+      'Its recipes’ servings and times are written into its text beside each one’s ingredients, as the old site’s recipe cards showed them: check they show with each recipe before the site goes live, and add them by hand where they don’t.'
     );
   });
 
@@ -228,7 +226,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     ]);
     expect(text.some((l) => l.startsWith('**Servings'))).toBe(false);
     expect(sourdough.notes).toContain(
-      'Its recipe’s times are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.'
+      'Its recipe’s times are written into its text beside its ingredients, as the old site’s recipe card showed them: check they show with the recipe before the site goes live, and add them by hand where they don’t.'
     );
   });
 
@@ -255,55 +253,49 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
         title
       ).toBe(false);
       expect(post.notes, title).toContain(cutShort);
-      expect(post.notes.join(' '), title).not.toMatch(/are written beside/);
+      expect(post.notes.join(' '), title).not.toMatch(/are written into/);
     }
     // Its copy is still read.
     expect(lines(byTitle(src, 'Cut short'))).toContain('ul: Baking tray | 300 g flour | 2 tbsp seeds');
     const twice = byTitle(src, 'Rye twice');
     expect(lines(twice).filter((l) => l === '**Servings:** 8 slices')).toHaveLength(2);
     expect(twice.notes).toContain(
-      'Its recipe’s servings and times are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.'
+      'Its recipe’s servings and times are written into its text beside its ingredients, as the old site’s recipe card showed them: check they show with the recipe before the site goes live, and add them by hand where they don’t.'
     );
     const plaits = byTitle(src, 'Plaits');
     expect(lines(plaits)).toContain('**Servings:** 2 [gallery] plaits');
     expect(plaits.body.some((b) => 'assetId' in b)).toBe(false);
   });
 
-  it('names the facts as written beside a code block, whose reader keeps its own private characters', async () => {
+  it('writes the facts beside a code block', async () => {
     const coded = EXPORT.replace(P('This week, two breads.'), '<pre><code>let x = 1;</code></pre>');
     expect(coded).not.toBe(EXPORT);
     const site = readWxr(coded, 'export.xml');
     const two = byTitle(await read(site), 'Two breads');
     expect(lines(two)).toContain('**Total time:** 45 minutes');
     expect(two.notes).toContain(
-      'Its recipes’ servings and times are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
+      'Its recipes’ servings and times are written into its text beside each one’s ingredients, as the old site’s recipe cards showed them: check they show with each recipe before the site goes live, and add them by hand where they don’t.'
     );
-    expect(JSON.stringify(two)).not.toMatch(/[\uF8E0-\uF8EA]/);
   });
 
-  it('asks for the facts by hand where markup the reader drops held them', async () => {
-    const hidden = byTitle(await read(readWxr(EXPORT, 'export.xml')), 'Hidden');
-    expect(lines(hidden)).toEqual(['Intro.']);
-    expect(hidden.notes).toContain(
-      'Its recipe “Rye loaf” had servings and times on the old site that couldn’t be brought with its text: add them by hand where the recipe shows, if it does.'
-    );
-    expect(hidden.notes.join(' ')).not.toMatch(/written beside/);
-  });
-
-  it('asks for the facts by hand where a Page Builder layout is brought in place of the text that held them', async () => {
+  it('asks the author to check the facts show where a layout or dropped markup may leave them out', async () => {
     const src = await read(readWxr(EXPORT, 'export.xml'));
-    const byHand =
-      'Its recipe “Rye loaf” had servings and times on the old site that couldn’t be brought with its text: add them by hand where the recipe shows, if it does.';
-    const laidOut = byTitle(src, 'Laid out');
-    expect(lines(laidOut)).toEqual(['Our breads, laid out.']);
-    expect(laidOut.notes).toContain(byHand);
-    expect(laidOut.notes.join(' ')).not.toMatch(/written beside/);
-    // The widget's copy is brought as it is, never with facts the review doesn't name.
+    // Markup the reader drops, a Page Builder layout read in place of the text, and a widget's own copy of the recipe:
+    // none shows the facts, and the note asks for them by hand where they don't.
+    expect(lines(byTitle(src, 'Hidden'))).toEqual(['Intro.']);
+    expect(lines(byTitle(src, 'Laid out'))).toEqual(['Our breads, laid out.']);
     const widget = byTitle(src, 'Widget loaf');
     expect(lines(widget)).toContain('Rye loaf');
-    expect(lines(widget).some((l) => l.startsWith('**Servings'))).toBe(false);
-    expect(widget.notes).toContain(byHand);
-    expect(widget.notes.join(' ')).not.toMatch(/written beside/);
+    for (const title of ['Hidden', 'Laid out', 'Widget loaf']) {
+      const post = byTitle(src, title);
+      expect(
+        lines(post).some((l) => l.startsWith('**Servings')),
+        title
+      ).toBe(false);
+      expect(post.notes, title).toContain(
+        'Its recipe’s servings and times are written into its text beside its ingredients, as the old site’s recipe card showed them: check they show with the recipe before the site goes live, and add them by hand where they don’t.'
+      );
+    }
   });
 
   it('reads the same recipes from what a review keeps of the export', async () => {
@@ -323,7 +315,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     expect(strip(dump)).toEqual(strip(await read(site)));
   });
 
-  it('names every copy’s facts as written or to add by hand, and never pairs a copy with another’s end', () => {
+  it('names every copy’s facts once, never pairs a copy with another’s end, and finds each copy’s parts by its tags', () => {
     const facts: RecipeFact[] = [{ label: 'Servings', text: '4', kind: 'servings' }];
     const recipes = new Map([
       ['1', facts],
@@ -332,12 +324,8 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     const bare = (id: number) => copy(id, `Loaf ${id}`, ['flour'], ['Bake.'], false);
     const both = withRecipeFacts(`${bare(1)}${bare(2)}`, recipes);
     expect(both.content.match(/Servings:/g)).toHaveLength(2);
-    expect(both.notes(new Set([0, 1]))).toEqual([
-      'Its recipes’ servings are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
-    ]);
-    // Neither copy's facts brought (a layout read in place of the text): both are named for adding by hand.
-    expect(both.notes(new Set())).toEqual([
-      '2 of its recipes (“Loaf 1” and “Loaf 2”) had servings and times on the old site that couldn’t be brought with its text: add them by hand where the recipe shows, if it does.'
+    expect(both.notes).toEqual([
+      'Its recipes’ servings are written into its text beside each one’s ingredients, as the old site’s recipe cards showed them: check they show with each recipe before the site goes live, and add them by hand where they don’t.'
     ]);
     // An unclosed copy, then one whose own opener is lost: the end is no end of the first one's.
     const lost = withRecipeFacts(
@@ -345,7 +333,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       recipes
     );
     expect(lost.content).not.toMatch(/Servings:/);
-    expect(lost.notes(new Set())).toEqual([
+    expect(lost.notes).toEqual([
       'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.'
     ]);
     // A `<` in an attribute's words is no tag, nor a `data-class` a class: the facts go before the part itself.
@@ -356,22 +344,21 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       ),
       recipes
     );
-    expect(attr.content).toMatch(/<p><strong>Servings:<\/strong> 4[\uF8E0-\uF8EA]+<\/p>\n?<div class="wprm-fallback-recipe-ingredients">/);
+    expect(attr.content).toMatch(/<p><strong>Servings:<\/strong> 4<\/p>\n?<div class="wprm-fallback-recipe-ingredients">/);
     expect(attr.content).toContain('alt="See <span> wprm-fallback-recipe-ingredients"');
-    // A text with marks' characters of its own is never marked: its facts are written, and named for adding by hand.
-    const own = withRecipeFacts(`<p>\uF8E0\uF8E1\uF8E0</p>${bare(1)}`, recipes);
-    expect(own.marked).toBe(false);
-    expect(own.content.match(/[\uF8E0-\uF8EA]/g)).toHaveLength(3);
-    expect(own.notes(new Set())[0]).toMatch(/add them by hand/);
+    // An apostrophe in an unquoted value is a letter, never a quote that hides the tags after it.
+    const apostrophe = withRecipeFacts(
+      bare(1).replace('<p class="wprm-fallback-recipe-summary">', '<img alt=chef\'s src="x.jpg"><p class="wprm-fallback-recipe-summary">'),
+      recipes
+    );
+    expect(apostrophe.content).toMatch(/<p><strong>Servings:<\/strong> 4<\/p>\n?<div class="wprm-fallback-recipe-ingredients">/);
     // An unquoted class is a class.
     const unquoted = withRecipeFacts(
       bare(1).replace('class="wprm-fallback-recipe-ingredients"', 'class=wprm-fallback-recipe-ingredients'),
       recipes
     );
-    expect(unquoted.content).toMatch(
-      /<p><strong>Servings:<\/strong> 4[\uF8E0-\uF8EA]+<\/p>\n?<div class=wprm-fallback-recipe-ingredients>/
-    );
-    expect(unquoted.notes(new Set([0]))).toHaveLength(1);
+    expect(unquoted.content).toMatch(/<p><strong>Servings:<\/strong> 4<\/p>\n?<div class=wprm-fallback-recipe-ingredients>/);
+    expect(unquoted.notes).toHaveLength(1);
   });
 
   it('writes a time the plugin keeps in minutes in words', () => {
