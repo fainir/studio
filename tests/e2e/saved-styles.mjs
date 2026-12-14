@@ -88,7 +88,7 @@ const review = dialog.locator('[data-testid="saved-style-review"]');
 await review.waitFor();
 await review.locator('[data-preset-change="light:color.brand"]').waitFor();
 await review.locator('[data-preset-added="color.custom-sea-2"]', { hasText: 'Sea 2' }).waitFor();
-await review.locator('[data-preset-setting="scheme"]').waitFor();
+await review.locator('[data-preset-headline]', { hasText: 'the site gains a dark palette that follows the device' }).waitFor();
 assert.deepEqual(await tokens(), before, 'the review changes nothing');
 await win
   .locator('.modal')

@@ -768,6 +768,44 @@ describe('applying saved styles', () => {
   });
 });
 
+describe('the review’s colors (#5914)', () => {
+  it('pairs each color it changes or adds with its main and dark values, and says the site ends with a dark palette', () => {
+    const plan = previewStylePreset(fresh('Harbour'), roundTrip(captureStylePreset(projectA())));
+    expect(plan.darkPalette).toBe(true);
+    expect(new Set(plan.colors.map((c) => c.id)).size).toBe(plan.colors.length);
+    expect(plan.colors.find((c) => c.id === 'color.custom-sea')).toMatchObject({
+      added: true,
+      main: { before: null, after: '#0a7a8f' },
+      dark: { before: null, after: '#4fd1e4', given: true }
+    });
+    const brand = plan.colors.find((c) => c.id === 'color.brand')!;
+    expect(brand.added).toBe(false);
+    expect(brand.main.after).toBe('#0a7a8f');
+    expect(brand.main.before).not.toBe('#0a7a8f');
+  });
+
+  it('lists a color it sets with no dark value of its own when it brings dark ones, however little it changes', () => {
+    const b = fresh();
+    const accent = value(b, 'color.accent');
+    const styles: PresetStyles = {
+      overrides: { 'color.brand': '#123456', 'color.accent': accent! },
+      themeTokens: { 'color.brand': { group: 'color', label: 'Brand' }, 'color.accent': { group: 'color', label: 'Accent' } },
+      custom: [],
+      darkOverrides: { 'color.brand': '#abcdef' },
+      colorSchemeMode: 'system'
+    };
+    const plan = previewStylePreset(b, styles);
+    const row = plan.colors.find((c) => c.id === 'color.accent')!;
+    expect(row).toMatchObject({ added: false, dark: { given: false } });
+    expect(row.main.before).toEqual(row.main.after);
+    expect(plan.colors.find((c) => c.id === 'color.brand')?.dark).toMatchObject({ after: '#abcdef', given: true });
+    // Bringing no dark colors, an unchanged color is no row, and the site keeps its one palette.
+    const light = previewStylePreset(b, { ...styles, darkOverrides: undefined, colorSchemeMode: undefined });
+    expect(light.colors.map((c) => c.id)).toEqual(['color.brand']);
+    expect(light.darkPalette).toBe(false);
+  });
+});
+
 describe('applying saved styles in an open project', () => {
   const dirs: string[] = [];
   afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
