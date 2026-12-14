@@ -102,7 +102,11 @@ function TokenSpecimen({ row, color, shownStack }: { row: TokenRow; color?: stri
           : undefined;
   if (p?.kind === 'font' || p?.kind === 'text')
     return (
-      <span className="token-specimen is-type" aria-hidden="true" style={{ fontFamily: shownStack(p.kind === 'font' ? p.value : (p.family ?? '')) || undefined }}>
+      <span
+        className="token-specimen is-type"
+        aria-hidden="true"
+        style={{ fontFamily: shownStack(p.kind === 'font' ? p.value : (p.family ?? '')) || undefined }}
+      >
         Aa
       </span>
     );
