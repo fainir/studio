@@ -305,10 +305,7 @@ describe('a booking calendar on a site that asks for consent', () => {
     moved.props.url = 'https://book.example.net/harbour';
     expect(bookingHosts(placed)).toEqual(['book.example.net']);
     const defaulted = structuredClone(copy);
-    defaulted.components['copy.embed'].properties.url = {
-      ...defaulted.components['copy.embed'].properties.url!,
-      default: 'https://tall.example/rooms'
-    };
+    Object.assign(defaulted.components['copy.embed'].properties.url!, { default: 'https://tall.example/rooms' });
     expect(bookingHosts(defaulted)).toEqual(['tall.example']);
   });
 
