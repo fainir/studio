@@ -1,0 +1,73 @@
+/**
+ * Edit link in a rich text field (#6297): a link to an entry is shown by the entry's address, which Apply reads back to the
+ * same entry, with its name and whether it is a draft said under it, and the entries, drafts too, are offered beside the pages.
+ */
+import { describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import type { RichPages } from '@shared/richtext';
+import { linkFromTarget, linkToTarget } from '@shared/richtext';
+import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
+import { entryLinkHint, richLinkEntries, shownLinkTarget } from '../../src/renderer/src/lib/rich-link-entries';
+import { run, seoSite } from './fixtures/seo-site';
+
+const site = (): ProjectState =>
+  run(seoSite().state, {
+    type: 'entry.create',
+    collectionId: 'posts',
+    entryId: 'en_mug',
+    title: 'Blue breakfast mug',
+    publishedAt: '2027-03-03',
+    draft: true
+  });
+
+const pagesOf = (s: ProjectState): RichPages =>
+  Object.fromEntries(Object.values(s.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+
+/** As Apply reads a destination typed into the field. */
+const applied = (s: ProjectState, typed: string) =>
+  linkFromTarget(typed, pagesOf(s), false, undefined, collectionIndexRoutes(s), linkRoutes(s));
+
+describe('a link to an entry in a rich text field (#6297)', () => {
+  it('is shown by the entry’s address, which Apply reads back to the same entry', () => {
+    const s = site();
+    const route = richLinkEntries(s).find((e) => e.id === 'en_spring')!.route;
+    const shown = shownLinkTarget('entry:en_spring', s, pagesOf(s));
+    expect(shown).toBe(route);
+    const back = applied(s, shown)!;
+    expect(back).toEqual({ type: 'entry', target: 'en_spring' });
+    // Applied unchanged, the text keeps the relationship to the entry, not its address.
+    expect(linkToTarget(back, pagesOf(s))).toBe('entry:en_spring');
+  });
+
+  it('keeps the link’s query, and reads a draft’s address back to the draft', () => {
+    const s = site();
+    const shown = shownLinkTarget('entry:en_mug?ref=home', s, pagesOf(s));
+    expect(shown).toMatch(/\/blue-breakfast-mug\/\?ref=home$/);
+    expect(applied(s, shown)).toEqual({ type: 'entry', target: 'en_mug', query: '?ref=home' });
+  });
+
+  it('leaves a link to an entry the project no longer has, and every other link, as stored', () => {
+    const s = site();
+    expect(shownLinkTarget('entry:en_gone', s, pagesOf(s))).toBe('entry:en_gone');
+    expect(shownLinkTarget('/services/', s, pagesOf(s))).toBe('/services/');
+    expect(shownLinkTarget('entry:en_spring', undefined, pagesOf(s))).toBe('entry:en_spring');
+  });
+
+  it('offers every entry with a page, drafts too, by its address', () => {
+    const s = site();
+    const entries = richLinkEntries(s);
+    expect(entries.map((e) => e.id).sort()).toEqual(['en_mug', 'en_spring']);
+    expect(entries.find((e) => e.id === 'en_mug')).toMatchObject({ title: 'Blue breakfast mug', draft: true });
+    for (const e of entries) expect(applied(s, e.route)).toEqual({ type: 'entry', target: e.id });
+  });
+
+  it('says which entry the link goes to, and that a draft stops the website export', () => {
+    const s = site();
+    const spring = richLinkEntries(s).find((e) => e.id === 'en_spring')!;
+    expect(entryLinkHint('en_spring', s)).toBe(`Goes to “Spring pottery classes” at ${spring.route}, in ${spring.collection}.`);
+    const draft = entryLinkHint('en_mug', s)!;
+    expect(draft).toContain('“Blue breakfast mug”');
+    expect(draft).toContain('a draft');
+    expect(entryLinkHint('en_gone', s)).toBeUndefined();
+  });
+});

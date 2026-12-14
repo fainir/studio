@@ -35,6 +35,8 @@ import { LinkCountControls } from './LinkCountControls';
 import { getState, markDraft, useStore, type PendingEdit } from '../store';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
+import { entryLinkHint, richLinkEntries, shownLinkTarget } from '../lib/rich-link-entries';
+import { linkableLabel } from '../lib/linkable-entries';
 import './RichTextField.css';
 
 type Command = 'bold' | 'italic' | 'link' | BlockKind | 'ul' | 'ol' | 'add' | 'remove' | 'up' | 'down';
@@ -537,7 +539,8 @@ export function RichTextField({
     if (cmd === 'link') {
       const f = linkAt(before, pages);
       if (!f) return;
-      const target = f.kind === 'link' ? f.tokens[0].target : '';
+      // A link to an entry is shown by the entry's address, which Apply reads back to the same entry (#6297).
+      const target = f.kind === 'link' ? shownLinkTarget(f.tokens[0].target, getState().snapshot?.state, pages) : '';
       const rel = f.kind === 'link' ? f.tokens[0].rel : [];
       const newTab = f.kind === 'link' && f.tokens[0].newTab;
       const count = f.kind === 'link' ? f.tokens[0].count : undefined;
@@ -745,13 +748,17 @@ export function RichTextField({
 
   const live = getState().snapshot?.state;
   const pageChoices = live ? live.site.pageOrder.filter((p) => Object.hasOwn(live.pages, p)).map((p) => live.pages[p]) : [];
+  // Entries with pages of their own, drafts too, offered by their addresses beside the pages (#6297).
+  const entryChoices = live && link ? richLinkEntries(live) : [];
   const typed = link ? typedLink(link.target, pages) : null;
   const site = useStore((s) => s.snapshot?.state.site);
-  // Pages to choose from while the destination could be one.
-  const listed = pageChoices.length > 0 && (!typed || typed.type === 'page');
+  // Pages and entries to choose from while the destination could be one.
+  const listed = pageChoices.length + entryChoices.length > 0 && (!typed || typed.type === 'page');
   // Where the link would go if applied now, as Apply reads it: offered a new tab only when that is a page or an opened file.
   const goes = link ? destination(link.target) : null;
   const opensTab = tabbed(goes);
+  // A destination that goes to an entry says which one, and whether the website leaves it out.
+  const entryHint = goes?.type === 'entry' ? entryLinkHint(goes.target, live) : undefined;
 
   return (
     <div className="rich-field" ref={root}>
@@ -854,11 +861,16 @@ export function RichTextField({
               setLinkDraft({ ...link, error: undefined, notice: 'This link is not applied yet: press Apply to add it, or Cancel.' });
             }}
           />
-          {pageChoices.length > 0 && (
+          {listed && (
             <datalist id={`${uid}-pages`}>
               {pageChoices.map((p) => (
                 <option key={p.id} value={p.route}>
                   {p.title}
+                </option>
+              ))}
+              {entryChoices.map((e) => (
+                <option key={e.id} value={e.route}>
+                  {linkableLabel(e)}
                 </option>
               ))}
             </datalist>
@@ -871,8 +883,9 @@ export function RichTextField({
           ) : (
             <div className={`field-hint rich-link-feedback${link.notice ? ' rich-link-notice' : ''}`} id={`${uid}-link-hint`} role="status">
               {link.notice ??
+                entryHint ??
                 (listed
-                  ? 'A page from the list, a web address, an email address or a phone number.'
+                  ? `${entryChoices.length ? 'A page or entry' : 'A page'} from the list, a web address, an email address or a phone number.`
                   : 'A page address, web address, email address or phone number.')}
             </div>
           )}
