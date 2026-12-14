@@ -459,9 +459,12 @@ function releaseArchiveAddresses(
     if (!only) {
       if (!isTermArchiveAddress(prefix, from, folders)) return true;
       const current: unknown = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId].settings.route : undefined;
-      const target =
-        typeof to === 'string' && typeof current === 'string' ? archivePathTail(current, splitRedirectTarget(to).path, folders) : null;
-      return target !== null && target.toLowerCase() === t;
+      if (typeof to !== 'string') return false;
+      const path = splitRedirectTarget(to).path;
+      // One left leading to an address the collection had before (moved back with its archive off) is read by its tail.
+      if (typeof current !== 'string' || !path.toLowerCase().startsWith(current.toLowerCase()))
+        return redirectTargetKey(to).endsWith(`/${t}`);
+      return archivePathTail(current, path, folders)?.toLowerCase() === t;
     }
     return only.some((f) => t.startsWith(`${f}/`)) && typeof to === 'string' && redirectTargetKey(to).endsWith(`/${t}`);
   };

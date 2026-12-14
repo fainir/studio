@@ -17,7 +17,7 @@
  * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
  * the whole way temporary.
  */
-import { archivePages, authorArchiveAwaiter, termArchiveAwaiter } from './archives';
+import { archivePages, authorArchiveAwaiter, isDefinedTermPage, termArchiveAwaiter } from './archives';
 import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, readablePath, validateRoute, validateSegment } from './routes';
 import { RSS_HREF, siteFeedGap } from './rss-files';
@@ -371,9 +371,13 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     }
     const place = placeAt(at);
     if (place) return { ok: true, ...own, ...place };
-    // A collection's own old address leading to its archive page that waits for a published post waits for it, never
-    // on through an old address kept there for whatever had that address before (a renamed term's, #5734).
-    if (rules.has(at) && r.archiveOf !== undefined && awaitsArchive(r.archiveOf, at, r.from)) return { ok: false, kind: 'pending', to };
+    // A collection's own old address leading to a page of a term's archive never leads on through an old address kept
+    // there for whatever had that address before (a renamed term's, #5734): it waits for the page while the archive
+    // waits for a published post, and leads nowhere while the archive has no such page.
+    if (rules.has(at) && r.archiveOf !== undefined) {
+      if (awaitsArchive(r.archiveOf, at, r.from)) return { ok: false, kind: 'pending', to };
+      if (isDefinedTermPage(state, r.archiveOf, at)) return { ok: false, kind: 'missing', to };
+    }
     if (rules.has(at)) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
     const draft = draftAt.get(at);

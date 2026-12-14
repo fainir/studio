@@ -83,8 +83,8 @@ describe("a renamed term's archive", () => {
     expect(out.get(page('/journal/tag/reading/'))).toContain('/journal/tag/book-reviews/');
     expect(out.get(page('/journal/tag/reading/page/2/'))).toContain('/journal/tag/book-reviews/page/2/');
     const rules = generateHostRedirects(publishedState(renamed))!;
-    expect(rules).toMatch(/^\/journal\/tag\/reading\/ \/journal\/tag\/book-reviews\/ 301/m);
-    expect(rules).toMatch(/^\/journal\/tag\/reading\/page\/2\/ \/journal\/tag\/book-reviews\/page\/2\/ 301/m);
+    expect(rules).toMatch(/^\/journal\/tag\/reading\/ \/journal\/tag\/book-reviews\/ 301$/m);
+    expect(rules).toMatch(/^\/journal\/tag\/reading\/page\/2\/ \/journal\/tag\/book-reviews\/page\/2\/ 301$/m);
     // The collection's own old address in its archive folders is no clash.
     expect(validateState(renamed).filter((d) => d.code === 'ARCHIVE_ADDRESS_TAKEN' || d.code.startsWith('REDIRECT'))).toEqual([]);
   });
@@ -245,6 +245,15 @@ describe("a renamed term's archive", () => {
     expect(sent(moved)).toMatchObject({ '/journal/tag/reading/': '/notes/tag/book-reviews/' });
     const back = run(moved, { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
     expect(sent(back)).toMatchObject({ '/journal/tag/reading/': '/journal/tag/book-reviews/' });
+    // Moved back with its archive off, an old address the move kept for the same page is taken back once the archive
+    // is on again, never left leading to the address it had away; a renamed term's stays.
+    const away = run(exported(journal()), { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation);
+    const home = run(
+      run(away, renameTerm('tags', 'reading', 'Book reviews')),
+      { type: 'collection.update', collectionId: 'posts', route: '/journal/', pages: { detail: true, archive: false } } as EditOperation,
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: true } } as EditOperation
+    );
+    expect(home.site.redirects!.filter((r) => r.to?.startsWith('/notes/'))).toEqual([]);
     // Turning its term archives off keeps it, leading nowhere meanwhile; on again, it works.
     const off = run(back, { type: 'collection.update', collectionId: 'posts', termArchives: false } as EditOperation);
     expect(off.site.redirects).toEqual(back.site.redirects);
@@ -292,6 +301,32 @@ describe("a renamed term's archive", () => {
     // Published, its archive is there.
     const live = run(books, { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', draft: false } as EditOperation);
     expect(sent(live)).toEqual({ '/journal/tag/books/': '/journal/tag/art/' });
+  });
+
+  it('never leads a later page on through another term’s old address at the page the archive no longer has', () => {
+    const s = run(
+      journal(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Art' } as EditOperation,
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Books' } as EditOperation,
+      post('en_a1', 'A1', '2026-05-01', { tags: ['art'] }),
+      post('en_a2', 'A2', '2026-05-02', { tags: ['art'] }),
+      post('en_b1', 'B1', '2026-05-03', { tags: ['books'] }),
+      post('en_b2', 'B2', '2026-05-04', { tags: ['books'] })
+    );
+    const renamed = run(exported(s), renameTerm('tags', 'books', 'Painting'), renameTerm('tags', 'art', 'Drawing'));
+    // Drawing, with one page left, takes Books's old ID: its second page's old address leads nowhere for now, never
+    // on to Painting's second page through the old address Books left there.
+    const back = run(
+      renamed,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_a2', draft: true } as EditOperation,
+      renameTerm('tags', 'drawing', 'Books')
+    );
+    expect(sent(back)['/journal/tag/art/page/2/']).toBeUndefined();
+    expect(sent(back)['/journal/tag/art/']).toBe('/journal/tag/books/');
+    expect(traceRedirect(back, '/journal/tag/art/page/2/')?.end.kind).toBe('missing');
+    // With its post published again, the page is there.
+    const again = run(back, { type: 'entry.update', collectionId: 'posts', entryId: 'en_a2', draft: false } as EditOperation);
+    expect(sent(again)['/journal/tag/art/page/2/']).toBe('/journal/tag/books/page/2/');
   });
 
   it('never leaves two groupings’ old addresses leading round into each other', () => {
@@ -360,6 +395,26 @@ describe("an old address in a collection's archive folders, kept by hand", () =>
     expect(run(kept, update('/journal/')).site.redirects).toEqual([
       { from: '/journal/tag/reading/', custom: true, to: '/journal/', archiveOf: 'posts' }
     ]);
+  });
+
+  it('is refused, added or sent somewhere new, where it would come back round once an archive page on the way is gone', () => {
+    const two = run(
+      renamed(),
+      add('/journal/tag/old/', '/journal/'),
+      add('/journal/tag/older/', '/journal/'),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Old' } as EditOperation,
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Older' } as EditOperation,
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_one',
+        terms: { categories: ['news'], tags: ['old', 'older'] }
+      } as EditOperation
+    );
+    const once = run(two, { type: 'redirect.update', from: '/journal/tag/old/', to: '/journal/tag/older/' } as EditOperation);
+    expect(() => run(once, { type: 'redirect.update', from: '/journal/tag/older/', to: '/journal/tag/old/' } as EditOperation)).toThrow(
+      /could make a loop/
+    );
   });
 
   it('is refused where it would come back round once an archive page on the way is gone', () => {

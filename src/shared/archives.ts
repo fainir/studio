@@ -354,6 +354,22 @@ export function termArchiveAwaiter(state: ProjectState): (collectionId: string, 
 }
 
 /**
+ * Whether an address (lowercase, without a query or section) is a page of the archive of a term a collection defines,
+ * with its term archives on, whether or not the archive has that page now (#5734): the term's address, which no old
+ * address kept there for whatever had it before leads on from.
+ */
+export function isDefinedTermPage(state: ProjectState, collectionId: string, path: string): boolean {
+  const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+  const prefix: unknown = collection?.settings?.route;
+  if (!collection?.settings || !hasArchivePages(collection.settings) || !hasTermArchives(collection.settings)) return false;
+  if (typeof prefix !== 'string' || prefix === '/' || validateRoute(prefix)) return false;
+  return archiveGroupings(collection).some((taxonomy) => {
+    const at = termArchiveTail(prefix, path, taxonomy);
+    return !!at && archiveTerms(collection, taxonomy).some(({ id }) => id === at.id);
+  });
+}
+
+/**
  * Finds the author of the site's directory whose archive in a collection has its first page at an address (lowercase,
  * without a query or section) while no published entry of the collection credits them, so the archive is not there
  * yet: it will be once one does (#4339), as a term's is (termArchiveAwaiter). None when the collection, its author

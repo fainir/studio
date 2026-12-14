@@ -341,10 +341,13 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   // A term's old address there sent somewhere new leads to an archive page that is there or waits for a published
   // post, as a new one must (#5734).
   const prefix = ownFolder ? state.collections[owner.collectionId].settings.route : undefined;
-  if (
+  const termAddress =
     ownFolder &&
     typeof prefix === 'string' &&
-    isTermArchiveAddress(prefix, was.from, archiveFolders(state.collections[owner.collectionId].settings)) &&
+    isTermArchiveAddress(prefix, was.from, archiveFolders(state.collections[owner.collectionId].settings));
+  if (
+    ownFolder &&
+    termAddress &&
     (was.to === undefined || redirectTargetKey(target.to!) !== redirectTargetKey(was.to)) &&
     !leadsToArchiveOf(state, owner.collectionId, was.from, target.to)
   )
@@ -376,6 +379,9 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
   refuseRedirectLoop(state, was.from);
   refuseAuthorAliasLoop(state, was.from, target.to);
+  // A term's old address there may not come back round once an archive page on the way is gone, as a new one may not.
+  if (termAddress && mayLoop(state, was.from))
+    fail(`Sending ${was.from} there could make a loop of old addresses once an archive page on the way is gone. Choose another address.`);
   return { from: was.from, ...target, ...temporary };
 }
 
