@@ -38,20 +38,23 @@ describe('entries synced without a picture', () => {
     expect(syncedWithoutPicture(collection([cafe], null), cafe)).toBe(false);
     // Stamped by a source the collection is no longer synced from.
     expect(syncedWithoutPicture(collection([cafe], 'notion'), cafe)).toBe(false);
+    // Only a stamp that starts so: a record's hash that holds the word elsewhere is no stamp.
+    expect(syncedWithoutPicture(c, entry('en_odd', 'Odd', `sha256:${INCOMPLETE_SYNC}${'b'.repeat(52)}`))).toBe(false);
     // A local entry, with no source at all.
     expect(syncedWithoutPicture(c, { source: undefined })).toBe(false);
   });
 
   it('are marked in the list, every one of them, and named in words with the mark the list shows', () => {
-    const rows = postRows(collection([cafe, plain]), '', 'title');
-    expect(rows.find((r) => r.id === 'en_cafe')?.missingPicture).toBe(true);
+    const bakery = entry('en_bakery', 'The bakery', `${INCOMPLETE_SYNC}fedcba9876543210:${HASH}`);
+    const rows = postRows(collection([cafe, plain, bakery]), '', 'title');
+    expect(rows.filter((r) => r.missingPicture).map((r) => r.id)).toEqual(['en_bakery', 'en_cafe']);
     expect(rows.find((r) => r.id === 'en_plain')).not.toHaveProperty('missingPicture');
     expect(MISSING_PICTURE).toBe('Missing picture');
     expect(entriesWithoutPicturesText({ records: 1, titles: ['The cafe at No. 17'] })).toBe(
-      '“The cafe at No. 17” was synced without a picture that could not be brought in, and is marked “Missing picture” in the list. Each sync tries again: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image.'
+      '“The cafe at No. 17” was synced without a picture that could not be brought in, and is marked “Missing picture” in the list. Each sync tries again while the source still has its record: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image.'
     );
     expect(entriesWithoutPicturesText({ records: 4, titles: ['A', 'B', 'C'] })).toMatch(
-      /^“A”, “B”, “C” and 1 more were synced without pictures that could not be brought in, and are marked “Missing picture” in the list\. Each sync tries again: if they are still left out, check they load/
+      /^“A”, “B”, “C” and 1 more were synced without pictures that could not be brought in, and are marked “Missing picture” in the list\. Each sync tries again while the source still has their records: if they are still left out, check they load/
     );
   });
 });

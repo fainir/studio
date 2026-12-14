@@ -115,13 +115,14 @@ export function SourceSyncNote({
             <>
               The last sync that succeeded was on <SyncTime at={success} />
               {status?.lastCounts ? `: ${syncCountsText(status.lastCounts)}.` : '.'}
-              <MissingPictures missing={attached ? missingPictures : undefined} />
             </>
           ) : attached ? (
             'Its entries are from an earlier sync.'
           ) : (
             'It has no entries from the source yet.'
           )}
+          {/* Read from the entries, so said whether or not a sync succeeded on this computer. */}
+          <MissingPictures missing={attached ? missingPictures : undefined} />
         </span>
         {action}
       </div>

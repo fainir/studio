@@ -21,7 +21,7 @@ import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
 import { guestHeld, viewRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
-import { SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
+import { MISSING_PICTURE, SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
 import { Segmented, Spinner, dialogOpener, useDialogOpen } from '../components/ui';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip } from '../components/Tooltip';
@@ -386,7 +386,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     return view.rows.map((r, i): EntryShape => ({
       key: r.id,
       kind: 'entry',
-      size: `${lines(r) ? 'two' : 'one'}${facts(r) ? '+facts' : ''}${r.matched === 'title' ? ':found' : ''}`,
+      size: `${lines(r) ? 'two' : 'one'}${facts(r) ? '+facts' : ''}${r.missingPicture ? '+missing' : ''}${r.matched === 'title' ? ':found' : ''}`,
       r,
       i
     }));
@@ -871,6 +871,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         ? `scheduled for ${formatScheduledTime(r.publishAt, language)}`
         : 'scheduled'
       : [r.draft ? 'draft' : 'ready', when && `${when.label.toLowerCase()}${when.text}`].filter(Boolean).join(', ');
+    // Synced without a picture that would not load (#6238): the collection's note says which and why.
+    const flagged = r.missingPicture ? `${spoken}, missing a picture` : spoken;
     // Who wrote it and where it is filed, quiet under its text (#5910): what tells one story from another at a glance.
     const on = canPick && !!picked?.has(r.id);
     return (
@@ -883,7 +885,7 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         data-row={r.id}
         aria-posinset={i + 1}
         aria-setsize={view.rows.length}
-        aria-label={`${r.title}, ${spoken}`}
+        aria-label={`${r.title}, ${flagged}`}
         aria-description={
           [
             (inOwn ? undefined : why?.text) ?? (dated ? excerpt : summaryOf(r.id)?.spoken),
@@ -971,6 +973,13 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
           {credit && (
             <span className="entry-list-facts">
               <Marked text={credit} words={words} />
+            </span>
+          )}
+          {r.missingPicture && (
+            <span className="entry-list-flag" aria-hidden="true">
+              <span className="badge amber" data-testid="entry-missing-picture">
+                {MISSING_PICTURE}
+              </span>
             </span>
           )}
         </span>

@@ -1344,7 +1344,7 @@ export function PostsPanel() {
       rows.map((r, i): PostShape => ({
         key: r.id,
         kind: 'post',
-        size: `${fullTitles ? 'full' : 'cut'}:${r.draft || r.scheduled || (dated && r.date) ? 'meta' : 'plain'}:${r.matched ? 'found' : ''}`,
+        size: `${fullTitles ? 'full' : 'cut'}:${r.draft || r.scheduled || r.missingPicture || (dated && r.date) ? 'meta' : 'plain'}:${r.missingPicture ? 'missing' : ''}:${r.matched ? 'found' : ''}`,
         r,
         i
       })),
@@ -2071,10 +2071,12 @@ export function PostsPanel() {
    * The entries its syncs wrote without a picture that would not load (#6238), in the collection's order: read from the
    * entries, so its note names them after the sync's notification has gone, after an undo and after a reopening.
    */
-  const withoutPictures =
+  const marked =
     collection && synced && source && !orphaned
-      ? orderedEntries(collection).filter((e) => !!e && typeof e === 'object' && syncedWithoutPicture(collection, e))
-      : [];
+      ? new Set(Object.values(collection.entries).filter((e) => !!e && typeof e === 'object' && syncedWithoutPicture(collection, e)))
+      : null;
+  // Put in the collection's order only when there are any: most collections have none, and the order sorts them all.
+  const withoutPictures = marked?.size ? orderedEntries(collection!).filter((e) => marked.has(e)) : [];
   /** Syncing this collection from its source: not once it was detached meanwhile. */
   const syncingHere = !!collection && syncing === collection.settings.id && !!source && !orphaned;
   /** Connected to a source whose first sync hasn't brought entries in: the entries come from the source, so no manual Add or Import is offered (#3187). */

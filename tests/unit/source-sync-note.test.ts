@@ -76,7 +76,7 @@ describe('a synced collection’s note', () => {
     expect(m).toContain('is-missing');
     expect(m).toContain('data-testid="source-sync-missing-pictures"');
     expect(text(m)).toMatch(
-      /Last synced on .+: 107 entries unchanged\. “The cafe at No\. 17” was synced without a picture that could not be brought in, and is marked “Missing picture” in the list\. Each sync tries again: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image\.Sync now$/
+      /Last synced on .+: 107 entries unchanged\. “The cafe at No\. 17” was synced without a picture that could not be brought in, and is marked “Missing picture” in the list\. Each sync tries again while the source still has its record: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image\.Sync now$/
     );
     // More than it names: how many more, all marked in the list.
     expect(text(html({ status: { lastSuccessAt: OK }, missingPictures: { records: 5, titles: ['A', 'B', 'C'] } }))).toContain(
@@ -91,6 +91,9 @@ describe('a synced collection’s note', () => {
     expect(text(failed)).toMatch(
       /The last sync that succeeded was on .+: 107 entries unchanged\. “The cafe at No\. 17” was synced without/
     );
+    // A first sync on this computer that failed, with no success here to show: still named, as the entries say it.
+    const firstFailed = text(html({ status: { lastFailure: { at: FAILED, code: 'unapproved' } }, missingPictures: one }));
+    expect(firstFailed).toMatch(/Its entries are from an earlier sync\. “The cafe at No\. 17” was synced without a picture/);
     // Opened where no sync has run (the status is this computer's): still named, as the entries say it.
     expect(text(html({ status: undefined, missingPictures: one }))).toMatch(
       /^Synced from Stock API: its entries are changed there\. “The cafe at No\. 17” was synced without a picture/

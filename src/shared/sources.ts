@@ -93,12 +93,13 @@ export function syncedWithoutPicture(c: Pick<Collection, 'settings'>, e: Pick<En
 
 /**
  * The entries a collection's syncs wrote without a picture (#6238), in words for the author: which entries (the titles of
- * the first few and how many more), that the list marks them, that every sync tries again, and what keeps one out.
+ * the first few and how many more), that the list marks them, that every sync tries again while the source still has
+ * the record (one it no longer has, kept or made a draft, is never synced again), and what keeps one out.
  */
 export function entriesWithoutPicturesText(m: { records: number; titles: readonly string[] }): string {
   const one = m.records === 1;
   const where = recordsNamed(m.records, m.titles);
-  return `${where} ${one ? 'was' : 'were'} synced without ${one ? 'a picture' : 'pictures'} that could not be brought in, and ${one ? 'is' : 'are'} marked “${MISSING_PICTURE}” in the list. Each sync tries again: if ${one ? 'it is' : 'they are'} still left out, check ${one ? 'it loads' : 'they load'} at the source and ${one ? 'is a JPEG, PNG, WebP, GIF or AVIF image' : 'are JPEG, PNG, WebP, GIF or AVIF images'}.`;
+  return `${where} ${one ? 'was' : 'were'} synced without ${one ? 'a picture' : 'pictures'} that could not be brought in, and ${one ? 'is' : 'are'} marked “${MISSING_PICTURE}” in the list. Each sync tries again while the source still has ${one ? 'its record' : 'their records'}: if ${one ? 'it is' : 'they are'} still left out, check ${one ? 'it loads' : 'they load'} at the source and ${one ? 'is a JPEG, PNG, WebP, GIF or AVIF image' : 'are JPEG, PNG, WebP, GIF or AVIF images'}.`;
 }
 
 /**
