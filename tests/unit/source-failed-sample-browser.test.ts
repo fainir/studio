@@ -223,6 +223,21 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(await folds.count()).toBe(1);
     expect(await note()).toContain('Record 102, which the test stopped on, as the source sent it at this test.');
     expect(await folds.nth(0).getByText('date to be set').isVisible()).toBe(true);
+    expect(await folds.nth(0).textContent()).toContain('Test stopped here');
+    // A script that stopped on its records keeps them shown through its repair; a mapping Test that shows only the
+    // record it refused then takes their place, and a later Test of the script shows no empty list in it.
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    await answer(stopped(posts));
+    await testOnce();
+    expect(await folds.count()).toBe(3);
+    await page.getByRole('radio', { name: 'Detail by detail' }).check();
+    await answer({ ...refused(), stoppedOn: { index: 101, record: { id: 'post-102' } } });
+    await testOnce();
+    expect(await folds.count()).toBe(1);
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    await answer(stopped());
+    await testOnce();
+    expect(await records().count()).toBe(0);
     expect(errors).toEqual([]);
   });
 

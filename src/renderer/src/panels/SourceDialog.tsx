@@ -1989,7 +1989,7 @@ export function SourceDialog({
   const showRecords =
     !!sample &&
     !sample.result.ok &&
-    (!!lastRaw?.raw.length || !!lastRaw?.stoppedOn) &&
+    (!!lastRaw?.raw.length || (freshRecords && !!lastRaw?.stoppedOn)) &&
     (freshRecords || (checkAgainst && form.shape === 'converter'));
   /** The latest Test failed on the script itself (a slip, or a stop): what it is checked against is the records. */
   const scriptFailed = !!sample && !sample.result.ok && sample.shape === 'converter' && !!scriptProblems(sample.result.message);
@@ -1999,7 +1999,13 @@ export function SourceDialog({
    */
   const view = sample?.result.ok
     ? sample
-    : sample && !sample.result.ok && !sample.result.raw?.length && !sample.result.reply && !scriptFailed && passed?.result.ok
+    : sample &&
+        !sample.result.ok &&
+        !sample.result.raw?.length &&
+        !sample.result.stoppedOn &&
+        !sample.result.reply &&
+        !scriptFailed &&
+        passed?.result.ok
       ? passed
       : null;
   /** The sample shown is of the settings as they are now. */

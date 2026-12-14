@@ -103,6 +103,7 @@ describe('the sync worker client', () => {
         );
     const record = { id: 'post-102', title: '' };
     expect((await stopped({ index: 101, record })).stoppedOn).toEqual({ index: 101, record });
+    expect((await stopped({ index: 0, record })).stoppedOn).toEqual({ index: 0, record });
     for (const wrong of [{ index: -1, record }, { index: 1.5, record }, { index: 5000, record }, { index: 101 }, [101, record], 'post-102'])
       expect((await stopped(wrong)).stoppedOn).toBeUndefined();
     expect((await stopped({ index: 101, record }, {})).stoppedOn).toBeUndefined();
