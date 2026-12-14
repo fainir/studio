@@ -17,7 +17,7 @@ import { commitOps, confirmDialog, copyTextAction, dismissToast, getState, markD
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
-import { publishReview, type PostRow } from '../lib/posts';
+import { formatScheduledTime, publishReview, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
 import { isSettling, registerFlush, registerUnsent, reportRefused, retainRefused, trackApply } from '../lib/pending';
 import {
@@ -831,8 +831,13 @@ export function EntryTable({
       return e.draft !== false ? (
         <span className="badge">Draft</span>
       ) : r.scheduled ? (
-        // Out of drafts, but left out of the website until its time (#5504).
-        <span className="badge">Scheduled</span>
+        // Out of drafts, but left out of the website until its time (#5504), said with it (#6009).
+        <>
+          <span className="badge">Scheduled</span>{' '}
+          <time className="entry-cell-quiet" dateTime={e.publishAt}>
+            {formatScheduledTime(e.publishAt, language, true)}
+          </time>
+        </>
       ) : (
         <span className="entry-cell-quiet">Ready</span>
       );

@@ -213,4 +213,26 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
     expect(await row('en_news').locator('.post-meta time').textContent()).toMatch(/May/);
     expect(await row('en_news').locator('.post-summary').count()).toBe(0);
   });
+
+  it('dates a scheduled post by its release, seen and said, the next release first under Scheduled (#6009)', async () => {
+    const post = (entryId: string, title: string, publishedAt: string, publishAt: string) =>
+      ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt, publishAt, draft: false }) as EditOperation;
+    await mount(
+      run(
+        project(),
+        post('en_morning', 'Morning announcement', '2026-12-10', '2999-05-14T13:05:00Z'),
+        post('en_regular', 'Regular', '2025-05-06', '2999-03-07T17:30:00Z')
+      ),
+      'posts'
+    );
+    const regular = row('en_regular');
+    await expect.poll(() => regular.getAttribute('aria-label')).toMatch(/^Regular, scheduled for March 7, 2999/);
+    expect(await regular.getAttribute('aria-label')).not.toContain('2025');
+    await expect.poll(() => regular.locator('time').allTextContents()).toEqual([expect.stringContaining('Mar 7, 2999')]);
+    await page.getByRole('radio', { name: /Scheduled/ }).click();
+    await expect
+      .poll(() => page.locator('[role="option"][data-post]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-post'))))
+      .toEqual(['en_regular', 'en_morning']);
+    await expect.poll(() => page.locator('.posts-count').textContent()).toBe('Sorted by next release first');
+  });
 });

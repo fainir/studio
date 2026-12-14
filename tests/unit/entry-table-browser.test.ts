@@ -557,7 +557,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await page.keyboard.press('Enter');
     await expect.poll(() => cell(first, date).locator('[data-editor]').count()).toBe(1);
     await so('change', { type: 'collection.update', collectionId: 'team', kind: 'editorial' });
-    await expect.poll(() => colOf('Published')).toBe(date);
+    await expect.poll(() => colOf('Publication date')).toBe(date);
     await expect.poll(() => cell(first, date).locator('[data-editor]').count()).toBe(0);
     expect(await batches()).toHaveLength(0);
   });

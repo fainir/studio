@@ -715,6 +715,7 @@ const sameRow = (a: PostListRowProps, b: PostListRowProps): boolean => {
     x.date === y.date &&
     x.draft === y.draft &&
     x.scheduled === y.scheduled &&
+    x.publishAt === y.publishAt &&
     x.route === y.route &&
     x.matched === y.matched &&
     x.matchedText === y.matchedText &&
@@ -799,11 +800,19 @@ const PostListRow = memo(function PostListRow({
   optionsLabel,
   actions
 }: PostListRowProps) {
-  const date = dated && r.date ? shortDate(r.date, language) : null;
+  // A scheduled post is dated by when it is released, never by its article date (#6009).
+  const date = dated && !r.scheduled && r.date ? shortDate(r.date, language) : null;
+  const release = r.scheduled ? formatScheduledTime(r.publishAt, language, true) : '';
   // The row's name says the date with its year, which the row itself leaves out for this year's.
   const status = [
-    r.draft ? 'draft' : r.scheduled ? 'scheduled' : queued && POST_LIVE_WORDS.queued.toLowerCase(),
-    dated && r.date && shortDate(r.date, language, { withYear: true })
+    r.draft
+      ? 'draft'
+      : r.scheduled
+        ? release
+          ? `scheduled for ${formatScheduledTime(r.publishAt, language)}`
+          : 'scheduled'
+        : queued && POST_LIVE_WORDS.queued.toLowerCase(),
+    dated && !r.scheduled && r.date && shortDate(r.date, language, { withYear: true })
   ]
     .filter(Boolean)
     .join(', ');
@@ -866,6 +875,7 @@ const PostListRow = memo(function PostListRow({
             {r.scheduled && <span className="badge post-status">Scheduled</span>}
             {queued && !r.draft && !r.scheduled && <span className="badge post-status">{POST_LIVE_WORDS.queued}</span>}
             {date && <time dateTime={r.date}>{date}</time>}
+            {release && <time dateTime={r.publishAt}>{release}</time>}
             {summary && <span className="post-summary">{summary.text}</span>}
             {more}
           </span>
@@ -1312,7 +1322,7 @@ export function PostsPanel() {
       rows.map((r, i): PostShape => ({
         key: r.id,
         kind: 'post',
-        size: `${fullTitles ? 'full' : 'cut'}:${r.draft || (dated && r.date) ? 'meta' : 'plain'}:${r.matched ? 'found' : ''}`,
+        size: `${fullTitles ? 'full' : 'cut'}:${r.draft || r.scheduled || (dated && r.date) ? 'meta' : 'plain'}:${r.matched ? 'found' : ''}`,
         r,
         i
       })),
@@ -1324,6 +1334,9 @@ export function PostsPanel() {
   // import makes Posts. The files are the project's own computer's (#1964): never a guest's, nor a project open read-only.
   const offer = collection ? importOffer(state, { collectionId: collection.settings.id }) : null;
   const canImport = !guest && !snap.readOnly && (!collection || !offer!.refused || (!synced && !!offer!.note));
+  const byRelease = status === 'scheduled' && (sort === 'newest' || sort === 'oldest');
+  /** The order the list says it is in: none for newest first, its usual one. */
+  const sortNote = byRelease ? 'next release first' : sort === 'newest' ? '' : POST_SORTS.find((s) => s.id === sort)!.label.toLowerCase();
   const setSort = (s: PostSort) => {
     lastSort = s;
     setSortState(s);
@@ -2135,7 +2148,17 @@ export function PostsPanel() {
           ] as MenuItem[])),
       ...(bringIn.length ? [...bringIn, { separator: true } as MenuItem] : []),
       { heading: 'Sort' },
-      ...POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) })),
+      // Under Scheduled both date sorts are one, the next release first.
+      ...(status === 'scheduled'
+        ? [
+            { label: 'Next release first', checked: byRelease, onSelect: () => setSort('newest') },
+            ...POST_SORTS.filter((s) => s.id === 'title' || s.id === 'order').map((s) => ({
+              label: s.label,
+              checked: sort === s.id,
+              onSelect: () => setSort(s.id)
+            }))
+          ]
+        : POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) }))),
       { separator: true },
       {
         label: 'Show full titles',
@@ -2955,14 +2978,13 @@ export function PostsPanel() {
             )}
           </div>
         )}
-        {rows.length > 0 && (finding || !!groupKey || sort !== 'newest') && (
+        {rows.length > 0 && (finding || !!groupKey || !!sortNote) && (
           // What narrows or orders the list beyond what the filter row shows: the count found, and a sort other than
-          // newest first (chosen in the options menu).
+          // newest first (chosen in the options menu, or the Scheduled view's).
           <p className="posts-count" aria-hidden="true">
             {[
               (finding || groupKey) && `${rows.length} of ${all} ${plural(all)}`,
-              sort !== 'newest' &&
-                `${finding || groupKey ? 'sorted' : 'Sorted'} by ${POST_SORTS.find((s) => s.id === sort)!.label.toLowerCase()}`
+              sortNote && `${finding || groupKey ? 'sorted' : 'Sorted'} by ${sortNote}`
             ]
               .filter(Boolean)
               .join(', ')}
@@ -3002,7 +3024,11 @@ export function PostsPanel() {
             if (!r) return null;
             const entry = collection.entries[r.id];
             const pic = pictureOf(r.id);
-            const when = dated && r.date ? shortDate(r.date, language, { withYear: true }) : null;
+            const when = r.scheduled
+              ? formatScheduledTime(r.publishAt, language, true) || null
+              : dated && r.date
+                ? shortDate(r.date, language, { withYear: true })
+                : null;
             const credits = entryByline(state ?? {}, entry);
             const author = dated && credits ? `By ${credits}` : '';
             const meta = (

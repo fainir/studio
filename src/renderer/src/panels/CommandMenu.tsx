@@ -170,6 +170,8 @@ import { projectWorker, ProjectQueryError } from '../lib/project-worker';
 import { commandSearch } from '../lib/project-worker/queries/command-search';
 import { controlShortcut, type ShortcutId } from '../lib/shortcut-reference';
 import { DEFAULT_SHORTCUTS } from '@shared/shortcuts';
+import { postStatusOf } from '../lib/posts';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode, setContentMode } from '../lib/content-mode';
@@ -233,6 +235,14 @@ const PREVIEW_HELD_COMMANDS: ReadonlySet<string> = new Set([
   'import'
 ]);
 
+/** The badge of an entry the website leaves out, read as the row is drawn so it follows the clock. */
+function entryBadge(state: ProjectState | undefined, collectionId: string, entryId: string): Cmd['status'] {
+  const entry = state?.collections?.[collectionId]?.entries?.[entryId];
+  if (!entry) return undefined;
+  const status = postStatusOf(entry);
+  return status === 'drafts' ? 'Draft' : status === 'scheduled' ? 'Scheduled' : undefined;
+}
+
 interface Cmd {
   id: string;
   label: string;
@@ -273,7 +283,8 @@ interface Cmd {
   /** Left out by Content mode (#2403): kept out of the menu at rest, and listed unavailable, with the way to unlock, when searched for. */
   locked?: boolean;
   /** An entry not yet published, said with the neutral badge. */
-  draft?: boolean;
+  /** An entry kept off the website, said as it is (#6009). */
+  status?: 'Draft' | 'Scheduled';
   run?: () => void;
   /**
    * In place of `run`: selects what it puts on the page or takes the author to, and resolves to that selection (null
@@ -1642,6 +1653,8 @@ export function CommandMenu() {
   // Whether the worker is still looking for what is typed now.
   const pending = searching && !!projectState && listedAnswer?.q !== q;
   const result = listedAnswer?.result ?? NO_ANSWER;
+  // An entry's Scheduled badge goes once its time comes, with the menu open (#5504).
+  const scheduleTick = useScheduleTick();
   const contentRows = useMemo<Cmd[]>(() => {
     // A fold that would hide one match shows it instead.
     const { targets, targetTotal } = result;
@@ -1653,7 +1666,7 @@ export function CommandMenu() {
       detail: t.address,
       // An entry says its collection and address on a line of their own, with its slug when it has no page.
       place: t.entryId ? { head: t.collectionName, address: t.address, tail: t.address || !t.slug ? '' : ` › ${t.slug}` } : undefined,
-      draft: !!t.entryId && !!t.draft,
+      status: t.entryId ? entryBadge(projectState, t.collectionId, t.entryId) : undefined,
       kind: t.entryId ? undefined : t.address ? 'Manage entries' : 'Collection',
       action: t.entryId ? 'Open entry' : 'Open collection list',
       rank: t.rank,
@@ -1674,7 +1687,7 @@ export function CommandMenu() {
         run: () => setContentLimit((n) => n + 24)
       });
     return rows;
-  }, [result, contentLimit]);
+  }, [result, contentLimit, projectState, scheduleTick]);
   // The search the content and section results below were worked out for (the benchmark's `cmdk.results`).
   const foundFor = listedAnswer?.q ?? q;
   const found = useMemo<Cmd[]>(() => {
@@ -2575,7 +2588,7 @@ export function CommandMenu() {
                     {c.icon}
                     {/* A plain status, so the neutral badge, and before the name, as History's Current is: a long name
                         gives way before it does. */}
-                    {c.draft && <span className="badge cmdk-badge">Draft</span>}
+                    {c.status && <span className="badge cmdk-badge">{c.status}</span>}
                     <span className="grow">
                       {c.place && c.placeFirst ? (
                         <>

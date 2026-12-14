@@ -60,7 +60,6 @@ export interface TargetHit {
   collectionName: string;
   address?: string;
   slug?: string;
-  draft?: boolean;
   rank: number;
 }
 
@@ -255,7 +254,6 @@ export function* commandSearch(
       collectionName: m.collectionName,
       ...(m.address !== undefined ? { address: m.address } : {}),
       ...(m.slug !== undefined ? { slug: m.slug } : {}),
-      ...(m.draft !== undefined ? { draft: m.draft } : {}),
       rank
     })),
     targetTotal: matches.length,
