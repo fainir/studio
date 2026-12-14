@@ -447,7 +447,9 @@ export function renderedVisibility(
   const layers = within && !placement ? [] : visibilityStyles(state, n);
   if (within) {
     const around = placedStyles(within.def, within.inst, n.id);
-    layers.push(...(placement ? around.map((l) => (l.tier === 2 ? { ...l, tier: 3 } : l)) : around));
+    // Each component's rules are one block, in the order of their IDs: as strong, the later block's win at every size.
+    const later = placement && within.def.id.localeCompare(n.definitionId) > 0 ? 0.5 : -0.5;
+    layers.push(...(placement ? around.map((l) => ({ ...l, tier: l.tier === 2 ? 3 : l.tier + later })) : around));
     if (within.item) layers.push({ styles: within.item, tier: 9, weaker: present(around.map((l) => l.styles)) });
   }
   return { hiddenAt: visibilityOf(layers).hiddenAt, styles: present(layers.map((l) => l.styles)) };

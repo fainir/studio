@@ -305,12 +305,18 @@ describe('what hides a placement inside a component’s design', () => {
   const grid: ResponsiveStyles = { desktop: { layout: 'grid' } };
   const design = (rootIds: string[], nodes: object, parts = {}) =>
     ({ kind: 'managed', parts, variantAxes: {}, properties: {}, tree: { rootIds, nodes } }) as unknown as ComponentDefinition;
-  const at = (own: { inner?: ResponsiveStyles; node?: ResponsiveStyles; root?: ResponsiveStyles; part?: ResponsiveStyles }) => {
+  const at = (
+    own: { inner?: ResponsiveStyles; node?: ResponsiveStyles; root?: ResponsiveStyles; part?: ResponsiveStyles },
+    outer = 'outer'
+  ) => {
     const nested = { id: 'nest', kind: 'instance', definitionId: 'inner', styles: own.node, overrides: own.root && { root: own.root } };
     const inner = design(['in'], { in: { id: 'in', kind: 'element', children: [], styles: own.inner } });
-    const def = design(['out'], { out: { id: 'out', kind: 'element', children: ['nest'] }, nest: nested }, { cta: { nodeId: 'nest' } });
-    const inst = { id: 'placed', kind: 'instance', definitionId: 'outer', overrides: own.part && { cta: own.part } };
-    return renderedVisibility({ components: { inner, outer: def } } as unknown as ProjectState, nested as unknown as InstanceNode, {
+    const def = {
+      ...design(['out'], { out: { id: 'out', kind: 'element', children: ['nest'] }, nest: nested }, { cta: { nodeId: 'nest' } }),
+      id: outer
+    };
+    const inst = { id: 'placed', kind: 'instance', definitionId: outer, overrides: own.part && { cta: own.part } };
+    return renderedVisibility({ components: { inner, [outer]: def } } as unknown as ProjectState, nested as unknown as InstanceNode, {
       def,
       inst: inst as unknown as InstanceNode
     }).hiddenAt;
@@ -323,5 +329,9 @@ describe('what hides a placement inside a component’s design', () => {
     expect(at({ node: grid, root: hide })).toEqual(['desktop']);
     expect(at({ root: hide, part: grid })).toEqual([]);
     expect(at({ root: grid, part: hide })).toEqual(['desktop']);
+    // As strong, the component written later in the stylesheet wins, whatever the size its rule is for.
+    const all: ResponsiveStyles = { base: { layout: 'grid' } };
+    expect(at({ inner: hide, node: all })).toEqual([]);
+    expect(at({ inner: hide, node: all }, 'earlier')).toEqual(['desktop']);
   });
 });
