@@ -1310,6 +1310,8 @@ export async function wordpressSource(
     // What each recipe it holds a copy of serves and how long it takes (#6224), beside the copy's ingredients.
     const recipe = withRecipeFacts(listMessages.text, recipes);
     const { content } = recipe;
+    /** What of its text is read (all of it, or the parts its layout keeps), which its recipes' notes are for. */
+    let textRead = '';
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
@@ -1367,6 +1369,7 @@ export async function wordpressSource(
       // A layout that shows nothing, its dropped links now named, reads its content as an empty one does.
       if (parts?.every((p) => 'widgets' in p && !p.widgets.length && !p.hidden && p.unkeptLinks)) parts = null;
       if (!parts) {
+        textRead = content;
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {
           // Nothing read at all is never brought as an empty page or post.
@@ -1387,7 +1390,10 @@ export async function wordpressSource(
             : null;
         };
         const budget = { left: MAX_POST_GALLERY_PICTURES };
-        const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
+        const html = (part: string) => {
+          textRead += part;
+          return wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
+        };
         // Its footnotes' shortcodes are read as its text's are. An Elementor layout's widgets are read one by one (#2491),
         // so nothing one leaves open (a comment, a quote) takes the widgets after it; its footnotes are the block editor's,
         // which it has none of.
@@ -1565,8 +1571,7 @@ export async function wordpressSource(
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
       shortcodes: [...report.shortcodes],
-      // An Elementor layout is read in place of the text, and its copy of a recipe with it.
-      notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...(builder === ELEMENTOR ? [] : recipe.notes)],
+      notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...recipe.notes(textRead)],
       ...(hides ? { hides: true as const } : {})
     };
   };

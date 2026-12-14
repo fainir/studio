@@ -23,21 +23,30 @@ export const RECIPE_META_KEYS: readonly string[] = [
   'wprm_total_time'
 ];
 
-/** What a recipe's card shows of it apart from its copy: each with the label the card gives it, and its words. */
-export type RecipeFact = { label: string; text: string };
+/**
+ * What a recipe's card shows of it apart from its copy: each with the label the card gives it, its words, and whether it
+ * is what the recipe serves or a time it takes.
+ */
+export type RecipeFact = { label: string; text: string; kind: 'servings' | 'time' };
 
 /** The longest servings, unit and time label written. */
 const FACT_CHARS = 60;
 
-/** A meta value as plain text on one line, at most `max` characters: empty when it has none. */
+/** A meta value as plain text on one line, at most `max` characters, marked where it was cut: empty when it has none. */
 function plain(meta: PostMeta, key: string, max: number): string {
   const value = meta.get(key)?.trim() ?? '';
   if (!value) return '';
-  return htmlToPlain(value.slice(0, max * 4))
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, max)
-    .trim();
+  const chars = [
+    ...htmlToPlain(value.slice(0, max * 4))
+      .replace(/\s+/g, ' ')
+      .trim()
+  ];
+  return chars.length > max
+    ? `${chars
+        .slice(0, max - 1)
+        .join('')
+        .trimEnd()}…`
+    : chars.join('');
 }
 
 /** A count of something, one or many: `1 hour`, `2 hours`. */
@@ -66,11 +75,11 @@ export function recipeFacts(type: string, meta: PostMeta): RecipeFact[] | null {
   // The plugin keeps 0 for a recipe that names no servings.
   if (servings && !/^0+([.,]0+)?$/.test(servings)) {
     const unit = plain(meta, 'wprm_servings_unit', FACT_CHARS);
-    facts.push({ label: 'Servings', text: unit ? `${servings} ${unit}` : servings });
+    facts.push({ label: 'Servings', text: unit ? `${servings} ${unit}` : servings, kind: 'servings' });
   }
   const time = (key: string, label: string) => {
     const text = recipeTime(meta.get(key));
-    if (text) facts.push({ label, text });
+    if (text) facts.push({ label, text, kind: 'time' });
   };
   time('wprm_prep_time', 'Prep time');
   time('wprm_cook_time', 'Cook time');
@@ -79,64 +88,90 @@ export function recipeFacts(type: string, meta: PostMeta): RecipeFact[] | null {
   return facts;
 }
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Text as HTML in a post's text: never markup, nor a shortcode its reader would read (its brackets as entities). */
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
 
-/** A copy of a recipe in its post's text, from its opening marker to its closing one. */
-const COPY = /(<!--\s*WPRM Recipe\s+(\d{1,20})\s*-->)([\s\S]*?)(<!--\s*End WPRM Recipe\s*-->)/gi;
+/** A copy's opening marker, which names its recipe. */
+const OPEN = /<!--\s*WPRM Recipe\s+(\d{1,20})\s*-->/gi;
+/**
+ * A copy of a recipe in its post's text, from its opening marker to its closing one, never across another copy's opening
+ * marker: one left unclosed is no copy, so the facts of its recipe are never written into the next.
+ */
+const COPY = /(<!--\s*WPRM Recipe\s+(\d{1,20})\s*-->)((?:(?!<!--\s*WPRM Recipe\s)[\s\S])*?)(<!--\s*End WPRM Recipe\s*-->)/gi;
 /** Where in a copy its card showed the facts: before its equipment, ingredients, steps or notes, whichever comes first. */
 const PARTS = /<div\b[^>]*\bclass\s*=\s*["'][^"']*\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
 /** A copy's name. */
 const NAME = /<h\d\b[^>]*\bclass\s*=\s*["'][^"']*\bwprm-fallback-recipe-name\b[^"']*["'][^>]*>([\s\S]*?)<\/h\d>/i;
+/** The longest name a note gives a copy. */
+const NAME_CHARS = 200;
 
 /** Facts joined in words: `a`, `a and b`, `a, b and c`. */
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
+/** What became of each recipe a text holds a copy of, by its ID: its facts written, of these kinds, or its recipe missing. */
+type Copy = { kinds: ReadonlySet<RecipeFact['kind']> } | { missing: string };
+
 /**
  * A post's text with what each recipe it holds a copy of serves and how long it takes written beside its ingredients,
- * from `recipes`, the export's recipes by ID; and the notes that ask the author to check them, and name each copy whose
- * recipe the export leaves out. A text with no copy comes back as it is, with no notes.
+ * from `recipes`, the export's recipes by ID. Its `notes` are for the text read of it, `read` (all of it, or the parts a
+ * layout keeps): they ask the author to check what was written into each copy read, and name each copy read whose recipe
+ * the export doesn't hold. A text with no copy comes back as it is, with no notes.
  */
 export function withRecipeFacts(
   content: string,
   recipes: ReadonlyMap<string, readonly RecipeFact[]>
-): { content: string; notes: string[] } {
-  if (!/<!--\s*WPRM Recipe\s/i.test(content)) return { content, notes: [] };
-  let written = 0;
-  const said = new Set<string>();
-  const missing: string[] = [];
+): { content: string; notes: (read: string) => string[] } {
+  if (!/<!--\s*WPRM Recipe\s/i.test(content)) return { content, notes: () => [] };
+  const copies = new Map<string, Copy>();
   const out = content.replace(COPY, (whole, open: string, id: string, inner: string, close: string) => {
     const facts = recipes.get(id);
     if (!facts) {
-      const name = NAME.exec(inner);
-      missing.push(name ? htmlToPlain(name[1]).replace(/\s+/g, ' ').trim().slice(0, 200) : '');
+      if (!copies.has(id)) {
+        const name = NAME.exec(inner);
+        const words = name
+          ? [
+              ...htmlToPlain(name[1].slice(0, NAME_CHARS * 8))
+                .replace(/\s+/g, ' ')
+                .trim()
+            ]
+          : [];
+        copies.set(id, { missing: words.slice(0, NAME_CHARS).join('').trim() });
+      }
       return whole;
     }
     if (!facts.length) return whole;
-    written++;
-    for (const f of facts) said.add(f.label === 'Servings' ? 'servings' : 'times');
+    if (!copies.has(id)) copies.set(id, { kinds: new Set(facts.map((f) => f.kind)) });
     const html = facts.map((f) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}</p>`).join('');
     const at = PARTS.exec(inner);
     const placed = at ? `${inner.slice(0, at.index)}${html}${inner.slice(at.index)}` : `${inner}${html}`;
     return `${open}${placed}${close}`;
   });
-  const notes: string[] = [];
-  if (written) {
-    const what = listed([...['servings', 'times'].filter((w) => said.has(w))]);
-    notes.push(
-      written === 1
-        ? `Its recipe’s ${what} are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.`
-        : `Its ${written} recipes’ ${what} are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.`
-    );
-  }
-  if (missing.length) {
-    const named = missing.filter(Boolean).map((n) => `“${n}”`);
-    const which =
-      missing.length === 1
+  const notes = (read: string): string[] => {
+    const ids = new Set([...read.matchAll(OPEN)].map((m) => m[1]));
+    const written = [...copies].filter(([id, c]) => ids.has(id) && 'kinds' in c).map(([, c]) => c as Exclude<Copy, { missing: string }>);
+    const missing = [...copies].filter(([id, c]) => ids.has(id) && 'missing' in c).map(([, c]) => (c as { missing: string }).missing);
+    const out: string[] = [];
+    if (written.length) {
+      const kinds = new Set(written.flatMap((c) => [...c.kinds]));
+      const what = listed([...(kinds.has('servings') ? ['servings'] : []), ...(kinds.has('time') ? ['times'] : [])]);
+      out.push(
+        written.length === 1
+          ? `Its recipe’s ${what} are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.`
+          : `Its ${written.length} recipes’ ${what} are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.`
+      );
+    }
+    if (missing.length) {
+      const named = missing.filter(Boolean).map((n) => `“${n}”`);
+      const one = missing.length === 1;
+      const which = one
         ? `Its recipe${named.length ? ` ${named[0]}` : ''}`
         : `${missing.length} of its recipes${named.length ? ` (${listed(named)})` : ''}`;
-    notes.push(
-      `${which} came from WP Recipe Maker, which kept what ${missing.length === 1 ? 'it serves and how long it takes' : 'they serve and how long they take'} apart from the text, and the export leaves ${missing.length === 1 ? 'that recipe' : 'those recipes'} out: add the servings and times by hand if the old site showed them.`
-    );
-  }
+      out.push(
+        `${which} came from WP Recipe Maker, which kept what ${one ? 'it serves and how long it takes' : 'they serve and how long they take'} apart from the text, and the export doesn’t hold ${one ? 'that recipe' : 'those recipes'} (or only in the trash): add the servings and times by hand if the old site showed them.`
+      );
+    }
+    return out;
+  };
   return { content: out, notes };
 }
