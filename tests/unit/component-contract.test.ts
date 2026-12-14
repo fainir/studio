@@ -230,7 +230,7 @@ describe('making a field of the design one each placement fills in', () => {
 
   it('leaves a field a property or list item already fills in alone', () => {
     const hero = forked('hero.split');
-    expect(bindNewProperty(hero.s, hero.def(hero.s), hero.def(hero.s).tree!.nodes.heading, 'text', 'Heading')).toBeNull();
+    expect(bindNewProperty(hero.s, hero.def(hero.s), hero.def(hero.s).tree!.nodes.heading, 'text', 'Opening hours')).toBeNull();
     const grid = forked('features.grid');
     const g = grid.def(grid.s);
     expect(bindNewProperty(grid.s, g, g.tree!.nodes['card-icon'], 'icon', 'Icon')).toBeNull();
@@ -242,7 +242,7 @@ describe('making a field of the design one each placement fills in', () => {
     const def = h.def(s);
     for (let i = Object.keys(def.properties).length; i < 60; i++)
       def.properties[`extra${i}`] = { type: 'string', label: `Extra ${i}`, default: '' };
-    expect(bindNewProperty(s, def, h.node(s, 'n_head01'), 'text', 'Heading')).toBeNull();
+    expect(bindNewProperty(s, def, h.node(s, 'n_head01'), 'text', 'Opening hours')).toBeNull();
   });
 
   it('is one undo step', async () => {
@@ -315,7 +315,7 @@ describe('showing an existing property, and making a field the same everywhere a
     expect((h.node(t, 'n_head01') as TextNode).text).toEqual({ $prop: 'cta', field: 'label' });
     expect(errors(t)).toEqual([]);
     // A field one object field fills in is not fixed in the design either.
-    expect(bindNewProperty(t, h.def(t), h.node(t, 'n_head01'), 'text', 'Heading')).toBeNull();
+    expect(bindNewProperty(t, h.def(t), h.node(t, 'n_head01'), 'text', 'Opening hours')).toBeNull();
   });
 
   it('makes a bound field show its property’s default in every placement, and keeps the property and placement values', () => {
@@ -379,11 +379,43 @@ describe('property names authors can tell apart (#5899)', () => {
     expect(new Set(labels).size).toBe(labels.length);
   });
 
+  it('is refused by the engine too, whoever sends it, while a code component keeps the labels its source gives', () => {
+    const h = heroWithFixedContent();
+    const s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    const def = h.def(s);
+    const hours = Object.keys(def.properties).find((k) => def.properties[k].label === 'Opening hours')!;
+    const add = (label: string) =>
+      applyOperations(s, [
+        { type: 'component.setPropSchema', definitionId: h.defId, prop: 'caption', schema: { type: 'string', label, default: '' } }
+      ]);
+    expect(() => add('opening  HOURS')).toThrow(/already has a property called "Opening hours"/);
+    expect(add('Caption').state.components[h.defId].properties.caption.label).toBe('Caption');
+    // A rename that changes only the label, to another property's: refused, naming the property it would be mistaken for.
+    const other = Object.keys(def.properties).find((k) => k !== hours)!;
+    const rename = (label: string) =>
+      applyOperations(s, [
+        {
+          type: 'component.setPropSchema',
+          definitionId: h.defId,
+          prop: other,
+          schema: { ...(def.properties[other] as unknown as Record<string, unknown>), label }
+        }
+      ]);
+    expect(() => rename(' Opening hours ')).toThrow(new RegExp(`\\("${hours}"\\)`));
+    // A property renamed to its own label in other capitals is not mistaken for itself.
+    expect(applyOperations(s, [renamePropOp(def, hours, 'OPENING HOURS')!]).state.components[h.defId].properties[hours].label).toBe(
+      'OPENING HOURS'
+    );
+  });
+
   it('keeps the menu that shows an existing property free of labels that read the same', () => {
     const h = heroWithFixedContent();
     let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
     // Every new property the form suggests or is typed, for every field, takes a name no other goes by.
-    for (const [id, field] of [['n_btn001', 'label'], ['n_para01', 'text']] as const) {
+    for (const [id, field] of [
+      ['n_btn001', 'label'],
+      ['n_para01', 'text']
+    ] as const) {
       const node = h.node(s, id);
       expect(bindNewProperty(s, h.def(s), node, field, 'Opening hours')).toBeNull();
       s = apply(s, bindNewProperty(s, h.def(s), node, field, suggestedPropLabel(h.def(s), node, field))!.operations);

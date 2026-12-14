@@ -95,6 +95,17 @@ describe('Expose a placed table as a property (#3455)', () => {
     expect(exposeTableProperty(s, h.def(s), h.node(s), 'table', 'Rates')).toBeNull();
   });
 
+  it('refuses a name another property of the design reads as, and suggests a free one (#5899)', () => {
+    const h = designWithTable(RATES);
+    const s = apply(h.s, [
+      { type: 'component.setPropSchema', definitionId: h.design, prop: 'rates', schema: { type: 'string', label: 'Rates', default: '' } }
+    ]);
+    for (const typed of ['Rates', ' rates ', 'RATES']) expect(exposeTableProperty(s, h.def(s), h.node(s), 'table', typed)).toBeNull();
+    const suggested = suggestedTableLabel(h.def(s), h.node(s), h.def(s).properties.rates as unknown as TableProp);
+    expect(suggested.toLowerCase()).not.toBe('rates');
+    expect(exposeTableProperty(s, h.def(s), h.node(s), 'table', 'Rates 2')).not.toBeNull();
+  });
+
   it('then edits the table through the owning property, never the bound placement', () => {
     const h = designWithTable(RATES);
     const s = apply(h.s, exposeTableProperty(h.s, h.def(h.s), h.node(h.s), 'table', 'Rates')!.operations);

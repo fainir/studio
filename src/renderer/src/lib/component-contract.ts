@@ -27,6 +27,7 @@ import { requiredValueProblems } from '@engine/required';
 import { cellWords } from '@shared/table-cells';
 import { axesOf } from '@shared/variants';
 import { toCodeName } from './prop-schema';
+import { freePropLabel as sharedFreeLabel, propLabelClash as sharedLabelClash } from '@shared/prop-labels';
 import type { ContentField } from './design-content';
 import { namedInGroup } from '@shared/site-grid';
 
@@ -94,28 +95,13 @@ export function takenPropNames(state: ProjectState, def: ComponentDefinition): S
   return out;
 }
 
-/** A property's label as two labels are compared: authors can't tell "Heading" from " heading" apart in a list. */
-const labelKey = (label: string) => label.trim().toLowerCase();
+/** The property another property's label would be mistaken for (#5899), other than `except`; see shared/prop-labels. */
+export const propLabelClash = (def: ComponentDefinition, label: string, except?: string): string | null =>
+  sharedLabelClash(def.properties, label, except);
 
-/**
- * The property (its name in the design) another property's label would be mistaken for (#5899): one whose label reads
- * the same, ignoring case and surrounding spaces, other than `except` (the property being renamed). Null when the
- * label is free. Placements list properties by label, and the menu that shows a property offers them by label, so two
- * that read the same can't be told apart there.
- */
-export function propLabelClash(def: ComponentDefinition, label: string, except?: string): string | null {
-  const key = labelKey(label);
-  if (!key) return null;
-  for (const [prop, schema] of Object.entries(def.properties)) if (prop !== except && labelKey(schema.label) === key) return prop;
-  return null;
-}
-
-/** `base`, or the first of "base 2", "base 3"… that no property of the component goes by, other than `except`. */
-export function freePropLabel(def: ComponentDefinition, base: string, except?: string): string {
-  const text = base.trim();
-  if (!propLabelClash(def, text, except)) return text;
-  for (let n = 2; ; n++) if (!propLabelClash(def, `${text} ${n}`, except)) return `${text} ${n}`;
-}
+/** `base`, or the first of "base 2", "base 3"… no property of the component but `except` goes by. */
+export const freePropLabel = (def: ComponentDefinition, base: string, except?: string): string =>
+  sharedFreeLabel(def.properties, base, except);
 
 /** Why a property can't go by this label: another property of the component already does. */
 export function propLabelProblem(def: ComponentDefinition, label: string, except?: string): string | null {
