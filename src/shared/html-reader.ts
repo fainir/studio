@@ -253,9 +253,53 @@ export const LONE_SHORTCODES = new Set([
 ]);
 
 /**
+ * Whether a bracketed tag is a shortcode by its name: it closes somewhere in the text (`closing`), or is one of the usual
+ * lone ones or a plugin's (with _ or -).
+ */
+const namedShortcode = (n: string, closing: ReadonlySet<string>) => closing.has(n) || LONE_SHORTCODES.has(n) || /[_-]/.test(n);
+
+/**
+ * Whether a bracketed tag's form says it is a shortcode (#6128): attributes written as WordPress reads them
+ * (`[table id=1]`, `[listing post_type="property"]`) or a closing slash (`[table /]`). A word in square brackets with
+ * neither (`[sic]`, `[citation needed]`) is prose.
+ */
+const shortcodeForm = (attrs: string) => /^\s+[a-z_][a-z0-9_-]*\s*=|(?:^|\s)\/\s*$/i.test(attrs);
+
+/**
+ * Where a text's tags and comments are, as [start, end) pairs in order: a shortcode's form is read only outside them. A
+ * tag is one only once it closes, its quoted values read whole (an `alt` holding `>` or `<!--`); a `<` in words (`a<b`)
+ * or one whose unquoted part holds a bracket is none.
+ */
+function markupSpans(text: string): number[] {
+  const out: number[] = [];
+  const markup = /<!--[\s\S]*?(?:-->|$)|<\/?[a-z!][^<>"'[\]]*(?:(?:"[^"]{0,4000}"|'[^']{0,4000}')[^<>"'[\]]*)*>/gi;
+  for (const m of text.matchAll(markup)) out.push(m.index, m.index + m[0].length);
+  return out;
+}
+
+/** A Markdown link's address right after its words (`[label](…)`): the words are then no shortcode. */
+const LINK_ADDRESS = /\([^\s()<>]{1,2000}\)/y;
+const linkAddressAt = (text: string, at: number) => {
+  LINK_ADDRESS.lastIndex = at;
+  return LINK_ADDRESS.test(text);
+};
+
+/** Whether `at` falls inside one of `spans` (see markupSpans). */
+function inSpans(spans: number[], at: number): boolean {
+  let lo = 0;
+  let hi = spans.length / 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (spans[mid * 2 + 1] <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < spans.length / 2 && spans[lo * 2] <= at;
+}
+
+/**
  * WordPress shortcodes: [caption] around a picture becomes a figure with its caption, [embed] becomes its address, and
  * every other shortcode is removed (the text it wraps stays) and named in the report. A word in square brackets that
- * is no shortcode ("[sic]") stays as written.
+ * is no shortcode ("[sic]") stays as written (see namedShortcode and shortcodeForm).
  */
 export function readShortcodes(
   html: string,
@@ -264,9 +308,8 @@ export function readShortcodes(
   budget = { left: MAX_POST_GALLERY_PICTURES }
 ): string {
   if (!html.includes('[')) return html;
-  // Names that close somewhere are shortcodes, as are the usual lone ones and plugin names (with _ or -).
+  // Names that close somewhere are shortcodes (see namedShortcode).
   const closing = new Set([...html.matchAll(/\[\/([a-z][a-z0-9_-]{0,40})\]/gi)].map((m) => m[1].toLowerCase()));
-  const isShortcode = (n: string) => closing.has(n) || LONE_SHORTCODES.has(n) || /[_-]/.test(n);
   const note = (n: string) => {
     if (!report.shortcodes.includes(n) && report.shortcodes.length < 20) report.shortcodes.push(n);
   };
@@ -289,10 +332,13 @@ export function readShortcodes(
   // they say (a description with "[audio]" in it) is read as a shortcode.
   // The [audio] and [video] players read as links, whose closing tags close them and are no shortcode removed.
   const players = { audio: 0, video: 0 };
+  let spans: number[] | null = null;
   return text.replace(
     /\[(\/?)([a-z][a-z0-9_-]{0,40})\b((?:[^\]["']|"[^"\][]{0,12000}"|'[^'\][]{0,12000}'){0,12000})\]/gi,
-    (whole, slash: string, name: string, attrs: string) => {
+    (whole, slash: string, name: string, attrs: string, at: number, all: string) => {
       const n = name.toLowerCase();
+      // A shortcode in double brackets (`[[table id=1 /]]`) is WordPress's way of writing one as words: it stays.
+      if (all[at - 1] === '[' && all[at + whole.length] === ']') return whole;
       if (n === 'gallery' && gallery && !slash) return galleryFigures(attrs, gallery, report, budget);
       // An [audio] or [video] player becomes a link to each file it plays (#3876), which the import brings with the post.
       if (n === 'audio' || n === 'video') {
@@ -308,7 +354,13 @@ export function readShortcodes(
           return `<p>${files.map((f) => `<a href="${escapeAttr(f)}">${escapeHtml(fileLabel(f))}</a>`).join(' ')}</p>`;
         }
       }
-      if (!isShortcode(n)) return whole;
+      // A tag known only by its form is one in the text's words: never in a tag's attribute or a comment (a block's
+      // settings), nor a link's words written as Markdown's (`[label mode=x](…)`).
+      if (
+        !namedShortcode(n, closing) &&
+        (slash || !shortcodeForm(attrs) || linkAddressAt(all, at + whole.length) || inSpans((spans ??= markupSpans(all)), at))
+      )
+        return whole;
       note(n);
       return '';
     }
