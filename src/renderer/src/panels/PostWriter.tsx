@@ -4498,6 +4498,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     suppressContentEditableWarning
                     role="textbox"
                     aria-multiline="true"
+                    // Alt+F10 moves to the formatting toolbar, the caret left where it is (#5836).
+                    aria-keyshortcuts="Alt+F10"
                     // The prompt over an empty text that can be written in, drawn while it is blank (watchBlankArticle).
                     aria-placeholder={editable && !projectLocked ? 'Start writing…' : undefined}
                     // Read only (a deleted entry's text, kept to copy): still reached with Tab and selectable.
