@@ -116,6 +116,8 @@ const POST_FOLDERS = [
 const SITE_CONFIG =
   /^(_config\.(ya?ml|toml)|gemfile|hugo\.(toml|ya?ml|json)|config\.(toml|ya?ml|json)|astro\.config\.[cm]?[jt]s|\.eleventy\.[cm]?js|eleventy\.config\.[cm]?[jt]s)$/i;
 
+/** Eleventy's settings file. */
+const ELEVENTY_CONFIG = /^(\.eleventy\.[cm]?js|eleventy\.config\.[cm]?[jt]s)$/i;
 /** A Hugo site's settings file: its folders with an `index.md` are one post each, with that post's own files. */
 const HUGO_CONFIG = /^hugo\.(toml|ya?ml|json)$/i;
 /** Its older name, which other tools use too: Hugo's only when no other generator's settings are there. */
@@ -347,6 +349,8 @@ async function findPostsIn(
 /** The settings a post's old addresses are read from: its own address, then the ones that send visitors to it. */
 const ADDRESS_KEYS = ['url', 'permalink'] as const;
 const REDIRECT_KEYS = ['aliases', 'redirect_from'] as const;
+/** Why a post whose `permalink` is false (Eleventy) is held as a draft. */
+const NO_PAGE = 'its permalink is false, so the old site gave it no page of its own';
 /** The most old addresses one post brings. */
 const MAX_OLD_ADDRESSES = 50;
 
@@ -617,6 +621,10 @@ export async function readMarkdownFolder(
     (rel) => here.has(rel),
     progress && ((n) => progress({ phase: 'folder', done: (looked += n) }))
   );
+  // `permalink: false` is Eleventy's way to give an item no page: Jekyll reads it as its usual address, and Hugo and
+  // Astro have no such setting. So it holds a post back in any folder not known to be one of their sites (#5706).
+  const top = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isFile()).map((e) => e.name);
+  const eleventyPermalinks = top.some((n) => ELEVENTY_CONFIG.test(n)) || !top.some((n) => SITE_CONFIG.test(n));
   if (!found.length)
     throw new Error(
       `${label} has no Markdown posts (.md or .mdx files) in it. Choose the site’s folder, or the folder that holds its posts.`
@@ -843,6 +851,9 @@ export async function readMarkdownFolder(
     const expired = expiryOf(fm.data, fm.unreadable, fm.skipped, today, fm.script);
     if (expired?.reason && !draft) [draft, reason] = [true, expired.reason];
     else if (expired?.note && !draft && date) notes.push(expired.note);
+    // `permalink: false` (Eleventy) keeps an item in its collections with no page of its own: published here it would
+    // get one, so it is held as a draft, and the review says why (#5706).
+    if (eleventyPermalinks && fm.data.permalink === false && !reason) [draft, reason] = [true, NO_PAGE];
     const full = (v: FrontValue | undefined) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20 * FIELD_CHARS) : undefined);
     const summary = full(fm.data.description) ?? full(fm.data.excerpt) ?? full(fm.data.summary);
     let excerpt: string | undefined;

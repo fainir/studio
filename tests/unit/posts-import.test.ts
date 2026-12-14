@@ -17,7 +17,9 @@ import { validateOperation } from '@shared/ops';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { isImageBlock, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import type { EditOperation } from '@shared/ops';
-import { siteHref } from '../../src/generator/llms';
+import { listedDocuments, siteHref } from '../../src/generator/llms';
+import { generateSitemap } from '../../src/generator/sitemap';
+import { generateRssFeed } from '../../src/generator/rss';
 import { pageHeadings, pageIds } from '../../src/generator/checks';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { constants as fsConstants, promises as fsp, realpathSync } from 'node:fs';
@@ -330,6 +332,55 @@ describe('reading a folder of Markdown posts', () => {
     expect(by['Wide int'].draft).toBe(true);
     for (const t of ['Regular', 'List only', 'List alone', 'Toml link', 'Nested', 'Note', 'Params'])
       expect([t, by[t].draft]).toEqual([t, false]);
+  });
+
+  it('holds Eleventy content with permalink: false as a draft, saying why, so it gets no page of its own (#5706)', async () => {
+    const dir = mdFolder({
+      'eleventy.config.js': 'export default function () {}\n',
+      'content/posts/control.md': '---\ntitle: Control\ndate: 2025-06-01\npermalink: /news/control/\n---\nPublic story. MARKER-CONTROL',
+      'content/posts/hidden.md': '---\ntitle: Not a page\ndate: 2025-06-02\npermalink: false\n---\nInternal story. MARKER-NO-PERMALINK',
+      'content/posts/draft.md': '---\ntitle: Explicit draft\ndate: 2025-06-03\ndraft: true\n---\nDraft story.',
+      'content/posts/both.md': '---\ntitle: Both\ndate: 2025-06-04\ndraft: true\npermalink: false\n---\nBoth story.',
+      'content/posts/unpublished.md': '---\ntitle: Unpublished\ndate: 2025-06-05\npublished: false\n---\nJekyll draft.'
+    });
+    const source = await readMarkdownFolder(dir, {});
+    const by = Object.fromEntries(source.posts.map((p) => [p.title, p]));
+    const noPage = 'its permalink is false, so the old site gave it no page of its own';
+    expect(['Control', 'Not a page', 'Explicit draft', 'Both', 'Unpublished'].map((t) => [t, by[t].draft, by[t].draftReason])).toEqual([
+      ['Control', false, undefined],
+      ['Not a page', true, noPage],
+      ['Explicit draft', true, undefined],
+      ['Both', true, noPage],
+      ['Unpublished', true, undefined]
+    ]);
+    expect(by.Control.oldAddresses).toEqual(['/news/control/']);
+    expect(by['Not a page'].oldAddresses).toBeUndefined();
+    // The review says why before anything is imported.
+    const plan = planPostImport(site(), source, '2026-11-24');
+    expect(postImportPreview('r', plan).posts.find((p) => p.title === 'Not a page')).toMatchObject({ draft: true, draftReason: noPage });
+    // The exported website has only the control post: no page, sitemap entry, feed item or llms.txt line for the rest.
+    const { after } = commit(site(), source);
+    const live = publishedState({ ...after, site: { ...after.site, baseUrl: 'https://example.com' } });
+    expect(Object.values(live.collections.posts.entries).map((e) => e.title)).toEqual(['Control']);
+    const sitemap = generateSitemap(live) ?? '';
+    expect(sitemap).toContain('/blog/control/');
+    expect(sitemap).not.toMatch(/not-a-page|hidden|both/);
+    const rss = generateRssFeed(live) ?? '';
+    expect(rss).toContain('MARKER-CONTROL');
+    expect(rss).not.toContain('MARKER-NO-PERMALINK');
+    const listed = JSON.stringify(listedDocuments(live));
+    expect(listed).toContain('Control');
+    expect(listed).not.toContain('Not a page');
+  });
+
+  it('publishes a Jekyll or Hugo post with permalink: false, which those generators give a page (#5706)', async () => {
+    const post = '---\ntitle: Kept\ndate: 2025-06-02\npermalink: false\n---\nText.';
+    const jekyll = await readMarkdownFolder(mdFolder({ '_config.yml': 'title: Site\n', '_posts/2025-06-02-kept.md': post }), {});
+    const hugo = await readMarkdownFolder(mdFolder({ 'hugo.toml': 'title = "Site"\n', 'content/posts/kept.md': post }), {});
+    expect([jekyll, hugo].map((s) => s.posts.map((p) => [p.title, p.draft, p.draftReason]))).toEqual([
+      [['Kept', false, undefined]],
+      [['Kept', false, undefined]]
+    ]);
   });
 
   it("reads the dates Astro's blog starter writes, and other dates written in words, as the day they name (#3655)", async () => {
