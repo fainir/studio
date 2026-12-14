@@ -7,7 +7,7 @@ import type { ProjectState } from '@shared/types';
 import type { RichPages } from '@shared/richtext';
 import { linkFromTarget, linkToTarget } from '@shared/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
-import { entryLinkHint, richLinkEntries, shownLinkTarget } from '../../src/renderer/src/lib/rich-link-entries';
+import { entryLinkHint, richLinkEntries, richLinkTables, shownLinkTarget } from '../../src/renderer/src/lib/rich-link-entries';
 import { run, seoSite } from './fixtures/seo-site';
 
 const site = (): ProjectState =>
@@ -66,7 +66,13 @@ describe('a link to an entry in a rich text field (#6297)', () => {
     expect(entryLinkHint('en_spring', s)).toBe(`Goes to “Spring pottery classes” at ${spring.route}, in ${spring.collection}.`);
     const draft = entryLinkHint('en_mug', s)!;
     expect(draft).toContain('“Blue breakfast mug”');
-    expect(draft).toContain('a draft');
+    expect(draft).toContain('a draft the website leaves out: while anything published links to it, the website export stops');
     expect(entryLinkHint('en_gone', s)).toBeUndefined();
+  });
+
+  it('reads destinations against tables worked out once per version of the project', () => {
+    const s = site();
+    expect(richLinkTables(s)).toBe(richLinkTables(s));
+    expect(richLinkEntries(s)).toBe(richLinkEntries(s));
   });
 });

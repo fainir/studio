@@ -35,7 +35,7 @@ import { LinkCountControls } from './LinkCountControls';
 import { getState, markDraft, useStore, type PendingEdit } from '../store';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
-import { entryLinkHint, richLinkEntries, shownLinkTarget } from '../lib/rich-link-entries';
+import { entryLinkHint, richLinkEntries, richLinkTables, shownLinkTarget } from '../lib/rich-link-entries';
 import { linkableLabel } from '../lib/linkable-entries';
 import './RichTextField.css';
 
@@ -262,6 +262,11 @@ interface LinkDraft {
   /** The destination when the field opened, and as typed since. */
   from: string;
   target: string;
+  /**
+   * The destination as the text holds it when the field opened. A link to an entry is shown by the entry's address
+   * (from) but goes to the entry: while that is untouched, it is the stored one that is read and applied (#6297).
+   */
+  stored: string;
   /** What the link says about a web address when the field opened, and as ticked since. */
   fromRel: LinkRel[];
   rel: LinkRel[];
@@ -283,6 +288,9 @@ interface LinkDraft {
  * Whether a link can open a new tab: one that takes a visitor to a page, or a file opened in the browser (#6192). Mail
  * and phone links open their own apps, and a download opens nothing.
  */
+/** The destination as Apply takes it: the stored one while the shown one is untouched (LinkDraft.stored). */
+const typedTarget = (l: LinkDraft): string => (l.stored && l.target.trim() === l.from ? l.stored : l.target);
+
 const tabbed = (l: LinkValue | null): boolean =>
   !!l &&
   (l.type === 'page' ||
@@ -540,7 +548,8 @@ export function RichTextField({
       const f = linkAt(before, pages);
       if (!f) return;
       // A link to an entry is shown by the entry's address, which Apply reads back to the same entry (#6297).
-      const target = f.kind === 'link' ? shownLinkTarget(f.tokens[0].target, getState().snapshot?.state, pages) : '';
+      const stored = f.kind === 'link' ? f.tokens[0].target : '';
+      const target = shownLinkTarget(stored, getState().snapshot?.state, pages);
       const rel = f.kind === 'link' ? f.tokens[0].rel : [];
       const newTab = f.kind === 'link' && f.tokens[0].newTab;
       const count = f.kind === 'link' ? f.tokens[0].count : undefined;
@@ -553,6 +562,7 @@ export function RichTextField({
         label: said,
         from: target,
         target,
+        stored,
         fromRel: rel,
         rel,
         fromNewTab: newTab,
@@ -634,7 +644,7 @@ export function RichTextField({
     // An entry's page or a term's archive by its address too, as the page reads its links back (#2278).
     const to =
       typedLink(target, pages) ??
-      (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live), linkRoutes(live)) : null);
+      (live ? linkFromTarget(target, pages, false, undefined, richLinkTables(live).indexes, richLinkTables(live).routes) : null);
     // A download only of a file the library has now (#3876): a token for another is no destination.
     return to?.type === 'document' &&
       !(live && Object.hasOwn(live.assets.assets, to.target) && isLinkedFileKind(live.assets.assets[to.target].kind))
@@ -650,7 +660,7 @@ export function RichTextField({
         error: link.existing ? 'Type where the link goes, or press Remove link to take it off.' : 'Type where the link goes.'
       });
     // A collection's index is stored, and written, by the collection.
-    const to = destination(link.target);
+    const to = destination(typedTarget(link));
     // An event name that cannot be used is said beside it, and applies nothing until it is fixed: while the link is one
     // that can be counted, so the name is still shown.
     if (to && countable(to.type) && countProblem(link.count)) return;
@@ -755,7 +765,7 @@ export function RichTextField({
   // Pages and entries to choose from while the destination could be one.
   const listed = pageChoices.length + entryChoices.length > 0 && (!typed || typed.type === 'page');
   // Where the link would go if applied now, as Apply reads it: offered a new tab only when that is a page or an opened file.
-  const goes = link ? destination(link.target) : null;
+  const goes = link ? destination(typedTarget(link)) : null;
   const opensTab = tabbed(goes);
   // A destination that goes to an entry says which one, and whether the website leaves it out.
   const entryHint = goes?.type === 'entry' ? entryLinkHint(goes.target, live) : undefined;
