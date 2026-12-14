@@ -402,7 +402,7 @@ describe('the size of a Help result', () => {
         const out = await read({ section, ...(part ? { part } : {}) });
         const content = out.content as { text: string; nextPart?: number };
         expect(helpCost(JSON.stringify(content))).toBeLessThanOrEqual(HELP_READ_TOKENS);
-        expect(content.text.isWellFormed()).toBe(true);
+        expect(content.text).not.toMatch(/\p{Cs}/u);
         expect(sourceOf(out)).toEqual({ ref: 'guide.page#part-10' });
         whole += content.text;
         part = content.nextPart;
