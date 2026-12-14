@@ -11,7 +11,7 @@ import type {
   PropSchema
 } from '@shared/types';
 import { propBindingValue } from '@shared/bindings';
-import { ENTRY_QUERY_PROPS, entryQuery, feedLimit, feedRows } from '@shared/entry-feed';
+import { ENTRY_QUERY_PROPS, entryQuery, feedLimit, feedRows, placedQuery } from '@shared/entry-feed';
 import { isBinding, isEntryBinding, refKey } from '@shared/types';
 import { displayName, enclosingRepeatProp, findParent, isEmptyLayout } from '@engine/tree';
 import { definitionRole } from '@engine/insert-role';
@@ -221,15 +221,20 @@ export function placedFeedRows(
   owner: OwnerRef | undefined,
   properties: Record<string, PropSchema>,
   props: Record<string, unknown>,
-  sample?: { entryId: string | null; nodeId: string }
+  sample?: { entryId: string | null; nodeId: string },
+  nodeId?: string
 ): Array<Record<string, unknown>> {
   const query = entryQuery(properties, props);
   if (schema.feed === 'entries' && owner?.kind === 'template') {
     const entry = { collectionId: owner.id, entryId: '' };
     // On the entry the canvas shows the layout on (`sample`, the placement's node there): exactly that page's rows,
-    // what the placement reads of the entry read for it.
+    // what the placement reads of the entry read for it, less what the feeds above it list there when it asks to.
     const shown = sample?.entryId ? sampleQuery(state, owner.id, sample.entryId, sample.nodeId, properties) : undefined;
-    if (shown) return feedRows(state, schema, { entry: { ...entry, entryId: sample!.entryId! }, query: shown });
+    if (shown) {
+      const here = { ...entry, entryId: sample!.entryId! };
+      const tree = query.skipShown ? sampleTree(state, owner.id, here.entryId) : undefined;
+      return feedRows(state, schema, { entry: here, query: placedQuery(state, tree, sample!.nodeId, shown, { entry: here }) });
+    }
     // A filter read from each entry can show any of the collection's entries on one page or another (and a collection
     // read from each entry, any collection's).
     const bound = (k: string) => isEntryBinding(props[k]);
@@ -244,10 +249,21 @@ export function placedFeedRows(
       const ids = bound('collection') ? Object.keys(state.collections ?? {}).sort() : [query.collection];
       return ids.flatMap((collection) => feedRows(state, { feed: 'entries' }, { entry, query: { collection, ...widened } }));
     }
-    const limit = Math.min(feedLimit(schema), query.count ?? Infinity);
-    return feedRows(state, { feed: 'entries' }, { entry, query: { ...query, count: Number.isFinite(limit) ? limit + 1 : undefined } });
+    // One more, and as many again as the feeds above it list where it leaves those out: what any page can reach.
+    const above = query.skipShown && nodeId ? placedQuery(state, treeFor(state, owner), nodeId, query, { entry }).except?.length : 0;
+    const limit = Math.min(feedLimit(schema), query.count ?? Infinity) + 1 + (above ?? 0);
+    return feedRows(state, { feed: 'entries' }, { entry, query: { ...query, count: Number.isFinite(limit) ? limit : undefined } });
   }
-  return feedRows(state, schema, { query });
+  // On a page, less what the feeds placed above it there list when it asks to (#5748).
+  const tree = query.skipShown && owner && owner.kind !== 'component' ? treeFor(state, owner) : undefined;
+  return feedRows(state, schema, { query: placedQuery(state, tree, nodeId, query) });
+}
+
+/** A collection's layout as it is shown on entry `entryId`: its reads of the entry read for it. */
+export function sampleTree(state: ProjectState, collectionId: string, entryId: string): NodeTree | undefined {
+  const collection = own(state.collections ?? {}, collectionId);
+  const entry = collection ? own(collection.entries, entryId) : undefined;
+  return collection && entry ? materializeTemplate(state, collection, entry, entryNeighbours(state, collectionId, entryId)) : undefined;
 }
 
 /** What a layout's placement `nodeId` chose, as the layout is shown on entry `entryId`: its reads of the entry read for it. */
@@ -258,10 +274,8 @@ export function sampleQuery(
   nodeId: string,
   properties: Record<string, PropSchema>
 ) {
-  const collection = own(state.collections ?? {}, collectionId);
-  const entry = collection ? own(collection.entries, entryId) : undefined;
-  if (!collection || !entry) return undefined;
-  const n = own(materializeTemplate(state, collection, entry, entryNeighbours(state, collectionId, entryId)).nodes, nodeId);
+  const tree = sampleTree(state, collectionId, entryId);
+  const n = tree ? own(tree.nodes, nodeId) : undefined;
   return n?.kind === 'instance' ? entryQuery(properties, n.props as Record<string, unknown>) : undefined;
 }
 
@@ -899,6 +913,9 @@ function idsOf(items: unknown): string[] | undefined {
   return items.flatMap((i) => (i === null || i === undefined ? [] : [String((i as { id?: unknown }).id)]));
 }
 
+/** The placement a reference is inside when that is placed on its owner's tree itself, not inside a design: its node ID. */
+const topPlacement = (ref: ElementRef): string | undefined => (ref.instancePath.length === 1 ? ref.instancePath[0] : undefined);
+
 /** The trees components are placed in: every page, the shared header and footer, and every component's design. */
 function allTrees(state: ProjectState): NodeTree[] {
   const shell = [state.site.shell.header, state.site.shell.footer];
@@ -931,9 +948,15 @@ function selectableItemIds(state: ProjectState, ref: ElementRef, r: ReturnType<t
   if (connected) return [...connected.map((row) => row.id as string), ...layoutMayShow(state, ref.owner, def, r.instance!, list)];
   if (schema.feed) {
     if (design) return undefined;
-    return placedFeedRows(state, schema, ref.owner, def.properties, r.instance!.props as Record<string, unknown>).map(
-      (row) => row.id as string
-    );
+    return placedFeedRows(
+      state,
+      schema,
+      ref.owner,
+      def.properties,
+      r.instance!.props as Record<string, unknown>,
+      undefined,
+      topPlacement(ref)
+    ).map((row) => row.id as string);
   }
   const stored = (n: InstanceNode) => {
     const v = own(n.props as Record<string, unknown>, list);
@@ -1024,7 +1047,8 @@ export function itemStep(
       ref.owner,
       placed[0].def.properties,
       placed[0].props,
-      ref.owner.kind === 'template' && sample ? { entryId: sample.entryId, nodeId: ref.instancePath[0] } : undefined
+      ref.owner.kind === 'template' && sample ? { entryId: sample.entryId, nodeId: ref.instancePath[0] } : undefined,
+      ref.instancePath[0]
     );
   } else {
     // A list passed down from the component around it is read where it is set.
@@ -1652,7 +1676,9 @@ export function shownValue(state: ProjectState, ref: ElementRef, bound: unknown)
   const itemId = ref.itemPath?.[ref.itemPath.length - 1];
   // A computed list shows the row of the entry the card is.
   if (schema?.type === 'list' && schema.feed) {
-    const row = placedFeedRows(state, schema, ref.owner, r.def!.properties, props).find((x) => x.id === itemId);
+    const row = placedFeedRows(state, schema, ref.owner, r.def!.properties, props, undefined, topPlacement(ref)).find(
+      (x) => x.id === itemId
+    );
     return row?.[bound.$item];
   }
   const items = list ? (Object.hasOwn(props, list) ? props[list] : schema?.default) : undefined;

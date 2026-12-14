@@ -5,11 +5,23 @@
  * properties, read by name: `collection` (a collection's ID; empty for the one whose entry's page it is on, else the
  * blog, else the first), `category` and `tag` (a term of the collection's `categories` or `tags`, by ID or label;
  * empty for every entry), `entry` (one entry of the collection pinned by its ID, shown in place of the automatic
- * choice; empty for automatic) and `count` (how many at most). On an entry's page it leaves that entry out, so a
- * "Related posts" strip never lists the post it is under. Drafts are never listed. Nothing here runs in the exported
- * site.
+ * choice; empty for automatic), `count` (how many at most) and `skipShown` (true to leave out the entries the feeds
+ * placed above it on the same page list, filling the count with others: a "Latest articles" grid under a Featured post
+ * that never repeats its lead, #5748). On an entry's page it leaves that entry out, so a "Related posts" strip never
+ * lists the post it is under. Drafts are never listed. Nothing here runs in the exported site.
  */
-import type { Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListProp, PropSchema, ProjectState } from './types';
+import type {
+  Collection,
+  CollectionFieldSchema,
+  EntryDoc,
+  GraphNode,
+  ImageValue,
+  LinkValue,
+  ListProp,
+  NodeTree,
+  PropSchema,
+  ProjectState
+} from './types';
 import {
   POSTS_COLLECTION_ID,
   collectionKind,
@@ -23,7 +35,10 @@ import {
 import { cardPicture, entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
 
 /** The properties a placement of an entry feed chooses its entries with. */
-export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count'] as const;
+export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count', 'skipShown'] as const;
+
+/** The property a placement of an entry feed asks with to leave out the entries the feeds placed above it list (#5748). */
+export const SKIP_SHOWN_PROP = 'skipShown';
 
 /** What an entry feed shows: one collection's entries, optionally of one category and one tag, and at most `count`. */
 export interface EntryQuery {
@@ -40,6 +55,13 @@ export interface EntryQuery {
   entry?: string;
   /** How many entries at most; undefined for no limit of the placement's own. */
   count?: number;
+  /**
+   * Leave out the entries the feeds placed above this one on its page list (#5748): `except` holds them where the page
+   * is known (placedQuery). A pinned entry is shown whatever it says.
+   */
+  skipShown?: true;
+  /** Entries by ID the feed leaves out, filling its count with others: those the feeds above it list (placedQuery). */
+  except?: readonly string[];
 }
 
 /** Where an entry feed renders. */
@@ -103,18 +125,27 @@ export function entryQuery(properties: Record<string, PropSchema>, props: Record
   const count = typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
   // Only a feed that offers a pin reads one: another's `entry` (a stray value) leaves its automatic choice alone.
   const entry = own(properties, 'entry')?.type === 'string' ? text('entry') : '';
+  // Likewise only a feed that offers to leave out what is shown above it does so; a value bound from further out is unset.
+  const skip = own(properties, SKIP_SHOWN_PROP)?.type === 'boolean' ? own(props, SKIP_SHOWN_PROP) : undefined;
+  const skipShown =
+    typeof skip === 'boolean' ? skip : (own(properties, SKIP_SHOWN_PROP) as { default?: unknown } | undefined)?.default === true;
   return {
     collection: text('collection'),
     category: text('category'),
     tag: text('tag'),
     ...(entry ? { entry } : {}),
-    ...(count !== undefined ? { count } : {})
+    ...(count !== undefined ? { count } : {}),
+    ...(skipShown ? { skipShown: true as const } : {})
   };
 }
 
 /** A stable key for a query and a limit, for handing rows to a design and for caching them. */
 export function entryQueryKey(query: EntryQuery, max?: number): string {
-  return JSON.stringify([query.collection, query.category, query.tag, query.entry ?? '', query.count ?? null, max ?? null]);
+  const key: unknown[] = [query.collection, query.category, query.tag, query.entry ?? '', query.count ?? null, max ?? null];
+  // The entries left out make another list, named only when there are some (a design's feeds, read back by
+  // codeEntryQueries, never leave any out).
+  if (query.except?.length) key.push([...query.except].sort());
+  return JSON.stringify(key);
 }
 
 /**
@@ -280,13 +311,74 @@ export function listedEntries(
   // A term the collection does not have matches nothing, rather than every entry.
   if ((query.category && !categories.length) || (query.tag && !tags.length)) return { collection, entries: [] };
   const except = place.entry?.entryId;
+  // Those the feeds above it list, which it leaves out to show others in their place (#5748).
+  const shown = query.except?.length ? new Set(query.except) : undefined;
   const entries = publishedEntries(state, collection).filter(
     (e) =>
       e.id !== except &&
+      !shown?.has(e.id) &&
       (!categories.length || categories.some((t) => hasTerm(e, 'categories', t))) &&
       (!tags.length || tags.some((t) => hasTerm(e, 'tags', t)))
   );
   return { collection, entries: Number.isFinite(limit) ? entries.slice(0, limit) : entries };
+}
+
+/** The nodes of a tree in the order the page shows them: each before what it holds, a placement's slots in order. */
+function* treeOrder(tree: NodeTree): Generator<GraphNode> {
+  const seen = new Set<string>();
+  const stack = [...(Array.isArray(tree.rootIds) ? tree.rootIds : [])].reverse();
+  while (stack.length) {
+    const id = stack.pop()!;
+    const n = typeof id === 'string' && !seen.has(id) ? own(tree.nodes, id) : undefined;
+    if (!n) continue;
+    seen.add(id);
+    yield n;
+    const inside: unknown[] = [];
+    if ('children' in n && Array.isArray(n.children)) inside.push(...n.children);
+    if (n.kind === 'instance' && n.slots && typeof n.slots === 'object')
+      for (const ids of Object.values(n.slots)) if (Array.isArray(ids)) inside.push(...ids);
+    for (let i = inside.length - 1; i >= 0; i--) if (typeof inside[i] === 'string') stack.push(inside[i] as string);
+  }
+}
+
+/**
+ * The entries the entry feeds placed in `tree` before `nodeId` list, in the order the page shows them (#5748): a
+ * Featured post's lead, an earlier Posts section's cards, each as it lists them where the page is (`place`), itself
+ * leaving out what is shown above it when it asks to. Feeds inside a design are its own and are not counted. Empty
+ * when `nodeId` is not in the tree.
+ */
+export function entriesShownAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: Pick<FeedPlace, 'entry'> = {}): string[] {
+  const shown: string[] = [];
+  for (const n of treeOrder(tree)) {
+    if (n.id === nodeId) return shown;
+    const def = n.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
+    if (!def || n.kind !== 'instance') continue;
+    for (const schema of Object.values(def.properties ?? {})) {
+      if (schema?.type !== 'list' || schema.feed !== 'entries') continue;
+      const limit = feedLimit(schema);
+      const base = entryQuery(def.properties, (n.props ?? {}) as Record<string, unknown>);
+      const query = base.skipShown && shown.length ? { ...base, except: [...shown] } : base;
+      for (const e of listedEntries(state, query, place, Number.isFinite(limit) ? limit : undefined).entries)
+        if (!shown.includes(e.id)) shown.push(e.id);
+    }
+  }
+  return [];
+}
+
+/**
+ * What a placement `nodeId` of an entry feed in `tree` shows: `query`, with the entries the feeds above it list left
+ * out when it asks to (`skipShown`, #5748). Without the tree (a feed inside a design), as it is.
+ */
+export function placedQuery(
+  state: ProjectState,
+  tree: NodeTree | undefined,
+  nodeId: string | undefined,
+  query: EntryQuery,
+  place: Pick<FeedPlace, 'entry'> = {}
+): EntryQuery {
+  if (!query.skipShown || query.entry || !tree || !nodeId) return query;
+  const except = entriesShownAbove(state, tree, nodeId, place);
+  return except.length ? { ...query, except } : query;
 }
 
 /** One entry as a feed's row. */

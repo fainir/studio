@@ -10,7 +10,7 @@ import { TABLE_LIMITS } from '@engine/table';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { requiredHint } from '@shared/required';
 import { MAX_FILE_URL } from '@shared/video';
-import { listsEntries } from '@shared/entry-feed';
+import { listsEntries, SKIP_SHOWN_PROP } from '@shared/entry-feed';
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -328,13 +328,24 @@ export function writableProp(s: PropSchema): boolean {
 const PINNED_ENTRY =
   'Pinned entry: the entryId (en_…, from list_collection_entries) of one published entry of the chosen collection to show in place of the automatic choice, whatever the category and tag; "" for automatic.';
 
+/** An entry feed's `skipShown` property, for the model (#5748). */
+const SKIP_SHOWN =
+  "Leave out entries shown above: true to leave out the entries the post sections placed above this one on the same page list (a Featured post's lead, say), filling the count with the next ones instead.";
+
 export function propsJsonSchema(def: Pick<ComponentDefinition, 'properties'>): JsonSchema {
   const properties: Record<string, JsonSchema> = {};
   const pins = listsEntries(def);
+  const told = (k: string, s: PropSchema) =>
+    pins && k === 'entry' && s.type === 'string'
+      ? PINNED_ENTRY
+      : pins && k === SKIP_SHOWN_PROP && s.type === 'boolean'
+        ? SKIP_SHOWN
+        : undefined;
   for (const [k, s] of Object.entries(def.properties))
-    if (writableProp(s))
-      properties[k] =
-        pins && k === 'entry' && s.type === 'string' ? { ...propJsonSchema(s), description: PINNED_ENTRY } : propJsonSchema(s);
+    if (writableProp(s)) {
+      const description = told(k, s);
+      properties[k] = description ? { ...propJsonSchema(s), description } : propJsonSchema(s);
+    }
   return { type: 'object', properties, additionalProperties: false };
 }
 
