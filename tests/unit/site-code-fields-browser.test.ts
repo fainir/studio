@@ -155,6 +155,19 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByRole('textbox', { name: 'Site ID' }).count()).toBe(0);
   });
 
+  it('keeps the data key alone out of Ahrefs’ snippet pasted whole (#5757)', async () => {
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Ahrefs Web Analytics' }).click();
+    const key = page.getByRole('textbox', { name: 'Data key' });
+    await key.fill('YOUR_DATA_KEY');
+    await page.keyboard.press('Enter');
+    expect(await page.getByRole('alert').textContent()).toMatch(/An Ahrefs data key is/);
+    expect(await patches()).toEqual([]);
+    await key.fill('<script src="https://analytics.ahrefs.com/analytics.js" data-key="1Dzcrz0P33jiAmdWB+YnVg" async></script>');
+    await page.keyboard.press('Enter');
+    expect(await patches()).toEqual([{ integrations: { ahrefs: { dataKey: '1Dzcrz0P33jiAmdWB+YnVg' } } }]);
+  });
+
   it('changes an added integration’s ID as it is left, and removes it with Remove', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
     // Its summary says it is set up, with what, and whether it sets cookies; where the code goes is said once, over the list.

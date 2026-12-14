@@ -118,7 +118,7 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
-const SERVICES = (Object.keys(SETTINGS) as CoveredId[]).filter((id) => !ONLY || id === ONLY);
+const SERVICES = (Object.keys(SETTINGS) as CoveredId[]).filter((id) => ONLY === undefined || id === ONLY);
 assert.ok(SERVICES.length, `--service names one of ${Object.keys(SETTINGS).join(', ')}`);
 
 function step(what: string): void {
@@ -528,7 +528,8 @@ async function openSite(
       if (ledger.closed) errors.push(`before the visitor agreed: ${url.href}`);
       if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
-      if (service === 'ahrefs') ledger.reports.push(json(request));
+      if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
+      else if (service === 'ahrefs') ledger.reports.push(json(request));
       return route.fulfill({
         status: url.host.includes('umami') ? 200 : 204,
         contentType: 'application/json',
@@ -828,7 +829,7 @@ async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<
   const { context, tab, ledger, errors } = await openSite(browser, root, 'ahrefs', scripts, undefined, async (route, url) => {
     if (url.origin === ORIGIN && url.pathname.startsWith('/_app/') && url.pathname.endsWith('.js')) await held;
     const ours = url.href === FORM_SERVICE;
-    if (ours) messages++;
+    if (ours && route.request().method() === 'POST') messages++;
     if (!ours && url.host !== 'away.test' && !url.pathname.endsWith('/menu.pdf')) return false;
     await route.fulfill({
       status: ours ? status : 200,
@@ -839,9 +840,18 @@ async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<
     return true;
   });
   /** What has been recorded besides pages, once nothing more is on its way. */
-  const events = async () => {
+  const recorded = () => ledger.reports.filter((e) => e.n !== 'pageview');
+  const events = async (count: number) => {
+    const end = Date.now() + 20_000;
+    while (recorded().length < count && Date.now() < end) await tab.waitForTimeout(200);
     await settled(tab, ledger, 0);
-    return ledger.reports.filter((e) => e.n !== 'pageview').map((e) => [e.n, JSON.parse(String(e.p))]);
+    return recorded().map((e) => [e.n, JSON.parse(String(e.p))]);
+  };
+  /** Waits until the form's service has heard `count` messages and the form has its answer. */
+  const answered = async (count: number) => {
+    const end = Date.now() + 20_000;
+    while (messages < count && Date.now() < end) await tab.waitForTimeout(100);
+    await tab.locator('form[data-keep-draft][aria-busy="false"]').waitFor();
   };
   const link = async (name: string) => {
     const opened = context.waitForEvent('page');
@@ -860,7 +870,12 @@ async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<
   ledger.closed = consent;
   await tab.goto(`${ORIGIN}/`, { waitUntil: 'commit' });
   await tab.locator('form[data-keep-draft]').waitFor();
-  if (!consent) await counted(tab, ledger, 1);
+  // Ahrefs' script marks a form as it adds its listener, which is later than its first pageview.
+  if (!consent)
+    await tab.waitForFunction(() => {
+      const form = (globalThis as unknown as InPage).document.querySelector('form[data-keep-draft]');
+      return (form as unknown as Record<string, unknown> | null)?.AhrefsAnalytics_submit_tracked === true;
+    });
   start();
   await tab.locator('form[data-keep-draft][novalidate]').waitFor();
   // Two links the author chose to count, as the site's Link writes one: to another site, and to a file of the site's own.
@@ -884,33 +899,46 @@ async function ahrefsEventsWalk(browser: Browser, root: string, scripts: Record<
     await link('Our menu');
     await fill();
     await send();
+    await answered(1);
     await settled(tab, ledger, 0);
     assert.equal(messages, 1, `ahrefs, ${when}: the message went`);
     assert.deepEqual(ledger.requests, [], `ahrefs, ${when}: nothing of it before the visitor agrees`);
     ledger.closed = false;
     await tab.locator('[data-so-consent="accept"]').click();
     await counted(tab, ledger, 1);
-    assert.deepEqual(await events(), [], `ahrefs, ${when}: nothing from before the visitor agreed is sent once they do`);
+    assert.deepEqual(await events(0), [], `ahrefs, ${when}: nothing from before the visitor agreed is sent once they do`);
     messages = 0;
     status = 500;
   }
   const want: unknown[] = [];
   await link('Book a table');
   want.push(['x-link-click', { href: 'https://away.test/book' }]);
-  assert.deepEqual(await events(), want, `ahrefs, ${when}: a counted link to another site is recorded once, by Ahrefs itself`);
+  assert.deepEqual(await events(want.length), want, `ahrefs, ${when}: a counted link to another site is recorded once, by Ahrefs itself`);
   await link('Our menu');
   // Ahrefs' own record of a click within the site is none its reports list: the author's event is the one they see.
   want.push(['Menu', { url: `${ORIGIN}/menu.pdf` }], ['x-link-click', { href: `${ORIGIN}/menu.pdf` }]);
-  assert.deepEqual(await events(), want, `ahrefs, ${when}: a counted file is recorded by its name`);
+  // The two leave by different ways, so either may come first.
+  const clicks = (await events(want.length)).sort(
+    (a, b) => Number(a[1].href?.endsWith('/menu.pdf') ?? false) - Number(b[1].href?.endsWith('/menu.pdf') ?? false)
+  );
+  assert.deepEqual(clicks, want, `ahrefs, ${when}: a counted file is recorded by its name`);
+  const seen = ledger.reports.length;
+  /** What has been recorded since the clicks. */
+  const since = async (count: number) => {
+    await events(want.length + count);
+    return ledger.reports.slice(seen).map((e) => [e.n, JSON.parse(String(e.p))]);
+  };
   await send();
-  assert.deepEqual([await events(), messages], [want, 0], `ahrefs, ${when}: a message the form refuses is not recorded`);
+  assert.deepEqual([await since(0), messages], [[], 0], `ahrefs, ${when}: a message the form refuses is not recorded`);
   await fill();
   await send();
-  assert.deepEqual([await events(), messages], [want, 1], `ahrefs, ${when}: a message its service refuses is not recorded`);
+  await answered(1);
+  assert.deepEqual([await since(0), messages], [[], 1], `ahrefs, ${when}: a message its service refuses is not recorded`);
   status = 200;
   await send();
-  want.push(['Form submitted', { form: 'contact' }]);
-  assert.deepEqual([await events(), messages], [want, 2], `ahrefs, ${when}: a message taken is recorded once`);
+  await answered(2);
+  const sent = [['Form submitted', { form: 'contact' }]];
+  assert.deepEqual([await since(1), messages], [sent, 2], `ahrefs, ${when}: a message taken is recorded once`);
   assert.equal(ledger.pageviews.length, 1, `ahrefs, ${when}: the page is counted once`);
   assert.deepEqual(errors, [], `ahrefs, ${when}: no unexpected requests or page errors`);
   step(`ahrefs, ${when}: each recorded once`);

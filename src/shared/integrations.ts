@@ -497,31 +497,40 @@ export const AHREFS_SCRIPT = 'https://analytics.ahrefs.com/analytics.js';
 const AHREFS_PASTE_MAX = 1000;
 /** An Ahrefs data key: opaque, 22 characters of base64 in the ones given today, so nothing in it needs escaping. */
 const AHREFS_KEY = /^[A-Za-z0-9+/_-]{16,64}={0,2}$/;
+/** A script tag whose address is Ahrefs' script, rather than one that only mentions it. */
+const AHREFS_SRC = /\ssrc\s*=\s*["']?(?:https?:)?\/\/analytics\.ahrefs\.com\//i;
+/** A data-key and its value: an attribute, or what a script gives one (setAttribute). */
+const DATA_KEY = /(?<![\w-])data-key(?:\s*=\s*|["']\s*,\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
 /**
  * What is typed for Ahrefs' data key, as kept: the key alone, also out of Ahrefs' snippet pasted whole (its <script>
- * tag, or the script that adds one for a tag manager) or its data-key attribute. Another script's data-key is not read.
+ * tag, or the script that adds one for a tag manager) or its data-key attribute. A key on another script, or in a tag
+ * commented out, is not read: without one of Ahrefs' own, what was pasted is kept for its check to refuse.
  */
 function ahrefsKeyText(v: unknown): string {
   const t = trimmed(v);
-  const own = (text: string) => text.includes('//analytics.ahrefs.com/');
-  if (!own(t) && !/^data-key\b/i.test(t)) return t;
-  // Its own tag alone when it is there, so a key on another script pasted with it is left out.
-  const from = t.match(/<script\b[^>]*>/gi)?.find(own) ?? t;
-  const key = /\bdata-key(?:\s*=\s*|["']\s*,\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(from);
-  return key ? (key[1] ?? key[2] ?? key[3]).trim() : t;
+  if (/^data-key\b/i.test(t)) return ahrefsKey(t) ?? t;
+  const scripts = t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').match(/<script\b[^>]*>(?:(?:(?!<script\b)[\s\S])*?<\/script\s*>)?/gi) ?? [];
+  const tags = scripts.map((script) => script.slice(0, script.indexOf('>') + 1));
+  const own = tags.find((tag) => AHREFS_SRC.test(tag)) ?? scripts.find((script, i) => script.slice(tags[i].length).includes(AHREFS_SCRIPT));
+  return (own && ahrefsKey(own)) || t;
+}
+/** The data-key in a piece of markup or script, or null. */
+function ahrefsKey(text: string): string | null {
+  const key = DATA_KEY.exec(text);
+  return key ? (key[1] ?? key[2] ?? key[3]).trim() : null;
 }
 /**
  * Ahrefs' script reports every form submitted on the page itself, unless the submit is already cancelled as its own
  * listener on the form runs (https://help.ahrefs.com/en/articles/11381932-tracked-events-in-ahrefs-web-analytics). A
  * theme's form cancels each one and says itself once its service took the message (formEvent), but whichever listener
  * was added first runs first, so Ahrefs' could count the attempt as well. So the submit of a form whose own code has
- * started (it takes its checks over from the browser then, with novalidate) reads as cancelled to the listeners on the
+ * started (it takes its checks over from the browser then, with novalidate, and says whether it is sending) reads as cancelled to the listeners on the
  * form itself. It is never cancelled here: a project's own form marked the same way that the browser sends still goes.
  * Before the form's code has started, the browser sends it and Ahrefs counts it.
  */
 const AHREFS_FORMS = `<script>addEventListener('submit', (e) => {
 	// The prototype's method, in case a field of the form is named "matches".
-	if (!(e.target instanceof HTMLFormElement) || !Element.prototype.matches.call(e.target, '[data-keep-draft][novalidate]')) return;
+	if (!(e.target instanceof HTMLFormElement) || !Element.prototype.matches.call(e.target, '[data-keep-draft][aria-busy][novalidate]')) return;
 	const get = () => e.eventPhase === Event.AT_TARGET || Reflect.get(Event.prototype, 'defaultPrevented', e);
 	Object.defineProperty(e, 'defaultPrevented', { configurable: true, get });
 }, true);</script>`;

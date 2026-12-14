@@ -36,9 +36,14 @@ describe('Ahrefs Web Analytics', () => {
       // The snippet for a tag manager, which adds the script itself.
       `<script>\n  var s = document.createElement('script');\n  s.async = true;\n  s.src = 'https://analytics.ahrefs.com/analytics.js';\n  s.setAttribute('data-key', '${KEY}');\n  document.getElementsByTagName('head')[0].appendChild(s);\n</script>`,
       // Another script's key, pasted along with it, is not Ahrefs'.
-      `<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>\n${TAG}`
+      `<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>\n${TAG}`,
+      `<script src="https://other.example/a.js?from=https://analytics.ahrefs.com/" data-key="AnotherServicesKey0000"></script>${TAG}`,
+      `<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>\n<script>s.src = 'https://analytics.ahrefs.com/analytics.js'; s.setAttribute("data-key", "${KEY}");</script>`,
+      // Nor is an old key, commented out, nor another attribute's.
+      `<!-- ${TAG.replace(KEY, 'AnOldProjectsKey000000')} -->\n${TAG}`,
+      TAG.replace('data-key', 'x-data-key="AnotherAttributes00000" data-key')
     ]) {
-      expect(validateOperation(ahrefs({ dataKey: pasted })), pasted).toBeTruthy();
+      expect(validateOperation(ahrefs({ dataKey: pasted })).ok, pasted).toBe(true);
       expect(kept(pasted), pasted).toBe(KEY);
     }
     expect(kept(`${KEY}==`)).toBe(`${KEY}==`);
@@ -53,6 +58,7 @@ describe('Ahrefs Web Analytics', () => {
       [{ dataKey: 'YOUR_DATA_KEY' }, /^Ahrefs Web Analytics: An Ahrefs data key is/],
       [{ dataKey: `${KEY}"><script>` }, /An Ahrefs data key is/],
       [{ dataKey: '<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>' }, /An Ahrefs data key is/],
+      [{ dataKey: `<!-- ${TAG} -->` }, /An Ahrefs data key is/],
       [{ dataKey: TAG.replace(/ data-key="[^"]*"/, '') }, /An Ahrefs data key is/]
     ] as const)
       expect(() => run(fresh(), ahrefs(settings)), JSON.stringify(settings)).toThrow(message);

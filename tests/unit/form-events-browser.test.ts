@@ -184,10 +184,11 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
   it('records a sent form once in Ahrefs, whose script counts submits itself, and never cancels one (#5757)', async () => {
     await open(publishedHead(site({ ahrefs: { dataKey: '1Dzcrz0P33jiAmdWB+YnVg' } })));
     // The theme's form, whose code starts after Ahrefs' listener is on it; a project's own form marked the same way, which
-    // the browser sends; and a form of neither kind.
+    // the browser sends; the theme's before its code starts; and a form the theme's marks are not all on. Each has a field
+    // named as the method that reads its marks.
     await tab.evaluate(`(() => {
-      for (const [id, marks] of [['theme', 'data-keep-draft'], ['own', 'data-keep-draft novalidate'], ['other', 'novalidate']])
-        document.body.insertAdjacentHTML('beforeend', '<form id="' + id + '" ' + marks + '><button>' + id + '</button></form>');
+      for (const [id, marks] of [['theme', 'data-keep-draft aria-busy="false"'], ['starting', 'data-keep-draft aria-busy="false"'], ['own', 'data-keep-draft aria-busy="false" novalidate'], ['other', 'data-keep-draft novalidate']])
+        document.body.insertAdjacentHTML('beforeend', '<form id="' + id + '" ' + marks + '><input type="hidden" name="matches"><button>' + id + '</button></form>');
       const script = document.createElement('script');
       script.src = 'https://analytics.ahrefs.com/analytics.js';
       return new Promise((done) => { script.onload = done; document.head.append(script); });
@@ -200,11 +201,14 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
       // Once every listener has run: whether the browser would send the form. None is sent here.
       window.addEventListener('submit', (e) => { if (!e.defaultPrevented) { sent.push(e.target.id); e.preventDefault(); } });
     })()`);
-    for (const name of ['theme', 'own', 'other']) await tab.getByRole('button', { name, exact: true }).click();
-    expect(await tab.evaluate('window.sent')).toEqual(['own', 'other']);
-    expect(await calls()).toEqual([['ahrefs', 'x-form-submit', 'other']]);
+    for (const name of ['theme', 'starting', 'own', 'other']) await tab.getByRole('button', { name, exact: true }).click();
+    expect(await tab.evaluate('window.sent')).toEqual(['starting', 'own', 'other']);
+    expect(await calls()).toEqual([
+      ['ahrefs', 'x-form-submit', 'starting'],
+      ['ahrefs', 'x-form-submit', 'other']
+    ]);
     expect(await sent('contact')).toBe(1);
-    expect(((await calls()) as unknown[]).slice(1)).toEqual([['ahrefs', 'Form submitted', { form: 'contact' }]]);
+    expect(((await calls()) as unknown[]).slice(2)).toEqual([['ahrefs', 'Form submitted', { form: 'contact' }]]);
   });
 
   it('records a sent form as the Google Ads conversion, beside Google Analytics’ event, each sent to its own ID alone (#3623)', async () => {
