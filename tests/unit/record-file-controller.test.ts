@@ -42,6 +42,7 @@ vi.mock('electron', () => ({
 
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
+const { sheetOmissions } = await import('@pipeline/record-import');
 const { readCsvTable, MAX_RECORD_FILE_BYTES } = await import('@shared/record-table');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
@@ -59,10 +60,10 @@ afterEach(async () => {
 });
 
 /** A Business site with Courses (records, a code and tuition each, filed under categories; one published course), open. */
-async function opened({ synced = false } = {}) {
+async function opened({ synced = false, searchTitle = '' } = {}) {
   env.userData = tmp('so-records-userdata-');
   const dir = tmp('so-records-site-');
-  const site = applyOperations(createStarterState('business', 'Riverside College', false), [
+  let site = applyOperations(createStarterState('business', 'Riverside College', false), [
     {
       type: 'collection.create',
       collectionId: 'courses',
@@ -89,6 +90,10 @@ async function opened({ synced = false } = {}) {
     }
   ] as EditOperation[]).state;
   if (synced) site.collections.courses.settings.sourceId = 'feed';
+  if (searchTitle) {
+    site = structuredClone(site);
+    Object.values(site.collections.courses.entries)[0].seo = { title: searchTitle };
+  }
   await (await ProjectSession.create(dir, site)).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
@@ -218,6 +223,60 @@ describe('exporting a collection as a spreadsheet', () => {
       ok: false,
       message: 'That collection is no longer in the project.'
     });
+  });
+
+  it('says what the entries hold that the file leaves out (#6274)', async () => {
+    const { c, opening } = await opened({ searchTitle: 'Soil for gardeners' });
+    const out = join(tmp('so-records-out-'), 'courses.csv');
+    expect(await c.exportCollectionCsv(opening, 'courses', out)).toEqual({
+      ok: true,
+      path: out,
+      entries: 1,
+      leftOut: [{ label: 'Search settings', unit: 'entry', count: 1 }]
+    });
+  });
+
+  it('counts each field and detail with no column only where an entry has filled it in (#6274)', () => {
+    const state = createStarterState('business', 'Riverside College', false);
+    const image = (assetId: string | null) => ({ assetId, alt: '' });
+    const site = applyOperations(state, [
+      {
+        type: 'collection.create',
+        collectionId: 'people',
+        name: 'People',
+        kind: 'structured',
+        hasBody: false,
+        pages: { detail: true, archive: true },
+        route: '/people/',
+        fields: {
+          role: { type: 'string', label: 'Role', default: '' },
+          portrait: { type: 'image', label: 'Portrait', default: image(null) },
+          logo: { type: 'image', label: 'Logo', default: image(null) },
+          shots: { type: 'gallery', label: 'Shots', default: [] }
+        }
+      },
+      { type: 'entry.create', collectionId: 'people', title: 'Ana', slug: 'ana' },
+      { type: 'entry.create', collectionId: 'people', title: 'Ben', slug: 'ben' },
+      { type: 'entry.create', collectionId: 'people', title: 'Cy', slug: 'cy' }
+    ] as EditOperation[]).state;
+    const [ana, ben, cy] = Object.values(site.collections.people.entries);
+    expect(sheetOmissions(site, 'people')).toEqual([]);
+    const photo = { id: 'p1', image: image('as_a'), caption: '' };
+    ana.values = { role: 'Printer', portrait: image('as_a'), logo: image(null), shots: [photo, { ...photo, id: 'p2' }] };
+    ben.values = { portrait: image('as_b') };
+    ben.seo = { title: 'Ben' };
+    ben.body = [{ type: 'p', spans: [{ text: ' ' }] }];
+    cy.body = [{ type: 'p', spans: [{ text: 'Sets type by hand.' }] }];
+    cy.publishAt = '2999-01-01T09:00:00.000Z';
+    ana.publishAt = '2001-01-01T09:00:00.000Z';
+    expect(sheetOmissions(site, 'people')).toEqual([
+      { label: 'Portrait', unit: 'picture', count: 2 },
+      { label: 'Shots', unit: 'photo', count: 2 },
+      { label: 'Body text', unit: 'entry', count: 1 },
+      { label: 'Search settings', unit: 'entry', count: 1 },
+      { label: 'Scheduled release time', unit: 'entry', count: 1 }
+    ]);
+    expect(sheetOmissions(site, 'gone')).toEqual([]);
   });
 
   it('exports a synced collection’s entries too', async () => {

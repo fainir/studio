@@ -37,7 +37,14 @@ import { SOURCE_SYNC_COOLDOWN_MS, syncCooldownMessage } from '@shared/sources';
 import { createAgentSources } from '../sources/agent';
 import { editsDrafts, effectiveMapping, sourceFingerprint, writeSecretName } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
-import { collectionSheet, planRecordImport, recordImportTargetProblem, recordTargets, type RecordMapping } from '@pipeline/record-import';
+import {
+  collectionSheet,
+  planRecordImport,
+  recordImportTargetProblem,
+  recordTargets,
+  sheetOmissions,
+  type RecordMapping
+} from '@pipeline/record-import';
 import {
   MAX_RECORD_COLUMNS,
   MAX_RECORD_FILE_BYTES,
@@ -257,12 +264,14 @@ export class SourceCoordinator {
     // The collection as it is once the chooser closed.
     const sheet = collectionSheet(s.state, collectionId);
     if (!sheet.length) return gone;
+    // Counted from the same state the rows were, before anything waits.
+    const leftOut = sheetOmissions(s.state, collectionId);
     try {
       await atomicWrite(file, csvText(sheet));
     } catch (e) {
       return { ok: false, message: `The collection was not exported: ${(e as Error).message}` };
     }
-    return { ok: true, path: file, entries: sheet.length - 1 };
+    return { ok: true, path: file, entries: sheet.length - 1, ...(leftOut.length ? { leftOut } : {}) };
   }
 
   /** Imports downloading their pictures (#5394), by the editor's name for each: Cancel ends one. */

@@ -3497,12 +3497,13 @@ export function toastWithId(text: string, kind: Toast['kind'] = 'info', action?:
 }
 
 /**
- * An error about a choice made in workspace `at` (one the project moved on from, to make again): it stays while the
- * author is there, and goes once they leave, never following them into a workspace it says nothing about (#3107). Said
- * once they have left already, it shows only as long as a passing notice does.
+ * A notice about a choice made in workspace `at` (an error by default: one the project moved on from, to make again, or
+ * what an export left out, #6274): it stays while the author is there, and goes once they leave, never following them
+ * into a workspace it says nothing about (#3107). Said once they have left already, it shows only as long as a passing
+ * notice does.
  */
-export function toastHere(text: string, at: Workspace): void {
-  const id = toastWithId(text, 'error');
+export function toastHere(text: string, at: Workspace, kind: Toast['kind'] = 'error', action?: Toast['action']): void {
+  const id = toastWithId(text, kind, action, true);
   if (activeWorkspace(getState()) !== at) setTimeout(() => dismissToast(id), 4000);
   else setState({ toasts: getState().toasts.map((t) => (t.id === id ? { ...t, here: true as const } : t)) });
 }
