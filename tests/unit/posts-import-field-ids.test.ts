@@ -222,7 +222,9 @@ describe('a custom field naming posts by their IDs (#6146)', () => {
         acf
       );
     expect(read('a:2:{i:0;s:2:"58";i:1;i:57;}')?.team).toMatchObject({ value: '58', more: [{ value: '57' }] });
-    expect(read('a:1:{i:0;i:12345678901234567890;}')).toBeUndefined();
+    expect(read('a:1:{i:0;i:9007199254740993;}')).toBeUndefined();
+    // A list of one is a list still.
+    expect(read('a:1:{i:0;s:2:"58";}')?.team).toMatchObject({ value: '58', more: [] });
     expect(read('a:1:{i:0;s:4:"Jane";}')).toBeUndefined();
     expect(read('a:0:{}')).toBeUndefined();
   });
@@ -231,16 +233,66 @@ describe('a custom field naming posts by their IDs (#6146)', () => {
     let state: ProjectState = createStarterState('business', 'Studio', false);
     const first = planPostImport(state, await read(state), '2026-12-14', { customFields: ['agent'], linkFields: ['agent'] });
     state = applyOperations(state, planOperations(first, new Map())).state;
-    // The listing changes agent to one who has since left.
-    const items = SITE.map((i) => (i.includes('harbour-flat') ? property(1, 'Harbour flat', 'harbour-flat', '98') : i));
-    const again = planPostImport(state, await read(state, items), '2026-12-14', { customFields: ['agent'] });
+    // Two listings change agent to ones who have since left: one agent named, too few to offer the field afresh.
+    const moved = (i: string) =>
+      i.includes('harbour-flat')
+        ? property(1, 'Harbour flat', 'harbour-flat', '98')
+        : i.includes('mill-cottage')
+          ? property(3, 'Mill cottage', 'mill-cottage', '97')
+          : i;
+    const again = planPostImport(state, await read(state, SITE.map(moved)), '2026-12-14', { customFields: ['agent'] });
     expect(again.problems).toEqual([]);
     const agent = again.customFields!.offers.find((o) => o.key === 'agent')!;
-    expect(agent).toMatchObject({ type: 'link', existing: true, ids: { chosen: true, fixed: true, found: 2, unfound: 2 } });
+    expect(agent).toMatchObject({ type: 'link', existing: true, ids: { chosen: true, fixed: true, found: 1, unfound: 3 } });
     expect(agent.conflict).toBeUndefined();
     const garden = again.posts.find((p) => p.title === 'Garden house')!;
     const omar = Object.values(state.collections.posts.entries).find((e) => e.title === 'Omar Haddad')!;
     expect(garden.values?.agent).toEqual({ type: 'entry', target: omar.id });
+    // Every post is here already, which the sample leaves out: it may be skipped.
+    expect(again.customFields!.sample ?? []).toEqual([]);
+  });
+
+  it('reads no other site’s numbers into links made before, when they name none of its posts', async () => {
+    let state: ProjectState = createStarterState('business', 'Studio', false);
+    const first = planPostImport(state, await read(state), '2026-12-14', { customFields: ['agent'], linkFields: ['agent'] });
+    state = applyOperations(state, planOperations(first, new Map())).state;
+    const codes = [property(5, 'Quay loft', 'quay-loft', '800'), property(6, 'Orchard barn', 'orchard-barn', '801')];
+    const again = planPostImport(state, await read(state, codes), '2026-12-14', { customFields: ['agent'], linkFields: ['agent'] });
+    expect(again.customFields!.offers.find((o) => o.key === 'agent')!.ids).toBeUndefined();
+    expect(again.posts.find((p) => p.title === 'Quay loft')!.values?.agent).toBeUndefined();
+  });
+
+  it('links the posts a field names into a link field the project has, made of addresses before', async () => {
+    let state: ProjectState = createStarterState('business', 'Studio', false);
+    const byAddress = SITE.map((i) =>
+      i.includes('garden-house') ? property(2, 'Garden house', 'garden-house', 'https://old.example/agent/omar-haddad/') : i
+    ).filter((i) => !i.includes('old-barn') && !i.includes('harbour-flat') && !i.includes('mill-cottage'));
+    const first = planPostImport(state, await read(state, byAddress), '2026-12-14', { customFields: ['agent'] });
+    expect(first.customFields!.offers.find((o) => o.key === 'agent')).toMatchObject({ type: 'link' });
+    state = applyOperations(state, planOperations(first, new Map())).state;
+    const again = planPostImport(state, await read(state), '2026-12-14', { customFields: ['agent'] });
+    const agent = again.customFields!.offers.find((o) => o.key === 'agent')!;
+    expect(agent).toMatchObject({ type: 'link', existing: true, ids: { chosen: true, fixed: true } });
+    const jane = Object.values(state.collections.posts.entries).find((e) => e.title === 'Jane Smith')!;
+    expect(again.posts.find((p) => p.title === 'Harbour flat')!.values?.agent).toEqual({ type: 'entry', target: jane.id });
+  });
+
+  it('is offered with a 0 among its values, which names no post', async () => {
+    const state = createStarterState('business', 'Studio', false);
+    const items = SITE.map((i) => (i.includes('old-barn') ? property(4, 'Old barn', 'old-barn', '0') : i));
+    const plan = planPostImport(state, await read(state, items), '2026-12-14', { customFields: ['agent'], linkFields: ['agent'] });
+    expect(plan.customFields!.offers.find((o) => o.key === 'agent')).toMatchObject({ type: 'link', ids: { chosen: true, found: 3 } });
+    expect(plan.posts.find((p) => p.title === 'Harbour flat')!.values?.agent).toMatchObject({ type: 'entry' });
+    expect(plan.posts.find((p) => p.title === 'Old barn')!.values?.agent).toBeUndefined();
+  });
+
+  it('is not offered when fewer than half its values name posts, though two of them do', async () => {
+    const state = createStarterState('business', 'Studio', false);
+    const codes = ['57', '58', '900', '901', '902'];
+    const items = [...AGENTS, ...codes.map((c, i) => property(i + 1, `Lot ${c}`, `lot-${c}`, c))];
+    const plan = planPostImport(state, await read(state, items), '2026-12-14', { customFields: ['agent'], linkFields: ['agent'] });
+    expect(plan.customFields!.offers.find((o) => o.key === 'agent')).toMatchObject({ type: 'number' });
+    expect(plan.customFields!.offers.find((o) => o.key === 'agent')!.ids).toBeUndefined();
   });
 
   it('never reads values into a field an earlier import made of numbers as links', async () => {

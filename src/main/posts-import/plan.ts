@@ -5104,7 +5104,7 @@ export interface CustomFieldSample {
 const SAMPLE_POSTS = 3;
 
 /**
- * A sample of what the ticked custom fields `offers` bring (#6146): the posts of `planned` (read as `read`) with values for
+ * A sample of what the ticked custom fields `offers` bring (#6146): new posts of `planned` (read as `read`) with values for
  * the most of them, in the export's order, each value as `planned` keeps it and what `notes` (by post and key) say of
  * the rest. A link names the post or page it goes to, by its title as the import brings it (`pageTitles`) or as the
  * project has it; one to the collection's index (`collection`) names the collection.
@@ -5118,9 +5118,9 @@ function customFieldSample(
   pageTitles: ReadonlyMap<string, string>,
   collection: string
 ): CustomFieldSample[] {
-  // A post already here whose text could not be read this time brings none of its values.
+  // New posts alone: one already here may be skipped, or not updated.
   const brought = (i: number) =>
-    planned[i].existing?.unread ? 0 : offers.filter((o) => read[i].customFields && Object.hasOwn(read[i].customFields!, o.key)).length;
+    planned[i].existing ? 0 : offers.filter((o) => read[i].customFields && Object.hasOwn(read[i].customFields!, o.key)).length;
   const chosen = planned
     .map((_, i) => ({ i, n: brought(i) }))
     .filter((x) => x.n > 0)

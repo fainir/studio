@@ -3763,7 +3763,7 @@ export interface PostImportPreview {
    */
   customFields?: PostImportCustomField[];
   /**
-   * A few of the posts that bring the ticked custom fields (#6146), those with values for the most, in the export's
+   * A few of the new posts that bring the ticked custom fields (#6146), those with values for the most, in the export's
    * order: what the fields would hold, for the author to check before importing.
    */
   customFieldSample?: PostImportFieldSample[];

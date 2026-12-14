@@ -3035,7 +3035,7 @@ export function PostImportReviewModal({
                 <div key={f.key} className="post-import-field-kind" data-field-key={f.key}>
                   <p className="post-import-choice-note" id={`${id}-why`}>
                     {fixed
-                      ? `Each ${f.label} is the ID of a post or page on the old site, and goes in as a link to it, as it did when it was imported before.${none}`
+                      ? `Each ${f.label} is the ID of a post or page on the old site, and goes in as a link to it, since the project’s ${f.label} field holds links.${none}`
                       : `Each ${f.label} is the ID of a post or page on the old site: ${plural(found, 'value names', 'values name')} one this import brings or the project has.${none}`}
                   </p>
                   {!fixed && (
@@ -3081,7 +3081,7 @@ export function PostImportReviewModal({
         {!fieldsChanged && !!preview.customFieldSample?.length && (
           // A sample of what the ticked fields bring (#6146), for the author to check before importing.
           <div className="post-import-field-sample" data-testid="post-import-field-sample">
-            <p className="post-import-choice-note">What the ticked fields bring to a few of the posts:</p>
+            <p className="post-import-choice-note">What the ticked fields bring to a few of the new posts:</p>
             {preview.customFieldSample.map((p, i) => (
               <div key={i} className="post-import-field-sample-post">
                 <strong>{p.title}</strong>

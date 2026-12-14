@@ -2277,14 +2277,16 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     const work = () => c.snapshot()!.state.collections.work;
     const byTitle = (t: string) => Object.values(work().entries).find((e) => e.title === t)!;
     expect(byTitle('Wedding cake').values.pairsWith).toEqual({ type: 'entry', target: byTitle('Birthday cake').id });
-    // Imported again, the field it made goes on linking once ticked again, which is no choice the review offers.
+    // Imported again, the field it made goes on linking once ticked again, which is no choice the review offers, ticked or not.
     const again = await c.reviewPostImport('wordpress', key(), 'work', file);
     if (!again.ok) throw new Error(again.message);
     const types = await c.refreshPostImport(again.preview.id, key(), ['portfolio']);
     if (!types.ok) throw new Error(types.message);
     expect(types.preview.customFields?.[0]).toMatchObject({ chosen: false, existing: true, ids: { chosen: true, fixed: true } });
     expect(
-      await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { linkFields: ['pairs_with'] })
+      await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['pairs_with'], {
+        linkFields: ['pairs_with']
+      })
     ).toEqual({
       ok: false,
       message: 'Those custom fields can’t be read as links.'

@@ -358,7 +358,8 @@ export function offerCustomFields(
     ids: (typeof found extends Map<string, infer K> ? K : never)['ids'],
     v: Pick<SourceField, 'value' | 'ref' | 'refType'>
   ) => {
-    if (!POST_ID.test(v.value)) return;
+    // `0` names none: a placeholder for a post with nothing chosen.
+    if (!POST_ID.test(v.value) && v.value !== '0') return;
     ids.plain++;
     if (v.ref || v.refType) ids.distinct.add(v.value);
     if (v.refType) ids.kinds.add(v.refType);
@@ -437,8 +438,9 @@ export function offerCustomFields(
   const idKeys = new Set(
     [...found].flatMap(([key, { values, acf, ids }]) => {
       const naming = ids.found + ids.named;
+      // A link made before goes on only while the values name the old site's posts: another site's codes are no such links.
       const enough =
-        madeLinks.has(linksNote(key)) ||
+        (madeLinks.has(linksNote(key)) && naming > 0) ||
         ([...acf].some((t) => ACF_POST_TYPES.has(t))
           ? naming > 0
           : ids.distinct.size > 1 && ids.kinds.size <= 1 && naming * 2 >= values.length);
@@ -474,11 +476,13 @@ export function offerCustomFields(
     names.set(key, name);
     taken.add(name);
     const k = found.get(key)!;
-    // Values naming posts (#6146) go on filling the links an earlier import made of them, whatever is chosen; never a
-    // field of another kind as links.
+    // Values naming posts (#6146) go on filling a link field the project has, whatever is chosen, since it holds no
+    // number; never a field of another kind as links.
     if (idKeys.has(key)) {
-      if (fields[name].description === linksNote(key) && linkField(fields[name])) fixed.add(key);
-      else if (!linkField(fields[name])) {
+      if (linkField(fields[name])) {
+        fixed.add(key);
+        linked.add(key);
+      } else {
         unlinkable.add(key);
         linked.delete(key);
       }
