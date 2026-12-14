@@ -462,6 +462,41 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     ]);
   });
 
+  it('scrolls the cell Tab chooses into view, a new row included', async () => {
+    const cells = (tag: string, words: string[]) => words.map((w) => `<${tag}>${w}</${tag}>`).join('');
+    await writer(
+      {
+        html: `<div style="height:2000px"></div><table><thead><tr>${cells('th', ['Name', 'Stop', 'Last ferry'])}</tr></thead><tbody><tr>${cells('td', ['Pier 7', 'West Quay', '19:00'])}</tr></tbody></table><div style="height:2000px"></div>`
+      },
+      'Last ferry'
+    );
+    const visible = `(() => {
+      const r = getSelection().getRangeAt(0);
+      const cell = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).closest('td, th');
+      const b = cell.getBoundingClientRect();
+      return b.top >= 0 && b.bottom <= innerHeight;
+    })()`;
+    // The heading row at the bottom of the window, the first data row just below it.
+    await page.evaluate(`(() => {
+      const th = document.querySelector('th:last-child');
+      scrollBy(0, th.getBoundingClientRect().bottom - innerHeight + 2);
+    })()`);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(visible)).toBe(true);
+    // Tab from the last cell adds a row, which is revealed too.
+    await page.evaluate(`(() => {
+      const last = document.querySelector('tbody tr td:last-child');
+      scrollBy(0, last.getBoundingClientRect().bottom - innerHeight + 2);
+      const r = document.createRange();
+      r.selectNodeContents(last);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    })()`);
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(`document.querySelectorAll('tbody tr').length`)).toBe(2);
+    expect(await page.evaluate(visible)).toBe(true);
+  });
+
   it('makes chosen words code, and the code the caret is in words again', async () => {
     await writer({ html: '<p>Run npm ci now</p>' });
     await page.evaluate(`(() => {

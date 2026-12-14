@@ -1912,6 +1912,9 @@ export function tableTab(root: HTMLElement, back: boolean): boolean {
   const sel = root.ownerDocument.getSelection();
   sel?.removeAllRanges();
   sel?.addRange(range);
+  // The cell may sit past the edge of the writer (the next row below the fold, or a new one): bring it in, clear of the
+  // sticky toolbar by the scroller's own scroll-padding.
+  to.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   return true;
 }
 
