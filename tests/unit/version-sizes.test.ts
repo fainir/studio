@@ -174,9 +174,10 @@ describe('measuring what saved versions take (#4398)', () => {
     const dir = project();
     const saving = storeOf(dir);
     const kept = await saveVersion(saving, 'Kept', ['kept one', 'kept two']);
-    const orphan = await saving.putText('left by a save that stopped part way');
     const store = storeOf(dir);
     await store.load();
+    // Written by this store and never listed: a save of its own that stopped part way.
+    const orphan = await store.putText('left by a save that stopped part way');
     const { state, release } = holdObjectStats();
     const measuring = store.measureSizes();
     for (let i = 0; i < 50 && state.inFlight < 3; i++) await tick();
@@ -211,6 +212,34 @@ describe('measuring what saved versions take (#4398)', () => {
     expect(store.totalBytes()).toBe('the same page'.length + 'another page'.length);
     expect(await store.measureSizes()).toBe(true);
     expect(store.totalBytes()).toBe('the same page'.length + 'another page'.length);
+  });
+
+  it('collects only what it wrote or stopped listing, never what a version of a missing list holds (#6381)', async () => {
+    const dir = project();
+    const before = storeOf(dir);
+    const old = await saveVersion(before, 'Old', ['shared page', 'old page']);
+    rmSync(join(dir, '.siteorigin', 'versions', 'versions.json'));
+    const store = storeOf(dir);
+    await store.load();
+    expect(store.listed).toBe(false);
+    expect(await store.collect()).toBe(0);
+    // A version saved over the missing list reuses what is stored: deleting it takes only what it wrote.
+    const added = await saveVersion(store, 'New', ['shared page', 'new page']);
+    await store.publish(store.versions.filter((v) => v.id !== added.id));
+    expect(await store.collect()).toBe('new page'.length);
+    expect(readdirSync(objectsDir(dir)).sort()).toEqual(Object.values(old.docs).sort());
+  });
+
+  it('collects what a version listed as the store was loaded held, once it is deleted', async () => {
+    const dir = project();
+    const before = storeOf(dir);
+    const kept = await saveVersion(before, 'Kept', ['kept page', 'shared page']);
+    await saveVersion(before, 'Deleted', ['deleted page', 'shared page']);
+    const store = storeOf(dir);
+    await store.load();
+    await store.publish(store.versions.filter((v) => v.id === kept.id));
+    expect(await store.collect()).toBe('deleted page'.length);
+    expect(readdirSync(objectsDir(dir)).sort()).toEqual(Object.values(kept.docs).sort());
   });
 
   it('counts nothing and collects nothing while the list cannot be read', async () => {

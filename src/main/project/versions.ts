@@ -235,7 +235,8 @@ export function sameContents(
 /**
  * The saved versions of one project: an index (versions.json) and content-addressed objects. Objects are written and
  * flushed before the index that names them, so a save that stops part way leaves only objects nothing names, which
- * the next collection removes.
+ * collection removes while the store that wrote them is open. One an opening finds that no list names is kept (#6381):
+ * it may hold a version of a list that is missing or older than it should be just now, as a sync service brings it back.
  */
 export class VersionStore {
   /** The list, newest last. Always replaced whole (publish, load), never changed in place: what is worked out from it is kept by its identity. */
@@ -249,6 +250,13 @@ export class VersionStore {
   listed = false;
   /** Versions captured and not yet listed (an export's, until it is delivered): collection keeps what they hold. */
   private held = new Set<SavedVersion>();
+  /**
+   * The objects this store can tell are its own (#6381): those the list named as it was loaded, and those it wrote
+   * since. Any other object may be part of a version a list that is missing or out of date just now names.
+   */
+  private own = new Set<string>();
+  /** Of its own objects, those written and those its list stopped naming since it was loaded: what collection may remove. */
+  private loose = new Set<string>();
   /** The size of every stored object, by hash. */
   private sizes = new Map<string, number>();
   /** Counts the changes to `sizes`, so what is worked out from them is known to be current. */
@@ -325,6 +333,8 @@ export class VersionStore {
   async load(): Promise<void> {
     const end = perf.span('versions.load');
     await this.readIndex();
+    this.own = new Set(this.versions.flatMap((v) => [...localObjectsOf(v)]));
+    this.loose = new Set();
     this.loads++;
     this.sizes.clear();
     this.sizedAll = false;
@@ -630,10 +640,17 @@ export class VersionStore {
     const h = sha(buf);
     if (await this.has(h, buf.length)) return h;
     await atomicWrite(this.objectPath(h), buf, STORE_FILE);
+    this.wrote(h);
     this.sizes.set(h, buf.length);
     this.sized++;
     this.verified.delete(h);
     return h;
+  }
+
+  /** An object this store has just written: its own, and collected unless a version comes to hold it. */
+  private wrote(h: string) {
+    this.own.add(h);
+    this.loose.add(h);
   }
 
   putText(content: string): Promise<string> {
@@ -698,6 +715,7 @@ export class VersionStore {
       throw e;
     }
     await syncDir(this.objectDir);
+    this.wrote(h);
     this.sizes.set(h, buf.length);
     this.sized++;
     this.verified.delete(h);
@@ -734,6 +752,9 @@ export class VersionStore {
       });
       throw e;
     }
+    // What the list held of this store's own and holds no longer is collected; what was in it only by being reused is not.
+    const named = new Set(next.flatMap((v) => [...localObjectsOf(v)]));
+    for (const v of this.versions) for (const h of localObjectsOf(v)) if (!named.has(h) && this.own.has(h)) this.loose.add(h);
     this.versions = next;
     this.listed = true;
   }
@@ -936,8 +957,10 @@ export class VersionStore {
   }
 
   /**
-   * Delete objects no version names, and copies left by a save that stopped part way. Returns the bytes freed. Never
-   * runs while the index is unreadable: what it names is unknown then.
+   * Delete this store's own objects that it wrote or its list stopped naming and no version names now, and copies left
+   * by a save that stopped part way. Returns the bytes freed. Never runs while the index is unreadable: what it names is
+   * unknown then. Nothing else is taken (#6381): an object the list did not name as it was loaded may belong to versions
+   * of a list that is missing or older than it should be just now, and is usable again once that list is back.
    */
   async collect(): Promise<number> {
     if (this.problem) return 0;
@@ -974,7 +997,7 @@ export class VersionStore {
     for (const name of await fs.readdir(this.objectDir).catch(() => [] as string[])) {
       const path = join(this.objectDir, name);
       if (OBJECT_RE.test(name)) {
-        if (keep.has(name)) continue;
+        if (keep.has(name) || !this.loose.has(name)) continue;
         const bytes = (await fs.stat(path).catch(() => null))?.size ?? 0;
         try {
           await fs.rm(path);
@@ -982,6 +1005,8 @@ export class VersionStore {
         } catch {
           continue;
         }
+        this.loose.delete(name);
+        this.own.delete(name);
         this.sizes.delete(name);
         this.removedWhileSizing?.add(name);
         this.sized++;
