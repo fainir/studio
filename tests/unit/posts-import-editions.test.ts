@@ -179,7 +179,10 @@ describe('a Polylang export’s posts in their own languages (#6313)', () => {
 
   it('finds the posts in their languages’ collections when the same site is imported again', async () => {
     const s = createStarterState('business', 'Harbour', false);
-    const after = commit(s, planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', { frontPage: 'replace', settings: ['language'] }));
+    const after = commit(
+      s,
+      planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', { frontPage: 'replace', settings: ['language'] })
+    );
     const again = planPostImport(after, await read(exportOf(ITEMS), after), '2026-11-24');
     expect(again.problems).toEqual([]);
     // Every post is here already: no collection is offered, and each is where it is.
@@ -247,7 +250,14 @@ describe('a Polylang export’s posts in their own languages (#6313)', () => {
   it('puts a language’s posts in the version of the collection already in that language', async () => {
     const s = applyOperations(createStarterState('business', 'Harbour', false), [
       { type: 'collection.create', collectionId: 'posts' },
-      { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', language: 'fr-FR', linkTranslationTo: 'posts' }
+      {
+        type: 'collection.create',
+        collectionId: 'journal',
+        name: 'Journal',
+        route: '/journal/',
+        language: 'fr-FR',
+        linkTranslationTo: 'posts'
+      }
     ] as EditOperation[]).state;
     const plan = planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', { frontPage: 'replace', settings: ['language'] });
     expect(plan.problems).toEqual([]);
@@ -284,7 +294,9 @@ describe('a Polylang export’s posts in their own languages (#6313)', () => {
       { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/fr/journal/' }
     ] as EditOperation[]).state;
     const plan = planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', { frontPage: 'replace', collectionId: 'journal' });
-    expect(plan.problems).toContainEqual(expect.stringContaining('Each language’s posts can’t have a collection of its own: Journal would be in French'));
+    expect(plan.problems).toContainEqual(
+      expect.stringContaining('Each language’s posts can’t have a collection of its own: Journal would be in French')
+    );
     const kept = planPostImport(s, await read(exportOf(ITEMS), s), '2026-11-24', {
       frontPage: 'replace',
       collectionId: 'journal',

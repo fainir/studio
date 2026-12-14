@@ -953,16 +953,16 @@ export function PostImportReviewModal({
             : was === 'editions'
               ? editionsRef.current
               : was.startsWith('starter:')
-              ? startersRef.current
-              : was.startsWith('settings:')
-                ? settingsRef.current
-                : was.startsWith('convert:')
-                  ? kindsRef.current
-                  : was.startsWith('links:')
-                    ? linksRef.current
-                    : was === 'download'
-                      ? downloadRef.current
-                      : typesRef.current;
+                ? startersRef.current
+                : was.startsWith('settings:')
+                  ? settingsRef.current
+                  : was.startsWith('convert:')
+                    ? kindsRef.current
+                    : was.startsWith('links:')
+                      ? linksRef.current
+                      : was === 'download'
+                        ? downloadRef.current
+                        : typesRef.current;
     if (
       at &&
       at !== document.body &&

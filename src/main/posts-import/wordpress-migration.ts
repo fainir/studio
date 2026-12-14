@@ -129,7 +129,11 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   };
 
   // A post in its language's collection (#6313) is that one's.
-  const postTarget = (p: PlannedPost): MigrationItemTarget => ({ kind: 'entry', collectionId: p.collectionId ?? collectionId, entryId: p.entryId });
+  const postTarget = (p: PlannedPost): MigrationItemTarget => ({
+    kind: 'entry',
+    collectionId: p.collectionId ?? collectionId,
+    entryId: p.entryId
+  });
   const pageTarget = (p: PlannedPage): MigrationItemTarget => ({ kind: 'page', pageId: p.pageId });
   const postPending = (at: string) => !!plan.postAddresses[lower(at)]?.pending;
 

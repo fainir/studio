@@ -3340,7 +3340,9 @@ export function planPostImport(
                   ? 'an imported page has that address'
                   : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
                     ? 'another imported post or page had it too'
-                    : (withPosts && archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at) || editionArchives(at)
+                    : (withPosts && archived && underArchiveFolder(route, at, folders)) ||
+                        archiveRouteOwner(state, at) ||
+                        editionArchives(at)
                       ? 'it is kept for a collection’s archive pages'
                       : device
                         ? `“${device}” can’t be the name of a folder on every computer`
@@ -6936,7 +6938,8 @@ export function planOperations(
     if (!filed.length) continue;
     const used = new Map<string, Set<string>>();
     for (const p of filed)
-      for (const [tax, ids] of Object.entries(p.terms)) for (const id of ids ?? []) (used.get(tax) ?? used.set(tax, new Set()).get(tax)!).add(id);
+      for (const [tax, ids] of Object.entries(p.terms))
+        for (const id of ids ?? []) (used.get(tax) ?? used.set(tax, new Set()).get(tax)!).add(id);
     const valued = Object.keys(allFields).filter((k) => filed.some((p) => p.values && Object.hasOwn(p.values, k)));
     if (e.create) {
       ops.push({

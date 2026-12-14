@@ -5,7 +5,13 @@
  * translations of each other. A version of the collection already in that language (an earlier import's, or the
  * author's) takes that language's posts instead of a new one.
  */
-import { collectionLanguage, collectionTranslationMembers, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
+import {
+  collectionLanguage,
+  collectionTranslationMembers,
+  entryTranslationMembers,
+  languageKey,
+  translationGroup
+} from '@shared/languages';
 import {
   archiveRouteOwner,
   findEntry,
@@ -252,9 +258,7 @@ export function planEditionLinks(
         );
       }
     };
-    const groups = [...new Set(members.flatMap((m) => (m.existing ? [linkedGroup(m.entryId)] : [])))].filter(
-      (g): g is string => !!g
-    );
+    const groups = [...new Set(members.flatMap((m) => (m.existing ? [linkedGroup(m.entryId)] : [])))].filter((g): g is string => !!g);
     if (groups.length > 1 || groups.some((g) => claimed.has(g)) || ids.some((id) => used.has(id))) {
       leftUnlinked('some of them are already translations of other posts');
       continue;
@@ -271,7 +275,9 @@ export function planEditionLinks(
     let clash = '';
     const all = [
       ...joined.map((j) => ({ id: j.entry.id, title: j.entry.title, language: languageOf(j.collection.settings.id) })),
-      ...members.filter((m) => !isJoined(m.entryId)).map((m) => ({ id: m.entryId, title: m.title, language: languageOf(m.collectionId ?? primary) }))
+      ...members
+        .filter((m) => !isJoined(m.entryId))
+        .map((m) => ({ id: m.entryId, title: m.title, language: languageOf(m.collectionId ?? primary) }))
     ];
     for (const m of all) {
       const first = seen.get(languageKey(m.language));

@@ -383,13 +383,15 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...(plan.editions?.editions.some((e) => e.posts > 0)
       ? {
           editions: {
-            collections: plan.editions!.editions.filter((e) => e.posts > 0).map((e) => ({
-              name: e.name,
-              route: e.route,
-              language: e.language,
-              create: e.create,
-              posts: e.posts
-            })),
+            collections: plan
+              .editions!.editions.filter((e) => e.posts > 0)
+              .map((e) => ({
+                name: e.name,
+                route: e.route,
+                language: e.language,
+                create: e.create,
+                posts: e.posts
+              })),
             chosen: plan.editions!.chosen,
             sets: plan.editions!.sets
           }
