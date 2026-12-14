@@ -813,6 +813,33 @@ describe('the search task on its thread', () => {
   });
 });
 
+describe('reading several sections at once', () => {
+  it('reads the files once for an article’s sections asked for together, and again for a later request (#5809)', async () => {
+    const { service, mainReads, files, spawn } = setup();
+    const together = await Promise.all([
+      service.read('importing.wordpress', 'en'),
+      service.read('importing.wordpress#existing-project', 'ar'),
+      service.list('en')
+    ]);
+    expect(together[0]).toMatchObject({ status: 'ok', section: { ref: 'importing.wordpress' } });
+    expect(together[1]).toMatchObject({ status: 'ok', section: { ref: 'importing.wordpress#existing-project' } });
+    // The manifest and the content.
+    expect(mainReads).toHaveLength(2);
+    await service.list('en');
+    expect(mainReads).toHaveLength(4);
+    // A reading that failed is not kept for the next.
+    const kept = new Map(files);
+    files.clear();
+    await expect(Promise.allSettled([service.list('en'), service.list('en')])).resolves.toMatchObject([
+      { status: 'rejected', reason: { code: 'unavailable' } },
+      { status: 'rejected', reason: { code: 'unavailable' } }
+    ]);
+    for (const [path, text] of kept) files.set(path, text);
+    await expect(service.list('en')).resolves.not.toHaveLength(0);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+});
+
 describe('quitting', () => {
   it('while Help is being read, answers the read as stopped', async () => {
     const files = installed();

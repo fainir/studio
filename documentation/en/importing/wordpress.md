@@ -9,7 +9,7 @@ aliases:
   - migrate WordPress
 ---
 
-Studio reads a file taken from your WordPress site and copies its content into a project. Nothing on the WordPress site changes. Start a new project from the file, add it to a project you already have, or connect a collection to the site if it should keep following the original.
+Studio reads a file taken from your WordPress site and copies its content into a project. Nothing on the WordPress site changes. [Start a new project from the file](help:importing.wordpress#new-project), [add it to a project you already have](help:importing.wordpress#existing-project), or [connect a collection to the site](help:importing.wordpress#connected-source) if it should keep following the original.
 
 ## Start a new project from WordPress {#new-project}
 

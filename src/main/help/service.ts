@@ -171,9 +171,15 @@ export function createHelpService(opts: HelpServiceOptions): HelpService {
     else if (entry === active && !entry.sent) entry.withdraw.abort();
   };
 
+  // Requests made together (an article's sections) share one reading of the files. Nothing is kept once it is done.
+  let opening: ReturnType<typeof openHelpContent> | null = null;
+  const openContent = () => {
+    opening ??= openHelpContent(resources.dir, resources.appVersion, opts.readText).finally(() => (opening = null));
+    return opening;
+  };
   const content = async (): Promise<HelpContent> => {
     if (stopped) throw stoppedError();
-    const opened = await openHelpContent(resources.dir, resources.appVersion, opts.readText);
+    const opened = await openContent();
     // Stopped while it was read: nothing is answered after that.
     if (stopped) throw stoppedError();
     if (opened.status !== 'ok') throw new HelpServiceError('unavailable', 'Help could not be read.');

@@ -344,6 +344,8 @@ export type Modal =
   | { kind: 'edit-definition'; ref: ElementRef }
   | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' | 'wordpress-migration' }
   | { kind: 'packages' }
+  /** Studio Help (#5809): its topics, or the article `ref` names, at the section it names (`importing.wordpress#pictures`). */
+  | { kind: 'help'; ref?: string }
   | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
   | {
       kind: 'import';

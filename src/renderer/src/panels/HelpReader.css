@@ -1,0 +1,177 @@
+@layer components {
+  /* Studio Help (#5809): one column at a reading width, the same size whichever page it shows, so following a link never
+     moves the title, Back or Close. Only the page scrolls under them. Spacing is by logical sides, for right to left. */
+  .modal:has(.help-body) {
+    width: min(640px, calc(100vw - 48px));
+    height: min(680px, max(240px, calc(89vh - max(32px, var(--toast-band, 0px)))));
+  }
+  .modal:has(.help-body) .modal-head {
+    min-height: 56px;
+  }
+  .modal:has(.help-body) .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 8px 18px 28px;
+  }
+  .help-back svg:dir(rtl) {
+    transform: scaleX(-1);
+  }
+  .help-body {
+    font-size: 14px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+  }
+  .help-body :is(h3, h4, h5, h6, p) {
+    margin: 0;
+  }
+  .help-body :is(h3, h4, h5, h6) {
+    color: var(--text);
+    font-weight: 600;
+    text-wrap: balance;
+  }
+  .help-body h3 {
+    font-size: 20px;
+    line-height: 28px;
+    letter-spacing: -0.015em;
+  }
+  .help-body h4 {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .help-body :is(h5, h6) {
+    font-size: 14px;
+    line-height: 22px;
+  }
+  /* A heading a reference lands on keeps clear of the dialog's header and shows where reading starts. */
+  .help-body [data-help-heading] {
+    scroll-margin-top: 12px;
+    border-radius: var(--r-xs);
+    outline-offset: 4px;
+  }
+  .help-link {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    cursor: pointer;
+  }
+  .help-link:hover {
+    text-decoration-color: currentColor;
+  }
+  .help-link:focus-visible {
+    border-radius: var(--r-xs);
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .help-topics,
+  .help-topics ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .help-topics > li + li {
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+  }
+  .help-topics .help-link {
+    display: inline-block;
+    text-decoration-color: transparent;
+  }
+  .help-topics .help-link:hover {
+    text-decoration-color: currentColor;
+  }
+  .help-topics > li > .help-link {
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 24px;
+  }
+  .help-topics ul {
+    margin-top: 6px;
+  }
+  .help-topics ul > li {
+    padding-block: 3px;
+  }
+
+  .help-article,
+  .help-article > section,
+  .help-article blockquote {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .help-article > section:has(> h4) {
+    margin-top: 16px;
+  }
+  .help-language {
+    padding: 8px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 20px;
+  }
+  .help-article :is(ul, ol) {
+    margin: 0;
+    padding-block: 0;
+    padding-inline: 22px 0;
+    list-style: disc;
+  }
+  .help-article ol {
+    list-style: decimal;
+  }
+  .help-article li + li,
+  .help-article li > :is(ul, ol, p, pre, blockquote) {
+    margin-top: 6px;
+  }
+  .help-article li > p:first-child {
+    margin-top: 0;
+  }
+  .help-article li::marker {
+    color: var(--text-2);
+  }
+  .help-article code {
+    padding: 1px 4px;
+    border-radius: var(--r-xs);
+    background: var(--active);
+    font-family: var(--mono);
+    font-size: 13px;
+  }
+  .help-article pre {
+    margin: 0;
+    padding: 10px 12px;
+    overflow-x: auto;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+    overflow-wrap: normal;
+  }
+  .help-article pre code {
+    padding: 0;
+    background: none;
+  }
+  .help-article blockquote {
+    margin: 0;
+    padding-inline: 12px 0;
+    border-inline-start: 2px solid var(--border-strong);
+    color: var(--text-2);
+  }
+  .help-article hr {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .help-note {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .help-note p {
+    color: var(--text-2);
+  }
+}

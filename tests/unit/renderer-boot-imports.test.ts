@@ -41,6 +41,19 @@ describe('what the editor’s page evaluates to show Welcome', () => {
     ]);
   });
 
+  it('never the Help reader, nor the Markdown parser it reads with (#5809)', () => {
+    expect(files).toContain('src/renderer/src/components/StudioHelp.tsx');
+    expect(files).not.toContain('src/renderer/src/panels/HelpReader.tsx');
+    expect([...packages.keys()].filter((p) => /mdast|micromark/.test(p))).toEqual([]);
+    const reader = atLaunch('src/renderer/src/panels/HelpReader.tsx');
+    expect(reader.files.filter((f) => f.startsWith('src/renderer/src/panels/')).sort()).toEqual([
+      'src/renderer/src/panels/HelpMarkdown.tsx',
+      'src/renderer/src/panels/HelpReader.tsx'
+    ]);
+    // Reading needs the references' shape alone: none of the search, nor the checker that Help is built with.
+    expect(reader.files.filter((f) => f.startsWith('src/shared/help-docs/'))).toEqual(['src/shared/help-docs/ref.ts']);
+  });
+
   it('never the code editor, nor the engine’s editing', () => {
     expect([...packages.keys()].filter((p) => /codemirror|@lezer|@uiw/.test(p))).toEqual([]);
     // An element lock needs the guest's allowed targets, never the RPC or edit validators.
@@ -52,6 +65,7 @@ describe('what the editor’s page evaluates to show Welcome', () => {
     const catalogs = files.filter((f) => f.startsWith('src/shared/i18n/catalogs/')).sort();
     expect(catalogs).toEqual([
       'src/shared/i18n/catalogs/en/app.ts',
+      'src/shared/i18n/catalogs/en/help.ts',
       'src/shared/i18n/catalogs/en/settings.ts',
       'src/shared/i18n/catalogs/en/welcome.ts'
     ]);

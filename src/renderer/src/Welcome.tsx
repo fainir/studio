@@ -60,6 +60,7 @@ import type { ImportPlatform, ImportPlatformId, ImportRoute } from '@shared/impo
 import { NewProjectModal, SitePickerModal, TrustProjectModal } from './components/ProjectDialogs';
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './components/AppSettings';
+import { HelpReader } from './components/StudioHelp';
 import { ltrText, useI18n } from './lib/i18n';
 import { recentStatus } from './lib/recent-status';
 import { AppMark } from './components/AppMark';
@@ -618,6 +619,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       if (cmd === 'join-live' && !openingRef.current) setState({ joinOpen: true });
       if (cmd === 'settings' && !openingRef.current) setState({ modal: { kind: 'settings' } });
       if (cmd === 'keyboard-shortcuts' && !openingRef.current) setState({ modal: KEYBOARD_SHORTCUTS });
+      if (cmd === 'studio-help' && !openingRef.current) setState({ modal: { kind: 'help' } });
     };
     window.addEventListener('builder-command', onCmd);
     // Cmd/Ctrl+N is free on Welcome (there is no page to add), so it starts a project here as the menu's Shift+N does.
@@ -1899,6 +1901,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       )}
       {trust && !covered && <TrustProjectModal project={trust} onClose={() => setTrust(null)} />}
       {modal?.kind === 'settings' && !covered && <SettingsModal />}
+      {modal?.kind === 'help' && !covered && <HelpReader start={modal.ref} />}
     </div>
   );
 }

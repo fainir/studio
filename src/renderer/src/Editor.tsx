@@ -100,6 +100,7 @@ import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { ChatGuide } from './panels/chat/ChatGuide';
 import { SettingsModal } from './components/AppSettings';
+import { HelpReader } from './components/StudioHelp';
 import { ContributorsDialog, useMovedContributorsNotice } from './panels/ContributorsDialog';
 import { ReviewInboxDialog } from './panels/ReviewInbox';
 // Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where
@@ -1425,7 +1426,8 @@ export function Editor() {
           cmd === 'save-version' ||
           cmd === 'import' ||
           cmd === 'settings' ||
-          cmd === 'keyboard-shortcuts')
+          cmd === 'keyboard-shortcuts' ||
+          cmd === 'studio-help')
       )
         return;
       // The host's project, as a guest in its live session (#766): nothing of this computer's opens over it, and
@@ -1436,6 +1438,7 @@ export function Editor() {
           toast('Leave the live session first: a project of your own opens once you have left.', 'info');
         else if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
         else if (cmd === 'keyboard-shortcuts') setState({ modal: KEYBOARD_SHORTCUTS });
+        else if (cmd === 'studio-help') setState({ modal: { kind: 'help' } });
         return;
       }
       // Viewing the editor as another role (#5206): publishing, importing and saved versions wait for Author view.
@@ -1449,6 +1452,7 @@ export function Editor() {
       if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
       // Help → Keyboard Shortcuts (#4154): the reference, as Cmd/Ctrl+/ opens it.
       if (cmd === 'keyboard-shortcuts') setState({ modal: KEYBOARD_SHORTCUTS });
+      if (cmd === 'studio-help') setState({ modal: { kind: 'help' } });
       // Leaving the project saves what is being typed first (the main process asks; see lib/leave.ts).
       if (cmd === 'close-project') void closeProject();
       // Switching projects from the editor uses the same New project and Trust dialogs as Welcome, shown over
@@ -2189,6 +2193,7 @@ export function Editor() {
       </div>
       <StatusBar />
       {modal?.kind === 'settings' && <SettingsModal />}
+      {modal?.kind === 'help' && <HelpReader start={modal.ref} />}
       {modal?.kind === 'export' && <ExportModal />}
       {modal?.kind === 'contributors' && modal.opening === opening && (
         <ContributorsDialog opening={modal.opening} collectionId={modal.collectionId} />

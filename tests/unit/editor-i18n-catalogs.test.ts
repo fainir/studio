@@ -77,12 +77,15 @@ describe('the editor’s other locales', () => {
     expect(await said('ar', 'app', 'opening.unnamed')).toBe('جارٍ فتح مشروع…');
     expect(await said('ar', 'welcome', 'actions.newProject')).toBe('مشروع جديد…');
     expect(await said('ar', 'settings', 'title')).toBe('إعدادات التطبيق');
+    expect(await said('ar', 'help', 'title')).toBe('مساعدة Studio');
     expect(await said('zh-CN', 'app', 'opening.unnamed')).toBe('正在打开项目…');
     expect(await said('zh-CN', 'welcome', 'actions.newProject')).toBe('新建项目…');
     expect(await said('zh-CN', 'settings', 'title')).toBe('应用设置');
+    expect(await said('zh-CN', 'help', 'title')).toBe('Studio 帮助');
     expect(await said('zh-TW', 'app', 'opening.unnamed')).toBe('正在開啟專案…');
     expect(await said('zh-TW', 'welcome', 'actions.newProject')).toBe('新增專案…');
     expect(await said('zh-TW', 'settings', 'title')).toBe('應用程式設定');
+    expect(await said('zh-TW', 'help', 'title')).toBe('Studio 輔助說明');
   });
 
   describe.each(others)('%s', (locale) => {

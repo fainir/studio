@@ -44,6 +44,7 @@ export default {
   'view.appZoomIn': 'زيادة تكبير التطبيق',
   'view.appZoomOut': 'تقليل تكبير التطبيق',
   help: 'مساعدة',
+  'help.studio': 'مساعدة Studio',
   'help.shortcuts': 'اختصارات لوحة المفاتيح',
   'help.website': 'موقع SiteOrigin',
   'help.report': 'الإبلاغ عن مشكلة…',
