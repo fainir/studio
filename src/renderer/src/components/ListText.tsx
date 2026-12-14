@@ -112,11 +112,7 @@ export function ListPeek({
       </span>
       {meta && <span className="list-peek-meta">{meta}</span>}
       {text && <span className="list-peek-text">{text}</span>}
-      {route && (
-        <span className="list-peek-route">
-          {routeDir ? <bdi dir={routeDir}>{ltrPath(route)}</bdi> : route}
-        </span>
-      )}
+      {route && <span className="list-peek-route">{routeDir ? <bdi dir={routeDir}>{ltrPath(route)}</bdi> : route}</span>}
       {note && <span className="list-peek-route">{note}</span>}
     </div>,
     document.body
