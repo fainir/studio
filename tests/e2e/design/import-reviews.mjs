@@ -565,6 +565,215 @@ if (only('records')) {
   await pause(300);
 }
 
+// ---- Updating a Team from a spreadsheet (#5942): matching columns through to deciding to import ----
+// Twelve people already in Team, and a spring spreadsheet of ten columns that names them and one new person: a shop
+// outside the choices and a number written as a word stop it, two columns have nowhere to go, one person becomes
+// published and one a draft again. Run on its own (DESIGN_ONLY=team), since it makes its own Team. At laptop size.
+if (only('team')) {
+  if (only('records')) throw new Error('DESIGN_ONLY=team makes its own Team collection: run it without the records group');
+  await win.setViewportSize({ width: 1280, height: 800 });
+  const staff = [
+    // slug, title, draft here, role, shop, years, department, biography
+    ['ana-ruiz', 'Ana Ruiz', false, 'Head baker and trainer', 'riverside', 10, 'kitchen', 'Teaches the weekend sourdough class.'],
+    ['ben-okafor', 'Ben Okafor', false, 'Pastry chef', 'market', 3, 'kitchen', 'Laminates every croissant by hand.'],
+    ['chloe-tan', 'Chloe Tan', false, 'Front of house', 'harbour', 2, 'counter', 'Knows every regular’s order.'],
+    ['dev-patel', 'Dev Patel', false, 'Baker', 'riverside', 7, 'kitchen', 'Starts the ovens at four.'],
+    ['ella-brooks', 'Ella Brooks', false, 'Barista', 'harbour', 4, 'counter', 'Roasts the house blend on Mondays.'],
+    ['finn-oconnor', 'Finn O’Connor', false, 'Delivery driver', 'market', 5, 'counter', 'Out before dawn, every day.'],
+    ['grace-li', 'Grace Li', false, 'Cake decorator', 'riverside', 6, 'kitchen', 'Pipes the birthday cakes.'],
+    ['hugo-martin', 'Hugo Martin', false, 'Baker', 'market', 1, 'kitchen', 'Joined from the night shift.'],
+    ['isla-ward', 'Isla Ward', false, 'Shop manager', 'harbour', 8, 'counter', 'Runs the Harbour shop.'],
+    ['jonah-reid', 'Jonah Reid', false, 'Apprentice', 'riverside', 1, 'kitchen', 'In his first year.'],
+    ['mika-holm', 'Mika Holm', true, 'Bread baker', 'market', 2, 'kitchen', 'Back from a season in Copenhagen.'],
+    ['reese-goetz', 'Reese Goetz', false, 'Weekend counter', 'harbour', 3, 'counter', 'Moving to the catering team.']
+  ];
+  const made = await win.evaluate(
+    (staff) =>
+      window.builder.project.apply(
+        {
+          operations: [
+            {
+              type: 'collection.create',
+              collectionId: 'team',
+              kind: 'structured',
+              singularName: 'Team member',
+              hasBody: false,
+              pages: { detail: true, archive: true },
+              route: '/team/',
+              taxonomies: {
+                departments: { label: 'Departments', terms: { kitchen: { label: 'Kitchen' }, counter: { label: 'Counter' } } }
+              },
+              fields: {
+                role: { type: 'string', label: 'Role' },
+                office: {
+                  type: 'enum',
+                  label: 'Shop',
+                  options: [
+                    { value: 'riverside', label: 'Riverside' },
+                    { value: 'market', label: 'Market Street' },
+                    { value: 'harbour', label: 'Harbour' }
+                  ],
+                  default: 'riverside'
+                },
+                years: { type: 'number', label: 'Years with the bakery', min: 0, max: 60 },
+                bio: { type: 'string', label: 'Short biography', multiline: true }
+              }
+            },
+            ...staff.map(([slug, title, draft, role, office, years, dept, bio]) => ({
+              type: 'entry.create',
+              collectionId: 'team',
+              entryId: `en_${slug.replace(/-/g, '')}`,
+              title,
+              slug,
+              draft,
+              values: { role, office, years, bio },
+              terms: { departments: [dept] }
+            }))
+          ]
+        },
+        { label: 'Team for the capture' }
+      ),
+    staff
+  );
+  if (!made.ok) throw new Error(`could not add the Team collection: ${JSON.stringify(made.error ?? made)}`);
+  const csv = (rows) => rows.map((r) => r.map((c) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(',')).join('\n') + '\n';
+  const shopLabel = { riverside: 'Riverside', market: 'Market Street', harbour: 'Harbour' };
+  const deptLabel = { kitchen: 'Kitchen', counter: 'Counter' };
+  // The file as the shops sent it back: everyone as they are here, apart from two status changes, two bad cells, and a
+  // new person, with an office number and a staff code the collection has no place for.
+  const springRows = staff.map(([slug, title, draft, role, office, years, dept, bio], i) => [
+    slug,
+    title,
+    slug === 'mika-holm' ? 'published' : slug === 'reese-goetz' ? 'draft' : draft ? 'draft' : 'published',
+    role,
+    slug === 'ben-okafor' ? 'Station Road' : shopLabel[office],
+    slug === 'dev-patel' ? 'seven' : String(years),
+    deptLabel[dept],
+    bio,
+    String(30 + i),
+    `AB${470 + i}`
+  ]);
+  springRows.splice(6, 0, [
+    'noa-cohen',
+    'Noa Cohen',
+    'published',
+    'Pastry apprentice',
+    'Harbour',
+    '0',
+    'Kitchen',
+    'Joined for the spring menu.',
+    '44',
+    'AB490'
+  ]);
+  const spring = join(FIX, 'staff-directory-spring.csv');
+  writeFileSync(
+    spring,
+    csv([
+      ['Slug', 'Title', 'Status', 'Role', 'Shop', 'Years with the bakery', 'Departments', 'Short biography', 'Office number', 'Staff code'],
+      ...springRows
+    ])
+  );
+  // A short, clean first import: three new people, five columns, every one with a place.
+  const firstHires = join(FIX, 'new-starters.csv');
+  writeFileSync(
+    firstHires,
+    csv([
+      ['Title', 'Role', 'Shop', 'Years with the bakery', 'Departments'],
+      ['Tama Rangi', 'Baker', 'Riverside', '0', 'Kitchen'],
+      ['Uma Sørensen', 'Barista', 'Harbour', '1', 'Counter'],
+      ['Vic Ibarra', 'Delivery driver', 'Market Street', '2', 'Counter']
+    ])
+  );
+
+  await openTab('Content');
+  const teamOptions = win.locator('[data-testid="collection-options-team"]');
+  for (let i = 0; i < 3 && !(await teamOptions.isVisible().catch(() => false)); i++) {
+    const row = panel.locator('.content-collection[data-collection="team"]');
+    if (await row.isVisible().catch(() => false)) await row.click();
+    else await panel.locator('.posts-back').click();
+    await pause(400);
+  }
+  await teamOptions.waitFor({ timeout: 10000 });
+  await pause(300);
+  async function reviewTeam(file) {
+    await openImportDialog('team');
+    await answerChoosers(app, [{ dialog: 'open', selection: 'file', paths: [file] }]);
+    await importDialog.getByRole('button', { name: 'Choose a file…' }).click();
+    await importDialog.waitFor({ state: 'detached', timeout: 30000 });
+    await modal.locator('[data-testid="record-import-confirm"]').waitFor({ timeout: 30000 });
+    await pause(400);
+  }
+  // The dialog's own scroller, to the top or to the list of columns.
+  const scrollTo = async (where) => {
+    await modal.evaluate((m, where) => {
+      const body = m.querySelector('.modal-body');
+      if (!body) throw new Error('no modal body to scroll');
+      if (where === 'top') return void (body.scrollTop = 0);
+      const list = m.querySelector('[data-testid="record-import-column-0"]')?.closest('section');
+      if (!list) throw new Error('no list of columns to scroll to');
+      body.scrollTop += list.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
+    }, where);
+    await pause(250);
+  };
+  const expected = async (text) => {
+    const said = await modal.innerText();
+    if (!said.includes(text)) throw new Error(`the review does not say "${text}"; refusing to write. It says:\n${said}`);
+  };
+
+  // A short clean file: nothing already here, nothing left out.
+  await reviewTeam(firstHires);
+  await expected('Import 3 team members');
+  await shot('team-clean', '[data-testid="record-import-confirm"]');
+  await closeModal();
+
+  // The spring file as it opens: the people already here skipped, so nothing stops it yet.
+  await reviewTeam(spring);
+  await shot('team-open', '[data-testid="record-import-confirm"]');
+  // Updating them: the shop outside the choices and the number written as a word stop it.
+  await modal.locator('[data-testid="record-import-update"]').check();
+  await pause(400);
+  await modal.locator('[data-testid="record-import-problems"]').waitFor({ timeout: 10000 });
+  await expected('Station Road');
+  await scrollTo('top');
+  await shot('team-errors-top', '[data-testid="record-import-problems"]');
+  // Following the first problem down to its column, as its link leads.
+  await modal.locator('[data-testid="record-import-problems"] .import-summary-jump').first().click();
+  await pause(900);
+  await shot('team-errors-map', '[data-testid="record-import-column-4"]');
+  // Leaving out the two columns with problems: valid, and the effects on the people already here to judge.
+  await modal.locator('[data-testid="record-import-column-4"]').selectOption('');
+  await pause(300);
+  await modal.locator('[data-testid="record-import-column-5"]').selectOption('');
+  await pause(400);
+  await expected('Import 1 team member and update 2');
+  await shot('team-valid-map', '[data-testid="record-import-column-5"]');
+  const updatedList = modal.locator('[data-testid="record-import-updated"]');
+  if (await updatedList.isVisible().catch(() => false)) {
+    const open = await updatedList.evaluate((d) => d.tagName !== 'DETAILS' || d.open);
+    if (!open) await updatedList.locator('summary').first().click();
+    await pause(300);
+  }
+  await scrollTo('top');
+  await shot('team-valid-top', '[data-testid="record-import-confirm"]');
+  await closeModal();
+
+  // The whole review at once, tall enough that nothing scrolls: problems, then valid.
+  await win.setViewportSize({ width: 1280, height: 2000 });
+  await pause(300);
+  await reviewTeam(spring);
+  await modal.locator('[data-testid="record-import-update"]').check();
+  await pause(400);
+  await shot('team-errors-full', '[data-testid="record-import-problems"]', { themes: ['light'] });
+  await modal.locator('[data-testid="record-import-column-4"]').selectOption('');
+  await pause(300);
+  await modal.locator('[data-testid="record-import-column-5"]').selectOption('');
+  await pause(400);
+  await shot('team-valid-full', '[data-testid="record-import-confirm"]', { themes: ['light'] });
+  await closeModal();
+  await win.setViewportSize({ width: 1440, height: 900 });
+  await pause(300);
+}
+
 // ---- Verify ----
 await app.close();
 const pngs = readdirSync(OUT).filter((f) => f.endsWith('.png') && !f.startsWith('debug-'));
