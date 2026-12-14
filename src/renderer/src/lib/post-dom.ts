@@ -908,7 +908,7 @@ export function pasteClipboard(
   say: (message: string) => void
 ): void {
   const leftOut = { captions: 0, nothingElse: false };
-  const pasted = pastedClipboard(html, plain, state, devUrl, leftOut);
+  let pasted = pastedClipboard(html, plain, state, devUrl, leftOut);
   const tell = () => {
     if (leftOut.captions && root.isContentEditable) say(LEFT_OUT_CAPTIONS);
   };
@@ -916,10 +916,100 @@ export function pasteClipboard(
   const inCode = !!sel?.rangeCount && !!caretPre(root)?.contains(sel.getRangeAt(0).commonAncestorContainer);
   if (leftOut.nothingElse && !inCode) return tell();
   if (!pasted.length && !plain) return;
+  // A table pasted into a table: cell by cell into the cells it covers, or nothing changed and the author told why.
+  const cells = tablePaste(root, pasted, state);
+  if (cells === 'words' && isTableBlock(pasted[0])) pasted = [{ type: 'p', spans: pasted[0].rows[0][0] }];
+  else if (typeof cells === 'string') return void (root.isContentEditable && say(cells));
+  else if (cells) return command(cells);
   command(() => {
     if (pasted.length && pasteArticle(root, pasted, state, devUrl, plain)) return tell();
     if (plain) root.ownerDocument.execCommand('insertText', false, plain);
   });
+}
+
+/** `rows` rows of `cells` cells, as the author reads a table's shape. */
+const tableShape = (rows: number, cells: number) =>
+  `${rows} ${rows === 1 ? 'row' : 'rows'} of ${cells} ${cells === 1 ? 'cell' : 'cells'}`;
+
+/**
+ * How a copy holding a table goes in where the selection touches a table of the writer's (#5835). Null when it doesn't
+ * (the paste goes on as any other). A function putting each pasted cell's words in place of the cell it covers, from the
+ * cell the selection starts in, right and down: over cells of the same shape as the copy's table, or from a caret, when
+ * the table has room for it. 'words' for a table of one cell put in one cell: its words go in as words. Otherwise, what
+ * to tell the author, nothing changed: a table can't go inside a cell, and only into cells it fits.
+ */
+function tablePaste(root: HTMLElement, pasted: RichText, state: ProjectState): (() => void) | 'words' | string | null {
+  const doc = root.ownerDocument;
+  const sel = doc.getSelection();
+  if (!sel?.rangeCount || !pasted.some(isTableBlock)) return null;
+  const range = sel.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  const tableOf = (n: Node) => {
+    while (n.parentNode && n.parentNode !== root) n = n.parentNode;
+    return n.parentNode === root && n instanceof HTMLTableElement ? n : null;
+  };
+  const table = tableOf(range.startContainer);
+  const endTable = tableOf(range.endContainer);
+  if (!table && !endTable) return null;
+  if (table !== endTable) return 'To paste a table over a table’s cells, select only cells of that table.';
+  const only = pasted.length === 1 && isTableBlock(pasted[0]) ? pasted[0] : null;
+  if (!only) return 'This copy holds more than a table, so it can’t go in a table’s cells. Paste it outside the table.';
+  const rows = [...table.querySelectorAll<HTMLTableRowElement>(':scope > * > tr')].map((tr) => [
+    ...tr.querySelectorAll<HTMLTableCellElement>(':scope > :is(td, th)')
+  ]);
+  const contents = (cell: Node) => {
+    const r = doc.createRange();
+    r.selectNodeContents(cell);
+    return r;
+  };
+  // Where a point of the selection is: the cell it is in, or for a point between cells, the cell after it (a start) or
+  // before it (an end). A selection that ends where a cell's words start, or starts where they end, leaves that cell out.
+  const cellAt = (node: Node, offset: number, end: boolean): [number, number] | null => {
+    const cells = rows.flatMap((r, y) => r.map((c, x) => ({ c, y, x })));
+    const at = end
+      ? cells.findLast(({ c }) => contents(c).comparePoint(node, offset) >= 0)
+      : cells.find(({ c }) => contents(c).comparePoint(node, offset) <= 0);
+    if (!at) return null;
+    if (!range.collapsed && at.c.textContent) {
+      const part = contents(at.c);
+      if (end) part.setEnd(node, offset);
+      else part.setStart(node, offset);
+      const step = cells[cells.indexOf(at) + (end ? -1 : 1)];
+      if (!part.toString() && step) return [step.y, step.x];
+    }
+    return [at.y, at.x];
+  };
+  const from = cellAt(range.startContainer, range.startOffset, false);
+  const to = range.collapsed ? from : cellAt(range.endContainer, range.endOffset, true);
+  if (!from || !to) return null;
+  const height = only.rows.length;
+  const width = Math.max(...only.rows.map((r) => r.length));
+  const top = Math.min(from[0], to[0]);
+  const left = Math.min(from[1], to[1]);
+  const one = top === Math.max(from[0], to[0]) && left === Math.max(from[1], to[1]);
+  if (height === 1 && width === 1 && one) return 'words';
+  const copied = tableShape(height, width);
+  const tall = Math.abs(to[0] - from[0]) + 1;
+  const wide = Math.abs(to[1] - from[1]) + 1;
+  // Selected cells take a copy of their own shape; one cell, a copy from there.
+  if (!one && (tall !== height || wide !== width))
+    return `The copied table has ${copied}, but the selection covers ${tableShape(tall, wide)}. Select cells of the same shape, or click one cell to paste from there.`;
+  const fits = top + height <= rows.length && rows.slice(top, top + height).every((r) => left + width <= r.length);
+  if (!fits)
+    return `The copied table has ${copied}, more than fit from this cell. Click a cell with enough room to its right and below.`;
+  return () => {
+    let last: HTMLElement | null = null;
+    let length = 0;
+    only.rows.forEach((r, y) =>
+      r.forEach((spans, x) => {
+        last = rows[top + y][left + x];
+        last.replaceChildren();
+        appendSpans(last, spans, state);
+        length = spansLength(spans);
+      })
+    );
+    if (last) caretAtChar(last, length);
+  };
 }
 
 /**
