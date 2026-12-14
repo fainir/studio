@@ -140,8 +140,9 @@ export const MAX_MESSAGE_LENGTH = 500;
 export const LIVE_BATCH_LABEL_MAX = 120;
 
 /**
- * Component properties only the host sets, wherever they are placed: the contact form settings that send the site's
- * messages to someone's own account (the form's FORM_DESTINATIONS). This goes by the property's name only. A project
+ * Component properties only the host sets, wherever they are placed: the form settings that send the site's messages
+ * or sign-ups to someone's own account (the form's FORM_DESTINATIONS, which names every setting of each newsletter
+ * provider the app ships, so each is listed here too). This goes by the property's name only. A project
  * component that passes one of its own properties into a nested form's settings is caught by the host's check against
  * the project as the batch would leave it (engine/guest-edits.ts), which this contract cannot see.
  */

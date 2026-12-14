@@ -234,7 +234,7 @@ describe('a Signup form posting to its newsletter provider', () => {
       fields: { email: { key: 'email', as: 'EMAIL' } },
       hidden: { embed: '1', b_acme: '', tag: 'spring' }
     });
-    expect(submission({ provider: 'postal', postalUsername: 'acme' })!.fields).not.toHaveProperty('name');
+    expect(submission({ provider: 'postal', postalUsername: 'acme' })).not.toHaveProperty('fields.name');
     // A form service's form has no newsletter submission.
     expect(submission({ provider: 'endpoint', endpoint: 'https://formspree.io/f/abc' })).toBeUndefined();
   });
