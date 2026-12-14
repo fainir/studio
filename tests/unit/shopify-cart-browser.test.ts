@@ -38,7 +38,7 @@ const APP_STATE =
   "export const page = { route: { id: '/' }, data: {}, state: {}, url: new URL(location.href) }; export const navigating = { type: null };\n";
 // What is asked for again (invalidate) is kept on the page, for a test to see.
 const NAVIGATION =
-  'export const beforeNavigate = () => {}; export const afterNavigate = () => {}; export const onNavigate = () => {}; export const replaceState = async () => {}; export const goto = async () => {}; export const snapshot = () => {}; export const invalidate = async (what) => { (window.invalidated ??= []).push(String(what)); };';
+  'export const beforeNavigate = () => {}; export const afterNavigate = (f) => (window.arrived ??= []).push(f); export const onNavigate = () => {}; export const replaceState = async () => {}; export const goto = async () => {}; export const snapshot = () => {}; export const invalidate = async (what) => { (window.invalidated ??= []).push(String(what)); };';
 const PATHS = 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";';
 const ENV = 'export const dev = false; export const browser = true;';
 
@@ -487,6 +487,25 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await page.keyboard.press('Escape');
       await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
       await expect.poll(focused).toBe('so-cart-button');
+      // Going to another page closes it, and leaves focus where that page put it.
+      await page.keyboard.press('Enter');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      await page.evaluate("document.getElementById('add').style.visibility = ''");
+      // As SvelteKit does: the drawer is told, then the new page takes focus, before the dialog's close event comes.
+      expect(
+        await page.evaluate(async () => {
+          const w = window as unknown as { arrived: Array<(n: unknown) => void> };
+          w.arrived.forEach((f) =>
+            f({ type: 'link', willUnload: false, from: { url: new URL(location.href) }, to: { url: new URL(location.href) } })
+          );
+          for (let i = 0; i < 5 && document.querySelector('dialog.so-cart-drawer[open]'); i++) await Promise.resolve();
+          document.getElementById('after')!.focus();
+          return document.activeElement?.id;
+        })
+      ).toBe('after');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(0);
+      await page.waitForTimeout(100);
+      expect(await focused()).toBe('after');
       expect(problems).toEqual([]);
     } finally {
       await page.context().close();

@@ -512,6 +512,7 @@ export function provideShopifyCart(config) {
 		},
 		hide() {
 			open = false;
+			opener = null;
 		},
 		/** The control that asked for the drawer as it opened, if one said so (show), taken once. */
 		takeOpener() {
@@ -703,11 +704,14 @@ export function cartDrawerSvelte(): string {
 	let dialog = $state();
 	/** What opened the drawer, to give focus back to: the control the cart was told of, or else what had focus. */
 	let opener = null;
+	/** Whether the drawer is closing because the buyer went to another page. */
+	let leaving = false;
 	// The drawer follows the cart's isOpen; the dialog's own close (Escape) tells the cart in turn.
 	$effect(() => {
 		if (!dialog) return;
 		if (cart.isOpen && !dialog.open) {
 			opener = cart.takeOpener() ?? document.activeElement;
+			leaving = false;
 			dialog.showModal();
 		} else if (!cart.isOpen && dialog.open) dialog.close();
 	});
@@ -721,9 +725,10 @@ export function cartDrawerSvelte(): string {
 		// The close of a drawer opened again meanwhile (an add that opens it) is not the buyer's: it stays open.
 		if (dialog.open) return;
 		cart.hide();
-		cart.takeOpener();
 		const back = opener;
 		opener = null;
+		// Closed by going to another page: focus is that page's to set.
+		if (leaving) return void (leaving = false);
 		// Back to what opened it, so a buyer carries on from there; where that has gone, the Cart button, or else the
 		// page's main content, never the top of the page.
 		if (focusOn(back) || focusOn(document.querySelector('.so-cart-button'))) return;
@@ -742,7 +747,10 @@ export function cartDrawerSvelte(): string {
 		pressedOutside = false;
 	};
 	// Another page closes it; the cart stays as it is.
-	afterNavigate(() => cart.hide());
+	afterNavigate(() => {
+		if (dialog?.open) leaving = true;
+		cart.hide();
+	});
 	// Each new notice is said once, even the same words again.
 	let said = $state('');
 	let last = null;

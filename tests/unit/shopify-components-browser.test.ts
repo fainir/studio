@@ -428,7 +428,9 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       );
       try {
         await page.getByRole('button', { name: 'Increase quantity' }).click();
-        await page.locator('.shop-buy__button').click();
+        // By keyboard, as #6111 was found.
+        await page.locator('.shop-buy__button').focus();
+        await page.keyboard.press('Enter');
         await expect.poll(() => text(page, '.shop-buy__result')).toBe(said);
         const made = asked.filter((a) => a.op === 'CreateCart').map((a) => (a.v.input as { lines: unknown }).lines);
         expect(made).toEqual(said.startsWith('Added') ? [[{ merchandiseId: PRODUCT.variants.nodes[0].id, quantity: 2 }]] : []);
