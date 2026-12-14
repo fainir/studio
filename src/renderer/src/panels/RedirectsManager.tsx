@@ -137,15 +137,15 @@ function Marked({ text, words }: { text: string; words: string }): ReactNode {
   return parts.length ? [...parts, text.slice(from)] : text;
 }
 
-/** Why a redirect is not in use: what has its address now, and when the redirect works again. A file's is Project health's to say. */
+/** Why a redirect is not in use: what has its address now, and that the redirect is kept. A file's is Project health's to say. */
 function overruledText(state: ProjectState, { by }: OverruledRedirect): string | null {
   if (by.kind === 'file') return null;
   const holder = holderName(state, by);
   if (by.kind === 'entry' && by.draft)
     return isScheduledEntry(by.entry.entry)
-      ? `Not in use: ${holder}, scheduled for ${scheduledMoment(by.entry.entry.publishAt, state.site.language)}, has this address, so visitors see the not-found page until then`
+      ? `Not in use: ${holder} is scheduled at this address, so visitors see the not-found page until the first publish after ${scheduledMoment(by.entry.entry.publishAt, state.site.language)}`
       : `Not in use: the draft ${holder} has this address, so visitors see the not-found page`;
-  return `Not in use: visitors see ${holder} at this address, which takes precedence. The redirect works again if nothing else is here.`;
+  return `Not in use: visitors see ${holder} at this address, which takes precedence. The redirect stays saved for when nothing else is here.`;
 }
 
 const listed = (items: string[]) =>

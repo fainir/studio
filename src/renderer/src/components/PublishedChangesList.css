@@ -53,6 +53,13 @@
   }
   .published-changes-item[data-key^='address:'] .published-changes-kind {
     flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  /* Whole, as its end (/page/2/) may be all that tells two apart. */
+  .published-changes-item[data-key^='address:'] .published-changes-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .published-changes-item .badge {
     flex: none;

@@ -57,7 +57,11 @@ async function openTarget(target: NonNullable<ChangedPartTarget>, onOpen: () => 
       openSiteSettings();
       return;
     case 'redirect':
-      openSiteSettings(null, { section: 'site-redirects', control: `[data-from="${CSS.escape(target.from)}"] .so-redirect-edit` });
+      // Its Edit button, or its form where that is open already.
+      openSiteSettings(null, {
+        section: 'site-redirects',
+        control: `[data-from="${CSS.escape(target.from)}"] :is(.so-redirect-edit, .so-redirect-form [tabindex="0"])`
+      });
       return;
     case 'styles':
       openSiteStyles();

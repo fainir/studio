@@ -41,6 +41,7 @@ const exported = (s: ProjectState): ProjectState => {
 const entry = (entryId: string, over: Record<string, unknown>) =>
   ({ type: 'entry.update', collectionId: 'posts', entryId, ...over }) as EditOperation;
 const CITY = '/blog/tag/city/';
+const MAIN = '/blog/tag/main-gallery/';
 
 /** City published, renamed to Main Gallery and published again, then a new City nothing is filed under. */
 function reused(): ProjectState {
@@ -80,46 +81,56 @@ const rowText = (state: ProjectState, from: string) =>
     .replace(/<[^>]+>/g, '')
     .replace(/\s+/g, ' ');
 
-/** Whether the website redirects City's address, asked of the list, the tester and the files it is built with: each must say the same. */
-function redirects(s: ProjectState): boolean {
+/**
+ * Where City's address sends visitors (null: its own archive, listing Directions), asked of the list, the tester and the
+ * files the website is built with, which must all say the same.
+ */
+function redirects(s: ProjectState): string | null {
   const live = publishedState(s);
-  const said = [
-    !rowText(s, CITY).includes('Not in use'),
-    createRedirectTracer(s)(CITY)!.hops.length > 0,
-    websiteRedirects(s).live.some((r) => r.from === CITY),
-    (generateHostRedirects(live) ?? '').includes(`${CITY} `),
-    (generateHtaccess(live) ?? '').includes('blog/tag/city'),
-    !generateProject(live).get('src/routes/blog/tag/city/+page.svelte')!.includes('Directions')
-  ];
-  expect(new Set(said).size, JSON.stringify(said)).toBe(1);
-  return said[0];
+  const trace = createRedirectTracer(s)(CITY)!;
+  const to = websiteRedirects(s).live.find((r) => r.from === CITY)?.to ?? null;
+  const page = generateProject(live).get('src/routes/blog/tag/city/+page.svelte')!;
+  const hosts = [generateHostRedirects(live) ?? '', generateHtaccess(live) ?? ''];
+  expect(rowText(s, CITY).includes('Not in use')).toBe(to === null);
+  if (to === null) {
+    expect(trace).toMatchObject({ hops: [], end: { kind: 'archive', to: CITY } });
+    expect(page).toContain('Directions');
+    for (const rules of hosts) expect(rules).not.toContain('blog/tag/city');
+  } else {
+    expect(trace).toMatchObject({ hops: [{ from: CITY, to }], landing: to, temporary: false });
+    expect(page).toContain(to);
+    expect(page).not.toContain('Directions');
+    expect(hosts[0]).toContain(`${CITY} ${to} 301`);
+    expect(hosts[1]).toContain('blog/tag/city');
+  }
+  return to;
 }
 
 describe('a tag using an old tag’s address again', () => {
   it('leaves the redirect working until a published post is filed under it, and again once none is', () => {
     const s = reused();
-    expect(redirects(s)).toBe(true);
+    expect(redirects(s)).toBe(MAIN);
     expect(rowText(s, CITY)).toContain('Recorded when it moved, permanent (301)');
     const taken = assigned(s);
-    expect(redirects(taken)).toBe(false);
+    expect(redirects(taken)).toBeNull();
     const drafted = run(taken, entry('en_directions', { draft: true }));
-    expect(redirects(drafted)).toBe(true);
-    expect(redirects(run(drafted, entry('en_directions', { draft: false })))).toBe(false);
-    expect(redirects(run(taken, entry('en_directions', { terms: { tags: [] } })))).toBe(true);
+    expect(redirects(drafted)).toBe(MAIN);
+    expect(redirects(run(drafted, entry('en_directions', { draft: false })))).toBeNull();
+    expect(redirects(run(taken, entry('en_directions', { terms: { tags: [] } })))).toBe(MAIN);
   });
 
   it('says in the list what visitors see there and why, never promising a redirect', () => {
     const text = rowText(assigned(reused()), CITY);
     expect(text).toContain('would send visitors to');
     expect(text).toContain(
-      'Not in use: visitors see the “City” archive of Posts at this address, which takes precedence. The redirect works again if nothing else is here.'
+      'Not in use: visitors see the “City” archive of Posts at this address, which takes precedence. The redirect stays saved for when nothing else is here.'
     );
     expect(text).toMatch(/permanent \(301\) when in use/);
     // The redirect is kept for when the address is free, so it is no fault.
     expect(validateState(assigned(reused())).filter((d) => d.code.startsWith('REDIRECT'))).toEqual([]);
   });
 
-  it('is said before the next publish, once, and is never a change by itself', () => {
+  it('is said before the next publish, once', () => {
     const before = websitePrint(reused());
     const after = assigned(reused());
     const changes = unexportedChanges(before, websitePrint(after))!;
@@ -140,13 +151,52 @@ describe('a tag using an old tag’s address again', () => {
     expect(unexportedChanges(websitePrint(after), before)!.shared.filter((p) => p.kind === 'address')).toEqual([]);
   });
 
-  it('follows from the rest of a website’s print, so it never tells two of the same website apart', async () => {
-    const print = websitePrint(assigned(reused()));
-    const { [`taken:${CITY}`]: taken, ...rest } = print;
-    expect(taken).toBeDefined();
-    expect(unexportedChanges(rest, print)).toBeNull();
-    expect(samePrint(rest, print)).toBe(true);
-    expect(await printDigest(rest)).toBe(await printDigest(print));
+  it('is said when only the day gives the new tag its archive, with nothing edited', async () => {
+    const s = run(
+      assigned(reused()),
+      { type: 'collection.update', collectionId: 'posts', fields: { on: { type: 'date', label: 'On' } } } as unknown as EditOperation,
+      entry('en_show', { values: { on: '2026-03-01' } }),
+      entry('en_directions', { values: { on: '2026-03-10' } }),
+      { type: 'collection.update', collectionId: 'posts', archiveDates: { field: 'field.on', show: 'past' } } as unknown as EditOperation
+    );
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 2, 10, 12));
+      expect(redirects(s)).toBe(MAIN);
+      const then = websitePrint(s);
+      expect(unexportedChanges(then, websitePrint(s))).toBeNull();
+      vi.setSystemTime(new Date(2026, 2, 11, 12));
+      expect(redirects(s)).toBeNull();
+      const now = websitePrint(s);
+      expect(unexportedChanges(then, now)).toEqual({
+        pages: [],
+        entries: [],
+        shared: [{ kind: 'address', route: CITY, name: 'the “City” archive of Posts' }]
+      });
+      // Given back on another day, it is no takeover; and the project is the same one throughout.
+      expect(unexportedChanges(now, then)).toBeNull();
+      expect(samePrint(then, now)).toBe(true);
+      expect(await printDigest(then)).toBe(await printDigest(now));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('takes over only the pages the new archive has', () => {
+    const later = `${CITY}page/2/`;
+    const s = structuredClone(assigned(reused()));
+    s.site.redirects!.push({ from: later, to: MAIN, archiveOf: 'posts', grouping: 'tags' });
+    const { live, overruled } = websiteRedirects(s);
+    expect(live.map((r) => [r.from, r.to])).toEqual([[later, MAIN]]);
+    expect(overruled.map((o) => o.from)).toEqual([CITY]);
+    expect(rowText(s, later)).not.toContain('Not in use');
+    // Once it has a second page too, that is named as such.
+    const two = run(
+      s,
+      { type: 'collection.update', collectionId: 'posts', pageSize: 1 } as EditOperation,
+      entry('en_show', { terms: { tags: ['city', 'main-gallery'] } })
+    );
+    expect(rowText(two, later)).toContain('visitors see page 2 of the “City” archive of Posts at this address');
   });
 });
 
@@ -165,6 +215,10 @@ describe('what else can have an old address', () => {
     );
     expect(createRedirectTracer(drafted)('/blog/directions/')).toMatchObject({ hops: [], end: { kind: 'entry', draft: true } });
     expect(Object.keys(websitePrint(drafted)).filter((k) => k.startsWith('taken:'))).toEqual([]);
+    const scheduled = run(s, entry('en_directions', { draft: false, publishAt: '2999-01-01T09:00:00.000Z' }));
+    expect(rowText(scheduled, '/blog/directions/')).toMatch(
+      /Not in use: “Directions” is scheduled at this address, so visitors see the not-found page until the first publish after .*2999/
+    );
   });
 
   it('gives the address back to an archive where the redirect there leads to a draft page', () => {

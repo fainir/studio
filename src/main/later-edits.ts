@@ -154,12 +154,12 @@ function printOf(state: ProjectState): WebsitePrint {
 
 /**
  * An old address something on the website has in place of its redirect (#6014), named by what has it: kept in a print
- * so the first publish after an address is taken over can say so. It follows from the other parts, so it is never a
- * change by itself (websiteParts).
+ * so the first publish after an address is taken over can say so, even when only the day changed (an index listing past
+ * entries, #4227). One given back is no change of its own: the edit that did it says so.
  */
 const TAKEN = 'taken:';
 
-/** A print without what only follows from the rest of it: what tells whether two websites are the same. */
+/** A print without what only follows from the rest of it and the day: what tells whether two prints are of the same project. */
 export const websiteParts = (print: WebsitePrint): WebsitePrint =>
   Object.fromEntries(Object.entries(print).filter(([key]) => !key.startsWith(TAKEN)));
 
@@ -191,9 +191,9 @@ export function changedParts(then: WebsitePrint, now: WebsitePrint): string[] {
   const changed: string[] = [];
   const asset = (a: PrintedPart | undefined, b: PrintedPart | undefined) => (a && b ? a.h !== b.h : !!(a?.f || b?.f));
   for (const key of new Set([...Object.keys(then), ...Object.keys(now)])) {
-    if (key.startsWith(TAKEN)) continue;
     const a = Object.hasOwn(then, key) ? then[key] : undefined;
     const b = Object.hasOwn(now, key) ? now[key] : undefined;
+    if (key.startsWith(TAKEN) && !b) continue;
     if (key.startsWith('asset:') ? asset(a, b) : a?.h !== b?.h) changed.push(key);
   }
   return changed;
@@ -226,13 +226,11 @@ export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Websit
     else if (key.startsWith('component:')) shared.push({ kind: 'component', id, name: part.n ?? id });
     else if (key.startsWith('collection:')) shared.push({ kind: 'collection', id, name: part.n ?? id });
     else if (key.startsWith(ENDPOINT)) endpoints.add(part.n ?? id);
+    else if (key.startsWith(TAKEN)) shared.push({ kind: 'address', route: id, name: part.n ?? id });
     else if (key.startsWith('asset:') || key === 'library') media = true;
     else if (key === 'header' || key === 'footer' || key === 'site' || key === 'styles') shared.push({ kind: key });
   }
   if (media) shared.push({ kind: 'media' });
-  for (const [key, part] of Object.entries(now))
-    if (key.startsWith(TAKEN) && (!Object.hasOwn(then, key) || then[key].h !== part.h))
-      shared.push({ kind: 'address', route: key.slice(TAKEN.length), name: part.n ?? '' });
   if (endpoints.size) {
     const had = routes(then);
     const has = routes(now);

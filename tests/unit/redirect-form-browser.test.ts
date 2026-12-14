@@ -267,34 +267,50 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
 
   it('says with the tester that an archive has an old address now, not its redirect (#6014)', async () => {
     const ops: EditOperation[] = [
+      { type: 'site.update', baseUrl: 'https://example.com/studio/' },
       { type: 'collection.create', collectionId: 'posts' },
       { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'City' },
-      {
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Main Gallery' },
+      ...(['city', 'main-gallery'] as const).map((tag): EditOperation => ({
         type: 'entry.create',
         collectionId: 'posts',
-        entryId: 'en_directions',
-        title: 'Directions',
+        entryId: `en_${tag.slice(0, 4)}`,
+        title: tag,
         publishedAt: '2026-04-02',
         draft: false,
-        terms: { tags: ['city'] }
-      }
+        terms: { tags: [tag] }
+      }))
     ];
-    const state = structuredClone(ops.reduce((s, op) => applyOperations(s, [op]).state, before));
-    // As renaming the tag that had it leaves it.
-    state.site.redirects = [{ from: '/blog/tag/city/', to: '/about/', archiveOf: 'posts', grouping: 'tags' }];
-    await page.evaluate((s) => {
-      const w = globalThis as unknown as { after: unknown; take: () => void };
-      w.after = s;
-      w.take();
-    }, state);
+    const taken = structuredClone(ops.reduce((s, op) => applyOperations(s, [op]).state, before));
+    // As renaming City to Main Gallery, then adding a new City, leaves it.
+    taken.site.redirects = [{ from: '/blog/tag/city/', to: '/blog/tag/main-gallery/', archiveOf: 'posts', grouping: 'tags' }];
+    const show = (state: unknown) =>
+      page.evaluate((s) => {
+        const w = globalThis as unknown as { after: unknown; take: () => void };
+        w.after = s;
+        w.take();
+      }, state);
+    await show(taken);
     const row = page.locator('[data-from="/blog/tag/city/"] .so-redirect-main');
     await row.waitFor();
     expect(await row.innerText()).toMatch(/Not in use: visitors see the “City” archive of Posts at this address/);
     await page.getByRole('button', { name: 'Test an address' }).click();
-    await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/blog/tag/city/');
-    expect(await page.locator('.so-trace-end').innerText()).toMatch(
-      /visitors see it, with no redirect\. The redirect saved for this address, to \/about\/, isn’t used: what is here takes precedence\./
+    const address = page.getByRole('textbox', { name: 'Address', exact: true });
+    const end = () => page.locator('.so-trace-end').innerText();
+    await address.fill('/blog/tag/city/');
+    expect(await end()).toMatch(
+      /visitors see it, with no redirect\. The redirect saved for this address, to \/blog\/tag\/main-gallery\/, isn’t used: what is here takes precedence\./
     );
+    // The same path outside the website is the host's to answer: no redirect of the site's is passed over there.
+    await address.fill('https://example.com/blog/tag/city/');
+    expect(await end()).toMatch(/outside the website/);
+    expect(await end()).not.toMatch(/isn’t used/);
+    // The post a draft again, the redirect works.
+    await address.fill('/blog/tag/city/');
+    await show(applyOperations(taken, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_city', draft: true }]).state);
+    await expect.poll(end).toMatch(/Visitors land on Posts at \/studio\/blog\/tag\/main-gallery\//);
+    expect(await end()).not.toMatch(/isn’t used/);
+    expect(await row.innerText()).not.toMatch(/Not in use/);
   });
 
   it('adds a temporary redirect to an address with a query, and refuses a query on its own (#2238)', async () => {
