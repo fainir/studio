@@ -5384,6 +5384,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(head).toContain('<meta property="og:description" content={"Come & meet our potters."} />');
     expect(head).toContain('<meta name="twitter:description" content={"Come & meet our potters."} />');
     expect(head).toContain('<meta name="description" content={"Throw a bowl in Kalk Bay."} />');
+    const bare = planPostImport(s, await read(wxr([front()]), s), '2026-11-24', { frontPage: 'home' });
+    const cleared = applyOperations(s, planOperations(bare, new Map())).state.pages[home].seo;
+    expect([cleared.socialTitle, cleared.socialDescription]).toEqual([undefined, undefined]);
     // A page given no words of its own for link cards follows its search words.
     const about = Object.values(after.pages).find((p) => p.title === 'About')!;
     expect(about.seo.socialDescription).toBeUndefined();

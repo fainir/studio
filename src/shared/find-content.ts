@@ -2414,7 +2414,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     const cleared =
       c.field.setting?.kind === 'site' || c.field.setting?.kind === 'identity' || c.field.setting?.kind === 'author'
         ? 'Empty'
-        : c.field.setting || (c.field.entry && c.field.entry.field.startsWith('seo'))
+        : c.field.setting || (c.field.entry && /^(seo|social)/.test(c.field.entry.field))
           ? 'Empty: the default shows'
           : 'Not shown';
     // A byline left with no name written out still reads as the directory's authors it credits, or credits no one.

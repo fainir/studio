@@ -585,7 +585,8 @@ export async function wordpressSource(
       postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
       postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
       // The index has no sharing words of its own, so the ones the old page had are told, to be written again (#6162).
-      const { seo } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin);
+      const { seo, notes } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin);
+      postsPageWords.push(...notes.filter((n) => /sharing|for X/.test(n)));
       if (seo?.socialTitle) postsPageWords.push(`Its sharing title read: “${seo.socialTitle}”`);
       if (seo?.socialDescription) postsPageWords.push(`Its sharing description read: “${seo.socialDescription}”`);
       continue;

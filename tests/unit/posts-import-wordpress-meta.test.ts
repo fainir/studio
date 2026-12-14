@@ -203,3 +203,38 @@ describe('sharing words an import can’t carry as they are (#6162)', () => {
     expect(off.notes).toEqual(['Its title for X differs, and one sharing title is used for every network. It read: “Another for X”']);
   });
 });
+
+describe('which sharing words stand, and what is said of the rest (#6162)', () => {
+  it('says whose words were dropped when another plugin’s stand instead, and reads a placeholder with a hyphen', () => {
+    const read = wordpressSeo(
+      postMeta([
+        ['_yoast_wpseo_opengraph-title', '%%cf_studio-name%% open day'],
+        ['rank_math_facebook_title', 'Winter sale']
+      ]),
+      about,
+      '',
+      undefined
+    );
+    expect(read.seo).toEqual({ socialTitle: 'Winter sale' });
+    expect(read.notes).toEqual([
+      'Its sharing title from Yoast SEO couldn’t be filled in, so Rank Math’s was kept. It read: “%%cf_studio-name%% open day”'
+    ]);
+  });
+
+  it('says nothing of words for X that are the ones carried, and tells them when nothing is carried', () => {
+    const same = wordpressSeo(
+      postMeta([
+        ['_yoast_wpseo_opengraph-title', 'Open day'],
+        ['_yoast_wpseo_twitter-title', 'Open day'],
+        ['rank_math_twitter_title', 'Ignored'],
+        ['rank_math_twitter_use_facebook', 'on']
+      ]),
+      about,
+      '',
+      undefined
+    );
+    expect(same.notes).toEqual([]);
+    const alone = wordpressSeo(postMeta([['_yoast_wpseo_twitter-title', 'Counting']]), about, '', undefined);
+    expect(alone.notes).toEqual(['Its title for X differs, and one sharing title is used for every network. It read: “Counting”']);
+  });
+});

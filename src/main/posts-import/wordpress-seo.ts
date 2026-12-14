@@ -97,7 +97,7 @@ const PLUGINS: ReadonlyArray<{
     xTitle: '_yoast_wpseo_twitter-title',
     xDescription: '_yoast_wpseo_twitter-description',
     canonical: '_yoast_wpseo_canonical',
-    token: /%%([a-z0-9_]+)%%/gi,
+    token: /%%([a-z0-9_-]+)%%/gi,
     names: {
       excerpt: 'excerpt',
       excerpt_only: 'ownExcerpt',
@@ -143,7 +143,7 @@ const PLUGINS: ReadonlyArray<{
     xTitle: '_seopress_social_twitter_title',
     xDescription: '_seopress_social_twitter_desc',
     canonical: '_seopress_robots_canonical',
-    token: /%%([a-z0-9_]+)%%/gi,
+    token: /%%([a-z0-9_-]+)%%/gi,
     names: {
       excerpt: 'shortExcerpt',
       post_excerpt: 'shortExcerpt',
@@ -376,6 +376,8 @@ export function wordpressSeo(
   for (const [field, what] of TEXT_FIELDS) {
     const social = field === 'socialTitle' || field === 'socialDescription';
     let refused: string | undefined;
+    /** Sharing words that couldn't be filled in, as written, for when another plugin's stand instead. */
+    let lost: { plugin: string; words: string } | undefined;
     let kept: (typeof PLUGINS)[number] | undefined;
     for (const plugin of PLUGINS) {
       const raw = metaText(meta, plugin[field]);
@@ -391,6 +393,7 @@ export function wordpressSeo(
       }
       if ('stock' in f) break;
       if ('unknown' in f) {
+        if (social) lost ??= { plugin: plugin.name, words: decodeEntities(raw.slice(0, META_CHARS), true) };
         // Sharing words are shown as written, so the author can write them again.
         refused ??= `Its ${what} was left out: it uses the SEO plugin’s “${f.unknown}” placeholder, which the import can’t fill in.${social ? ` It read: “${decodeEntities(raw.slice(0, META_CHARS), true)}”` : ''}`;
         continue;
@@ -400,6 +403,8 @@ export function wordpressSeo(
         sources[field] = plugin.id;
         refused = undefined;
         kept = plugin;
+        if (lost)
+          notes.push(`Its ${what} from ${lost.plugin} couldn’t be filled in, so ${plugin.name}’s was kept. It read: “${lost.words}”`);
       }
     }
     if (refused) notes.push(refused);
@@ -475,9 +480,10 @@ const TEXT_FIELDS = [
  */
 function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo): string[] {
   const notes: string[] = [];
+  // With no words carried, the page's are written by the new site, which the plugin's words for X never match.
   const shared = [
-    ['xTitle', 'title', seo.socialTitle ?? seo.title ?? about.title],
-    ['xDescription', 'description', seo.socialDescription ?? seo.description ?? about.excerpt]
+    ['xTitle', 'title', seo.socialTitle ?? seo.title],
+    ['xDescription', 'description', seo.socialDescription ?? seo.description]
   ] as const;
   for (const [key, what, used] of shared) {
     for (const plugin of PLUGINS) {
@@ -486,7 +492,7 @@ function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo): string[] {
       if (!raw) continue;
       const f = fill(raw, plugin, meta, about, false);
       const said = 'text' in f ? f.text : decodeEntities(raw.slice(0, META_CHARS), true);
-      if (!said || seoText(said) === seoText(used)) continue;
+      if (!said || (used !== undefined && seoText(said) === seoText(used))) continue;
       notes.push(`Its ${what} for X differs, and one sharing ${what} is used for every network. It read: “${said}”`);
       break;
     }

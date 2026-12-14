@@ -328,3 +328,17 @@ describe('words written for link cards (#6162)', () => {
     expect(post(cleared)).toMatchObject({ socialTitle: post(state).socialTitle, socialDescription: post(state).description });
   });
 });
+
+describe('a description written for link cards alone (#6162)', () => {
+  it('is written to the sharing tags of a page whose search description is empty', () => {
+    const { state, services } = seoSite();
+    const bare = run(
+      { ...state, site: { ...state.site, description: '' } },
+      { type: 'page.update', pageId: services, description: '', socialDescription: 'Meet the potters.' }
+    );
+    const svelte = generatePage(bare, bare.pages[services], {});
+    expect(svelte).toContain('<meta property="og:description" content={"Meet the potters."} />');
+    expect(svelte).toContain('<meta name="twitter:description" content={"Meet the potters."} />');
+    expect(svelte).not.toContain('<meta name="description"');
+  });
+});
