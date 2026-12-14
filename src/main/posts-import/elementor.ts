@@ -37,6 +37,21 @@ const MAX_READ_WIDGETS = MAX_LAYOUT_WIDGETS * 4;
 /** What the import notes call the builder (see wxr.ts). */
 export const ELEMENTOR = 'Elementor';
 
+/**
+ * The screen sizes Elementor can hide an element on (#6166), each a bit of a mask: its Responsive switches, saved as
+ * `hide_desktop: 'hidden-desktop'` and so on. Desktop, tablet and mobile are always active; the others only on a site
+ * that turned them on, which a layout setting any of their switches is taken to show.
+ */
+const DEVICES = ['desktop', 'tablet', 'mobile', 'widescreen', 'laptop', 'tablet_extra', 'mobile_extra'] as const;
+const DEFAULT_DEVICES = 0b111;
+
+/** The screen sizes an element's own settings hide it on. */
+const hiddenOn = (s: Obj) => DEVICES.reduce((m, d, i) => (s[`hide_${d}`] === `hidden-${d}` ? m | (1 << i) : m), 0);
+
+/** The screen sizes a layout shows: the three every site has, and each other one any of its elements has a switch for. */
+const devicesOf = (raw: string) =>
+  DEVICES.reduce((m, d, i) => (i < 3 || new RegExp(`"hide_${d}"\\s*:`).test(raw) ? m | (1 << i) : m), DEFAULT_DEVICES);
+
 /** An Elementor switch: saved as `yes`, or left out when off. */
 const on = (v: unknown) => v === 'yes' || truthy(v);
 
@@ -349,6 +364,10 @@ function merged(widgets: SoWidget[]): SoWidget[] {
  * The layout an item's Elementor metas hold, as the parts of its text (all of it widgets): null when it is not built with
  * Elementor, `'empty'` when its layout holds no elements, and `'damaged'` when it says it is built with Elementor but
  * its layout can't be read.
+ *
+ * An element hidden on every screen size the site shows, itself or by an element it is in, is left out with all it holds
+ * (#6166): WordPress never shows it, and the import never brings it back. One hidden on only some is brought for every
+ * size, as a section can't keep the sizes it was for: the part says so (`hidden`, `someDevices`) for the import's notes.
  */
 export function elementorParts(editMode: string | undefined, data: string | undefined): SoPart[] | 'damaged' | 'empty' | null {
   if (editMode?.trim() !== 'builder') return null;
@@ -367,8 +386,14 @@ export function elementorParts(editMode: string | undefined, data: string | unde
   let known = 0;
   let produced = 0;
   let cut = false;
-  /** The widgets of `items`, in the order the page shows them: each element's own, then those inside it. */
-  const walk = (items: unknown, depth: number, into: Read[], parent: unknown = null) => {
+  const devices = devicesOf(raw);
+  let hidden = false;
+  let someDevices = false;
+  /**
+   * The widgets of `items`, in the order the page shows them: each element's own, then those inside it. `masked`: the
+   * screen sizes an element they are in hides them on.
+   */
+  const walk = (items: unknown, depth: number, into: Read[], parent: unknown = null, masked = 0) => {
     for (const [at, item] of list(items).entries()) {
       if (cut) return;
       if (++elements > MAX_ELEMENTS || depth > MAX_DEPTH) {
@@ -377,10 +402,16 @@ export function elementorParts(editMode: string | undefined, data: string | unde
       }
       const el = obj(item);
       if (typeof el.elType === 'string' && ['section', 'column', 'container', 'widget'].includes(el.elType)) known++;
+      const mask = (masked | hiddenOn(obj(el.settings))) & devices;
+      if (mask === devices) {
+        hidden = true;
+        continue;
+      }
       if (el.elType === 'widget') {
         const type = plain(el.widgetType, 100);
         if (type) {
           const widgets = elementorWidget(type, obj(el.settings));
+          if (mask && widgets.length) someDevices = true;
           produced += widgets.length;
           if (produced > MAX_READ_WIDGETS) {
             cut = true;
@@ -390,8 +421,8 @@ export function elementorParts(editMode: string | undefined, data: string | unde
         }
         // A widget holding elements of its own (nested tabs, a nested accordion) brings what they hold, its own
         // titles named as left out.
-        if (list(el.elements).length) walk(el.elements, depth + 1, into, el);
-      } else walk(el.elements, depth + 1, into, el);
+        if (list(el.elements).length) walk(el.elements, depth + 1, into, el, mask);
+      } else walk(el.elements, depth + 1, into, el, mask);
     }
   };
   const widgets: SoWidget[] = [];
@@ -420,10 +451,11 @@ export function elementorParts(editMode: string | undefined, data: string | unde
   }
   // A layout none of whose elements could be read is a damaged one; one with no widget in it at all brings its content.
   if (!known) return 'damaged';
-  if (!produced && !cut) return 'empty';
+  // Nothing shown on any screen size is a layout that shows nothing, never its content's copy of what it hides.
+  if (!produced && !cut && !hidden) return 'empty';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
-  return [{ widgets }];
+  return [{ widgets, ...(hidden ? { hidden: true as const } : {}), ...(someDevices ? { someDevices: true as const } : {}) }];
 }
 
 /** What the import notes call an Elementor widget it can't bring: its type, as words. */

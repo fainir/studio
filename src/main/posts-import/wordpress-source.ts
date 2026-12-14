@@ -695,6 +695,8 @@ export async function wordpressSource(
         galleryHeadings?: SourcePage['galleryHeadings'];
         shortcodes: string[];
         notes: string[];
+        /** Its layout hides on every screen size what its content's plain copy shows (#6166): its teaser is never read. */
+        hides?: true;
       }
     | { failed: string } => {
     const report = emptyReport();
@@ -826,6 +828,7 @@ export async function wordpressSource(
     let widgets: SourceWidget[] = [];
     const galleryHeadings: NonNullable<SourcePage['galleryHeadings']> = [];
     const layoutNotes: string[] = [];
+    let hides = false;
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
     const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'));
@@ -956,6 +959,13 @@ export async function wordpressSource(
         }
         if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')))
           layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
+        // What an Elementor layout hides on every screen size stays out; what it shows on some is brought for all (#6166).
+        hides = parts.some((p) => 'widgets' in p && p.hidden);
+        if (hides) layoutNotes.push('Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.');
+        if (parts.some((p) => 'widgets' in p && p.someDevices))
+          layoutNotes.push(
+            'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.'
+          );
         const unsupported = unsupportedWidgets(parts).map((n) => `“${builder === ELEMENTOR ? elementorWidgetName(n) : widgetName(n)}”`);
         if (unsupported.length)
           layoutNotes.push(
@@ -976,7 +986,8 @@ export async function wordpressSource(
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
       shortcodes: [...report.shortcodes],
-      notes: [...reportNotes(report), ...links.list(), ...layoutNotes]
+      notes: [...reportNotes(report), ...links.list(), ...layoutNotes],
+      ...(hides ? { hides: true as const } : {})
     };
   };
 
@@ -1080,8 +1091,9 @@ export async function wordpressSource(
       ...(status.live ? { wasLive: true as const } : {}),
       ...credit(login),
       ...(() => {
-        // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.
-        const shown = about.excerpt || teaser(item.content);
+        // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote. Never one from a
+        // copy of what its layout hides (#6166).
+        const shown = about.excerpt || (read.hides ? '' : teaser(item.content));
         return shown ? { excerpt: shown } : {};
       })(),
       ...filing(item),

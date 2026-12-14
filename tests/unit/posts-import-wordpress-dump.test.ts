@@ -1888,3 +1888,53 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
     expect(rows(planPostImport(blank, source, '2026-12-07')).map((r) => r[2])).toEqual(['/about/', '/about/team/', '/home/', '/journal/']);
   });
 });
+
+describe('Elementor content hidden on every device, from a compressed database dump (#6166)', () => {
+  it('leaves out what a layout hides on desktop, tablet and mobile, and says so', async () => {
+    const hidden = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
+    const offers: Post = {
+      id: 900,
+      type: 'page',
+      status: 'publish',
+      slug: 'offers',
+      title: 'Offers',
+      date: '2019-02-01 00:00:00',
+      content: '<p>May offer.</p><p>Winter 2023 clearance, code SUNNY21.</p>',
+      meta: [
+        ['_elementor_edit_mode', 'builder'],
+        [
+          '_elementor_data',
+          JSON.stringify([
+            {
+              id: 'b1',
+              elType: 'container',
+              settings: {},
+              elements: [{ id: 'b2', elType: 'widget', widgetType: 'heading', settings: { title: 'May offer' }, elements: [] }]
+            },
+            {
+              id: 'b3',
+              elType: 'container',
+              settings: hidden,
+              elements: [
+                {
+                  id: 'b4',
+                  elType: 'widget',
+                  widgetType: 'heading',
+                  settings: { title: 'Winter 2023 clearance, code SUNNY21' },
+                  elements: []
+                }
+              ]
+            }
+          ])
+        ]
+      ]
+    };
+    const dir = uploadsFolder();
+    writeFileSync(join(dir, 'site.sql.gz'), gzipSync(dumpOf(SITES[0], 'wp_', undefined, [offers])));
+    const source = await readSite(join(dir, 'site.sql.gz'), pages, undefined, knownPosts(state), true, ['post']);
+    const page = source.pages!.find((p) => p.title === 'Offers')!;
+    expect(JSON.stringify(page.body) + JSON.stringify(page.widgets ?? [])).toContain('May offer');
+    expect(JSON.stringify(page)).not.toMatch(/SUNNY21|Winter/);
+    expect(page.notes).toContain('Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.');
+  });
+});

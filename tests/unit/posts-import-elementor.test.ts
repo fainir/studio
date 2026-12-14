@@ -885,3 +885,133 @@ describe('a heading above a section of its own in an Elementor container (#3654)
     ]);
   });
 });
+
+describe('Elementor content hidden on every device (#6166)', () => {
+  const LEFT_OUT = 'Content its Elementor layout hides on every screen size was left out, as WordPress never shows it.';
+  const SOME_SIZES =
+    'Some of its Elementor layout was shown only on some screen sizes, and is brought for every size: check which of it to keep before publishing.';
+  const HIDDEN = { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet', hide_mobile: 'hidden-mobile' };
+  const offers = () => [
+    container({}, widget('heading', { title: 'May offer' }), widget('text-editor', { editor: '<p>65% off in May.</p>' })),
+    container(
+      HIDDEN,
+      widget('heading', { title: 'Winter 2023 clearance' }),
+      widget('button', { text: 'Book with SUNNY21', link: { url: 'https://old.example/book?code=SUNNY21' } })
+    ),
+    container(
+      {},
+      widget('text-editor', { editor: '<p>Two free nights.</p>', ...HIDDEN }),
+      widget('text-editor', { editor: '<p>Book soon.</p>' })
+    )
+  ];
+
+  it('leaves out an element hidden on desktop, tablet and mobile, and everything inside it', async () => {
+    const s = site();
+    const source = await read(wxr([entry('post', 1, 'Offers', 'offers', COPY, elementor(offers()))]), s);
+    const post = source.posts[0];
+    expect(text(post.body)).toEqual(['h2:May offer', 'p:65% off in May.', 'p:Book soon.']);
+    expect(JSON.stringify(post.body)).not.toMatch(/Winter|SUNNY21|free nights/);
+    expect(post.notes.filter((n) => /Elementor/.test(n))).toEqual([LEFT_OUT]);
+  });
+
+  it('leaves out what is hidden on some sizes by the element it is in and on the rest by its own settings', () => {
+    const parts = elementorParts(
+      'builder',
+      JSON.stringify([
+        container(
+          { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet' },
+          widget('text-editor', { editor: '<p>Retired.</p>', hide_mobile: 'hidden-mobile' })
+        ),
+        container({}, widget('text-editor', { editor: '<p>Shown.</p>' }))
+      ])
+    );
+    expect(parts).toEqual([{ widgets: [{ kind: 'text', title: '', html: '<p>Shown.</p>', autop: true }], hidden: true }]);
+    // A switch saved off, or with a value that isn't Elementor's, hides nothing.
+    expect(
+      elementorParts(
+        'builder',
+        JSON.stringify([
+          container({ hide_desktop: '', hide_tablet: 'hidden-tablet', hide_mobile: 'yes' }, widget('heading', { title: 'Kept' }))
+        ])
+      )
+    ).toMatchObject([{ widgets: [{ kind: 'text' }], someDevices: true }]);
+  });
+
+  it('keeps for a size a site turned on what is hidden on desktop, tablet and mobile alone', () => {
+    const parts = elementorParts(
+      'builder',
+      JSON.stringify([
+        container(HIDDEN, widget('heading', { title: 'On laptops' })),
+        container({ hide_laptop: '' }, widget('heading', { title: 'Everywhere' }))
+      ])
+    );
+    expect(parts).toMatchObject([{ widgets: [{ kind: 'text' }, { kind: 'text' }], someDevices: true }]);
+    expect(parts).not.toMatchObject([{ hidden: true }]);
+    expect(
+      elementorParts(
+        'builder',
+        JSON.stringify([container({ ...HIDDEN, hide_laptop: 'hidden-laptop' }, widget('heading', { title: 'Gone' }))])
+      )
+    ).toEqual([{ widgets: [], hidden: true }]);
+  });
+
+  it('brings a page all of whose layout is hidden as a page that shows nothing, never its copy or teaser', async () => {
+    const s = site();
+    const retired = '<p>Winter 2023 clearance.</p><!--more--><p>Code SUNNY21.</p>';
+    const source = await read(
+      wxr([
+        entry(
+          'page',
+          20,
+          'Retired',
+          'retired',
+          retired,
+          elementor([container(HIDDEN, widget('heading', { title: 'Winter 2023 clearance' }))])
+        ),
+        entry(
+          'post',
+          1,
+          'Old deal',
+          'old-deal',
+          retired,
+          elementor([section(HIDDEN, column(widget('heading', { title: 'Winter 2023 clearance' })))])
+        )
+      ]),
+      s
+    );
+    const page = source.pages!.find((p) => p.title === 'Retired')!;
+    expect(page).toMatchObject({ body: [], draft: false });
+    expect(page.notes).toContain(LEFT_OUT);
+    const post = source.posts[0];
+    expect(post.body).toEqual([]);
+    expect(post.excerpt).toBeUndefined();
+    expect(post.notes).toContain(LEFT_OUT);
+    expect(JSON.stringify(source)).not.toMatch(/SUNNY21|Winter/);
+  });
+
+  it('brings a button shown on phones and one shown on bigger screens both, and says so once', async () => {
+    const s = site();
+    const source = await read(
+      wxr([
+        entry(
+          'page',
+          20,
+          'Home',
+          'home',
+          COPY,
+          elementor([
+            container(
+              { hide_desktop: 'hidden-desktop', hide_tablet: 'hidden-tablet' },
+              widget('button', { text: 'Call us', link: { url: 'tel:+15550100' } })
+            ),
+            container({ hide_mobile: 'hidden-mobile' }, widget('button', { text: 'Email us', link: { url: 'mailto:stay@old.example' } }))
+          ])
+        )
+      ]),
+      s
+    );
+    const home = source.pages![0];
+    expect(JSON.stringify(home)).toMatch(/Call us[\s\S]*Email us/);
+    expect(home.notes.filter((n) => /Elementor/.test(n))).toEqual([SOME_SIZES]);
+  });
+});
