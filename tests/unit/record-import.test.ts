@@ -697,6 +697,54 @@ describe('planning an import into a structured collection', () => {
     expect(p.problems[0]).toMatch(/^Row 2, tuition: “1{40}” is not a number/);
   });
 
+  it('says how to write a web address given without https://, at its column, and keeps it blocked (#5725)', () => {
+    const p = plan(courses(), [
+      ['title', 'site'],
+      ['Harbour', 'https://city.example.org'],
+      ['Cafe East', 'example.org']
+    ]);
+    expect(p.problems).toEqual([
+      'Row 3, site: “example.org” has no https:// in front of it. In the file, write it as https://example.org.'
+    ]);
+    expect(p.columnProblems).toEqual([0, 1]);
+    expect(p.problemColumn[p.problems[0]]).toBe(1);
+
+    // With its path, query and section, and a host in another script.
+    for (const address of ['www.example.org/courses?term=2#fees', 'bücher.example/kurse'])
+      expect(
+        plan(courses(), [
+          ['title', 'site'],
+          ['A', address]
+        ]).problems[0]
+      ).toContain(`write it as https://${address}`);
+    // A long one is not written out again.
+    expect(
+      plan(courses(), [
+        ['title', 'site'],
+        ['A', `example.org/${'a'.repeat(80)}`]
+      ]).problems
+    ).toEqual(['Row 2, site: the web address has no https:// in front of it. In the file, add https:// to its start.']);
+  });
+
+  it('keeps the detailed refusal for a link that is not a web address missing its https:// (#5725)', () => {
+    // A file's name, a number, plain words, and an address https:// alone would not mend.
+    for (const value of ['nowhere', 'about.html', 'brochure.PDF', '1.5', 'our website', 'example.org/<id>']) {
+      const p = plan(courses(), [
+        ['title', 'site'],
+        ['A', value]
+      ]);
+      expect(p.problems).toHaveLength(1);
+      expect(p.problems[0]).toContain('is not a page ID');
+    }
+    // Written as the hint says, the address is taken.
+    const fixed = plan(courses(), [
+      ['title', 'site'],
+      ['Cafe East', 'https://example.org']
+    ]);
+    expect(fixed.problems).toEqual([]);
+    expect(bySlug(apply(courses(), fixed), 'cafe-east').values.site).toEqual({ type: 'url', target: 'https://example.org' });
+  });
+
   it('says a link the engine refuses beside the other problems, keeps a link turned off, and an own value of spaces', () => {
     const s = courses();
     // Checked beside another problem, a link would be checked against an import missing that problem's record: it waits, and says so.
