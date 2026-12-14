@@ -299,12 +299,18 @@ interface Cmd {
   selects?: () => ElementRef | null | Promise<ElementRef | null>;
 }
 
-/** A location: the page (or header or footer) gives way first, then the start of the section and field, so the field at
- *  its end stays readable. The address that tells same-title pages apart never gives way. */
+/** A location, broad to narrow: the page (or header, footer or collection), the levels between, and the field at its end.
+ *  The levels between give way first, then the page, so the page and the field that tell repeated words apart stay
+ *  readable. The address that tells same-title pages apart never gives way. */
 interface Trail {
   head: string;
   address?: string;
+  /** The levels between the head and the field, each led by " › ". */
   tail: string;
+  /** The last level: the field the words are in, or an entry's slug. */
+  field?: string;
+  /** Words in an entry: the entry, among the levels between, is what tells them apart, not its collection. */
+  entry?: boolean;
 }
 
 type Section = 'best' | 'site' | 'pages' | 'content' | 'insert' | 'commands' | 'app' | 'ai';
@@ -349,6 +355,25 @@ const enterVerb = (c: Cmd) =>
           : c.id.startsWith('ins:')
             ? 'Insert'
             : c.label.replace(/…$/, ''));
+const cueWords = (s: string) =>
+  fold(s)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w && w !== 'a' && w !== 'an' && w !== 'the');
+/**
+ * What Enter does, said beside the highlighted row's name, so the effect and its place are read where the eye already
+ * is: what it adds and where, where it shows something, what it opens. A thing found (something to insert, a page, an
+ * entry, a place on the site, a setting) always says it, whatever it is called; only a command named for what it does
+ * ("Open Visit in Component Studio", "Find and replace…") has the key alone.
+ */
+const cueOf = (c: Cmd) => {
+  if (c.stay) return '';
+  // The row names the setting and its hint names where it is, so Enter's part is the verb.
+  if (c.kind === 'Site settings') return 'Open setting';
+  const said = enterVerb(c);
+  if (c.inserts || c.onSite || c.id.startsWith('page:') || c.id.startsWith('entry:') || c.id.startsWith('collection:')) return said;
+  const own = new Set(cueWords(c.label));
+  return cueWords(said.replace(/^(Open|Show) /, '')).every((w) => own.has(w)) ? '' : said;
+};
 /** With nothing typed, the menu opens on a few of each kind, so it shows everything it can do in one view. */
 const REST_PAGES = 4;
 const REST_INSERTS = 2;
@@ -442,13 +467,22 @@ function toggleSidebar() {
   );
 }
 
-function TrailText({ trail, query, className }: { trail: Trail; query: string; className: string }) {
+/** The text of a location, in full, as its tooltip says it. */
+const trailText = (trail: Trail) =>
+  `${trail.head}${trail.address ? ` (${trail.address})` : ''}${trail.tail}${trail.field ? ` › ${trail.field}` : ''}`;
+
+/**
+ * A location on a line of its own. As a `path` (where words or a section are on the site), the page and the field are
+ * drawn a step stronger than the levels between, which are what repeated words share: four uses of one phrase read as
+ * Home or School groups, button label or eyebrow, without reading the whole line each time. Words in posts are told
+ * apart by their entry, so there the entry is the strong level and the collection steps back.
+ */
+function TrailText({ trail, query, className, path = false }: { trail: Trail; query: string; className: string; path?: boolean }) {
   return (
-    <Tooltip label={`${trail.head}${trail.address ? ` (${trail.address})` : ''}${trail.tail}`} side="top">
-      <span className={className}>
-        <span className="cmdk-trail-head">
-          <Marked text={trail.head} query={query} />
-        </span>
+    <Tooltip label={trailText(trail)} side="top">
+      <span className={`${className}${path ? ' cmdk-path' : ''}${path && trail.entry ? ' cmdk-path-entry' : ''}`}>
+        {/* A page whose title another shares is told apart by its address, so in a path the title is not picked out. */}
+        <span className="cmdk-trail-head">{path && trail.address ? trail.head : <Marked text={trail.head} query={query} />}</span>
         {/* The brackets stand outside the part that gives way, so a long address never loses one of them. */}
         {trail.address && <span className="cmdk-trail-sep">{' ('}</span>}
         {trail.address && (
@@ -459,17 +493,24 @@ function TrailText({ trail, query, className }: { trail: Trail; query: string; c
           </span>
         )}
         {trail.address && <span className="cmdk-trail-sep">)</span>}
-        {/* A tail too long for the row gives up its start, so the field at its end stays readable; its separator never goes. */}
+        {/* The levels between give way first; their separators never go. In a path they are not what was searched for,
+            so the words of the search are not picked out in them. */}
         {trail.tail && (
           <span className="cmdk-trail-sep" aria-hidden="true">
             {' › '}
           </span>
         )}
         {trail.tail && (
-          <span className="cmdk-trail-tail" dir="rtl">
-            <bdi>
-              <Marked text={trail.tail.replace(/^ › /, '')} query={query} />
-            </bdi>
+          <span className="cmdk-trail-tail">{path ? trail.tail.replace(/^ › /, '') : <Marked text={trail.tail.replace(/^ › /, '')} query={query} />}</span>
+        )}
+        {trail.field && (
+          <span className="cmdk-trail-sep" aria-hidden="true">
+            {' › '}
+          </span>
+        )}
+        {trail.field && (
+          <span className="cmdk-trail-field">
+            <Marked text={trail.field} query={query} />
           </span>
         )}
       </span>
@@ -1677,7 +1718,7 @@ export function CommandMenu() {
       label: `Open ${t.name}`,
       detail: t.address,
       // An entry says its collection and address on a line of their own, with its slug when it has no page.
-      place: t.entryId ? { head: t.collectionName, address: t.address, tail: t.address || !t.slug ? '' : ` › ${t.slug}` } : undefined,
+      place: t.entryId ? { head: t.collectionName, address: t.address, tail: '', field: t.address || !t.slug ? undefined : t.slug } : undefined,
       status: t.entryId ? entryBadge(projectState, t.collectionId, t.entryId) : undefined,
       kind: t.entryId ? undefined : t.address ? 'Manage entries' : 'Collection',
       action: t.entryId ? 'Open entry' : 'Open collection list',
@@ -1705,8 +1746,20 @@ export function CommandMenu() {
   const found = useMemo<Cmd[]>(() => {
     const t = q.trim();
     if (!snap || !t) return [];
-    const trail = (owner: { kind: string; id: string }, where: string, rest = ''): Trail => {
-      return { head: where, address: owner.kind === 'page' ? clashing.get(owner.id) : undefined, tail: rest };
+    // The levels after the page or collection, broad to narrow: the last is the field the words are in (a field in a list
+    // item names its item too, "Images › Kitchen › Alt text", so only its own name is the field).
+    const trail = (owner: { kind: string; id: string }, where: string, levels: string[] = [], entry = false): Trail => {
+      const parts = levels.flatMap((part) => part.split(' › '));
+      return {
+        head: where,
+        address: owner.kind === 'page' ? clashing.get(owner.id) : undefined,
+        tail: parts
+          .slice(0, -1)
+          .map((part) => ` › ${part}`)
+          .join(''),
+        field: parts.at(-1),
+        entry
+      };
     };
     const { sections, sectionTotal } = result;
     // A fold that would hide one section shows it instead.
@@ -1775,18 +1828,13 @@ export function CommandMenu() {
           ? trail(
               m.field.owner,
               m.field.section,
-              [m.field.where, m.field.label]
-                .filter((part, i, all) => part !== (i ? all[i - 1] : m.field.section))
-                .map((part) => ` › ${part}`)
-                .join('')
+              [m.field.where, m.field.label].filter((part, i, all) => part !== (i ? all[i - 1] : m.field.section)),
+              true
             )
           : trail(
               m.field.owner,
               m.field.where,
-              [m.field.section, m.field.label]
-                .filter((part, i, all) => part !== (i ? all[i - 1] : m.field.where) && !own(part))
-                .map((part) => ` › ${part}`)
-                .join('')
+              [m.field.section, m.field.label].filter((part, i, all) => part !== (i ? all[i - 1] : m.field.where) && !own(part))
             ),
         placeFirst: link,
         rank: 3,
@@ -2149,7 +2197,10 @@ export function CommandMenu() {
   const answers = filtered.filter((c) => !c.id.startsWith('handoff:'));
   // The content search's row, for a search long enough, says the content holds it: never "No matches" above it.
   // Never said while the worker is still looking through the site's content for it.
-  const noMatches = !pending && !!typed && answers.every((c) => c.id === 'find:all') && !(typed.length >= 2 && answers.length > 0);
+  // A search the worker could not do found nothing either way: it is never said to have no matches.
+  const searchFailed = !!listedAnswer?.failed;
+  const noMatches =
+    !pending && !searchFailed && !!typed && answers.every((c) => c.id === 'find:all') && !(typed.length >= 2 && answers.length > 0);
   // Only the AI rows left: nothing is highlighted until the arrow keys or the pointer choose one, so Enter on a typo
   // does nothing rather than carry it into the AI chat.
   const onlyAi = filtered.length > 0 && !answers.length;
@@ -2159,7 +2210,35 @@ export function CommandMenu() {
   const tooShort = noMatches && short;
   const note = 'Type another character to include the words on your pages.';
   const advice = /\s/.test(typed) ? 'Try fewer words or check the spelling.' : 'Check the spelling or try another word.';
-  const cur = onlyAi && !chosen ? -1 : Math.min(active, filtered.length - 1);
+  // The worker has been looking for what is typed long enough to notice: until it answers, an Enter waits for the first
+  // row of its answer, which may not be the row in front now. Quicker than that, nothing changes, so the rows do not blink
+  // with every keystroke.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending) {
+      setSlow(false);
+      return;
+    }
+    const t = setTimeout(() => setSlow(true), 250);
+    return () => clearTimeout(t);
+  }, [pending, q]);
+  // Why nothing is highlighted for Enter: the search is taking long enough to notice, or could not be done.
+  // A failed search is said for as long as its rows are listed, chosen or not, so the rows left never pass for all there
+  // is; a search still on its way is never described by the last one's failure.
+  const waitNote = pending
+    ? slow && !chosen
+      ? 'Still searching your pages. Enter waits for the results.'
+      : ''
+    : searchFailed
+      ? !answers.length
+        ? 'Your pages couldn’t be searched just now. Try searching again.'
+        : chosen
+          ? 'Your pages couldn’t be searched just now.'
+          : 'Your pages couldn’t be searched just now. Choose a row for Enter to run.'
+      : '';
+  // Nor while that search is slow, or after one the worker could not answer: Enter runs the first row of an answer still
+  // on its way, and after a failed search only a row chosen then (see the field's keys), so none looks chosen until one is.
+  const cur = (onlyAi || !!waitNote) && !chosen ? -1 : Math.min(active, filtered.length - 1);
   // A result that selects (see Cmd.selects) is on its way: another pick waits for it.
   const selecting = useRef(false);
   const open = useRef(true);
@@ -2217,6 +2296,9 @@ export function CommandMenu() {
     role: GuestRole | null;
     /** The row chosen when it was pressed, by id: run only if the answer still lists it. Null: the first row. */
     row: string | null;
+    /** The row was not chosen but was in front, saying what Enter does: run only if the answer still puts it first, so
+     *  Enter never does something other than what the row in front said. */
+    shown?: boolean;
   } | null>(null);
   const search = (value: string) => {
     heldEnter.current = null;
@@ -2362,13 +2444,30 @@ export function CommandMenu() {
   useEffect(() => {
     // Cleared first, so a search with the same count as the last is still announced.
     setAnnounced('');
-    // Said once the site's content has been searched for it too, never the count of the search before.
-    if (pending) return;
-    const t = setTimeout(() => setAnnounced(status), 450);
+    // Said once the site's content has been searched for it too, never the count of the search before; a search slow
+    // enough to notice, or one that could not be done, is said instead, as the notice under the list says it.
+    if (pending && !waitNote) return;
+    const t = setTimeout(() => setAnnounced(waitNote || status), 450);
     return () => clearTimeout(t);
-  }, [status, q, pending]);
+  }, [status, q, pending, waitNote]);
   const activeCmd = filtered[cur];
-  const actionOf = enterVerb;
+  // Whether Enter runs the highlighted row now, so the row says what it does: it can run, and it was chosen, or the search
+  // that listed it answered (one the worker could not answer runs only a chosen row) with no other answer on its way.
+  const enterRuns = !!activeCmd && !unavailable(activeCmd) && (chosen || !(listedAnswer?.failed || (pending && slow)));
+  // The same words in more than one place (or pages of one title), every one of them what was typed: told apart by where
+  // they are, so the label they share, picked out whole on each row, steps back a weight. A word picked out of a longer
+  // label keeps its weight.
+  const foldedQuery = fold(q);
+  const sameLabel = new Map<string, number>();
+  for (const c of filtered)
+    if (((c.onSite && c.place) || c.id.startsWith('page:')) && !c.stay && cueWords(nameOf(c)).every((w) => foldedQuery.includes(w)))
+      sameLabel.set(c.label, (sameLabel.get(c.label) ?? 0) + 1);
+  // The same words twice on one page in one field, however much of them was typed (a button label in two sections of
+  // Home): the levels between are what tells them apart, so they take the stronger tone and keep their room.
+  const endsOf = (c: Cmd) => `${c.label}\u0000${c.place?.head}\u0000${c.place?.address}\u0000${c.place?.field}`;
+  const sameEnds = new Map<string, number>();
+  for (const c of filtered)
+    if (c.onSite && !c.stay && c.place?.tail) sameEnds.set(endsOf(c), (sameEnds.get(endsOf(c)) ?? 0) + 1);
   // The benchmark's marks (scripts/perf): the menu's first commit and the frame after it, and each commit of the results
   // for a search, with how many rows it lists and how many of them are the site's words.
   useLayoutEffect(() => {
@@ -2385,7 +2484,18 @@ export function CommandMenu() {
     // A row chosen before the answer runs only if the answer still lists it, found by id in the rows it lists; a row
     // from the previous search the answer drops never runs under this one. Unchosen, the first row the answer ranks,
     // and none when the worker could not search.
-    const target = held.row !== null ? filtered.find((c) => c.id === held.row) : listedAnswer?.failed ? undefined : activeCmd;
+    // A row that was only in front runs if the answer keeps it in front; moved, the answer's first row is in front now,
+    // saying what it does, for another Enter.
+    const target =
+      held.row !== null
+        ? held.shown
+          ? activeCmd?.id === held.row
+            ? activeCmd
+            : undefined
+          : filtered.find((c) => c.id === held.row)
+        : listedAnswer?.failed
+          ? undefined
+          : activeCmd;
     if (
       target &&
       held.q === q &&
@@ -2467,6 +2577,8 @@ export function CommandMenu() {
                 // A held key acts once: Show more keeps the menu open and puts what it revealed under the highlight,
                 // and a repeat would run that command before anyone has seen it.
                 if (e.repeat) return;
+                // A row in front that cannot run says why, and Enter does nothing on it, even before an answer comes.
+                if (activeCmd && unavailable(activeCmd)) return void (heldEnter.current = null);
                 // Typed and entered before the site's content was searched for it: the first row once it has been,
                 // as it would have been had the answer come at once (a slug typed and entered opens its entry).
                 // A row chosen meanwhile, perhaps one of the previous search's, waits too, and runs only if the answer
@@ -2478,7 +2590,10 @@ export function CommandMenu() {
                     key: snap?.workspaceKey,
                     readOnly: snap?.readOnly,
                     role,
-                    row: chosen ? (activeCmd?.id ?? null) : null
+                    // A row in front saying what Enter does is held to that, as a chosen one is; with nothing in
+                    // front (a search slow enough to say so), the first row of the answer.
+                    row: chosen || enterRuns ? (activeCmd?.id ?? null) : null,
+                    shown: !chosen && enterRuns
                   };
                 // A search the worker could not answer runs only a row chosen with the keys or the pointer: its first
                 // row may not be the one the text names (a slug typed for an entry is not a command's name).
@@ -2529,6 +2644,33 @@ export function CommandMenu() {
               {g.items.map((c) => {
                 const i = ++index;
                 const reason = unavailable(c);
+                // What Enter does, on the row it would run: '' for the key alone (see cueOf). The page open already says
+                // so; Enter on it is the key alone.
+                const cue = i === cur && enterRuns ? (c.id === `page:${pageShown}` ? '' : cueOf(c)) : null;
+                // Beside the name, on its line, so the hints keep their place at the row's end, the line under it keeps its
+                // width, and the name and what Enter does with it are read together. Drawn, not written, as Current page
+                // is: the option's text stays its name, and its description already says what Enter does. What adds to
+                // the page reads in full ink and leads with its verb.
+                const enter = (line: ReactElement) =>
+                  cue === null ? (
+                    line
+                  ) : (
+                    <span className="cmdk-line">
+                      {line}
+                      <span className={`cmdk-enter${c.inserts ? ' cmdk-enter-adds' : ''}`} aria-hidden="true">
+                        <span className="kbd" data-key={platformKeys('↵')} />
+                        {cue && (
+                          <Tooltip label={cue} side="top">
+                            <span
+                              className="cmdk-enter-text"
+                              data-verb={c.inserts && cue.startsWith('Insert ') ? 'Insert' : undefined}
+                              data-rest={c.inserts && cue.startsWith('Insert ') ? cue.slice('Insert'.length) : cue}
+                            />
+                          </Tooltip>
+                        )}
+                      </span>
+                    </span>
+                  );
                 const keys = c.shortcut && controlShortcut(c.shortcut, api.platform, askAi);
                 const current = c.id === `page:${pageShown}`;
                 // A long title takes the whole first line and its address goes under it, so neither is cut short twice.
@@ -2586,7 +2728,7 @@ export function CommandMenu() {
                               ? c.action
                               : undefined
                     }
-                    className={`menu-item${i === cur ? ' focused' : ''}${c.place || stacked ? ' cmdk-two' : ''}${c.stay ? ' cmdk-more-row' : ''}`}
+                    className={`menu-item${i === cur ? ' focused' : ''}${c.place || stacked ? ' cmdk-two' : ''}${c.stay ? ' cmdk-more-row' : ''}${(sameLabel.get(c.label) ?? 0) > 1 ? ' cmdk-same' : ''}${(sameEnds.get(endsOf(c)) ?? 0) > 1 ? ' cmdk-same-ends' : ''}`}
                     // Only a pointer that really moved takes the highlight, not a list scrolling under a still one. A row
                     // it lands on is brought fully into view, so Enter never runs one that is half hidden.
                     onPointerMove={(e) => {
@@ -2610,13 +2752,13 @@ export function CommandMenu() {
                     <span className="grow">
                       {c.place && c.placeFirst ? (
                         <>
-                          <TrailText trail={c.place} query={q} className="cmdk-label cmdk-trail" />
+                          {enter(<TrailText trail={c.place} query={q} className="cmdk-label cmdk-trail" />)}
                           <span className="cmdk-place">{label}</span>
                         </>
                       ) : (
                         <>
-                          {label}
-                          {c.place && <TrailText trail={c.place} query={q} className="cmdk-place" />}
+                          {enter(label)}
+                          {c.place && <TrailText trail={c.place} query={q} className="cmdk-place" path={!!c.onSite} />}
                           {stacked && address}
                         </>
                       )}
@@ -2629,8 +2771,9 @@ export function CommandMenu() {
                     ) : keys ? (
                       <kbd className="kbd">{keys.keys.join(keys.join === 'then' ? ' then ' : ' or ')}</kbd>
                     ) : (
-                      // The page open says so, one hint at the row's end, rather than its kind beside it.
-                      c.kind && !current && <span className="hint">{c.kind}</span>
+                      // The page open says so, one hint at the row's end, rather than its kind beside it. A kind is a
+                      // word or two, kept whole: the name gives way before it, highlighted or not.
+                      c.kind && !current && <span className="hint cmdk-kind">{c.kind}</span>
                     )}
                   </div>
                 );
@@ -2650,20 +2793,12 @@ export function CommandMenu() {
         </div>
         {/* Pinned over the footer, so it is in view however long the list is and the first row does not move while the
             search grows from one character to two. */}
-        {short && <div className="cmdk-hint">{note}</div>}
+        {(waitNote || short) && <div className="cmdk-hint">{waitNote || note}</div>}
         <div className="sr-only" role="status">
           {announced}
         </div>
+        {/* The keys that move and close. What Enter does is said on the row it runs. */}
         <div className="cmdk-foot" aria-hidden="true">
-          {activeCmd && !unavailable(activeCmd) && (
-            <span className="cmdk-foot-enter">
-              <kbd className="kbd">{platformKeys('↵')}</kbd>
-              {/* A long place gives way before the keys beside it; the whole of it shows on hover. */}
-              <Tooltip label={actionOf(activeCmd)} side="top">
-                <span className="cmdk-foot-action">{actionOf(activeCmd)}</span>
-              </Tooltip>
-            </span>
-          )}
           <span className="cmdk-foot-keys">
             {(filtered.length > 1 || (filtered.length === 1 && cur < 0)) && (
               <span>

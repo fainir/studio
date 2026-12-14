@@ -176,7 +176,9 @@
     line-height: 16px;
     color: var(--text-2);
   }
+  /* Under a notice the footer drops its rule, and a pixel of height with it, so its keys stay on whole pixels. */
   .cmdk-hint ~ .cmdk-foot {
+    min-height: 38px;
     border-top: 0;
   }
   .cmdk .menu-item {
@@ -232,6 +234,12 @@
   .cmdk .menu-item.focused :is(.cmdk-place, .hint) mark {
     color: var(--text);
   }
+  /* The same words in more than one place, picked out whole on each: what tells them apart is where they are, so the
+   * words they share step back a weight and the place under them leads. */
+  .cmdk .menu-item.cmdk-same > .grow > .cmdk-label mark,
+  .cmdk .menu-item.cmdk-same > .grow > .cmdk-line > .cmdk-label mark {
+    font-weight: 500;
+  }
   /* Two-line rows start their icon and hints on the first line, as a described menu item does. */
   .cmdk .menu-item.cmdk-two {
     height: auto;
@@ -266,11 +274,13 @@
   }
   .cmdk-place > .cmdk-label {
     display: block;
+    line-height: inherit;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The page name gives way first; the section and field, and a clashing page's address, keep their ends within a cap. */
+  /* The levels between the page and the field give way first, then the page; the field, and a clashing page's address,
+   * keep their ends within a cap. */
   .cmdk-trail-head {
     flex: 0 1 auto;
     min-width: 0;
@@ -291,14 +301,101 @@
     white-space: pre;
   }
   .cmdk-trail-tail {
-    flex: none;
-    max-width: 65%;
+    flex: 0 1000 auto;
+    min-width: 1.5em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: pre;
   }
-  .cmdk-trail-address ~ .cmdk-trail-tail {
-    max-width: 46%;
+  .cmdk-trail-field {
+    flex: none;
+    min-width: 0;
+    max-width: 55%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+  .cmdk-trail-address ~ .cmdk-trail-field {
+    max-width: 40%;
+  }
+  /* Where words or a section are on the site: the page and the field tell repeated words apart, so they read a step
+   * stronger than the levels between, which repeated words share. The same on every row, highlighted or not, so moving
+   * through the list never changes what stands out. */
+  .cmdk-path :is(.cmdk-trail-head, .cmdk-trail-field) {
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .cmdk .menu-item.focused .cmdk-path :is(.cmdk-trail-head, .cmdk-trail-field) {
+    color: var(--text);
+  }
+  /* Where the same words are in several places, the place is all that tells them apart: its ends take the weight the
+   * words gave up. */
+  .cmdk .menu-item.cmdk-same .cmdk-path :is(.cmdk-trail-head, .cmdk-trail-field) {
+    font-weight: 600;
+  }
+  /* The same words twice on one page in one field: the levels between are what differ, so they take the stronger tone
+   * and give way with the page rather than first. */
+  .cmdk .menu-item.cmdk-same-ends .cmdk-path .cmdk-trail-tail {
+    flex: 0 1 auto;
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  .cmdk .menu-item.focused.cmdk-same-ends .cmdk-path .cmdk-trail-tail {
+    color: var(--text);
+  }
+  .cmdk .menu-item.cmdk-same-ends .cmdk-path :is(.cmdk-trail-head, .cmdk-trail-field) {
+    font-weight: 500;
+  }
+  /* Words in posts are told apart by the entry: it is the strong level, and the collection steps back and gives way
+   * first. */
+  .cmdk-path.cmdk-path-entry .cmdk-trail-head {
+    flex: 0 1000 auto;
+    min-width: 1.5em;
+    color: var(--text-3);
+    font-weight: 400;
+  }
+  .cmdk .menu-item.focused .cmdk-path.cmdk-path-entry .cmdk-trail-head {
+    color: var(--text-2);
+  }
+  .cmdk-path.cmdk-path-entry .cmdk-trail-tail {
+    flex: 0 1 auto;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .cmdk .menu-item.focused .cmdk-path.cmdk-path-entry .cmdk-trail-tail {
+    color: var(--text);
+  }
+  .cmdk .menu-item.cmdk-same .cmdk-path.cmdk-path-entry .cmdk-trail-head {
+    font-weight: 400;
+  }
+  .cmdk .menu-item.cmdk-same .cmdk-path.cmdk-path-entry .cmdk-trail-tail {
+    font-weight: 600;
+  }
+  /* A page or field matched by what was typed still shows it, a tone above the strong level it is in (not a weight:
+   * a page all of whose rows matched it would otherwise outweigh the names above them). */
+  .cmdk .menu-item .cmdk-path :is(.cmdk-trail-head, .cmdk-trail-field) mark {
+    color: var(--text);
+    font-weight: inherit;
+  }
+  /* Pages of one title are told apart by their addresses: where the title is what was typed, the address takes the
+   * place's stronger tone and the word they share in it steps back to that, so the part that differs reads. */
+  .cmdk .menu-item.cmdk-same .cmdk-address,
+  .cmdk-path .cmdk-trail-address {
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .cmdk .menu-item.focused.cmdk-same .cmdk-address,
+  .cmdk .menu-item.focused .cmdk-path .cmdk-trail-address {
+    color: var(--text);
+  }
+  .cmdk .menu-item.cmdk-same .cmdk-address mark,
+  .cmdk-path .cmdk-trail-address mark {
+    color: inherit;
+    font-weight: inherit;
+  }
+  /* A row's kind is a word or two: the name gives way before it does. */
+  .cmdk .menu-item .hint.cmdk-kind {
+    flex: none;
   }
   .cmdk .menu-item.focused .cmdk-place {
     color: var(--text-2);
@@ -312,10 +409,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Under a long title, the address starts where the title does; one too long for the line keeps its end (it runs
+   * right to left, so it gives way at its start). */
   .cmdk .menu-item .cmdk-place.cmdk-address {
     display: block;
     max-width: none;
-    text-align: start;
+    text-align: left;
+  }
+  .cmdk:dir(rtl) .menu-item .cmdk-place.cmdk-address {
+    text-align: right;
   }
   .cmdk .menu-item .cmdk-current {
     flex: none;
@@ -324,6 +426,11 @@
     flex: none;
     height: 18px;
     padding: 0 6px;
+  }
+  /* On the highlight's tint the badge's own fill all but vanishes: it takes the panel's face there, so Draft still reads
+   * as a badge before the name, not as part of it. */
+  .cmdk .menu-item.focused .cmdk-badge {
+    background: var(--panel);
   }
   .cmdk .menu-item.focused .cmdk-badge {
     color: var(--text);
@@ -347,12 +454,89 @@
   .cmdk .menu-item.cmdk-more-row {
     color: var(--text-2);
   }
-  /* Enter's action leads the footer in full ink; the keys that move and close sit quietly at the end. */
+  /* The highlighted row's name and what Enter does with it share a line: the return key, then the effect and its place.
+   * The name gives way first; the hints at the row's end and the line under it never move for it. What adds to the
+   * page reads in full ink and leads with its verb. Drawn from the row's data rather than written in it (as
+   * .cmdk-current is), so the option's text stays its name; its description says the same to assistive technology. */
+  .cmdk-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    height: 18px;
+  }
+  /* The name gives way first, down to a readable start; only then does what Enter does, which can use all the room
+   * the name leaves (an insert's landing can be long). */
+  .cmdk-line > .cmdk-label {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 18px;
+  }
+  .cmdk-enter {
+    flex: 0 1 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: calc(100% - min(9em, 36%) - 10px);
+    height: 18px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 18px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  /* A key on the row's tint: its edge in the ink of the row's quieter text, so it reads as a key in both themes, and its
+   * thin return glyph in full ink so it stays crisp. */
+  .cmdk .menu-item .cmdk-enter .kbd {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    min-width: 20px;
+    height: 18px;
+    padding: 0 5px;
+    border: 1px solid color-mix(in srgb, var(--text-3) 55%, transparent);
+    background: var(--raised);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+  /* In dark the raised face is darker than the highlight's tint, so the row's key takes a lighter face to stand on it
+   * as the footer's keys stand on the footer. */
+  :where(:root[data-appearance='dark']) .cmdk .menu-item .cmdk-enter .kbd {
+    background: color-mix(in srgb, var(--raised) 86%, var(--text));
+  }
+  .cmdk .menu-item .cmdk-enter .kbd::after {
+    content: attr(data-key);
+  }
+  .cmdk-enter-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+  .cmdk-enter-text::before {
+    content: attr(data-verb);
+    font-weight: 600;
+  }
+  .cmdk-enter-text::after {
+    content: attr(data-rest);
+  }
+  .cmdk-enter-adds {
+    color: var(--text);
+  }
+  /* The keys that move and close, quietly, from the start of the footer. */
   .cmdk-foot {
     display: flex;
     align-items: center;
     gap: 16px;
-    min-height: 38px;
+    /* 38px inside its rule, so its 20px keys sit on whole pixels. */
+    min-height: 39px;
     padding: 0 20px;
     border-top: 1px solid var(--border);
     background: var(--panel-2);
@@ -369,20 +553,8 @@
     gap: 6px;
     white-space: nowrap;
   }
-  .cmdk-foot-enter {
-    min-width: 0;
-    color: var(--text);
-    font-weight: 500;
-  }
-  /* An insert names where it lands, which can be long: it gives way, never the keys beside it. */
-  .cmdk-foot-action {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .cmdk-foot > .cmdk-foot-keys {
     flex: none;
-    margin-inline-start: auto;
     gap: 14px;
   }
   .cmdk-foot-keys > span {
@@ -393,15 +565,18 @@
   .cmdk-foot-keys > span:has(.kbd + .kbd) {
     gap: 3px;
   }
+  /* The menu's keys, in the footer and beside the highlighted row's name, are one key: the same edge, face and 12px
+   * label (the house floor), the row's a little shorter to sit inside the name's line. */
   .cmdk-foot .kbd {
     display: inline-grid;
     place-items: center;
     min-width: 20px;
     height: 20px;
     padding: 0 5px;
+    border: 1px solid color-mix(in srgb, var(--text-3) 55%, transparent);
     background: var(--raised);
     color: var(--text-2);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1;
     font-weight: 500;
   }

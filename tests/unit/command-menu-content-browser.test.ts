@@ -261,6 +261,34 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     }
   });
 
+  it('highlights nothing for Enter while a search is slow to answer, says why, and says what Enter does once it has (#6038)', async () => {
+    let release = () => undefined as void;
+    workerHeld = new Promise<void>((r) => (release = r));
+    const waiting = 'Still searching your pages. Enter waits for the results.';
+    try {
+      await page.evaluate('window.__worker.stop()');
+      await type('ord-2026-42');
+      // Past a pause anyone notices, no row looks like the one Enter runs: Enter waits for the answer's first row.
+      await expect.poll(() => page.locator('.cmdk-hint').textContent()).toBe(waiting);
+      expect(await first().count()).toBe(0);
+      expect(await box().getAttribute('aria-activedescendant')).toBeNull();
+      expect(await page.locator('.cmdk-enter').count()).toBe(0);
+      await expect.poll(() => page.locator('.cmdk [role="status"]').textContent()).toBe(waiting);
+      release();
+      await page.locator('.cmdk-list[aria-busy="false"]').waitFor({ state: 'attached' });
+      await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
+      expect(await page.locator('.cmdk-hint').count()).toBe(0);
+      // The entry Enter opens says so beside its name, and is the only row that says anything about Enter.
+      const cue = first().locator('.cmdk-line > .cmdk-label + .cmdk-enter .cmdk-enter-text');
+      expect(await cue.getAttribute('data-rest')).toBe('Open entry');
+      expect(await page.locator('.cmdk-enter').count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      workerHeld = null;
+    }
+  });
+
   it('never opens a row of the previous search entered before the next one’s answer drops it (#4298)', async () => {
     let release = () => undefined as void;
     try {

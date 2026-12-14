@@ -67,7 +67,9 @@ const highlight = async (option) => {
   for (let i = now; i !== at; i += at > now ? 1 : -1) await win.keyboard.press(at > now ? 'ArrowDown' : 'ArrowUp');
   await eventually(async () => assert.equal(await input.getAttribute('aria-activedescendant'), await option.getAttribute('id')));
 };
-const footer = cmdk.locator('.cmdk-foot-action');
+// What the highlighted row says Enter does: drawn at its end from its data, so the option's text stays its name.
+const cue = cmdk.locator('[role="option"][aria-selected="true"] .cmdk-enter-text');
+const said = () => cue.evaluate((el) => `${el.dataset.verb ?? ''}${el.dataset.rest ?? ''}`);
 const rail = (id) => win.locator(`.rail [data-rail="${id}"]`);
 const pressed = (id) => rail(id).getAttribute('aria-pressed');
 const nodes = async () => (await snapshot()).pages[pageId];
@@ -128,17 +130,17 @@ assert.deepEqual(
 const component = group('Insert').getByRole('option', { name: /^Insert Heading Component/ });
 const element = group('Insert').getByRole('option', { name: /^Insert Heading Element/ });
 await highlight(component);
-assert.equal(await footer.innerText(), 'Insert after Section', 'a component made from a whole section goes after the selected one');
-assert.equal(await tipOver(footer), 'Insert after Section', 'its whole place on hover');
+assert.equal(await said(), 'Insert after Section', 'a component made from a whole section goes after the selected one');
+assert.equal(await tipOver(cue), 'Insert after Section', 'its whole place on hover');
 assert.equal(await component.getAttribute('aria-description'), 'Insert after Section', 'and said to assistive technology');
 assert.equal(
-  await cmdk.locator('.cmdk-foot-enter kbd').innerText(),
+  await cmdk.locator('[role="option"][aria-selected="true"] .cmdk-enter .kbd').getAttribute('data-key'),
   process.platform === 'darwin' ? '↵' : 'Enter',
   'Enter written for this platform'
 );
 await highlight(element);
-assert.equal(await footer.innerText(), 'Insert inside Section', 'the element goes inside the selected Section');
-assert.equal(await tipOver(footer), 'Insert inside Section');
+assert.equal(await said(), 'Insert inside Section', 'the element goes inside the selected Section');
+assert.equal(await tipOver(cue), 'Insert inside Section');
 assert.equal(await element.getAttribute('aria-description'), 'Insert inside Section');
 
 step('Enter inserts the highlighted one where it said');
@@ -159,7 +161,7 @@ await win.locator(`[role="treeitem"][data-node="${intro}"]`).click();
 before = await nodes();
 await openCmdk('heading');
 await highlight(component);
-assert.equal(await footer.innerText(), 'Insert after Section');
+assert.equal(await said(), 'Insert after Section');
 await win.keyboard.press('Enter');
 await cmdk.waitFor({ state: 'detached' });
 await eventually(async () => {
@@ -305,7 +307,7 @@ assert.equal(await self.getAttribute('aria-disabled'), 'true', 'the component it
 assert.equal(await self.getAttribute('aria-description'), null, 'and names no place it would go');
 const revision = (await project()).revision;
 await highlight(self);
-assert.equal(await footer.count(), 0, 'the footer offers nothing for Enter');
+assert.equal(await cmdk.locator('.cmdk-enter').count(), 0, 'the row offers nothing for Enter');
 await win.keyboard.press('Enter');
 // Forced: the row stands still, but Playwright's stability wait never settles over the headless Component Studio.
 await self.click({ force: true });
@@ -313,7 +315,7 @@ await win.waitForTimeout(300);
 assert.equal(await cmdk.isVisible(), true, 'neither Enter nor a click runs it');
 assert.equal((await project()).revision, revision, 'and the project is unchanged');
 await highlight(element);
-assert.match(await footer.innerText(), /^Insert (inside|after) /, 'a basic element still names its place in the component');
+assert.match(await said(), /^Insert (inside|after) /, 'a basic element still names its place in the component');
 await closeCmdk();
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
