@@ -368,10 +368,11 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
             : 'This image changed while you were editing, so its words are shown as they are now. Change them, then save again.'
         );
       }
+      // Saving no words for an image that has none says what it needs, in this dialog's words, rather than closing as if
+      // it were done.
+      if (row.status === 'none' && !at.words.trim()) return setError(EMPTY);
       const plan = planAltText(now.state, row.field, at.words);
       if (plan.error) return setError(plan.error);
-      // Saving nothing for an image that has nothing says what it needs, rather than closing as if it were done.
-      if (!plan.operations.length && row.status === 'none' && !at.words.trim()) return setError(EMPTY);
       if (!plan.operations.length) {
         focusField.current = null;
         return cancel(at.key);
