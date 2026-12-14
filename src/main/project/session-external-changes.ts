@@ -5,6 +5,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { PUBLISHED_FILE } from '@shared/published';
+import { projectDisplayName } from '@shared/project-name';
 import { EXTERNAL_SOURCE_REFUSED, type CloudCopy } from '@shared/api';
 import { choicesLost } from '@shared/variants';
 import { frozen } from '@engine/draft';
@@ -73,6 +74,7 @@ export interface ExternalChangesHost {
   introducedProblems: (next: ProjectState) => Diagnostic[];
   noteAbsentSources: (state: ProjectState, raw: Map<string, string>) => void;
   noteCloudCopies: (copies: CloudCopy[]) => boolean;
+  noteReplaced: (other: string) => void;
   ownSave: (paths: string[]) => Promise<boolean>;
   readonly pending: Map<string, string | null>;
   publishInstalled: () => Promise<string[]>;
@@ -451,6 +453,12 @@ export async function reloadReadOnly(session: ExternalChangesHost): Promise<{ ok
   try {
     let cloudCopies: CloudCopy[];
     ({ state: next, raw, cloudCopies } = await readProject(session.dir));
+    // A different project now in this one's folder (#6368) is none of this project's: nothing of it is loaded, and the
+    // project says so, with nothing to unlock.
+    if (next.manifest.projectId !== session.state.manifest.projectId) {
+      session.noteReplaced(projectDisplayName(next));
+      return { ok: false, message: session.readOnly?.reason ?? 'A different project is now in this project’s folder.' };
+    }
     if (session.noteCloudCopies(cloudCopies)) session.emit('history');
   } catch (e) {
     return { ok: false, message: (e as Error).message };

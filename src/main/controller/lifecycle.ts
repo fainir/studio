@@ -90,7 +90,16 @@ import {
   replaceEmptyFolder,
   writeExportedSources
 } from '../export';
-import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
+import {
+  LOCAL_DIR,
+  NO_LOCK,
+  otherProjectIn,
+  ProjectLockedError,
+  ProjectSession,
+  replacedUnlockMessage,
+  ThemeUnavailableError,
+  type AiTurnCommitted
+} from '../project/session';
 import type { DesignPin } from '../project/session-branches';
 import { KeptScan } from '../project/settled-scan';
 import { cliChangeCutShort } from '../project-cli/transaction';
@@ -2405,6 +2414,8 @@ export class ProjectLifecycle {
       page?: string;
       expect?: ProjectSession;
       adopt?: ThemeAdoption;
+      /** The project the folder must still hold, by its ID: an Unlock reopens only the project open here (#6368). */
+      project?: string;
     } = {}
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     const releaseThemes = await themeHolds.hold();
@@ -2424,6 +2435,8 @@ export class ProjectLifecycle {
       page?: string;
       expect?: ProjectSession;
       adopt?: ThemeAdoption;
+      /** The project the folder must still hold, by its ID: an Unlock reopens only the project open here (#6368). */
+      project?: string;
     }
   ): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // A reopening asked for one session (reopenWithTheme) replaces only that one: another project opened, or this one
@@ -2446,11 +2459,22 @@ export class ProjectLifecycle {
     // read-only for want of its theme holds no lock (ThemeUnavailableError lets it go), so its reopening opens beside it
     // like another project, and it stays open until an editable replacement has opened.
     else if (this.context.session?.dir === dir) {
+      const open = this.context.session;
       // Its manifest is read first, so a damaged one is explained with the project still open.
       const manifest = await readManifestSummary(dir);
       if (!manifest.ok)
         return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
+      // A different project put in its folder since (#6368) is never reopened in its place: that one is opened only by
+      // choosing it. Looked for again once leaving is agreed, which can wait on the author for as long as they take.
+      const replaced = async () => {
+        const other = opts.project ? await otherProjectIn(dir, opts.project) : null;
+        return other && { ok: false, message: replacedUnlockMessage(other.name, projectDisplayName(open.state)) };
+      };
+      const before = await replaced();
+      if (before) return before;
       if (!(await this.mayLeave())) return { ok: false };
+      const after = await replaced();
+      if (after) return after;
       await this.close();
     }
     // Any other project opens beside the one open now, which stays open, locked and previewing until the replacement
@@ -2675,7 +2699,8 @@ export class ProjectLifecycle {
     if (!s?.readOnly?.canUnlock) return { ok: false, message: 'This project is not locked.' };
     // Reopening closes this read-only session: a page being added in it is settled (or kept) first (see openTrusted).
     // Only the owner the user was shown is displaced: if another app took the project since, it is shown instead.
-    return this.openTrusted(s.dir, { force: s.readOnly.lockToken ?? NO_LOCK });
+    // Only the project open here: a different one found in its folder is not unlocked (#6368).
+    return this.openTrusted(s.dir, { force: s.readOnly.lockToken ?? NO_LOCK, project: s.state.manifest.projectId });
   }
 
   /**

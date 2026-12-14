@@ -1,10 +1,22 @@
 /**
  * An open project whose folder is removed or renamed (issue 830): no watch on it throws, and the project is reported
- * as gone rather than left to fail at the next write.
+ * as gone rather than left to fail at the next write. One whose folder now holds a different project (#6368) stays the
+ * project it was, read-only, and nothing unlocks, reads or writes the other one.
  */
 import type { FolderWatch } from '../../src/main/folder-watch';
-import { existsSync, mkdtempSync, promises as fs, realpathSync, renameSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import {
+  existsSync,
+  mkdtempSync,
+  promises as fs,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editorView } from './editor-feed';
@@ -248,5 +260,104 @@ describe('an open project whose folder goes away', { timeout: 30_000 }, () => {
     await new Promise((r) => setTimeout(r, 800));
     expect(c.snapshot()?.readOnly).toBeNull();
     await expect(session.stillOwner()).resolves.toBe(true);
+  });
+});
+
+/** Another project beside the one openProject opens, under its own ID but with the same name, as a client's copy has (#6368). */
+async function otherProject() {
+  const dir = join(temp('other'), 'site');
+  await (await ProjectSession.create(dir, createStarterState('blank', 'Gone Site', false))).close();
+  return dir;
+}
+
+/** Every file in `dir` with its bytes, so a test can show nothing was written there. */
+function filesIn(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const rel of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort()) {
+    const abs = join(dir, rel);
+    if (statSync(abs).isFile()) out[rel] = readFileSync(abs, 'base64');
+  }
+  return out;
+}
+
+/** The project ID the manifest in `dir` records. */
+const idIn = (dir: string): string => JSON.parse(readFileSync(join(dir, 'siteorigin.project.json'), 'utf8')).projectId;
+
+// A sync or a hand move puts a different project where the open one was: the open project stays itself, never the
+// other one, and nothing it does unlocks, reads or writes the other project (#6368).
+describe('an open project whose folder now holds a different project', { timeout: 30_000 }, () => {
+  it('stays the project it was, read-only with nothing to unlock, once its lock check finds the other project', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    const mine = session.state.manifest.projectId;
+    const other = await otherProject();
+    expect(idIn(other)).not.toBe(mine);
+    renameSync(dir, `${dir}-moved`);
+    renameSync(other, dir);
+    const theirs = filesIn(dir);
+    await session.refreshLock();
+    await vi.waitFor(() => expect(c.snapshot()?.readOnly?.reason).toMatch(/different project, also called “Gone Site”/));
+    expect(c.snapshot()?.readOnly?.canUnlock).toBe(false);
+    expect(c.snapshot()?.runtime).toMatchObject({ state: 'unavailable', message: expect.stringMatching(/different project/) });
+    expect(session.state.manifest.projectId).toBe(mine);
+    // Unlock asked for anyway opens nothing, and a look at the folder loads none of the other project into this one.
+    expect((await c.unlock()).ok).toBe(false);
+    expect(c.session).toBe(session);
+    await session.reloadFromDisk();
+    await expect(session.checkFolder()).resolves.toBe(true);
+    expect(session.state.manifest.projectId).toBe(mine);
+    expect(filesIn(dir)).toEqual(theirs);
+    expect(idIn(dir)).not.toBe(mine);
+  });
+
+  it('is found when the other project’s folder carries another app’s lock', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    const mine = session.state.manifest.projectId;
+    const other = await otherProject();
+    writeFileSync(
+      join(other, '.siteorigin', 'lock.json'),
+      JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() })
+    );
+    renameSync(dir, `${dir}-moved`);
+    renameSync(other, dir);
+    await session.refreshLock();
+    await vi.waitFor(() => expect(c.snapshot()?.readOnly?.reason).toMatch(/different project/));
+    expect(c.snapshot()?.readOnly?.canUnlock).toBe(false);
+    expect(session.state.manifest.projectId).toBe(mine);
+  });
+
+  it('loads none of the other project into a copy already read-only, and will not unlock into it', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    const mine = session.state.manifest.projectId;
+    // The lock is removed first, so the project is read-only here with Unlock offered, as an app unlocked and closed.
+    rmSync(join(dir, '.siteorigin', 'lock.json'));
+    await session.refreshLock();
+    expect(c.snapshot()?.readOnly).toMatchObject({ reason: expect.stringMatching(/lock was removed/), canUnlock: true });
+    const other = await otherProject();
+    renameSync(dir, `${dir}-moved`);
+    renameSync(other, dir);
+    const theirs = filesIn(dir);
+    // Unlock asked for before anything looked at the folder again opens nothing, and says why.
+    expect(await c.unlock()).toMatchObject({ ok: false, message: expect.stringMatching(/different project, also called “Gone Site”/) });
+    expect(c.session).toBe(session);
+    expect(filesIn(dir)).toEqual(theirs);
+    // A look at the folder's files loads none of them, and the notice says why, with nothing to unlock.
+    await session.reloadFromDisk();
+    expect(session.state.manifest.projectId).toBe(mine);
+    expect(c.snapshot()?.readOnly).toMatchObject({ reason: expect.stringMatching(/different project/), canUnlock: false });
+    expect(filesIn(dir)).toEqual(theirs);
+  });
+
+  it('is not taken for another project when only its lock went', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    rmSync(join(dir, '.siteorigin', 'lock.json'));
+    await session.refreshLock();
+    expect(c.snapshot()?.readOnly?.canUnlock).toBe(true);
+    await session.reloadFromDisk();
+    expect(c.snapshot()?.readOnly?.reason).toMatch(/lock was removed/);
+    await expect(session.checkFolder()).resolves.toBe(false);
   });
 });

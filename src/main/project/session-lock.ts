@@ -13,6 +13,8 @@ import { type DocReader, MANIFEST_FILE } from './documents';
 import { lookAt, stampOf } from './stable-read';
 import { type ScannedDoc, settledReader } from './settled-scan';
 import { makeLocalFolder } from '../runtime/cloud-files';
+import { projectDisplayName } from '@shared/project-name';
+import type { ProjectManifest, ProjectState } from '@shared/types';
 import type { ReadOnlyInfo } from './session-types';
 import { LOCAL_DIR } from './session-shared';
 import {
@@ -42,6 +44,68 @@ const FOLDER_GONE: ReadOnlyInfo = {
 };
 
 /**
+ * How a different project now in the open project's folder is named (#6368): a copy under the same name is said to be
+ * one, so two projects called the same are never taken for each other.
+ */
+function otherNamed(other: string, own: string): string {
+  if (!other) return 'A different project';
+  return other === own ? `A different project, also called “${other}”,` : `A different project, “${other}”,`;
+}
+
+/**
+ * Why a project whose folder now holds a different project is read-only (#6368): a sync or a move put another project
+ * where this one was. There is nothing to unlock, which would edit the other project, and no preview, which would show it.
+ */
+export function replacedInfo(other: string, own: string): ReadOnlyInfo {
+  return {
+    reason: `${otherNamed(other, own)} is now in this project’s folder, so this one is read-only here. Close it, then open it from where it was moved to, or open the other project to edit that one instead.`,
+    preview: 'There is no preview: a different project is now in this project’s folder.',
+    canUnlock: false
+  };
+}
+
+/** What Unlock says when a different project is now in the folder of the one open (#6368), and so unlocks nothing. */
+export function replacedUnlockMessage(other: string, own: string): string {
+  return `${otherNamed(other, own)} is now in this project’s folder, so nothing was unlocked: unlocking would edit the other project. Close this one, then open it from where it was moved to, or open the other project to edit that one instead.`;
+}
+
+/**
+ * The project in `dir` when it is not the one `projectId` names (#6368), with its name as Recent projects shows it ('' for
+ * none). Null when it is that project, or when its manifest cannot be read or names no project: a folder gone, or a
+ * manifest part way through being written, is for the other checks to judge.
+ */
+export async function otherProjectIn(dir: string, projectId: string): Promise<{ name: string } | null> {
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(await fs.readFile(join(dir, MANIFEST_FILE), 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null;
+  const { projectId: id, name, workingCopyName } = manifest as Partial<Record<keyof ProjectManifest, unknown>>;
+  if (typeof id !== 'string' || !id || id === projectId) return null;
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  return { name: text(workingCopyName) || text(name) };
+}
+
+/**
+ * A different project found in this session's folder (#6368): the session is made what a folder gone makes it,
+ * read-only for good and saying why, so it never writes again, never reads the other project as its own, and has
+ * nothing to unlock. Only called once this session's lock is no longer its own (or it holds none).
+ */
+export function noteReplaced(session: LockHost, other: string) {
+  if (session.folderGone) return;
+  session.folderGone = true;
+  session.stopHeartbeat();
+  if (session.lockState === 'held') session.lockState = 'released';
+  session.lockToken = null;
+  session.readOnly = replacedInfo(other, projectDisplayName(session.state));
+  // As for a takeover: whatever is writing into the folder, or running there, stops.
+  session.emit('lock-lost');
+  session.emit('history');
+}
+
+/**
  * What opening and locking a project needs of the project session: ProjectSession itself, as its delegates hand it
  * over (session.ts checks that it has each of these).
  */
@@ -64,6 +128,7 @@ export interface LockHost {
   scanned: Map<string, ScannedDoc> | null;
   serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
   readonly settleMs: number;
+  readonly state: ProjectState;
   startHeartbeat: () => void;
   stopHeartbeat: () => void;
   withOwnClaim: <T>(fn: (claimed: boolean) => Promise<T>) => Promise<T>;
@@ -268,8 +333,9 @@ export async function fenced<T>(session: LockHost, fn: () => Promise<T>): Promis
 }
 
 /**
- * Whether the project folder is gone: moved, renamed or deleted while open. Once found gone, this session never writes
- * again (that would make a folder at the old address) and is read-only, saying why, even if the folder comes back.
+ * Whether the project folder is gone: moved, renamed or deleted while open, or found holding a different project
+ * (noteReplaced). Once found gone, this session never writes again (that would make a folder at the old address) and is
+ * read-only, saying why, even if the folder comes back.
  */
 export async function checkFolder(session: LockHost): Promise<boolean> {
   if (session.folderGone) return true;
@@ -336,6 +402,14 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
   // missing lock was released by a successor (or deleted). Either way this session must not write again, and is
   // never the one to re-create it.
   if (!seen || l!.token !== session.lockToken) {
+    // A different project put where this one was (#6368) is not this project's lock taken or removed: unlocking it
+    // would edit the other project, and reading it would make it this one.
+    const other = await otherProjectIn(session.dir, session.state.manifest.projectId);
+    if (session.lockState !== 'held') return 'unknown';
+    if (other) {
+      noteReplaced(session, other.name);
+      return 'lost';
+    }
     session.stopHeartbeat();
     session.lockState = 'released';
     session.lockToken = null;

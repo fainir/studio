@@ -192,6 +192,7 @@ import type { Keeper } from '@engine/validation-cache';
 import { scheduleClock } from '@shared/collections';
 
 export { statTrusted };
+export { otherProjectIn, replacedUnlockMessage } from './session-lock';
 
 export {
   BEFORE_THEME,
@@ -854,6 +855,7 @@ export class ProjectSession extends EventEmitter {
   historyByteLimit = 512 * 1024 * 1024;
   private gcCountdown = 0;
   private heartbeat: NodeJS.Timeout | null = null;
+  /** The folder was found gone, or holding a different project (#6368): this session never writes or reads it again. */
   private folderGone = false;
   /** Run currently holding the writer lock. */
   /** `hashes`: the SHA-256 of each document's text as the run's markers last hashed it, by path. */
@@ -1363,6 +1365,9 @@ export class ProjectSession extends EventEmitter {
   }
   checkFolder(): Promise<boolean> {
     return projectLocking.checkFolder(this.host);
+  }
+  private noteReplaced(other: string): void {
+    return projectLocking.noteReplaced(this.host, other);
   }
   private startHeartbeat(): void {
     return projectLocking.startHeartbeat(this.host);
@@ -4329,6 +4334,7 @@ type SessionSees = {
   fileMentions: ProjectSession['fileMentions'];
   finishSave: ProjectSession['finishSave'];
   folderGone: ProjectSession['folderGone'];
+  noteReplaced: ProjectSession['noteReplaced'];
   gateAssets: ProjectSession['gateAssets'];
   gcCountdown: ProjectSession['gcCountdown'];
   generate: ProjectSession['generate'];
