@@ -18,6 +18,7 @@
 import { promises as fs } from 'node:fs';
 import { basename, extname, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
+import { RESERVED_ANCHORS } from '@engine/tree';
 import { decodeEntities } from '@shared/html-entities';
 import { NOT_FOUND_DEFAULTS } from '@shared/not-found';
 import { documentAddressParts, linkFromTarget, richTextToPlain, type RichPages } from '@shared/richtext';
@@ -876,6 +877,13 @@ export async function readStaticSite(
       };
       const t = href.trim();
       if (!t) return null;
+      // A section of this page (#6265), or of the one its base address names: kept until the page's sections are known.
+      // A place every page of the website has (`#main`) is this page's as it was.
+      if (t.startsWith('#') && t.length > 1 && !RESERVED_ANCHORS.has(t.slice(1))) {
+        const page = basePath !== null ? pageAt(f.dir, basePath) : f.key;
+        if (!page) return lost(t, `${here} has no page there.`);
+        return importedPageLink(page, t, '', t, newTab, links, true);
+      }
       // Another site's address, an email address or a phone number, kept as it is; a place on this page has none.
       if (!isLocal(t)) {
         const kept = linkFromTarget(t.startsWith('//') ? `https:${t}` : t, pages, newTab, rel);
@@ -888,11 +896,11 @@ export async function readStaticSite(
       // A file of the site's spelled just as the address is comes before a page; one only nearly so never does.
       const file = path ? fileNamed(path) : undefined;
       const own = !!file && spelled(path, file);
-      if (page && !own) return importedPageLink(page, t, query, section, newTab, links);
+      if (page && !own) return importedPageLink(page, t, query, section, newTab, links, true);
       const to = path ? within(dir, path) : within(f.dir, basePath!);
       if (!own && to?.length === 1 && leadsToErrorPage(to[0]))
         return lost(t, 'it leads to the old site’s not-found page, which is left out.');
-      if (!path) return importedPageLink(f.key, t, query, section, newTab, links);
+      if (!path) return importedPageLink(f.key, t, query, section, newTab, links, true);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
       const segs = within(dir, path);
       // One only nearly named so may be none of this link's: the file or page it does name still comes first.
@@ -932,6 +940,8 @@ export async function readStaticSite(
           captionLink,
           pictureLinks: true,
           topHeadings: tops,
+          // Its section headings keep their IDs, which its sections can take, and the links to them (#6265).
+          headingIds: true,
           base: new URL([...dir, ''].map(encodeURIComponent).join('/'), 'https://page.invalid/').href
         },
         report

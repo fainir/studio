@@ -128,6 +128,38 @@ describe('the HTML reader', () => {
     expect(read({}).some(([, , id, shared]) => id !== null || shared)).toBe(false);
   });
 
+  it('gives a section heading the ID of the element it opens, with or without WordPress, and keeps a shared one shared (#6265)', () => {
+    const html =
+      '<section id="booking"><h2>Ask for a place</h2><p>Write.</p></section>' +
+      '<div id="fees">\n <div class="container"><h2>Fees</h2></div></div>' +
+      '<div id="own"><h2 id="mine">Mine</h2></div>' +
+      '<div id="later"><p>First words.</p><h2>Later</h2></div>' +
+      '<div id="nested"><div id="inner"><h2>Inner</h2></div></div>' +
+      '<section id="twice"><h2>Twice</h2></section><p id="twice">Again.</p>' +
+      '<aside id="side"><h2>Side</h2></aside>';
+    const read = (extra: Partial<ReadHtmlOptions>) =>
+      htmlToRichText(html, opts(extra)).flatMap((b) =>
+        b.type === 'h2' ? [[richTextToPlain([b]), 'id' in b ? b.id : null, 'shared' in b]] : []
+      );
+    const expected = [
+      ['Ask for a place', 'booking', false],
+      // Through a wrapper of its own with no ID.
+      ['Fees', 'fees', false],
+      // Its own ID comes first.
+      ['Mine', 'mine', false],
+      // Not the first thing in it: the element's ID names more than the heading's part.
+      ['Later', null, false],
+      // The nearest element's ID.
+      ['Inner', 'inner', false],
+      ['Twice', 'twice', true],
+      // Only an element that holds a part of the page.
+      ['Side', null, false]
+    ];
+    expect(read({ headingIds: true })).toEqual(expected);
+    expect(read({ headingIds: true, wordpress: { footnotes: [] } })).toEqual(expected);
+    expect(read({}).every(([, id]) => id === null)).toBe(true);
+  });
+
   it('reads a quote as one block, its paragraphs and attribution on lines of their own (#3644)', () => {
     const quote = (text: string) => [{ type: 'blockquote', spans: [{ text }] }];
     // A block-editor Quote, its citation under the words.
