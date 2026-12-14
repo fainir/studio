@@ -2297,6 +2297,8 @@ describe('a site translated with Polylang, from its database (#6172)', () => {
       ['show_on_front', 'page'],
       ['page_on_front', '20'],
       ['active_plugins', ser(plugins)],
+      // The custom types' compiled rules (#6154): each type is at its own base.
+      ['rewrite_rules', ser({ ...typeRule('project', 'project'), ...typeRule('event', 'event') })],
       ...(polylang !== null ? [['polylang', polylang] as [string, string]] : [])
     ];
     const tables: Table[] = [
