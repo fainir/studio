@@ -54,9 +54,7 @@ async function session(state = createStarterState('blank', 'Harbour', false)): P
 const addPage = (s: ProjectSession, title: string, menus = true) =>
   s.apply(
     {
-      operations: [
-        { type: 'page.create', title, layoutId: 'intro', ...(menus ? { addToNavigation: true } : { addToFooter: false }) }
-      ]
+      operations: [{ type: 'page.create', title, layoutId: 'intro', ...(menus ? { addToNavigation: true } : { addToFooter: false }) }]
     },
     { label: `Add page ${title}`, source: 'user' }
   );
@@ -93,7 +91,10 @@ describe('Add page on a signed first-party theme (#5866)', () => {
     const state = createStarterState('blank', 'Harbour', false);
     expect(state.themeLock.theme).toMatchObject({ version: '0.0.9', digest: 'a'.repeat(64) });
     // A newer signed release is installed since, whose page introduction's code is not the adopted one's.
-    register(foundationAs('signed', (src) => `${src}\n<!-- 1.0 -->\n`, { version: '1.0.0', digest: 'b'.repeat(64) }), [v1]);
+    register(
+      foundationAs('signed', (src) => `${src}\n<!-- 1.0 -->\n`, { version: '1.0.0', digest: 'b'.repeat(64) }),
+      [v1]
+    );
     const s = await session(state);
     const r = await addPage(s, 'Client stories');
     expect(r.error).toBeUndefined();
