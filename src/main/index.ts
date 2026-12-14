@@ -3037,6 +3037,9 @@ function registerIpc() {
   handle('project:removeSavedComponent', (id: unknown, digest: unknown) =>
     controller.removeSavedComponent(String(id ?? ''), String(digest ?? ''))
   );
+  handle('project:restoreSavedComponent', (id: unknown, digest: unknown) =>
+    controller.restoreSavedComponent(String(id ?? ''), String(digest ?? ''))
+  );
   handle('project:savedComponentThumb', (id: unknown, thumb: unknown) =>
     typeof id === 'string' && typeof thumb === 'string' ? controller.savedComponentThumb(id, thumb) : null
   );

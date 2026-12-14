@@ -5078,6 +5078,11 @@ export interface BuilderApi {
     saveComponentToLibrary(definitionId: string, opening: string, replaces?: string): Promise<SaveToLibraryResult>;
     /** Take the saved copy `digest` of a component out of the personal library: `changed` when it was saved again since. */
     removeSavedComponent(id: string, digest: string): Promise<'removed' | 'changed' | 'gone'>;
+    /**
+     * Put back the saved copy `digest` removed since the app started, as it was: `changed` when the library has the
+     * component again, saved since, and `gone` when that copy can no longer be put back.
+     */
+    restoreSavedComponent(id: string, digest: string): Promise<'restored' | 'changed' | 'gone'>;
     /** A saved component's picture `thumb` (see SavedComponent), as a data URL, or null when there is none. */
     savedComponentThumb(id: string, thumb: string): Promise<string | null>;
     /** Rename the saved copy `digest` of a component in the personal library: `changed` when the library has another now. */

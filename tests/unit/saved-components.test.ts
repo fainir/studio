@@ -191,9 +191,13 @@ describe('the personal library on disk', () => {
     expect(await store.removeSaved(root, title.card.id, title.card.digest)).toBe('removed');
     expect(await store.removeSaved(root, title.card.id)).toBe('gone');
     expect((await store.listSaved(root)).map((c) => c.name)).toEqual(['Pro card']);
-    // Only the copy its card names is kept.
+    // The earlier copy was swept by the save that replaced it; the removed one's package waits for an Undo (#6053).
     expect(readdirSync(root).sort()).toEqual(
-      [`${again.card.id}.${again.card.digest}.socomponent.json`, `${again.card.id}.card.json`].sort()
+      [
+        `${again.card.id}.${again.card.digest}.socomponent.json`,
+        `${again.card.id}.card.json`,
+        `${title.card.id}.${title.card.digest}.socomponent.json`
+      ].sort()
     );
     await s.close();
   });
@@ -289,7 +293,7 @@ describe('the personal library on disk', () => {
     expect((await store.listSaved(root)).map((c) => [c.name, c.digest])).toEqual([['Pricing card 2', next.digest]]);
     rmSync(stuck, { recursive: true });
     expect(await store.removeSaved(root, next.id, next.digest)).toBe('removed');
-    expect(readdirSync(root)).toEqual([]);
+    expect(readdirSync(root)).toEqual([`${next.id}.${next.digest}.socomponent.json`]);
     // A card that is there but can't be read keeps every copy, whatever a stale menu asks.
     const again = (await store.saveToLibrary(root, input)).card;
     writeFileSync(join(root, `${again.id}.card.json`), '{ cut short');
@@ -335,7 +339,7 @@ describe('the personal library on disk', () => {
     await s.close();
   });
 
-  it('keeps a picture only for the copy it was taken of: never after a newer save or a removal (#2205)', async () => {
+  it('keeps a picture only for the copy it was taken of: never after a newer save (#2205)', async () => {
     const root = join(tmp('so-lib-'), 'saved-components');
     const { s, rootId } = await pricingCard();
     const first = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
@@ -355,10 +359,11 @@ describe('the personal library on disk', () => {
     expect(readdirSync(root).filter((f) => f.endsWith('.png'))).toEqual([]);
     expect(await store.hasSavedThumb(root, third)).toBe(false);
     expect(await store.keepSavedThumb(root, third.id, third.thumb!, PNG)).toBe(true);
-    // Removed, its picture goes with it, and one that lands after writes nothing.
+    // Removed, its picture is no longer shown, and one of an earlier copy that lands after still writes nothing.
     expect(await store.removeSaved(root, third.id, third.digest)).toBe('removed');
-    expect(await store.keepSavedThumb(root, third.id, third.thumb!, PNG)).toBe(false);
-    expect(readdirSync(root)).toEqual([]);
+    expect(await store.readSavedThumb(root, third.id, third.thumb!)).toBeNull();
+    expect(await store.keepSavedThumb(root, third.id, second.thumb!, PNG)).toBe(false);
+    expect(readdirSync(root).filter((f) => f.endsWith('.png'))).toEqual([`${third.id}.${third.thumb}.png`]);
     await s.close();
   });
 
@@ -377,7 +382,142 @@ describe('the personal library on disk', () => {
     expect((await store.listSaved(root)).map((c) => c.name)).toEqual(['Pricing card v2']);
     expect(await store.removeSaved(root, first.id, updated.card.digest)).toBe('removed');
     await expect(store.saveToLibrary(root, { ...input, replaces: updated.card.digest })).rejects.toThrow(store.SaveStale);
-    expect(readdirSync(root)).toEqual([]);
+    expect(await store.listSaved(root)).toEqual([]);
+    await s.close();
+  });
+
+  it('puts a removed component back as it was, with its name, origin and picture (#6053)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const input = await saveInput(s, rootId);
+    // Two of the same name, saved from different projects: only the one removed comes back.
+    const other = (await store.saveToLibrary(root, { ...input, from: 'Studio B', origin: { ...input.origin, projectId: 'project_b' } }))
+      .card;
+    const first = (await store.saveToLibrary(root, { ...input, from: 'Studio A' })).card;
+    expect(await store.keepSavedThumb(root, first.id, first.thumb!, PNG)).toBe(true);
+    const r = await store.renameSaved(root, first.id, first.digest, other.name + ' 2');
+    const mine = (r as { card: typeof first }).card;
+    const files = readdirSync(root).sort();
+    const card = readFileSync(join(root, `${mine.id}.card.json`), 'utf8');
+
+    expect(await store.removeSaved(root, mine.id, mine.digest)).toBe('removed');
+    expect((await store.listSaved(root)).map((c) => c.from)).toEqual(['Studio B']);
+    // A second removal from a menu out of date doesn't take away what Undo needs.
+    expect(await store.removeSaved(root, mine.id, mine.digest)).toBe('gone');
+    expect(await store.restoreSaved(root, mine.id, first.digest)).toBe('gone');
+    expect(await store.restoreSaved(root, mine.id, mine.digest)).toBe('restored');
+    expect(readdirSync(root).sort()).toEqual(files);
+    expect(readFileSync(join(root, `${mine.id}.card.json`), 'utf8')).toBe(card);
+    expect(await store.readSavedThumb(root, mine.id, mine.thumb!)).toEqual(PNG);
+    expect((await readComponentPackage(store.savedPackagePath(root, mine))).rootId).toBe(rootId);
+    // Already back: nothing more to do.
+    expect(await store.restoreSaved(root, mine.id, mine.digest)).toBe('restored');
+    expect(await store.restoreSaved(root, '../x', mine.digest)).toBe('gone');
+    await s.close();
+  });
+
+  it('keeps the picture of a component removed before it landed, for its Undo (#6053)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const card = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    expect(await store.removeSaved(root, card.id, card.digest)).toBe('removed');
+    expect(await store.keepSavedThumb(root, card.id, card.thumb!, PNG)).toBe(true);
+    expect(await store.restoreSaved(root, card.id, card.digest)).toBe('restored');
+    expect(await store.readSavedThumb(root, card.id, card.thumb!)).toEqual(PNG);
+    await s.close();
+  });
+
+  it('leaves a removal that failed, or an Undo that did, to try again (#6053)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const card = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    const file = join(root, `${card.id}.card.json`);
+    const rmFile = fsp.rm.bind(fsp);
+    // The card couldn't be removed: it is still there.
+    const refused = vi
+      .spyOn(fsp, 'rm')
+      .mockImplementation(((path: Parameters<typeof fsp.rm>[0], o?: Parameters<typeof fsp.rm>[1]) =>
+        String(path) === file ? Promise.reject(new Error('EACCES')) : rmFile(path, o)) as typeof fsp.rm);
+    await expect(store.removeSaved(root, card.id, card.digest)).rejects.toThrow('EACCES');
+    refused.mockRestore();
+    expect((await store.listSaved(root)).map((c) => c.id)).toEqual([card.id]);
+    // Removed, though its folder couldn't be flushed: it went, so it can be put back.
+    const openFile = fsp.open.bind(fsp);
+    let unflushed = 0;
+    const flush = vi
+      .spyOn(fsp, 'open')
+      .mockImplementation(((...args: Parameters<typeof fsp.open>) =>
+        String(args[0]) === root ? (unflushed++, Promise.reject(new Error('EIO'))) : openFile(...args)) as typeof fsp.open);
+    expect(await store.removeSaved(root, card.id, card.digest)).toBe('removed');
+    flush.mockRestore();
+    expect(unflushed).toBe(1);
+    // The card couldn't be written: nothing is back, and the copy is still kept for the next try.
+    const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(new Error('ENOSPC'));
+    await expect(store.restoreSaved(root, card.id, card.digest)).rejects.toThrow('ENOSPC');
+    rename.mockRestore();
+    // Nor is a package the disk can't look at for a moment taken for one that has gone.
+    const lstatFile = fsp.lstat.bind(fsp);
+    const away = vi
+      .spyOn(fsp, 'lstat')
+      .mockImplementation(((at: Parameters<typeof fsp.lstat>[0], o?: Parameters<typeof fsp.lstat>[1]) =>
+        String(at) === store.savedPackagePath(root, card)
+          ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
+          : lstatFile(at, o)) as typeof fsp.lstat);
+    await expect(store.restoreSaved(root, card.id, card.digest)).rejects.toThrow('EACCES');
+    away.mockRestore();
+    expect(await store.listSaved(root)).toEqual([]);
+    expect(await store.restoreSaved(root, card.id, card.digest)).toBe('restored');
+    expect((await store.listSaved(root)).map((c) => c.id)).toEqual([card.id]);
+    await s.close();
+  });
+
+  it('never puts a removed component back over one saved again since (#6053)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const input = await saveInput(s, rootId);
+    const first = (await store.saveToLibrary(root, input)).card;
+    expect(await store.removeSaved(root, first.id, first.digest)).toBe('removed');
+    ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: rootId, name: 'Pricing card v2' }] }, { label: 'Rename' }));
+    const next = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    expect(next.id).toBe(first.id);
+    expect(await store.restoreSaved(root, first.id, first.digest)).toBe('changed');
+    expect((await store.listSaved(root)).map((c) => c.digest)).toEqual([next.digest]);
+    // The save swept the copy it replaced, so the first Undo has nothing to put back once the newer one is removed too.
+    expect(await store.removeSaved(root, next.id, next.digest)).toBe('removed');
+    expect(await store.restoreSaved(root, first.id, first.digest)).toBe('gone');
+    expect(await store.restoreSaved(root, next.id, next.digest)).toBe('restored');
+    await s.close();
+  });
+
+  it('sweeps what a removal left once the app starts again, and nothing a card names (#6053)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId, childId } = await pricingCard();
+    const gone = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    const kept = (await store.saveToLibrary(root, await saveInput(s, childId))).card;
+    expect(await store.keepSavedThumb(root, gone.id, gone.thumb!, PNG)).toBe(true);
+    expect(await store.removeSaved(root, gone.id, gone.digest)).toBe('removed');
+    // In this run, listing leaves it for the Undo.
+    await store.listSaved(root);
+    expect(readdirSync(root)).toContain(`${gone.id}.${gone.digest}.socomponent.json`);
+    // A card that can't be read keeps its package; other files are none of the library's.
+    const damaged = 'sc_damaged00000000';
+    writeFileSync(join(root, `${damaged}.card.json`), '{ cut short');
+    writeFileSync(join(root, `${damaged}.${'a'.repeat(24)}.socomponent.json`), '{}');
+    writeFileSync(join(root, 'notes.txt'), 'mine');
+
+    vi.resetModules();
+    const restarted = await import('../../src/main/saved-components');
+    expect((await restarted.listSaved(root)).map((c) => c.id)).toEqual([kept.id]);
+    expect(readdirSync(root).sort()).toEqual(
+      [
+        `${kept.id}.card.json`,
+        `${kept.id}.${kept.digest}.socomponent.json`,
+        `${damaged}.card.json`,
+        `${damaged}.${'a'.repeat(24)}.socomponent.json`,
+        'notes.txt'
+      ].sort()
+    );
+    expect(await restarted.restoreSaved(root, gone.id, gone.digest)).toBe('gone');
     await s.close();
   });
 
@@ -1252,6 +1392,12 @@ describe('the library through the app (#372)', () => {
     // A stale Update never brings back a component removed from the library.
     expect(await a.saveComponentToLibrary(heroId, a.openingKey!, undefined, hero.digest)).toMatchObject({ ok: false, changed: true });
     expect(await a.savedComponents(a.openingKey!)).toEqual([]);
+    // Its notice's Undo does, as it was listed, and the project's own history is not part of it (#6053).
+    const { revision } = s;
+    expect(await a.restoreSavedComponent(hero.id, hero.digest)).toBe('restored');
+    expect(await a.savedComponents(a.openingKey!)).toEqual([hero]);
+    expect(s.revision).toBe(revision);
+    expect(await a.removeSavedComponent(hero.id, hero.digest)).toBe('removed');
     expect((await a.saveComponentToLibrary(heroId, a.openingKey!)).ok).toBe(true);
     await a.close();
 

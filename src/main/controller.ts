@@ -1725,6 +1725,10 @@ export class Controller {
     return this.library.removeSavedComponent(id, digest);
   }
 
+  restoreSavedComponent(id: string, digest: string): Promise<'restored' | 'changed' | 'gone'> {
+    return this.library.restoreSavedComponent(id, digest);
+  }
+
   insertSavedComponent(
     id: string,
     digest: string,

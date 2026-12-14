@@ -7,15 +7,15 @@
  * is stored under its content's digest (`{id}.{digest}.socomponent.json`). Listing reads cards alone, never a package,
  * which may hold megabytes of images. Saving again writes the new package beside the old one and then the card that
  * names it, and only then removes the old package: whatever happens part way, the card names a complete package, the
- * one it describes. Removing takes the card first. A package no card names is swept when its component is next saved or
- * removed. Inserting or removing names the generation the panel showed, so a menu opened before a newer save never
- * acts on that save.
+ * one it describes. Removing takes the card alone: its package and picture stay while this run of the app remembers the
+ * card, so the removal's notice can put it back as it was (#6053). What an earlier run left without a card is swept the
+ * first time the library is listed. Inserting or removing names the generation the panel showed, so a menu opened
+ * before a newer save never acts on that save.
  *
  * Its picture for Insert (#2205) is `{id}.{thumb}.png`, photographed from the project it was saved from once the save
  * has landed. Every save gives the card a new `thumb`, so a picture of the copy saved before never shows for the new
- * one, and a picture is written only while the card still names it: one that lands after the component was removed or
- * saved again writes nothing. Renaming in the library writes a new package generation with the new name and keeps the
- * picture.
+ * one, and a picture is written only while the card still names it: one that lands after the component was saved again
+ * writes nothing. Renaming in the library writes a new package generation with the new name and keeps the picture.
  */
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -27,7 +27,7 @@ import { COMPONENT_PACKAGE_SUFFIX, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEFINITIONS, d
 import { readLineage, type ComponentLineage } from '@shared/component-lineage';
 import { COMPONENT_CATEGORIES, type ComponentCategory } from '@shared/types';
 import { readRegularFile } from './packs/files';
-import { atomicWrite, removeDurable, sha } from './project/fsutil';
+import { WriteNotDurable, atomicWrite, sha, syncDir } from './project/fsutil';
 
 const CARD_SUFFIX = '.card.json';
 /** A saved component's ID: also the start of its file names, so nothing else is ever accepted as one. */
@@ -158,6 +158,13 @@ async function cardOf(root: string, id: string): Promise<Card | null> {
   return buf ? readCard(buf.toString('utf8'), id) : null;
 }
 
+/** What is at `path`, or null only when nothing is: a disk that can't say throws, so it is never taken for a removal. */
+const entryAt = (path: string) =>
+  fs.lstat(path).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  });
+
 /** Whether the package a card names is there, as a plain file. */
 const hasPackage = async (root: string, card: Card) => !!(await fs.lstat(savedPackagePath(root, card)).catch(() => null))?.isFile();
 
@@ -185,6 +192,7 @@ const byName = (a: Card, b: Card) =>
 
 /** The saved components, by name. */
 export async function listSaved(root: string): Promise<SavedCard[]> {
+  if (!swept.has(root)) await serial(() => sweepLeftovers(root));
   return (await cards(root)).sort(byName);
 }
 
@@ -227,6 +235,28 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   const run = queue.then(fn);
   queue = run.catch(() => undefined);
   return run;
+}
+
+/** The cards removed in this run of the app, by library folder and ID: what Undo puts back (see restoreSaved). */
+const removed = new Map<string, Card>();
+const removedKey = (root: string, id: string) => `${root}\0${id}`;
+
+/** Library folders whose leftovers from earlier runs have been swept (see sweepLeftovers). */
+const swept = new Set<string>();
+
+/**
+ * Delete, once in a run, the packages and pictures in the library that no card names: those of components removed in an
+ * earlier run, whose notice has gone. One whose card is there but can't be read is left alone, as is one removed in
+ * this run.
+ */
+async function sweepLeftovers(root: string): Promise<void> {
+  if (swept.has(root)) return;
+  const names = await fs.readdir(root).catch(() => null);
+  if (!names) return;
+  swept.add(root);
+  const carded = new Set(names.filter((n) => n.endsWith(CARD_SUFFIX)).map((n) => n.slice(0, -CARD_SUFFIX.length)));
+  const ids = new Set(names.map((n) => n.slice(0, n.indexOf('.'))).filter(isSavedId));
+  for (const id of ids) if (!carded.has(id) && !removed.has(removedKey(root, id))) await sweep(root, id, null);
 }
 
 /**
@@ -326,14 +356,15 @@ export function saveToLibrary(
     if (stillWanted && !stillWanted()) throw new SaveCanceled();
     await atomicWrite(savedPackagePath(root, card), pkgText);
     await atomicWrite(cardPath(root, id), cardText);
+    removed.delete(removedKey(root, id));
     await sweep(root, id, card);
     return { card, replaced };
   });
 }
 
 /**
- * Take a component out of the library: its card first, so it is never listed without its package, then every package
- * it had. With `digest`, only while the card still names that generation: a newer save stays. Says what happened.
+ * Take a component out of the library: its card goes, and its package and picture stay for restoreSaved until the app
+ * next starts. With `digest`, only while the card still names that generation: a newer save stays. Says what happened.
  */
 export function removeSaved(root: string, id: string, digest?: string): Promise<'removed' | 'changed' | 'gone'> {
   return serial(async () => {
@@ -348,13 +379,35 @@ export function removeSaved(root: string, id: string, digest?: string): Promise<
         )
       )
         return 'changed';
-      await sweep(root, id, null);
+      if (!removed.has(removedKey(root, id))) await sweep(root, id, null);
       return 'gone';
     }
     if (digest !== undefined && card.digest !== digest) return 'changed';
-    await removeDurable(cardPath(root, id));
-    await sweep(root, id, null);
+    await fs.rm(cardPath(root, id), { force: true });
+    removed.set(removedKey(root, id), card);
+    // Gone by now: a folder that can't be flushed means only that a power loss could bring it back.
+    await syncDir(root).catch(() => undefined);
     return 'removed';
+  });
+}
+
+/**
+ * Put back generation `digest` of a component removed in this run of the app, with the card it had: its name, origin,
+ * date and picture. The library having that very generation already is as good. `changed` when it has another, saved
+ * since, which stays; `gone` when the generation is no longer there to put back.
+ */
+export function restoreSaved(root: string, id: string, digest: string): Promise<'restored' | 'changed' | 'gone'> {
+  return serial(async () => {
+    if (!isSavedId(id)) return 'gone';
+    if (await entryAt(cardPath(root, id))) return (await cardOf(root, id))?.digest === digest ? 'restored' : 'changed';
+    const card = removed.get(removedKey(root, id));
+    if (card?.digest !== digest || !(await entryAt(savedPackagePath(root, card)))?.isFile()) return 'gone';
+    // In place but not flushed is back: only a write that put nothing there leaves it to try again.
+    await atomicWrite(cardPath(root, id), `${JSON.stringify(card, null, 2)}\n`).catch((e: unknown) => {
+      if (!(e instanceof WriteNotDurable)) throw e;
+    });
+    removed.delete(removedKey(root, id));
+    return 'restored';
   });
 }
 
@@ -400,13 +453,13 @@ export function renameSaved(
 }
 
 /**
- * Keep `png` as the picture of saved component `id`, only while its card still names picture `thumb`: one photographed
- * for a copy since removed, saved again or replaced writes nothing. Says whether it was kept.
+ * Keep `png` as the picture of saved component `id`, only while its card, or the one Undo would put back, still names
+ * picture `thumb`: one photographed for a copy since saved again or replaced writes nothing. Says whether it was kept.
  */
 export function keepSavedThumb(root: string, id: string, thumb: string, png: Buffer): Promise<boolean> {
   return serial(async () => {
     if (!isThumbToken(thumb) || !isPng(png) || png.length > MAX_THUMB_BYTES) return false;
-    const card = isSavedId(id) ? await cardOf(root, id) : null;
+    const card = isSavedId(id) ? ((await cardOf(root, id)) ?? removed.get(removedKey(root, id))) : null;
     if (!card || card.thumb !== thumb) return false;
     await atomicWrite(thumbPath(root, id, thumb), png, { durable: false });
     return true;

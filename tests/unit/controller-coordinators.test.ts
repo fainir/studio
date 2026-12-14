@@ -282,6 +282,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'renameSavedComponent',
       'exportSavedComponent',
       'removeSavedComponent',
+      'restoreSavedComponent',
       'insertSavedComponent',
       'savedStyles',
       'saveStyleToLibrary',

@@ -4137,6 +4137,8 @@ export function Toasts() {
   const cameFrom = useRef<HTMLElement | null>(null);
   // The dismiss button Enter went down on.
   const pressed = useRef<EventTarget | null>(null);
+  // Whether the key last pressed on a notice's action was Enter.
+  const entered = useRef(false);
   const dismiss = (t: ToastItem, button: HTMLButtonElement) => {
     const buttons = () => [...stack.current!.querySelectorAll<HTMLButtonElement>('.toast-dismiss')];
     const at = buttons().indexOf(button);
@@ -4185,10 +4187,31 @@ export function Toasts() {
       {actionable(t) && !t.action!.copies && (
         <button
           className="btn btn-sm btn-ghost"
-          onClick={() => {
-            times.forget(t);
-            t.action!.run();
-            dismissToast(t.id);
+          onKeyDown={(e) => (entered.current = e.key === 'Enter')}
+          onClick={(e) => {
+            const at = [...stack.current!.querySelectorAll('.toast')].indexOf(e.currentTarget.closest('.toast')!);
+            const keyed = e.detail === 0 && document.activeElement === e.currentTarget;
+            const held = entered.current;
+            entered.current = false;
+            flushSync(() => {
+              times.forget(t);
+              t.action!.run();
+              dismissToast(t.id);
+            });
+            if (!keyed) return;
+            // From the keyboard, focus goes on as it does from Dismiss, unless the action put it somewhere (a dialog, say):
+            // on the page, the next Delete would remove what is selected there. Enter presses as it goes down, so focus
+            // waits until it is let go: its repeats would press what took focus.
+            const handOff = () => {
+              if (!document.activeElement || document.activeElement === document.body) focusOn(at);
+            };
+            if (!held) return handOff();
+            const letGo = (up: KeyboardEvent) => {
+              if (up.key !== 'Enter') return;
+              removeEventListener('keyup', letGo, true);
+              handOff();
+            };
+            addEventListener('keyup', letGo, true);
           }}
         >
           {t.action!.label}
