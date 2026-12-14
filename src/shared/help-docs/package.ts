@@ -8,7 +8,7 @@
  * articles and app version give the same bytes. Reading checks the manifest first and every part against it, so a
  * missing, truncated or leftover file from another build is reported by name instead of being read.
  */
-import type { EditorLocale } from '../i18n/locales';
+import { isEditorLocale, type EditorLocale } from '../i18n/locales';
 import { sha256Hex } from '../sha256';
 import type { HelpBundle } from './types';
 
@@ -126,10 +126,10 @@ function manifestProblems(value: unknown): string[] {
   const problems: string[] = [];
   const say = (what: string) => problems.push(`${HELP_MANIFEST_FILE} ${what}`);
   if (!isString(value.appVersion)) say('names no app version');
-  if (!isString(value.baseLocale)) say('names no base locale');
+  if (!isEditorLocale(value.baseLocale)) say('names no Studio locale as its base');
   if (
     !Array.isArray(value.locales) ||
-    !value.locales.every((l) => isRecord(l) && isString(l.locale) && isCount(l.articles) && isCount(l.sections))
+    !value.locales.every((l) => isRecord(l) && isEditorLocale(l.locale) && isCount(l.articles) && isCount(l.sections))
   )
     say('does not list each locale with its articles and sections');
   if (!isCount(value.sections)) say('does not count the sections');
@@ -152,15 +152,37 @@ function manifestProblems(value: unknown): string[] {
 }
 
 const arrays = (v: Record<string, unknown>, keys: string[]) => keys.every((k) => Array.isArray(v[k]));
+const isText = (v: unknown): v is string => typeof v === 'string';
+
+/** An article of the content as the reader reads it: its own fields, and each section's. */
+const isArticle = (a: unknown) =>
+  isRecord(a) &&
+  isString(a.id) &&
+  isText(a.title) &&
+  isText(a.summary) &&
+  Array.isArray(a.sections) &&
+  a.sections.every(
+    (s) =>
+      isRecord(s) &&
+      isString(s.ref) &&
+      (s.anchor === null || isString(s.anchor)) &&
+      isText(s.heading) &&
+      isText(s.markdown) &&
+      isText(s.text) &&
+      Array.isArray(s.destinations)
+  );
 
 /**
  * Whether a part that matched its digest has the shape the reader and search rely on, so a build that wrote the wrong
  * data under the right name is refused here rather than failing inside a read.
  */
 const PART_SHAPES: Record<HelpPart, (v: unknown) => boolean> = {
-  catalogue: (v) => isRecord(v) && arrays(v, ['sections']),
+  catalogue: (v) =>
+    isRecord(v) && Array.isArray(v.sections) && v.sections.every((e) => isRecord(e) && isString(e.ref) && isString(e.article)),
   content: (v) =>
-    isRecord(v) && Array.isArray(v.locales) && v.locales.every((l) => isRecord(l) && isString(l.locale) && Array.isArray(l.articles)),
+    isRecord(v) &&
+    Array.isArray(v.locales) &&
+    v.locales.every((l) => isRecord(l) && isEditorLocale(l.locale) && Array.isArray(l.articles) && l.articles.every(isArticle)),
   index: (v) =>
     isRecord(v) &&
     arrays(v, ['docs', 'terms', 'postings', 'forms', 'formTerms', 'labels', 'labelDocs']) &&

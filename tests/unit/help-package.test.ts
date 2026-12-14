@@ -231,12 +231,14 @@ describe('opening a malformed or unreadable package', () => {
     const files = packed();
     const manifest = JSON.parse(files.get(HELP_MANIFEST_FILE)!) as Record<string, unknown>;
     delete manifest.locales;
+    manifest.baseLocale = 'bogus';
     manifest.index = { docs: -1 };
     (manifest.files as HelpManifest['files']).content.bytes = -1;
     files.set(HELP_MANIFEST_FILE, JSON.stringify(manifest));
     expect(await open(files)).toEqual({
       status: 'unavailable',
       problems: [
+        'manifest.json names no Studio locale as its base',
         'manifest.json does not list each locale with its articles and sections',
         "manifest.json does not give the keyword index's size",
         'manifest.json does not list the content as content.json with its SHA-256 and size'
@@ -250,6 +252,12 @@ describe('opening a malformed or unreadable package', () => {
     const wrong = '{}\n';
     files.set('content.json', wrong);
     manifest.files.content = { file: 'content.json', sha256: sha256(wrong), bytes: 3 };
+    files.set(HELP_MANIFEST_FILE, JSON.stringify(manifest));
+    expect(await open(files)).toEqual({ status: 'unavailable', problems: ['content.json is not Help content data'] });
+    // Nor one whose articles aren't articles, which a reader would fail on.
+    const broken = '{"locales":[{"locale":"en","articles":[null]}]}\n';
+    files.set('content.json', broken);
+    manifest.files.content = { file: 'content.json', sha256: sha256(broken), bytes: Buffer.byteLength(broken) };
     files.set(HELP_MANIFEST_FILE, JSON.stringify(manifest));
     expect(await open(files)).toEqual({ status: 'unavailable', problems: ['content.json is not Help content data'] });
   });

@@ -105,8 +105,10 @@ describe('the Help the installers carry', () => {
   const HELP = ['manifest.json', 'catalogue.json', 'content.json', 'index.json'].map((f) => `out/main/help/${f}`);
   // As electron-builder reads its patterns: a pattern that names a folder covers everything in it, and a later `!`
   // pattern takes out what an earlier one put in.
-  const matches = (path: string, pattern: string) =>
-    posix.matchesGlob(path, pattern) || posix.matchesGlob(path, `${pattern.replace(/\/+$/, '')}/**`);
+  const matches = (path: string, pattern: string) => {
+    const p = posix.normalize(pattern).replace(/\/+$/, '');
+    return posix.matchesGlob(path, p) || posix.matchesGlob(path, `${p}/**`);
+  };
   const included = (path: string, patterns: string[]) => {
     let kept = false;
     for (const p of patterns) if (matches(path, p.startsWith('!') ? p.slice(1) : p)) kept = !p.startsWith('!');
@@ -117,6 +119,8 @@ describe('the Help the installers carry', () => {
 
   it('reads patterns the way electron-builder does, folders included', () => {
     expect(included('documentation/en/a.md', ['documentation'])).toBe(true);
+    expect(included('documentation/en/a.md', ['./documentation/'])).toBe(true);
+    expect(included('out/main/help/index.json', ['out/**', '!out/main', 'out/main/help/*.json'])).toBe(true);
     expect(included('out/main/help/index.json', ['out/**', '!out/main/help'])).toBe(false);
     expect(included('out/main/help/index.json', ['out/**', '!**/*.map'])).toBe(true);
   });
@@ -126,7 +130,7 @@ describe('the Help the installers carry', () => {
   });
 
   it('reads it from inside the archive, never unpacked beside it', () => {
-    const unpacked = (config as unknown as { asarUnpack: string[] }).asarUnpack;
+    const unpacked = [config, ...platforms].flatMap((c) => (c as unknown as { asarUnpack?: string[] }).asarUnpack ?? []);
     for (const file of HELP)
       expect(
         unpacked.filter((p) => matches(file, p)),
