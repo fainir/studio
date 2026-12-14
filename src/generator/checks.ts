@@ -1454,13 +1454,6 @@ function placedValue(state: ProjectState, tree: NodeTree, placementId: string, f
   return v?.[f.field] ?? (schema.default as Record<string, unknown> | undefined)?.[f.field] ?? schema.fields[f.field]?.default;
 }
 
-/** The library image a tree's image field holds now (a design's default while it holds none of its own), if any. */
-export function imageFieldAsset(state: ProjectState, tree: NodeTree, f: ImageField): string | null {
-  const node = tree.nodes[f.nodeId];
-  const value = f.prop !== undefined ? placedValue(state, tree, f.nodeId, f as PlacementField) : node?.kind === 'image' ? node.image : null;
-  return (value as ImageValue | null | undefined)?.assetId ?? null;
-}
-
 /**
  * Where the rich text a node shows (`blocks`) is stored, when writing it back there changes what shows here: the
  * page's own node, or a field of the placement. Nothing for a design's own words, or a collection's rows.
@@ -3444,6 +3437,8 @@ export interface RenderedImage {
   field: ImageField | null;
   /** No image is chosen, or the one chosen is no longer in Assets. */
   unfilled: boolean;
+  /** The library image it shows, one inherited from a linked page or a design's default included. */
+  shows?: string;
   /** Left out of the page until it has an image (see Visit.hiddenImage): its parent element in the design shows it. */
   box?: string;
   /**
@@ -3489,6 +3484,9 @@ const imageChosen = (state: ProjectState, v: unknown): boolean => {
   const id = (v as ImageValue | undefined)?.assetId;
   return typeof id === 'string' && !!id && Object.hasOwn(state.assets.assets, id);
 };
+
+/** `shows` of a RenderedImage, for the image value it renders. */
+const showing = (state: ProjectState, v: unknown) => (imageChosen(state, v) ? { shows: (v as ImageValue).assetId! } : {});
 
 /** The repeats above a node in a design, outermost first. */
 export function repeatsAbove(tree: NodeTree, nodeId: string): string[] {
@@ -4131,6 +4129,7 @@ export function renderedImages(state: ProjectState, tree: NodeTree): RenderedIma
       repeats: def?.tree ? repeatsAbove(def.tree, n.id) : [],
       field,
       reads,
+      ...showing(state, value),
       unfilled: hidden || !imageChosen(state, value),
       ...(box ? { box } : {}),
       ...(scope.shownIn
@@ -4204,6 +4203,7 @@ export function renderedImages(state: ProjectState, tree: NodeTree): RenderedIma
             field: at && !files.some((f) => elsewhere.has(f)) ? at : null,
             reads: at,
             unfilled: false,
+            ...showing(state, (r as Record<string, unknown>)[list.field]),
             code: { drawn: true, files, item: true },
             name: schema.fields[list.field]?.label?.trim() || 'Image',
             ...(typeof title === 'string' && title.trim() ? { item: title.trim() } : {})
@@ -4223,6 +4223,7 @@ export function renderedImages(state: ProjectState, tree: NodeTree): RenderedIma
         field: { nodeId: n.id, prop },
         reads: { nodeId: n.id, prop },
         unfilled: !chosen,
+        ...showing(state, value),
         // The page names a picture by its file (see resolveImage): the picture under the pointer is this one only if
         // it shows one of this image's files.
         code: { drawn: showsWithSoImage(def.source ?? '', prop), files: filesOf(value) },

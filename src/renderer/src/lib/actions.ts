@@ -16,7 +16,7 @@ import { collectionLanguage, siteLanguage } from '@shared/languages';
 import { shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@pipeline/apply';
-import { imageFieldAsset, missingSectionLinks } from '@generator/checks';
+import { missingSectionLinks } from '@generator/checks';
 import {
   canvasTarget,
   api,
@@ -1434,11 +1434,10 @@ export async function dropAsset(assetId: string, target: ImageTarget, revision: 
   }
   const field = target.field;
   if (!field) return false;
-  const owner = target.owner;
   // The picture it shows already is left alone, as the image picker leaves it: the ID written again would take the
   // library's suggested alt text in place of this use's own, and its Decorative choice with it.
-  const tree = treeFor(snap.state, owner);
-  if (tree && imageFieldAsset(snap.state, tree, field) === assetId) return true;
+  if (target.shows === assetId) return true;
+  const owner = target.owner;
   const name = snap.state.assets.assets[assetId].name.trim() || 'the image';
   const r = await commitOps(
     imageDropOps(owner, field, assetId),

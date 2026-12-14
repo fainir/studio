@@ -1550,6 +1550,59 @@ describe('placing a library image from Assets (issue #13)', () => {
       expect(lastToast()).toBe(said);
     });
 
+    it('leaves a card alone when the dropped picture is the one it takes from its linked page (#6357)', async () => {
+      const { owner, page, targets, entries } = await onHome();
+      const linked = (await write([{ type: 'page.create', title: 'Studio' } as EditOperation])).results![0]
+        .pageId as string;
+      await write([{ type: 'page.update', pageId: linked, socialImage: photo.id }]);
+      const made = await write([
+        {
+          type: 'component.upsert',
+          name: 'Cards',
+          properties: {
+            items: {
+              type: 'list',
+              label: 'Cards',
+              fields: {
+                pageLink: { type: 'link', label: 'Page' },
+                title: { type: 'string', label: 'Title', default: '' },
+                photo: { type: 'image', label: 'Photo' }
+              },
+              pageTeaser: { link: 'pageLink', title: 'title', image: 'photo' },
+              default: []
+            }
+          },
+          nodes: [
+            { kind: 'element', id: 'root', tag: 'ul', children: ['cards'] },
+            { kind: 'repeat', id: 'cards', list: 'items', children: ['card'] },
+            { kind: 'element', id: 'card', tag: 'li', children: ['img'] },
+            { kind: 'image', id: 'img', image: { $item: 'photo' } }
+          ]
+        } as EditOperation
+      ]);
+      const definitionId = made.results![0].definitionId as string;
+      const cards = (
+        await write([
+          {
+            type: 'node.insert',
+            owner,
+            parentId: null,
+            definitionId,
+            props: { items: [{ pageLink: { type: 'page', target: linked } }] }
+          } as EditOperation
+        ])
+      ).results![0].nodeId as string;
+      const target = targets().find((t) => t.field?.nodeId === cards)!;
+      expect(target).toMatchObject({ shows: photo.id });
+      const before = structuredClone(page().nodes[cards]);
+      const history = entries();
+      const calls = applyCalls;
+      await actions.dropAsset(photo.id, target, store.getState().snapshot!.revision);
+      expect(page().nodes[cards]).toEqual(before);
+      expect(applyCalls).toBe(calls);
+      expect(entries()).toBe(history);
+    });
+
     it('writes nothing when the project changed while the image was dragged', async () => {
       const { owner, page, hero, targets } = await onHome();
       const target = targets().find((t) => t.field?.nodeId === hero)!;
