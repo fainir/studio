@@ -329,7 +329,8 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
     defaults: { externalId: 'uuid', title: 'name', slug: 'slug', publishedAt: 'first_published_at', updatedAt: 'published_at' }
   },
   // A Ghost site's posts or pages, read from its Content API with a Content API key (#5361): each record as ghostView
-  // reads it, its words as HTML, its primary author as the byline and its public tags by name.
+  // reads it, its words as HTML, every author in Ghost's order as the byline (#6184; `author` reads the primary author
+  // alone) and its public tags by name.
   ghost: {
     label: 'Ghost',
     keys: ['url', 'resource'],
@@ -342,7 +343,7 @@ export const SOURCE_ADAPTERS: Readonly<Record<string, AdapterSpec>> = Object.fre
       publishedAt: 'published_at',
       updatedAt: 'updated_at',
       excerpt: 'excerpt',
-      author: 'author',
+      author: 'authors',
       featuredImageUrl: 'featuredImage.url',
       featuredImageAlt: 'featuredImage.alt',
       body: 'content',

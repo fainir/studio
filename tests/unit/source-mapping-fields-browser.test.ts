@@ -162,7 +162,7 @@ describe.skipIf(!browserInstalled)(
       await page.evaluate((r) => ((globalThis as unknown as { __results: unknown[] }).__results = [r]), {
         ok: true,
         raw: [{ id: 1, title: 'Library', sectors: ['Civic'], hidden: false }],
-        records: [{ externalId: '1', title: 'Library', terms: { sector: ['civic'] } }],
+        records: [{ externalId: '1', title: 'Library', authors: ['Chloé Rive', 'Kamal Bose'], terms: { sector: ['civic'] } }],
         total: 1,
         created: 1,
         updated: 0,
@@ -175,6 +175,8 @@ describe.skipIf(!browserInstalled)(
       const row = (name: string) => page.locator('table.sd-entry tr').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
       await expect.poll(() => row('Sector').count()).toBe(1);
       expect(await row('Sector').textContent()).toBe('SectorsectorsCivic');
+      // Its byline, every name in order (#6184).
+      expect(await row('Author').textContent()).toContain('Chloé Rive, Kamal Bose');
       expect(await row('Hidden from search engines').textContent()).toBe('Hidden from search engineshiddenNo');
       // A field a sync never fills is said to be one, not an empty detail of this entry.
       expect(await row('Lead').textContent()).toBe('LeadNot readNot synced');

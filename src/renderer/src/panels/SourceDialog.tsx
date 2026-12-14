@@ -737,7 +737,8 @@ const ENTRY_DETAILS: ReadonlyArray<{ key: string; label: string; from: string; g
     key: k,
     label: MAPPED_DETAILS.find((d) => d.key === k)!.label,
     from: k,
-    get: (e: Record<string, unknown>) => e[k]
+    // The byline is every name the entry credits, in order (#6184).
+    get: (e: Record<string, unknown>) => (k === 'author' ? e.authors : e[k])
   })),
   { key: 'featuredImage', label: 'Featured image', from: 'featuredImageUrl', get: (e) => imageOf(e.featuredImage).url },
   { key: 'featuredImageAlt', label: 'Featured image alt text', from: 'featuredImageAlt', get: (e) => imageOf(e.featuredImage).alt },
@@ -1300,7 +1301,7 @@ function ScriptReference({
     'publishedAt',
     'updatedAt',
     'draft',
-    'author',
+    'authors',
     'excerpt',
     'featuredImage',
     'seo',

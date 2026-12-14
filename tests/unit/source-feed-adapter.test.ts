@@ -72,7 +72,7 @@ describe('a blog or news feed as a source (#4557)', () => {
       slug: 'spring-opening',
       // The day its author wrote, not the day it was in UTC.
       publishedAt: '2026-04-01',
-      author: 'Sam Lee',
+      authors: ['Sam Lee'],
       excerpt: 'We open on Monday .',
       featuredImage: { $image: { url: 'https://blog.example.com/img/door.jpg' } }
     });
