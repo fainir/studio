@@ -112,7 +112,7 @@ export interface ReadHtmlOptions {
   link: (href: string, newTab: boolean, rel: string[], picture?: boolean) => LinkValue | null;
   /** True to say where the link around each picture goes (see LinkedImageBlock): what reads the text then does something with it. */
   pictureLinks?: true;
-  /** The page's own address, which its pictures' and links' are read from to tell a link to the picture itself. */
+  /** The address the page's own are read from, which its pictures' and links' are read from to tell a link to the picture itself. */
   base?: string;
   /** WordPress's classic editor: blank lines separate paragraphs and a single line break is a break. */
   autop?: boolean;
@@ -1490,7 +1490,7 @@ const SAME_PICTURE = ['w', 'h', 'width', 'height', 'resize', 'fit', 'quality', '
 
 /** Where a picture's address, or a link's, leads, read from the page's own. */
 interface FileAddress {
-  /** Its host, path and query. */
+  /** Its host, path and query, and the place it names in anything but a photo (a drawing's view, `map.svg#stage`). */
   at: string;
   /** Whether it names a picture file: nothing else is taken for a copy of one. */
   picture: boolean;
@@ -1510,7 +1510,8 @@ function fileAddress(address: string, base = 'https://page.invalid/a/b/c/d/e/f/g
   const picture = /\.(?:avif|gif|jpe?g|png|webp)$/i.test(u.pathname);
   if (picture) for (const name of SAME_PICTURE) u.searchParams.delete(name);
   const whole = u.pathname.replace(/-\d+x\d+(\.\w+)$/, '$1').replace(/-scaled(\.\w+)$/, '$1');
-  return { at: u.host + u.pathname + u.search, picture, whole: u.host + whole + u.search };
+  const rest = u.search + (picture ? '' : u.hash);
+  return { at: u.host + u.pathname + rest, picture, whole: u.host + whole + rest };
 }
 
 /** A link around pictures: where it leads, as fileAddress reads it, what the import makes of it, and its own name, each read once. */
@@ -1530,9 +1531,9 @@ function opensItself(file: FileAddress | null, img: HtmlImage, base?: string): b
   const own = read([img.src, img.lazy]);
   if (own.some((o) => o.at === file.at)) return true;
   if (!file.picture) return false;
-  // A candidate whose size can't be read is none, as in a browser.
-  const candidates = [img.srcset, img.lazySrcset].flatMap((s) =>
-    srcsetCandidates(s ?? '').flatMap((c) => (c.w !== undefined || c.x !== undefined ? c.url : []))
+  // As a browser reads them: a lazy-loading script's in place of the picture's own, and one whose size can't be read is none.
+  const candidates = srcsetCandidates(img.lazySrcset ?? img.srcset ?? '').flatMap((c) =>
+    c.w !== undefined || c.x !== undefined ? c.url : []
   );
   return [...own, ...read(candidates)].some((o) => o.picture && (o.at === file.at || (o.whole !== o.at && o.whole === file.whole)));
 }

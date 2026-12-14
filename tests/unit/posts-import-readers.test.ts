@@ -509,6 +509,10 @@ describe('the links around pictures (#5976)', () => {
     kept('https://old.example/map.jpg', 'src="https://old.example/pot.jpg" srcset="/map.jpg 1200px, /pot.jpg 1x"');
     expect(at('/image?id=7', 'src="https://old.example/image?id=7"')).toBeUndefined();
     expect(at('/image?id=7', 'src="dot.gif" data-src="/image?id=7"')).toBeUndefined();
+    // Candidates a lazy-loading script puts its own in place of are not the picture's, nor is another view of a drawing.
+    kept('https://old.example/map.jpg', 'src="dot.gif" srcset="/map.jpg 1x" data-srcset="/venue.jpg 2x"');
+    kept('https://old.example/map.svg#stage', 'src="https://old.example/map.svg#overview"');
+    expect(at('/pot.jpg#view', 'src="/pot.jpg"')).toBeUndefined();
     // Only a picture file is a copy of the picture, whatever its address looks like.
     kept('https://old.example/book.html', 'src="https://old.example/book-300x200.html"');
     kept('https://old.example/book/', 'src="https://old.example/offer.jpg" srcset="https://old.example/book/ 2x"');

@@ -887,6 +887,21 @@ describe('pictures that are links (#5976)', () => {
     expect(JSON.stringify(after.pages[pageId(root, 'classes/kiln.html')].nodes).split('"type":"page"')).toHaveLength(3);
   });
 
+  it('reads the link and its picture from the page’s base address, as the import does', async () => {
+    const root = pottery('');
+    write(root, 'spring/map.jpg', JPEG);
+    const page = (href: string) =>
+      `<html><head><title>Kiln</title><base href="/spring/"></head><body><h1>Kiln</h1><p>Find us.</p><a href="${href}"><img src="map.jpg" alt="Map"></a></body></html>`;
+    const linkOf = async (href: string) => {
+      write(root, 'classes/kiln.html', page(href));
+      const kiln = (await readStaticSite(root, {})).pages!.find((p) => p.title === 'Kiln')!;
+      return kiln.body.filter((b) => b.type === 'image').map((b) => (b as { link?: unknown }).link);
+    };
+    expect(await linkOf('/spring/map.jpg')).toEqual([undefined]);
+    // Another picture of the same name, which the import has no place for: said to be lost.
+    expect(await linkOf('/map.jpg')).toEqual([null]);
+  });
+
   it('says a picture’s file that can’t come in, and opens the picture instead', async () => {
     const { items, notes } = await imported('<a href="../gone.pdf"><img src="../media/kiln.jpg" alt="Form"></a>');
     expect(items.map((i) => i.action)).toEqual(['image']);

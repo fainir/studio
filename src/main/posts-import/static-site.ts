@@ -861,7 +861,7 @@ export async function readStaticSite(
           image: (img) => media.key(img.src, dir),
           link,
           pictureLinks: true,
-          base: new URL(f.rel.split('/').map(encodeURIComponent).join('/'), 'https://page.invalid/').href
+          base: new URL([...dir, ''].map(encodeURIComponent).join('/'), 'https://page.invalid/').href
         },
         report
       );
