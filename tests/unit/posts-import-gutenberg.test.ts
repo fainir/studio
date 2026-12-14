@@ -944,6 +944,20 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     );
   });
 
+  it('never makes a Posts section of a Query Loop whose message for no results stays, its words kept as the page’s', async () => {
+    const s = site();
+    const lookalike = queryLoop({})
+      .replace('<!-- wp:query-no-results -->', '<!--wp:query-no-results -->')
+      .replace('<!-- /wp:query-no-results -->', '<!--/wp:query-no-results -->');
+    const { plan, after } = commit(s, await read(wxr([STORIES(lookalike), ...POSTS], [], TERMS), s));
+    expect(words(after, '/stories/')).toContain(MESSAGE);
+    expect(sections(after, '/stories/').some((x) => x.componentId === 'blog.posts')).toBe(false);
+    expect(plan.pages[0].notes).toContain(
+      'A Query Loop’s message for no results is damaged, so it came as its text: check that it doesn’t show beside the posts.'
+    );
+    expect(plan.pages[0].notes.some((n) => n.startsWith('A list of posts WordPress filled in where it was shown was left out'))).toBe(true);
+  });
+
   it('says a list the page can’t give a section of its own, or a page already here has none for, was left out', async () => {
     const s = site();
     // Lines and buttons enough that the page's layouts come as its text: its list with them, as nothing.
@@ -981,51 +995,61 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2']]);
   });
 
-  it('takes out every message for no results read whole, and leaves one that isn’t as the text it is, said to be damaged', () => {
+  it('takes out every message for no results as WordPress’s parser reads them, and leaves one it doesn’t end as text', () => {
     const q = (inner: string) => `<!-- wp:query {"query":{}} --><div>${inner}</div><!-- /wp:query -->`;
     const msg = block('query-no-results', null, paragraph('None.'));
     const cut = (t: string) => withoutListMessages(t);
-    expect(cut(`<p>A</p>${q(`<i>x</i>${msg}<b>y</b>`)}<p>B</p>`)).toEqual({
-      text: `<p>A</p>${q('<i>x</i><b>y</b>')}<p>B</p>`,
-      damaged: false
-    });
-    // Nested in one: the outer goes whole. A core/ name, and settings of its own, are one's too.
-    expect(cut(`<p>A</p>${block('query-no-results', null, q(msg))}<p>B</p>`)).toEqual({ text: '<p>A</p><p>B</p>', damaged: false });
-    // Two side by side: both go.
-    expect(cut(`<p>A</p>${msg}<p>B</p>${msg}<p>C</p>`)).toEqual({ text: '<p>A</p><p>B</p><p>C</p>', damaged: false });
-    expect(cut('<p>A</p><!-- wp:core/query-no-results {"a":1} --><p>None.</p><!-- /wp:core/query-no-results --><p>B</p>').text).toBe(
-      '<p>A</p><p>B</p>'
-    );
-    // A self-closing one holds nothing; text with none is as it was.
-    expect(cut('<p>A</p><!-- wp:query-no-results /--><p>B</p>')).toEqual({ text: '<p>A</p><p>B</p>', damaged: false });
-    expect(cut('<p>A</p>')).toEqual({ text: '<p>A</p>', damaged: false });
-    // One that can't be read whole is never taken past where it is known to end: it stays, and is said to be damaged.
+    for (const [t, text] of [
+      [`<p>A</p>${q(`<i>x</i>${msg}<b>y</b>`)}<p>B</p>`, `<p>A</p>${q('<i>x</i><b>y</b>')}<p>B</p>`],
+      // Nested in one: the outer goes whole. Two side by side: both go.
+      [`<p>A</p>${block('query-no-results', null, q(msg))}<p>B</p>`, '<p>A</p><p>B</p>'],
+      [`<p>A</p>${msg}<p>B</p>${msg}<p>C</p>`, '<p>A</p><p>B</p><p>C</p>'],
+      // A core/ name, settings of its own however long, and one that holds nothing.
+      ['<p>A</p><!-- wp:core/query-no-results {"a":1} --><p>None.</p><!-- /wp:core/query-no-results --><p>B</p>', '<p>A</p><p>B</p>'],
+      [`<!-- wp:query-no-results {"a":"${'x'.repeat(20_000)}"} --><p>None.</p><!-- /wp:query-no-results --><p>Keep</p>`, '<p>Keep</p>'],
+      ['<p>A</p><!-- wp:query-no-results /--><p>B</p>', '<p>A</p><p>B</p>'],
+      // Blocks inside it, however deep, a closer with settings, and comments WordPress doesn't read as blocks.
+      [
+        '<!-- wp:group -->'.repeat(30) + msg + '<!-- /wp:group -->'.repeat(30),
+        '<!-- wp:group -->'.repeat(30) + '<!-- /wp:group -->'.repeat(30)
+      ],
+      ['<!-- wp:query-no-results --><!-- wp:group --><p>F</p><!-- /wp:group {} --><!-- /wp:query-no-results -->B', 'B'],
+      [
+        `<!-- wp:query-no-results --><!-- wp:html --><p>F</p><!-- /wp:group editorial marker --><!-- /wp:html --><!-- /wp:query-no-results -->B`,
+        'B'
+      ],
+      // Ones WordPress doesn't read, around one it does: a loop's settings never closed, then its closer with none open.
+      [`<!-- wp:query {broken -->${msg}<!-- /wp:query --><p>Keep</p>`, '<!-- wp:query {broken --><!-- /wp:query --><p>Keep</p>'],
+      ['<p>A</p>', '<p>A</p>']
+    ])
+      expect(cut(t), t.slice(0, 80)).toEqual({ text, damaged: false });
+    // One WordPress doesn't end with its own closer, or doesn't read as a block, stays as the text it is, said to be.
     for (const t of [
-      // Left open, to its Query Loop's end or the text's.
+      // Left open, to its Query Loop's end or the text's, or with a block left open inside it.
       q('<!-- wp:query-no-results --><p>None.</p>') + '<p>Keep</p>',
       '<p>A</p><!-- wp:query-no-results --><p>None.</p><p>Keep</p>',
-      // Closed by a Query Loop's closer with no loop open, or by a closer with more than its name.
+      '<!-- wp:query-no-results --><!-- wp:group -->hidden<!-- /wp:query-no-results --><p>Keep</p>',
+      // Ended by another block's closer: a loop's, or a group's with none open inside it.
       'A<!-- wp:query-no-results -->hidden<!-- /wp:query -->Keep',
       q('<!-- wp:query-no-results -->x<!-- /wp:query-no-results note -->Keep'),
-      // Its settings unreadable, or longer than are read.
-      '<!-- wp:query-no-results {editor note --><p>None.</p><!-- /wp:query-no-results --><p>Keep</p>',
-      `<!-- wp:query-no-results {"a":"${'x'.repeat(20_000)}"} --><p>None.</p><!-- /wp:query-no-results --><p>Keep</p>`,
-      // A block left open inside it, which its own closer ends in WordPress, leaving it open.
-      '<!-- wp:query-no-results --><!-- wp:group -->hidden<!-- /wp:query-no-results --><p>Keep</p>',
-      // A closer of no block open inside it, which WordPress ends it at, short of its own.
       q(`<!-- wp:query-no-results --><p>Fallback</p><!-- /wp:group -->${paragraph('Keep')}<!-- /wp:query-no-results -->`),
-      // Its opener or closer as WordPress never reads one: an HTML comment's, as a Custom HTML block may hold.
+      `<!-- wp:query-no-results --><!--wp:group --><p>F</p><!-- /wp:group --><p>Keep</p><!-- /wp:query-no-results -->`,
+      // Comments WordPress doesn't read as one: no space, a no-break space, words, or settings never closed.
       '<p>A</p><!--wp:query-no-results --><p>Keep</p><!--/wp:query-no-results -->',
-      `${msg.replace('<!-- /wp:query-no-results -->', '<!--/wp:query-no-results -->')}<p>Keep</p>`,
-      // Deeper than blocks are followed.
-      '<!-- wp:group -->'.repeat(30) + msg + '<!-- /wp:group -->'.repeat(30) + '<p>Keep</p>'
+      '<p>A</p><!-- wp:query-no-results --><p>Keep</p><!-- /wp:query-no-results -->',
+      '<p>A</p><!-- wp:query-no-results editorial note --><p>Keep</p>',
+      '<p>A</p><!-- wp:query-no-results-->',
+      '<!-- wp:query-no-results {editor note --><p>None.</p><!-- /wp:query-no-results --><p>Keep</p>',
+      // After a closer with none open, which leaves the rest as plain HTML.
+      `A<!-- /wp:query -->${msg}B`,
+      // Inside a loop's settings that run past its comment, to the first that end as settings do.
+      `<!-- wp:query {broken -->${msg}<!-- wp:paragraph {"align":"center"} --><p>Keep</p><!-- /wp:paragraph -->`
     ])
       expect(cut(t), t.slice(0, 80)).toEqual({ text: t, damaged: true });
-    // A comment that only looks like one is the text's, and a damaged block around one leaves it whole.
-    for (const comment of ['<!-- wp:query-no-results editorial note -->', '<!-- wp:query-no-results-->'])
-      expect(cut(`<p>A</p>${comment}<p>Keep</p>`).text).toBe(`<p>A</p>${comment}<p>Keep</p>`);
-    expect(cut(`<!-- wp:query {broken -->${msg}<!-- /wp:query --><p>Keep</p>`).text).toBe(
-      '<!-- wp:query {broken --><!-- /wp:query --><p>Keep</p>'
-    );
+    // Many, open and never closed, or settings never closed, are read in time.
+    const t = performance.now();
+    cut(`${'<!-- wp:query-no-results -->'.repeat(20_000)}${'<!-- /wp:query -->'.repeat(20_000)}`);
+    cut(`${'<!-- wp:query {'.repeat(20_000)}<!-- wp:query-no-results -->${'} x'.repeat(20_000)}`);
+    expect(performance.now() - t).toBeLessThan(2000);
   });
 });

@@ -123,64 +123,123 @@ function settings(raw: string): Record<string, unknown> | null {
   }
 }
 
+/** Space as WordPress's block parser reads it: PCRE's `\s`, never a no-break space. */
+const isSpace = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v';
+const NAME = /[a-z][a-z0-9_-]*/y;
+
+type Token = { start: number; end: number; closer: boolean; lone: boolean; name: string };
+
+/**
+ * A block-editor text's block comments, found as WordPress's own parser finds them (#6159): its pattern searched
+ * through the text, not comment by comment (`WP_Block_Parser::next_token`). `<!--`, space, `/` for a closer, `wp:`,
+ * a name with its namespace, space, then settings that run to the first `}` with space and `-->` after it, then `/`
+ * for one that holds nothing.
+ */
+function* blockTokens(text: string): Generator<Token> {
+  // The first end of settings at or past a place, found once for every place after it too.
+  const ends = /\}[ \t\n\r\f\v]+(\/?)-->/g;
+  let ended: { at: number; m: RegExpExecArray | null } | null = null;
+  const settingsEnd = (from: number) => {
+    if (!ended || (ended.m && ended.m.index < from)) {
+      ends.lastIndex = from;
+      ended = { at: from, m: ends.exec(text) };
+    }
+    return ended.m;
+  };
+  const name = (at: number) => {
+    NAME.lastIndex = at;
+    return NAME.exec(text)?.[0];
+  };
+  let at = 0;
+  for (;;) {
+    const open = text.indexOf('<!--', at);
+    if (open < 0) return;
+    at = open + 1;
+    let i = open + 4;
+    if (!isSpace(text[i])) continue;
+    while (isSpace(text[i])) i++;
+    const closer = text[i] === '/';
+    if (closer) i++;
+    if (!text.startsWith('wp:', i)) continue;
+    i += 3;
+    const first = name(i);
+    if (!first) continue;
+    i += first.length;
+    let full = first;
+    if (text[i] === '/') {
+      const second = name(i + 1);
+      if (!second) continue;
+      i += 1 + second.length;
+      full = `${first}/${second}`;
+    }
+    if (!isSpace(text[i])) continue;
+    while (isSpace(text[i])) i++;
+    let lone: boolean;
+    let end: number;
+    const settings = text[i] === '{' ? settingsEnd(i) : null;
+    if (settings) {
+      lone = settings[1] === '/';
+      end = settings.index + settings[0].length;
+    } else if (text.startsWith('-->', i) || text.startsWith('/-->', i)) {
+      lone = text[i] === '/';
+      end = i + (lone ? 4 : 3);
+    } else continue;
+    at = end;
+    yield { start: open, end, closer, lone, name: full.startsWith('core/') ? full.slice(5) : full };
+  }
+}
+
 /**
  * Block-editor text without a Query Loop's message for no results (#6159), which WordPress shows only while the loop
- * finds no posts: never words of the page's own. Each `query-no-results` block read whole goes, from its opener to its
- * own closer, whatever it holds, the blocks around it kept. One that can't be read whole (left open, closed out of
- * turn, its settings unreadable, or past the most blocks read) is left as the text it is, never taken past where it
- * is known to end: `damaged` says so, for the review to say it may show beside the posts.
+ * finds no posts: never words of the page's own. Its blocks are read as WordPress's parser reads them
+ * (`WP_Block_Parser::proceed`): a closer ends the block opened last, whatever it names, and one with none open leaves
+ * the rest of the text as plain HTML. A message goes, from its opener to its own closer, whatever it holds. One that
+ * isn't closed so (left open, or ended by another block's closer), or a comment WordPress doesn't read as one, is
+ * left as the text it is: `damaged` says one is still there, for the review to say it may show beside the posts.
  */
 export function withoutListMessages(text: string): { text: string; damaged: boolean } {
   if (!/wp:(?:core\/)?query-no-results\b/.test(text)) return { text, damaged: false };
-  const blocks = parseBlocks(text);
-  if (!blocks) return { text, damaged: true };
-  const cut: Block[] = [];
-  let damaged = false;
-  const find = (items: Array<string | Block>) => {
-    for (const x of items) {
-      if (typeof x === 'string') continue;
-      if (x.name !== 'query-no-results') find(x.inner);
-      else if (readWhole(text, x)) cut.push(x);
-      else damaged = true;
+  const cut: Array<[number, number]> = [];
+  const stack: Token[] = [];
+  // Where the message being cut opened, and how many blocks were open around it (-1: none is being cut).
+  let from = -1;
+  let depth = -1;
+  for (const t of blockTokens(text)) {
+    if (t.lone) {
+      if (from < 0 && t.name === 'query-no-results' && !t.closer) cut.push([t.start, t.end]);
+      continue;
     }
-  };
-  find(blocks);
+    if (!t.closer) {
+      if (from < 0 && t.name === 'query-no-results') {
+        from = t.start;
+        depth = stack.length;
+      }
+      stack.push(t);
+      continue;
+    }
+    const top = stack.pop();
+    // With none open, WordPress reads the rest as plain HTML.
+    if (!top) break;
+    if (from >= 0 && stack.length === depth) {
+      if (t.name === 'query-no-results') cut.push([from, t.end]);
+      from = -1;
+    }
+  }
   let out = '';
   let kept = 0;
-  for (const b of cut) {
-    out += text.slice(kept, b.start);
-    kept = b.end;
+  for (const [start, end] of cut) {
+    out += text.slice(kept, start);
+    kept = end;
   }
-  return { text: out + text.slice(kept), damaged };
-}
-
-/** Space as WordPress's parser reads it between a block comment's parts: never a no-break space. */
-const SP = '[ \\t\\n\\r\\f\\v]';
-const MESSAGE_OPENER = new RegExp(`^<!--${SP}+wp:(?:core/)?query-no-results${SP}+(?:\\{[\\s\\S]*\\}${SP}+)?-->$`);
-const MESSAGE_LONE = new RegExp(`^<!--${SP}+wp:(?:core/)?query-no-results${SP}+(?:\\{[^]*?\\}${SP}+)?/-->$`);
-const MESSAGE_CLOSER = new RegExp(`<!--${SP}+/wp:(?:core/)?query-no-results${SP}+-->$`);
-/** A closer, read as leniently as parseBlocks reads one. */
-const ANY_CLOSER = /<!--\s*\/wp:[a-z]/g;
-
-/**
- * Whether a message for no results is read whole, as WordPress reads it: its own opener and closer as its parser asks
- * for them, and every closer inside it one of a block read inside it, none left open. WordPress ends the block opened
- * last at any closer, so one parseBlocks read past would end the message where WordPress does, short of where it is cut.
- */
-function readWhole(text: string, b: Block): boolean {
-  if (damaged(b)) return false;
-  const html = blockHtml(text, b);
-  // One that holds nothing is a comment of its own.
-  if (MESSAGE_LONE.test(html)) return true;
-  if (!MESSAGE_OPENER.test(html.slice(0, html.indexOf('-->') + 3)) || !MESSAGE_CLOSER.test(html)) return false;
-  const closers = (html.match(ANY_CLOSER) ?? []).length;
-  const closed = allInner(b).filter((x) => /<!--\s*\/wp:[^>]*-->$/.test(blockHtml(text, x))).length;
-  return closers === closed + 1;
+  out += text.slice(kept);
+  return { text: out, damaged: /wp:(?:core\/)?query-no-results\b/.test(out) };
 }
 
 /** How many lists of posts a block-editor text holds (#6159): Query Loops and Latest Posts blocks, wherever they are. */
 export function postListCount(text: string): number {
-  return (text.match(/<!--\s*wp:(?:core\/)?(?:query|latest-posts)(?=\s+(?:\{|\/?-->)|\/?-->)/g) ?? []).length;
+  let n = 0;
+  for (const t of blockTokens(text)) if (!t.closer && (t.name === 'query' || t.name === 'latest-posts')) n++;
+  return n;
 }
 
 // ---------------------------------------------------------------------------
@@ -535,11 +594,11 @@ function queryOf(b: Block): GutenbergLayout | null {
   const count = countOf(query.perPage, QUERY_PER_PAGE);
   const filter = taxonomyFilter(query.taxQuery);
   if (count === null || filter === undefined || ownWords(b)) return null;
-  // Its template, its pages' links and its message for no results: words of its own beside them are the page's text.
+  // Its template and its pages' links: words of its own beside them are the page's text. Its message for no results
+  // was taken out before (`withoutListMessages`), so one still here is damaged, and comes as the text it is.
   const inner = innerBlocks(b);
   const templates = inner.filter((x) => x.name === 'post-template');
-  if (templates.length !== 1 || inner.some((x) => !['post-template', 'query-pagination', 'query-no-results', 'spacer'].includes(x.name)))
-    return null;
+  if (templates.length !== 1 || inner.some((x) => !['post-template', 'query-pagination', 'spacer'].includes(x.name))) return null;
   const shown = allInner(templates[0]);
   if (!shown.some((x) => x.name === 'post-title') || shown.some((x) => !TEMPLATE_BLOCKS.has(x.name) || ownWords(x))) return null;
   const has = (...names: string[]) => shown.some((x) => names.includes(x.name));
