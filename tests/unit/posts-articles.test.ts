@@ -477,7 +477,7 @@ describe('the post page', () => {
     expect(RICHTEXT_SVELTE).toMatch(
       /block\.type === 'image'[\s\S]*<figure class="so-rich__figure">[\s\S]*<figcaption>\{block\.caption\}<\/figcaption>/
     );
-    expect(RICHTEXT_SVELTE).toContain('<h2>{@render inline(block.spans)}</h2>');
+    expect(RICHTEXT_SVELTE).toContain('<h2 id={block.id}>{@render inline(block.spans)}</h2>');
   });
 
   it('shows a placeholder, never a broken file, for a picture no longer in the library', () => {
