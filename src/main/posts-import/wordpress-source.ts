@@ -68,6 +68,7 @@ import {
   type WordPressSite
 } from './wordpress-site';
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
+import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -404,9 +405,13 @@ export async function wordpressSource(
   let acfValues = false;
   // Whether an import that brings pages has any to bring: one without has nothing but its custom type to import (#6143).
   let pagesToBring = false;
+  // The Events Calendar's venues (#6155), by ID, which an event names whether or not their own type is chosen.
+  const venues = new Map<string, string>();
   for (const item of site.items) {
     const { type } = item;
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
+    const venue = item.id && statusDraft(item.status, item.password) ? venueName(type, item.title) : '';
+    if (venue) venues.set(item.id, venue);
     if (type === 'page' && !pagesToBring) {
       const status = statusDraft(item.status, item.password);
       // The page that listed the posts is the collection's index here, never a page of its own (see postsPageId).
@@ -1004,6 +1009,8 @@ export async function wordpressSource(
     const customFields = customFieldsOf(meta, acf);
     if (customFields && Object.values(customFields).some((f) => f.acf)) acfValues = true;
     const custom = customFields ? { customFields } : {};
+    // An event's status, schedule, cost and venue (#6155), which its page showed beside its text.
+    const event = eventDetails(item.type, meta, venues, language);
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
       add({
@@ -1015,7 +1022,7 @@ export async function wordpressSource(
         ...custom,
         ...(search.seo ? { seo: search.seo } : {}),
         ...migrationOf(search, shared, [], ownLink, oldPath),
-        notes: [...failed.notes, ...search.notes, ...shared.notes]
+        notes: [...failed.notes, ...(event?.notes ?? []), ...search.notes, ...shared.notes]
       });
       continue;
     }
@@ -1025,7 +1032,7 @@ export async function wordpressSource(
     const thumbAlt = thumbPicture?.alt.replace(/\s+/g, ' ').trim();
     const login = item.author;
     const { date } = about;
-    const notes = [...read.notes, ...search.notes, ...shared.notes];
+    const notes = [...(event?.notes ?? []), ...read.notes, ...search.notes, ...shared.notes];
     if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
     add({
       key,
@@ -1044,7 +1051,7 @@ export async function wordpressSource(
         return shown ? { excerpt: shown } : {};
       })(),
       ...filing(item),
-      body: read.body,
+      body: event ? [...event.blocks, ...read.body] : read.body,
       ...(thumbUrl
         ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) }
         : thumbId
@@ -1216,7 +1223,8 @@ export async function wordpressSource(
 
 /**
  * The meta keys wordpressSource reads: an attachment's alternative text, a post's featured picture, its footnotes, its
- * Elementor and Page Builder layouts, and its SEO plugins' settings. A review keeps only these (keptItem).
+ * Elementor and Page Builder layouts, its SEO plugins' settings, and an event's details (#6155). A review keeps only
+ * these (keptItem).
  */
 const KEPT_META: ReadonlySet<string> = new Set([
   '_wp_attachment_image_alt',
@@ -1225,7 +1233,8 @@ const KEPT_META: ReadonlySet<string> = new Set([
   '_elementor_edit_mode',
   '_elementor_data',
   'panels_data',
-  ...SEO_META_KEYS
+  ...SEO_META_KEYS,
+  ...EVENT_META_KEYS
 ]);
 const NO_META: PostMeta = postMeta([]);
 const NO_TERMS: readonly WordPressItemTerm[] = [];
