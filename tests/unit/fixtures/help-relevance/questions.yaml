@@ -1,0 +1,360 @@
+# Questions for measuring Help search: `npm run help:relevance` (docs/help-search-relevance.md). They are asked of the
+# articles Studio ships (documentation/en) together with the sample articles beside this file, which are never published.
+#
+#   id           its name in reports and in the recorded baseline
+#   split        held-out: measures a ranking, and is never used to adjust one. The headline numbers are these alone
+#                tuning: free to look at while adjusting a ranking
+#                exact: a control name or file type typed exactly, kept out of the headline since it is easy to find
+#   topic        wordpress and history are answered by shipped articles, other by the sample ones
+#   ask          what a person would type
+#   and one of:
+#   anyOf        sections that each answer it alone
+#   allOf        one section for each part of a question with several, or a list of them where any will do for that part
+#   empty        no words to search for: anything found fails the tests
+#   unsupported  why Help has no answer: what is found is reported, not failed
+#   mustPass     optional, with anyOf or allOf: what it needs has to be in this many first results, or the tests fail
+#
+# Write a question in a person's words, not the article's, before looking at what search finds for it. Name a section by
+# its whole reference: an article on its own (importing.wordpress) is only its opening text.
+
+# WordPress
+
+- id: wxr-what
+  split: held-out
+  topic: wordpress
+  ask: what is a WXR and where do I get one
+  anyOf: [importing.wordpress#file-types]
+  mustPass: 3
+
+- id: old-blog
+  split: held-out
+  topic: wordpress
+  ask: I want to move my old blog over to Studio
+  anyOf: [importing.wordpress, importing.wordpress#new-project, importing.wordpress#existing-project]
+
+- id: import-old-site
+  split: held-out
+  topic: wordpress
+  ask: Hey, how do I import my old site from WordPress?
+  anyOf: [importing.wordpress, importing.wordpress#new-project, importing.wordpress#existing-project]
+  mustPass: 3
+
+- id: bring-across-blog
+  split: held-out
+  topic: wordpress
+  ask: bring across my old blog
+  anyOf: [importing.wordpress, importing.wordpress#new-project, importing.wordpress#existing-project]
+
+- id: begin-from-wordpress
+  split: held-out
+  topic: wordpress
+  ask: begin a fresh project using my WordPress site
+  anyOf: [importing.wordpress#new-project]
+
+- id: add-to-open-project
+  split: held-out
+  topic: wordpress
+  ask: add WordPress posts to the project I already have open
+  anyOf: [importing.wordpress#existing-project]
+
+- id: wordpress-misspelled
+  split: held-out
+  topic: wordpress
+  ask: import from wordpres
+  anyOf: [importing.wordpress, importing.wordpress#new-project, importing.wordpress#existing-project]
+
+- id: sql-dump
+  split: held-out
+  topic: wordpress
+  ask: can it read a .sql.gz from my host
+  anyOf: [importing.wordpress#file-types]
+
+- id: wxr-label
+  split: exact
+  topic: wordpress
+  ask: WXR
+  anyOf: [importing.wordpress#file-types, importing.wordpress]
+  mustPass: 3
+
+- id: wpress-file
+  split: exact
+  topic: wordpress
+  ask: .wpress
+  anyOf: [importing.wordpress#file-types]
+  mustPass: 1
+
+- id: missing-pictures
+  split: held-out
+  topic: wordpress
+  ask: pictures missing after WordPress import
+  anyOf: [importing.wordpress#pictures]
+
+- id: photos-old-site
+  split: held-out
+  topic: wordpress
+  ask: will the photos from my old site come over too
+  anyOf: [importing.wordpress#pictures]
+
+- id: ongoing-sync
+  split: held-out
+  topic: wordpress
+  ask: keep writing in WordPress and have new posts show up in Studio
+  anyOf: [importing.wordpress#connected-source]
+
+- id: sync-automatically
+  split: held-out
+  topic: wordpress
+  ask: sync WordPress posts
+  anyOf: [importing.wordpress#connected-source]
+
+- id: file-and-pictures
+  split: held-out
+  topic: wordpress
+  ask: which WordPress file do I need and how do I include the images
+  allOf: [importing.wordpress#file-types, importing.wordpress#pictures]
+
+- id: wordpress-plugins
+  split: held-out
+  topic: wordpress
+  ask: do my WordPress plugins still work afterwards
+  anyOf: [importing.wordpress#pictures]
+
+- id: once-or-synced
+  split: held-out
+  topic: wordpress
+  ask: should I import WordPress once or keep it connected
+  anyOf: [importing.wordpress#connected-source]
+
+- id: wordpress-label
+  split: exact
+  topic: wordpress
+  ask: WordPress site…
+  anyOf: [importing.wordpress#new-project]
+  mustPass: 1
+
+- id: duplicator
+  split: tuning
+  topic: wordpress
+  ask: I have a Duplicator backup
+  anyOf: [importing.wordpress#file-types, importing.wordpress#pictures]
+
+- id: uploads-folder
+  split: tuning
+  topic: wordpress
+  ask: where does the uploads folder go
+  anyOf: [importing.wordpress#pictures]
+
+# Chats, copies and versions
+
+- id: saved-versions-label
+  split: exact
+  topic: history
+  ask: Saved versions
+  anyOf: [history.versions#saved-versions]
+  mustPass: 1
+
+- id: version-history-label
+  split: exact
+  topic: history
+  ask: Version history…
+  anyOf: [history.versions#saved-versions]
+  mustPass: 1
+
+- id: branch-label
+  split: exact
+  topic: history
+  ask: Branch
+  anyOf: [history.versions#branch]
+  mustPass: 1
+
+- id: new-or-branch
+  split: held-out
+  topic: history
+  ask: difference between New and Branch
+  # The article's opening sets the two side by side, so it covers both parts on its own.
+  allOf: [[history.versions#new-chat, history.versions], [history.versions#branch, history.versions]]
+  mustPass: 3
+
+- id: new-same-design
+  split: held-out
+  topic: history
+  ask: if I press New do my edits still touch the same site
+  anyOf: [history.versions#new-chat]
+
+- id: branch-from-reply
+  split: held-out
+  topic: history
+  ask: can Branch give me a second version to play with
+  anyOf: [history.versions#branch]
+
+- id: go-back-last-week
+  split: held-out
+  topic: history
+  ask: go back to how my site was last week
+  anyOf: [history.versions#saved-versions]
+
+- id: experiment-safely
+  split: held-out
+  topic: history
+  ask: experiment with a different look without wrecking what I have
+  anyOf: [history.versions#branch, history.versions#saved-versions]
+
+- id: clear-conversation
+  split: held-out
+  topic: history
+  ask: start the AI conversation over but keep my pages
+  anyOf: [history.versions#new-chat]
+
+- id: before-big-change
+  split: held-out
+  topic: history
+  ask: how can I save a version before a big change
+  anyOf: [history.versions#saved-versions]
+
+- id: restore-misspelled
+  split: tuning
+  topic: history
+  ask: resotre an earlier version
+  anyOf: [history.versions#saved-versions]
+
+- id: slash-new
+  split: tuning
+  topic: history
+  ask: what does /new do
+  anyOf: [history.versions#new-chat]
+
+# Everything else, answered by the sample articles beside this file
+
+- id: schedule-post
+  split: held-out
+  topic: other
+  ask: can a post go live next Monday on its own
+  anyOf: [sample.posts#schedule]
+
+- id: own-domain
+  split: held-out
+  topic: other
+  ask: use a domain name I already bought
+  anyOf: [sample.publishing#domain]
+
+- id: spreadsheet-rows
+  split: held-out
+  topic: other
+  ask: load a list of products from Excel
+  anyOf: [sample.spreadsheets#csv]
+
+- id: alt-text
+  split: held-out
+  topic: other
+  ask: alt text for blind visitors
+  anyOf: [sample.media#alt-text]
+
+- id: new-laptop
+  split: held-out
+  topic: other
+  ask: I got a new laptop, how do I take my project with me
+  anyOf: [sample.exporting#move-project, sample.backups#back-up]
+
+- id: old-links
+  split: held-out
+  topic: other
+  ask: links to my old pages are broken
+  anyOf: [sample.search-engines#redirects, sample.posts#address]
+
+- id: mobile-layout
+  split: held-out
+  topic: other
+  ask: change the layout only on mobile
+  anyOf: [sample.design#phones]
+
+- id: undo-ai
+  split: held-out
+  topic: other
+  ask: undo what the AI just did
+  anyOf: [sample.assistant#undo-reply]
+
+- id: client-feedback
+  split: held-out
+  topic: other
+  ask: get feedback from my client on the page
+  anyOf: [sample.sharing#comments, sample.sharing#live-session]
+
+- id: publish-and-domain
+  split: held-out
+  topic: other
+  ask: publish my site and connect my domain
+  allOf: [sample.publishing#first-publish, sample.publishing#domain]
+
+- id: submenu
+  split: tuning
+  topic: other
+  ask: make a dropdown in the menu
+  anyOf: [sample.pages#navigation]
+
+- id: contact-email
+  split: tuning
+  topic: other
+  ask: change which email the contact form sends to
+  anyOf: [sample.forms#recipient]
+
+# Nothing in Help answers these
+
+- id: empty
+  split: held-out
+  topic: no answer
+  ask: ''
+  empty: nothing was typed
+
+- id: only-joining-words
+  split: held-out
+  topic: no answer
+  ask: how do I
+  empty: the question stops before its subject
+
+- id: only-punctuation
+  split: held-out
+  topic: no answer
+  ask: '???'
+  empty: there are no words
+
+- id: woocommerce-checkout
+  split: held-out
+  topic: no answer
+  ask: take card payments with WooCommerce
+  unsupported: Studio has no shop or payments
+
+- id: push-to-wordpress
+  split: held-out
+  topic: no answer
+  ask: push my Studio changes back to WordPress
+  unsupported: content only comes from WordPress, never goes back
+
+- id: android-app
+  split: held-out
+  topic: no answer
+  ask: is there an Android app
+  unsupported: Studio is a desktop app
+
+- id: wix-site
+  split: held-out
+  topic: no answer
+  ask: import my Wix site
+  unsupported: the articles only cover moving from WordPress
+
+- id: deleted-project
+  split: held-out
+  topic: no answer
+  ask: restore a project I deleted
+  unsupported: saved versions are in the project's folder, so they are deleted with it, and no article says otherwise
+
+- id: newsletter
+  split: held-out
+  topic: no answer
+  ask: send a newsletter to my subscribers
+  unsupported: Studio sends no email
+
+- id: weather
+  split: tuning
+  topic: no answer
+  ask: weather in Cape Town tomorrow
+  unsupported: nothing to do with Studio
