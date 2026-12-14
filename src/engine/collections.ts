@@ -847,7 +847,7 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
     const to = archiveRoute(prefix, term, at.page);
     if (to.toLowerCase() === route || !(ownPages.has(to.toLowerCase()) || waiting)) continue;
     if (elsewhere(to, holder) || holder(route, { collectionId })) continue;
-    list.push({ from: route, to, archiveOf: collectionId });
+    list.push({ from: route, to, archiveOf: collectionId, grouping: taxonomy });
   }
   // Old addresses that lead round into each other (two terms that swapped IDs) all stay, each for the visitors it was
   // kept for: none leads on through another kept at a term's archive address (see resolveRedirects), so they never loop.
@@ -1555,20 +1555,27 @@ export function collectionUpdate(
       if (added.length) releaseArchiveAddresses(state, c.settings.id, c.settings.route, archiveFolders({ taxonomies }), added);
       refuseFolderClash(state, c.settings.route, c.settings.id, added, 'Choose another ID for the grouping, or move that first.', false);
     }
-    // A grouping it no longer has takes its terms' archives with it, and with them what kept the old addresses there
-    // from leading through each other (see resolveRedirects): two kept leading round into each other through its
-    // folder (two terms that swapped IDs) would loop, so one leading into it gives way. Any other stays as it was.
+    // A grouping it no longer has takes its terms' archives with it, and the old addresses its terms' renames kept
+    // for them (#5734): their folder is free for anything now, which they would otherwise send visitors on to, and
+    // they would hold it against the grouping coming back. Any other old address there stays, and none left leads round
+    // into another through the folder.
     if (op.taxonomies !== undefined) {
-      const left = new Set(archiveFolders({ taxonomies }));
-      const removed = archiveFolders(c.settings).filter((f) => !left.has(f));
-      const prefixes = [was.route, c.settings.route].filter((p): p is string => typeof p === 'string');
-      const inside = (route: string) =>
-        prefixes.some((p) => removed.some((f) => route.toLowerCase().startsWith(`${p}${f}/`.toLowerCase())));
-      const into = (r: KeptAlias) => inside(splitRedirectTarget(r.to).path);
-      if (removed.length) {
+      const gone = new Set(Object.keys(c.settings.taxonomies ?? {}).filter((id) => !Object.hasOwn(taxonomies ?? {}, id)));
+      const left = archiveFolders({ taxonomies });
+      const removed = archiveFolders(c.settings).filter((f) => !left.includes(f));
+      if (gone.size || removed.length) {
+        const prefixes = [was.route, c.settings.route].filter((p): p is string => typeof p === 'string');
+        const inside = (route: string) =>
+          prefixes.some((p) => removed.some((f) => route.toLowerCase().startsWith(`${p}${f}/`.toLowerCase())));
+        const into = (r: KeptAlias) => inside(splitRedirectTarget(r.to).path);
         const kept = keptAddresses(state);
-        const list = breakAliasLoops(state, kept, [into], (r) => r.archiveOf === c.settings.id && (into(r) || inside(r.from)));
-        if (list !== kept) setKeptAddresses(state, list);
+        const list = breakAliasLoops(
+          state,
+          kept.filter((r) => !(r?.archiveOf === c.settings.id && typeof r.grouping === 'string' && gone.has(r.grouping))),
+          [into],
+          (r) => r.archiveOf === c.settings.id && (into(r) || inside(r.from))
+        );
+        if (list.length !== kept.length || list.some((r, i) => r !== kept[i])) setKeptAddresses(state, list);
       }
     }
     // Read against the groupings it will have: a default's text may link to a term this very change adds (#2278).

@@ -69,8 +69,8 @@ describe("a renamed term's archive", () => {
     const renamed = run(exported(journal()), renameTerm('tags', 'reading', 'Book reviews'));
     expect(Object.keys(renamed.collections.posts.settings.taxonomies!.tags.terms)).toContain('book-reviews');
     expect(renamed.site.redirects).toEqual([
-      { from: '/journal/tag/reading/', to: '/journal/tag/book-reviews/', archiveOf: 'posts' },
-      { from: '/journal/tag/reading/page/2/', to: '/journal/tag/book-reviews/page/2/', archiveOf: 'posts' }
+      { from: '/journal/tag/reading/', to: '/journal/tag/book-reviews/', archiveOf: 'posts', grouping: 'tags' },
+      { from: '/journal/tag/reading/page/2/', to: '/journal/tag/book-reviews/page/2/', archiveOf: 'posts', grouping: 'tags' }
     ]);
     expect(sent(renamed)).toEqual({
       '/journal/tag/reading/': '/journal/tag/book-reviews/',
@@ -173,8 +173,8 @@ describe("a renamed term's archive", () => {
     const draft = (entryId: string, d: boolean) => ({ type: 'entry.update', collectionId: 'posts', entryId, draft: d }) as EditOperation;
     const drafted = run(exported(journal()), draft('en_one', true), draft('en_two', true), renameTerm('tags', 'reading', 'Book reviews'));
     expect(drafted.site.redirects).toEqual([
-      { from: '/journal/tag/reading/', to: '/journal/tag/book-reviews/', archiveOf: 'posts' },
-      { from: '/journal/tag/reading/page/2/', to: '/journal/tag/book-reviews/page/2/', archiveOf: 'posts' }
+      { from: '/journal/tag/reading/', to: '/journal/tag/book-reviews/', archiveOf: 'posts', grouping: 'tags' },
+      { from: '/journal/tag/reading/page/2/', to: '/journal/tag/book-reviews/page/2/', archiveOf: 'posts', grouping: 'tags' }
     ]);
     // Left out of the website meanwhile, with no warning.
     expect(sent(drafted)).toEqual({});
@@ -187,7 +187,9 @@ describe("a renamed term's archive", () => {
     });
     // With one of them published, the archive has one page: its later page's old address is left.
     const one = run(exported(journal()), draft('en_two', true), renameTerm('tags', 'reading', 'Book reviews'));
-    expect(one.site.redirects).toEqual([{ from: '/journal/tag/reading/', to: '/journal/tag/book-reviews/', archiveOf: 'posts' }]);
+    expect(one.site.redirects).toEqual([
+      { from: '/journal/tag/reading/', to: '/journal/tag/book-reviews/', archiveOf: 'posts', grouping: 'tags' }
+    ]);
   });
 
   it('stays with the term that had it when the old name is used again, and gives way to a live archive there', () => {
@@ -211,7 +213,7 @@ describe("a renamed term's archive", () => {
     const moved = run(live, renameTerm('tags', 'reading', 'Novels'));
     expect(sent(moved)['/journal/tag/reading/']).toBe('/journal/tag/book-reviews/');
     expect(moved.site.redirects!.filter((r) => r.from === '/journal/tag/reading/')).toEqual([
-      { from: '/journal/tag/reading/', to: '/journal/tag/book-reviews/', archiveOf: 'posts' }
+      { from: '/journal/tag/reading/', to: '/journal/tag/book-reviews/', archiveOf: 'posts', grouping: 'tags' }
     ]);
   });
 
@@ -357,7 +359,7 @@ describe("a renamed term's archive", () => {
     expect(sent(moved)).toEqual({ '/journal/tag/books/': '/journal/tag/art/' });
     // Art's, behind the original Books's archive page now, waits there for the original Art, now Drawing.
     expect(moved.site.redirects).toEqual(
-      expect.arrayContaining([{ from: '/journal/tag/art/', to: '/journal/tag/drawing/', archiveOf: 'posts' }])
+      expect.arrayContaining([{ from: '/journal/tag/art/', to: '/journal/tag/drawing/', archiveOf: 'posts', grouping: 'tags' }])
     );
   });
 
@@ -414,8 +416,8 @@ describe("a renamed term's archive", () => {
         tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } }
       }
     } as EditOperation);
-    // Their archives went with the grouping, and one of the two old addresses leading round into each other with them.
-    expect((removed.site.redirects ?? []).filter((r) => r.from.startsWith('/journal/topics/'))).toHaveLength(1);
+    // Their archives went with the grouping, and so did the old addresses kept from one to the other.
+    expect((removed.site.redirects ?? []).filter((r) => r.from.startsWith('/journal/topics/'))).toEqual([]);
     expect(resolveRedirects(removed, 'website').problems.filter((p) => p.kind === 'loop' || p.kind === 'self')).toEqual([]);
     expect(validateState(removed).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
     // Nor once the collection moves after.
@@ -513,6 +515,47 @@ describe("a renamed term's archive", () => {
     const gone = run(crossed, groupings(subjects), groupings({}));
     expect(validateState(gone).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
     expect(resolveRedirects(gone, 'website').problems.filter((p) => p.kind === 'loop')).toEqual([]);
+  });
+
+  it('lets a removed grouping take its renamed terms’ old addresses with it, so the folder is free again', () => {
+    const topics = (terms: Record<string, { label: string }>) =>
+      ({
+        type: 'collection.update',
+        collectionId: 'posts',
+        taxonomies: {
+          categories: { label: 'Categories', terms: { news: { label: 'News' } } },
+          tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } },
+          ...(Object.keys(terms).length ? { topics: { label: 'Topics', terms } } : {})
+        }
+      }) as EditOperation;
+    const s = run(journal(), topics({ art: { label: 'Art' } }), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      terms: { topics: ['art'] }
+    } as EditOperation);
+    const renamed = run(exported(s), renameTerm('topics', 'art', 'Books'));
+    expect(sent(renamed)['/journal/topics/art/']).toBe('/journal/topics/books/');
+    const removed = run(renamed, topics({}));
+    expect(removed.site.redirects ?? []).toEqual([]);
+    // Something else made at Books's old address later is never where Art's sends visitors.
+    const elsewhere = run(removed, {
+      type: 'redirect.add',
+      from: '/journal/topics/books/',
+      to: 'https://unrelated.example/'
+    } as EditOperation);
+    expect(sent(elsewhere)).toEqual({ '/journal/topics/books/': 'https://unrelated.example/' });
+    // And the grouping can come back.
+    expect(run(removed, topics({ books: { label: 'Books' } })).collections.posts.settings.taxonomies!.topics).toBeDefined();
+    // The same with the collection moved in between: the old address it kept, at the address it had, goes too.
+    const moved = run(renamed, { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation);
+    expect(sent(moved)['/journal/topics/art/']).toBe('/notes/topics/books/');
+    const away = run(moved, topics({}), {
+      type: 'redirect.add',
+      from: '/notes/topics/books/',
+      to: 'https://unrelated.example/'
+    } as EditOperation);
+    expect(sent(away)['/journal/topics/art/']).toBeUndefined();
   });
 
   it('never sends an old address kept for a renamed term on to anything else at its new address', () => {

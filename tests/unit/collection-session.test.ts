@@ -362,7 +362,7 @@ describe('collections on disk', () => {
         { label: 'Rename category' }
       )
     );
-    const kept = [{ from: '/blog/category/news/', to: '/blog/category/studio-news/', archiveOf: 'posts' }];
+    const kept = [{ from: '/blog/category/news/', to: '/blog/category/studio-news/', archiveOf: 'posts', grouping: 'categories' }];
     const terms = () => [
       read(dir, `${POSTS}/collection.json`).taxonomies.categories.terms,
       read(dir, `${POSTS}/entries/en_winter.json`).terms
