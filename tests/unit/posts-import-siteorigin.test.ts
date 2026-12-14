@@ -680,6 +680,17 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     ]);
   });
 
+  it('puts an accordion holding one of its own into the page’s text, every title above its answer (#6218)', async () => {
+    const s = site();
+    const inner = '<h4><button type="button" aria-expanded="false">Which door?</button></h4><p>The blue one.</p>';
+    const data = layout(['SiteOrigin_Widget_Accordion_Widget', { panels: [{ title: 'Getting in', content_text: inner }] }]);
+    const source = await read(wxr([entry('page', 20, 'Course', 'course', '', meta('panels_data', ser(data)))]), s);
+    const { plan, after } = commit(s, source);
+    expect(plan.pages[0].notes.join(' ')).toContain('An accordion title became a heading');
+    expect(sections(after, '/course/').filter((x) => x.componentId === 'faq.list')).toEqual([]);
+    expect(JSON.stringify(sections(after, '/course/'))).toContain('Which door?');
+  });
+
   it('keeps an accordion’s formatting and links in its drawers, and puts one with a picture into the page’s text (#2178)', async () => {
     const s = site();
     const data = layout(

@@ -12,6 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { validateState } from '@pipeline/validate';
+import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { gutenbergParts, parseBlocks, postListCount, withoutListMessages, type Block } from '../../src/main/posts-import/gutenberg';
@@ -1094,5 +1095,69 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
     cut(`${'<!--x--!>'.repeat(40_000)}${'x'.repeat(100_000)}-->${msg}`);
     postListCount(`<!-- wp:query${' '.repeat(100_000)}x-->`);
     expect(performance.now() - t).toBeLessThan(2000);
+  });
+});
+
+describe('an accordion’s titles (#6218)', () => {
+  const header = (title: string) =>
+    `<button class="kt-blocks-accordion-header kt-acccordion-button-label-show" type="button"><span class="kt-blocks-accordion-title-wrap"><span class="kt-blocks-accordion-title">${title}</span></span><span class="kt-blocks-accordion-icon-trigger"></span></button>`;
+  const pane = (n: number, title: string, answer: string) =>
+    `<!-- wp:kadence/pane {"uniqueID":"9_${n}"} --><div class="wp-block-kadence-pane kt-accordion-pane kt-accordion-pane-${n}"><div class="kt-accordion-header-wrap">${header(title)}</div><div class="kt-accordion-panel"><div class="kt-accordion-panel-inner"><!-- wp:paragraph --><p>${answer}</p><!-- /wp:paragraph --></div></div></div><!-- /wp:kadence/pane -->`;
+  const kadence = `<!-- wp:kadence/accordion {"uniqueID":"9_a","paneCount":3} --><div class="wp-block-kadence-accordion alignnone"><div class="kt-accordion-wrap kt-accordion-has-3-panes"><div class="kt-accordion-inner-wrap">${pane(1, 'What should I bring?', 'A mug and a tin.')}${pane(2, 'Which entrance do I use?', 'The blue door.')}${pane(3, 'When should I arrive?', 'At 08:45.')}</div></div></div><!-- /wp:kadence/accordion -->`;
+
+  const one = async (body: string, type = 'page') => {
+    const s = site();
+    const source = await read(wxr([entry(type, 3, 'Workshop', 'workshop', body)]), s);
+    const [post] = [...(source.pages ?? []), ...source.posts];
+    return post;
+  };
+
+  it('keeps each question above its answer, and says the panels no longer open and close', async () => {
+    for (const type of ['page', 'post']) {
+      const post = await one(kadence, type);
+      expect(text(post.body)).toEqual([
+        'h3:What should I bring?',
+        'p:A mug and a tin.',
+        'h3:Which entrance do I use?',
+        'p:The blue door.',
+        'h3:When should I arrive?',
+        'p:At 08:45.'
+      ]);
+      expect(post.notes).toEqual([
+        '3 accordion titles became headings, each above its text, which is now always shown: there are no panels to open and close.'
+      ]);
+    }
+  });
+
+  it('keeps a heading’s own level and drops the open and close mark, a real form’s buttons still left out', async () => {
+    const core = `<!-- wp:accordion --><div class="wp-block-accordion"><!-- wp:accordion-item --><div class="wp-block-accordion-item"><!-- wp:accordion-heading --><h4 class="wp-block-accordion-heading"><button type="button" class="wp-block-accordion-heading__toggle"><span class="wp-block-accordion-heading__toggle-title">Is there parking?</span><span class="wp-block-accordion-heading__toggle-icon" aria-hidden="true">+</span></button></h4><!-- /wp:accordion-heading --><!-- wp:accordion-panel --><div role="region" class="wp-block-accordion-panel"><!-- wp:paragraph --><p>By the barn.</p><!-- /wp:paragraph --></div><!-- /wp:accordion-panel --></div><!-- /wp:accordion-item --></div><!-- /wp:accordion -->`;
+    const handWritten = `<!-- wp:html --><h2><button aria-expanded="false" aria-controls="x">Can I bring a dog?</button></h2><div id="x"><p>On a lead.</p></div><!-- /wp:html -->`;
+    const form = `<!-- wp:html --><form><input name="email"><button type="submit">Send</button><button aria-expanded="false">Menu</button></form><!-- /wp:html -->`;
+    const post = await one(core + handWritten + form);
+    expect(text(post.body)).toEqual(['h4:Is there parking?', 'p:By the barn.', 'h2:Can I bring a dog?', 'p:On a lead.']);
+    expect(post.notes).toEqual([
+      'Left out 3 form fields and buttons.',
+      '2 accordion titles became headings, each above its text, which is now always shown: there are no panels to open and close.'
+    ]);
+  });
+
+  it('keeps a title whose shown words are all hidden from screen readers, and never a form’s submit button', async () => {
+    const hidden = header('<span aria-hidden="true">Where do we park?</span>');
+    const submit = '<form><h2><button type="submit" aria-expanded="false">Send</button></h2></form>';
+    const inForm = '<form><h2><button aria-expanded="false">Choose</button></h2></form>';
+    const post = await one(`<!-- wp:html -->${hidden}<p>By the barn.</p>${submit}${inForm}<!-- /wp:html -->`);
+    expect(text(post.body)).toEqual(['h3:Where do we park?', 'p:By the barn.']);
+    expect(post.notes).toContain('Left out 2 form fields and buttons.');
+  });
+
+  it('leaves a published page’s buttons out, whose closed panels’ answers it never shows', () => {
+    const report = emptyReport();
+    const body = htmlToRichText(
+      `${header('Where do we park?')}<div hidden><p>By the barn.</p></div><p>Open daily.</p>`,
+      { image: () => null, link: () => null, published: { display: () => null } },
+      report
+    );
+    expect(text(body)).toEqual(['p:Open daily.']);
+    expect(report).toMatchObject({ forms: 1, panels: 0 });
   });
 });
