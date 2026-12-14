@@ -95,17 +95,14 @@ const escapeHtml = (s: string) =>
 /** A copy's opening marker, which names its recipe, or its closing one. */
 const MARKER = /<!--\s*(End\s+)?WPRM Recipe\b(?:\s+(\d{1,20}))?\s*-->/gi;
 /** The parts of a copy its card showed the facts before, by their class: its equipment, ingredients, steps or notes. */
-const PARTS = /\bclass\s*=\s*["'][^"'<>]*\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
+const PARTS = /\bclass\s*=\s*["']?[^"'<>]*?\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
 /** A copy's own container, which a copy holds one of: a second is another copy's, whose opening marker is lost. */
-const CONTAINER = /\bwprm-fallback-recipe(?![\w-])/gi;
+const CONTAINER = /\bclass\s*=\s*["']?[^"'<>]*?\bwprm-fallback-recipe(?![\w-])/gi;
 /** The longest name a note gives a copy. */
 const NAME_CHARS = 200;
 
 /** Facts joined in words: `a`, `a and b`, `a, b and c`. */
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
-
-/** A fact as its line reads once written: `Servings: 8 slices`. */
-const factLine = (f: RecipeFact) => `${f.label}: ${f.text}`;
 
 /** Where in a copy its card showed the facts: at the element of the first of its parts, else at its end. */
 function factsAt(inner: string): number {
@@ -148,15 +145,15 @@ function which(names: string[]): string {
  * An item's text with what each recipe it holds a copy of serves and how long it takes written beside the copy's
  * ingredients (#6224), from `recipes`, the export's recipes by ID. A copy counts only where its markers pair up plainly:
  * its opening marker after a closing one (or none), and its closing one next. One cut short, or holding another's
- * opening marker, could be either recipe's, so it gets none. `notes` accounts for every copy, by the plain lines of what
- * the item brings (`lines`): it asks the author to check the facts written that those show, to add by hand those a
- * layout read in place of the text leaves out, and the facts of each copy whose recipe the export doesn't hold or that
- * is cut short.
+ * opening marker, could be either recipe's, so it gets none. `notes` accounts for every copy: it asks the author to
+ * check the facts written, or, when a layout is brought in place of the text (`inPlace`: an Elementor or Page Builder
+ * layout, never the text's own blocks), to add them by hand; and to add those of each copy whose recipe the export
+ * doesn't hold or that is cut short.
  */
 export function withRecipeFacts(
   content: string,
   recipes: ReadonlyMap<string, readonly RecipeFact[]>
-): { content: string; notes: (lines: readonly string[]) => string[] } {
+): { content: string; notes: (inPlace: boolean) => string[] } {
   if (!/<!--\s*WPRM Recipe\b/i.test(content)) return { content, notes: () => [] };
   /** Each copy given facts, in the text's order: one recipe's twice is two. */
   const written: Array<{ id: string; name: string; facts: readonly RecipeFact[] }> = [];
@@ -188,24 +185,11 @@ export function withRecipeFacts(
     out += `${content.slice(from, at)}${facts.map((f) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}</p>`).join('')}`;
     from = at;
   });
-  const notes = (lines: readonly string[]): string[] => {
-    // Each copy shown claims its own lines: one copy's never stand for another's with the same facts.
-    const shown = new Map<string, number>();
-    for (const l of lines) {
-      const line = l.replace(/\s+/g, ' ').trim();
-      shown.set(line, (shown.get(line) ?? 0) + 1);
-    }
-    const keptCopies = written.filter((c) => {
-      const want = new Map<string, number>();
-      for (const f of c.facts) want.set(factLine(f), (want.get(factLine(f)) ?? 0) + 1);
-      if (![...want].every(([line, n]) => (shown.get(line) ?? 0) >= n)) return false;
-      for (const [line, n] of want) shown.set(line, shown.get(line)! - n);
-      return true;
-    });
+  const notes = (inPlace: boolean): string[] => {
     // A recipe is named once, however many of its copies there are.
-    const byId = (list: typeof written) => [...new Map(list.map((c) => [c.id, c])).values()];
-    const kept = byId(keptCopies);
-    const left = byId(written.filter((c) => !keptCopies.includes(c)));
+    const copies = [...new Map(written.map((c) => [c.id, c])).values()];
+    const kept = inPlace ? [] : copies;
+    const left = inPlace ? copies : [];
     const notes: string[] = [];
     if (kept.length) {
       const kinds = new Set(kept.flatMap((c) => c.facts.map((f) => f.kind)));

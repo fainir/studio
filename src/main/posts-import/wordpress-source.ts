@@ -1310,6 +1310,8 @@ export async function wordpressSource(
     // What each recipe it holds a copy of serves and how long it takes (#6224), beside the copy's ingredients.
     const recipe = withRecipeFacts(listMessages.text, recipes);
     const { content } = recipe;
+    // Whether a layout of Elementor's or Page Builder's, kept apart from its text, is read in the text's place.
+    let inPlace = false;
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
@@ -1366,6 +1368,7 @@ export async function wordpressSource(
         links.add(href, 'was dropped with its Elementor container: nothing in it can hold the link.');
       // A layout that shows nothing, its dropped links now named, reads its content as an empty one does.
       if (parts?.every((p) => 'widgets' in p && !p.widgets.length && !p.hidden && p.unkeptLinks)) parts = null;
+      inPlace = Array.isArray(elementor) || (!!parts && !parts.some((p) => 'html' in p));
       if (!parts) {
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {
@@ -1569,19 +1572,8 @@ export async function wordpressSource(
         ...reportNotes(report),
         ...links.list(),
         ...layoutNotes,
-        // Its recipes' facts are named as written only where what it brings shows them: a layout may be read in place of
-        // its text.
-        ...recipe.notes(
-          [...body, ...widgets.flatMap((w) => w.fallback)].flatMap((b) =>
-            'spans' in b
-              ? [b.spans.map((x) => x.text).join('')]
-              : 'items' in b
-                ? b.items.map((i) => i.map((x) => x.text).join(''))
-                : 'rows' in b
-                  ? b.rows.flatMap((r) => r.map((c) => c.map((x) => x.text).join('')))
-                  : []
-          )
-        )
+        // The facts written into its text are brought only where its text is (#6224).
+        ...recipe.notes(inPlace)
       ],
       ...(hides ? { hides: true as const } : {})
     };

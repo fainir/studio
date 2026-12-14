@@ -297,7 +297,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     expect(strip(dump)).toEqual(strip(await read(site)));
   });
 
-  it('counts each copy’s facts as shown only by its own lines, and never pairs a copy with another’s end', () => {
+  it('names every copy’s facts as written or to add by hand, never pairs a copy with another’s end, and reads only classes', () => {
     const facts: RecipeFact[] = [{ label: 'Servings', text: '4', kind: 'servings' }];
     const recipes = new Map([
       ['1', facts],
@@ -306,13 +306,12 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     const bare = (id: number) => copy(id, `Loaf ${id}`, ['flour'], ['Bake.'], false);
     const both = withRecipeFacts(`${bare(1)}${bare(2)}`, recipes);
     expect(both.content.match(/Servings:/g)).toHaveLength(2);
-    // Only one copy's lines are brought (the other's text was read in place of by a layout): one is named for adding.
-    expect(both.notes(['Servings: 4'])).toEqual([
-      'Its recipe’s servings are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.',
-      'Its recipe “Loaf 2” had servings and times on the old site, but its layout is brought in place of the text that held it: add them by hand where the recipe shows, if it does.'
-    ]);
-    expect(both.notes(['Servings: 4', 'Servings: 4'])).toEqual([
+    expect(both.notes(false)).toEqual([
       'Its recipes’ servings are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
+    ]);
+    // A layout brought in place of the text: both are named for adding by hand.
+    expect(both.notes(true)).toEqual([
+      '2 of its recipes (“Loaf 1” and “Loaf 2”) had servings and times on the old site, but its layout is brought in place of the text that held them: add them by hand where the recipe shows, if it does.'
     ]);
     // An unclosed copy, then one whose own opener is lost: the end is no end of the first one's.
     const lost = withRecipeFacts(
@@ -320,7 +319,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       recipes
     );
     expect(lost.content).not.toMatch(/Servings:/);
-    expect(lost.notes([])).toEqual([
+    expect(lost.notes(false)).toEqual([
       'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.'
     ]);
     // A title that names a part's class is no part: the facts go before the part itself.
@@ -328,6 +327,15 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     expect(named.content).toMatch(
       /wprm-fallback-recipe-ingredients<\/h2>[\s\S]*<p><strong>Servings:<\/strong> 4<\/p>\n?<div class="wprm-fallback-recipe-ingredients">/
     );
+    // Nor do words in its text that name its container make it two copies; an unquoted class is a class.
+    const worded = withRecipeFacts(
+      bare(1)
+        .replace('A loaf for the week.', 'See wprm-fallback-recipe for more.')
+        .replace('class="wprm-fallback-recipe-ingredients"', 'class=wprm-fallback-recipe-ingredients'),
+      recipes
+    );
+    expect(worded.content).toMatch(/<p><strong>Servings:<\/strong> 4<\/p>\n?<div class=wprm-fallback-recipe-ingredients>/);
+    expect(worded.notes(false)).toHaveLength(1);
   });
 
   it('writes a time the plugin keeps in minutes in words', () => {
