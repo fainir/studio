@@ -281,11 +281,13 @@ describe('synced patterns where they are used (#6160)', () => {
   });
 
   it('names a pattern left out on a page whose text can’t be read', async () => {
-    const meta = (key: string, value: string) =>
-      `<wp:postmeta><wp:meta_key>${cdata(key)}</wp:meta_key><wp:meta_value>${cdata(value)}</wp:meta_value></wp:postmeta>`;
-    const broken = item(35, 'page', 'Broken', 'https://riverside.example/broken/', ref(77)).replace(
-      '</item>',
-      `${meta('_elementor_edit_mode', 'builder')}${meta('_elementor_data', '[{"broken"')}</item>`
+    // A Page Builder layout block that can't be read beside it, and nothing else to bring.
+    const broken = item(
+      35,
+      'page',
+      'Broken',
+      'https://riverside.example/broken/',
+      `${ref(77)}<!-- wp:siteorigin-panels/layout-block {"panelsData":{"broken"} /-->`
     );
     const src = await read(exportOf([broken]));
     const page = src.pages?.find((p) => p.title === 'Broken');

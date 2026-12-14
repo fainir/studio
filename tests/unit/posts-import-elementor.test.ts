@@ -129,6 +129,23 @@ const FILES = ['2020/01/oven.jpg', '2020/01/ada.jpg'];
 const ATTACHMENTS = [attachment(50, '2020/01/oven.jpg', 'The oven'), attachment(51, '2020/01/ada.jpg', 'Ada', 'Ada at work')];
 /** What Elementor keeps in the content beside its layout: never what the import brings. */
 const COPY = '<h2>Copy Elementor keeps</h2><p>Plain words.</p>';
+/**
+ * The copy Elementor writes of `layout` into the item's text each time it saves it (#6319): every word the layout holds,
+ * a button's label it leaves at its default among them, after words `COPY` stands for that the import never brings.
+ */
+const copyOf = (layout: unknown) => {
+  const words: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === 'string') words.push(v);
+    else if (v && typeof v === 'object') {
+      const o = v as { widgetType?: unknown; settings?: { text?: unknown } };
+      if (o.widgetType === 'button' && o.settings?.text === undefined) words.push('Click here');
+      Object.values(v).forEach(walk);
+    }
+  };
+  walk(layout);
+  return `${COPY}<p>${words.join(' ')}</p>`;
+};
 
 /** A page as Elementor 3 lays it out: sections of columns, one section inside another, and its common widgets. */
 const sectionLayout = () => [
@@ -560,7 +577,7 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     );
     const layout = [container({}, { ...widget('nested-tabs', { tabs: [...tabs, { tab_title: 'Spare' }] }), elements: panels })];
     const s = site();
-    const source = await read(wxr([entry('page', 91, 'Week', 'week', COPY, elementor(layout))]), s);
+    const source = await read(wxr([entry('page', 91, 'Week', 'week', copyOf(layout), elementor(layout))]), s);
     expect(source.pages![0].notes).toEqual([
       'Its nested tabs are shown one after another, each under its label.',
       'Check which label heads which content in its nested tabs: it has 11 labels for 10 panels.',
@@ -600,7 +617,7 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
       })
     ];
     const s = site();
-    const source = await read(wxr([entry('page', 90, 'Arrival', 'arrival', COPY, elementor(layout))]), s);
+    const source = await read(wxr([entry('page', 90, 'Arrival', 'arrival', copyOf(layout), elementor(layout))]), s);
     expect(source.pages![0].notes).toEqual(['Its nested tabs are shown one after another, each under its label.']);
     const { after } = commit(s, source);
     const shown = sections(after, '/arrival/').filter((x) => x.componentId === 'content.text');
@@ -735,7 +752,7 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     const source = await read(
       wxr(
         [
-          entry('post', 1, 'Our day', 'our-day', COPY, elementor(containerLayout())),
+          entry('post', 1, 'Our day', 'our-day', copyOf(containerLayout()), elementor(containerLayout())),
           entry('page', 21, 'Visit', 'visit', '<p>Find us.</p>'),
           ...ATTACHMENTS
         ],
@@ -1237,7 +1254,7 @@ describe('Elementor content hidden on every device (#6166)', () => {
           2,
           'Part retired',
           'part-retired',
-          retired,
+          `<h2>Still on</h2>${retired}`,
           elementor([
             container({}, widget('heading', { title: 'Still on' })),
             container(HIDDEN, widget('heading', { title: 'Retired heading' }))
@@ -1248,7 +1265,7 @@ describe('Elementor content hidden on every device (#6166)', () => {
           3,
           'Phones only',
           'phones-only',
-          '<p>Shown teaser.</p><!--more--><p>More.</p>',
+          '<p>Shown teaser.</p><!--more--><p>More.</p><h2>Small</h2>',
           elementor([container({ hide_desktop: 'hidden-desktop' }, widget('heading', { title: 'Small' }))])
         ),
         entry(
@@ -1483,5 +1500,61 @@ describe('an Elementor container that is a link (#6167)', () => {
     expect([alone.notes.includes(dropped), JSON.stringify(alone)]).toEqual([true, expect.stringContaining('Plain words.')]);
     // A post's picture can't hold it either.
     expect((await stay('post', [card('/studio/', picture())])).item.notes).toContain(dropped);
+  });
+});
+
+describe('a layout a page builder left behind when the page moved to another editor (#6319)', () => {
+  /** A Page Builder layout of one editor widget, as WordPress serializes it. */
+  const panels = (title: string, words: string) => {
+    const s = (v: string) => `s:${Buffer.byteLength(v, 'utf8')}:"${v}";`;
+    const widget = `a:3:{${s('title')}${s(title)}${s('text')}${s(`<p>${words}</p>`)}${s('panels_info')}a:1:{${s('class')}${s('SiteOrigin_Widget_Editor_Widget')}}}`;
+    return meta('panels_data', `a:1:{${s('widgets')}a:1:{i:0;${widget}}}`);
+  };
+  const layout = (title: string, words: string) =>
+    elementor([container({}, widget('heading', { title }), widget('text-editor', { editor: `<p>${words}</p>` }))]);
+  /** Text Beaver Builder wrote: its layout, in the block it keeps it in. */
+  const beaver = (title: string, words: string) =>
+    `<!-- wp:fl-builder/layout --><div class="fl-builder-content"><h2>${title}</h2><p>${words}</p></div><!-- /wp:fl-builder/layout -->`;
+  const shown = (source: ParsedSource, title: string) => {
+    const page = source.pages!.find((p) => p.title === title)!;
+    return { page, words: JSON.stringify([page.body, page.widgets ?? []]) };
+  };
+
+  it('brings the layout an item’s text says it has now, and holds back one whose text says otherwise for its author to compare', async () => {
+    const studio = [container({}, widget('heading', { title: 'Studio hire' }), widget('button', { link: { url: 'https://old.example/book/' } }))];
+    const source = await read(
+      wxr([
+        entry('page', 30, 'Portrait studio', 'portrait', beaver('Portrait studio', '£135, by the garden entrance.'), layout('Portrait studio', '£45, by the old mill entrance.')),
+        entry('page', 31, 'Supper', 'supper', beaver('Supper', '£156 including plates.'), panels('Supper', '£81, bring crockery.')),
+        entry('page', 32, 'Kitchen', 'kitchen', '<h2>Kitchen</h2><p>£96 a head.</p>', layout('Kitchen', '£34 a head.')),
+        entry('page', 33, 'Library', 'library', '<!-- wp:paragraph --><p>Library £39 at 09:30.</p><!-- /wp:paragraph -->', panels('Library', '£12 at 06:00.')),
+        // Its text is the copy Elementor wrote of its layout: the layout is what the old site shows.
+        entry('page', 34, 'Studio hire', 'studio-hire', copyOf(studio), elementor(studio)),
+        entry('post', 5, 'Kitchen news', 'kitchen-news', '<p>Supper club, £96 a head.</p>', layout('Supper club', '£34 a head.'))
+      ]),
+      site()
+    );
+    for (const [title, now, then] of [
+      ['Portrait studio', '£135', '£45'],
+      ['Supper', '£156', '£81'],
+      ['Library', '£39', '£12']
+    ]) {
+      const { page, words } = shown(source, title);
+      expect([title, words.includes(now), words.includes(then), page.draft]).toEqual([title, true, false, false]);
+    }
+    // Plain HTML can be the copy a running Elementor shows its layout in place of: the export doesn't say which.
+    const kitchen = shown(source, 'Kitchen');
+    expect(kitchen.words).toContain('£34');
+    expect(kitchen.page).toMatchObject({ draft: true, draftReason: 'its text and its Elementor layout differ' });
+    expect(kitchen.page.notes).toEqual([
+      'Its text and its Elementor layout differ, and the export doesn’t say whether the site still runs Elementor, which shows the layout in place of the text. The layout was brought: check which one the old site shows before publishing. The layout has “Kitchen £34 a head”, where its text has “Kitchen £96 a head”.'
+    ]);
+    const post = source.posts.find((p) => p.title === 'Kitchen news')!;
+    expect(post).toMatchObject({ draft: true, draftReason: 'its text and its Elementor layout differ' });
+    expect(text(post.body)).toEqual(['h2:Supper club', 'p:£34 a head.']);
+    const hire = shown(source, 'Studio hire');
+    expect(hire.page).toMatchObject({ draft: false, notes: [] });
+    expect(hire.words).toContain('Studio hire');
+    expect(hire.words).not.toContain('Copy Elementor keeps');
   });
 });
