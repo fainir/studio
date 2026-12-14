@@ -171,8 +171,8 @@ const ATTACHMENT_META = new Set(['_wp_attached_file', '_wp_attachment_metadata',
 
 /**
  * The post meta a dump keeps: what the import reads (wordpress-source.ts, wordpress-meta.ts, an event's details in
- * wordpress-events.ts, a job listing's in wordpress-jobs.ts, and every SEO plugin's key wordpress-seo.ts reads), and a menu item's (#3706,
- * wordpress-menus.ts), kept only for menu items. Every other key is let go of as its row is read.
+ * wordpress-events.ts, a job listing's in wordpress-jobs.ts, and every SEO plugin's key wordpress-seo.ts reads), and a
+ * menu item's (#3706, wordpress-menus.ts), kept only for menu items. Every other key is let go of as its row is read.
  */
 export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
   '_thumbnail_id',
