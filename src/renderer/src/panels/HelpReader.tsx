@@ -49,7 +49,11 @@ type Shown = Content & { page: Page; locale: EditorLocale };
 async function read(ref: string | null, locale: EditorLocale): Promise<Content> {
   const list = await api.help.list(locale);
   if (list.status !== 'ok' || !list.sections.length) return { kind: 'unavailable' };
-  if (ref === null) return { kind: 'topics', topics: [...Map.groupBy(list.sections, (s) => s.article).values()] };
+  if (ref === null) {
+    const topics = new Map<string, HelpSectionSummary[]>();
+    for (const s of list.sections) topics.set(s.article, [...(topics.get(s.article) ?? []), s]);
+    return { kind: 'topics', topics: [...topics.values()] };
+  }
   const wanted = parseHelpRef(ref);
   const own = list.sections.filter((s) => s.article === wanted?.article);
   if (!own.length || (wanted?.section && !own.some((s) => s.ref === ref))) return { kind: 'missing' };
@@ -119,7 +123,7 @@ export function HelpReader({ start }: { start?: string }) {
     const target = followed || (first && shown.kind === 'topics' ? links[0] : heading);
     if (!target) return void (landed.current = shown.page);
     // Read in another language since, the page may be longer or shorter than it was.
-    if (followed) followed.scrollIntoView({ block: 'nearest' });
+    if (at) target.scrollIntoView({ block: 'nearest' });
     const focus = () => {
       landed.current = shown.page;
       quietFocus(target, { preventScroll: true });

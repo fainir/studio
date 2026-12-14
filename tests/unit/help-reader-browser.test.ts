@@ -280,6 +280,7 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
       await question.getByRole('button', { name: 'Cancel' }).click();
       await question.waitFor({ state: 'detached' });
     }
+    expect((await page.evaluate<string[][]>('window.calls')).map(([path]) => path)).not.toContain('app.openExternal');
     expect(context.pages()).toHaveLength(1);
     expect(page.url()).toBe(`${SITE}/`);
     await link('the website').press('Enter');
