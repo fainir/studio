@@ -261,7 +261,7 @@ describe('changing a section’s Anchor ID', () => {
     const scope = { kind: 'page' as const, pageId: home, label: 'Home' };
     const rename: EditOperation = { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visit' };
     expect(checkAuthority(s, [rename], scope)).toMatch(/^node\.setContent anchor also changes “Text link destination” \(About\)/);
-    expect(checkAuthority(s, [rename], { kind: 'page', pageId: about, label: 'About' })).toMatch(/more than About/);
+    expect(checkAuthority(s, [rename], { kind: 'page', pageId: about, label: 'About' })).toMatch(/changes something outside About/);
     // One only the page's own links go to stays within it.
     const own = run(s, { type: 'node.setContent', owner: pageOwner(home), nodeId: story, field: 'anchor', value: 'pottery' });
     expect(
