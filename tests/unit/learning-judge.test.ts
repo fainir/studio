@@ -319,7 +319,7 @@ describe('judging an export', () => {
     const written: VerdictRecord[] = [];
     const fetch = async (url: string | URL | Request, init?: RequestInit) => {
       expect(String(url)).toBe('https://api.fireworks.ai/inference/v1/chat/completions');
-      expect((init?.headers as Record<string, string>).authorization).toBe('Bearer fw-test-key');
+      expect((init!.headers as Record<string, string>).authorization).toBe('Bearer fw-test-key');
       bodies.push(JSON.parse(String(init?.body)));
       return answers.shift()!;
     };
