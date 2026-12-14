@@ -1197,6 +1197,54 @@ export interface Crumb {
   ref: ElementRef | null;
   /** A placed component: one from the theme, or one made in this project. */
   component?: 'theme' | 'custom';
+  /** A slot of a placement, on the way down to what it holds (#6066): choosing it picks the slot for Insert, as its row
+   *  in Layers does, rather than selecting anything. */
+  target?: { owner: OwnerRef; parentId: string; slot: string };
+}
+
+/**
+ * The slot of a placement that the next layer down sits in, named as a crumb, when the placement lists more than one
+ * (shown, or holding something): which side of a Split layout, say. A placement with one slot needs no words for it,
+ * as its content's rows in Layers have none.
+ */
+function slotCrumb(state: ProjectState, tree: NodeTree, owner: OwnerRef, placementId: string, childId: string): Crumb | null {
+  const n = own(tree.nodes, placementId);
+  if (n?.kind !== 'instance') return null;
+  const at = findParent(tree, childId);
+  if (at?.parentId !== placementId || at.slot === undefined) return null;
+  const def = own(state.components, n.definitionId);
+  const placed =
+    def?.kind === 'managed' && def.tree ? new Set(Object.values(def.tree.nodes).flatMap((x) => (x.kind === 'slot' ? [x.slot] : []))) : null;
+  const listed = Object.keys(def?.slots ?? {}).filter((k) => !placed || placed.has(k) || (n.slots?.[k]?.length ?? 0) > 0);
+  if (listed.length < 2) return null;
+  return slotTargetCrumb(state, owner, placementId, at.slot);
+}
+
+/** A slot as a crumb: its name, and what it is a place for content in. */
+function slotTargetCrumb(state: ProjectState, owner: OwnerRef, placementId: string, slot: string): Crumb {
+  const placement: ElementRef = { owner, instancePath: [], nodeId: placementId };
+  const p = placedSlot(state, { ...placement, slot });
+  const label = p?.label ?? slot;
+  const tree = treeFor(state, owner);
+  const node = tree ? own(tree.nodes, placementId) : undefined;
+  const name = node && tree ? layerLabel(state, tree, node, undefined).label : 'Component';
+  return {
+    label,
+    full: `${label}, a place for content in ${name}`,
+    ref: { ...placement, slot },
+    target: { owner, parentId: placementId, slot }
+  };
+}
+
+/**
+ * The path to a slot picked in Layers as where Insert puts the next thing (#6066): the page, the layers holding the
+ * placement, the placement, then the slot itself, so the destination is named outside Layers too.
+ */
+export function slotTargetPath(state: ProjectState, t: { owner: OwnerRef; parentId: string; slot: string }): Crumb[] {
+  const placement: ElementRef = { owner: t.owner, instancePath: [], nodeId: t.parentId };
+  const out = breadcrumb(state, placement);
+  out.push(slotTargetCrumb(state, t.owner, t.parentId, t.slot));
+  return out;
 }
 
 /** The nodes above `nodeId` in a tree, outermost first (the tree's roots included, `nodeId` not), each with how
@@ -1253,12 +1301,18 @@ export function breadcrumb(state: ProjectState, ref: ElementRef): Crumb[] {
   };
   const ownerTree = treeFor(state, ref.owner);
   const anchor = ref.instancePath[0] ?? ref.nodeId;
-  // While a component is edited everywhere, its first crumb is the component's overview and the next its root.
-  if (ownerTree)
-    for (const a of ancestorsIn(ownerTree, anchor))
+  // While a component is edited everywhere, its first crumb is the component's overview and the next its root. A
+  // placement with several slots is followed by the one the path goes down through (#6066).
+  if (ownerTree) {
+    const above = ancestorsIn(ownerTree, anchor);
+    for (const [i, a] of above.entries()) {
       out.push(
         crumb({ owner: ref.owner, instancePath: [], nodeId: a.id, ...(ref.instancePath.length ? {} : itemsFor(ref.itemPath, a.outside)) })
       );
+      const side = slotCrumb(state, ownerTree, ref.owner, a.id, above[i + 1]?.id ?? anchor);
+      if (side) out.push(side);
+    }
+  }
   for (let i = 0; i < ref.instancePath.length; i++) {
     // A component placed inside another is reachable as that one's part, and only when it is one.
     const boundary: ElementRef = { owner: ref.owner, instancePath: ref.instancePath.slice(0, i), nodeId: ref.instancePath[i] };

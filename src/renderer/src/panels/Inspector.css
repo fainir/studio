@@ -860,6 +860,31 @@
     font-size: 12px;
     line-height: 1.5;
   }
+  /* A slot of a placement, selected on the canvas or picked in Layers for Insert (#652, #6066): what it is for, and
+     while picked, that the next thing added goes there, with the way to Insert beside it. */
+  .insp-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px 14px;
+  }
+  .insp-slot-target {
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+    border: 1px dashed var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+  .insp-slot-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .insp-slot-actions .btn svg {
+    width: 14px;
+    height: 14px;
+  }
   /* A theme component previewed over the canvas (#5236): what it offers, read-only. */
   .insp-component-preview > .insp-note {
     padding: 10px 14px 0;

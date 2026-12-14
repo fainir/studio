@@ -9,14 +9,16 @@ import {
   Handshake,
   Lock,
   Pencil,
+  SquareDashed,
   SquarePen,
   TriangleAlert,
   Wrench
 } from 'lucide-react';
 import { Tooltip } from '../components/Tooltip';
-import { setState, useStore } from '../store';
+import { selectSlot, setState, useStore } from '../store';
 import { refKey } from '@shared/types';
-import { breadcrumb, inDefinition, type Crumb } from '@shared/model';
+import { breadcrumb, inDefinition, slotTargetPath, type Crumb } from '@shared/model';
+import { slotTargetHolds } from '@shared/slot-target';
 import { isRemoteOpening } from '@shared/remote-snapshot';
 import { pageCanvasCovered } from '../lib/asset-view';
 import { groupCount, liveGroup } from '../lib/actions';
@@ -132,9 +134,11 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
   }, [folded, pathKey]);
   // Selecting a crumb can shorten the path under the focused button: keep focus on the path's current item,
   // or, when the page itself was chosen and the path is gone, on the page preview.
-  const select = (ref: Crumb['ref']) => {
+  const select = (c: Crumb) => {
     const nav = navRef.current;
-    setState({ selection: ref });
+    // A slot on the way is picked for Insert, as its row in Layers is; anything else is selected.
+    if (c.target) selectSlot({ ...c.target });
+    else setState({ selection: c.ref });
     requestAnimationFrame(() => {
       const active = document.activeElement;
       if (!nav || !(nav.contains(active) || !active || active === document.body)) return;
@@ -146,15 +150,16 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
   parentRows.current = hidden.map((h, i): MenuItem => ({
     id: h.ref ? refKey(h.ref) : String(i),
     label: h.label,
-    icon: h.component ? <Component /> : undefined,
+    icon: h.component ? <Component /> : isSlotCrumb(h) ? <SquareDashed /> : undefined,
     hint: h.component === 'custom' ? 'Custom' : undefined,
-    onSelect: () => select(h.ref)
+    onSelect: () => select(h)
   }));
   return (
     <>
       <nav
         className="crumbs grow"
-        aria-label="Selected element"
+        // A path ending at a slot picked for Insert leads to where the next thing goes, not to a selection.
+        aria-label={crumbs[crumbs.length - 1]?.target ? 'Where Insert adds' : 'Selected element'}
         ref={navRef}
         onFocus={(e) => (focused.current = e.target as HTMLElement)}
         // Focus moved on (a click elsewhere, a Tab out) rather than its item folding away.
@@ -173,10 +178,12 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
                     className={crumbClass(c)}
                     aria-current={i === shown.length - 1 ? 'location' : undefined}
                     aria-label={c.full !== c.label ? c.full : undefined}
-                    onClick={() => select(c.ref)}
+                    onClick={() => select(c)}
                   >
-                    {/* A placed component's boundary, plum when it was made in this project. */}
+                    {/* A placed component's boundary, plum when it was made in this project; a place for content
+                        its dashed square, as in Layers (#6066). */}
                     {c.component && <Component className="crumb-mark" aria-hidden="true" />}
+                    {isSlotCrumb(c) && <SquareDashed className="crumb-mark" aria-hidden="true" />}
                     {i === shown.length - 1 ? named(c, crumbs.length - 1) : c.label}
                   </button>
                 </Tooltip>
@@ -216,6 +223,7 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
                 tabIndex={-1}
               >
                 {c.component && <Component className="crumb-mark" />}
+                {isSlotCrumb(c) && <SquareDashed className="crumb-mark" />}
                 {named(c, i)}
               </button>
             </li>
@@ -228,11 +236,16 @@ function SelectionPath({ crumbs, count }: { crumbs: Array<Crumb & { def?: boolea
   );
 }
 
+/** A slot in the path, picked for Insert or selected by its empty box on the page: marked as Layers marks it (#6066). */
+const isSlotCrumb = (c: Crumb) => !!c.target || c.ref?.slot !== undefined;
+
 export function StatusBar() {
   const snap = useStore((s) => s.snapshot);
   const runtime = useStore((s) => s.runtime);
   const selection = useStore((s) => s.selection);
   const layerSet = useStore((s) => s.layerSet);
+  // A slot picked in Layers for Insert has a path too, ending at the slot (#6066).
+  const slotTarget = useStore((s) => s.slotTarget);
   const pageId = useStore((s) => s.pageId);
   const dev = useStore((s) => !!s.settings?.developerMode);
   // Development theme folders named at launch (#3781): said in the bar for as long as they are loaded.
@@ -304,7 +317,9 @@ export function StatusBar() {
       : [{ label: def.name, full: def.name, ref: null, def: true }]
     : selection && !stylesOpen && !covered
       ? breadcrumb(snap.state, selection)
-      : [];
+      : !selection && slotTarget && !stylesOpen && !covered && slotTargetHolds(snap.state, slotTarget)
+        ? slotTargetPath(snap.state, slotTarget)
+        : [];
   // Several layers selected together in Layers: the path is the selection's, and the count says the rest come too.
   const picked = crumbs.length ? liveGroup({ snapshot: snap, selection, layerSet, pageId, definitionMode }) : null;
   const openHealth = () => setState({ modal: { kind: 'health' } });

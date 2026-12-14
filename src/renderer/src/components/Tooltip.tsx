@@ -321,8 +321,9 @@ export function Tooltip({
   side?: Side;
   /** Along that side: `start` for a control taller than the bubble whose grip is at its top (a pane's seam). */
   align?: Align;
-  /** From the control's edge: past a band the control sits in (the rail). */
-  offset?: number;
+  /** From the control's edge: past a band the control sits in (the rail). Asked as it opens, and as it is drawn again,
+   *  when it depends on where the control is: past the edge of the panel a row's name sits in, clear of the row. */
+  offset?: number | ((control: HTMLElement) => number);
   /** Asked as it opens, and as it is drawn again: how far along that side from where `align` puts it, past a bar beside the control. */
   alignOffset?: (control: HTMLElement) => number;
   /** Asked as it would open: true keeps it shut. */
@@ -383,7 +384,7 @@ function Shown({
   state?: string;
   side: Side;
   align: Align;
-  offset: number;
+  offset: number | ((control: HTMLElement) => number);
   alignOffset?: (control: HTMLElement) => number;
   skip?: (control: HTMLElement) => boolean;
   silent?: boolean;
@@ -408,6 +409,7 @@ function Shown({
   /** With a selector: the words cut short as it opened, said whole in the label's place. */
   const [cutText, setCutText] = useState('');
   const [along, setAlong] = useState(0);
+  const [apart, setApart] = useState(typeof offset === 'number' ? offset : 6);
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
   // Radix types its trigger as a button; the control can be any element that takes focus.
@@ -515,6 +517,7 @@ function Shown({
   // Asked again at each draw while it is up: what it keeps clear of can move under it (a panel resized from the keyboard).
   useEffect(() => {
     if (shownNow && alignOffset && trigger.current) setAlong(alignOffset(trigger.current));
+    if (shownNow && typeof offset === 'function' && trigger.current) setApart(offset(trigger.current));
   });
 
   const change = (next: boolean) => {
@@ -532,6 +535,7 @@ function Shown({
       setCut(isCut);
       setCutText(el ? cutWords(el) : '');
       setAlong((el && alignOffset?.(el)) || 0);
+      setApart(typeof offset === 'function' ? (el && offset(el)) || 6 : offset);
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || popupOpen(el)) return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
@@ -635,7 +639,7 @@ function Shown({
           className={className ? `tip ${className}` : 'tip'}
           side={side}
           align={align}
-          sideOffset={offset}
+          sideOffset={typeof offset === 'function' ? apart : offset}
           alignOffset={along}
           collisionPadding={8}
           aria-hidden
