@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
@@ -58,7 +58,8 @@ const BRIDGE = `
     },
     fontLibraryPreview: async (ref, text) => {
       window.previews.push([ref.id, text ?? null]);
-      return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)), weight: '400' }], facts: window.previewFacts?.[ref.id] ?? { weights: '400', italic: false, license: 'OFL-1.1' }, missing: '', partial: false };
+      if (window.previewFails) return { ok: false, message: 'The preview could not be downloaded.' };
+      return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)), weight: '400' }], facts: window.previewFacts?.[ref.id] ?? { weights: '400', italic: false, license: 'OFL-1.1' }, missing: text ? (window.previewMissing ?? '') : '', partial: false };
     },
     fontsourceFamilies: async () => ({ ok: true, families: [
       { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true, weights: [400], variable: true },
@@ -290,6 +291,85 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     // Clear keeps a target of its own.
     await clear.click();
     expect(await words.inputValue()).toBe('');
+  });
+
+  it('keeps the preview words field, Clear and the fallback warning in view while the specimen grows (#5987)', async () => {
+    await open();
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await page.addStyleTag({ content: appCss('panels/AssetsPanel.css') });
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Font library' });
+    await dialog.getByRole('button', { name: /^Work Sans/ }).click();
+    const words = dialog.getByRole('textbox', { name: 'Preview text' });
+    const pane = dialog.locator('[data-font-library-preview]');
+    const sample = dialog.locator('[data-font-library-sample]');
+    await sample.waitFor();
+    /** Each is wholly inside the preview pane, with the pane never scrolled to get it there. */
+    const inPane = async (...items: Locator[]) => {
+      const box = (await pane.boundingBox())!;
+      for (const item of items) {
+        const b = (await item.boundingBox())!;
+        expect(b.y).toBeGreaterThanOrEqual(box.y - 0.5);
+        expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
+      }
+      expect(await pane.evaluate((el) => (el as unknown as { scrollTop: number }).scrollTop)).toBe(0);
+    };
+    const clear = dialog.getByRole('button', { name: 'Clear preview text' });
+    const sentence = 'Clay, colour and fire. An evening with the potters of Bridge Studio and the neighbours who use our kiln.';
+    await words.click();
+    for (const phrase of sentence.match(/\S+\s*/g)!) {
+      await words.pressSequentially(phrase);
+      await inPane(words, clear);
+    }
+    await words.press('Backspace');
+    await inPane(words, clear);
+    // A long paste the family cannot draw: the warning is read beside the field, and the specimen scrolls.
+    const japanese = 'ぼくたちの工房では、土と色と火を楽しむ夕べを開きます。'.repeat(7).slice(0, 167);
+    await page.evaluate(`window.previewMissing = ${JSON.stringify([...new Set(japanese)].slice(0, 12).join(''))}`);
+    await words.fill(japanese);
+    const warning = dialog.locator('.font-library-missing');
+    await warning.waitFor();
+    await inPane(words, clear, warning);
+    const specimen = pane.locator('.font-library-specimen');
+    expect(
+      await specimen.evaluate((el) => {
+        const s = el as unknown as { scrollHeight: number; clientHeight: number };
+        return s.scrollHeight - s.clientHeight;
+      })
+    ).toBeGreaterThan(0);
+    // App zoom leaves less than the pane's parts need, side by side and then stacked: the field and Clear still show.
+    for (const size of [
+      { width: 733, height: 467 },
+      { width: 629, height: 400 }
+    ]) {
+      await page.setViewportSize(size);
+      await words.fill('');
+      // Stacked, the dialog's body scrolls: it is scrolled to the family shown, as someone reading it would be.
+      await pane.evaluate((el) => (el as unknown as { scrollIntoView(): void }).scrollIntoView());
+      await words.pressSequentially('Bridge');
+      await words.fill(japanese);
+      await warning.waitFor();
+      const body = (await dialog.locator('.modal-body').boundingBox())!;
+      for (const item of [words, clear]) {
+        const b = (await item.boundingBox())!;
+        expect(b.y).toBeGreaterThanOrEqual(body.y - 0.5);
+        expect(b.y + b.height).toBeLessThanOrEqual(body.y + body.height + 0.5);
+      }
+    }
+    // Where the field holds to the body's edge only while there are words to grow: not over Try again, nor off a window
+    // the dialog is taller than.
+    const held = () =>
+      pane
+        .locator('.font-library-editor')
+        .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { position: string } }).getComputedStyle(el).position);
+    expect(await held()).toBe('sticky');
+    await page.setViewportSize({ width: 629, height: 300 });
+    expect(await held()).toBe('static');
+    await page.setViewportSize({ width: 629, height: 400 });
+    await page.evaluate('window.previewFails = true');
+    await dialog.getByRole('button', { name: /^Outfit/ }).click();
+    await dialog.getByRole('button', { name: 'Try again' }).waitFor();
+    expect(await held()).toBe('static');
   });
 
   it('narrows the list by kind of font, previews the author’s own words, and knows the shipped and theme families (#2329)', async () => {
