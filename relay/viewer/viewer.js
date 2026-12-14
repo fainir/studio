@@ -2353,8 +2353,7 @@ function fitBar() {
     root.dataset.measuring = 'true';
     delete root.dataset.compact;
     const titleBox = /** @type {HTMLElement} */ (ui.title.closest('.bar-title'));
-    compact =
-      ui.title.clientWidth < Math.min(ui.title.scrollWidth, TITLE_ROOM) || titleBox.scrollWidth > titleBox.clientWidth;
+    compact = ui.title.clientWidth < Math.min(ui.title.scrollWidth, TITLE_ROOM) || titleBox.scrollWidth > titleBox.clientWidth;
     delete root.dataset.measuring;
   } else barFitted = '';
   if (compact) root.dataset.compact = 'true';

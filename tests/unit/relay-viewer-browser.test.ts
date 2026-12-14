@@ -77,9 +77,7 @@ interface Scene {
 }
 
 /** A room, its host serving `site`, and a guest's tab open on the invite link; `init` runs first in each of its pages. */
-async function scene(
-  options: { site?: Site; duration?: '2h' | '30m'; init?: string; projectName?: string } = {}
-): Promise<Scene> {
+async function scene(options: { site?: Site; duration?: '2h' | '30m'; init?: string; projectName?: string } = {}): Promise<Scene> {
   const room = await openRoom(relay, { projectName: options.projectName ?? 'Acme Bakery', duration: options.duration });
   const site =
     options.site ??
