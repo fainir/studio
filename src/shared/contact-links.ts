@@ -170,7 +170,7 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   const joined = '[\\s\\u00a0]*[.\\-/\\u2010-\\u2014]?[\\s\\u00a0]*';
   // Before it, digits with brackets or separators between (a country code, "+44 (0)20 …") make it part of a longer one.
   const re = new RegExp(
-    `(?<![\\p{L}\\p{N}_+]|\\p{N}[\\s\\u00a0.\\-/\\u2010-\\u2014()]*)${plus}${[...digits].join(GAP)}(?!${joined}\\p{N}|[\\p{L}_])`,
+    `(?<![\\p{L}\\p{N}_+]|\\p{N}[\\s\\u00a0.\\-/\\u2010-\\u2014()]*|\\+[\\s\\u00a0]*)${plus}${[...digits].join(GAP)}(?!${joined}\\p{N}|[\\p{L}_])`,
     'gu'
   );
   const found = [...text.matchAll(re)];

@@ -440,12 +440,44 @@ function mapWrites(
  * `visit` returns the spot's new value, or undefined to leave it; the properties that change are returned with their
  * new values, each a copy, and nothing is written.
  */
+/** A design's words and the link each shows them with: its own properties, an object's fields, a list's item fields. */
+interface Pairing {
+  props: Map<string, string>;
+  objects: Map<string, Map<string, string>>;
+  lists: Map<string, Map<string, string>>;
+}
+
+/** The pairs' text to link, from every pair: a text shown with two links, or a link two texts share, belongs to none. */
+const linksOf = (pairs: Array<{ text: string; link: string }>) =>
+  new Map(pairs.filter((p) => pairs.filter((q) => q.text === p.text || q.link === p.link).length === 1).map((p) => [p.text, p.link]));
+
+/**
+ * A design's pairing, read once per change (`cache`, by the design's ID). A code component's list pairs only when it is
+ * a theme's own design, as with its own properties (propLinkPairs): a project's hand-written Svelte keeps its words.
+ */
+function pairingOf(def: ComponentDefinition, cache?: Map<string, Pairing>): Pairing {
+  const known = cache?.get(def.id);
+  if (known) return known;
+  const out: Pairing = { props: new Map(propLinkPairs(def).map((p) => [p.text, p.link])), objects: new Map(), lists: new Map() };
+  const read = !!def.tree || def.owner === 'theme';
+  for (const [prop, schema] of Object.entries(def.properties)) {
+    if (schema.type === 'object') out.objects.set(prop, linksOf(propLinkPairs(def, { object: prop })));
+    else if (schema.type === 'list' && read) {
+      const shared = itemSharedTexts(def, prop);
+      out.lists.set(prop, linksOf(itemLinkPairs(def, prop, true).filter((p) => !shared.has(p.text))));
+    }
+  }
+  cache?.set(def.id, out);
+  return out;
+}
+
 function visitNode(
   state: ProjectState,
   owner: OwnerRef,
   node: InstanceNode,
   visit: (spot: Spot) => unknown,
-  routing: FormDestinationLookup = formDestinationLookup(state)
+  routing: FormDestinationLookup = formDestinationLookup(state),
+  pairs?: Map<string, Pairing>
 ): Write[] {
   const writes: Write[] = [];
   const put = (prop: string, value: unknown) => writes.push({ owner, node, prop, value });
@@ -457,10 +489,8 @@ function visitNode(
   // A map's place follows the site's as a whole (see mapWrites), never its address alone.
   const map = isMap(def);
   // A button's words and its destination, each a property of the design's own or two fields of a list's item.
-  const linkOf = new Map(propLinkPairs(def).map((p) => [p.text, p.link]));
-  /** The pairs' text to link, from every pair: a text shown with two links, or a link two texts share, belongs to none. */
-  const linksOf = (pairs: Array<{ text: string; link: string }>) =>
-    new Map(pairs.filter((p) => pairs.filter((q) => q.text === p.text || q.link === p.link).length === 1).map((p) => [p.text, p.link]));
+  const pairing = pairingOf(def, pairs);
+  const linkOf = pairing.props;
   const shownAt = (prop: string) => {
     const schema = def.properties[prop];
     return Object.hasOwn(node.props, prop) && node.props[prop] !== undefined ? node.props[prop] : schema?.default;
@@ -486,7 +516,7 @@ function visitNode(
       // An object handed in from the design around it is that design's to change.
       if (!isRecord(value) || isBinding(value)) continue;
       const base = isRecord(schema.default) ? schema.default : {};
-      const fieldLinkOf = linksOf(propLinkPairs(def, { object: prop }));
+      const fieldLinkOf = pairing.objects.get(prop) ?? new Map<string, string>();
       const shownField = (field: string) =>
         Object.hasOwn(value, field) ? value[field] : Object.hasOwn(base, field) ? base[field] : schema.fields[field]?.default;
       let copy: Record<string, unknown> | null = null;
@@ -515,8 +545,7 @@ function visitNode(
           ? (schema.default as ListItem[])
           : null;
       if (!items) continue;
-      const shared = itemSharedTexts(def, prop);
-      const itemLinkOf = linksOf(itemLinkPairs(def, prop, true).filter((p) => !shared.has(p.text)));
+      const itemLinkOf = pairing.lists.get(prop) ?? new Map<string, string>();
       let copy: ListItem[] | null = null;
       items.forEach((item, i) => {
         if (!isRecord(item)) return;
@@ -608,6 +637,8 @@ function planSwaps(
   const moved = !!place && placeChanged(place.before, place.after);
   if (!swaps.length && !moved) return plan;
   const routing = formDestinationLookup(state);
+  // Each design's pairing, read once for the whole change.
+  const pairs = new Map<string, Pairing>();
   // A part of the site's place cleared (its address, or its position) leaves every map where it is, as with any
   // detail cleared: each keeps the place it shows, as its own from then on.
   const cleared = !!place && ((!!place.before.address && !place.after.address) || (!!place.before.latitude && !place.after.latitude));
@@ -646,7 +677,10 @@ function planSwaps(
       node,
       (found) => {
         if (refused.problem) return undefined;
-        const spot = found.linkAt && keptLinks.has(keepKey('telephone', found.linkAt.key)) ? { ...found, link: undefined } : found;
+        // A text that is a detail whole (hours that mention the number) follows that detail, never the number inside it.
+        const whole = swaps.some((s) => [...s.from, s.to].some((f) => shows(s.detail, found.kind, found.value, f)));
+        const spot =
+          whole || (found.linkAt && keptLinks.has(keepKey('telephone', found.linkAt.key))) ? { ...found, link: undefined } : found;
         for (const s of swaps) {
           if (spot.kind === 'link' && !linkable(s.detail)) continue;
           const k = keepKey(s.detail, spot.key);
@@ -683,7 +717,8 @@ function planSwaps(
         }
         return undefined;
       },
-      routing
+      routing,
+      pairs
     );
     if (refused.problem) return { problem: refused.problem };
     plan.writes.push(...writes);
@@ -794,6 +829,8 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
     return spot.itemId !== undefined || spot.field === undefined || !isRecord(v) || Object.hasOwn(v, spot.field);
   };
   const routing = formDestinationLookup(state);
+  // Each design's pairing, read once for the whole change.
+  const pairs = new Map<string, Pairing>();
   // Placed but not yet in its tree, so it is visited on its own; `tooLong` collects the details a field has no room for.
   const fill = (swaps: readonly DetailSwap[], tooLong?: Set<BusinessDetail>) =>
     visitNode(
@@ -803,7 +840,8 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
       (found) => {
         if (own(found)) return undefined;
         // Words beside a link the insert gives keep their number, as the link keeps its own.
-        const spot = found.linkAt && own(found.linkAt) ? { ...found, link: undefined } : found;
+        const whole = swaps.some((s) => s.from.some((f) => shows(s.detail, found.kind, found.value, f)));
+        const spot = whole || (found.linkAt && own(found.linkAt)) ? { ...found, link: undefined } : found;
         for (const s of swaps) {
           if (spot.kind === 'link' && !linkable(s.detail)) continue;
           if (!s.from.some((f) => shows(s.detail, spot.kind, spot.value, f, spot.link))) continue;
@@ -817,7 +855,8 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
         }
         return undefined;
       },
-      routing
+      routing,
+      pairs
     );
   // A detail some field has no room for keeps its samples everywhere in the section, its links too; the others fill.
   const tooLong = new Set<BusinessDetail>();
@@ -830,6 +869,8 @@ export function detailPlaces(state: ProjectState, only?: { owner: OwnerRef; node
   const site = detailTexts(state.site);
   const out: DetailPlace[] = [];
   const routing = formDestinationLookup(state);
+  // Each design's pairing, read once for the whole change.
+  const pairs = new Map<string, Pairing>();
   for (const { owner, where, node } of nodesOf(state, only)) {
     const kept = keptOf(node);
     // A map that shows the site's place shows its address, and changes with it.
@@ -879,7 +920,8 @@ export function detailPlaces(state: ProjectState, only?: { owner: OwnerRef; node
         }
         return undefined;
       },
-      routing
+      routing,
+      pairs
     );
   }
   return out;

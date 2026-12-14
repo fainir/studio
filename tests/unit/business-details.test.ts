@@ -168,6 +168,14 @@ describe('the site’s business details on its pages', () => {
     expect(action(dashed)).toEqual(['Call +27 21 555 0150', { type: 'tel', target: '+27215550150' }]);
   });
 
+  it('lets a button’s words that are a detail whole follow that detail, not the number inside them (#6075)', () => {
+    const note = 'By appointment, call 202-555-0142';
+    let s = apply(business(), identity({ kind: 'LocalBusiness', telephone: '202-555-0142', hoursNote: note }));
+    s = apply(s, ...callAction(s, note, '2025550142'));
+    s = apply(s, identity({ telephone: '+44 20 7946 0018', hoursNote: 'Closed for renovations' }));
+    expect(action(s)).toEqual(['Closed for renovations', { type: 'tel', target: '+442079460018' }]);
+  });
+
   it('leaves a call button’s words the new number has no room in, and still saves (#6075)', () => {
     let s = business();
     s = apply(s, ...callAction(s, 'Call +1 555 0134', '+15550134'));

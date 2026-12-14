@@ -269,7 +269,9 @@ export function propLinkPairs(
       if (bindingUses(def.tree.nodes, whole).size)
         for (const p of [...shown]) shown.push({ text: p.text, link: `${OTHER}whole`, blocked: true });
     }
-  } else if (def.kind === 'code' && object === undefined) {
+  } else if (def.kind === 'code' && object === undefined && def.owner === 'theme') {
+    // Only a theme's own designs, whose markup SiteOrigin ships and tests: what a project's hand-written Svelte shows
+    // can't be told from its source, so its labels are left as they were.
     const links = codeItemLinks(def.source ?? '', PROPS);
     shown.push(...links);
     // The editor's marker names every text a code component shows; one on a tag read above as no link (a plain <a>, a
@@ -563,11 +565,9 @@ function readTag(src: string, from: number): { attrs: Map<string, string> | null
     for (; i < src.length; i++) {
       const c = src[i];
       if (c === '"' || c === "'" || c === '`') {
-        // To the quote that closes the string, past escaped ones.
-        let q = i + 1;
-        while (q < src.length && src[q] !== c) q += src[q] === '\\' ? 2 : 1;
+        const q = src.indexOf(c, i + 1);
         // Unclosed to the end: nothing after it is read again.
-        if (q >= src.length) return ((i = src.length), null);
+        if (q < 0) return ((i = src.length), null);
         i = q;
       } else if (c === '{') depth++;
       else if (c === '}' && --depth === 0) return src.slice(start + 1, i++);
@@ -581,12 +581,7 @@ function readTag(src: string, from: number): { attrs: Map<string, string> | null
     if (src.startsWith('/>', i)) return { attrs: null, end: i + 2 };
     // The `{link}` shorthand is `link={link}`; a spread could set anything, so a tag with one reads as nothing.
     if (src[i] === '{') {
-      // A spread could set the link: it is kept as `...`, so the tag pairs nothing but its marked words still count.
-      if (/^\{\s*\.\.\./.test(src.slice(i, i + 20))) {
-        if (expression() === null) return { attrs: null, end: i };
-        attrs.set('...', '');
-        continue;
-      }
+      if (/^\{\s*\.\.\./.test(src.slice(i, i + 20))) return { attrs: null, end: i + 1 };
       const v = expression();
       const short = v === null ? null : /^\s*([A-Za-z_$][\w$]*)\s*$/.exec(v);
       if (!short || attrs.has(short[1])) return { attrs: null, end: i };

@@ -311,6 +311,8 @@ describe('numbers among a button’s words (#6075)', () => {
       ['Call +1 555 0134 (24/7)', '+1 555 0134'],
       ['Call +1 555 0134, 09.00-17.00', '+1 555 0134'],
       ['Call reception', '+49 30/1234567'],
+      // A + before the digits, even spaced, makes it a longer number.
+      ['Call + 1 202 555 0142', '1 202 555 0142'],
       // Digits inside a word are part of it.
       ['Call reception for SKU ABC5550142XYZ', '5550142']
     ])
@@ -569,6 +571,8 @@ describe('contact details keep their link with the visible address or number', (
     const code = (source: string) => ({ ...shipped, source: PROPS + source }) as ComponentDefinition;
     const marked = `<SoLink link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`;
     expect(propLinkPairs(code(marked))).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    // A project's own hand-written component keeps its words: what its markup shows can't be told from its source.
+    expect(propLinkPairs({ ...code(marked), owner: 'project' } as ComponentDefinition)).toEqual([]);
     // Foundation's shorthand for a property named as the attribute, `{link}`, is that property.
     const linked = { ...shipped, properties: { ...shipped.properties, link: shipped.properties.actionLink } } as ComponentDefinition;
     expect(
