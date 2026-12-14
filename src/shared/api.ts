@@ -5138,8 +5138,13 @@ export interface BuilderApi {
      * One face of a font of the open project's theme, by its CSS family, for Site styles to draw it in itself (#4528):
      * its upright file for basic Latin, drawing the normal weight where it can. Null when the project has moved on
      * (`opening`), the theme has no such font, or its file can't be read.
+     * `on` names the theme release the editor shows, whose file is read.
      */
-    themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null>;
+    themeFontFace(
+      family: string,
+      opening: string,
+      on: { site: { themeId: string }; themeLock?: { theme?: { id: string; version: string; digest?: string } } }
+    ): Promise<{ bytes: Uint8Array; weight: string } | null>;
     /**
      * What a font family's files offer (#4527): each face's OpenType features and variable axes, the project's own
      * files and the theme's. Null when the family has no files the site loads (a system font), or the project in

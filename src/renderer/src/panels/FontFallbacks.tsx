@@ -15,7 +15,7 @@ import {
 import { installedFonts } from '@catalogue/fonts';
 import { DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
-import { usePreviewStack, useThemeFontAliases } from '../lib/editor-fonts';
+import { usePreviewStack } from '../lib/editor-fonts';
 
 /** Generic families: a kind of face each device fills with its own font. */
 const GENERIC_FAMILIES: ReadonlyArray<{ entry: string; label: string }> = [
@@ -115,7 +115,6 @@ export function FontFallbacks({
   const shown = usePreviewStack();
   const theme = installedFonts(state);
   const themeFamily = (entry: string) => theme.find((f) => stackEntryKey(`'${f.family}'`) === stackEntryKey(entry));
-  const themeAlias = useThemeFontAliases(fallbacks.flatMap((e) => themeFamily(e)?.family ?? []));
 
   useEffect(() => {
     const want = refocus.current;
@@ -172,12 +171,6 @@ export function FontFallbacks({
   const offered = [...generic, ...own, ...themes, ...system];
   const anyFits = offered.some((f) => fits(f.entry));
 
-  /** The family an entry is drawn in: the project's own file, the theme's once its face is here, else the system's. */
-  const face = (entry: string) => {
-    const t = themeFamily(entry);
-    const alias = t && themeAlias(t.family);
-    return alias ? `${alias}, ${entry}` : shown(entry);
-  };
   const onKey = (e: KeyboardEvent<HTMLLIElement>, i: number) => {
     if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
     e.preventDefault();
@@ -252,10 +245,10 @@ export function FontFallbacks({
                     <GripVertical aria-hidden="true" />
                   </button>
                 </Tooltip>
-                <span className="font-fallback-sample" style={{ fontFamily: face(entry) }} aria-hidden="true">
+                <span className="font-fallback-sample" style={{ fontFamily: shown(entry) }} aria-hidden="true">
                   Aa
                 </span>
-                <span className="font-fallback-name" style={{ fontFamily: face(entry) }}>
+                <span className="font-fallback-name" style={{ fontFamily: shown(entry) }}>
                   {name}
                 </span>
                 <Tooltip label={i === 0 ? 'Already first' : 'Move up'}>

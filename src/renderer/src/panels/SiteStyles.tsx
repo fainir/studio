@@ -2471,7 +2471,7 @@ function ThemedSiteStyles() {
   // Layout groups whose sizes are shown as CSS, switched from the group's heading.
   const [cssGroups, setCssGroups] = useState<Set<string>>(() => new Set());
   const say = useCallback((text: string) => setSaid((prev) => (prev === text ? `${text} ` : text)), []);
-  // Samples are drawn in the project's imported files themselves, which the editor loads under names of its own.
+  // Samples are drawn in the project's imported files and its theme's fonts, which the editor loads under names of its own.
   const shownStack = usePreviewStack();
   if (!snap) return null;
   const st = snap.state;
@@ -4200,9 +4200,9 @@ function ThemedSiteStyles() {
                   {pairings.map((p) => (
                     <button key={p.id} className="ss-pairing" aria-pressed={pairing?.id === p.id} onClick={() => choosePairing(p)}>
                       <span className="ss-pairing-fonts">
-                        <span style={{ fontFamily: p.displayStack }}>{p.display}</span>
+                        <span style={{ fontFamily: shownStack(p.displayStack) }}>{p.display}</span>
                         <span className="faint"> + </span>
-                        <span style={{ fontFamily: p.bodyStack }}>{p.body}</span>
+                        <span style={{ fontFamily: shownStack(p.bodyStack) }}>{p.body}</span>
                       </span>
                       <span className="ss-pairing-note">{p.note}</span>
                       {/* The pair in use is marked as a chosen card is everywhere in the app: a ring and a check, never the fill alone. */}

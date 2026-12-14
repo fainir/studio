@@ -10,9 +10,12 @@
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { FontCoverage } from '@shared/font-scripts';
-import { FAMILY_KEYWORDS, fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
+import { fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
+import { installedFonts } from '@catalogue/fonts';
+import { siteTheme, type OnTheme } from '@catalogue/index';
 import type { AssetRecord } from '@shared/types';
 import { api, useStore } from '../store';
+import { familyKey, previewStack } from './preview-stack';
 
 export interface EditorFontFile {
   status: 'loading' | 'ready' | 'failed';
@@ -41,8 +44,6 @@ const changed = () => {
   listeners.forEach((l) => l());
 };
 
-/** A family as CSS matches it: case folded, a run of spaces as one. */
-const familyKey = (family: string) => family.trim().replace(/\s+/g, ' ').toLowerCase();
 /**
  * The private name a family is drawn under in the editor: a plain CSS identifier, so FontFace and a style read it
  * alike whatever the family is called ("1984 Display" is not an identifier).
@@ -206,33 +207,6 @@ const subscribe = (l: () => void) => {
 };
 
 /**
- * A font stack as the editor draws it: every family the project imports is swapped for its private name, so the
- * sample shows the imported files. Everything else (installed and system fonts, generic keywords) stays as it is.
- * `imported` holds the imported families as `familyKey` gives them.
- */
-export function previewStack(stack: string, imported: ReadonlySet<string>): string {
-  if (!imported.size) return stack;
-  return stack
-    .split(',')
-    .map((part) => {
-      const bare = !/^\s*['"]/.test(part);
-      const name = familyKey(part.trim().replace(/^['"]|['"]$/g, ''));
-      if ((bare && FAMILY_KEYWORDS.has(name)) || !imported.has(name)) return part;
-      return `${part.startsWith(' ') ? ' ' : ''}${familyAlias(name)}`;
-    })
-    .join(',');
-}
-
-/** previewStack for the open project's imported families. */
-export function usePreviewStack(): (stack: string) => string {
-  const assets = useStore((s) => s.snapshot?.state.assets.assets);
-  return useMemo(() => {
-    const imported = new Set(Object.values(assets ?? {}).flatMap((a) => (isValidFontAsset(a) ? [familyKey(a.font!.family)] : [])));
-    return (stack: string) => previewStack(stack, imported);
-  }, [assets]);
-}
-
-/**
  * Theme fonts drawn in the editor (#4528), by project, theme and family. The editor never declares them (the canvas has
  * the generated site's rules), so a sample asks for one face of the family once, from the theme's pack, and draws in
  * it under a private name. Dropped with the project's own fonts when another project opens.
@@ -240,8 +214,8 @@ export function usePreviewStack(): (stack: string) => string {
 const themeFaces = new Map<string, { alias: string; status: 'loading' | 'ready' | 'failed'; face?: FontFace }>();
 let themeAliases = 0;
 
-async function loadThemeFace(key: string, at: string, family: string) {
-  const data = await api.project.themeFontFace(family, at).catch(() => null);
+async function loadThemeFace(key: string, at: string, family: string, on: OnTheme) {
+  const data = await api.project.themeFontFace(family, at, on).catch(() => null);
   const e = themeFaces.get(key);
   if (!e || opening !== at) return;
   if (!data) {
@@ -269,22 +243,32 @@ async function loadThemeFace(key: string, at: string, family: string) {
  * for once.
  */
 export function useThemeFontAliases(families: readonly string[]): (family: string) => string | null {
-  useSyncExternalStore(subscribe, () => version);
+  // A server snapshot too: a panel rendered to markup draws with these.
+  useSyncExternalStore(
+    subscribe,
+    () => version,
+    () => version
+  );
   const at = useStore((s) => s.snapshot?.workspaceKey ?? null);
   // The release too (#5351): a project that takes a newer release of its theme draws that release's faces.
-  const release = useStore((s) => s.snapshot?.state.themeLock?.theme?.digest ?? '');
   const themeId = useStore((s) => s.snapshot?.state.site.themeId ?? null);
+  const lock = useStore((s) => s.snapshot?.state.themeLock?.theme);
+  // And the loaded pack's own, which changes when a development theme is rebuilt under the same lock.
+  const pack = useStore((s) => (s.snapshot ? (siteTheme(s.snapshot.state).digest ?? '') : ''));
+  const release = `${lock?.digest ?? ''} ${pack}`;
   const keyOfFamily = (family: string) => `${at}\n${themeId}\n${release}\n${familyKey(family)}`;
   const wanted = families.map(familyKey).sort().join('\n');
   useEffect(() => {
     if (!at || !themeId || at !== opening || typeof document === 'undefined' || !document.fonts) return;
+    // Named in the request, so main reads this release's file whatever it has moved on to (#5906).
+    const on: OnTheme = { site: { themeId }, ...(lock ? { themeLock: { theme: lock } } : {}) };
     let added = false;
     for (const family of wanted ? wanted.split('\n') : []) {
       const key = `${at}\n${themeId}\n${release}\n${family}`;
       if (themeFaces.has(key)) continue;
       themeFaces.set(key, { alias: `__so-theme-${++themeAliases}`, status: 'loading' });
       added = true;
-      void loadThemeFace(key, at, family);
+      void loadThemeFace(key, at, family, on);
     }
     if (added) changed();
   }, [at, themeId, release, wanted]);
@@ -292,4 +276,17 @@ export function useThemeFontAliases(families: readonly string[]): (family: strin
     const e = themeFaces.get(keyOfFamily(family));
     return e?.status === 'ready' ? e.alias : null;
   };
+}
+
+/** previewStack for the open project's imported families and its theme's fonts (#5906). */
+export function usePreviewStack(): (stack: string) => string {
+  const assets = useStore((s) => s.snapshot?.state.assets.assets);
+  const site = useStore((s) => s.snapshot?.state.site);
+  const themeLock = useStore((s) => s.snapshot?.state.themeLock);
+  const imported = useMemo(
+    () => new Set(Object.values(assets ?? {}).flatMap((a) => (isValidFontAsset(a) ? [familyKey(a.font!.family)] : []))),
+    [assets]
+  );
+  const themeAlias = useThemeFontAliases(site ? installedFonts({ site, themeLock }).map((f) => f.family) : []);
+  return (stack: string) => previewStack(stack, (name) => (imported.has(name) ? familyAlias(name) : null), themeAlias);
 }

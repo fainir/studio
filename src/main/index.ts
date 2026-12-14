@@ -46,7 +46,7 @@ import { MAX_IMPORT_URL, POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import { variationSelection, variationStamp } from './project/session-adopt';
 import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
-import { findTheme, keptReleases, listThemes, themeRelease } from '@catalogue/index';
+import { findTheme, keptReleases, listThemes, themeRelease, type OnTheme } from '@catalogue/index';
 import { dropUnneededKept, keptReleaseFolders } from './packs/install-recovery';
 import { KEPT_GRACE_MS, keptReleasesToDrop } from './packs/kept-releases';
 import {
@@ -3121,8 +3121,10 @@ function registerIpc() {
   // Records whose pictures are downloaded as they land (#5394), checked against the contract's shape before they arrive.
   handle('project:importRecords', (request: unknown) => controller.importRecords(request as RecordImportRequest));
   handle('project:cancelRecordImport', (requestId: unknown) => controller.cancelRecordImport(String(requestId ?? '')));
-  handle('project:themeFontFace', (family: unknown, opening: unknown) =>
-    typeof family === 'string' && typeof opening === 'string' ? controller.themeFontFace(family.slice(0, 200), opening) : null
+  handle('project:themeFontFace', (family: unknown, opening: unknown, on: unknown) =>
+    typeof family === 'string' && typeof opening === 'string' && typeof (on as OnTheme | null)?.site?.themeId === 'string'
+      ? controller.themeFontFace(family.slice(0, 200), opening, on as OnTheme)
+      : null
   );
   handle('project:fontFile', (assetId: unknown, opening: unknown) =>
     typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null

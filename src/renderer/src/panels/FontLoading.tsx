@@ -4,7 +4,7 @@ import type { FontDisplay, ProjectState } from '@shared/types';
 import { FONT_DISPLAY_CHOICES, FONT_DISPLAYS, fontDisplayFor, fontDisplayKey, isFontDisplay, projectFontFamilies } from '@shared/fonts';
 import { installedFonts } from '@catalogue/fonts';
 import { DisclosureMark } from '../components/Disclosure';
-import { usePreviewStack, useThemeFontAliases } from '../lib/editor-fonts';
+import { usePreviewStack } from '../lib/editor-fonts';
 
 /** A web font family the site has: its CSS family, the name a person knows it by, and where it comes from. */
 interface WebFamily {
@@ -38,7 +38,6 @@ export function FontLoading({
   const id = useId();
   const families = webFontFamilies(state);
   const shown = usePreviewStack();
-  const themeAlias = useThemeFontAliases(families.filter((f) => f.from === 'theme').map((f) => f.family));
   if (!families.length) return null;
   const changed = families.filter((f) => fontDisplayFor(state.tokens, f.family) !== 'swap').length;
   return (
@@ -57,10 +56,9 @@ export function FontLoading({
         {families.map((f, i) => {
           const display = fontDisplayFor(state.tokens, f.family);
           const selectId = `${id}-${i}`;
-          const face = f.from === 'imported' ? shown(`'${f.family}'`) : (themeAlias(f.family) ?? `'${f.family}'`);
           return (
             <li className="font-loading-row" key={f.family}>
-              <label className="font-loading-name" htmlFor={selectId} style={{ fontFamily: face }}>
+              <label className="font-loading-name" htmlFor={selectId} style={{ fontFamily: shown(`'${f.family}'`) }}>
                 {f.name}
               </label>
               <select

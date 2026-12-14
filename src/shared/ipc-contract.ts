@@ -742,7 +742,7 @@ export const IPC = {
   ),
   'project:cancelRecordImport': ch('project.cancelRecordImport', str),
   'project:fontFile': ch('project.fontFile', str, str),
-  'project:themeFontFace': ch('project.themeFontFace', str, str),
+  'project:themeFontFace': ch('project.themeFontFace', str, str, obj),
   'project:fontTypography': ch('project.fontTypography', str, str),
   'project:addLibraryFont': ch('project.addLibraryFont', anything, str),
   'project:fontLibraryPreview': ch('project.fontLibraryPreview', anything, opt(str)),

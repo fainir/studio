@@ -63,7 +63,7 @@ import { createHash } from 'node:crypto';
 import { readAtMost } from '../regular-file';
 import { FONT_FAMILY_RE, isValidFontAsset } from '@shared/fonts';
 import { themeFontSampleFace } from '@catalogue/fonts';
-import { siteTheme, packFileDigest } from '@catalogue/index';
+import { siteTheme, packFileDigest, type OnTheme } from '@catalogue/index';
 import { readPackFile } from '../packs/files';
 import { LibraryImageReader } from '../project/library-image';
 import { perf, timed } from '../perf';
@@ -807,15 +807,16 @@ export class AssetCoordinator {
 
   /**
    * One face of a font of the open project's theme, by its CSS family (any case), for Site styles to draw it in itself
-   * (#4528). Only a file the theme's pack ships and was checked when it loaded is read. Null when the project has moved
-   * on (`opening`), the theme has no such font, or its file can't be read.
+   * (#4528). Only a file the theme's pack ships and was checked when it loaded is read. `on` is the release the editor
+   * shows, which may not be the one this process has moved on to, so the editor never keeps another release's file as
+   * that one's (#5906). Null when the project has moved on (`opening`), the theme has no such font, or its file can't
+   * be read.
    */
-  async themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null> {
-    const s = this.context.session;
-    if (!s || opening !== this.peers.lifecycle.workspaceKey) return null;
-    const theme = siteTheme(s.state);
-    const key = family.trim().toLowerCase();
-    const font = theme.fonts.find((f) => f.family.toLowerCase() === key);
+  async themeFontFace(family: string, opening: string, on: OnTheme): Promise<{ bytes: Uint8Array; weight: string } | null> {
+    if (!this.context.session || opening !== this.peers.lifecycle.workspaceKey) return null;
+    const theme = siteTheme(on);
+    const key = familyKey(family);
+    const font = theme.fonts.find((f) => familyKey(f.family) === key);
     const face = font && themeFontSampleFace(font);
     if (!face) return null;
     try {
