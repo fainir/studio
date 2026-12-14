@@ -93,7 +93,7 @@ import { contentJumpsOffered } from '../lib/collection-jumps';
 import { openCollectionPage, selectCollectionPage, showIndexSettings } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenu, shellMenus } from '@engine/tree';
 import { lockedAt } from '@engine/locks';
-import { pageLanguage } from '@shared/languages';
+import { pageLanguage, translationGroup } from '@shared/languages';
 import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
@@ -170,20 +170,33 @@ function saveFolded(dir: string, ids: ReadonlySet<string>) {
 }
 
 /**
- * Whether every word of `query` is in the page's title or address, or names its language (`mark`, on a site in more
- * than one).
+ * Whether every word of `query` is in the page's title or address, names its language (`mark`, on a site in more
+ * than one), or names a status the row shows (`status`: "draft", "needs review"), so "german draft" finds the German
+ * drafts (#5927).
  */
 function pageMatches(
   page: { title: string; route: string; menuLabels?: string[] } | undefined,
   query: string,
-  mark?: PageLanguageMark
+  mark?: PageLanguageMark,
+  status = ''
 ): boolean {
   if (!page) return false;
   const hay = fold([page.title, page.route, ...(page.menuLabels ?? [])].join(' '));
+  const said = fold(status);
   return fold(query)
     .split(/\s+/)
     .filter(Boolean)
-    .every((w) => hay.includes(w) || (!!mark && languageFound(mark, w)));
+    .every(
+      (w) =>
+        hay.includes(w) || (!!mark && languageFound(mark, w)) || (!!said && w.length >= 3 && said.split(' ').some((s) => s.startsWith(w)))
+    );
+}
+
+/** The statuses a page's row shows, as Find matches them (#5927). */
+function statusWords(state: ProjectState, id: string): string {
+  const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
+  if (!page) return '';
+  return [isDraftPage(state, page) && 'draft', translationsToReview(state, page).length > 0 && 'needs review'].filter(Boolean).join(' ');
 }
 
 /** Addresses are at most four levels deep, so a page four levels down cannot have pages inside it. */
@@ -849,7 +862,7 @@ export function PagesPanel() {
     if (!pageId || !(asked || changed)) return;
     const foldedAway = ancestorsOf(place, pageId).some((a) => folded.has(a));
     // A find that leaves the page out would hide it again, or (a page just made, such as a new translation) hide it already.
-    const found = !query || pageMatches(snap.state.pages[pageId], query, marks?.get(pageId));
+    const found = !query || pageMatches(snap.state.pages[pageId], query, marks?.get(pageId), statusWords(snap.state, pageId));
     if (!foldedAway && (found || !clearFind)) return;
     if (foldedAway) unfoldTo(pageId);
     if (!found) setQuery('');
@@ -904,7 +917,13 @@ export function PagesPanel() {
   const indexIds = selecting ? [] : [...indexes.keys()];
   const destinations = [...pageIds, ...indexIds];
   const pageFor = (id: string) => indexes.get(id) ?? st.pages[id];
-  const matches = finding ? new Set(destinations.filter((id) => pageMatches(pageFor(id), query, marks?.get(id)))) : null;
+  const matches = finding
+    ? new Set(destinations.filter((id) => pageMatches(pageFor(id), query, marks?.get(id), statusWords(st, id))))
+    : null;
+  // The pages behind another version of themselves: one button under Find shows just them (#5927).
+  const reviewCount = marks && !selecting ? pageIds.filter((id) => translationsToReview(st, st.pages[id]).length > 0).length : 0;
+  // The open page's other versions, marked in their rows wherever their language puts them (#5927).
+  const openGroup = openId && Object.hasOwn(st.pages, openId) ? translationGroup(st.pages[openId]) : undefined;
   const context = matches ? new Set([...matches].flatMap((id) => ancestorsOf(place, id)).filter((id) => !matches.has(id))) : null;
   const findRows = matches ? order.filter((id) => matches.has(id) || context!.has(id)) : null;
   // A find folds as the outline does, on its own marks.
@@ -1603,10 +1622,23 @@ export function PagesPanel() {
    * A folder's row (#5315): the address that pages sharing a folder with no page at it are drawn under. It folds and
    * unfolds them like a page's subpages, and is nothing else: no page opens, moves, or has options from it.
    */
+  // The pages folded away under a closed row that need review, among those a find shows, so a folded section or folder
+  // still says how much review it holds (#5927).
+  const heldReviewsOf = (id: string, closed: boolean) =>
+    closed && st
+      ? order.filter(
+          (x) =>
+            Object.hasOwn(st.pages, x) &&
+            (!findRows || findRows.includes(x)) &&
+            ancestorsOf(place, x).includes(id) &&
+            translationsToReview(st, st.pages[x]).length > 0
+        ).length
+      : 0;
   const folderRow = (id: string) => {
     const d = depthOf(id);
     const kids = kidsOf(id);
     const closed = kids > 0 && (finding ? findFolded : folded).has(id);
+    const heldReviews = heldReviewsOf(id, closed);
     const holdsCurrent = closed && !!openId && ancestorsOf(place, openId).includes(id) && (!findRows || findRows.includes(openId));
     const siblings = sets.get(setKey(id))!;
     const prevId = finding ? shown[shown.indexOf(id) - 1] : order[order.indexOf(id) - 1];
@@ -1640,7 +1672,11 @@ export function PagesPanel() {
         aria-expanded={kids > 0 ? !closed : undefined}
         aria-selected={false}
         aria-label={`${label} folder`}
-        aria-description={[countOf(subpages(id), id), holdsCurrent && `${st.pages[openId!].title} is open, among its pages`]
+        aria-description={[
+          countOf(subpages(id), id),
+          heldReviews > 0 && `${heldReviews} of them ${heldReviews === 1 ? 'needs' : 'need'} review`,
+          holdsCurrent && `${st.pages[openId!].title} is open, among its pages`
+        ]
           .filter(Boolean)
           .join(', ')}
         style={{ '--depth': d, '--drop-depth': dropDepth } as React.CSSProperties}
@@ -1746,6 +1782,11 @@ export function PagesPanel() {
                   {kids}
                 </span>
               </Tooltip>
+            )}
+            {heldReviews > 0 && (
+              <span className="badge amber page-review" aria-hidden="true">
+                {heldReviews} to review
+              </span>
             )}
           </span>
         </span>
@@ -1945,6 +1986,15 @@ export function PagesPanel() {
       {matches && matches.size > 0 && (
         <p className="pages-find-count" aria-hidden="true">
           {matches.size} of {destinations.length} pages
+        </p>
+      )}
+      {showFind && !query && reviewCount > 0 && (
+        <p className="pages-find-count pages-review-line">
+          <button className="pages-review-filter" onClick={() => (setQuery('needs review'), findInput.current?.focus())}>
+            <span className="badge amber">Needs review</span>
+            <span className="sr-only">, </span>
+            {reviewCount === 1 ? '1 page' : `${reviewCount} pages`}
+          </button>
         </p>
       )}
       <span className="sr-only" aria-live="polite">
@@ -2186,8 +2236,17 @@ export function PagesPanel() {
               const behind = !index && st.pages[id].translationReview ? translationsToReview(st, st.pages[id]) : [];
               // Home with nothing else to say is one line: its house glyph says what "/" would. A find's context rows
               // are one line too, unless it is the open page or has a status to show.
-              const solo = (isContext && !selected && !draft && !behind.length) || (isHome && !draft && !behind.length && !finding);
+              const kids = kidsOf(id);
+              const closed = kids > 0 && (finding ? findFolded : folded).has(id);
+              const heldReviews = heldReviewsOf(id, closed);
+              const solo =
+                !heldReviews && ((isContext && !selected && !draft && !behind.length) || (isHome && !draft && !behind.length && !finding));
               const picked = picks.has(id);
+              // Another version of the page open: its language mark is outlined, in every language's group (#5927).
+              const family = !index && !selected && !!openGroup && translationGroup(st.pages[id]) === openGroup;
+              const mark = marks?.get(id);
+              // The open page's own code is outlined with its versions', so the set reads as one.
+              const ringed = family || (selected && !index && !!mark?.translations.length);
               const cls = [
                 'list-item',
                 'page-row',
@@ -2208,10 +2267,9 @@ export function PagesPanel() {
               ]
                 .filter(Boolean)
                 .join(' ');
-              const mark = marks?.get(id);
               const versions = mark?.translations.length ? `also in ${listOf(mark.translations)}` : 'no linked translations';
               // The language is marked in bold when it is what a find's word names.
-              const markFound = !!mark && words.some((w) => languageFound(mark, w));
+              const markFound = !!mark && !isContext && words.some((w) => languageFound(mark, w));
               const noted = noteCounts.get(id) ?? 0;
               const openNoted = `${noted} open ${noted === 1 ? 'note' : 'notes'}`;
               const linked = index ? index.menuLabels.length > 0 : inHeader(id);
@@ -2222,24 +2280,51 @@ export function PagesPanel() {
                 draft && 'draft, left out of the website',
                 linked && (alias ? `in the header menu as ${alias}` : 'in the header menu'),
                 behind.length && 'translation needs review',
+                family && `another version of ${st.pages[openId!].title}`,
                 mark && (index ? mark.name : `${mark.name}, ${versions}`),
                 noted && openNoted
               ]
                 .filter(Boolean)
                 .join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
-              // Beside another mark, "Needs review" is an icon, so the address keeps its room on the one line.
-              const crowded = draft;
               // Each level's guide stops at the last page of its section: the levels the next row does not reach.
               const nextId = shown[shown.indexOf(id) + 1];
-              const kids = kidsOf(id);
-              const closed = kids > 0 && (finding ? findFolded : folded).has(id);
               // The page open is folded away under this one.
               // (While finding, only when the open page is among what the find shows.)
               const holdsCurrent =
                 closed && !!openId && ancestorsOf(place, openId).includes(id) && (!findRows || findRows.includes(openId));
               const siblings = sets.get(setKey(id))!;
               const goesOn = Math.min(d, nextId ? depthOf(nextId) : 0);
+              // Drawn at the end of the title line, or at the start of the line under it in a narrow panel, so the title
+              // keeps the whole width there (PagesPanel.css).
+              const langMark = (at: 'head' | 'meta') =>
+                mark && (
+                  <Tooltip
+                    side="right"
+                    label={mark.name}
+                    state={
+                      index
+                        ? undefined
+                        : family
+                          ? `Another version of ${st.pages[openId!].title}`
+                          : ringed
+                            ? `Its versions in ${listOf(mark.translations)} are outlined too`
+                            : versions[0].toUpperCase() + versions.slice(1)
+                    }
+                  >
+                    <span className={`badge page-language ${at}${markFound ? ' found' : ''}${ringed ? ' family' : ''}`} aria-hidden="true">
+                      {mark.translations.length > 0 && <Link2 />}
+                      <span className="page-language-code">{mark.code}</span>
+                    </span>
+                  </Tooltip>
+                );
+              const menuMark = (at: 'head' | 'meta') => (
+                <Tooltip side="right" label={index ? `In the header menu as ${listOf(index.menuLabels)}` : 'In the header menu'}>
+                  <span className={`page-in-menu ${at}`} aria-hidden="true">
+                    <Menu />
+                  </span>
+                </Tooltip>
+              );
               return (
                 <div
                   key={id}
@@ -2267,6 +2352,7 @@ export function PagesPanel() {
                     p.route,
                     index && (hostOnly && !locked ? 'Opens the index for editing' : 'Opens in Preview'),
                     closed && countOf(kids),
+                    heldReviews > 0 && `${heldReviews} of them ${heldReviews === 1 ? 'needs' : 'need'} review`,
                     holdsCurrent && `${st.pages[openId!].title} is open, among its subpages`
                   ]
                     .filter(Boolean)
@@ -2423,41 +2509,32 @@ export function PagesPanel() {
                   </span>
                   <span className="page-text">
                     <span className="page-head">
-                      <span className="page-title">
+                      <span className="page-title" lang={index ? index.language : pageLanguage(st.site, st.pages[id])}>
                         <Marked text={p.title} words={words} />
                       </span>
                       {/* How many pages are folded away under this one. */}
                       {closed && (
                         <Tooltip
                           side="right"
-                          label={
+                          label={[
                             holdsCurrent
                               ? `${countOf(kids)} folded away, with ${st.pages[openId!].title} open`
-                              : `${countOf(kids)} folded away`
-                          }
+                              : `${countOf(kids)} folded away`,
+                            heldReviews && `${heldReviews} of them ${heldReviews === 1 ? 'needs' : 'need'} review`
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
                         >
                           <span className={`page-fold-count${holdsCurrent ? ' holds-current' : ''}`} aria-hidden="true">
                             {kids}
                           </span>
                         </Tooltip>
                       )}
+                      {/* In the header menu: a quiet mark, so the pages left out of it stand apart without a word (#5218).
+                          Before the language, so the codes line up at the end of the line. */}
+                      {linked && menuMark('head')}
                       {/* The page's language, with a link when it has versions in others. */}
-                      {mark && (
-                        <Tooltip side="right" label={mark.name} state={index ? undefined : versions[0].toUpperCase() + versions.slice(1)}>
-                          <span className={`badge page-language${markFound ? ' found' : ''}`} aria-hidden="true">
-                            {mark.translations.length > 0 && <Link2 />}
-                            <span className="page-language-code">{mark.code}</span>
-                          </span>
-                        </Tooltip>
-                      )}
-                      {/* In the header menu: a quiet mark, so the pages left out of it stand apart without a word (#5218). */}
-                      {linked && (
-                        <Tooltip side="right" label={index ? `In the header menu as ${listOf(index.menuLabels)}` : 'In the header menu'}>
-                          <span className="page-in-menu" aria-hidden="true">
-                            <Menu />
-                          </span>
-                        </Tooltip>
-                      )}
+                      {mark && langMark('head')}
                       {noted > 0 && (
                         <Tooltip side="right" label={openNoted}>
                           <span className="page-notes" aria-hidden="true">
@@ -2491,17 +2568,27 @@ export function PagesPanel() {
                         In the menu as <Marked text={alias} words={words} />
                       </span>
                     )}
+                    {/* A one-line row's marks, for a narrow panel, where every row gives them the line under its title. */}
+                    {solo && (mark || linked) && (
+                      <span className="page-meta solo-meta">
+                        {mark && langMark('meta')}
+                        {linked && menuMark('meta')}
+                      </span>
+                    )}
                     {!solo && (
                       <span className="page-meta">
+                        {mark && langMark('meta')}
+                        {linked && menuMark('meta')}
                         {draft && <span className="badge page-draft">Draft</span>}
                         {behind.length > 0 && (
-                          <Tooltip
-                            side="right"
-                            label={crowded ? 'Needs review' : undefined}
-                            state={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}
-                          >
-                            <span className={`badge amber page-review${crowded ? ' compact' : ''}`}>
-                              {crowded ? <Languages aria-hidden="true" /> : 'Needs review'}
+                          <Tooltip side="right" state={`${listOf(behind.map((b) => b.title))} changed since this version was last updated`}>
+                            <span className="badge amber page-review">Needs review</span>
+                          </Tooltip>
+                        )}
+                        {heldReviews > 0 && (
+                          <Tooltip side="right" label={`${heldReviews} folded away ${heldReviews === 1 ? 'needs' : 'need'} review`}>
+                            <span className="badge amber page-review">
+                              {heldReviews} {behind.length ? 'more inside' : 'to review'}
                             </span>
                           </Tooltip>
                         )}

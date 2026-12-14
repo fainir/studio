@@ -1179,7 +1179,12 @@ export function Section({
       // A Style section's sizes and states band sticks under the header too: a row after it lands below both.
       const band = control ? el.querySelector<HTMLElement>('.style-scope') : null;
       const under = band && band.compareDocumentPosition(control!) & Node.DOCUMENT_POSITION_FOLLOWING ? band.offsetHeight : 0;
-      const top = (control ?? el).getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - head - under;
+      const at = (node: HTMLElement) => node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      // The section's heading and what it says stay in view above the control when both fit, so a control reached from
+      // elsewhere arrives with what it is about (#5927); a control further down lands just under the header instead.
+      const fits =
+        !!control && !under && control.getBoundingClientRect().bottom - el.getBoundingClientRect().top <= scroller.clientHeight - head;
+      const top = (fits ? at(el) : at(control ?? el)) - head - under;
       const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       scroller.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
       (control ?? el.querySelector<HTMLElement>('.section-head'))?.focus({ preventScroll: true });

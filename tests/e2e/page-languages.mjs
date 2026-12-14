@@ -195,14 +195,19 @@ try {
     assert.ok(s.pages[fr].translationGroup && s.pages[fr].translationGroup === s.pages[about].translationGroup, 'the two pages are linked');
     return s;
   });
-  const translations = () => win.getByRole('list', { name: 'Translations of this page' });
+  // Every version, the page open among them, in page order (#5927).
+  const versions = () => win.getByRole('list', { name: 'Versions of this page' });
   assert.match(
-    (await translations().innerText()).replace(/\s+/g, ' '),
-    /About English Unlink/,
+    (await versions().innerText()).replace(/\s+/g, ' '),
+    /About\W+English\W+À propos\W+French\W+This page/,
     'the French page lists About as its English version'
   );
   await pageSettings('About');
-  assert.match((await translations().innerText()).replace(/\s+/g, ' '), /À propos French Unlink/, 'About lists the French page too');
+  assert.match(
+    (await versions().innerText()).replace(/\s+/g, ' '),
+    /About\W+English\W+This page\W+À propos\W+French/,
+    'About lists the French page too'
+  );
 
   step('each version gets an ordinary link to the other');
   await apply(
@@ -340,7 +345,9 @@ try {
 
   step('unlinked and back to the site language: one language again, and the hook lists no languages');
   await pageSettings('À propos');
-  await win.getByRole('button', { name: 'Unlink About' }).click();
+  // Unlink is in the version's options (#5927).
+  await win.getByRole('button', { name: 'About version options' }).click();
+  await win.getByRole('menuitem', { name: /^Unlink translation/ }).click();
   await eventually(async () => assert.equal((await snapshot()).state.pages[fr].translationGroup, undefined));
   await language.fill('');
   await language.press('Enter');

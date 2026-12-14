@@ -1545,7 +1545,8 @@ export const INTERACTIONS: Interaction[] = [
       'item:Pages:Page settings',
       'item:Pages:Add translation…',
       'inspector:Page settings › Language',
-      'inspector:Page settings › Translation of'
+      'inspector:Page settings › Translation of',
+      'item:Inspector:Unlink translation'
     ],
     outcome:
       'The preview and the exported website declare each page’s own language and list both versions on both pages; the source export carries the server hook; a site in one language keeps lang="en" and no hook',

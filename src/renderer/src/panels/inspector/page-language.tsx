@@ -1,10 +1,11 @@
-import { useRef, useEffect, useState } from 'react';
-import { Link as LinkIcon, CheckCheck, Languages } from 'lucide-react';
+import { useRef, useEffect, useState, type ReactNode } from 'react';
+import { Link as LinkIcon, CheckCheck, Languages, ChevronRight, MoreHorizontal, ArrowRight } from 'lucide-react';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { isDraftPage } from '@engine/published-state';
-import { applyOps, setState, useStore } from '../../store';
+import { applyOps, getState, setState, useStore } from '../../store';
 import { isRemoteShell } from '../../lib/remote-session';
 import { useMenu, type MenuItem, Field, DraftInput } from '../../components/ui';
+import { Tooltip } from '../../components/Tooltip';
 import { selectPage } from '../../lib/actions';
 import {
   siteLanguage,
@@ -14,9 +15,11 @@ import {
   linkClash,
   languageKey,
   pageLanguage,
-  isLanguageCode
+  isLanguageCode,
+  pageDirection
 } from '@shared/languages';
-import { translationReview } from '@shared/translation-review';
+import { nextToReview, reviewRecords, translationReview, translationsToReview, versionsWaitingOn } from '@shared/translation-review';
+import { openEditorDestination } from '../../lib/open-destination';
 import { languageCodeFor } from '../site-details';
 import { LanguageSuggestions } from '../LanguageSuggestions';
 import { pageAlive } from '../../lib/page-settings';
@@ -133,7 +136,7 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
       <PageLanguageField page={page} state={state} />
       {/* One line under the field: why there is no Link button when there isn't one, else what linking does. */}
       <Field
-        label="Translations"
+        label={peers.length ? 'Versions' : 'Translations'}
         hint={
           !candidates.length
             ? peers.length
@@ -148,36 +151,48 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
         info={`The same page in another language, so search engines show each visitor theirs. ${!candidates.length && !peers.length ? 'Add a translation to copy this page into another language, linked here.' : (sameAll ?? 'To let visitors switch, link to the other version from the page.')}`}
       >
         {peers.length > 0 && (
-          <ul className="insp-translations" aria-label="Translations of this page">
-            {peers.map((p) => (
-              <li key={p.id}>
-                <button
-                  className="insp-translation"
-                  data-translation={p.id}
-                  onClick={() => {
-                    selectPage(p.id);
-                    focusName();
-                  }}
-                  aria-label={`Open ${p.title}, ${pageLanguageName(state, p)}${isDraftPage(state, p) ? ', draft' : ''}`}
-                >
-                  <span className="insp-translation-title">{p.title}</span>
-                  <span className="insp-translation-meta">
-                    {pageLanguageName(state, p)}
-                    {isDraftPage(state, p) && <span className="badge">Draft</span>}
-                  </span>
-                </button>
-                <button
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => {
-                    refocus.current = true;
-                    link(p.id, null, 'Unlink translation');
-                  }}
-                  aria-label={`Unlink ${p.title}`}
-                >
-                  Unlink
-                </button>
-              </li>
-            ))}
+          // Every version, this page among them, in page order: the same set, in the same order, on each of its pages.
+          <ul className="insp-translations" aria-label="Versions of this page">
+            {[page, ...peers]
+              .sort((a, b) => state.site.pageOrder.indexOf(a.id) - state.site.pageOrder.indexOf(b.id))
+              .map((p) => (
+                <VersionRow
+                  key={p.id}
+                  state={state}
+                  page={p}
+                  current={page}
+                  onOpen={() => openVersion(state, page, p)}
+                  aside={
+                    p.id === page.id ? null : (
+                      <Tooltip label="Options" side="left">
+                        <button
+                          className="icon-btn sm insp-version-more"
+                          aria-label={`${p.title} version options`}
+                          {...menu.triggerProps(p.id)}
+                          onClick={(e) =>
+                            menu.openAt(
+                              e.currentTarget,
+                              [
+                                {
+                                  label: 'Unlink translation',
+                                  description: `Keeps ${p.title}. It is no longer a version of this page.`,
+                                  onSelect: () => {
+                                    refocus.current = true;
+                                    link(p.id, null, 'Unlink translation');
+                                  }
+                                }
+                              ],
+                              `${p.title} version options`
+                            )
+                          }
+                        >
+                          <MoreHorizontal aria-hidden="true" />
+                        </button>
+                      </Tooltip>
+                    )
+                  }
+                />
+              ))}
           </ul>
         )}
         {(!guest || (candidates.length > 0 && !sameAll)) && (
@@ -235,60 +250,277 @@ function clashReason(
 }
 
 /**
- * The versions in other languages that changed since this page was last brought up to date (#2127): each one opens,
- * and the page is marked up to date once it has been checked against them. Shown only while there is something to
- * review, and in Content mode too, where the Language section is not: keeping words in step is content work.
+ * Translation review (#2127, #5927), on both sides of a change. On a page behind another version: the versions that
+ * changed since it was last brought up to date, each opening to compare, and Mark up to date once it has been checked.
+ * On the version that changed: the versions still to be checked against it, each opening its own review. Once a page is
+ * marked up to date it says so and offers the next page waiting for review. Shown only while there is something to say,
+ * and in Content mode too, where the Language section is not: keeping words in step is content work.
  */
 export function TranslationReview({ page, state }: { page: PageDoc; state: ProjectState }) {
   const revision = useStore((s) => s.snapshot?.revision);
+  // The page just marked up to date, so this section stays to say so and offer the next review.
+  const [marked, setMarked] = useState<string | null>(null);
+  const nextButton = useRef<HTMLButtonElement>(null);
+  const doneNote = useRef<HTMLParagraphElement>(null);
+  const waitingList = useRef<HTMLUListElement>(null);
   const entries = translationReview(state, page);
-  if (!entries.length) return null;
-  const pending = entries.filter((e) => e.state === 'pending').map((e) => e.page.title);
-  const names = listOf;
+  const waiting = versionsWaitingOn(state, page);
+  // Marked up to date: said so even when versions are still to be checked against what this page now says (its own
+  // edits made while it was reviewed), which are then the next thing to do.
+  const done = marked === page.id && !entries.length;
+  const next = done && !waiting.length ? nextToReview(state, page) : null;
+  useEffect(() => {
+    if (!done) return;
+    // Focus goes on to what comes next, so it never drops out of the section with the button that was pressed.
+    (nextButton.current ?? waitingList.current?.querySelector<HTMLElement>('button') ?? doneNote.current)?.focus();
+  }, [done]);
+  if (!entries.length && !waiting.length && !done) return null;
+  const pending = entries.filter((e) => e.state === 'pending').map((e) => e.page);
+  const scope = pending.length ? (
+    <span className="badge amber insp-review-scope">Needs review</span>
+  ) : entries.length ? (
+    'Edited here since'
+  ) : waiting.length ? (
+    `${waiting.length} to check`
+  ) : (
+    'Up to date'
+  );
   return (
-    <Section title="Translation review" id="page-translation-review" level={LEVEL} scope={pending.length ? 'Needs review' : 'Edited since'}>
-      <p className="muted insp-note">
-        {pending.length
-          ? `${names(pending)} changed since this version was last updated. Check that this page still says the same, then mark it up to date.`
-          : `This page has been edited since ${names(entries.map((e) => e.page.title))} changed. Mark it up to date once it says the same.`}
-      </p>
-      <ul className="insp-translations" aria-label="Versions changed since this page was updated">
-        {entries.map(({ page: p, state: at }) => (
-          <li key={p.id}>
+    <Section title="Translation review" id="page-translation-review" level={LEVEL} scope={scope}>
+      {entries.length > 0 && (
+        <>
+          <p className="muted insp-note">
+            {pending.length ? (
+              <>
+                <NamedList state={state} pages={pending} /> changed since this page was last updated. Compare them, then mark this page up
+                to date.
+              </>
+            ) : (
+              <>
+                This page has been edited since <NamedList state={state} pages={entries.map((e) => e.page)} /> changed. Mark it up to date
+                once it says the same.
+              </>
+            )}
+          </p>
+          <ul className="insp-translations" aria-label="Versions changed since this page was updated">
+            {entries.map(({ page: p }) => (
+              <VersionRow
+                key={p.id}
+                state={state}
+                page={p}
+                current={page}
+                onOpen={() => openVersion(state, page, p)}
+                aside={<span className="insp-version-slot" aria-hidden="true" />}
+                dataReview={p.id}
+              />
+            ))}
+          </ul>
+          <button
+            id="page-translation-up-to-date"
+            className="btn btn-sm insp-inline-btn"
+            onClick={() =>
+              void applyOps(
+                [{ type: 'page.update', pageId: page.id, translationUpToDate: true }],
+                `Mark ${page.title} up to date`,
+                undefined,
+                revision
+              ).then((r) => {
+                if (!r) return;
+                setMarked(page.id);
+                // A comparison opened from this review is over; one opened from another page's review goes on.
+                if (getState().translationCompare?.from === page.id) setState({ translationCompare: null });
+              })
+            }
+          >
+            <CheckCheck aria-hidden="true" /> Mark up to date
+          </button>
+        </>
+      )}
+      {done && (
+        <div className="insp-review-done" role="status">
+          <p className="insp-note" ref={doneNote} tabIndex={-1}>
+            <strong lang={pageLanguage(state.site, page)} dir={pageDirection(state.site, page)}>
+              {page.title}
+            </strong>{' '}
+            is up to date.
+            {waiting.length ? '' : next ? ' Next waiting for review:' : ' No other page is waiting for review.'}
+          </p>
+          {next && (
             <button
-              className="insp-translation"
-              data-translation-review={p.id}
-              data-review-state={at}
-              onClick={() => {
-                selectPage(p.id);
-                focusName();
-              }}
-              aria-label={`Open ${p.title}, ${pageLanguageName(state, p)}, ${at === 'pending' ? 'changed since this page was updated' : 'this page edited since'}`}
+              ref={nextButton}
+              className="btn btn-sm insp-inline-btn insp-next-review"
+              data-next-review={next.id}
+              onClick={() => openReview(next)}
             >
-              <span className="insp-translation-title">{p.title}</span>
-              <span className="insp-translation-meta">
-                {pageLanguageName(state, p)}
-                <span className={at === 'pending' ? 'badge amber' : 'badge'}>{at === 'pending' ? 'Changed' : 'Edited since'}</span>
+              <ArrowRight aria-hidden="true" />
+              <span className="ellipsis" lang={pageLanguage(state.site, next)} dir={pageDirection(state.site, next)}>
+                {next.title}
               </span>
+              <span className="insp-next-language">({pageLanguageName(state, next)})</span>
             </button>
-          </li>
-        ))}
-      </ul>
-      <button
-        id="page-translation-up-to-date"
-        className="btn btn-sm insp-inline-btn"
-        onClick={() =>
-          void applyOps(
-            [{ type: 'page.update', pageId: page.id, translationUpToDate: true }],
-            `Mark ${page.title} up to date`,
-            undefined,
-            revision
-          )
-        }
-      >
-        <CheckCheck aria-hidden="true" /> Mark up to date
-      </button>
+          )}
+        </div>
+      )}
+      {waiting.length > 0 && (
+        <>
+          <p className="muted insp-note">
+            {waiting.length === 1 ? 'This version hasn’t' : 'These versions haven’t'} been checked since this page changed.
+          </p>
+          <ul className="insp-translations" aria-label="Versions waiting to be checked against this page" ref={waitingList}>
+            {waiting.map((p) => (
+              <VersionRow
+                key={p.id}
+                state={state}
+                page={p}
+                current={page}
+                onOpen={() => openVersion(state, page, p)}
+                aside={<span className="insp-version-slot" aria-hidden="true" />}
+                dataWaiting={p.id}
+              />
+            ))}
+          </ul>
+        </>
+      )}
     </Section>
+  );
+}
+
+/**
+ * One version of a page, as Translation review and Language both list it (#5927): its title in its own language, then
+ * its language, Draft, and where it stands with the page open. Opens that version; the page open is marked, not a link.
+ */
+function VersionRow({
+  state,
+  page: p,
+  current,
+  onOpen,
+  aside,
+  dataReview,
+  dataWaiting
+}: {
+  state: ProjectState;
+  page: PageDoc;
+  current: PageDoc;
+  onOpen: () => void;
+  aside?: ReactNode;
+  dataReview?: string;
+  dataWaiting?: string;
+}) {
+  const self = p.id === current.id;
+  const lang = pageLanguageName(state, p);
+  const draft = isDraftPage(state, p);
+  // Where it stands, each badge about the version on its row: it changed since the page open was last updated ("Changed",
+  // amber, while that page has not been touched since; "Changed earlier", neutral, once it has been edited), it is
+  // itself behind a version (the "Needs review" Pages shows on it), or it has been edited since one changed and is not
+  // yet marked up to date.
+  const mine = self ? undefined : reviewRecords(current)[p.id];
+  const behind = translationsToReview(state, p);
+  const edited = !behind.length && translationReview(state, p).length > 0;
+  const badges: { text: string; amber: boolean; tip: string }[] = [];
+  if (mine === 'pending') badges.push({ text: 'Changed', amber: true, tip: 'Changed since this page was last updated' });
+  if (mine === 'updated') badges.push({ text: 'Changed earlier', amber: false, tip: 'Changed before this page’s latest edits' });
+  if (behind.length) badges.push({ text: 'Needs review', amber: true, tip: `Behind ${listOf(behind.map((b) => named(state, b)))}` });
+  if (edited) badges.push({ text: 'Edited since', amber: false, tip: 'Edited since another version changed, not yet marked up to date' });
+  // What opening it does, by the same rule as openVersion.
+  const opens = mine ? 'Opens to compare with this page' : behind.length || edited ? 'Opens its translation review' : '';
+  const said = [...badges.map((b) => b.tip), opens].filter(Boolean).join('. ');
+  // Read as a list ("Kontakt, German, needs review"), so each fact after the title is set off by a comma.
+  const comma = <span className="sr-only">, </span>;
+  const body = (
+    <>
+      <span className="insp-translation-title" lang={pageLanguage(state.site, p)} dir={pageDirection(state.site, p)}>
+        {p.title}
+      </span>
+      <span className="insp-translation-meta">
+        {comma}
+        {lang}
+        {self && (
+          <>
+            {comma}
+            <span className="badge insp-version-self">This page</span>
+          </>
+        )}
+        {draft && (
+          <>
+            {comma}
+            <span className="badge">Draft</span>
+          </>
+        )}
+        {badges.map((b) => (
+          <span key={b.text} className="insp-translation-state">
+            {comma}
+            <span className={b.amber ? 'badge amber' : 'badge'}>{b.text}</span>
+          </span>
+        ))}
+      </span>
+    </>
+  );
+  return (
+    <li className={self ? 'insp-version current' : 'insp-version'}>
+      {self ? (
+        <div className="insp-translation">{body}</div>
+      ) : (
+        // What its badges mean and what opening it does, said on the button itself, so focus reaches them (#5927).
+        <Tooltip side="left" state={said} silent={!said}>
+          <button
+            className="insp-translation"
+            data-translation={dataReview || dataWaiting ? undefined : p.id}
+            data-translation-review={dataReview}
+            data-review-state={dataReview ? mine : undefined}
+            data-waiting-review={dataWaiting}
+            onClick={onOpen}
+          >
+            {body}
+            <ChevronRight className="insp-version-go" aria-hidden="true" />
+          </button>
+        </Tooltip>
+      )}
+      {aside}
+    </li>
+  );
+}
+
+/**
+ * Opens another version from either list, by what its row says (#5927): one that changed since this page was updated
+ * opens to compare, offering the way back to this review; one with a review of its own (behind a version, or edited
+ * since one changed) opens at that review; any other opens plainly.
+ */
+function openVersion(state: ProjectState, current: PageDoc, p: PageDoc) {
+  if (reviewRecords(current)[p.id]) {
+    selectPage(p.id, null);
+    setState({ translationCompare: { from: current.id, source: p.id, arriving: true } });
+    return;
+  }
+  if (translationReview(state, p).length) return openReview(p);
+  selectPage(p.id, null);
+  focusName();
+}
+
+const openReview = (p: PageDoc) => openEditorDestination({ kind: 'pageSeo', pageId: p.id, field: 'translationReview' });
+
+/** A page by title and language by name: "Kontakt (German)". */
+const named = (state: ProjectState, p: PageDoc) => `${p.title} (${pageLanguageName(state, p)})`;
+
+/** Pages by title, each in its own language, and language by name, as a sentence lists them (#5927). */
+function NamedList({ state, pages }: { state: ProjectState; pages: PageDoc[] }) {
+  // The separators listOf would use, found by listing placeholders, so the titles keep their own language.
+  const marks = pages.map((_, i) => `\u0000${i}\u0000`);
+  const parts = listOf(marks).split(/\u0000(\d+)\u0000/);
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (i % 2 === 0) return part;
+        const p = pages[Number(part)];
+        return (
+          <span key={p.id}>
+            <span lang={pageLanguage(state.site, p)} dir={pageDirection(state.site, p)}>
+              {p.title}
+            </span>{' '}
+            ({pageLanguageName(state, p)})
+          </span>
+        );
+      })}
+    </>
   );
 }
 
@@ -308,6 +540,8 @@ function PageLanguageField({ page, state }: { page: PageDoc; state: ProjectState
   const own = typeof page.language === 'string' ? page.language : '';
   const [error, setError] = useState<string | null>(null);
   const shown = languageName(own || site);
+  // Clearing the field would give this page the site language, which another version may already have.
+  const siteTwin = own ? peers.find((p) => languageKey(pageLanguage(state.site, p)) === languageKey(site)) : undefined;
   return (
     <Field
       label="Page language"
@@ -315,7 +549,12 @@ function PageLanguageField({ page, state }: { page: PageDoc; state: ProjectState
       hint={
         own ? (
           <>
-            <strong className="insp-lang-name">{shown}</strong> for this page. Clear the field to use the site language.
+            <strong className="insp-lang-name">{shown}</strong> for this page.{' '}
+            {siteTwin ? `${siteTwin.title} is the ${languageName(site)} version.` : 'Clear the field to use the site language.'}
+          </>
+        ) : peers.length ? (
+          <>
+            <strong className="insp-lang-name">{shown}</strong>, the site language.
           </>
         ) : undefined
       }

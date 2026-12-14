@@ -2252,6 +2252,8 @@ function choosePage(pageId: string, target?: ElementRef | null) {
   setState({
     pageId,
     pageReveal,
+    // Comparing a version with the review it was opened from ends once another page is chosen (#5927).
+    ...(s.translationCompare && s.translationCompare.source !== pageId ? { translationCompare: null } : {}),
     // A placement link keeps Components open. Its read-only preview must still give way to the chosen page.
     componentPreview: null,
     // Choosing the editing page again still takes the canvas back from a listing, even while its route is getting ready.
