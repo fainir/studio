@@ -50,8 +50,15 @@ describe('what the editor’s page evaluates to show Welcome', () => {
       'src/renderer/src/panels/HelpMarkdown.tsx',
       'src/renderer/src/panels/HelpReader.tsx'
     ]);
-    // Reading needs the references' shape alone: none of the search, nor the checker that Help is built with.
-    expect(reader.files.filter((f) => f.startsWith('src/shared/help-docs/'))).toEqual(['src/shared/help-docs/ref.ts']);
+    // Reading needs the references' shape and the destinations Studio knows (#5812) alone: none of the search, nor the
+    // checker that Help is built with.
+    expect(reader.files.filter((f) => f.startsWith('src/shared/help-docs/')).sort()).toEqual([
+      'src/shared/help-docs/destinations.ts',
+      'src/shared/help-docs/ref.ts'
+    ]);
+    // Where a section can take the person loads with the reader, not before it.
+    for (const file of ['src/renderer/src/lib/help-destinations.ts', 'src/renderer/src/components/DestinationAction.tsx'])
+      expect(files).not.toContain(file);
   });
 
   it('never the code editor, nor the engine’s editing', () => {
