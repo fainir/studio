@@ -5,7 +5,7 @@
  * applies `site.update`, and when the website is built from a file edited by hand, which keeps only what passes.
  */
 import type { EntityKind, SiteDoc, SiteIdentity } from './types';
-import { dialString } from './contact-links';
+import { dialString, listsTwoNumbers } from './contact-links';
 import { readPastedPlace } from './map';
 
 export const ENTITY_KINDS: readonly EntityKind[] = ['Organization', 'LocalBusiness', 'Person'];
@@ -196,6 +196,7 @@ export function checkTelephone(input: string): Checked<string> {
   if (!text) return ok('');
   if (text.length > IDENTITY_LIMITS.telephone || !/^\+?[\d\s().\-/]+$/.test(text) || (dialString(text).match(/\d/g) ?? []).length < 3)
     return no(`“${text}” is not a telephone number, such as +27 21 555 0134.`);
+  if (listsTwoNumbers(text)) return no('Enter one telephone number. A second number can go in the page text, not here.');
   return ok(text);
 }
 
