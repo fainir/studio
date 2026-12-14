@@ -102,11 +102,12 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
   useEffect(() => {
     if (workspace) kept = { workspaceKey: workspace, filter };
   }, [workspace, filter]);
-  // An image the editor was open for that the list no longer shows (removed, given words under No alt text, the
-  // project closed) takes the editor with it.
+  // An image the editor was open for that the site no longer has (removed, the project closed) takes the editor with
+  // it. One only the filter hides keeps its draft (#5726): it comes back with the row.
   useEffect(() => {
-    if (editing && !groups.some((g) => g.rows.some((r) => r.key === editing.key))) setEditing(null);
-  }, [groups, editing]);
+    if (editing && !rows.some((r) => r.key === editing.key)) setEditing(null);
+  }, [rows, editing]);
+  const hiddenEdit = editing && !groups.some((g) => g.rows.some((r) => r.key === editing.key)) ? editing : null;
   // After a save, focus goes back to the row's Edit, or, when the row left the list, to the next row, or the filter.
   useEffect(() => {
     const field = focusField.current;
@@ -273,6 +274,14 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
           {summary}
         </p>
         {block && <BlockedNote block={block} />}
+        {hiddenEdit && (
+          <p className="alt-list-summary" role="status">
+            An edit is open on an image this filter hides.{' '}
+            <button className="btn btn-sm" onClick={() => choose('all')}>
+              Show all images
+            </button>
+          </p>
+        )}
         <p className="sr-only" role="status">
           {said}
         </p>
