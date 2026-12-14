@@ -242,16 +242,24 @@ describe('Test an address and the files the generator writes (#5727)', () => {
   });
 
   it('answers a held site with the files of its holding page alone', () => {
-    const held = run(posts(), { type: 'site.update', visibility: 'maintenance', markdownMirrors: true });
-    expect(end(posts(), '/rss/posts.xml')).toMatchObject({ kind: 'feed' });
-    for (const path of ['/rss/posts.xml', '/llms.txt', '/index.html.md']) expect(end(held, path), path).toEqual({ kind: 'none' });
-    expect(end(held, '/robots.txt')).toMatchObject({ kind: 'file', generated: true });
+    const open = run(posts(), { type: 'site.update', markdownMirrors: true });
+    for (const path of ['/rss/posts.xml', '/llms.txt', '/index.html.md', '/sitemap.xml'])
+      expect(end(open, path).kind, path).not.toBe('none');
+    const soon = run(open, { type: 'site.update', visibility: 'coming-soon' });
+    for (const path of ['/rss/posts.xml', '/llms.txt', '/index.html.md']) expect(end(soon, path), path).toEqual({ kind: 'none' });
+    expect(end(soon, '/robots.txt')).toMatchObject({ kind: 'file', generated: true });
+    // In Maintenance its server answers every other address with the holding page, the sitemap included.
+    const held = run(open, { type: 'site.update', visibility: 'maintenance', noindex: false });
+    for (const path of ['/rss/posts.xml', '/llms.txt', '/sitemap.xml', '/manifest.webmanifest'])
+      expect(end(held, path), path).toEqual({ kind: 'none' });
+    for (const path of ['/robots.txt', '/favicon.ico']) expect(end(held, path), path).toMatchObject({ kind: 'file', generated: true });
   });
 
   it('takes a file whose ending is too long for an old file’s address only as it was asked for', () => {
     const s = posts();
     expect(end(s, '/manifest.webmanifest')).toMatchObject({ kind: 'file', to: '/manifest.webmanifest', title: 'web app manifest' });
     expect(end(s, '/manifest.webmanifest?v=2')).toMatchObject({ kind: 'file', to: '/manifest.webmanifest' });
+    expect(end(s, 'manifest.webmanifest#top')).toMatchObject({ kind: 'file', to: '/manifest.webmanifest' });
     expect(end(s, '/manifest.webmanifest/')).toEqual({ kind: 'none' });
     expect(end(s, 'https://riverside.example.com/manifest.webmanifest/%2e')).toEqual({ kind: 'none' });
     expect(end(s, '/favicon.ico')).toMatchObject({ kind: 'file', title: 'favicon (favicon.ico)' });

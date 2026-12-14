@@ -11,6 +11,10 @@ import { traceRedirect, type RedirectTrace } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
 import { websiteFileAt } from './website-files';
 import { holdingState } from './holding';
+import { holdingMode } from '@shared/site-visibility';
+
+/** The generated files a site in Maintenance always serves beside its holding page (main/maintenance.ts holdingPageFiles). */
+const MAINTENANCE_FILES = ['/robots.txt', '/favicon.ico'];
 
 /** A tracer for one project state: its published state is worked out once, the first time an address needs it. */
 export function createRedirectTracer(state: ProjectState): (input: string) => RedirectTrace | null {
@@ -23,9 +27,14 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Re
       // asked for as the file, with no final "/", it is the file's.
       const file = trace.path.length > 1 ? trace.path.replace(/\/$/, '') : trace.path;
       const typed = input.trim().replace(/[?#][\s\S]*$/, '');
-      const asked = file !== trace.path && typed.endsWith(file.slice(file.lastIndexOf('/'))) ? file : trace.path;
-      // Held (Coming soon or Maintenance), the website writes the files of its holding page alone (generator/holding.ts).
-      const found = websiteFileAt(holdingState(published), asked);
+      const asked = file !== trace.path && typed.endsWith(file.slice(file.lastIndexOf('/') + 1)) ? file : trace.path;
+      // Held (Coming soon or Maintenance), the website writes the files of its holding page alone (generator/holding.ts),
+      // and in Maintenance its server answers every address but robots.txt, favicon.ico and what the holding page loads
+      // with the holding page (main/maintenance.ts): only those two are certain.
+      const found =
+        holdingMode(state.site) === 'maintenance' && !MAINTENANCE_FILES.includes(asked)
+          ? null
+          : websiteFileAt(holdingState(published), asked);
       return found
         ? {
             ...trace,
