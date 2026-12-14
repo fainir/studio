@@ -32,17 +32,14 @@ interface Word {
 
 /**
  * HTML's words as plain text, a line for each of its blocks (a link's words a line of their own too). Left out: what
- * scripts and styles hold, comments, a link that shows only its own address, and a button left at Elementor's own
- * label, which the import gives in English where the old site showed it in its own language.
+ * scripts and styles hold, comments, a link that shows only its own address, and a shortcode's own tags.
  */
 export function layoutPlain(html: string): string {
   const shown = html
     // One never closed runs to the end, as a browser reads it, so each is looked for once.
     .replace(/<(script|style|template)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
     .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
-    .replace(/<a\b[^<>]*?\shref\s*=\s*"([^"<>]+)"[^<>]*>\s*\1\s*<\/a\s*>/gi, ' ')
-    .replace(/<a\b[^<>]*>\s*Click [Hh]ere\s*<\/a\s*>/g, ' ')
-    // A shortcode's own tags, which a builder's copy keeps as written where the import leaves them out.
+    .replace(/<a\b[^<>]*?\shref\s*=\s*"([^"<>\s][^"<>]*)"[^<>]*>\s*\1\s*<\/a\s*>/gi, ' ')
     .replace(/\[\/?[a-z][\w-]*(?:\s[^\]]*)?\]/gi, ' ')
     .replace(/\s+/g, ' ')
     .replace(/<\/?([a-z][a-z0-9-]*)[^<>]*>|<[^<>]*>/gi, (_m, name?: string) => (name && INLINE.test(name) ? '' : '\n'));
@@ -145,13 +142,10 @@ export function wordsDiffer(layout: string, text: string): { layout: string; tex
     pairs.has(`${key(i)} ${key(i + 1)}`) ||
     keys.has(key(i) + key(i + 1));
   // Its prices in the layout's order, whatever parts them: a price the text gives elsewhere differs too.
+  const order = theirs.map((w) => w.key);
+  const price = (i: number) => [i - 1, i + 1].some((j) => ours[j]?.line === ours[i].line && /\p{Sc}/u.test(key(j)));
   let p = 0;
-  const moved = (i: number) => {
-    const sign = [i - 1, i + 1].some((j) => ours[j]?.line === ours[i].line && /\p{Sc}/u.test(key(j)));
-    if (!sign || !/^\p{N}+$/u.test(key(i)) || !keys.has(key(i))) return false;
-    while (p < theirs.length && theirs[p].key !== key(i)) p++;
-    return p++ >= theirs.length;
-  };
+  const moved = (i: number) => price(i) && /^\p{N}+$/u.test(key(i)) && keys.has(key(i)) && (p = order.indexOf(key(i), p) + 1) === 0;
   const missing = ours.findIndex((_, i) => !held(i) || !inOrder(i) || moved(i));
   if (missing < 0) return null;
   // The text from where it says what comes just before: the two words before it together, else the one; else its start.
