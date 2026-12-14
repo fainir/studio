@@ -21,7 +21,7 @@ Use this when you have no project for the site yet.
 2. Studio opens **New project from WordPress**. Choose a design for the new site, then name the project and create it.
 3. The new project opens on an import review. Check what will come across, then confirm.
 
-Under **The old site's settings**, the review offers the tagline and language the file gives, beside what the project has now. In a new project, those that can be used and would change something start ticked, so they take the place of the design's sample description and language. Untick one to keep the project's own. An export file never changes the name you gave the project. A database or backup offers its site name too, ticked.
+Under **The old site's settings**, the review offers the tagline and language the file gives, beside what the project has now. In a new project, those that can be used and would change something start ticked, so they take the place of the design's sample description and language. Untick one to keep the project's own. An export file never changes the name you gave the project. A database or backup offers its site name too, ticked when it differs.
 
 Nothing is added until you confirm the review.
 
