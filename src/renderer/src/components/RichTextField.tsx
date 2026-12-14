@@ -35,7 +35,7 @@ import { LinkCountControls } from './LinkCountControls';
 import { getState, markDraft, useStore, type PendingEdit } from '../store';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
-import { entryLinkHint, richLinkEntries, richLinkTables, shownLinkTarget } from '../lib/rich-link-entries';
+import { entryLinkHint, readsAsStored, richLinkEntries, richLinkTables, shownLinkTarget } from '../lib/rich-link-entries';
 import { linkableLabel } from '../lib/linkable-entries';
 import './RichTextField.css';
 
@@ -363,6 +363,8 @@ export function RichTextField({
   const linkDirty =
     !!link &&
     (link.target.trim() !== link.from ||
+      // The address it opened on, typed or chosen again, that now goes to something else (#6297).
+      (!!link.edited && link.stored !== link.from && !readsAsStored(link.target, link.stored, getState().snapshot?.state, pages)) ||
       link.rel.join() !== link.fromRel.join() ||
       link.newTab !== link.fromNewTab ||
       !sameCount(link.count, link.fromCount));

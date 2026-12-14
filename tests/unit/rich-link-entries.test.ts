@@ -7,7 +7,13 @@ import type { ProjectState } from '@shared/types';
 import type { RichPages } from '@shared/richtext';
 import { linkFromTarget, linkToTarget } from '@shared/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
-import { entryLinkHint, richLinkEntries, richLinkTables, shownLinkTarget } from '../../src/renderer/src/lib/rich-link-entries';
+import {
+  entryLinkHint,
+  readsAsStored,
+  richLinkEntries,
+  richLinkTables,
+  shownLinkTarget
+} from '../../src/renderer/src/lib/rich-link-entries';
 import { run, seoSite } from './fixtures/seo-site';
 
 const site = (): ProjectState =>
@@ -74,5 +80,14 @@ describe('a link to an entry in a rich text field (#6297)', () => {
     const s = site();
     expect(richLinkTables(s)).toBe(richLinkTables(s));
     expect(richLinkEntries(s)).toBe(richLinkEntries(s));
+  });
+
+  it('counts an address typed again as unchanged only while it still goes to the stored entry', () => {
+    const s = site();
+    const routeOf = (id: string) => richLinkEntries(s).find((e) => e.id === id)!.route;
+    expect(readsAsStored(routeOf('en_spring'), 'entry:en_spring', s, pagesOf(s))).toBe(true);
+    expect(readsAsStored(routeOf('en_mug'), 'entry:en_spring', s, pagesOf(s))).toBe(false);
+    expect(readsAsStored('/nowhere/', 'entry:en_spring', s, pagesOf(s))).toBe(false);
+    expect(readsAsStored(`${routeOf('en_mug')}?ref=home`, 'entry:en_mug', s, pagesOf(s))).toBe(false);
   });
 });

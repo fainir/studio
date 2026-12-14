@@ -3,6 +3,7 @@ import type { RichIndexes, RichPages, RichRoutes } from '@shared/richtext';
 import { ENTRY_LINK_PREFIX, entryTarget, linkFromTarget } from '@shared/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { isScheduledEntry, scheduleClock, siteEntries } from '@shared/collections';
+import { generationDay } from '@shared/generation-day';
 import { linkableDue } from './linkable-entries';
 
 /** An entry a rich text field's link can go to, offered by its address (#6297). */
@@ -18,11 +19,12 @@ export interface RichLinkEntry {
 
 /**
  * A field redrawn as a destination is typed reads it against the same tables: worked out once per version of the
- * project and of its schedule clock, since a scheduled entry going live (or a new day) changes the archives the
- * website has without a new state (shared/project-feed.ts patches the snapshot it holds).
+ * project, of its schedule clock and of the day the website is made on, since a scheduled entry going live, or a
+ * date-filtered archive's day passing, changes what the website has without a new state (shared/project-feed.ts
+ * patches the snapshot it holds).
  */
 function memo<T>(map: WeakMap<ProjectState, { clock: string; value: T }>, state: ProjectState, make: () => T): T {
-  const clock = scheduleClock(state);
+  const clock = `${scheduleClock(state)}|${generationDay(state)}`;
   const hit = map.get(state);
   if (hit && hit.clock === clock) return hit.value;
   const value = make();
@@ -98,4 +100,17 @@ export function entryLinkHint(entryId: string, state: ProjectState | undefined, 
   return e.draft !== false && !isScheduledEntry(e, now)
     ? `${goes} It is a draft the website leaves out: while anything published links to it, the website export stops. Publish it, or change the link.`
     : goes;
+}
+
+/**
+ * Whether a destination typed into the field goes where the stored link does: the same kind, target and query, read
+ * against the project as it is now. A link whose address now goes to another entry is a change still to apply.
+ */
+export function readsAsStored(typed: string, stored: string, state: ProjectState | undefined, pages: RichPages): boolean {
+  if (typed.trim() === stored) return true;
+  if (!state) return false;
+  const { indexes, routes } = richLinkTables(state);
+  const a = linkFromTarget(typed, pages, false, undefined, indexes, routes);
+  const b = linkFromTarget(stored, pages, false, undefined, indexes, routes);
+  return !!a && !!b && a.type === b.type && a.target === b.target && (a.query ?? '') === (b.query ?? '');
 }
