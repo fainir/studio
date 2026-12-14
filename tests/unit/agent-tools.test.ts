@@ -7627,6 +7627,33 @@ describe('a run limited to one page (#513)', () => {
         memory
       );
       expect(refused.ok).toBe(false);
+      // Nor one longer than a link keeps.
+      const long = await runUpsert(
+        {
+          slug: 'longer',
+          sections: [
+            {
+              componentId: 'layout.split',
+              slots: {
+                primary: [
+                  {
+                    componentId: 'block.callout',
+                    props: {
+                      heading: 'Tour',
+                      actionLabel: 'Book',
+                      actionLink: { type: 'page', target: '/tours/', query: `?${'a'.repeat(2000)}` }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        host,
+        'c4',
+        memory
+      );
+      expect(long.ok).toBe(false);
       expect(memory.pendingLinks.some((p) => p.route === '/tours/')).toBe(false);
     });
 
