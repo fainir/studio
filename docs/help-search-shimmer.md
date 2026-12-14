@@ -6,11 +6,11 @@ Semantic Help search (#5765) scores queries with [Shimmer](https://huggingface.c
 
 `resources/help-search/shimmer/` holds three files from revision [`5340bba846fb05cd1f1b8f027f2659f5fdbf2f06`](https://huggingface.co/minishlab/shimmer/tree/5340bba846fb05cd1f1b8f027f2659f5fdbf2f06), unmodified, with their sizes and SHA-256 hashes in `source.json`.
 
-| File | Bytes | Contents |
-| --- | ---: | --- |
+| File                |   Bytes | Contents                                                                                                           |
+| ------------------- | ------: | ------------------------------------------------------------------------------------------------------------------ |
 | `model.safetensors` | 850,656 | The codes: a 30,000 × 30,000 sparse matrix with 76,292 entries, each token's own weight and its nearest neighbours |
-| `tokenizer.json` | 448,224 | The 30,000-token WordPiece vocabulary of `minishlab/blink-8M`, with BERT normalization |
-| `config.json` | 311 | `k1` 0.2, `norm_coefficient` 2, `length_exponent` 0.4, `max_length` 2,048 |
+| `tokenizer.json`    | 448,224 | The 30,000-token WordPiece vocabulary of `minishlab/blink-8M`, with BERT normalization                             |
+| `config.json`       |     311 | `k1` 0.2, `norm_coefficient` 2, `length_exponent` 0.4, `max_length` 2,048                                          |
 
 The model card declares the MIT License, and `blink-8M`, whose tokenizer and embeddings Shimmer is built from, is MIT as well. The repository has no separate licence file. `NOTICE`, beside the files, holds the attribution and the licence's text, which the build carries into the app's third-party notices (`helpSearchNotice` in `build/notices.cjs`). The repository's `sparse_encoder.py` is remote code for Sentence Transformers: it is never downloaded or run.
 
@@ -31,10 +31,10 @@ Both compiled files use the safetensors container, with string metadata naming t
 
 Every main build encodes Help (`scripts/help-semantic.ts`, called by the plugin in `scripts/help-build.ts`), so dev, `build`, `pack` and `dist` all do, offline, on every platform. It reads the pinned files from the checkout and writes three files beside the keyword index, which `out/**` carries into `app.asar`:
 
-| File in `out/main/help/` | Contents |
-| --- | --- |
-| `semantic/tokenizer.json` | The tokenizer, as published |
-| `semantic/query.safetensors` | The query weights |
+| File in `out/main/help/`        | Contents                             |
+| ------------------------------- | ------------------------------------ |
+| `semantic/tokenizer.json`       | The tokenizer, as published          |
+| `semantic/query.safetensors`    | The query weights                    |
 | `semantic/postings.safetensors` | The postings of this Help's sections |
 
 **What is encoded.** The English sections, in catalogue order: the vocabulary is English. As in the keyword index, an article's title and aliases go on its first section, followed by that section's heading, if it has one, and its text. Every other section has its heading and text. The words are normalized to NFC with one space between them. `HELP_SEMANTIC_NORMALIZATION` names that recipe: change it whenever the recipe changes.
@@ -51,10 +51,10 @@ Every main build encodes Help (`scripts/help-semantic.ts`, called by the plugin 
 
 Uncompressed, as `tests/unit/shimmer-encoder.test.ts` and `tests/unit/help-semantic.test.ts` hold them (`npm run help:check` prints the current ones):
 
-| Data | Bytes |
-| --- | ---: |
-| `tokenizer.json`, as published | 448,224 |
-| Query data: 30,000 float32 weights, plus a header of about 300 bytes | 120,312 |
+| Data                                                                                                |                   Bytes |
+| --------------------------------------------------------------------------------------------------- | ----------------------: |
+| `tokenizer.json`, as published                                                                      |                 448,224 |
+| Query data: 30,000 float32 weights, plus a header of about 300 bytes                                |                 120,312 |
 | Postings: 30,001 uint32 offsets, then 8 bytes per posting, plus a header and the section references | 120,004 + 8 per posting |
 
 The first two articles, 10 sections, have 1,850 postings, so their file is 135,676 bytes and the three files together are 704,212. The seven sample sections of the reference data have 401 postings. A section has a posting for each token its vector reaches: its own tokens and their neighbours, about three times its distinct tokens in that sample.

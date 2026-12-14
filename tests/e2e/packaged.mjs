@@ -522,9 +522,7 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   console.log(
     'help',
     `${helpManifest.sections} sections`,
-    [...Object.values(helpManifest.files), ...Object.values(helpManifest.semantic.files)]
-      .map((f) => `${f.file} ${f.bytes} B`)
-      .join(', ')
+    [...Object.values(helpManifest.files), ...Object.values(helpManifest.semantic.files)].map((f) => `${f.file} ${f.bytes} B`).join(', ')
   );
 
   // The main process's task threads (#4276): the thread's script, from inside the packaged app, starts with the options
