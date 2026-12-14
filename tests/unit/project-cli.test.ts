@@ -209,6 +209,32 @@ describe('project CLI: golden envelopes and exit codes', () => {
     expect(existsSync(join(dir, `siteorigin/pages/${about.id}.json`))).toBe(false);
   });
 
+  it('keeps the removed page’s own address, or lets its old ones go, as its flags say (#5939)', async () => {
+    const { dir, state } = project();
+    const about = Object.values(state.pages).find((p) => p.route === '/about/')!;
+    const home = homeOf(state).id;
+    // Its address was never exported, so keeping it is refused: the flag reached the edit.
+    const keep = await cli([
+      'pages',
+      'delete',
+      about.id,
+      '--replacement',
+      home,
+      '--keep-address',
+      '--project',
+      dir,
+      '--json',
+      '--apply',
+      '--yes'
+    ]);
+    expect(keep.env!.error).toMatchObject({ message: expect.stringContaining('never exported') });
+    const add = JSON.stringify([{ type: 'redirect.add', from: '/team/', pageId: about.id }]);
+    expect((await cli(['apply', '--ops', add, '--project', dir, '--apply'])).code).toBe(0);
+    const gone = ['pages', 'delete', about.id, '--replacement', home, '--retire-old-addresses', '--project', dir, '--apply', '--yes'];
+    expect((await cli(gone)).code).toBe(0);
+    expect(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')).not.toContain('/team/');
+  });
+
   it('a raw batch needs --yes exactly as the command for the same change does', async () => {
     const { dir, state } = project();
     const about = Object.values(state.pages).find((p) => p.route === '/about/')!;

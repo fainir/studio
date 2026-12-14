@@ -1010,7 +1010,14 @@ export function PagesPanel() {
   /** Open Delete pages for the pages picked. */
   const deletePicked = () => {
     if (!selecting || !picks.size) return;
-    setState({ modal: { kind: 'delete-pages', pageIds: order.filter((id) => picks.has(id)), opening: snap.workspaceKey } });
+    const pageIds = order.filter((id) => picks.has(id));
+    // One page on its own has the choices a single deletion asks: its old addresses, and keeping its own (#5939).
+    setState({
+      modal:
+        pageIds.length === 1
+          ? { kind: 'delete-page', pageId: pageIds[0], picked: true }
+          : { kind: 'delete-pages', pageIds, opening: snap.workspaceKey }
+    });
   };
   // Picks folded away or left out by a find are still picked: the bar says how many of them the list isn't showing.
   const picksHidden = [...picks].filter((id) => !shown.includes(id)).length;

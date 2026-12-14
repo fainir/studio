@@ -228,6 +228,37 @@ describe('delete_page', () => {
     expect(session.state.pages[about].route).toBe('/');
   });
 
+  it('says which old addresses lead to the page, and lets them go only when told to (#5939)', async () => {
+    const session = await sessionFor();
+    const h = hostFor(session);
+    const about = byRoute(session.state, '/about/')!;
+    expect((await tool(h, 'manage_redirects', { action: 'add', from: '/team/', pageId: '/about/' })).content).toMatchObject({ ok: true });
+    const contact = byRoute(session.state, '/contact/')!;
+    // The refusal for its links names the old address too, which would follow them.
+    expect((await tool(h, 'delete_page', { pageId: '/about/' })).content).toMatchObject({
+      ok: false,
+      error: { message: expect.stringMatching(/point to "About".* 1 old address \(\/team\/\) sends visitors there too/) }
+    });
+    const sent = await tool(h, 'delete_page', { pageId: '/about/', replacementPageId: '/contact/' });
+    expect(sent.content, JSON.stringify(sent.content)).toMatchObject({ ok: true, deleted: true });
+    expect(session.state.site.redirects).toMatchObject([{ from: '/team/', pageId: contact }]);
+    expect((await session.undo()).ok).toBe(true);
+    const retired = await tool(h, 'delete_page', { pageId: '/about/', replacementPageId: '/contact/', retireOldAddresses: true });
+    expect(retired.content, JSON.stringify(retired.content)).toMatchObject({ ok: true, deleted: true });
+    expect(session.state.site.redirects).toBeUndefined();
+    expect((await session.undo()).ok).toBe(true);
+    // Never exported there, so nobody has its address to keep; and keeping it names the page it opens.
+    for (const [args, message] of [
+      [{ replacementPageId: '/contact/', keepAddress: true }, /never exported with “About” there/],
+      [{ keepAddress: true }, /name the page its address sends visitors to/]
+    ] as const)
+      expect((await tool(h, 'delete_page', { pageId: '/about/', ...args })).content).toMatchObject({
+        ok: false,
+        error: { message: expect.stringMatching(message) }
+      });
+    expect(session.state.pages[about]).toBeDefined();
+  });
+
   it('is refused in a run limited to one page, as the operation it sends reaches the whole site', async () => {
     const session = await sessionFor();
     const about = byRoute(session.state, '/about/')!;

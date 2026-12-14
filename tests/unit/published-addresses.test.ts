@@ -204,7 +204,9 @@ describe('addresses exported for a page that has left them some other way (#1382
   });
 
   it('keeps nothing for a page removed since, or for a new Home page told not to keep its address', () => {
-    expect(kept(applyOperations(undoneMove(), [{ type: 'page.remove', pageId: 'pg_services' }]).state)).toEqual([]);
+    expect(kept(applyOperations(undoneMove(), [{ type: 'page.remove', pageId: 'pg_services', retireOldAddresses: true }]).state)).toEqual(
+      []
+    );
     // Removed with a replacement, it leads there, as the redirects kept for the page do.
     const undone = undoneMove();
     const home = undone.site.homePageId;
@@ -260,10 +262,10 @@ describe('addresses exported for a page that has left them some other way (#1382
     });
   });
 
-  it('follows a removed page to the replacement the delete dialog offers, though nothing links to it', () => {
+  it('follows a removed page to the replacement chosen in the delete dialog, though nothing links to it', () => {
     const s = undoneMove();
     const home = s.site.homePageId;
-    expect(planPageRemoval(s, 'pg_services', home, new Map()).operations).toEqual([
+    expect(planPageRemoval(s, 'pg_services', home, new Map(), { old: 'forward' }).operations).toEqual([
       { type: 'page.remove', pageId: 'pg_services', replacementPageId: home }
     ]);
   });

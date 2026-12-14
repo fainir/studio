@@ -20,9 +20,9 @@ import {
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { isSafeCssValue } from '@shared/styles';
-import { slugify, suggestRoute } from '@shared/routes';
+import { slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { collectionRouteOwner, keptPublishedAddresses, findEntry, archiveRouteOwner } from '@shared/collections';
-import { type AddressOwner, keptOwnerAt, withDroppedAddress } from '@shared/published';
+import { type AddressOwner, keptOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { findVariant } from '@shared/variants';
 import { fontAssetUsages, familyUses, sameFontFamily, dropFontFamily, stackLeadsWith, withoutFamily } from '@shared/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
@@ -570,6 +570,24 @@ export function keptPublishedAt(state: ProjectState, route: string): SiteRedirec
   const recorded = (list: unknown) => !!list && typeof list === 'object' && Object.hasOwn(list, key);
   if (!recorded(state.published?.pages) && !recorded(state.published?.entries)) return undefined;
   return keptPublishedAddresses(state).find((r) => r.from === key);
+}
+
+/**
+ * Whether the address of the page `pageId` can be kept working once the page is removed (#5939): one visitors had (an
+ * export delivered it for the page, see wasPublishedFor) that nothing else of the site holds. Home's never is, since
+ * "/" always has a page.
+ */
+export function canKeepAddress(state: ProjectState, pageId: string): boolean {
+  const route = own(state.pages, pageId)?.route;
+  return (
+    route !== undefined &&
+    pageId !== state.site.homePageId &&
+    !validateRoute(route) &&
+    wasPublishedFor(state, route, pageId) &&
+    redirectIndex(state, route) < 0 &&
+    !routeTaken(state, route, pageId) &&
+    !collectionRouteOwner(state, route)
+  );
 }
 
 /**

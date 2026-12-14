@@ -44,6 +44,7 @@ import { newId } from '@shared/ids';
 import { displayName, placesOf } from '@engine/tree';
 import { planHomeChange } from '@pipeline/apply';
 import { wasPublishedFor } from '@shared/published';
+import { canKeepAddress } from '@engine/apply-helpers';
 import { uniqueCopyName } from '@engine/definitions';
 import { placementRole } from '@engine/insert-role';
 import { planSwap, type SwapCarry, type SwapPlan } from '@engine/swap';
@@ -2466,14 +2467,32 @@ function pagesUnder(st: ProjectState, pageId: string) {
 /** Labels in quotes, joined the way a sentence lists them. */
 const quoted = (uses: PageLinkUse[]) => listAll([...new Set(uses.map((u) => `“${u.label}”`))]);
 
-export function DeletePageModal({ pageId }: { pageId: string }) {
+/** `picking` is for the only page chosen in Pages' Select mode, which ends once the page has gone. */
+export function DeletePageModal({ pageId, picking }: { pageId: string; picking?: boolean }) {
   const snap = useStore((s) => s.snapshot);
   const st = snap!.state;
   const page = st.pages[pageId];
   const isHome = st.site.homePageId === pageId;
-  // The Home page is always published: a draft is never offered to replace it.
-  const others = st.site.pageOrder.filter((id) => id !== pageId && !(isHome && st.pages[id] && isDraftPage(st, st.pages[id])));
-  const [picked, setPicked] = useState(isHome ? others[0] : st.site.homePageId);
+  // What leads here, whatever the replacement: links from the rest of the site, and old addresses.
+  const { uses, addresses: old } = useMemo(() => reviewPageRemoval(st, pageId, undefined), [st, pageId]);
+  const linked = uses.length > 0;
+  // The old addresses are sent on or let go as the author says (#5939), asked again when they are not the same ones.
+  const oldKey = [snap?.workspaceKey, pageId, ...old].join('\u0000');
+  const [oldChoice, setOldChoice] = useState<{ key: string; choice: 'forward' | 'retire' }>();
+  const oldChosen = old.length && oldChoice?.key === oldKey ? oldChoice.choice : undefined;
+  const forward = oldChosen === 'forward';
+  // Its own address can send visitors on too, where the website was published with it: that address, and no other.
+  const canKeep = canKeepAddress(st, pageId);
+  const [keepRoute, setKeepRoute] = useState<string>();
+  const keep = canKeep && keepRoute === page?.route;
+  // The Home page is always published and open, so a draft or a page with a password is never offered to replace it.
+  // Nor is a draft where visitors are sent: the website leaves out a redirect to one.
+  const publishedOnly = isHome || !linked || forward || keep;
+  const unfit = (p: ProjectState['pages'][string]) => (publishedOnly && isDraftPage(st, p)) || (isHome && p.passwordProtected === true);
+  const others = st.site.pageOrder.filter((id) => id !== pageId && !(st.pages[id] && unfit(st.pages[id])));
+  // Links go to Home unless another page is chosen. Addresses alone go nowhere until the author names a page, whatever
+  // links to the page meanwhile.
+  const [picked, setPicked] = useState(isHome ? others[0] : linked ? st.site.homePageId : undefined);
   // Home can leave a new blank Home in its place instead: the choice made when no other page can take over, and
   // the only one while none can.
   const [blankChosen, setBlankChosen] = useState(isHome && !others.length);
@@ -2484,16 +2503,12 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
     if (isHome && !others.length) setBlankChosen(true);
   }, [isHome, others.length]);
   const homeChoice = useId();
+  const oldChoiceId = useId();
   // A replacement that has gone since it was picked (an undo, the assistant) is never swapped for another page
   // without asking: the author chooses again. So too when the blank Home was chosen and this page has since
   // stopped being Home: the page picked before that is never used without asking.
   const pagePicked =
-    !blank &&
-    !blankChosen &&
-    picked &&
-    picked !== pageId &&
-    Object.hasOwn(st.pages, picked) &&
-    !(isHome && isDraftPage(st, st.pages[picked]))
+    !blank && !blankChosen && picked && picked !== pageId && Object.hasOwn(st.pages, picked) && !unfit(st.pages[picked])
       ? picked
       : undefined;
   const replacement: PageReplacement = blank ? NEW_HOME : pagePicked;
@@ -2507,7 +2522,7 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   const review = reviewPageRemoval(st, pageId, replacement);
   const follows = st.site.headerMenuOrder === 'follow';
   const refs = review.uses.length;
-  const plan = planPageRemoval(st, pageId, replacement, choices);
+  const plan = planPageRemoval(st, pageId, replacement, choices, { old: oldChosen, keep });
   const target = pagePicked ? st.pages[pagePicked] : undefined;
   // Read-only or the AI at work holds the deletion: said on its own row above the buttons, while whatever else still
   // blocks it stays beside them.
@@ -2526,6 +2541,8 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   const remove = async () => {
     if (!plan.operations || busy || hold) return;
     const workspaceKey = snap?.workspaceKey;
+    // Read before the change lands: the project's update can move the canvas off a deleted page before applyOps answers.
+    const wasOpen = getState().pageId === pageId;
     setBusy(true);
     let done: Awaited<ReturnType<typeof applyOps>> = null;
     try {
@@ -2537,10 +2554,11 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
     const now = getState();
     if (!done || now.snapshot?.workspaceKey !== workspaceKey) return;
     if (now.modal?.kind === 'delete-page' && now.modal.pageId === pageId) setState({ modal: null });
+    if (picking) window.dispatchEvent(new CustomEvent(PAGES_DELETED_EVENT, { detail: { opening: workspaceKey } }));
     // Only leave the current page when it is the one that went.
     const current = getState().pageId;
     // A new blank Home is the Home page the deletion left.
-    if (current === pageId || !getState().snapshot?.state.pages[current ?? ''])
+    if (wasOpen || current === pageId || !getState().snapshot?.state.pages[current ?? ''])
       selectPage(pagePicked ?? getState().snapshot?.state.site.homePageId ?? st.site.homePageId);
     // The row that opened this is gone: keyboard focus goes to the current page's row.
     setTimeout(
@@ -2553,7 +2571,7 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
     );
   };
   const draft = isDraftPage(st, page);
-  const asks = refs > 0 || isHome;
+  const asks = linked || isHome || forward || keep;
   const missing = target ? review.missing : [];
   const open = missing.filter((m) => !choices.has(m.fragment)).length;
   const under = pagesUnder(st, pageId);
@@ -2561,11 +2579,11 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   // What the blank Home choice means, said under it: and, when it is the only choice, why.
   const blankNote = !blank
     ? undefined
-    : `An empty page at /, with the header and footer, becomes the home page. No other page changes address.${others.length ? '' : st.site.pageOrder.length > 1 ? ' Every other page is a draft, so none can be the home page.' : ''}`;
+    : `An empty page at /, with the header and footer, becomes the home page. No other page changes address.${others.length ? '' : st.site.pageOrder.length > 1 ? ' Every other page is a draft or asks for a password, so none can be the home page.' : ''}`;
   // What the replacement choice means, said under it where it needs saying: a page still to choose, a draft that
   // would stop the export, or the new home page's move. A published page needs nothing: the line below says it.
   const outcome = !target ? (
-    `Choose the page ${isHome ? 'that becomes the home page' : `its ${linkWord(refs)} open instead`}.`
+    `Choose the page ${isHome ? 'that becomes the home page' : refs ? `its ${linkWord(refs)} open instead` : 'visitors open instead'}.`
   ) : isHome ? (
     <>
       “{target.title}” moves from <span className="page-dialog-address">{target.route}</span> to{' '}
@@ -2583,7 +2601,8 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   }
   // Once every section has a place and the plan is still refused, the choices behind it: those giving a section a
   // new ID when that would take an ID away, else one that no longer fits the page, else every section picked.
-  const refused = !!target && !open && !plan.operations;
+  const unsettled = old.length > 0 && !oldChosen;
+  const refused = !!target && !open && !unsettled && !plan.operations;
   // Top of page ('') can never be refused, so only a section picked is a candidate.
   const placed = missing.filter((m) => !!choices.get(m.fragment));
   const named = placed.filter((m) =>
@@ -2594,13 +2613,26 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   const jointly = refused && plan.lost.length > 0 && implicated.size > 1;
   const lostIds = plan.lost.map((id) => `#${id}`).join(', ');
   // Why Delete page cannot be pressed yet, said beside it, with a way straight to the choice that unblocks it.
-  const need: { text: string; act?: string } | null =
-    !asks || plan.operations
-      ? null
-      : !target
-        ? { text: isHome ? 'The site needs a new home page.' : 'Its links need a page to go to.', act: 'Choose' }
-        : open
-          ? { text: `${open === 1 ? 'A section still needs' : `${open} sections still need`} a place on “${target.title}”.`, act: 'Choose' }
+  const need: { text: string; act?: string } | null = plan.operations
+    ? null
+    : asks && !target && !blank && !(unsettled && !linked && !isHome)
+      ? {
+          text: isHome
+            ? 'The site needs a new home page.'
+            : refs
+              ? 'Its links need a page to go to.'
+              : forward && old.length > 1
+                ? 'Its old addresses need a page to go to.'
+                : `Its ${forward ? 'old ' : ''}address needs a page to go to.`,
+          act: 'Choose'
+        }
+      : target && open
+        ? { text: `${open === 1 ? 'A section still needs' : `${open} sections still need`} a place on “${target.title}”.`, act: 'Choose' }
+        : unsettled
+          ? {
+              text: old.length === 1 ? 'Choose what happens to its old address.' : 'Choose what happens to its old addresses.',
+              act: 'Choose'
+            }
           : plan.lost.length
             ? jointly
               ? { text: `${implicated.size} choices together would break other links.`, act: 'Change one' }
@@ -2611,8 +2643,10 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
   const blocked = need;
   // The first choice still open or refused: its field (label included) scrolled into view, then the select focused.
   const goToChoice = () => {
-    const el = body.current?.querySelector<HTMLSelectElement>('select[data-unset], select[aria-invalid="true"], select[data-refused]');
-    (el?.closest<HTMLElement>('.field') ?? el)?.scrollIntoView({ block: 'nearest' });
+    const el = body.current?.querySelector<HTMLElement>(
+      'select[data-unset], select[aria-invalid="true"], select[data-refused], input[data-unset]'
+    );
+    (el?.closest<HTMLElement>('.field, .page-dialog-old') ?? el)?.scrollIntoView({ block: 'nearest' });
     el?.focus({ preventScroll: true });
   };
   const details: Detail[] = [];
@@ -2733,6 +2767,39 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
             )} stay on your site at their own addresses.`
     });
   details.push({ kind: 'note', icon: <Undo2 />, text: 'You can undo this.' });
+  const replacementField = asks && !blank && (
+    <Field label={isHome ? 'Page that becomes Home' : refs ? `Send its ${linkWord(refs)} to` : 'Send visitors to'} hint={outcome}>
+      <select
+        className="select"
+        aria-required="true"
+        data-unset={!pagePicked || undefined}
+        value={pagePicked ?? NO_PAGE}
+        disabled={busy}
+        onChange={(e) => pick(e.target.value)}
+      >
+        {!pagePicked && (
+          <option value={NO_PAGE} disabled>
+            Choose a page…
+          </option>
+        )}
+        {others.map((id) => {
+          // Pages that share a title are told apart by their address.
+          const p = st.pages[id];
+          const shared = others.some((o) => o !== id && st.pages[o].title.trim().toLowerCase() === p.title.trim().toLowerCase());
+          return (
+            <option key={id} value={id}>
+              {/* Links sent to a draft stop the website export until it is published: said first, so a cut-short title keeps it. */}
+              {isDraftPage(st, p) ? 'Draft: ' : ''}
+              {shared ? `${p.title} (${p.route})` : p.title}
+            </option>
+          );
+        })}
+      </select>
+    </Field>
+  );
+  // Where the old addresses go when they follow: named once it is known.
+  const destination = blank ? 'the new blank Home' : target ? `“${target.title}”` : 'another page';
+  const them = old.length === 1 ? 'it' : 'them';
   return (
     <Modal
       title={`Delete “${page.title}”?`}
@@ -2779,8 +2846,8 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
       <div ref={body} className="confirm page-dialog">
         <p id="delete-page-desc" className="confirm-lead">
           The page and everything on it are removed from your site.
-          {/* Its own address keeps no redirect (the engine moves only addresses already kept for it); a draft was never published. */}
-          {!isHome && !draft && ' Once you publish again, bookmarks and links from other sites to its address stop working.'}
+          {/* An address the website was published with has its own choice below; a draft was never published. */}
+          {!isHome && !draft && !canKeep && ' Once you publish again, bookmarks and links from other sites to its address stop working.'}
         </p>
         <Subject
           icon={isHome ? <House /> : <FileText />}
@@ -2821,36 +2888,7 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
             )}
           </div>
         )}
-        {asks && !blank && (
-          <Field label={isHome ? 'Page that becomes Home' : `Send its ${linkWord(refs)} to`} hint={outcome}>
-            <select
-              className="select"
-              aria-required="true"
-              data-unset={!pagePicked || undefined}
-              value={pagePicked ?? NO_PAGE}
-              disabled={busy}
-              onChange={(e) => pick(e.target.value)}
-            >
-              {!pagePicked && (
-                <option value={NO_PAGE} disabled>
-                  Choose a page…
-                </option>
-              )}
-              {others.map((id) => {
-                // Pages that share a title are told apart by their address.
-                const p = st.pages[id];
-                const shared = others.some((o) => o !== id && st.pages[o].title.trim().toLowerCase() === p.title.trim().toLowerCase());
-                return (
-                  <option key={id} value={id}>
-                    {/* Links sent to a draft stop the website export until it is published: said first, so a cut-short title keeps it. */}
-                    {isDraftPage(st, p) ? 'Draft: ' : ''}
-                    {shared ? `${p.title} (${p.route})` : p.title}
-                  </option>
-                );
-              })}
-            </select>
-          </Field>
-        )}
+        {(linked || isHome) && replacementField}
         {homeRisk && <Details items={[homeRisk]} />}
         {target && missing.length > 0 && (
           <div
@@ -2919,6 +2957,65 @@ export function DeletePageModal({ pageId }: { pageId: string }) {
             )}
           </div>
         )}
+        {old.length > 0 && (
+          <div className="page-dialog-home page-dialog-old" role="radiogroup" aria-labelledby={`${oldChoiceId}-label`} aria-required="true">
+            <div className="page-dialog-heading" id={`${oldChoiceId}-label`}>
+              {old.length === 1 ? 'An old address opens this page' : `${old.length} old addresses open this page`}
+            </div>
+            <ScrollList className="page-dialog-list" labelledBy={`${oldChoiceId}-label`}>
+              {old.map((from) => (
+                <li key={from}>
+                  <CornerDownRight />
+                  <span className="page-dialog-address">{from}</span>
+                </li>
+              ))}
+            </ScrollList>
+            {(['forward', 'retire'] as const).map((choice) => (
+              <label className="page-dialog-choice" key={choice}>
+                <input
+                  type="radio"
+                  name={oldChoiceId}
+                  checked={oldChosen === choice}
+                  data-unset={unsettled || undefined}
+                  disabled={busy}
+                  aria-describedby={choice === 'retire' && oldChosen === 'retire' ? `${oldChoiceId}-note` : undefined}
+                  onChange={() => setOldChoice({ key: oldKey, choice })}
+                />{' '}
+                {choice === 'forward' ? `Send ${them} to ${destination}` : `Stop keeping ${them}`}
+              </label>
+            ))}
+            {oldChosen === 'retire' && (
+              <p className="page-dialog-block-note" id={`${oldChoiceId}-note`}>
+                Once you publish again, bookmarks and links from other sites to {them} stop working.
+              </p>
+            )}
+          </div>
+        )}
+        {canKeep && (
+          <div className="page-dialog-option" data-off={!keep || undefined}>
+            <label>
+              <input
+                type="checkbox"
+                checked={keep}
+                disabled={busy}
+                aria-describedby={`${oldChoiceId}-keep`}
+                onChange={(e) => setKeepRoute(e.target.checked ? page.route : undefined)}
+              />
+              <span>
+                Keep <span className="page-dialog-address">{page.route}</span> working
+              </span>
+            </label>
+            <p id={`${oldChoiceId}-keep`} className="page-dialog-option-note" aria-live="polite">
+              {keep ? <ShieldCheck /> : <TriangleAlert />}
+              <span>
+                {keep
+                  ? `Bookmarks and links from other sites to it are sent to ${target ? destination : 'the page you choose'}.`
+                  : 'Once you publish again, bookmarks and links from other sites to it stop working.'}
+              </span>
+            </p>
+          </div>
+        )}
+        {!linked && !isHome && replacementField}
         <span id="delete-page-links" hidden>
           {`Links that will open ${blank ? 'the new blank Home' : (target?.title ?? 'the page you choose')}`}
         </span>
@@ -3016,11 +3113,27 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
         </>
       )
     });
-  if (plan.redirects)
+  if (plan.addresses.length)
     details.push({
       kind: 'change',
       icon: <CornerDownRight />,
-      text: `${plural(plan.redirects, 'old address')} kept for ${count === 1 ? 'it' : 'them'} ${plan.redirects === 1 ? 'forwards' : 'forward'} to ${target ? `“${target.title}”` : 'the page you choose'} instead.`
+      text: (
+        <>
+          <span id="delete-pages-addresses">
+            {plan.addresses.length === 1 ? 'An old address' : `${plan.addresses.length} old addresses`} kept for{' '}
+            {count === 1 ? 'it' : 'them'} {plan.addresses.length === 1 ? 'forwards' : 'forward'} to{' '}
+            {target ? <strong>“{target.title}”</strong> : 'the page you choose'} instead.
+          </span>
+          <ScrollList className="page-dialog-list" labelledBy="delete-pages-addresses">
+            {plan.addresses.map((from) => (
+              <li key={from}>
+                <CornerDownRight />
+                <span className="page-dialog-address">{from}</span>
+              </li>
+            ))}
+          </ScrollList>
+        </>
+      )
     });
   if (plan.cards.length)
     details.push({
@@ -3113,7 +3226,7 @@ export function DeletePagesModal({ pageIds, opening }: { pageIds: string[]; open
         </ScrollList>
         {/* Always shown: links between the pages going are sent here on the way, and the canvas goes here too. */}
         <Field
-          label={`Send ${links.length ? `their ${plural(links.length, 'link')}` : plan.redirects ? 'their old addresses' : 'any links to them'} to`}
+          label={`Send ${links.length ? `their ${plural(links.length, 'link')}` : plan.addresses.length ? 'their old addresses' : 'any links to them'} to`}
         >
           <select
             className="select"

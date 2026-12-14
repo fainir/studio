@@ -24,17 +24,28 @@ export const DELETE_PAGE_ARGS = z
   .object({
     pageId: page('The page to delete: its ID or route, from read_project.'),
     replacementPageId: page(
-      'Another page (ID or route) that links to the deleted one go to instead. Needed while anything links to it. For Home: the page that moves to "/".'
+      'Another page (ID or route) that links to the deleted one, and old addresses redirecting to it, go to instead. Needed while there are any. For Home: the page that moves to "/".'
     ).optional(),
-    newHome: z.boolean().optional().describe('Home only, in place of replacementPageId: true leaves a new, empty Home at "/" in its place.')
+    newHome: z
+      .boolean()
+      .optional()
+      .describe('Home only, in place of replacementPageId: true leaves a new, empty Home at "/" in its place.'),
+    keepAddress: z
+      .boolean()
+      .optional()
+      .describe('true redirects its own address to replacementPageId. Only where the website was exported with it there; not for Home.'),
+    retireOldAddresses: z
+      .boolean()
+      .optional()
+      .describe('true stops the old addresses redirecting to it, instead of sending them to replacementPageId.')
   })
   .strict();
 export type DeletePageArgs = z.infer<typeof DELETE_PAGE_ARGS>;
 
 export const DELETE_PAGE_DESCRIPTION =
-  'Delete a page of the site. Links to it are pointed to replacementPageId, which is needed while anything links to it (the error names where); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacementPageId, which moves to "/". The address of any page but Home then shows the not-found page: to send visitors on, add a redirect from it with manage_redirects. Undo brings it back.';
+  'Delete a page of the site. Links to it, and old addresses redirecting to it, are pointed to replacementPageId, which is needed while there are any (the error names them; retireOldAddresses: true stops the old addresses instead); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacementPageId, which moves to "/". The address of any page but Home then shows the not-found page: keepAddress: true sends visitors on to replacementPageId where the website was exported with it, and manage_redirects adds any other redirect. Undo brings it back.';
 export const DELETE_PAGE_BRIEF =
-  'Delete a page (ID or route). replacementPageId: where links to it go, needed while anything links to it. Home: newHome true, or a replacement that moves to "/". Its address is not redirected: manage_redirects does that.';
+  'Delete a page (ID or route). replacementPageId: where links and old addresses go, needed while it has any (retireOldAddresses stops the old addresses). Home: newHome true, or a replacement that moves to "/". Its address is redirected only with keepAddress.';
 
 export const MANAGE_REDIRECTS_ARGS = z
   .object({
@@ -118,6 +129,8 @@ export async function runDeletePage(args: DeletePageArgs, host: ToolHost, callId
   if (args.newHome && replacement !== undefined) issues.push({ field: 'newHome', message: 'send newHome or replacementPageId, not both' });
   if (args.newHome && pageId && pageId !== state.site.homePageId)
     issues.push({ field: 'newHome', message: 'only Home is replaced by a new, empty Home' });
+  if (args.keepAddress && replacement === undefined)
+    issues.push({ field: 'keepAddress', message: 'name the page its address sends visitors to as replacementPageId' });
   // Without a choice the engine would move the first published page to "/": which page takes Home's place is the author's.
   if (pageId && pageId === state.site.homePageId && !args.newHome && replacement === undefined)
     issues.push({
@@ -130,7 +143,9 @@ export async function runDeletePage(args: DeletePageArgs, host: ToolHost, callId
     type: 'page.remove',
     pageId: pageId!,
     ...(replacement ? { replacementPageId: replacement } : {}),
-    ...(args.newHome ? { newHome: true as const } : {})
+    ...(args.newHome ? { newHome: true as const } : {}),
+    ...(args.keepAddress ? { keepAddress: true as const } : {}),
+    ...(args.retireOldAddresses ? { retireOldAddresses: true as const } : {})
   };
   const out = await applySelected(
     [op],

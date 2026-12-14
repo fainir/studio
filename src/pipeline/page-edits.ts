@@ -1,4 +1,4 @@
-import { type ProjectState, type PageDoc, SCHEMA_VERSION, type LinkValue } from '@shared/types';
+import { type ProjectState, type PageDoc, SCHEMA_VERSION, type LinkValue, type SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { newPageAt, routeFolder } from '@shared/page-tree';
 import { translationClash, translationClashMessage, translationGroup } from '@shared/languages';
@@ -6,9 +6,10 @@ import { normalizeRoute } from '@shared/routes';
 import { translationAddress, translationCopyProblem } from '@shared/translation-copy';
 import { isDraftPage } from '@engine/published-state';
 import { newId } from '@shared/ids';
-import { keptPublishedAddresses } from '@shared/collections';
+import { redirectsToPage, redirectTargetKey, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { refuseSyncedHolders } from '@engine/collections';
 import { pageIds, NO_SHELL_IDS } from '@generator/checks';
+import { createSectionCheck } from '@generator/redirect-sections';
 import { copySubtree, leaveTranslations, linkTranslation } from '@engine/apply-pages';
 import { type PageLinkUse, pageLinkUses } from '@engine/page-links';
 import type { ReviewBaseline } from '@engine/translation-review';
@@ -16,7 +17,7 @@ import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/hea
 import { fail, EngineError } from '@engine/tree';
 import { clone } from '@engine/install';
 import type { OpResult } from '@engine/apply-types';
-import { autoRoute, claimRoute, dropAddress, own } from '@engine/apply-helpers';
+import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own } from '@engine/apply-helpers';
 import { dropNotFoundLinks } from '@engine/apply-site';
 
 export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult {
@@ -143,6 +144,16 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
     if (op.sectionReplacements !== undefined)
       fail('Links to the Home page open the top of the new blank Home page: no sections can be chosen.');
   }
+  if (op.keepAddress) {
+    if (isHome) fail('The Home page’s address always has a page: there is no old address to keep.');
+    if (op.replacementPageId === undefined) fail(`Choose the page ${page.route} sends visitors to.`);
+    if (!canKeepAddress(state, page.id))
+      fail(`${page.route} can’t be kept: the website was never exported with “${page.title}” there, or something else uses it.`);
+  }
+  // Worked out before anything moves: every old address that sends visitors here (#5939).
+  const leading = redirectsToPage(state, page.id);
+  // Those naming "/" stay with the address when Home goes, but may open a section the next Home does not have.
+  const atHome = isHome ? resolveRedirects(state, 'website').live.flatMap((r) => (r.page?.id === page.id ? [r.rule] : [])) : [];
   // A blank Home takes the removed Home's place, so even the only page can go.
   if (state.site.pageOrder.length <= 1 && !op.newHome) fail('A site needs at least one page.');
   // A header menu that follows the pages loses its links to the page rather than pointing them at another. A new
@@ -164,12 +175,33 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
   const refs = uses.length;
   if (op.replacementPageId && !own(state.pages, op.replacementPageId)) fail('The replacement page does not exist.');
   if (op.replacementPageId === page.id) fail('The replacement must be a different page.');
+  const oldOnes = `${leading.length} old address${leading.length === 1 ? '' : 'es'} (${leading
+    .slice(0, 5)
+    .map((r) => r.from)
+    .join(', ')}${leading.length > 5 ? ', …' : ''}) ${leading.length === 1 ? 'sends' : 'send'}`;
   if (refs && !op.replacementPageId && !op.newHome)
     throw new EngineError(
       'VALIDATION_FAILED',
-      `${refs} link${refs === 1 ? '' : 's'} point to "${page.title}". Choose a replacement page for them.`,
+      `${refs} link${refs === 1 ? '' : 's'} point to "${page.title}". Choose a replacement page for them.${
+        leading.length && !op.retireOldAddresses ? ` ${oldOnes} visitors there too, and will follow unless retireOldAddresses is set.` : ''
+      }`,
       { references: refs }
     );
+  if (leading.length && !op.replacementPageId && !op.newHome && !op.retireOldAddresses)
+    throw new EngineError(
+      'VALIDATION_FAILED',
+      `${oldOnes} visitors to "${page.title}". Choose a replacement page for them, or stop keeping them with retireOldAddresses.`
+    );
+  // The website leaves out a redirect to a draft, so the old addresses would stop working without a word.
+  if (!isHome && op.replacementPageId && isDraftPage(state, state.pages[op.replacementPageId])) {
+    const heirTitle = state.pages[op.replacementPageId].title;
+    if (op.keepAddress)
+      fail(`"${heirTitle}" is a draft, so ${page.route} cannot send visitors to it. Publish it first, or choose a published page.`);
+    if (leading.length && !op.retireOldAddresses)
+      fail(
+        `${oldOnes} visitors to "${page.title}", and "${heirTitle}" is a draft they cannot be sent to. Publish it first, choose a published page, or stop keeping them with retireOldAddresses.`
+      );
+  }
   // A synced entry's links are its source's: pointed elsewhere here, the next sync would bring back one going nowhere.
   refuseSyncedHolders(state, uses, `"${page.title}"`);
   if (op.sectionReplacements?.length && !op.replacementPageId) fail('Sections for links can only be chosen on a replacement page.');
@@ -200,8 +232,22 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
     if (!next) fail('Every other page is a draft. Publish one before removing the Home page, or leave a new blank Home page.');
     if (state.pages[next].draft === true)
       fail(`"${state.pages[next].title}" is a draft and cannot become the Home page. Publish it first, or choose a published page.`);
-    dropAddress(state, state.pages[next].route, { pageId: next });
+    // Home is never password protected (#5515): promoted as it is, a protected page would go out open at "/".
+    if (state.pages[next].passwordProtected === true)
+      fail(
+        `"${state.pages[next].title}" asks for a password. Turn off Require a password, or choose another page to become the Home page.`
+      );
+    const was = state.pages[next].route;
+    const naming = new Set(redirectsToPage(state, next).filter((r) => r.to !== undefined && redirectTargetKey(r.to) === was.toLowerCase()));
+    dropAddress(state, was, { pageId: next });
     state.pages[next].route = '/';
+    // Redirects that name the address it leaves follow it, as those kept for it do (#5939).
+    if (naming.size)
+      state.site.redirects = state.site.redirects!.map((r) => {
+        if (!naming.has(r)) return r;
+        const { query, hash } = splitRedirectTarget(r.to!);
+        return leadingTo(r, state.pages[next], query + hash);
+      });
     state.site.homePageId = next;
   }
   follow(uses);
@@ -214,17 +260,15 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
       follow(held.filter((u) => !u.card));
     }
   );
-  // Old addresses kept for the removed page follow its links to the replacement, or go with it: those exports delivered
-  // for it that it has left too (see shared/published), which name no page once it is gone.
-  const left = keptPublishedAddresses(state).filter((r) => r.pageId === page.id);
-  if (heir && left.length) state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...left];
-  if (Array.isArray(state.site.redirects)) {
-    state.site.redirects = state.site.redirects.flatMap((r) => (r.pageId !== page.id ? [r] : heir ? [{ ...r, pageId: heir }] : []));
-    if (!state.site.redirects.length) delete state.site.redirects;
-  }
+  const retired = sendOldAddressesOn(state, page, leading, atHome, op.retireOldAddresses ? undefined : heir, op);
   // Its translations stay linked to each other; they are never handed to the replacement page.
   delete state.pages[page.id];
   leaveTranslations(state, page);
+  // One another page or entry once had would go back to it: retired, it stays gone, as a removed redirect does.
+  for (const from of retired) {
+    const back = keptPublishedAt(state, from);
+    if (back) dropAddress(state, from);
+  }
   // Its starter mark goes with it (#3097): a removed page leaves no reference behind.
   const marks = state.manifest.starterPages;
   if (marks && typeof marks === 'object' && Object.hasOwn(marks, page.id)) {
@@ -241,6 +285,59 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
   state.site.pageOrder = state.site.pageOrder.flatMap((id) => (id !== page.id ? [id] : blank ? [blank.id] : []));
   // Where each removed card was, for the change summary: what this removal did, not what the batch started with.
   return { ...(cards.length ? { removedCards: cards.map((u) => u.where) } : {}), ...(blank ? { newHomePageId: blank.id } : {}) };
+}
+/**
+ * `r`, a redirect naming an address, sent to `page` instead: by its ID, so it follows the page, or by its address when
+ * there is a query or section to keep.
+ */
+function leadingTo(r: SiteRedirect, page: PageDoc, suffix: string): SiteRedirect {
+  const kept = { from: r.from, ...(r.custom ? { custom: true as const } : {}), ...(r.temporary ? { temporary: true as const } : {}) };
+  return suffix ? { ...kept, to: page.route + suffix } : { ...kept, pageId: page.id };
+}
+/**
+ * The old addresses that send visitors to a page being removed (`leading`, see redirectsToPage) go to `heir`, or stop
+ * being kept when there is none. Those kept for the page include the ones exports delivered for it that it has left
+ * too (see shared/published), which name no page once it is gone. One naming the page's address goes on through it when
+ * it is kept; one leading through another old address always does. `atHome` are the redirects that reached a Home page
+ * being removed: one naming "/" stays. Returns the addresses no longer kept.
+ */
+function sendOldAddressesOn(
+  state: ProjectState,
+  page: PageDoc,
+  leading: SiteRedirect[],
+  atHome: SiteRedirect[],
+  heir: string | undefined,
+  op: Pick<Op<'page.remove'>, 'keepAddress' | 'sectionsToTop' | 'replacementPageId'>
+): string[] {
+  const stored: SiteRedirect[] = Array.isArray(state.site.redirects) ? state.site.redirects : [];
+  const going = new Set(leading);
+  const at = page.route.toLowerCase();
+  const check = createSectionCheck(state);
+  // A section is kept only where the page it ends at now is known to have it, wherever on the way it is named: the
+  // website's build stops on one that is not there.
+  const kept = (to: PageDoc, hash: string) =>
+    hash && !op.sectionsToTop && check({ to: to.route, page: to }, hash)?.status === 'present' ? hash : '';
+  const rooted = new Set(atHome.filter((r) => r.to?.includes('#')));
+  const atRoot = (r: SiteRedirect): SiteRedirect => {
+    if (r.to === undefined || !rooted.has(r)) return r;
+    const { path, query, hash } = splitRedirectTarget(r.to);
+    const section = kept(state.pages[state.site.homePageId], hash);
+    return section === hash ? r : { ...r, to: path + query + section };
+  };
+  const onwards = (r: SiteRedirect): SiteRedirect => {
+    if (r.to === undefined) return r.pageId === page.id ? { ...r, pageId: heir! } : r;
+    const to = state.pages[heir!];
+    const { path, query, hash } = splitRedirectTarget(r.to);
+    const section = kept(to, hash);
+    if (op.keepAddress || path.toLowerCase() !== at) return section === hash ? r : { ...r, to: path + query + section };
+    return leadingTo(r, to, query + section);
+  };
+  const next = stored.flatMap((r) => (!going.has(r) ? [atRoot(r)] : heir ? [onwards(r)] : []));
+  if (heir) next.push(...leading.filter((r) => r.pageId === page.id && !stored.includes(r)).map(onwards));
+  if (op.keepAddress) next.push({ from: page.route, pageId: op.replacementPageId! });
+  if (next.length) state.site.redirects = next;
+  else if (Array.isArray(state.site.redirects)) delete state.site.redirects;
+  return heir ? [] : leading.map((r) => r.from);
 }
 /**
  * An empty, published Home page at "/" with the header and footer shown, made Home in place of the Home page being

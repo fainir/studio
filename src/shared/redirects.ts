@@ -514,6 +514,27 @@ export function liveRedirects(state: ProjectState): LiveRedirect[] {
   return resolveRedirects(state).live;
 }
 
+/**
+ * The redirects that send visitors to the page `pageId`, in the order they are kept (#5939): those kept for it, those
+ * naming its address, and those leading to one of these through other old addresses. Followed as the website has them,
+ * so one kept at a draft's address leads where it did before the draft. One naming "/" is the address's, not the Home
+ * page's: whatever page is Home next takes it.
+ */
+export function redirectsToPage(state: ProjectState, pageId: string): SiteRedirect[] {
+  const list = redirectRecords(state);
+  const leads = new Set(list.filter((r) => r.pageId === pageId));
+  const at = new Set([...leads].map((r) => r.from.toLowerCase()));
+  const isHome = pageId === state.site.homePageId;
+  const ends = resolveRedirects(state, 'website').live.filter((r) => r.page?.id === pageId && r.rule.to !== undefined);
+  // Nearest first, so the address each one leads to has been looked at.
+  for (const r of ends.sort((a, b) => a.hops - b.hops))
+    if (r.hops ? at.has(redirectTargetKey(r.rule.to!)) : !isHome) {
+      leads.add(r.rule);
+      at.add(r.from.toLowerCase());
+    }
+  return list.filter((r) => leads.has(r));
+}
+
 /** The path of a full address within the site, with its query and section, when it is under the site's public URL. */
 function ownPath(site: Pick<SiteDoc, 'baseUrl'>, url: URL): string | null {
   const base = publicUrl(site);

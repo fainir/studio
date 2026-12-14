@@ -312,8 +312,10 @@ export const COMMANDS: CommandSpec[] = [
     args: z.object({
       ...writeArgs,
       pageId: z.string(),
-      replacement: z.string().optional().describe('The page that links to the removed one go to instead.'),
-      newHome: z.boolean().optional().describe('For the Home page: leave a new, empty Home page in its place.')
+      replacement: z.string().optional().describe('The page that links and old addresses leading to the removed one go to instead.'),
+      newHome: z.boolean().optional().describe('For the Home page: leave a new, empty Home page in its place.'),
+      keepAddress: z.boolean().optional().describe('Send the removed page’s own address, once exported, to the replacement.'),
+      retireOldAddresses: z.boolean().optional().describe('Stop keeping the old addresses that lead to the removed page.')
     }),
     positionals: ['pageId'],
     run: (args) =>
@@ -321,7 +323,12 @@ export const COMMANDS: CommandSpec[] = [
         {
           type: 'page.remove',
           pageId: args.pageId,
-          ...given({ replacementPageId: args.replacement, newHome: args.newHome ? (true as const) : undefined })
+          ...given({
+            replacementPageId: args.replacement,
+            newHome: args.newHome ? (true as const) : undefined,
+            keepAddress: args.keepAddress ? (true as const) : undefined,
+            retireOldAddresses: args.retireOldAddresses ? (true as const) : undefined
+          })
         }
       ])
   }),

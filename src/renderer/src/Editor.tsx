@@ -2252,7 +2252,7 @@ export function Editor() {
       {modal?.kind === 'switch-placements' && (
         <SwitchPlacementsModal from={modal.from} to={modal.to} start={modal.start} openedIn={modal.workspaceKey} />
       )}
-      {modal?.kind === 'delete-page' && <DeletePageModal pageId={modal.pageId} />}
+      {modal?.kind === 'delete-page' && <DeletePageModal pageId={modal.pageId} picking={modal.picked} />}
       {modal?.kind === 'delete-pages' && <DeletePagesModal pageIds={modal.pageIds} opening={modal.opening} />}
       {modal?.kind === 'set-home' && <SetHomeModal pageId={modal.pageId} />}
       {modal?.kind === 'add-translation' && <AddTranslationModal pageId={modal.pageId} />}
