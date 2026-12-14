@@ -293,7 +293,7 @@ describe('tools a request asks for in any language (#2342)', () => {
           () => [call('p', 'open_page', { page: 'About' })],
           () => finish('Choose Import in the Content panel.'),
           // A "continue" of the question is read as the question.
-          () => [call('g4', 'request_tools', { groups: ['import_posts'] })],
+          () => [call('g4', 'request_tools', { groups: ['open_page'] })],
           () => [call('y', 'open_in_editor', { view: 'import' })],
           () => finish('Choose Import in the Content panel.')
         ]);
@@ -312,7 +312,7 @@ describe('tools a request asks for in any language (#2342)', () => {
         // The question still learns what importing again does, and that it is answered rather than opened (#2796).
         expect(env.adapter.requests[0].system, label).toMatch(/Asked how importing works, answer it/);
         await env.run('Continue', { mode });
-        expect(menu(env.adapter, 6), label).not.toContain('import_posts');
+        for (const group of ['import_posts', 'open_page']) expect(menu(env.adapter, 6), label).not.toContain(group);
         expect(lastResult(env.adapter, 7), label).toMatchObject({ ok: false });
         expect(lastResult(env.adapter, 8), label).toMatchObject({ ok: false });
         expect(openings(env.events), label).toEqual([]);

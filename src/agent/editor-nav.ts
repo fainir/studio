@@ -86,18 +86,22 @@ const ENDPOINT_PLACE = /\bapi\s+endpoints?\b|\benvironment\s+variables?\b|\benv\
  * A greeting or polite lead-in before a question (#5776): "Hey,", "Hi there!", "Please,", "Quick question:", "OK so".
  * Several may stand together ("Hi, quick question:").
  */
-const LEAD_IN = String.raw`(?:(?:hey|hi|hiya|hello|howdy|yo|ok(?:ay)?|so|um+|well|sorry|excuse\s+me|please|good\s+(?:morning|afternoon|evening|day)|(?:a\s+)?quick\s+question|question)(?:\s+(?:there|all|team|everyone))?(?:\s*[,!.:;\u2013\u2014-]+\s*|\s+))*`;
+const LEAD_IN = String.raw`(?:(?:hey|hi|hiya|hello|howdy|yo|ok(?:ay)?|so|um+|well|sorry|excuse\s+me|thanks|thank\s+you|please|good\s+(?:morning|afternoon|evening|day)|(?:a\s+)?quick\s+question|question)(?:\s+(?:there|all|team|everyone))?(?:\s*[,!.:;\u2013\u2014-]+\s*|\s+))*`;
 /** A modal after "how" or "where": "how do I", "where can I". */
 const MODAL = String.raw`(?:do|does|can|would|should|could|might|will|may)`;
-/** Asking to be told how ("could you tell me how", "can you explain how", "I was wondering how"). */
-const TELL_ME = String.raw`(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:(?:tell|show|remind)\s+me|explain(?:\s+to\s+me)?)\s+|i\s+(?:was\s+)?wonder(?:ing)?\s+|i['\u2019]?d\s+like\s+to\s+know\s+|do\s+you\s+know\s+`;
+/** Asking whoever answers. */
+const YOU = String.raw`(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?`;
+/** Asking to be told how ("could you tell me how I", "can you explain how you", "I was wondering how we"). */
+const TELL_ME = String.raw`${YOU}(?:(?:tell|remind)\s+me|explain(?:\s+to\s+me)?)\s+|i\s+(?:was\s+)?wonder(?:ing)?\s+|i['\u2019]?d\s+like\s+to\s+know\s+|do\s+you\s+know\s+`;
+/** Asking to be shown how to do it ("show me how to", "show me how I can"), never how something looks or where it is. */
+const SHOW_ME = String.raw`${YOU}show\s+me\s+`;
 /**
  * A question about how or where to do something asks for directions, not to be taken there: "how do I import my posts",
  * "where can I find Redirects", "how to import a CSV", after a greeting or a polite lead-in too (#5776), and asked to be
  * told ("could you tell me how to import"). Being shown how something looks ("show me how the hero looks") is not one.
  */
 const HOW_TO = new RegExp(
-  String.raw`^\s*${LEAD_IN}(?:(?:how|where)\s+${MODAL}\s+(?:i|we|you|one)\b|how\s+to\b|(?:${TELL_ME})(?:how|where)\s+(?:(?:${MODAL}\s+)?(?:i|we|one)\b|to\b))`,
+  String.raw`^\s*${LEAD_IN}(?:(?:how|where)\s+${MODAL}\s+(?:i|we|you|one)\b|how\s+to\b|(?:${TELL_ME})(?:how|where)\s+(?:(?:${MODAL}\s+)?(?:i|we|you|one)\b|to\b)|(?:${SHOW_ME})(?:how|where)\s+(?:${MODAL}\s+(?:i|we|you|one)\b|(?:i|we|you|one)\s+${MODAL}\b|to\b))`,
   'iu'
 );
 /**

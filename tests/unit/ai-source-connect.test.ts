@@ -1191,6 +1191,9 @@ describe('what a model is offered', () => {
       'How do I import from WordPress??',
       'How do I import from WordPress? Thanks',
       'How do I\nimport my WordPress posts?',
+      'Thanks, how do I import my old site from WordPress?',
+      'Could you tell me where I can import my WordPress posts?',
+      'Can you show me how I can import my WordPress posts?',
       // A step after the question is still read as part of it, as before (#5776).
       'How do I import my WordPress posts? Open Import.'
     ]) {
@@ -1218,9 +1221,15 @@ describe('what a model is offered', () => {
     expect(asksToOpenInEditor('Add a button labelled Import')).toBe(false);
     expect(asksToImportPosts('Add a button labelled Import')).toBe(false);
     // Being shown how something looks is no question about how to.
-    expect(asksHowTo('Show me how the hero looks on mobile')).toBe(false);
+    for (const shown of [
+      'Show me how the hero looks on mobile',
+      'Please show me how we look on mobile',
+      'Well, show me where we put the testimonials section on the About page'
+    ])
+      expect(asksHowTo(shown), shown).toBe(false);
     // Nor is the guard read past the question: a refusal after it asks for nothing, as before.
     expect(asksToSaveVersion('How do I open the editor? Don’t save a version.')).toBe(false);
+    expect(asksToSaveVersion('Could you tell me how you save a version? Don’t save one.')).toBe(false);
   });
 
   it('offers open_in_editor its source and import views only when the request asks about a source or importing posts', async () => {
