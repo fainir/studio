@@ -298,6 +298,123 @@ describe('an interrupted save that cannot be read (#1435)', () => {
   });
 });
 
+describe('a held version that cannot be read just now (#6430)', () => {
+  const CONFLICTS = '.siteorigin/conflicts.json';
+  const blobAt = (dir: string, text: string) => join(dir, '.siteorigin/history/blobs', `${sha(text)}.json`);
+
+  /**
+   * Two documents held in conflict on record, as a closed project leaves them: site.json, whose file has since been put
+   * back to SiteOrigin Studio's version, and a page whose file another author changed.
+   */
+  async function twoHolds() {
+    const { dir, s } = await make();
+    const pagePath = `siteorigin/pages/${Object.keys(s.state.pages)[0]}.json`;
+    await s.close();
+    const siteText = readFileSync(join(dir, SITE), 'utf8');
+    const draft = toJson({ ...read(dir, pagePath), title: 'Private supper Correct 805' });
+    write(dir, pagePath, { ...read(dir, pagePath), title: 'Other author 42' });
+    const other = readFileSync(join(dir, pagePath), 'utf8');
+    writeFileSync(blobAt(dir, siteText), siteText);
+    writeFileSync(blobAt(dir, draft), draft);
+    const record = toJson({
+      conflicts: [
+        { path: SITE, reason: 'Changed outside SiteOrigin Studio.', builder: sha(siteText) },
+        { path: pagePath, reason: 'Changed outside SiteOrigin Studio.', builder: sha(draft) }
+      ]
+    });
+    writeFileSync(join(dir, CONFLICTS), record);
+    return { dir, pagePath, draft, other, record };
+  }
+
+  /**
+   * A page added outside the app while SiteOrigin Studio holds the site without it: both held on record, the page as a
+   * removal (SiteOrigin Studio's version has no such file).
+   */
+  async function removalHeld() {
+    const { dir, s } = await make();
+    const siteBefore = readFileSync(join(dir, SITE), 'utf8');
+    await s.apply({ operations: [{ type: 'page.create', title: 'Added elsewhere' }] }, { label: 'x' });
+    const pageId = Object.values(s.state.pages).find((p) => p.title === 'Added elsewhere')!.id;
+    const pagePath = `siteorigin/pages/${pageId}.json`;
+    await s.close();
+    writeFileSync(blobAt(dir, siteBefore), siteBefore);
+    writeFileSync(
+      join(dir, CONFLICTS),
+      toJson({
+        conflicts: [
+          { path: SITE, reason: 'Changed outside SiteOrigin Studio.', builder: sha(siteBefore) },
+          { path: pagePath, reason: 'Changed outside SiteOrigin Studio.', builder: null }
+        ]
+      })
+    );
+    return { dir, pagePath, page: readFileSync(join(dir, pagePath), 'utf8') };
+  }
+
+  it('does not open, and forgets no choice, while the version held for another file cannot be read', async () => {
+    const { dir, pagePath, draft, other, record } = await twoHolds();
+    const restore = denyAccess(blobAt(dir, draft), 'read');
+    try {
+      await expect(reopen(dir)).rejects.toThrow(/could not be read, so the project was not opened/);
+    } finally {
+      restore();
+    }
+    // Settling site.json saved nothing over the record: the draft's choice is still there to make.
+    expect(readFileSync(join(dir, CONFLICTS), 'utf8')).toBe(record);
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(other);
+    const again = await reopen(dir);
+    expect(again.conflicts.map((c) => c.path)).toEqual([pagePath]);
+    expect((await again.compareConflict(pagePath)).builder).toEqual({ state: 'text', text: draft });
+    expect(readFileSync(join(dir, CONFLICTS), 'utf8')).toContain(sha(draft));
+  });
+
+  it('does not open while the list of files in conflict cannot be read, and leaves it as it was', async () => {
+    const { dir, pagePath, record } = await twoHolds();
+    const restore = denyAccess(join(dir, CONFLICTS), 'read');
+    try {
+      await expect(reopen(dir)).rejects.toThrow(/list of files in conflict .* could not be read/);
+    } finally {
+      restore();
+    }
+    expect(readFileSync(join(dir, CONFLICTS), 'utf8')).toBe(record);
+    expect((await reopen(dir)).conflicts.map((c) => c.path)).toEqual([pagePath]);
+  });
+
+  it('never takes a file it cannot read for one put back to a removal SiteOrigin Studio holds', async () => {
+    const { dir, pagePath } = await removalHeld();
+    const restore = denyAccess(join(dir, pagePath), 'read');
+    try {
+      // However the opening goes with the page unreadable, the removal is still held on record.
+      await reopen(dir).then(
+        (s) => s.close(),
+        () => undefined
+      );
+    } finally {
+      restore();
+    }
+    const record = JSON.parse(readFileSync(join(dir, CONFLICTS), 'utf8'));
+    expect(record.conflicts).toContainEqual(expect.objectContaining({ path: pagePath, builder: null }));
+    const again = await reopen(dir);
+    expect(again.conflicts).toContainEqual(expect.objectContaining({ path: pagePath, builderMissing: true }));
+  });
+
+  it('keeps holding a file it cannot read when the project reads its files back', async () => {
+    const { dir, pagePath, page } = await removalHeld();
+    const s = await reopen(dir);
+    expect(s.conflicts.map((c) => c.path).sort()).toEqual([pagePath, SITE].sort());
+    const restore = denyAccess(join(dir, pagePath), 'read');
+    try {
+      await s.reloadFromDisk();
+    } finally {
+      restore();
+    }
+    expect(s.conflicts).toContainEqual(expect.objectContaining({ path: pagePath, builderMissing: true }));
+    expect(JSON.parse(readFileSync(join(dir, CONFLICTS), 'utf8')).conflicts).toContainEqual(
+      expect.objectContaining({ path: pagePath, builder: null })
+    );
+    expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(page);
+  });
+});
+
 describe('generated files edited outside the app', () => {
   it('drops the editor variant so the preview shows the external version', async () => {
     const { dir, s } = await make();

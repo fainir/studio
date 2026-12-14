@@ -61,6 +61,7 @@ export interface ExternalChangesHost {
   declaredPackages: () => Promise<Set<string>>;
   readonly dir: string;
   diskContent: (path: string) => Promise<string | null>;
+  diskPresent: (path: string) => Promise<string | null>;
   docs: Map<string, string>;
   editedSources: (next: ProjectState) => Promise<EditedSource[]>;
   emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
@@ -174,7 +175,9 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
   let settled = false;
   let reheld = false;
   for (const [p, builder] of [...session.pending]) {
-    const disk = await session.diskContent(p);
+    // A file that cannot be read just now is never taken for one put back, or for one deleted (#6430): held as it is.
+    const disk = await session.diskPresent(p).catch(() => undefined);
+    if (disk === undefined) continue;
     if (!settledOnDisk(p, disk, builder)) {
       // A deleted code component's file put back with other code is that file changed outside the app, and one in
       // conflict deleted outside is a deleted file again (#1540).
