@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
-import type { EditOperation } from '@shared/ops';
+import { validateOperation, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
@@ -93,6 +93,27 @@ describe('terms named in another script', () => {
         } as EditOperation
       ]).results[0]
     ).toMatchObject({ termId: '京都-旅' });
+  });
+
+  it('can be renamed and deleted whatever their characters take in UTF-16', () => {
+    // 46 characters and 91 bytes: a valid address part, though 61 UTF-16 units.
+    const label = `${'a'.repeat(31)}${'𠮷'.repeat(15)}`;
+    let s = run(journal(), createTerm('tags', label));
+    const id = Object.keys(s.collections.posts.settings.taxonomies.tags.terms).find((t) => t.includes('𠮷'))!;
+    expect(id.length).toBeGreaterThan(60);
+    expect(isTermId(id)).toBe(true);
+    // Every operation naming it passes its schema, as the manager and the agent send them.
+    const valid = (op: unknown) => {
+      const v = validateOperation(op);
+      expect(v.ok, v.ok ? '' : v.message).toBe(true);
+      return op as EditOperation;
+    };
+    const search = { taxonomyId: 'tags', termId: id, noindex: true };
+    s = run(s, valid({ type: 'collection.update', collectionId: 'posts', termSearch: search }));
+    s = run(s, valid({ type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'tags', termId: id, label: `${label} b` }));
+    const renamed = Object.keys(s.collections.posts.settings.taxonomies.tags.terms).find((t) => t.includes('𠮷'))!;
+    s = run(s, valid({ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: renamed }));
+    expect(Object.keys(s.collections.posts.settings.taxonomies.tags.terms).some((t) => t.includes('𠮷'))).toBe(false);
   });
 
   it('are linked to from the post and have archive pages in the export', () => {

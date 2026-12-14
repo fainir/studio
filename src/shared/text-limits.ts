@@ -49,3 +49,10 @@ export const CAPTION_MAX = 300;
 
 /** What a collection entry's text holds: a whole article, so room for a long read of 20,000 words and more, with its pictures. */
 export const ENTRY_TEXT_LIMITS = { chars: 150_000, blocks: 2000 } as const;
+
+/**
+ * The most UTF-16 units an operation or tool schema lets a term ID have. A term ID in another script is an address part
+ * of up to 60 characters and 120 UTF-8 bytes (see isTermId in collections.ts), which is up to 80 units when some of its
+ * characters are outside the Basic Multilingual Plane ("𠮷"), so schemas take this many and leave the rest to isTermId.
+ */
+export const TERM_ID_UNITS = 120;

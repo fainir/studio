@@ -1761,7 +1761,12 @@ export function planPostImport(
     }
     // A device's name ("aux"), which no ID can be, is numbered, as a name the collection has already is.
     // A name in another script keeps its words (#5733): "京都" is filed under 京都, never a numbered "term".
-    const named = [term.slug && isTermId(lower(term.slug)) ? lower(term.slug) : '', slugify(label).slice(0, 50), addressSlug(label)];
+    const native = addressSlug(label);
+    const named = [
+      term.slug && isTermId(lower(term.slug)) ? lower(term.slug) : '',
+      /[^\x00-\x7f]/.test(native) ? native : '',
+      slugify(label).slice(0, 50)
+    ];
     const stem =
       named.find((x) => x && isTermId(x)) ||
       [term.slug ? lower(term.slug) : '', slugify(label).slice(0, 50)].find((x) => x && isDeviceName(x)) ||

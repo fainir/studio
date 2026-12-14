@@ -518,7 +518,7 @@ export function linkFromTarget(
     // Or one of its terms' archive, written after it: `collection:posts/categories/soil`.
     const [id, taxonomy, written, ...more] = t.slice(COLLECTION_LINK_PREFIX.length).split('/');
     // A term in another script (`collection:posts/tags/京都`), as an href may carry it escaped.
-    const term = written === undefined ? undefined : decodeTermId(written);
+    const term = decodeTermId(written ?? '');
     // Or one of the site's authors' archive in it (#4339): `collection:posts/author/au_ana12345`.
     if (taxonomy === AUTHOR_LINK_FOLDER)
       return COLLECTION_ID_RE.test(id) && !more.length && /^au_[a-z0-9]{4,32}$/.test(term ?? '')
