@@ -89,29 +89,53 @@ export function packHelp(bundle: HelpBundle, appVersion: string): { manifest: He
   };
 }
 
-/** Reads one file of a package by name, or null when it isn't there. */
+/** Reads one file of a package by name, or null when it isn't there. It may throw when the file can't be read. */
 export type HelpPackageReader = (file: string) => Promise<string | null>;
 
 export type HelpOpened<T> = { status: 'ok'; value: T } | { status: 'unavailable'; problems: string[] };
 
 const unavailable = (...problems: string[]): { status: 'unavailable'; problems: string[] } => ({ status: 'unavailable', problems });
 
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** The text of `file`, null when it is missing, or why it can't be read (a folder in its place, no permission). */
+async function readText(read: HelpPackageReader, file: string): Promise<{ text: string | null } | { problem: string }> {
+  try {
+    return { text: await read(file) };
+  } catch (err) {
+    return { problem: `${file} can't be read (${message(err)})` };
+  }
+}
+
 function parseJson(file: string, text: string): { ok: true; value: unknown } | { ok: false; problem: string } {
   try {
     return { ok: true, value: JSON.parse(text) as unknown };
   } catch (err) {
-    return { ok: false, problem: `${file} is not valid JSON (${err instanceof Error ? err.message : String(err)})` };
+    return { ok: false, problem: `${file} is not valid JSON (${message(err)})` };
   }
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
 function manifestProblems(value: unknown): string[] {
   if (!isRecord(value)) return [`${HELP_MANIFEST_FILE} is not a Help manifest`];
   if (value.format !== HELP_PACKAGE_FORMAT)
     return [`${HELP_MANIFEST_FILE} has format ${JSON.stringify(value.format)}, but this Studio reads format ${HELP_PACKAGE_FORMAT}`];
   const problems: string[] = [];
-  if (typeof value.appVersion !== 'string') problems.push(`${HELP_MANIFEST_FILE} names no app version`);
+  const say = (what: string) => problems.push(`${HELP_MANIFEST_FILE} ${what}`);
+  if (!isString(value.appVersion)) say('names no app version');
+  if (!isString(value.baseLocale)) say('names no base locale');
+  if (
+    !Array.isArray(value.locales) ||
+    !value.locales.every((l) => isRecord(l) && isString(l.locale) && isCount(l.articles) && isCount(l.sections))
+  )
+    say('does not list each locale with its articles and sections');
+  if (!isCount(value.sections)) say('does not count the sections');
+  const index = value.index;
+  if (!isRecord(index) || !['docs', 'terms', 'forms', 'labels'].every((k) => isCount(index[k])))
+    say("does not give the keyword index's size");
   const files = isRecord(value.files) ? value.files : {};
   for (const part of Object.keys(HELP_PART_FILES) as HelpPart[]) {
     const entry = files[part];
@@ -120,19 +144,39 @@ function manifestProblems(value: unknown): string[] {
       entry.file !== HELP_PART_FILES[part] ||
       typeof entry.sha256 !== 'string' ||
       !/^[0-9a-f]{64}$/.test(entry.sha256) ||
-      typeof entry.bytes !== 'number'
+      !isCount(entry.bytes)
     )
-      problems.push(`${HELP_MANIFEST_FILE} does not list the ${part} as ${HELP_PART_FILES[part]} with its SHA-256 and size`);
+      say(`does not list the ${part} as ${HELP_PART_FILES[part]} with its SHA-256 and size`);
   }
   return problems;
 }
+
+const arrays = (v: Record<string, unknown>, keys: string[]) => keys.every((k) => Array.isArray(v[k]));
+
+/**
+ * Whether a part that matched its digest has the shape the reader and search rely on, so a build that wrote the wrong
+ * data under the right name is refused here rather than failing inside a read.
+ */
+const PART_SHAPES: Record<HelpPart, (v: unknown) => boolean> = {
+  catalogue: (v) => isRecord(v) && arrays(v, ['sections']),
+  content: (v) =>
+    isRecord(v) && Array.isArray(v.locales) && v.locales.every((l) => isRecord(l) && isString(l.locale) && Array.isArray(l.articles)),
+  index: (v) =>
+    isRecord(v) &&
+    arrays(v, ['docs', 'terms', 'postings', 'forms', 'formTerms', 'labels', 'labelDocs']) &&
+    (v.terms as unknown[]).length === (v.postings as unknown[]).length &&
+    (v.forms as unknown[]).length === (v.formTerms as unknown[]).length &&
+    (v.labels as unknown[]).length === (v.labelDocs as unknown[]).length
+};
 
 /**
  * The manifest of the package `read` reads, checked for its shape and, when `appVersion` is given, for being built for
  * that version, so Help left over from another build is never read as this one's.
  */
 export async function openHelpManifest(read: HelpPackageReader, appVersion?: string): Promise<HelpOpened<HelpManifest>> {
-  const text = await read(HELP_MANIFEST_FILE);
+  const got = await readText(read, HELP_MANIFEST_FILE);
+  if ('problem' in got) return unavailable(got.problem);
+  const { text } = got;
   if (text === null) return unavailable(`${HELP_MANIFEST_FILE} is missing`);
   const parsed = parseJson(HELP_MANIFEST_FILE, text);
   if (!parsed.ok) return unavailable(parsed.problem);
@@ -154,17 +198,20 @@ export async function openHelpPart<P extends HelpPart>(
   read: HelpPackageReader
 ): Promise<HelpOpened<HelpBundle[P]>> {
   const { file, sha256, bytes } = manifest.files[part];
-  const text = await read(file);
+  const got = await readText(read, file);
+  if ('problem' in got) return unavailable(got.problem);
+  const { text } = got;
   if (text === null) return unavailable(`${file} is missing, but ${HELP_MANIFEST_FILE} lists it`);
   const actual = sha256Hex(text);
-  if (actual !== sha256) {
-    const size = utf8Bytes(text);
+  const size = utf8Bytes(text);
+  if (actual !== sha256 || size !== bytes) {
     return unavailable(
       `${file} does not match ${HELP_MANIFEST_FILE}: its SHA-256 is ${actual} (${size} bytes), but the manifest names ${sha256} (${bytes} bytes)`
     );
   }
   const parsed = parseJson(file, text);
   if (!parsed.ok) return unavailable(parsed.problem);
+  if (!PART_SHAPES[part](parsed.value)) return unavailable(`${file} is not Help ${part} data`);
   return { status: 'ok', value: parsed.value as HelpBundle[P] };
 }
 

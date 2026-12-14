@@ -103,34 +103,43 @@ describe('the theme packs the installers carry', () => {
 // as data with the rest of out/. The Markdown it is built from, the writers' guide and template stay out of the app.
 describe('the Help the installers carry', () => {
   const HELP = ['manifest.json', 'catalogue.json', 'content.json', 'index.json'].map((f) => `out/main/help/${f}`);
+  // As electron-builder reads its patterns: a pattern that names a folder covers everything in it, and a later `!`
+  // pattern takes out what an earlier one put in.
+  const matches = (path: string, pattern: string) =>
+    posix.matchesGlob(path, pattern) || posix.matchesGlob(path, `${pattern.replace(/\/+$/, '')}/**`);
   const included = (path: string, patterns: string[]) => {
     let kept = false;
-    for (const p of patterns)
-      if (p.startsWith('!') ? posix.matchesGlob(path, p.slice(1)) : posix.matchesGlob(path, p)) kept = !p.startsWith('!');
+    for (const p of patterns) if (matches(path, p.startsWith('!') ? p.slice(1) : p)) kept = !p.startsWith('!');
     return kept;
   };
+  const platforms = [config.mac, config.win, config.linux];
+  const filesFor = (platform: { files?: string[] }) => [...config.files, ...(platform.files ?? [])];
+
+  it('reads patterns the way electron-builder does, folders included', () => {
+    expect(included('documentation/en/a.md', ['documentation'])).toBe(true);
+    expect(included('out/main/help/index.json', ['out/**', '!out/main/help'])).toBe(false);
+    expect(included('out/main/help/index.json', ['out/**', '!**/*.map'])).toBe(true);
+  });
 
   it('packs every Help file into the archive, on every platform', () => {
-    for (const platform of [config.mac, config.win, config.linux])
-      for (const file of HELP) expect(included(file, [...config.files, ...(platform.files ?? [])]), file).toBe(true);
+    for (const platform of platforms) for (const file of HELP) expect(included(file, filesFor(platform)), file).toBe(true);
   });
 
   it('reads it from inside the archive, never unpacked beside it', () => {
     const unpacked = (config as unknown as { asarUnpack: string[] }).asarUnpack;
     for (const file of HELP)
       expect(
-        unpacked.some((p) => posix.matchesGlob(file, p)),
+        unpacked.filter((p) => matches(file, p)),
         file
-      ).toBe(false);
+      ).toEqual([]);
   });
 
-  it('carries none of the Help source', () => {
-    for (const file of ['documentation/en/importing/wordpress.md', 'documentation/AUTHORING.md', 'documentation/_template.md'])
-      expect(included(file, config.files), file).toBe(false);
-    const copied = [config, config.mac, config.win, config.linux]
-      .flatMap((c) => c.extraResources ?? [])
-      .map((r) => posix.normalize(r.from));
-    for (const from of copied) expect(from).not.toMatch(/^documentation(\/|$)/);
+  it('carries none of the Help source, on any platform', () => {
+    for (const platform of platforms)
+      for (const file of ['documentation/en/importing/wordpress.md', 'documentation/AUTHORING.md', 'documentation/_template.md'])
+        expect(included(file, filesFor(platform)), file).toBe(false);
+    const copied = [config, ...platforms].flatMap((c) => c.extraResources ?? []).map((r) => posix.normalize(r.from));
+    for (const from of copied) expect(from).not.toMatch(/^(documentation|\.)(\/|$)/);
   });
 });
 

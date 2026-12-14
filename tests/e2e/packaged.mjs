@@ -468,6 +468,8 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
       parts: Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), 'utf8')]))
     };
   });
+  // Read from the archive, never unpacked beside it, where Electron would quietly redirect the same paths.
+  assert.ok(!existsSync(join(resources, 'app.asar.unpacked', 'out', 'main', 'help')), 'the Help is not unpacked from app.asar');
   const helpManifest = JSON.parse(help.manifest);
   assert.equal(helpManifest.appVersion, help.version, 'the packaged Help was built for this version');
   assert.deepEqual(Object.keys(help.parts).sort(), ['catalogue.json', 'content.json', 'index.json'], 'the manifest names each Help part');

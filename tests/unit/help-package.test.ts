@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { build } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
 import { HELP_MANIFEST_FILE, HELP_PACKAGE_FORMAT, HELP_PART_FILES, openHelpPackage, type HelpManifest } from '@shared/help-docs/package';
@@ -44,6 +44,10 @@ function breakLink(root: string): void {
   writeFileSync(file, `${readFileSync(file, 'utf8')}\nSee [the old page](help:media.gone#nothing).\n`);
 }
 
+/** `path` as the build names it, with `/` between folders. */
+const shownAs = (path: string) => path.split(sep).join('/');
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 const filesOf = (dir: string) => Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
 
@@ -73,7 +77,12 @@ describe('packing Help', () => {
       baseLocale: 'en',
       locales: [{ locale: 'en', articles: 4, sections: bundle.catalogue.sections.length }],
       sections: bundle.catalogue.sections.length,
-      index: { docs: bundle.index.docs.length, terms: bundle.index.terms.length, forms: bundle.index.forms.length }
+      index: {
+        docs: bundle.index.docs.length,
+        terms: bundle.index.terms.length,
+        forms: bundle.index.forms.length,
+        labels: bundle.index.labels.length
+      }
     });
     for (const f of files.filter((f) => f.file !== HELP_MANIFEST_FILE)) {
       const listed = Object.values(manifest.files).find((m) => m.file === f.file)!;
@@ -120,9 +129,11 @@ describe('a Help source with problems', () => {
     expect(error).toBeInstanceOf(HelpBuildError);
     const { problems, message } = error as HelpBuildError;
     expect(problems).toEqual([
-      `${root}/en/media/pictures.md 9:1 section "Crop a picture" needs an ID, like ## Crop a picture {#crop-a-picture}`,
+      `${shownAs(root)}/en/media/pictures.md 9:1 section "Crop a picture" needs an ID, like ## Crop a picture {#crop-a-picture}`,
       expect.stringMatching(
-        new RegExp(`^${root}/en/versions\\.md \\d+:\\d+ links to help:media\\.gone#nothing, but there is no article "media\\.gone"$`)
+        new RegExp(
+          `^${escaped(shownAs(root))}/en/versions\\.md \\d+:\\d+ links to help:media\\.gone#nothing, but there is no article "media\\.gone"$`
+        )
       )
     ]);
     expect(message).toContain('npm run help:check');
@@ -211,6 +222,53 @@ describe('opening built Help', () => {
   });
 });
 
+describe('opening a malformed or unreadable package', () => {
+  /** A package of the fixture source, as files in memory, for a test to damage. */
+  const packed = () => new Map(buildHelp(source(), '1.2.3').files.map((f) => [f.file, f.text]));
+  const open = (files: Map<string, string>) => openHelpPackage(async (f) => files.get(f) ?? null, '1.2.3');
+
+  it('refuses a manifest that leaves out what it records', async () => {
+    const files = packed();
+    const manifest = JSON.parse(files.get(HELP_MANIFEST_FILE)!) as Record<string, unknown>;
+    delete manifest.locales;
+    manifest.index = { docs: -1 };
+    (manifest.files as HelpManifest['files']).content.bytes = -1;
+    files.set(HELP_MANIFEST_FILE, JSON.stringify(manifest));
+    expect(await open(files)).toEqual({
+      status: 'unavailable',
+      problems: [
+        'manifest.json does not list each locale with its articles and sections',
+        "manifest.json does not give the keyword index's size",
+        'manifest.json does not list the content as content.json with its SHA-256 and size'
+      ]
+    });
+  });
+
+  it('refuses a part whose digest matches but which is not that part', async () => {
+    const files = packed();
+    const manifest = JSON.parse(files.get(HELP_MANIFEST_FILE)!) as HelpManifest;
+    const wrong = '{}\n';
+    files.set('content.json', wrong);
+    manifest.files.content = { file: 'content.json', sha256: sha256(wrong), bytes: 3 };
+    files.set(HELP_MANIFEST_FILE, JSON.stringify(manifest));
+    expect(await open(files)).toEqual({ status: 'unavailable', problems: ['content.json is not Help content data'] });
+  });
+
+  it('reports a part that cannot be read, with the reason, beside the others', async () => {
+    const out = join(scratch, `unreadable-${++n}`);
+    await viteBuild(source(), out);
+    const dir = join(out, 'help');
+    rmSync(join(dir, 'content.json'));
+    mkdirSync(join(dir, 'content.json'));
+    rmSync(join(dir, 'index.json'));
+    expect(await openHelp(dir, '1.2.3')).toEqual({
+      status: 'unavailable',
+      problems: [expect.stringMatching(/^content\.json can't be read \(EISDIR/), 'index.json is missing, but manifest.json lists it']
+    });
+    expect(await openHelpContent(dir, '1.2.3')).toMatchObject({ problems: [expect.stringMatching(/^content\.json can't be read/)] });
+  });
+});
+
 describe('rebuilding Help after an author adds, edits and deletes articles', () => {
   it('changes the right search hits, leaves nothing stale and repeats an unchanged build byte for byte', async () => {
     const root = source();
@@ -261,7 +319,8 @@ describe('rebuilding Help after an author adds, edits and deletes articles', () 
       ref: 'media.pictures#crop',
       reason: 'unknown'
     });
-    expect(readFileSync(join(out, 'help', 'content.json'), 'utf8')).not.toMatch(/trim it|media\.pictures/);
+    for (const part of ['content.json', 'index.json', 'catalogue.json'])
+      expect(readFileSync(join(out, 'help', part), 'utf8'), part).not.toMatch(/trim it|media\.pictures/);
     expect(filesOf(join(out, 'help'))['manifest.json']).not.toEqual(first['manifest.json']);
   });
 });
@@ -282,8 +341,10 @@ describe('the shipped Help skeleton', () => {
     const opened = await openHelp(join(out, 'help'), '0.0.0-test');
     if (opened.status !== 'ok') throw new Error(opened.problems.join('\n'));
     const { bundle, manifest } = opened.value;
-    expect(manifest.locales.map((l) => l.locale)).toEqual(['en']);
-    expect(new Set(bundle.catalogue.sections.map((s) => s.article))).toEqual(new Set(['history.versions', 'importing.wordpress']));
+    // The corpus grows: what is checked is that English and both seed articles ship, not that nothing else does.
+    expect(manifest.locales.map((l) => l.locale)).toContain('en');
+    expect(bundle.catalogue.sections.map((s) => s.article)).toEqual(expect.arrayContaining(['history.versions', 'importing.wordpress']));
+    expect(searchHelp(bundle, { text: 'saved versions', locale: 'en' }).map((h) => h.article)).toContain('history.versions');
     expect(searchHelp(bundle, { text: 'WXR', locale: 'en' }).map((h) => h.article)).toContain('importing.wordpress');
     expect(readHelpSection(bundle.content, 'history.versions', 'en')).toMatchObject({ status: 'ok' });
     // Writer's notes and the template never ship.
@@ -311,8 +372,12 @@ describe('npm run help:check', () => {
   it('lists each problem and fails', async () => {
     const root = source();
     breakLink(root);
+    const pictures = join(root, 'en', 'media', 'pictures.md');
+    writeFileSync(pictures, readFileSync(pictures, 'utf8').replace('{#crop}', ''));
     const { code, out } = await run([], { root });
     expect(code).toBe(1);
+    expect(out).toMatch(/Studio Help has 2 problem/);
+    expect(out).toMatch(/en\/media\/pictures\.md 9:1 section "Crop a picture" needs an ID/);
     expect(out).toMatch(/en\/versions\.md \d+:\d+ links to help:media\.gone#nothing/);
   });
 
