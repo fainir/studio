@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { StaticPreviews } from '../../src/main/static-preview';
 import { shootReviewPage, type CdpPage } from '../../src/main/review-shot';
 import { routeUrl } from '../../src/shared/routes';
+import { appearCss, appearJs } from '../../src/generator/appear';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const FONT = 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2';
@@ -168,6 +169,27 @@ beforeAll(async () => {
   put(
     'lazy/index.html',
     page('Lazy', '', `${tall(3000)}<img id="late" loading="lazy" src="/client/blue.png" width="40" height="40" style="display:block">`)
+  );
+  // A generated page's photo far below the first screen with an entrance (#5825): lazy, so it is fetched only once the
+  // walk down the page asks for it, in a gray frame that shows wherever the photo is not drawn.
+  put('photo.png', await png(40, 40, { r: 0, g: 0, b: 255 }));
+  put(
+    'entrance/index.html',
+    page(
+      'Entrance',
+      `${appearCss()}.so-img-frame{display:block;width:400px;height:300px;background:#808080;overflow:hidden}.so-img-frame picture,.so-img-frame img{display:block;width:100%;height:100%}`,
+      `<main id="main"><div style="height:3000px">Top</div><span class="so-img so-img-frame"><picture><img data-appear="settle" loading="lazy" src="/client/photo.png" alt="" width="400" height="300"></picture></span><div style="height:3000px"></div></main><script type="module">${appearJs()}\nobserveAppear();</script>`
+    )
+  );
+  // A section an entrance of the page's own still holds unseen whatever the visitor asked for, beside one that is not
+  // laid out at all (a closed menu's), which the picture would not show anyway.
+  put(
+    'held/index.html',
+    page(
+      'Held',
+      '[data-appear-state="waiting"]{opacity:0}',
+      '<section data-appear="lift" data-appear-state="waiting"><p>Below</p></section><nav hidden><p data-appear="fade" data-appear-state="waiting">Menu</p></nav>'
+    )
   );
   server = await previews.serve(root, '/client');
   if (browserInstalled) browser = await chromium.launch();
@@ -329,6 +351,28 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     const shot = await shoot('lazy/', 800);
     expect(shot.ok).toBe(true);
     if (shot.ok) expect(await pixel(shot.png, 20, 3020)).toEqual([0, 0, 255]);
+  });
+
+  it('pictures a photo whose entrance it walked past before the photo arrived, every round (#5825)', async () => {
+    // The photo arrives well after the walk down the page has gone past it, as a real one on a slow first fetch does.
+    const slow = (context: BrowserContext) =>
+      context.route('**/client/photo.png', async (route) => {
+        await new Promise((r) => setTimeout(r, 600));
+        await route.continue();
+      });
+    for (let round = 0; round < 2; round++) {
+      const shot = await shoot('entrance/', 1440, {}, slow);
+      expect(shot.ok).toBe(true);
+      if (shot.ok) expect(await pixel(shot.png, 200, 3150)).toEqual([0, 0, 255]);
+    }
+  });
+
+  it('marks a page an entrance still holds partly unseen unavailable rather than picturing it with a gap (#5825)', async () => {
+    expect(await shoot('held/', 800)).toMatchObject({
+      ok: false,
+      reason: 'failed',
+      detail: 'Part of the page was still waiting to come into view, so the picture would miss it.'
+    });
   });
 
   it('marks a page whose font failed to load unavailable', async () => {

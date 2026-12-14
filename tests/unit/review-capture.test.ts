@@ -89,7 +89,7 @@ vi.mock('electron', () => {
             case 'Runtime.evaluate':
               return {
                 result: {
-                  value: String(params.expression).includes('backgrounds') ? { broken: [], fontErrors: [], fonts: 'loaded' } : true
+                  value: String(params.expression).includes('backgrounds') ? { broken: [], fontErrors: [], fonts: 'loaded', held: 0 } : true
                 }
               };
             case 'Page.getLayoutMetrics':
