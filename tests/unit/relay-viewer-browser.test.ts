@@ -409,6 +409,190 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
+  it('keeps a note the guest had not sent on the end screen, to copy or discard, and never sends it (#5823)', async () => {
+    const s = await scene();
+    try {
+      const guestId = await ask(s);
+      const frame = await admit(s, guestId);
+      const sent: string[] = [];
+      const answer = (requestId: string) =>
+        s.host.send('host-to-relay', {
+          type: 'rpc:response',
+          guestId,
+          requestId,
+          method: 'notes.list',
+          ok: true,
+          result: { notes: [], guestNotes: true }
+        });
+      const list = await s.host.next('rpc:request');
+      expect(list.method).toBe('notes.list');
+      answer(list.requestId);
+      await frame.click('a[href="/about/"]');
+      await (await preview(s)).waitForFunction(`document.querySelector('h1')?.textContent === 'About'`);
+      await s.tab.click('#notes-button');
+      const opened = await s.host.next('rpc:request');
+      expect(opened.method).toBe('notes.list');
+      answer(opened.requestId);
+      await poll(async () => !!(await s.tab.textContent('#note-where'))?.includes('(About)'), 'the note for the page shown');
+      await s.tab.fill('#note-text', 'The hero photo is too dark\non a phone');
+
+      s.host.send('host-to-relay', { type: 'room:end' });
+      await s.tab.waitForSelector('[data-phase="ended"]');
+      await expect.poll(() => s.tab.textContent('#screen-title')).toBe('The host ended the session');
+      // The words are on the end screen as typed, with the page they were for.
+      await s.tab.waitForSelector('#unsent:not([hidden])');
+      expect(await s.tab.locator('.unsent-item').count()).toBe(1);
+      expect(await s.tab.inputValue('.unsent-text')).toBe('The hero photo is too dark\non a phone');
+      expect(await s.tab.getAttribute('.unsent-text', 'readonly')).not.toBeNull();
+      expect(await s.tab.textContent('.unsent-where')).toBe('Written on the page About (/about/).');
+      expect(await s.tab.textContent('.unsent-why')).toBe('Not sent. Copy it to keep it.');
+
+      // Copied, it goes to the clipboard as typed.
+      await s.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+      await s.tab.click('.unsent-copy');
+      await expect.poll(() => s.tab.textContent('.unsent-status')).toBe('Copied.');
+      expect(await s.tab.textContent('.unsent-copy')).toBe('Copy text');
+      expect(await s.tab.evaluate<string>(`navigator.clipboard.readText()`)).toBe('The hero photo is too dark\non a phone');
+
+      // A clipboard that refuses leaves the words selected, to copy by hand.
+      await s.tab.evaluate(`navigator.clipboard.writeText = () => Promise.reject(new Error('Not allowed'))`);
+      await s.tab.click('.unsent-copy');
+      await expect.poll(() => s.tab.textContent('.unsent-status')).toContain('Could not copy');
+      expect(await s.tab.evaluate(`document.activeElement?.className`)).toBe('input unsent-text');
+      expect(
+        await s.tab.evaluate(`(() => { const f = document.activeElement; return f.value.slice(f.selectionStart, f.selectionEnd); })()`)
+      ).toBe('The hero photo is too dark\non a phone');
+
+      // Discarded, it is gone, and focus stays on the screen.
+      await s.tab.click('.unsent-discard');
+      expect(await s.tab.isVisible('#unsent')).toBe(false);
+      expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('screen-title');
+      // Nothing was ever sent for it.
+      let request = s.host.take('rpc:request', () => true);
+      for (; request; request = s.host.take('rpc:request', () => true)) sent.push(request.method);
+      expect(sent).not.toContain('notes.add');
+    } finally {
+      await s.done();
+    }
+
+    // With nothing typed there is nothing to keep.
+    const t = await scene();
+    try {
+      const guestId = await ask(t);
+      await admit(t, guestId);
+      t.host.send('host-to-relay', { type: 'room:end' });
+      await t.tab.waitForSelector('[data-phase="ended"]');
+      expect(await t.tab.isVisible('#unsent')).toBe(false);
+    } finally {
+      await t.done();
+    }
+  });
+
+  it('says a note on its way as the visit ended may have reached the host, and offers kept notes in Notes when the guest is let in again (#5823)', async () => {
+    const notesAnswer = (s: Scene, guestId: string, requestId: string) =>
+      s.host.send('host-to-relay', {
+        type: 'rpc:response',
+        guestId,
+        requestId,
+        method: 'notes.list',
+        ok: true,
+        result: { notes: [], guestNotes: true }
+      });
+    const s = await scene();
+    try {
+      const guestId = await ask(s);
+      await admit(s, guestId);
+      notesAnswer(s, guestId, (await s.host.next('rpc:request')).requestId);
+      await s.tab.click('#notes-button');
+      notesAnswer(s, guestId, (await s.host.next('rpc:request')).requestId);
+      await poll(async () => !!(await s.tab.textContent('#note-where'))?.includes('(Home)'), 'the note for the page shown');
+      await s.tab.fill('#note-text', 'Bigger logo');
+      await s.tab.click('#note-send');
+      const add = await s.host.next('rpc:request');
+      expect(add.method).toBe('notes.add');
+      // The host ends the session before it answers.
+      s.host.send('host-to-relay', { type: 'room:end' });
+      await s.tab.waitForSelector('#unsent:not([hidden])');
+      expect(await s.tab.inputValue('.unsent-text')).toBe('Bigger logo');
+      expect(await s.tab.textContent('.unsent-why')).toContain('Not confirmed');
+    } finally {
+      await s.done();
+    }
+
+    const t = await scene();
+    try {
+      const guestId = await ask(t);
+      let frame = await admit(t, guestId);
+      notesAnswer(t, guestId, (await t.host.next('rpc:request')).requestId);
+      await frame.click('a[href="/about/"]');
+      frame = await preview(t);
+      await frame.waitForFunction(`document.querySelector('h1')?.textContent === 'About'`);
+      await t.tab.click('#notes-button');
+      notesAnswer(t, guestId, (await t.host.next('rpc:request')).requestId);
+      await poll(async () => !!(await t.tab.textContent('#note-where'))?.includes('(About)'), 'the note for the page shown');
+      await t.tab.fill('#note-text', 'Darker footer');
+      // The host gives the guest's access a moment more, and it runs out.
+      t.host.send('host-to-relay', { type: 'guest:set-expiry', guestId, guestExpiresAt: Date.now() + 1500 });
+      await t.tab.waitForSelector('[data-phase="expired-guest"]', { timeout: 10_000 });
+      await t.tab.waitForSelector('#unsent:not([hidden])');
+      expect(await t.tab.inputValue('.unsent-text')).toBe('Darker footer');
+      expect(await t.tab.textContent('.unsent-why')).toBe('Not sent. Copy it to keep it.');
+
+      // Let in again, on the host's page, the guest finds the note in Notes, still for its own page, and a new note
+      // begins empty, for the page shown.
+      await poll(async () => {
+        const roster = t.host.take('room:roster', () => true);
+        return !!roster && !roster.participants.some((p) => p.guestId === guestId && p.status === 'admitted');
+      }, 'the host told the guest’s access ran out');
+      t.host.discard('room:roster');
+      await t.tab.click('#screen-action');
+      const again = await ask(t);
+      await admit(t, again);
+      notesAnswer(t, again, (await t.host.next('rpc:request')).requestId);
+      await t.tab.click('#notes-button');
+      notesAnswer(t, again, (await t.host.next('rpc:request')).requestId);
+      await poll(async () => !!(await t.tab.textContent('#note-where'))?.includes('(Home)'), 'the new note for the page shown');
+      expect(await t.tab.inputValue('#note-text')).toBe('');
+      expect(await t.tab.isVisible('#notes #unsent')).toBe(true);
+      expect(await t.tab.inputValue('#notes .unsent-text')).toBe('Darker footer');
+      expect(await t.tab.textContent('#notes .unsent-where')).toBe('Written on the page About (/about/).');
+      // The host turning notes from guests off takes the composer away, never the kept note.
+      t.host.send('host-to-relay', { type: 'rpc:event', event: 'notes:changed', payload: { kind: 'notes' } });
+      const off = await t.host.next('rpc:request');
+      expect(off.method).toBe('notes.list');
+      t.host.send('host-to-relay', {
+        type: 'rpc:response',
+        guestId: again,
+        requestId: off.requestId,
+        method: 'notes.list',
+        ok: true,
+        result: { notes: [], guestNotes: false }
+      });
+      await t.tab.waitForSelector('#notes-off:not([hidden])');
+      expect(await t.tab.isVisible('#notes .unsent-text')).toBe(true);
+      t.host.send('host-to-relay', { type: 'rpc:event', event: 'notes:changed', payload: { kind: 'notes' } });
+      notesAnswer(t, again, (await t.host.next('rpc:request')).requestId);
+      await t.tab.waitForSelector('#note-form:not([hidden])');
+
+      // Writing a new note and losing it too keeps both, the earlier one first.
+      await t.tab.fill('#note-text', 'Wider buttons');
+      t.host.send('host-to-relay', { type: 'room:end' });
+      await t.tab.waitForSelector('[data-phase="ended"]');
+      await poll(async () => (await t.tab.locator('.unsent-item').count()) === 2, 'both kept notes');
+      expect([await t.tab.locator('.unsent-text').nth(0).inputValue(), await t.tab.locator('.unsent-text').nth(1).inputValue()]).toEqual([
+        'Darker footer',
+        'Wider buttons'
+      ]);
+      expect(await t.tab.textContent('#unsent-title')).toBe('Notes you were writing');
+      // Discarding one leaves the other, with focus on the list.
+      await t.tab.locator('.unsent-discard').first().click();
+      expect(await t.tab.inputValue('.unsent-text')).toBe('Wider buttons');
+      expect(await t.tab.evaluate(`document.activeElement?.id`)).toBe('unsent-title');
+    } finally {
+      await t.done();
+    }
+  });
+
   it('says so while the host is reconnecting, waiting or watching, and carries on when the host is back', async () => {
     const s = await scene();
     try {
