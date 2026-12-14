@@ -160,7 +160,9 @@ function tables(f: DuplicatorFixture): Table[] {
       rows: [
         [1, 10, '_thumbnail_id', '12'],
         [2, 12, '_wp_attached_file', '2026/03/snow.jpg'],
-        [3, 10, 'private_note', SECRETS.meta]
+        // Hidden meta, as WordPress keeps a plugin's own: a dump keeps a post's custom fields (#6126), and never this.
+        [3, 10, '_private_note', SECRETS.meta],
+        [4, 10, 'api_token', SECRETS.meta]
       ]
     },
     { name: 'terms', columns: cols('#term_id name slug #term_group'), rows: [[1, 'Bread', 'bread', 0]] },
