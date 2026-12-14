@@ -26,6 +26,7 @@ import { entryListView } from '../../src/renderer/src/lib/entry-list';
 import { draftLinksStop, draftSourceNotes, leaveOutDrafts } from '../../src/main/export';
 import { linkableDue, linkableEntries, linkableLabel } from '../../src/renderer/src/lib/linkable-entries';
 import { publicationPlan } from '@generator/checks';
+import { ValidationCache } from '@engine/validation-cache';
 import { websitePrint } from '../../src/main/later-edits';
 import { ProjectSession } from '../../src/main/project/session';
 import {
@@ -322,6 +323,9 @@ describe('a link to a scheduled entry', () => {
     expect(draftLinksStop(s)!.message).toBe(
       `3 links on published pages go to drafts and scheduled entries, which the website leaves out. Change the links, or publish the drafts and wait until ${scheduledMoment(later, undefined)}, when the last scheduled entry is due, then export again.`
     );
+    // The last time due is the one waited for, in whatever order the links come.
+    const reversed = run(linked('en_later', 'en_kiln'), create('en_later', 'Later night', { publishAt: later }));
+    expect(draftLinksStop(reversed)!.message).toContain(`until ${scheduledMoment(later, undefined)}, when the last is due`);
     const bothScheduled = run(s, update('en_glaze', { draft: false }));
     expect(draftLinksStop(bothScheduled)!.message).toBe(
       `3 links on published pages go to scheduled entries, which the website leaves out until ${scheduledMoment(later, undefined)}, when the last is due. Change the links, or wait until then and export again.`
@@ -335,6 +339,33 @@ describe('a link to a scheduled entry', () => {
     expect(publicationPlan(s).draftLinks).toEqual([]);
     expect(health(s)).toEqual([]);
     expect(draftLinksStop(s)).toBeNull();
+  });
+
+  it('says nothing of waiting for a stored time that never arrives', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const s = linked();
+    s.collections.posts.entries.en_kiln.publishAt = 'next Tuesday';
+    expect(health(s)[0].message).not.toMatch(/scheduled|wait/i);
+    expect(draftLinksStop(s)!.message).not.toMatch(/scheduled|wait/i);
+    expect(
+      linkableDue(
+        linkableEntries(s).find((e) => e.id === 'en_kiln')!,
+        undefined
+      )
+    ).toBeUndefined();
+  });
+
+  it('is checked again once its time comes, with nothing edited meanwhile', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const s = scheduledSite();
+    const cache = new ValidationCache();
+    let worked = 0;
+    const read = () => cache.keeper(s).shared('read', () => ++worked);
+    expect([read(), read()]).toEqual([1, 1]);
+    vi.setSystemTime(AFTER);
+    expect([read(), read()]).toEqual([2, 2]);
   });
 
   it('is marked where an entry is chosen, apart from a draft, until its time', () => {

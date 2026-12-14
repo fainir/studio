@@ -5552,11 +5552,12 @@ export function describeDraftLink(state: ProjectState, l: DraftLink): string {
 
 /**
  * The entry a link the website leaves out goes to when it is scheduled (#5504) and not a draft (#6021): it waits only
- * for its time. Read from the entry alone, as the link was found at the moment its time had not come.
+ * for its time. Read from the entry alone, as the link was found at the moment its time had not come. A stored time
+ * that names no moment never arrives, so there is nothing to wait for and it is not one.
  */
 export function scheduledTarget(state: ProjectState, l: Pick<DraftLink, 'entryId'>): EntryDoc | undefined {
   const entry = l.entryId !== undefined ? findEntry(state, l.entryId)?.entry : undefined;
-  return entry?.draft === false && entry.publishAt !== undefined ? entry : undefined;
+  return entry?.draft === false && instantMs(entry.publishAt) !== undefined ? entry : undefined;
 }
 
 /**
@@ -5574,8 +5575,7 @@ export function withheldTargets(
     if (waiting) scheduled.set(waiting.id, waiting.publishAt!);
     else drafts.add(l.pageId ?? `entry:${l.entryId}`);
   }
-  // A stored time that names no moment never arrives, so it is the last.
-  const last = [...scheduled.values()].sort((a, b) => (instantMs(a) ?? Infinity) - (instantMs(b) ?? Infinity)).at(-1);
+  const last = [...scheduled.values()].sort((a, b) => instantMs(a)! - instantMs(b)!).at(-1);
   return { drafts: drafts.size, scheduled: scheduled.size, until: last ? scheduledMoment(last, state.site.language) : '' };
 }
 

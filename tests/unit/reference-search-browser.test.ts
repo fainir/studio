@@ -232,6 +232,18 @@ describe.skipIf(!browserInstalled)('searching a reference field (#1521)', { time
       expect(await sets()).toEqual([['more', { type: 'entry', target: 'en_p5' }]]);
     });
 
+    it('marks a scheduled entry apart from a ready one, and says when the website takes it (#6021)', async () => {
+      const s = linked({ type: 'entry', target: 'en_p7' });
+      s.collections.posts.entries.en_p7.publishAt = '2099-05-14T11:05:00.000Z';
+      s.collections.posts.entries.en_p7.draft = false;
+      await mount(s);
+      expect(await entry().locator('option:checked').textContent()).toMatch(/^Scheduled: Why drip lines fail in August/);
+      await field()
+        .getByText(/^The website leaves it out until May 14, 2099/)
+        .waitFor();
+      await entry().selectOption('en_p2');
+    });
+
     it('says when the entry it goes to is gone', async () => {
       await mount(linked({ type: 'entry', target: 'en_gone' }));
       expect(await kind().inputValue()).toBe('entry');

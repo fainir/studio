@@ -157,7 +157,9 @@ export function ClientReview({
   useEffect(() => {
     if (open) sectionRef.current?.scrollIntoView({ block: 'start' });
   }, [open]);
-  const pages = useMemo(() => choicesOf(state), [state]);
+  // Again once a scheduled entry's time comes (#5504): it is a draft here no longer, and a link to it stops nothing.
+  const scheduleTick = useScheduleTick();
+  const pages = useMemo(() => choicesOf(state), [state, scheduleTick]);
   // Chosen by choiceKey: a draft only when the author ticks it, never by default.
   const [chosen, setChosen] = useState<string[]>(() =>
     [pages.find((p) => p.route === '/') ?? pages.find((p) => !p.draft)].flatMap((p) => (p ? [choiceKey(p)] : []))
@@ -207,8 +209,6 @@ export function ClientReview({
   };
   const draftsKey = JSON.stringify(pickedDrafts);
   // The review is built as the website is, with the chosen drafts published: a link to a draft left out stops it.
-  // Again once a scheduled entry's time comes (#5504): a link to it stops the build no longer.
-  const scheduleTick = useScheduleTick();
   const draftLink = useMemo(() => linkToDraft(state, pickedDrafts), [state, draftsKey, scheduleTick]);
   const hintId = useId();
   const widths = chosenWidths(widthsTicked, customWidth);

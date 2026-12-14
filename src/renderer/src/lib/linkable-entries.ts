@@ -1,5 +1,5 @@
 import type { ProjectState } from '@shared/types';
-import { scheduledMoment } from '@shared/dates';
+import { instantMs, scheduledMoment } from '@shared/dates';
 import { entryPickerLabel, entryTitleCounts, hasDetailPages, isScheduledEntry, orderedEntries } from '@shared/collections';
 
 /** An entry a link can go to, named as the pickers list it. */
@@ -24,7 +24,7 @@ export function linkableLabel(e: LinkableEntry, now?: number): string {
 
 /** What a chosen scheduled entry's field says (#6021): when the website takes it, and what a link to it does till then. */
 export function linkableDue(e: LinkableEntry, language: string | undefined, now?: number): string | undefined {
-  return isScheduledEntry(e, now)
+  return isScheduledEntry(e, now) && instantMs(e.publishAt) !== undefined
     ? `The website leaves it out until ${scheduledMoment(e.publishAt, language)}. While anything published links to it, the website export stops: wait until then, or change the link.`
     : undefined;
 }

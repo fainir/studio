@@ -2150,6 +2150,39 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByTestId('export-why').locator('span').allInnerTexts()).toEqual(['2 links to a draft stop both exports.']);
   });
 
+  it('names a link to a scheduled entry as that, with when to export, not as a draft (#6021)', async () => {
+    const scheduled = applyOperations(draftLinked, [
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_notes',
+        publishAt: '2099-05-14T11:05:00.000Z'
+      },
+      { type: 'node.remove', owner: { kind: 'page', id: draftLinked.site.homePageId }, nodeId: 'n_plan' },
+      { type: 'page.update', pageId: 'pg_plan', draft: false },
+      {
+        type: 'node.insert',
+        newNodeId: 'n_read',
+        owner: { kind: 'page', id: draftLinked.site.homePageId },
+        parentId: null,
+        componentId: 'cta.banner'
+      },
+      {
+        type: 'instance.setProp',
+        owner: { kind: 'page', id: draftLinked.site.homePageId },
+        nodeId: 'n_read',
+        prop: 'primaryLink',
+        value: { type: 'entry', target: 'en_notes' }
+      }
+    ] as EditOperation[]).state;
+    await open(1480, 920, { quiet: true, state: scheduled });
+    expect(await page.getByTestId('export-why').locator('span').innerText()).toBe('A link to a scheduled entry stops the website export.');
+    const banner = await page.getByTestId('export-draft-links').innerText();
+    expect(banner).toContain('Change it, or wait until May 14, 2099');
+    expect(banner).toContain('scheduled for May 14, 2099');
+    expect(banner).not.toMatch(/draft|publish the/i);
+  });
+
   it('keeps focus on the fix above the cards while a capture holds it (#2752)', async () => {
     await open(1480, 920, { quiet: true, state: draftLinked, bridge: REVIEW_BRIDGE });
     await page.getByRole('button', { name: 'Client review pages' }).click();
