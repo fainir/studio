@@ -5,7 +5,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectSnapshot } from '@shared/api';
-import type { FirstStepsRecord } from '@shared/first-steps';
+import type { FirstStepsOutcome, FirstStepsRecord, VisitorActionRecord } from '@shared/first-steps';
+import type { VisitorHost, VisitorRoute } from '@pipeline/visitor-action';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
@@ -35,7 +36,20 @@ const store = (await load('../../src/renderer/src/store')) as {
   getState: () => EditorState;
   setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
 };
-const lib = (await load('../../src/renderer/src/lib/visitor-route')) as typeof import('../../src/renderer/src/lib/visitor-route');
+// Typed here, not by importing the module, so the type check's node project never takes in the renderer.
+const lib = (await load('../../src/renderer/src/lib/visitor-route')) as {
+  visitorHostOf: (snap: Pick<ProjectSnapshot, 'publishStatus'> | null | undefined) => VisitorHost | null;
+  routeFor: (
+    state: ProjectState,
+    record: VisitorActionRecord | undefined,
+    outcome: FirstStepsOutcome | undefined,
+    host: VisitorHost | null
+  ) => VisitorRoute;
+  currentRoute: () => VisitorRoute | null;
+  updateVisitor: (patch: Partial<VisitorActionRecord>) => void;
+  noteFormPractised: (opening: string | undefined, pageId: string | null | undefined) => void;
+  confirmVisitorAction: (opening: string | undefined) => { was: VisitorActionRecord['confirmed'] } | null;
+};
 
 const OPENING = 'opening#1';
 const QUOTES = { provider: 'endpoint', endpoint: 'https://forms.example.com/f/quotes' };
