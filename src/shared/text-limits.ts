@@ -44,5 +44,8 @@ export function tooLongMessage(length: number, limit: number): string {
   return `${length} characters is longer than the ${limit} allowed.`;
 }
 
+/** The longest caption a picture in an article has. */
+export const CAPTION_MAX = 300;
+
 /** What a collection entry's text holds: a whole article, so room for a long read of 20,000 words and more, with its pictures. */
 export const ENTRY_TEXT_LIMITS = { chars: 150_000, blocks: 2000 } as const;

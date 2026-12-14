@@ -27,6 +27,7 @@ import { wholeNumber } from './list-starts';
 import { blocksFromDom, type RichDomNode } from './richtext-tree';
 import { relsFromAttribute } from './link-rel';
 import { decodeEntities } from './html-entities';
+import { CAPTION_MAX } from './text-limits';
 
 /** What reading a post's HTML left out or changed, for the import's report. */
 export interface HtmlReport {
@@ -1428,18 +1429,41 @@ const textOf = (n: HNode): string => (typeof n === 'string' ? n : n.children.map
 /** Whether an element strikes its words through: `<s>`, `<strike>` or `<del>`. */
 const isStruck = (n: HElement): boolean => n.tag === 's' || n.tag === 'strike' || n.tag === 'del';
 
-/** Whether an element holds words alone, on one line: no block, picture or frame of its own that would part them. */
+/** Whether an element parts the words around it: a block, a picture, a frame or a line break. */
+const partsWords = (tag: string): boolean =>
+  KEEP_BLOCK.has(tag) || AS_BLOCK.has(tag) || QUOTE_LINE.has(tag) || tag === 'img' || tag === 'iframe' || tag === 'br';
+
+/** Whether an element holds words alone, on one line: nothing within it that would part them. */
 const holdsWordsAlone = (el: HElement): boolean =>
-  el.children.every(
-    (c) =>
-      typeof c === 'string' ||
-      (!KEEP_BLOCK.has(c.tag) &&
-        !AS_BLOCK.has(c.tag) &&
-        !QUOTE_LINE.has(c.tag) &&
-        c.tag !== 'img' &&
-        c.tag !== 'iframe' &&
-        holdsWordsAlone(c))
-  );
+  el.children.every((c) => typeof c === 'string' || (!partsWords(c.tag) && holdsWordsAlone(c)));
+
+/**
+ * A struck passage of whole blocks, or of lines a break parts (#6241), as each of its runs of words struck on its own:
+ * said in words, each keeps its brackets with it, and its blocks, pictures and code stay as they were.
+ */
+function struckLines(children: HNode[]): HNode[] {
+  const out: HNode[] = [];
+  let run: HNode[] = [];
+  const close = () => {
+    if (run.some((n) => textOf(n).trim())) out.push({ tag: 's', attrs: {}, children: run });
+    else out.push(...run);
+    run = [];
+  };
+  for (const c of children) {
+    if (typeof c === 'string' || (!partsWords(c.tag) && holdsWordsAlone(c))) {
+      run.push(c);
+      continue;
+    }
+    close();
+    out.push(c.tag === 'pre' || !c.children.length ? c : { ...c, children: struckLines(c.children) });
+  }
+  close();
+  return out;
+}
+
+/** Text that runs on into what follows it, or what comes before it: a correction there is inside a word or a number. */
+const RUNS_ON = /[\p{L}\p{N}\p{Sc}]$/u;
+const RUNS_FROM = /^(?:[\p{L}\p{N}]|[.,]\p{N})/u;
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** The elements of `tag` within `el`, leaving out those within a `skip` element. */
@@ -1845,13 +1869,15 @@ function convert(
         const around = linksAround(node, within.link);
         for (const img of imgs) {
           const holder = img === lone ? node : own.get(img);
-          const caption = holder
-            ? oneLine(
-                captionsOf(holder)
-                  .map((c) => lineText(c, report, opts.struckInWords === true))
-                  .join(' ')
-              )
-            : '';
+          const line = (h: HElement, words: boolean, into: HtmlReport) =>
+            oneLine(
+              captionsOf(h)
+                .map((c) => lineText(c, into, words))
+                .join(' ')
+            );
+          const said = holder ? line(holder, opts.struckInWords === true, report) : '';
+          // Struck words said in words never make a caption longer than a picture's may be: it would stop the sync.
+          const caption = holder && said.length > CAPTION_MAX ? line(holder, false, emptyReport()) : said;
           const picture = imageOf(img);
           const key = opts.image(picture);
           if (key)
@@ -1903,23 +1929,24 @@ function convert(
     else if (isStruck(node)) {
       const words = !!textOf(node).trim();
       if (words) report.struck++;
-      if (!opts.struckInWords || !words || pre || within.struck || !holdsWordsAlone(node)) out.push({ tag: 'span', children: kids() });
+      if (!opts.struckInWords || !words || pre || within.struck) out.push({ tag: 'span', children: kids() });
+      // Whole blocks, or lines a break parts: each run of words is said struck on its own.
+      else if (!holdsWordsAlone(node)) out.push({ tag: 'span', children: convertKids(struckLines(node.children)) });
       else {
         // An entry's text has no strikethrough (#6241): what was struck is said in words, so it never reads as current.
         const struckKids = () => convert(node.children, opts, report, false, places, { ...inside, struck: true });
         let j = i + 1;
         while (j < nodes.length && typeof nodes[j] === 'string' && !(nodes[j] as string).trim()) j++;
         const next = nodes[j];
-        if (next && typeof next !== 'string' && next.tag === 'ins' && textOf(next).trim() && holdsWordsAlone(next)) {
-          // A deletion and what replaced it: the replacement, and what it was.
-          out.push(
-            { tag: 'span', children: convert(next.children, opts, report, false, places, inside) },
-            ' (was ',
-            { tag: 'span', children: struckKids() },
-            ')'
-          );
-          i = j;
-        } else out.push('(struck through: ', { tag: 'span', children: struckKids() }, ')');
+        const pair = !!next && typeof next !== 'string' && next.tag === 'ins' && !!textOf(next).trim() && holdsWordsAlone(next);
+        const replaced = () => ({ tag: 'span', children: convert((next as HElement).children, opts, report, false, places, inside) });
+        const after = nodes[(pair ? j : i) + 1];
+        // A correction inside a word or a number (`£<del>50</del><ins>30</ins>.00`) keeps it whole: what it reads now.
+        if (RUNS_ON.test(i ? textOf(nodes[i - 1]) : '') || RUNS_FROM.test(after === undefined ? '' : textOf(after))) {
+          if (pair) out.push(replaced());
+        } else if (pair) out.push(replaced(), ' (was ', { tag: 'span', children: struckKids() }, ')');
+        else out.push('(struck through: ', { tag: 'span', children: struckKids() }, ')');
+        if (pair) i = j;
       }
     } else if (tag === 'ul' && hasClass(node, 'so-task-list')) {
       // A Markdown task list (markdown.ts): a check list, which shows no item as done.
