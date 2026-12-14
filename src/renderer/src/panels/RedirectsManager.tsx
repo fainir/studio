@@ -1086,7 +1086,8 @@ export function RedirectsFields({
                 r,
                 d,
                 kind ? resolvedProblems.get(`${kind}:${r.from}`) : undefined,
-                isEditing || locked
+                // Sending a chain straight to a section its page does not have would copy the section the fix belongs to.
+                isEditing || locked || findings(r.from).some((f) => f.code === 'REDIRECT_SECTION_MISSING')
                   ? undefined
                   : (to, temporary) => (
                       <button
@@ -1231,6 +1232,25 @@ export function RedirectsFields({
       {testing && (
         <RedirectAddressTest
           state={state}
+          onEdit={
+            locked
+              ? undefined
+              : (from) => {
+                  const r = list.find((x) => x.from === from);
+                  if (!r) return;
+                  // The form takes the place of the test, with the whole list shown so the redirect's row is there.
+                  setTesting(false);
+                  // Cleared without narrow's scroll to the list's head, so the form stays where it opens.
+                  if (narrowed) {
+                    setHeld(new Set());
+                    ranks.current.clear();
+                    setQuery('');
+                    setFlaggedOnly(false);
+                    setSaid(`All ${count(list.length, 'redirect')} shown.`);
+                  }
+                  open(r);
+                }
+          }
           onClose={() => {
             setTesting(false);
             requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('#site-redirects-test')?.focus());

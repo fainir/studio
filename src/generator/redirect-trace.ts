@@ -7,8 +7,9 @@
  * from the same published state (#5727).
  */
 import type { ProjectState } from '@shared/types';
-import { traceRedirect, type RedirectTrace } from '@shared/redirects';
+import { splitRedirectTarget, traceRedirect, type RedirectTrace } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
+import { buildFollowsRedirect, createSectionCheck, type RedirectSection } from './redirect-sections';
 import { websiteFileAt } from './website-files';
 import { holdingState } from './holding';
 import { holdingMode } from '@shared/site-visibility';
@@ -16,9 +17,33 @@ import { holdingMode } from '@shared/site-visibility';
 /** The generated files a site in Maintenance always serves beside its holding page (main/maintenance.ts holdingPageFiles). */
 const MAINTENANCE_FILES = ['/robots.txt', '/favicon.ico'];
 
+/**
+ * An address followed as the website answers it, with the section the redirects on the way send visitors to (#5729):
+ * whether the page they land on has it, and which redirect names it (`by`). The website's build stops on a redirect
+ * to a section its page does not have, so landing on the page is not taken for landing on the section.
+ */
+export type CheckedTrace = RedirectTrace & { section?: RedirectSection & { by: string; stops: boolean } };
+
 /** A tracer for one project state: its published state is worked out once, the first time an address needs it. */
-export function createRedirectTracer(state: ProjectState): (input: string) => RedirectTrace | null {
+export function createRedirectTracer(state: ProjectState): (input: string) => CheckedTrace | null {
   let published: ProjectState | undefined;
+  const checks = new Map<ProjectState, ReturnType<typeof createSectionCheck>>();
+  const withSection = (from: ProjectState, trace: RedirectTrace | null): CheckedTrace | null => {
+    if (!trace || trace.landing === undefined || (trace.end.kind !== 'page' && trace.end.kind !== 'entry' && trace.end.kind !== 'archive'))
+      return trace;
+    // The section the last redirect naming one names: the one the website's redirect page links to. A visitor's own
+    // goes along only where none does, and no build follows it.
+    const by = trace.hops.findLast((h) => splitRedirectTarget(h.to).hash.length > 1);
+    if (!by) return trace;
+    let check = checks.get(from);
+    if (!check) checks.set(from, (check = createSectionCheck(from)));
+    const section = check(
+      { to: trace.end.to, page: trace.end.kind === 'page' ? trace.end.page : undefined },
+      splitRedirectTarget(by.to).hash
+    );
+    // The website's page at the address asked for links straight to the end: the build follows it there, if any.
+    return section ? { ...trace, section: { ...section, by: by.from, stops: buildFollowsRedirect(from, trace.hops[0].from) } } : trace;
+  };
   return (input) => {
     const trace = traceRedirect(state, input);
     if (trace?.end.kind === 'none') {
@@ -48,15 +73,18 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Re
     }
     // Only an address a redirect starts at can be answered otherwise once drafts are left out, and never one ending at a
     // draft, which the published state has no word for.
-    if (!trace || !trace.hops.length || ((trace.end.kind === 'page' || trace.end.kind === 'entry') && trace.end.draft)) return trace;
+    if (!trace || !trace.hops.length || ((trace.end.kind === 'page' || trace.end.kind === 'entry') && trace.end.draft))
+      return withSection(state, trace);
     published ??= publishedState(state);
-    if (published === state) return trace;
+    if (published === state) return withSection(state, trace);
     // The published state keeps only the redirects that arrive, so one that leads nowhere is gone from it: its reading is
     // the answer only where it lands visitors somewhere the first one does not.
     const built = traceRedirect(published, input);
     const lands =
       built &&
       (built.landing !== undefined || (!built.hops.length && ['page', 'entry', 'archive', 'feed', 'file'].includes(built.end.kind)));
-    return built && lands && (built.end.kind !== trace.end.kind || built.landing !== trace.landing) ? built : trace;
+    return built && lands && (built.end.kind !== trace.end.kind || built.landing !== trace.landing)
+      ? withSection(published, built)
+      : withSection(state, trace);
   };
 }

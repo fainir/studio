@@ -123,6 +123,7 @@ import {
   unwrittenApacheRules
 } from '@generator/host-redirects';
 import { showsSiteSearch } from '@generator/webmcp';
+import { missingRedirectSections, type MissingRedirectSection } from '@generator/redirect-sections';
 import { checkSearchEndpoint, SEARCH_SERVICE_NAME, searchService } from '@shared/site-search';
 import { declaredTokens, findTokenCycle, forEachTokenPropRef } from '@engine/tokens';
 import { darkValue } from '@shared/color-scheme';
@@ -241,7 +242,7 @@ export const diagnosticKey = (d: Diagnostic): string => {
  * Errors in what the site shows that an edit may still introduce: the author fixes them later (a link to a section
  * that was just deleted, say), so they never stop a change from being saved or a file from being loaded.
  */
-const CONTENT_ERRORS = new Set(['LINK_SECTION_MISSING', 'LINK_TO_DRAFT']);
+const CONTENT_ERRORS = new Set(['LINK_SECTION_MISSING', 'LINK_TO_DRAFT', 'REDIRECT_SECTION_MISSING']);
 
 /**
  * Whether a diagnostic is about the website export alone, with nothing wrong in the editable project: a link to a
@@ -376,6 +377,31 @@ export function redirectDiagnostic(p: Exclude<RedirectProblem, { kind: 'invalid'
         site
       };
   }
+}
+
+/**
+ * A redirect that sends visitors to a section its page does not have (missingRedirectSections, #5729), said at its row
+ * under Redirects: a static website's build follows the link on the redirect's page and stops on it, as on any link to
+ * a missing section. Where the build follows none (a file's old address, a Node.js server), visitors only land at the
+ * top of the page.
+ */
+export function redirectSectionDiagnostic(m: MissingRedirectSection): Diagnostic {
+  const where = `#${m.id} on ${m.page.title} (${m.page.route})`;
+  const lead =
+    m.by.toLowerCase() === m.from.toLowerCase()
+      ? `The old address ${m.from} sends visitors to ${where}, but that page has no section with that ID`
+      : `The old address ${m.from} leads through ${m.by} to ${where}, but that page has no section with that ID`;
+  const effect = m.stops ? 'so the website export stops on it' : 'so visitors land at the top of the page';
+  const fix =
+    m.by.toLowerCase() === m.from.toLowerCase()
+      ? `Choose a section ${m.page.title} has, or remove #${m.id}, in Site settings under Redirects.`
+      : `Choose a section ${m.page.title} has for ${m.by}, or remove #${m.id} from it, in Site settings under Redirects.`;
+  return {
+    severity: m.stops ? 'error' : 'warning',
+    code: 'REDIRECT_SECTION_MISSING',
+    message: `${lead}, ${effect}. ${fix}`,
+    site: redirectPlace(m.from)
+  };
 }
 
 /**
@@ -1927,6 +1953,8 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
     });
   }
   append(links, draftLinkDiagnostics(state, keep));
+  // Redirects to sections their pages do not have: read against the pages' trees as they are now, like the links above.
+  for (const m of missingRedirectSections(state)) links.push(redirectSectionDiagnostic(m));
   const rest: Diagnostic[] = [
     ...blankPageDiagnostics(state),
     ...translationReviewDiagnostics(state),

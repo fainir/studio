@@ -3497,6 +3497,9 @@
   .so-trace-end.is-error svg {
     color: var(--red-ink);
   }
+  .so-trace-end.is-warning svg {
+    color: var(--amber);
+  }
   .so-trace-note {
     margin: 0;
   }

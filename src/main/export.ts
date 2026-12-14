@@ -89,6 +89,8 @@ import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { isRssPath, xmlText } from '@generator/rss';
+import { redirectPages } from '@generator/redirects';
+import { sectionId } from '@generator/redirect-sections';
 import type { HostingProviderId } from '@shared/hosting';
 import {
   generateHostRedirects,
@@ -3426,6 +3428,13 @@ export function brokenSectionLinks(state: ProjectState): string[] {
     .map((d) => d.message);
 }
 
+/** Project health's messages for redirects whose pages the build stops on: each sends visitors to a missing section (#5729). */
+function brokenRedirectSections(state: ProjectState): string[] {
+  return validateState(state)
+    .filter((d) => d.code === 'REDIRECT_SECTION_MISSING' && d.severity === 'error')
+    .map((d) => d.message);
+}
+
 /**
  * A built page that does not declare the language it is written in: the project's own server hook or page template
  * took over from the generated ones. Null when it declares its own.
@@ -3448,7 +3457,7 @@ export function pageLanguageWarning(state: ProjectState, page: PageDoc, html: st
 
 /** Warnings for a source export whose links would stop the exported project from building. */
 export function sectionLinkWarnings(state: ProjectState): string[] {
-  const broken = brokenSectionLinks(state);
+  const broken = [...brokenSectionLinks(state), ...brokenRedirectSections(state)];
   if (!broken.length) return [];
   const lead =
     broken.length === 1
@@ -3564,7 +3573,7 @@ export function blankPageWarnings(state: ProjectState): string[] {
  * and a report to copy into a support request. When the build refused a link to a missing section (SvelteKit's
  * prerender checks every #fragment), the links Project health found lead the details.
  */
-const MISSING_ID = /no element with id|handleMissingId|prerender_missing_id/i;
+const MISSING_ID = /no element with `?id|handleMissingId|prerender_missing_id/i;
 
 export function explainBuildFailure(
   state: ProjectState,
@@ -3582,6 +3591,12 @@ export function explainBuildFailure(
   if (outside) return outside;
   if (!MISSING_ID.test(all.join('\n'))) return generalFailure(read);
   const done = (message: string, warnings: string[]) => ({ message, warnings, details: read.report(message) });
+  // A redirect's page the build named as the link's (#5729): said with the redirect, and its row to change it in.
+  const redirected = redirectSectionFailure(state, all);
+  if (redirected) {
+    const message = redirected.message;
+    return { message, warnings: redirected.warnings, details: read.report(message), fixes: redirected.fixes };
+  }
   // The lines that name the page and the missing ID come first, so a long build log cannot push them out.
   const named = all
     .flatMap((d) => d.split('\n'))
@@ -3601,6 +3616,82 @@ export function explainBuildFailure(
     `The production build failed because ${broken.length === 1 ? 'a link goes to a section its page does not have' : 'links go to sections their pages do not have'}. Choose a section for ${broken.length === 1 ? 'the link' : 'each link'} in Project health, then export again.`,
     [...new Set([...broken.slice(0, 8 - kept.length), ...kept, ...details])].slice(0, 8)
   );
+}
+
+/**
+ * SvelteKit's refusal of links to a missing section: the address and ID, with or without backticks around them (it
+ * has said both), then the pages holding such links, one per line ("  - /studio/summer/").
+ */
+const MISSING_SECTION = [
+  // SvelteKit 3: every part in backticks, so the ID can hold what a decoded section can (a space, for %20).
+  /links to `([^`]*)#([^`]*)`, but no element with `id="([^"]*)"` exists on `([^`]*)`/,
+  // Earlier wording: nothing quoted but the ID.
+  /links to (\S*?)#\S*?, but no element with id="([^"]*)" exists on (\S+?)(?:\s|$)/
+];
+
+/** The ID and page a line says the build found no section for, or null. */
+function missingSectionLine(line: string): { id: string; path: string } | null {
+  const quoted = MISSING_SECTION[0].exec(line);
+  if (quoted) return { id: quoted[3], path: quoted[4] };
+  const plain = MISSING_SECTION[1].exec(line);
+  return plain ? { id: plain[2], path: plain[3] } : null;
+}
+const REFERRER_LINE = /^\s*-\s+(\S+)\s*$/;
+
+/**
+ * A build stopped by redirects that send visitors to a section their page does not have (#5729): the redirects whose
+ * pages the build named as holding the link, each matched to the old address it is kept for (the site's sub-path
+ * taken off) and to the section it names. Null when the build named no redirect's page, which leaves the explanation
+ * to the links Project health finds.
+ */
+export function redirectSectionFailure(
+  state: ProjectState,
+  entries: readonly string[]
+): { message: string; warnings: string[]; fixes: EditorDestination[] } | null {
+  const pages = redirectPages(state);
+  if (!pages.length) return null;
+  const mount = siteMount(state.site);
+  const decoded = (path: string) => {
+    try {
+      return decodeURI(path);
+    } catch {
+      return path;
+    }
+  };
+  // An address as the website has it, its sub-path taken off and its escapes read, as the documents keep it.
+  const unmounted = (printed: string) => {
+    const path = decoded(printed);
+    return (mount && (path === mount || path.startsWith(`${mount}/`)) ? path.slice(mount.length) || '/' : path).toLowerCase();
+  };
+  const byFrom = new Map(pages.map((r) => [r.from.toLowerCase(), r]));
+  const found: { from: string; id: string; title: string; to: string; line: string }[] = [];
+  const lines = entries.flatMap((e) => e.split('\n'));
+  for (let i = 0; i < lines.length; i++) {
+    const m = missingSectionLine(lines[i]);
+    if (!m) continue;
+    const { id } = m;
+    const at = unmounted(m.path);
+    for (let j = i + 1; j < lines.length; j++) {
+      const ref = REFERRER_LINE.exec(lines[j]);
+      if (!ref) break;
+      const r = byFrom.get(unmounted(ref[1]));
+      // The redirect's own link: to the page the build refused, with its section. A redirect's page also shows the
+      // header and footer, whose own links the build names it for too.
+      if (!r || r.to.toLowerCase() !== at || sectionId(r.hash) !== id || found.some((f) => f.from === r.from)) continue;
+      found.push({ from: r.from, id, title: r.page?.title ?? r.entry?.entry.title ?? r.title, to: r.to, line: lines[i].trim() });
+    }
+  }
+  if (!found.length) return null;
+  const one = found[0];
+  const message =
+    found.length === 1
+      ? `The production build failed because the redirect from ${one.from} sends visitors to #${one.id} on ${one.title} (${one.to}), which has no section with that ID. Choose a section the page has, or remove #${one.id}, in Site settings under Redirects, then export again.`
+      : `The production build failed because ${found.length} redirects send visitors to sections their pages do not have. Choose a section each page has, or remove the section, in Site settings under Redirects, then export again.`;
+  const warnings = [
+    ...(found.length > 1 ? found.slice(0, 6).map((f) => `The redirect from ${f.from} goes to #${f.id} on ${f.title} (${f.to}).`) : []),
+    ...new Set(found.map((f) => f.line))
+  ].slice(0, 8);
+  return { message, warnings, fixes: found.map((f) => ({ kind: 'site', field: 'redirects', from: f.from })) };
 }
 
 /** adapter-static's refusal of a route it cannot prerender, and the routes it listed beneath it. */
