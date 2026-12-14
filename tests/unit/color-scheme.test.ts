@@ -284,6 +284,27 @@ describe('a light palette made from a dark one (#5771)', () => {
     expect(L(String(light['color.paper']))).toBeGreaterThan(0.85);
     expect(L(String(light['color.ink']))).toBeLessThan(0.3);
     expect(evaluatePairs(withDarkPalette(theme, light), pairs).every((r) => r.status === 'pass')).toBe(true);
+    // A color of no known role that followed a dark section's ink matches the light palette's ink there, which stays
+    // dark: a plain color of its own, not a mirror of its light value.
+    const sections: TokenDef[] = [
+      ...theme,
+      { id: 'color.inverse', label: 'Inverse', group: 'color', value: '#060908' },
+      { id: 'color.on-inverse', label: 'On inverse', group: 'color', value: '#f1eee6' },
+      { id: 'color.badge-ink', label: 'Badge ink', group: 'color', value: { token: 'color.on-inverse' } },
+      { id: 'color.tag-ink', label: 'Tag ink', group: 'color', value: { token: 'color.badge-ink' } }
+    ];
+    const onSections: ContrastPair[] = ['badge-ink', 'tag-ink'].map((id) => ({
+      id,
+      use: id,
+      fg: `color.${id}`,
+      bg: 'color.inverse',
+      state: 'rest' as const,
+      group: id
+    }));
+    const lit = deriveLightPalette(sections, sections, onSections);
+    expect(lit['color.badge-ink']).toBe(lit['color.on-inverse']);
+    expect(lit['color.tag-ink']).toBe(lit['color.on-inverse']);
+    expect(evaluatePairs(withDarkPalette(sections, lit), onSections).filter((r) => r.status !== 'pass')).toEqual([]);
     // A blue stays a blue, mirrored darker, with its color kept.
     const [Ls, a, b] = rgbToOklab(parseColor(String(light['color.sea']))!);
     const [L0, a0, b0] = rgbToOklab(parseColor('#5fa8e8')!);

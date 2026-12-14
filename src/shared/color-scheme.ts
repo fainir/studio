@@ -153,6 +153,7 @@ function derivePalette(
   const roles = target === 'dark' ? DARK_ROLE_LIGHTNESS : LIGHT_ROLE_LIGHTNESS;
   const themeIds = new Set(themeDefaults.filter((t) => t.group === 'color').map((t) => t.id));
   const colors = from.filter((t) => t.group === 'color' && themeIds.has(t.id));
+  const byId = new Map(colors.map((t) => [t.id, t]));
   /**
    * The lightness a theme colour gets: its role's, or its own (the theme's, when the site's cannot be read) mirrored.
    * None for one that cannot be read, or a translucent one (a scrim, an overlay), which keeps its value.
@@ -179,6 +180,20 @@ function derivePalette(
       if (keepLinks && ref && themeIds.has(ref)) continue;
       out[t.id] = madeColor(L, hueOf(resolvedCss(from, t.id)) ?? hueOf(resolvedCss(themeDefaults, t.id)), chroma);
     }
+    // A light palette keeps no links, but a colour of no known role that followed another (a badge's ink following a
+    // dark section's) still matches it: it takes the colour made for the one at the end of its links, as a plain
+    // colour. A common role keeps its own lightness, so the page never follows a dark section's colour.
+    if (!keepLinks && target === 'light')
+      for (const t of colors) {
+        if (Object.hasOwn(roles, t.id) || !refOf(t.value)) continue;
+        const seen = new Set<string>([t.id]);
+        let at: string | null = refOf(t.value);
+        while (at && themeIds.has(at) && !seen.has(at) && !Object.hasOwn(roles, at) && refOf(byId.get(at)?.value)) {
+          seen.add(at);
+          at = refOf(byId.get(at)?.value);
+        }
+        if (at && themeIds.has(at) && Object.hasOwn(out, at)) out[t.id] = out[at];
+      }
     return out;
   };
   // The made colours laid over `from`, as the dark palette's are over the light one.

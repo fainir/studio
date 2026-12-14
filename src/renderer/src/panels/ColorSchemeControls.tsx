@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, type MouseEvent } from 'react';
 import { CircleCheck, CircleHelp, Moon, RefreshCw, Sun, TriangleAlert } from 'lucide-react';
 import type { ColorSchemeMode, ProjectState } from '@shared/types';
 import { colorSchemeMode, paletteReadsDark, type PaletteScheme } from '@shared/color-scheme';
@@ -142,9 +142,9 @@ export function ColorSchemeControls({
   // A site whose own colors are dark (#5771): a dark palette made from them is the same again, so it is offered the
   // other way round, its colors kept as the dark ones and light ones made from them. One change, with its Undo,
   // refused if the project moved on from the palettes shown here (a mode chosen a moment before, a collaborator's edit).
-  const lightFromDark = () => {
+  const lightFromDark = (e: MouseEvent<HTMLButtonElement>) => {
     const next = mode === 'single' ? lastDual.current : mode;
-    pressed.current = document.activeElement;
+    pressed.current = e.currentTarget;
     void commitOps(
       [{ type: 'token.setColorScheme', mode: next, lightFromDark: true }],
       mode === 'single' ? 'Add light colors' : 'Make light colors',
