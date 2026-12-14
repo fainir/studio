@@ -22,18 +22,54 @@ const scripts = paths(import.meta.glob('../../src/runtime/{bridge,bridge/**/*}.{
   paths(import.meta.glob('../../src/runtime/bridge.client.js', { query: '?raw' }))
 );
 const components = paths(import.meta.glob('../../src/renderer/src/**/*.tsx', { query: '?raw' }));
+/** Every renderer module: its inline styles can give a cursor too, and it says which of its controls are links. */
+const modules = paths(import.meta.glob('../../src/renderer/src/**/*.{ts,tsx}', { query: '?raw' }));
 
 const LINK_SHEET = 'src/renderer/src/styles/primitives.css';
-const LINK_RULE = ":is(a[href], [data-external-link]):where(:not(:disabled, [aria-disabled='true']))";
+const LINK_RULE = ":is(a[href]:where(:read-only), [data-external-link]):where(:not(:disabled, [aria-disabled='true']))";
 
 const read = (path: string) => readFileSync(path, 'utf8');
-const HAND = /\bpointer\b/;
+/** The controls that are links out of the editor, counted by the file that marks them. */
+const LINKS = {
+  'components/ConfirmDialog.tsx': 1,
+  'components/FailureScreen.tsx': 1,
+  'components/HostPlan.tsx': 2,
+  'components/LinkedText.tsx': 2,
+  'components/PasswordHostGuides.tsx': 1,
+  'components/ui.tsx': 1,
+  'lib/open-external.ts': 1,
+  'panels/AssetsPanel.tsx': 2,
+  'panels/Canvas.tsx': 1,
+  'panels/ExportModal.tsx': 2,
+  'panels/FigmaImportDialog.tsx': 1,
+  'panels/HostPanelParts.tsx': 1,
+  'panels/HostingSettings.tsx': 1,
+  'panels/PackageChecks.tsx': 2,
+  'panels/PackagesDialog.tsx': 3,
+  'panels/PreviewStatus.tsx': 1,
+  'panels/PublishChanges.tsx': 1,
+  'panels/PublishDestinations.tsx': 1,
+  'panels/PublishDomains.tsx': 4,
+  'panels/PublishPanel.tsx': 4,
+  'panels/PublishPreview.tsx': 1,
+  'panels/SettingsModal.tsx': 3,
+  'panels/ShopifySettings.tsx': 1,
+  'panels/SiteCode.tsx': 2,
+  'panels/SiteSearchFields.tsx': 1,
+  'panels/StockPhotoDialog.tsx': 3,
+  'panels/chat/ResultCard.tsx': 1,
+  'panels/media-hosts/HostedMedia.tsx': 1,
+  'panels/media-hosts/HostedPreview.tsx': 1
+};
+const HAND = /\bpointer\b/i;
 
 /** The rules of a stylesheet that give the hand, a fallback after a picture's included. */
 export function hands(css: string, file = 'sheet.css'): string[] {
   const found: string[] = [];
-  postcss.parse(css, { from: file }).walkDecls('cursor', (d) => {
-    if (HAND.test(d.value)) found.push(`${file}: ${(d.parent as { selector?: string }).selector}`);
+  // A custom property that is the hand's name alone is on its way to a `cursor`.
+  postcss.parse(css, { from: file }).walkDecls(/^(cursor|--.*)$/i, (d) => {
+    if (d.prop.startsWith('--') ? d.value.trim().toLowerCase() === 'pointer' : HAND.test(d.value))
+      found.push(`${file}: ${(d.parent as { selector?: string }).selector}`);
   });
   return found;
 }
@@ -48,7 +84,7 @@ export function scriptHands(source: string, file = 'script.js'): string[] {
     const t = text(n);
     const at = () => `${file}:${tree.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
     // Within CSS, or set on an element by itself (`style.cursor = 'pointer'`, `setProperty('cursor', 'pointer')`).
-    if (t !== null && (/cursor\s*:[^;}]*\bpointer\b/.test(t) || (t === 'pointer' && /cursor/.test(n.parent.getText())))) found.push(at());
+    if (t !== null && (/cursor\s*:[^;}]*\bpointer\b/i.test(t) || (t === 'pointer' && /cursor/.test(n.parent.getText())))) found.push(at());
     ts.forEachChild(n, visit);
   };
   visit(tree);
@@ -105,6 +141,18 @@ describe('the editor’s cursors', () => {
     expect(scripts.flatMap((file) => scriptHands(read(file), file))).toEqual([]);
   });
 
+  it('never give the hand from a renderer module’s own styles', () => {
+    expect(modules.flatMap((file) => (read(file).includes('pointer') ? scriptHands(read(file), file) : []))).toEqual([]);
+  });
+
+  // Which controls are links is a decision about each: one gained or lost is made here too. The check below follows
+  // only what is written on the element, not a launcher imported or longer than a line, a menu item or a prop.
+  it('are links where this says they are', () => {
+    const marks = /\bdata-external-link\b|\b(external|confirmExternal): true\b/g;
+    const found = modules.map((file) => [file.replace('src/renderer/src/', ''), read(file).match(marks)?.length ?? 0] as const);
+    expect(Object.fromEntries(found.filter(([, count]) => count))).toEqual(LINKS);
+  });
+
   it('mark each control written to open a page in the browser', () => {
     expect(components.length).toBeGreaterThan(100);
     expect(components.flatMap((file) => unmarked(read(file), file))).toEqual([]);
@@ -114,6 +162,10 @@ describe('the editor’s cursors', () => {
     expect(hands('.a { cursor: pointer; } .b { cursor: url(x.png) 2 2, pointer; } .c { cursor: default; pointer-events: none; }')).toEqual([
       'sheet.css: .a',
       'sheet.css: .b'
+    ]);
+    expect(hands('.d { cursor: POINTER } .e { --c: pointer; cursor: var(--c) } .f { --events: none; }')).toEqual([
+      'sheet.css: .d',
+      'sheet.css: .e'
     ]);
     const script = [
       "const a = '.x { cursor: pointer; }';",

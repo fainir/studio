@@ -3057,6 +3057,11 @@
 /* A numeric field, or its row's name, dragged sideways (#5204): the pointer says so wherever it goes, and nothing on
    the way is selected. */
 @layer components {
+  /* A name that drags its field (scrubFromName, `data-scrub-name`) says so before the press, while the field takes it. */
+  .style-row[data-prop]:has([data-scrub] input:enabled:read-write) > .style-label,
+  [data-scrub]:has(input:enabled:read-write) [data-scrub-name] {
+    cursor: ew-resize;
+  }
   body.is-scrubbing,
   body.is-scrubbing * {
     cursor: ew-resize !important;

@@ -50,7 +50,8 @@ const ENTRY = [
   '    menu.node);',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(Controls), h(ConfirmHost))));",
-  "window.ask = () => confirmOpenExternal({ kind: 'web', href: 'https://example.com/', target: 'https://example.com/' });"
+  "window.ask = () => confirmOpenExternal({ kind: 'web', href: 'https://example.com/', target: 'https://example.com/' });",
+  "window.askEmail = () => confirmOpenExternal({ kind: 'email', href: 'mailto:a@example.com', target: 'a@example.com' });"
 ].join('\n');
 
 const BRIDGE = `
@@ -78,6 +79,9 @@ const MARKUP = `
   <input type="range" data-at="slider">
   <input type="range" disabled data-at="slider-off">
   <div class="frame-timeline" style="width:200px"><div class="frame-thumb" role="option" data-at="scrubber">1</div></div>
+  <div contenteditable="true" style="user-select:text"><a href="https://example.com/" data-at="edited-link">Linked words</a></div>
+  <div class="style-row" data-prop="opacity"><div class="style-label" data-at="scrub-name">Opacity</div><span data-scrub><input value="1"></span></div>
+  <div class="style-row" data-prop="width"><div class="style-label" data-at="scrub-name-off">Width</div><span data-scrub><input value="1" disabled></span></div>
   <div class="token-expr"><div contenteditable="true" style="user-select:text"><span class="token-chip" data-at="token">Space</span></div></div>
 `;
 
@@ -190,6 +194,9 @@ describe.skipIf(!browserInstalled)('the cursor over the editor (#5750)', { timeo
       slider: 'ew-resize',
       'slider-off': 'arrow',
       scrubber: 'ew-resize',
+      'edited-link': 'text',
+      'scrub-name': 'ew-resize',
+      'scrub-name-off': 'arrow',
       token: 'arrow'
     });
 
@@ -212,6 +219,12 @@ describe.skipIf(!browserInstalled)('the cursor over the editor (#5750)', { timeo
     await dialog.waitFor();
     expect(await at(page, 'button:has-text("Cancel")')).toBe('arrow');
     expect(await at(page, 'button:text-is("Open in browser")')).toBe('pointer');
+    // A question asked after it that opens no browser page has the arrow again.
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.evaluate('window.askEmail()');
+    await page.locator('button:text-is("Open email app")').waitFor();
+    expect(await at(page, 'button:text-is("Open email app")')).toBe('arrow');
     expect(errors).toEqual([]);
   });
 
@@ -219,9 +232,11 @@ describe.skipIf(!browserInstalled)('the cursor over the editor (#5750)', { timeo
     const errors: string[] = [];
     const page = await serve(
       `<!doctype html><meta charset="utf-8"><style>body { cursor: crosshair } button { cursor: pointer }</style><body>
-        <button type="button" data-so-overlay-peek aria-controls="dlg" aria-expanded="false">Dialog: Signup</button>
+        <button type="button" class="so-overlay-peek" data-so-overlay-peek aria-controls="dlg" aria-expanded="false">Dialog: Signup</button>
         <div id="dlg" data-so-overlay="dialog"><p>Signup</p></div>
         <div data-so-slot-empty><strong>Empty slot</strong></div>
+        <div data-so-list-empty><strong>No images yet</strong></div>
+        <div data-so-empty-layout="Grid" style="width:200px"></div>
         <div id="chrome" style="display:block"></div>
         <script type="module" src="/bridge.js"></script>`,
       errors
@@ -236,6 +251,8 @@ describe.skipIf(!browserInstalled)('the cursor over the editor (#5750)', { timeo
     expect(CHROME_CSS).toContain(':host');
     expect(await at(page, '[data-so-overlay-peek]')).toBe('arrow');
     expect(await at(page, '[data-so-slot-empty]')).toBe('arrow');
+    expect(await at(page, '[data-so-list-empty]')).toBe('arrow');
+    expect(await at(page, '[data-so-empty-layout]')).toBe('arrow');
     expect(await at(page, '#chrome button')).toBe('arrow');
     expect(await at(page, '#chrome [role="option"]')).toBe('arrow');
 

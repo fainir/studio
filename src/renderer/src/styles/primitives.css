@@ -3385,11 +3385,14 @@
      it can be clicked by how it looks on hover and press, never by the cursor, so no stylesheet writes
      `cursor: pointer`: renderer-cursor-css.test.ts fails one that does. A link is an `a[href]`, or a control with
      `data-external-link` (MenuItem's `external`, ConfirmRequest's `confirmExternal`, TextLink's `external`). One that
-     is off has the arrow. */
-  :is(a[href], [data-external-link]) {
+     is off has the arrow. A link in text being edited is that text: a press puts the caret in it. */
+  a[href]:read-write {
+    cursor: text;
+  }
+  :is(a[href]:where(:read-only), [data-external-link]) {
     cursor: default;
   }
-  :is(a[href], [data-external-link]):where(:not(:disabled, [aria-disabled='true'])) {
+  :is(a[href]:where(:read-only), [data-external-link]):where(:not(:disabled, [aria-disabled='true'])) {
     cursor: pointer;
   }
 }
