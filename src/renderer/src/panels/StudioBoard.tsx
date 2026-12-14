@@ -33,6 +33,7 @@ import {
   studioBoard,
   studioBoardChoice,
   studioSurround,
+  studioVariants,
   takenSurround,
   type StudioBoardFrame,
   type StudioBoardSurface,
@@ -73,14 +74,17 @@ const revealBy = (start: number, size: number, from: number, to: number) =>
 
 /**
  * Bring the cell the canvas shows into view in a grid (#5900), clear of the sticky names and the zoom bar: once for
- * each `chosen`, which names the grid's variants and the pair shown, so previews prepared again leave the author's
- * panning alone. Frames grow as their previews load, so it is held there until the author moves the list.
+ * each `chosen`, which names the grid's variants and every choice the preview is shown with. Frames grow as their
+ * previews load and the board can narrow, so it is held there until the author moves the list, or the project changes:
+ * previews prepared again leave the list where it is.
  */
 function useRevealChosen(list: React.RefObject<HTMLUListElement | null>, chosen: string | null) {
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || chosen === null) return;
+    const revision = getState().snapshot?.revision;
     const reveal = () => {
+      if (getState().snapshot?.revision !== revision) return release();
       const card = el.querySelector('.studio-board-card.current');
       if (!card) return;
       const box = el.getBoundingClientRect();
@@ -91,15 +95,23 @@ function useRevealChosen(list: React.RefObject<HTMLUListElement | null>, chosen:
       el.scrollLeft += revealBy(at.left - box.left, at.width, inset(pad.scrollPaddingLeft), el.clientWidth);
       el.scrollTop += revealBy(at.top - box.top, at.height, inset(pad.scrollPaddingTop), el.clientHeight - inset(pad.scrollPaddingBottom));
     };
-    reveal();
     const ro = new ResizeObserver(reveal);
-    for (const child of el.children) ro.observe(child);
-    const moves = ['wheel', 'pointerdown', 'touchstart', 'keydown', 'focusin'];
+    // A wheel, a drag, a key or focus moving in the list, a middle press (which pans from anywhere) or a press on the
+    // list itself (its scrollbar). A press on a name moves nothing, so the cell is still held.
+    const moves = ['wheel', 'touchmove', 'keydown', 'focusin'];
+    const press = (e: PointerEvent) => {
+      if (e.target === el || e.button === 1) release();
+    };
     const release = () => {
       ro.disconnect();
+      el.removeEventListener('pointerdown', press);
       for (const type of moves) el.removeEventListener(type, release);
     };
+    el.addEventListener('pointerdown', press);
     for (const type of moves) el.addEventListener(type, release, { passive: true });
+    reveal();
+    ro.observe(el);
+    for (const child of el.children) ro.observe(child);
     return release;
   }, [list, chosen]);
 }
@@ -217,8 +229,22 @@ export function StudioBoard({
     return () => ro.disconnect();
   }, [shown]);
   // Named once the list is measured, so the cell is looked for where it will stand.
-  const current = board?.grid && size.w > 0 ? board.frames.find((f) => f.current) : undefined;
-  useRevealChosen(rowRef, current ? JSON.stringify([def.id, board!.axis, board!.grid!.axis, current.option, current.across]) : null);
+  useRevealChosen(
+    rowRef,
+    view && board?.grid && size.w > 0
+      ? JSON.stringify([
+          def.id,
+          board.axis,
+          board.grid.axis,
+          studioVariants(def, view, styled),
+          view.sample,
+          view.placement,
+          view.states,
+          view.props,
+          view.surface
+        ])
+      : null
+  );
   // The board takes focus as it opens, so the keyboard is on its frames rather than the canvas under it. As it closes
   // with focus in it, focus goes back to the way it was opened (the axis's select once a frame is chosen).
   useEffect(() => {
