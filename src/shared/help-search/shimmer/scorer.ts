@@ -39,6 +39,16 @@ export interface ShimmerHit {
   /** The section reference the postings were compiled with. */
   ref: string;
   score: number;
+  /**
+   * How much of what was asked the section holds, as shares of the query's own weights: `coverage` counts each token
+   * it has at all, so a word no section knows lowers every hit's, and `strength` each by its weight there (the score
+   * over the same total). `support` is how far it rests on more than one word: what the query's second word counts for
+   * in its coverage, as a share of its first, and 0 when one word is all it has. None depends on the other sections,
+   * so a floor on them means the same in any corpus, nor does `support` on how long the query is.
+   */
+  coverage: number;
+  strength: number;
+  support: number;
 }
 
 export interface ShimmerScorer {
@@ -126,11 +136,11 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
     if (!loaded) throw new Error('This Shimmer scorer was released');
     return loaded;
   };
-  const encodeQuery = (text: string): ShimmerVector => {
-    const { tokenizer, maxLength, queryWeights } = use();
+  const encode = (tokens: readonly number[]): ShimmerVector => {
+    const { queryWeights } = use();
     const ids: number[] = [];
     const values: number[] = [];
-    for (const [id, count] of counted(tokenizer.tokenize(text, maxLength))) {
+    for (const [id, count] of counted(tokens)) {
       // float32 throughout, as model2vec-rs computes it.
       const value = Math.fround(Math.fround(Math.sqrt(Math.fround(count))) * queryWeights[id]);
       if (value > 0) {
@@ -140,6 +150,10 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
     }
     return { ids, values };
   };
+  const tokenize = (text: string): number[] => {
+    const { tokenizer, maxLength } = use();
+    return tokenizer.tokenize(text, maxLength);
+  };
 
   return {
     revision,
@@ -147,24 +161,62 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
     get sections() {
       return use().sections;
     },
-    encodeQuery,
+    encodeQuery: (text) => encode(tokenize(text)),
     search(text, limit = 10) {
       if (!Number.isInteger(limit) || limit < 1) throw new RangeError(`limit must be a positive integer, not ${limit}`);
-      const { offsets, sectionIds, weights, sections } = use();
-      const { ids, values } = encodeQuery(text);
+      const { tokenizer, offsets, sectionIds, weights, sections } = use();
+      const tokens = tokenize(text);
+      const { ids, values } = encode(tokens);
       const scores = new Float64Array(sections.length);
+      const covered = new Float64Array(sections.length);
+      const total = values.reduce((sum, value) => sum + value, 0);
       for (let i = 0; i < ids.length; i++) {
-        for (let k = offsets[ids[i]]; k < offsets[ids[i] + 1]; k++) scores[sectionIds[k]] += values[i] * weights[k];
+        for (let k = offsets[ids[i]]; k < offsets[ids[i] + 1]; k++) {
+          scores[sectionIds[k]] += values[i] * weights[k];
+          covered[sectionIds[k]] += values[i];
+        }
+      }
+      // What each section has of one word at a time, its pieces together, keeping the two that count most.
+      const first = new Float64Array(sections.length);
+      const second = new Float64Array(sections.length);
+      const valueOf = new Map(ids.map((id, i) => [id, values[i]]));
+      for (const word of wordsOf(tokens, tokenizer)) {
+        const here = new Map<number, number>();
+        for (const id of word) {
+          const value = valueOf.get(id);
+          if (value === undefined) continue;
+          for (let k = offsets[id]; k < offsets[id + 1]; k++) here.set(sectionIds[k], (here.get(sectionIds[k]) ?? 0) + value);
+        }
+        for (const [s, value] of here) {
+          second[s] = Math.max(second[s], Math.min(first[s], value));
+          first[s] = Math.max(first[s], value);
+        }
       }
       const hits: number[] = [];
       for (let s = 0; s < scores.length; s++) if (scores[s] > 0) hits.push(s);
       hits.sort((a, b) => scores[b] - scores[a] || a - b);
-      return hits.slice(0, limit).map((s) => ({ ref: sections[s], score: scores[s] }));
+      return hits.slice(0, limit).map((s) => ({
+        ref: sections[s],
+        score: scores[s],
+        coverage: covered[s] / total,
+        strength: scores[s] / total,
+        support: second[s] / first[s]
+      }));
     },
     release() {
       loaded = null;
     }
   };
+}
+
+/** The query's different words, each as its different pieces, so neither a repeat nor the words' order counts. */
+function wordsOf(tokens: readonly number[], tokenizer: ShimmerTokenizer): Set<number>[] {
+  const words: number[][] = [];
+  for (const id of tokens) {
+    if (!words.length || tokenizer.startsWord(id)) words.push([]);
+    words[words.length - 1].push(id);
+  }
+  return [...new Map(words.map((word) => [word.join(), new Set(word)])).values()];
 }
 
 /** Distinct token IDs in ascending order, each with how often it occurs. */

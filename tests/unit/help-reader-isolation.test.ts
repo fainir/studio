@@ -15,6 +15,7 @@ import type { ThreadHandle } from '../../src/main/thread-pool';
 const HEAVY = [
   '@shared/help-docs/tokenize',
   '@shared/help-docs/search',
+  '@shared/help-docs/hybrid',
   '@shared/help-docs/bundle',
   '@shared/help-docs/article',
   '@shared/help-docs/corpus',

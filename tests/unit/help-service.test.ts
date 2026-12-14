@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { searchHelp } from '@shared/help-docs/search';
 import { helpLabelKey, tokenizeHelpText } from '@shared/help-docs/tokenize';
 import type { HelpSearchHit, HelpSearchQuery } from '@shared/help-docs/types';
-import { createHelpSearchTask, loadKeywordEngine, type HelpEngineLoader, type HelpSearchInput } from '../../src/main/help/engine';
+import { createHelpSearchTask, loadHelpEngine, type HelpEngineLoader, type HelpSearchInput } from '../../src/main/help/engine';
 import type { HelpResources } from '../../src/main/help/resources';
 import {
   createHelpService,
@@ -111,7 +111,7 @@ function setup(options: Partial<HelpServiceOptions> & { missing?: string[] } = {
   };
   const load: HelpEngineLoader = async (resources) => {
     counts.keyword++;
-    const keyword = await loadKeywordEngine(resources, reader(threadReads));
+    const keyword = await loadHelpEngine(resources, { readText: reader(threadReads) });
     if (control.hold) await control.hold.promise;
     if (control.fail > 0) {
       control.fail--;
@@ -745,14 +745,14 @@ describe('the search task on its thread', () => {
       return async (path: string) => files.get(path)!;
     };
     const good = HELP_BUNDLE.index;
-    await expect(loadKeywordEngine(RESOURCES, read(good))).resolves.toBeDefined();
+    await expect(loadHelpEngine(RESOURCES, { readText: read(good) })).resolves.toBeDefined();
     for (const damaged of [
       { ...good, postings: good.postings.map(() => ({ length: Number.MAX_SAFE_INTEGER })) },
       { ...good, labelDocs: good.labelDocs.map(() => ({ length: 3 })) },
       { ...good, docs: [null] },
       { ...good, terms: undefined }
     ])
-      await expect(loadKeywordEngine(RESOURCES, read(damaged))).rejects.toThrow('index.json is not Help index data');
+      await expect(loadHelpEngine(RESOURCES, { readText: read(damaged) })).rejects.toThrow('index.json is not Help index data');
   });
 
   it('keys what it loaded by folder and version, and a failed load leaves the one that replaced it alone', async () => {

@@ -54,6 +54,51 @@ describe('the query scorer', () => {
     expect(scorer.search('webfont')[0].ref).toBe('fonts');
   });
 
+  it('says how much of the query each section has, whatever other sections there are', () => {
+    const text = 'import zebra';
+    const { values } = scorer.encodeQuery(text);
+    const total = values.reduce((a, b) => a + b, 0);
+    const [weight] = scorer.encodeQuery('import').values;
+    expect(values.length).toBeGreaterThan(1);
+    const [hit] = scorer.search(text);
+    expect(hit.ref).toBe('import-wordpress');
+    // `zebra` is in no section, and still counts against one that only has `import`.
+    expect(hit.coverage).toBeCloseTo(weight / total);
+    expect(hit.strength).toBeCloseTo(hit.score / total);
+    expect(scorer.search('import')[0].coverage).toBe(1);
+    const both = scorer.encodeQuery('import wordpress').values.reduce((a, b) => a + b, 0);
+    const more = scorer.encodeQuery('import wordpress zebra').values.reduce((a, b) => a + b, 0);
+    expect(scorer.search('import wordpress zebra')[0].coverage).toBeCloseTo(both / more, 6);
+
+    const document = reference.documents.find((d) => d.name === 'import-wordpress')!;
+    const alone = loadShimmerScorer({ ...data, postings: compilePostings(model, [{ ref: document.name, text: textOf(document) }]) });
+    expect(alone.search(text)).toEqual([hit]);
+  });
+
+  it('says how far each section rests on more than one word of the query, whole words and not their pieces', () => {
+    const weight = (text: string) => scorer.encodeQuery(text).values.reduce((a, b) => a + b, 0);
+    const support = (text: string) => scorer.search(text).find((h) => h.ref === 'import-wordpress')!.support;
+    const [low, high] = [weight('import'), weight('wordpress')].sort((a, b) => a - b);
+    expect(support('import wordpress')).toBeCloseTo(low / high, 6);
+    expect(support('wordpress import')).toBeCloseTo(low / high, 6);
+    // Not lowered by how much else was asked, nor raised by a word written twice or one no section has.
+    expect(support('import wordpress zebra')).toBeCloseTo(low / high, 6);
+    for (const one of ['import', 'import import', 'import zebra']) expect(support(one), one).toBe(0);
+    // The two words that count most, wherever they are.
+    const [, next, most] = ['posts', 'import', 'wordpress'].map(weight).sort((a, b) => a - b);
+    for (const text of ['posts import wordpress', 'wordpress posts import', 'import wordpress posts'])
+      expect(support(text), text).toBeCloseTo(next / most, 6);
+    // A piece two words share counts for both, whichever comes first.
+    const shared = (text: string) => scorer.search(text).find((h) => h.ref === 'publish-netlify')!.support;
+    const [piece] = model.tokenizer.tokenize('netlify', null);
+    expect(model.tokenizer.tokenize('net', null)).toEqual([piece]);
+    expect(shared('net netlify')).toBeGreaterThan(0);
+    expect(shared('netlify net')).toBe(shared('net netlify'));
+    // One word in several pieces, each of which the section has.
+    expect(model.tokenizer.tokenize('netlify', null).length).toBeGreaterThan(1);
+    expect(scorer.search('netlify')[0]).toMatchObject({ ref: 'publish-netlify', coverage: 1, support: 0 });
+  });
+
   it('answers the help question with the WordPress import section first, and returns at most the limit', () => {
     expect(scorer.search('Hey, how do I import my old site from WordPress?')[0].ref).toBe('import-wordpress');
     expect(scorer.search('Hey, how do I import my old site from WordPress?', 1)).toHaveLength(1);

@@ -13,11 +13,12 @@ import { join, resolve } from 'node:path';
 import { load } from 'js-yaml';
 import { z } from 'zod';
 import { compileHelp } from '../../src/shared/help-docs/bundle';
-import { readHelpCorpus } from '../../src/shared/help-docs/corpus';
+import { readHelpCorpus, type HelpCorpus } from '../../src/shared/help-docs/corpus';
+import { searchHelpByMeaning } from '../../src/shared/help-docs/hybrid';
 import { searchHelp } from '../../src/shared/help-docs/search';
 import { helpLabelKey } from '../../src/shared/help-docs/tokenize';
 import { HELP_SEARCH_LIMIT, type HelpBundle } from '../../src/shared/help-docs/types';
-import { HELP_SOURCE_DIR, readHelpSources } from '../help-build';
+import { compileHelpFiles, HELP_SOURCE_DIR, readHelpSources } from '../help-build';
 
 /** The questions, the sample articles (`en/`) and the recorded baseline. */
 export const RELEVANCE_DIR = resolve(import.meta.dirname, '../../tests/unit/fixtures/help-relevance');
@@ -49,13 +50,25 @@ export type Question = z.infer<typeof questionSchema>;
 /** Section references for a query, best first. */
 export type Ranking = (text: string) => string[] | Promise<string[]>;
 
-/** Each ranking that can be measured, made ready from the compiled articles. */
-export const RANKINGS: Record<string, (bundle: HelpBundle) => Ranking | Promise<Ranking>> = {
-  keyword: (bundle) => (text) => searchHelp(bundle, { text, locale: 'en' }).map((hit) => hit.ref)
+/**
+ * Each ranking that can be measured, made ready from the articles: `keyword` is the one Help falls back to, and
+ * `hybrid` the one the app searches with, over semantic data encoded and checked as a build's is.
+ */
+export const RANKINGS: Record<string, (set: Pick<RelevanceSet, 'bundle' | 'corpus'>) => Ranking | Promise<Ranking>> = {
+  keyword:
+    ({ bundle }) =>
+    (text) =>
+      searchHelp(bundle, { text, locale: 'en' }).map((hit) => hit.ref),
+  hybrid: ({ bundle, corpus }) => {
+    const { scorer } = compileHelpFiles(corpus, bundle, 'relevance');
+    const byMeaning = (text: string) => scorer.search(text, scorer.sections.length);
+    return (text) => searchHelpByMeaning(bundle, byMeaning, { text, locale: 'en' }).map((hit) => hit.ref);
+  }
 };
 
 export interface RelevanceSet {
   questions: Question[];
+  corpus: HelpCorpus;
   bundle: HelpBundle;
   /** What was measured: a change to either means two runs can't be compared. */
   inputs: { articles: string; questions: string };
@@ -111,7 +124,7 @@ export function loadRelevanceSet(shippedDir = HELP_SOURCE_DIR, dir = RELEVANCE_D
     .filter((f) => !corpus.skipped.includes(f.path))
     .map((f) => f.source)
     .sort();
-  return { questions, bundle, inputs: { articles: sha256(sources), questions: sha256(questions) } };
+  return { questions, corpus, bundle, inputs: { articles: sha256(sources), questions: sha256(questions) } };
 }
 
 export interface Result {

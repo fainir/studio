@@ -31,6 +31,15 @@ describe('the Shimmer tokenizer', () => {
     expect(() => tokenizer.tokenize('page', -1)).toThrow(RangeError);
   });
 
+  it('tells a token that starts a word from one that carries it on', () => {
+    const ids = tokenizer.tokenize('webfont fonts', null);
+    const starts = ids.filter((id) => tokenizer.startsWord(id));
+    expect(ids.length).toBeGreaterThan(2);
+    expect(starts).toHaveLength(2);
+    expect(tokenizer.startsWord(ids[0])).toBe(true);
+    expect(tokenizer.startsWord(ids[1])).toBe(false);
+  });
+
   it('lowercases each code point alone and drops a lone surrogate', () => {
     // Final sigma: a whole-string lowercase would give ς, the reference lowercases Σ alone to σ.
     expect(tokenizer.encodeRaw('ΟΔΟΣ')).toEqual(tokenizer.encodeRaw('οδοσ'));

@@ -13,7 +13,7 @@ import { HELP_REF_MAX } from '@shared/help-docs/ref';
 import { searchHelp } from '@shared/help-docs/search';
 import { HELP_QUERY_MAX, type HelpSearchHit } from '@shared/help-docs/types';
 import { IpcPayloadError } from '@shared/ipc-contract';
-import { loadKeywordEngine } from '../../src/main/help/engine';
+import { loadHelpEngine } from '../../src/main/help/engine';
 import { createHelpRequests } from '../../src/main/help/requests';
 import { createHelpService, HELP_SEARCH_QUEUE_LIMIT, type HelpService } from '../../src/main/help/service';
 import { createHandle } from '../../src/main/ipc-handle';
@@ -38,7 +38,7 @@ function app() {
   const threads: HelpThread[] = [];
   const control = { hold: false };
   const spawn = vi.fn(() => {
-    const thread = new HelpThread((resources) => loadKeywordEngine(resources, readText));
+    const thread = new HelpThread((resources) => loadHelpEngine(resources, { readText }));
     thread.holdReplies = control.hold;
     threads.push(thread);
     return thread;

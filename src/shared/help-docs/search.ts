@@ -1,6 +1,6 @@
 /**
  * Keyword search over compiled Studio Help (#5785): the ranking Help uses on its own, and the one a semantic ranking is
- * later combined with by section reference. It is pure and synchronous, needing only the compiled bundle: no Electron,
+ * combined with by section reference (hybrid.ts). It is pure and synchronous, needing only the compiled bundle: no Electron,
  * AI adapter, model or network, and nothing it shares with the exported website's visitor search.
  *
  * A section is found by the words of a query, each counted once, by the best place it appears in the section (see
@@ -16,6 +16,7 @@ import {
   HELP_EXCERPT_MAX,
   HELP_SEARCH_LIMIT,
   type HelpBundle,
+  type HelpContent,
   type HelpKeywordIndex,
   type HelpSearchHit,
   type HelpSearchQuery
@@ -49,11 +50,31 @@ function prepare(index: HelpKeywordIndex): Prepared {
   return found;
 }
 
+/** A section a ranking found, with how well it matched, comparable only within that ranking. */
+export interface HelpRankedSection {
+  ref: string;
+  score: number;
+}
+
+/** What keyword search makes of a query, each list of distinct sections best first. */
+export interface HelpKeywordRanking {
+  /** The sections with enough of the query: keyword search's results. */
+  found: HelpRankedSection[];
+  /**
+   * The sections the query names: one of whose whole labels it is, or that have a file type (`.wpress`) in it as
+   * written, however little they have of the rest of a long question.
+   */
+  exact: HelpRankedSection[];
+}
+
 /** Up to `limit` (at most ten) distinct sections for `query`, best first; none for a query with no words to match. */
 export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSearchHit[] {
-  const { catalogue, content, index } = bundle;
-  const asked = query.limit === undefined || Number.isNaN(query.limit) ? HELP_SEARCH_LIMIT : Math.floor(query.limit);
-  const limit = Math.max(1, Math.min(HELP_SEARCH_LIMIT, asked));
+  return helpSearchHits(bundle.content, rankHelpKeywords(bundle, query).found, query);
+}
+
+/** Ranks every section by the words of `query`, in either of its locales. */
+export function rankHelpKeywords(bundle: HelpBundle, query: Pick<HelpSearchQuery, 'text' | 'locale'>): HelpKeywordRanking {
+  const { catalogue, index } = bundle;
   // A word written twice, or in two forms with one stem (`publish published`), is one unit that remembers each form.
   const byTerm = new Map<string, Unit>();
   for (const token of tokenizeHelpText(query.text)) {
@@ -64,7 +85,7 @@ export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSear
   }
   const units = [...byTerm.values()];
   const key = helpLabelKey(query.text);
-  if (!units.length && !key) return [];
+  if (!units.length && !key) return { found: [], exact: [] };
 
   const { terms, labels } = prepare(index);
   const order = new Map(catalogue.sections.map((s, i) => [s.ref, i]));
@@ -123,7 +144,9 @@ export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSear
 
   const score = new Map<number, number>();
   const matched = new Map<number, number>();
+  const named = new Set<number>();
   for (const unit of units) {
+    if (unit.kind === 'extension') for (const doc of scored(unit.term).keys()) named.add(doc);
     for (const [doc, s] of unitScores(unit)) {
       score.set(doc, (score.get(doc) ?? 0) + s);
       matched.set(doc, (matched.get(doc) ?? 0) + 1);
@@ -136,22 +159,31 @@ export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSear
   // A word of one or two letters on its own matches too much running text: only a label that is exactly it counts.
   const lone = units.length === 1 && units[0].kind === 'word' && units[0].raws.every((r) => r.length <= 2);
   const needed = Math.ceil((2 * units.length) / 3);
-  const best = new Map<string, number>();
+  const found = new Map<string, number>();
+  const exact = new Map<string, number>();
   for (const doc of new Set([...score.keys(), ...whole])) {
-    if (!whole.has(doc) && (lone || (matched.get(doc) ?? 0) < needed)) continue;
-    const value = (score.get(doc) ?? 0) + (whole.has(doc) ? LABEL_BONUS : 0);
+    const value = Math.round(((score.get(doc) ?? 0) + (whole.has(doc) ? LABEL_BONUS : 0)) * 1e6) / 1e6;
     const ref = index.docs[doc].ref;
-    best.set(ref, Math.max(best.get(ref) ?? 0, Math.round(value * 1e6) / 1e6));
+    const keep = (into: Map<string, number>) => into.set(ref, Math.max(into.get(ref) ?? 0, value));
+    if (whole.has(doc) || (!lone && (matched.get(doc) ?? 0) >= needed)) keep(found);
+    if (whole.has(doc) || named.has(doc)) keep(exact);
   }
+  const ranked = (sections: Map<string, number>): HelpRankedSection[] =>
+    [...sections].map(([ref, score]) => ({ ref, score })).sort((a, b) => b.score - a.score || order.get(a.ref)! - order.get(b.ref)!);
+  return { found: ranked(found), exact: ranked(exact) };
+}
 
-  const ranked = [...best].sort(([a, x], [b, y]) => y - x || order.get(a)! - order.get(b)!);
+/** The first of `ranked` as results, up to the query's limit (at most ten), each in the words `content` has for its locale. */
+export function helpSearchHits(content: HelpContent, ranked: readonly HelpRankedSection[], query: HelpSearchQuery): HelpSearchHit[] {
+  const asked = query.limit === undefined || Number.isNaN(query.limit) ? HELP_SEARCH_LIMIT : Math.floor(query.limit);
+  const limit = Math.max(1, Math.min(HELP_SEARCH_LIMIT, asked));
   const hits: HelpSearchHit[] = [];
-  for (const [ref, value] of ranked) {
+  for (const { ref, score } of ranked) {
     if (hits.length === limit) break;
     const read = readHelpSection(content, ref, query.locale);
     if (read.status !== 'ok') continue;
     const { markdown: _markdown, text, destinations: _destinations, ...summary } = read.section;
-    hits.push({ ...summary, rank: hits.length + 1, score: value, excerpt: excerpt(text) });
+    hits.push({ ...summary, rank: hits.length + 1, score, excerpt: excerpt(text) });
   }
   return hits;
 }

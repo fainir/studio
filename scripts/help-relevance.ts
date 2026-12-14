@@ -4,7 +4,7 @@
  * docs/help-search-relevance.md). It runs offline, on the Help source of this checkout.
  *
  *     npm run help:relevance                      report, and compare with the baseline
- *     npm run help:relevance -- --ranking keyword   measure that ranking (`RANKINGS` in help-search/relevance.ts)
+ *     npm run help:relevance -- --ranking hybrid    measure that ranking (`RANKINGS` in help-search/relevance.ts)
  *     npm run help:relevance -- --tuning          show only the tuning questions, for adjusting a ranking
  *     npm run help:relevance -- --check           also fail unless the baseline is reproduced exactly
  *     npm run help:relevance -- --record          write the keyword ranking's results as the baseline
@@ -59,7 +59,7 @@ export async function runHelpRelevance(argv: string[], options: HelpRelevanceOpt
   const all = loadRelevanceSet();
   // Only the tuning questions are asked, not just shown, so nothing a ranking logs or caches comes from the others.
   const set = values.tuning ? { ...all, questions: all.questions.filter((q) => q.split === 'tuning') } : all;
-  const results = await measure(set, await rankings[name](set.bundle));
+  const results = await measure(set, await rankings[name](set));
   log(describeResults(name, set, results));
   const failed = results.some((r) => r.failure);
 

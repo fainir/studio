@@ -15,7 +15,8 @@ import { parseArgs } from 'node:util';
 import { isEditorLocale, type EditorLocale } from '@shared/i18n/locales';
 import { openHelpPackage, type HelpManifest, type HelpPackedFile } from '@shared/help-docs/package';
 import { readHelpSection } from '@shared/help-docs/reader';
-import { searchHelp } from '@shared/help-docs/search';
+import { searchHelpByMeaning } from '@shared/help-docs/hybrid';
+import { HELP_SEMANTIC_FILES, loadHelpSemantic, type HelpSemanticPart } from '@shared/help-docs/semantic';
 import { helpFileReader } from '../src/main/help/resources';
 import { openInstalledHelpSemantic } from '../src/main/help/semantic';
 import { appVersion, buildHelp, HELP_SOURCE_DIR, HelpBuildError, HelpSemanticBuildError } from './help-build';
@@ -111,10 +112,20 @@ export async function runHelpCheck(argv: string[], options: HelpCheckOptions = {
   }
 
   if (values.search !== undefined) {
-    const hits = searchHelp(bundle, { text: values.search, locale });
+    // As the app searches (src/main/help/engine.ts), over the files it would ship with.
+    const bytes = new Map(built.assets.map((a) => [a.file, a.bytes]));
+    const parts = Object.entries(HELP_SEMANTIC_FILES).map(([part, file]) => [part, bytes.get(file)!]);
+    const semantic = loadHelpSemantic(manifest, bundle.catalogue, Object.fromEntries(parts) as Record<HelpSemanticPart, Uint8Array>);
+    if (semantic.status !== 'ok') {
+      log(`The built Help can't be searched by meaning:\n${semantic.problems.map((p) => `  ${p}`).join('\n')}`);
+      return 1;
+    }
+    const scorer = semantic.value;
+    const hits = searchHelpByMeaning(bundle, (text) => scorer.search(text, scorer.sections.length), { text: values.search, locale });
+    scorer.release();
     log(`\n${hits.length} result(s) for "${values.search}" in ${locale}:`);
     for (const hit of hits)
-      log(`${String(hit.rank).padStart(3)}. ${hit.ref}  ${hit.articleTitle}: ${hit.heading}  (score ${hit.score.toFixed(2)})`);
+      log(`${String(hit.rank).padStart(3)}. ${hit.ref}  ${hit.articleTitle}: ${hit.heading}  (score ${hit.score.toFixed(4)})`);
   }
   return 0;
 }

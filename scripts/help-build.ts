@@ -18,6 +18,7 @@ import { helpPartsDigest, packHelp, packHelpParts, type HelpManifest, type HelpP
 import { HELP_SEMANTIC_FILES, loadHelpSemantic, type HelpSemanticPart } from '../src/shared/help-docs/semantic';
 import type { HelpBundle } from '../src/shared/help-docs/types';
 import { ShimmerDataError } from '../src/shared/help-search/shimmer/errors';
+import type { ShimmerScorer } from '../src/shared/help-search/shimmer/scorer';
 import { compileHelpSemantic } from './help-semantic';
 import { SHIMMER_ASSETS, SHIMMER_FILES } from './help-search/shimmer-encoder';
 
@@ -98,18 +99,32 @@ export function buildHelp(root = HELP_SOURCE_DIR, version = appVersion(), modelD
   const shown = (inRepo && !inRepo.startsWith('..') && !isAbsolute(inRepo) ? inRepo : root).split(sep).join('/');
   if (corpus.problems.length) throw new HelpBuildError(corpus.problems.map((p) => `${shown}/${p.file} ${p.line}:${p.column} ${p.message}`));
   if (!corpus.locales.get('en')?.size) throw new HelpBuildError([`${shown} has no English article (en/)`]);
-  const bundle = compileHelp(corpus);
+  const { scorer, ...built } = compileHelpFiles(corpus, compileHelp(corpus), version, modelDir);
+  scorer.release();
+  return built;
+}
+
+/**
+ * The files Help ships as, from a checked `corpus` and what it compiled to, and the scorer the semantic ones open as,
+ * which the caller releases. What ships is opened as the app opens it, so data that doesn't belong together fails here
+ * and not in the app.
+ */
+export function compileHelpFiles(
+  corpus: HelpCorpus,
+  bundle: HelpBundle,
+  version: string,
+  modelDir = SHIMMER_ASSETS
+): HelpBuild & { scorer: ShimmerScorer } {
   const { entry, assets } = semanticOf(corpus, helpPartsDigest(packHelpParts(bundle).files), modelDir);
   const packed = packHelp(bundle, version, entry);
-  // What ships is opened as the app opens it, so data that doesn't belong together fails here and not in the app.
-  const opened = loadHelpSemantic(packed.manifest, assets);
+  const opened = loadHelpSemantic(packed.manifest, bundle.catalogue, assets);
   if (opened.status !== 'ok') throw new HelpSemanticBuildError(opened.problems.join('; '));
-  opened.value.release();
   const parts = Object.keys(HELP_SEMANTIC_FILES) as HelpSemanticPart[];
   return {
     bundle,
     ...packed,
-    assets: parts.map((part) => ({ file: HELP_SEMANTIC_FILES[part], bytes: assets[part] }))
+    assets: parts.map((part) => ({ file: HELP_SEMANTIC_FILES[part], bytes: assets[part] })),
+    scorer: opened.value
   };
 }
 

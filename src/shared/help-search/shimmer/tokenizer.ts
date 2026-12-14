@@ -37,6 +37,8 @@ export interface ShimmerTokenizer {
    * and its IDs to the first `maxLength`; then every unknown ID dropped.
    */
   tokenize(text: string, maxLength: number | null): number[];
+  /** Whether a token starts a word, rather than carrying on the one before it (`##`). */
+  startsWord(id: number): boolean;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -99,6 +101,8 @@ export function readShimmerTokenizer(source: string | unknown): ShimmerTokenizer
     );
   }
   const unkId = byToken.get(PINNED_UNK.content)!;
+  const continues = new Uint8Array(entries.length);
+  for (const [token, id] of byToken) if (token.startsWith(CONTINUATION) && token !== CONTINUATION) continues[id] = 1;
   // Added tokens are matched in the raw text before normalization. Only `[UNK]` may be one, exactly as published:
   // case-sensitive anywhere in the text, so a literal "[UNK]" in a query is one unknown token, as in the reference.
   const added = json.added_tokens;
@@ -163,7 +167,8 @@ export function readShimmerTokenizer(source: string | unknown): ShimmerTokenizer
       let ids = encodeRaw(maxLength === null ? text : firstCodePoints(text, maxLength * medianTokenLength));
       if (maxLength !== null && ids.length > maxLength) ids = ids.slice(0, maxLength);
       return ids.filter((id) => id !== unkId);
-    }
+    },
+    startsWord: (id) => continues[id] === 0
   };
 }
 
