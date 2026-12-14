@@ -609,15 +609,16 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
         )
       ).ok
     ).toBe(true);
-    const before = read(dir, MARKER).files[quote].before as string;
+    const blob = join(dir, '.siteorigin/history/blobs', `${read(dir, MARKER).files[quote].before}.json`);
     await s.releaseLock();
-    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${before}.json`), 'read');
+    const readable = denyAccess(blob, 'read');
     try {
       const again = await reopen(dir);
       expect(again.saveUnfinished).toBe(false);
       expect(again.state.site.name).toBe('Persist');
     } finally {
-      readable();
+      // Named by nothing once the run is rolled back, it may be collected.
+      if (existsSync(blob)) readable();
     }
     expect(existsSync(join(dir, MARKER))).toBe(false);
     expect(readFileSync(join(dir, quote), 'utf8')).toBe('v1');
