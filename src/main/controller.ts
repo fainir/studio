@@ -599,7 +599,7 @@ export class Controller {
         const session = s as ProjectSession;
         const mark = () => ({ revision: session.revision, epoch: this.lifecycle.changeEpochs.get(session) ?? 0 });
         // The AI at work, a save unfinished or a file in conflict: what is on disk may not last (an AI request can be
-        // called off, a conflict settled the other way), so nothing copied while it is counts. Asked in both turns, as either can start while the files are copied.
+        // called off, a conflict decided the other way), so nothing copied while it is counts. Asked in both turns, as either can start while the files are copied.
         const unsettled = () =>
           this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure || session.conflicts.some((c) => c.kind === 'canonical');
         const begun = await session.exclusive(async () => {
