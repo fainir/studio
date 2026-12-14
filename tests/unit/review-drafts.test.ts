@@ -72,7 +72,8 @@ describe('choosing pages for a review (#1848)', () => {
     expect(reviewPages(publishedState(review.state), review.shown).find((p) => p.route === '/secret-plans/')).toEqual({
       route: '/secret-plans/',
       title: 'Secret plans',
-      draft: true
+      draft: true,
+      pageId: 'pg_secret'
     });
     // None asked for: the site as it is.
     expect(reviewState(state, live, pages()).state).toBe(state);
@@ -175,7 +176,8 @@ describe('choosing draft collection entries for a review (#2327)', () => {
     expect(shown.find((p) => p.route === '/blog/summer-hours/')).toEqual({
       route: '/blog/summer-hours/',
       title: 'Summer hours',
-      draft: true
+      draft: true,
+      entryId: 'en_next'
     });
     expect(shown.find((p) => p.route === '/blog/opening-day/')).toEqual({ route: '/blog/opening-day/', title: 'Opening day' });
     // One not chosen stays out, and the project's own state is left as it was.

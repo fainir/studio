@@ -184,7 +184,7 @@ function MissingPictures({ missing }: { missing: readonly ReviewMissingPicture[]
 /** A page as a row of the pictures table names it: a draft says so first, so a cut title never hides it. */
 function PageName({ page, ambiguous }: { page: ReviewPage; ambiguous?: boolean }) {
   return (
-    <span className={`client-review-page-name${ambiguous ? ' is-ambiguous' : ''}`} title={page.route}>
+    <span className={`client-review-page-name${ambiguous ? ' is-ambiguous' : ''}`}>
       <span className="client-review-page-title">
         {page.draft && <span className="badge client-review-draft">Draft</span>}
         <span dir="auto">{page.title || page.route}</span>

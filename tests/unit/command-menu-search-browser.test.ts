@@ -36,8 +36,6 @@ const ENTRY = [
   "window.__reopen = () => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, zoom: 'fit', fitScale: 63, mode: 'edit', shareOpen: false, rightTab: 'inspect', dockOpen: false, leftTab: 'pages', siteSettingsGroup: 'details' }));",
   // What the project's history can step, as the main process says it (#4154).
   'window.__history = (history) => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, history } })));',
-  // The project open again under another key, which mounts Export's Client review afresh.
-  "window.__rekey = () => flushSync(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot, workspaceKey: 'w2' } })));",
   // Site settings, built once the menu opens it, so where a row lands can be read.
   "function Centre() { const on = useStore((s) => s.workspace === 'site'); return on ? h('div', { style: { height: '600px', display: 'flex' } }, h(SiteSettingsView, { shown: true })) : null; }",
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'export' ? h(ExportModal) : kind === 'cmdk' ? h(CommandMenu) : null; }",
@@ -373,29 +371,20 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
-  it('"Client review" opens Publish on Export files, with Client review pages unfolded and focused', async () => {
-    expect((await pick('Client review')).modal).toEqual({ kind: 'export', section: 'review' });
-    await expect.poll(() => page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected')).toBe('true');
-    const toggle = page.locator('.client-review-toggle');
-    await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('true');
-    await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
-    // Folded by the author, it stays folded when Client review is mounted again with the dialog still open.
-    await toggle.click();
-    await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('false');
-    await page.evaluate('window.__rekey()');
-    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
-    expect(await page.locator('.client-review-toggle').getAttribute('aria-expanded')).toBe('false');
+  it('"Client review" opens the Client review dialog for the open project (#5931)', async () => {
+    expect((await pick('Client review')).modal).toMatchObject({ kind: 'client-review', opening: 'w1' });
     expect(errors).toEqual([]);
   });
 
-  it('Export opened as usual keeps Client review pages folded', async () => {
+  it('Export opened as usual offers Client review as a row of its own', async () => {
     await page.evaluate('window.__reopen()');
     await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('publish or export');
     await expect
       .poll(() => page.locator('[role="option"][aria-selected="true"]').textContent())
       .toContain('Publish or export your website');
     await page.keyboard.press('Enter');
-    await expect.poll(() => page.locator('.client-review-toggle').getAttribute('aria-expanded')).toBe('false');
+    await page.getByRole('tab', { name: 'Export files' }).click();
+    await expect.poll(() => page.locator('.export-client-review').getByRole('button', { name: 'Open Client review' }).count()).toBe(1);
     expect(errors).toEqual([]);
   });
 
