@@ -1,0 +1,224 @@
+/**
+ * The pages of a WooCommerce shop in a WordPress import (#6177): its product list, cart, checkout and account page
+ * show only what WooCommerce draws, so each arrives as a draft that says what it was and needs, its menu links left
+ * out unless the author keeps them going to the old shop. An export's are told by their blocks and shortcodes (and the
+ * product list by its usual address, empty, beside products); a database's by WooCommerce's own options.
+ */
+import { describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import { headerMenu } from '@engine/tree';
+import type { ProjectState } from '@shared/types';
+import { readWxr } from '../../src/main/posts-import/wxr';
+import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
+import { WORDPRESS_OPTIONS } from '../../src/main/posts-import/wordpress-dump';
+import { folderLookup } from '../../src/main/posts-import/pictures';
+import { checkPlan, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { postImportPreview } from '../../src/main/posts-import/preview';
+import { menuOperations } from '../../src/main/posts-import/menus';
+import { STORE_PAGE_OPTIONS, storePageOfText } from '../../src/main/posts-import/store-pages';
+import type { ParsedSource } from '../../src/main/posts-import/source';
+import type { WordPressSite } from '../../src/main/posts-import/wordpress-site';
+import { MENU_ITEMS, menuExport } from './fixtures/posts-import/wordpress-menus';
+
+const fresh = () => createStarterState('business', 'Riverside Bakery', false);
+const pagesOf = (state: ProjectState) => Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+
+const cdata = (s: string) => `<![CDATA[${s}]]>`;
+const page = (id: number, title: string, slug: string, content: string, type = 'page') =>
+  `<item><title>${cdata(title)}</title><link>https://riverside.example/${slug}/</link><content:encoded>${cdata(content)}</content:encoded><wp:post_id>${id}</wp:post_id><wp:post_name>${cdata(slug)}</wp:post_name><wp:post_date>${cdata('2026-01-02 10:00:00')}</wp:post_date><wp:status>${cdata('publish')}</wp:status><wp:post_type>${cdata(type)}</wp:post_type></item>`;
+
+const CART =
+  '<!-- wp:woocommerce/cart --><div class="wp-block-woocommerce-cart alignwide is-loading"><!-- wp:woocommerce/filled-cart-block --><div class="wp-block-woocommerce-filled-cart-block"></div><!-- /wp:woocommerce/filled-cart-block --></div><!-- /wp:woocommerce/cart -->';
+const CHECKOUT =
+  '<!-- wp:woocommerce/checkout --><div class="wp-block-woocommerce-checkout alignwide wc-block-checkout is-loading"></div><!-- /wp:woocommerce/checkout -->';
+const ACCOUNT = '<!-- wp:shortcode -->[woocommerce_my_account]<!-- /wp:shortcode -->';
+
+/** The Riverside export as WooCommerce leaves it: its four store pages, a gift guide, a product, and Shop, Basket and My account in the menu. */
+function shopExport({ products = true } = {}): string {
+  const menu = [
+    ...MENU_ITEMS.filter((it) => it.menu === 'footer'),
+    { id: 401, menu: 'main' as const, order: 1, type: 'post_type' as const, object: 'page', objectId: 40 },
+    // A custom link to the cart's address, as a theme's header often has it.
+    { id: 402, menu: 'main' as const, order: 2, title: 'Basket', type: 'custom' as const, object: 'custom', url: 'https://riverside.example/cart/' },
+    { id: 403, menu: 'main' as const, order: 3, type: 'post_type' as const, object: 'page', objectId: 43 },
+    { id: 404, menu: 'main' as const, order: 4, type: 'post_type' as const, object: 'page', objectId: 44 }
+  ];
+  return menuExport(menu).replace(
+    '</channel>',
+    [
+      page(40, 'Shop', 'shop', ''),
+      page(41, 'Cart', 'cart', CART),
+      page(42, 'Checkout', 'checkout', CHECKOUT),
+      page(43, 'My account', 'my-account', ACCOUNT),
+      page(44, 'Gift guide', 'gift-guide', '<p>Our favourite gifts this winter.</p>'),
+      ...(products ? [page(50, 'Oat plate', 'oat-plate', '<p>A plate.</p>', 'product')] : []),
+      '</channel>'
+    ].join('')
+  );
+}
+
+async function source(state: ProjectState, site: WordPressSite): Promise<ParsedSource> {
+  return wordpressSource(site, {
+    label: 'export.xml',
+    pictures: folderLookup('/nowhere', '/nowhere'),
+    pages: pagesOf(state),
+    withPages: true,
+    readFrom: 'export'
+  });
+}
+
+const byTitle = (src: ParsedSource, title: string) => src.pages!.find((p) => p.title === title)!;
+
+describe('the pages of a WooCommerce shop in a WordPress export (#6177)', () => {
+  it('tells the cart and checkout blocks, the Classic Shortcode block and the classic shortcodes apart', () => {
+    expect(storePageOfText(CART)).toBe('cart');
+    expect(storePageOfText(CHECKOUT)).toBe('checkout');
+    expect(storePageOfText(ACCOUNT)).toBe('account');
+    expect(storePageOfText('[woocommerce_cart]')).toBe('cart');
+    expect(storePageOfText('<p>Pay here</p>[woocommerce_checkout]')).toBe('checkout');
+    expect(storePageOfText('<!-- wp:woocommerce/classic-shortcode /-->')).toBe('cart');
+    expect(storePageOfText('<!-- wp:woocommerce/classic-shortcode {"shortcode":"checkout"} /-->')).toBe('checkout');
+    // Another of WooCommerce's blocks, a product grid in an editorial page, makes no page of the shop.
+    expect(storePageOfText('<!-- wp:woocommerce/product-collection {"queryId":0} /--><p>Gifts</p>')).toBeNull();
+    expect(storePageOfText('<!-- wp:woocommerce/cart-link /-->')).toBeNull();
+    expect(storePageOfText('<p>See [woocommerce_carts] here</p>')).toBeNull();
+  });
+
+  it('keeps each page of the shop a draft that says what it was and what to do, and the other pages as they are', async () => {
+    const src = await source(fresh(), readWxr(shopExport(), 'export.xml'));
+    for (const [title, page] of [
+      ['Shop', 'shop'],
+      ['Cart', 'cart'],
+      ['Checkout', 'checkout'],
+      ['My account', 'account']
+    ] as const) {
+      const p = byTitle(src, title);
+      expect(p, title).toMatchObject({ draft: true, store: { page, url: `https://riverside.example/${p.slug}/` } });
+      expect(p.draftReason, title).toMatch(/^it was the WooCommerce .+, which only the old site’s shop can show$/);
+      expect(p.notes[0], title).toMatch(/Only its title comes, so it stays a draft\. Replace it with a page of your own/);
+    }
+    expect(byTitle(src, 'Cart').notes[0]).toMatch(/^This was the old site’s WooCommerce cart\./);
+    // The product list holds nothing to tell it by: its address and the export's products say what it likely was.
+    expect(byTitle(src, 'Shop').notes[0]).toMatch(/^This looks like the old site’s WooCommerce product list/);
+    const guide = byTitle(src, 'Gift guide');
+    expect(guide).toMatchObject({ draft: false, notes: [] });
+    expect(guide.store).toBeUndefined();
+  });
+
+  it('reads the same from what a review keeps of the site, with products chosen or not', async () => {
+    const site = readWxr(shopExport(), 'export.xml');
+    const kept: WordPressSite = { ...keptSiteHeader(site), items: site.items.map((i) => keptItem(i)) };
+    const stores = (src: ParsedSource) => src.pages!.map((p) => [p.title, p.store?.page ?? null, p.draft]);
+    const first = stores(await source(fresh(), site));
+    expect(stores(await source(fresh(), kept))).toEqual(first);
+    const withProducts = await wordpressSource(kept, {
+      label: 'export.xml',
+      pictures: folderLookup('/nowhere', '/nowhere'),
+      pages: pagesOf(fresh()),
+      withPages: true,
+      readFrom: 'export',
+      postTypes: ['post', 'product']
+    });
+    expect(stores(withProducts)).toEqual(first);
+  });
+
+  it('never takes an empty page at /shop/ for the shop when the export holds no products', async () => {
+    const src = await source(fresh(), readWxr(shopExport({ products: false }), 'export.xml'));
+    expect(byTitle(src, 'Shop')).toMatchObject({ draft: false, notes: [] });
+    // The cart's block says what it is, products or not.
+    expect(byTitle(src, 'Cart').store?.page).toBe('cart');
+  });
+
+  it('takes the pages a database names in WooCommerce’s options, whatever they are called or hold', async () => {
+    const xml = shopExport({ products: false }).replace('</channel>', `${page(45, 'Your basket', 'basket', '')}</channel>`);
+    const site: WordPressSite = {
+      ...readWxr(xml, 'export.xml'),
+      options: new Map([
+        ['home', 'https://riverside.example'],
+        ['woocommerce_shop_page_id', '40'],
+        ['woocommerce_cart_page_id', '45'],
+        ['woocommerce_checkout_page_id', '42'],
+        ['woocommerce_myaccount_page_id', '0']
+      ])
+    };
+    const src = await source(fresh(), site);
+    expect(byTitle(src, 'Your basket')).toMatchObject({ draft: true, store: { page: 'cart' } });
+    expect(byTitle(src, 'Your basket').notes[0]).toMatch(/^This was the old site’s WooCommerce cart\./);
+    // Named, not guessed.
+    expect(byTitle(src, 'Shop').notes[0]).toMatch(/^This was the old site’s WooCommerce product list\./);
+    // The old cart page's block still says what it was.
+    expect(byTitle(src, 'Cart').store?.page).toBe('cart');
+    // The dump keeps the options, and so does a review between its choices.
+    for (const [name] of STORE_PAGE_OPTIONS) expect(WORDPRESS_OPTIONS.has(name), name).toBe(true);
+    const kept = keptSiteHeader({ ...site, items: [] });
+    expect(kept.options?.get('woocommerce_cart_page_id')).toBe('45');
+  });
+});
+
+describe('a WooCommerce shop’s pages in the import’s review and menus (#6177)', () => {
+  it('lists the shop’s pages to check, as drafts, in the review', async () => {
+    const state = fresh();
+    const plan = planPostImport(state, await source(state, readWxr(shopExport(), 'export.xml')), '2026-12-06', { check: false });
+    const preview = postImportPreview('r1', plan);
+    const shown = (title: string) => preview.pages.find((p) => p.title === title)!;
+    for (const title of ['Shop', 'Cart', 'Checkout', 'My account']) {
+      expect(shown(title).draft, title).toBe(true);
+      expect(shown(title).draftReason, title).toMatch(/WooCommerce/);
+      expect(shown(title).notes.join(' '), title).toMatch(/Replace it with a page of your own/);
+    }
+    expect(shown('Gift guide')).toMatchObject({ draft: false, notes: [] });
+  });
+
+  it('leaves the menu’s links to the shop out, or keeps them going to the old shop when chosen', async () => {
+    const state = fresh();
+    const plan = planPostImport(state, await source(state, readWxr(shopExport(), 'export.xml')), '2026-12-06', { check: false });
+    const [main] = checkPlan(state, plan);
+    expect(main.preview.items).toEqual([
+      { label: 'Shop', depth: 0, left: 'it went to the WooCommerce product list, which this site can’t show' },
+      { label: 'Basket', depth: 0, left: 'it went to the WooCommerce cart, which this site can’t show' },
+      { label: 'My account', depth: 0, left: 'it went to the WooCommerce customer account page, which this site can’t show' },
+      { label: 'Gift guide', depth: 0 }
+    ]);
+    const guide = plan.pages.find((p) => p.key === 'wp:44')!.pageId;
+    expect(main.rows.header!.links).toEqual([{ label: 'Gift guide', link: { type: 'page', target: guide }, sub: false }]);
+    // Kept going to the old shop, each at its address there.
+    expect(main.preview.store).toEqual({
+      links: [
+        { label: 'Shop', url: 'https://riverside.example/shop/' },
+        { label: 'Basket', url: 'https://riverside.example/cart/' },
+        { label: 'My account', url: 'https://riverside.example/my-account/' }
+      ],
+      items: [
+        { label: 'Shop', depth: 0 },
+        { label: 'Basket', depth: 0 },
+        { label: 'My account', depth: 0 },
+        { label: 'Gift guide', depth: 0 }
+      ],
+      header: { links: 4 },
+      footer: expect.anything()
+    });
+    expect(main.storeRows!.header!.links).toEqual([
+      { label: 'Shop', link: { type: 'url', target: 'https://riverside.example/shop/' }, sub: false },
+      { label: 'Basket', link: { type: 'url', target: 'https://riverside.example/cart/' }, sub: false },
+      { label: 'My account', link: { type: 'url', target: 'https://riverside.example/my-account/' }, sub: false },
+      { label: 'Gift guide', link: { type: 'page', target: guide }, sub: false }
+    ]);
+    const ops = [...planOperations(selectPlan(plan, 'skip'), new Map()), ...menuOperations(state, { header: main.storeRows!.header })];
+    const after = applyOperations(state, ops).state;
+    expect((headerMenu(after)!.node.props.links as Array<{ label: string; link: unknown }>).map((l) => [l.label, l.link])).toEqual([
+      ['Shop', { type: 'url', target: 'https://riverside.example/shop/' }],
+      ['Basket', { type: 'url', target: 'https://riverside.example/cart/' }],
+      ['My account', { type: 'url', target: 'https://riverside.example/my-account/' }],
+      ['Gift guide', { type: 'page', target: guide }]
+    ]);
+  });
+
+  it('offers nothing more for a menu with no link to the shop', async () => {
+    const state = fresh();
+    const plan = planPostImport(state, await source(state, readWxr(shopExport(), 'export.xml')), '2026-12-06', { check: false });
+    const footer = checkPlan(state, plan)[1];
+    expect(footer.preview.store).toBeUndefined();
+    expect(footer.storeRows).toBeUndefined();
+  });
+});

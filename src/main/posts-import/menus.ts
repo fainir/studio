@@ -16,7 +16,8 @@ import { normalizeProp } from '@engine/values';
 import { followsPageOrder } from '@engine/header-order';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import type { PostImportMenu, PostImportMenuPart } from '@shared/api';
-import { importedPageId, type SourceMenu } from './source';
+import { importedPageId, type SourceMenu, type SourcePage } from './source';
+import { storeMenuWhy } from './store-pages';
 
 /** A link of an imported menu (#3706): where it goes in the project, or why it is left out. */
 export interface PlannedMenuItem {
@@ -27,6 +28,11 @@ export interface PlannedMenuItem {
   newTab?: true;
   link?: LinkValue;
   why?: string;
+  /**
+   * It went to a page of the old site's WooCommerce shop (#6177), so it is left out (`why` says so) unless the author
+   * keeps the menu's links to the shop going there: the page's address on the old site.
+   */
+  store?: string;
 }
 
 export interface PlannedMenu {
@@ -59,6 +65,8 @@ export interface MenuLinks {
   earlierEntry(postId: string): string | undefined;
   /** The link to an author's archive here that an address of the old site's author's archive becomes (#4339), if it is one. */
   authorLink?(url: string): LinkValue | null;
+  /** What the import's page `key` was of the old site's WooCommerce shop (#6177), if it was one, and its address there. */
+  store?(key: string): SourcePage['store'] | undefined;
 }
 
 /** A theme location's name as compared: lowercase, its separators alike. */
@@ -113,7 +121,11 @@ export function planMenus(menus: readonly SourceMenu[], at: MenuLinks): PlannedM
   }));
 }
 
-function menuLink(target: SourceMenu['items'][number]['target'], at: MenuLinks, newTab: boolean): { link: LinkValue } | { why: string } {
+function menuLink(
+  target: SourceMenu['items'][number]['target'],
+  at: MenuLinks,
+  newTab: boolean
+): { link: LinkValue } | { why: string; store?: string } {
   const tab = newTab ? { newTab: true } : {};
   switch (target.kind) {
     case 'post': {
@@ -121,6 +133,10 @@ function menuLink(target: SourceMenu['items'][number]['target'], at: MenuLinks, 
       return entry ? { link: { type: 'entry', target: entry, ...tab } } : { why: target.why ?? 'its post is not imported' };
     }
     case 'page': {
+      // A page of the old site's shop arrives as a draft with its title alone (#6177): the link is left out, or kept
+      // going to the shop.
+      const store = target.key ? at.store?.(target.key) : undefined;
+      if (store) return { why: storeMenuWhy(store.page), ...(store.url ? { store: store.url } : {}) };
       const imported = target.key ? at.pageIds.get(target.key) : undefined;
       // A page an earlier import of the site brought, wherever it is now.
       const earlier = !imported && at.siteKey && target.postId ? at.pages[importedPageId(at.siteKey, target.postId)]?.id : undefined;
@@ -165,6 +181,8 @@ export interface MenuOffer {
   preview: PostImportMenu;
   /** The rows each part takes, and the shared header's or footer's placement they replace the links of. */
   rows: Partial<Record<MenuPart, { nodeId: string; links: Array<Record<string, unknown>> }>>;
+  /** The rows each part takes with the links to the old site's shop kept going there (#6177), when it has any. */
+  storeRows?: MenuOffer['rows'];
 }
 
 export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): MenuOffer[] {
@@ -192,9 +210,14 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
     }
     return null;
   };
-  return menus.map((m) => {
+  // The menu as it would be, with its links to the old site's shop (#6177) left out, or with `keepStore` kept going there.
+  const offerOf = (m: PlannedMenu, keepStore: boolean) => {
     // Each link as it stays, or why it doesn't: the Home page's link goes to the project's own Home.
     const items = m.items.map((it) => {
+      if (keepStore && it.store) {
+        const link: LinkValue = { type: 'url', target: it.store, ...(it.newTab ? { newTab: true } : {}) };
+        return { ...it, link, left: null };
+      }
       const link = it.link && it.link.type === 'page' && !it.link.target ? { ...it.link, target: state.site.homePageId } : it.link;
       const left = it.why ?? (link ? why(link) : 'it links nowhere');
       return { ...it, ...(link ? { link } : {}), left };
@@ -228,11 +251,30 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
     };
     const rows: MenuOffer['rows'] = {};
     for (const part of ['header', 'footer'] as const) {
-      const offer = partOffer(state, part, kept, stays);
-      preview[part] = offer.part;
-      if (offer.rows) rows[part] = offer.rows;
+      const made = partOffer(state, part, kept, stays);
+      preview[part] = made.part;
+      if (made.rows) rows[part] = made.rows;
     }
     return { preview, rows };
+  };
+  return menus.map((m): MenuOffer => {
+    const left = offerOf(m, false);
+    const shop = m.items.filter((it) => it.store);
+    if (!shop.length) return left;
+    const kept = offerOf(m, true);
+    return {
+      preview: {
+        ...left.preview,
+        store: {
+          links: shop.map((it) => ({ label: it.label, url: it.store! })),
+          items: kept.preview.items,
+          header: kept.preview.header,
+          footer: kept.preview.footer
+        }
+      },
+      rows: left.rows,
+      storeRows: kept.rows
+    };
   });
 }
 

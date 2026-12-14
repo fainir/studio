@@ -3215,6 +3215,8 @@ export function planPostImport(
   const settings = source.settings ? planSettings(state, source.settings, media, used, missing, opts.settings, opts.starting) : undefined;
   // The menus' links, to the posts, pages and terms as the import makes them (#3706). A menu's link to a term never adds one.
   let earlier: Record<string, string> | undefined;
+  // The pages of the old site's WooCommerce shop (#6177), whose menu links are left out or kept going to the shop.
+  const storePages = new Map(sourcePages.flatMap((p) => (p.store ? [[p.key, p.store] as const] : [])));
   const menus = source.menus?.length
     ? planMenus(source.menus, {
         collectionId,
@@ -3225,6 +3227,7 @@ export function planPostImport(
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
         pages: readerPages(state),
         ...(menuAuthorLink ? { authorLink: menuAuthorLink } : {}),
+        store: (key) => storePages.get(key),
         earlierEntry: (postId) => {
           if (!source.siteKey) return undefined;
           earlier ??= knownPosts(state, collectionId).ids[source.siteKey] ?? {};

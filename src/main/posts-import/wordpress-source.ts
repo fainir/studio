@@ -70,6 +70,7 @@ import {
 } from './wordpress-site';
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
+import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, type StorePage } from './store-pages';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
 const MAX_PANEL_SECTIONS = 4;
@@ -411,6 +412,12 @@ export async function wordpressSource(
   // An export names none (#6127): the author may name one of the pages it offers in the review, and nothing else is
   // ever taken for it, however empty a page is.
   const offersPostsPage = readFrom === 'export' && !options && withPages;
+  // The pages of a WooCommerce shop the database names (#6177), by their post IDs.
+  const storeIds = new Map<string, StorePage>();
+  for (const [name, page] of STORE_PAGE_OPTIONS) {
+    const id = option(name).replace(/^\+?0*(?=\d)/, '');
+    if (/^[1-9]\d{0,19}$/.test(id) && !storeIds.has(id)) storeIds.set(id, page);
+  }
   const postsPageId =
     option('show_on_front') === 'page' &&
     /^[1-9]\d{0,19}$/.test(postsId) &&
@@ -1259,6 +1266,16 @@ export async function wordpressSource(
     const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin, site.seoPlugin);
     const read = readText(item, meta, true);
     const failed = 'failed' in read;
+    // A page of a WooCommerce shop (#6177), which only the shop can show: the database names them; an export's are
+    // told by what they hold, and its product list by its usual address alone, empty, in an export with products.
+    const guessed =
+      !options &&
+      (available.get('product') ?? 0) > 0 &&
+      decodeSlug(item.slug).toLowerCase() === 'shop' &&
+      !/^[1-9]\d*$/.test(item.parent) &&
+      emptyText(item.content);
+    const store = failed ? null : ((item.id ? storeIds.get(item.id) : undefined) ?? storePageOfText(item.content) ?? (guessed ? 'shop' : null));
+    const storeUrl = store && url && /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : undefined;
     // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
     const shared = sharing([
@@ -1275,9 +1292,16 @@ export async function wordpressSource(
       from: title,
       title,
       slug: decodeSlug(item.slug.slice(0, 400)),
-      // Text that could not be read is never published empty: the author checks the page first.
-      draft: status.draft || failed,
-      ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
+      // Text that could not be read is never published empty, nor a page of the shop: the author checks the page first.
+      draft: status.draft || failed || !!store,
+      ...(status.reason
+        ? { draftReason: status.reason }
+        : failed
+          ? { draftReason: 'its text could not be read' }
+          : store && !status.draft
+            ? { draftReason: storeDraftReason(store) }
+            : {}),
+      ...(store ? { store: { page: store, ...(storeUrl ? { url: storeUrl } : {}) } } : {}),
       body: failed ? [] : read.body,
       ...(!failed && read.widgets ? { widgets: read.widgets, ...(read.builder ? { builder: read.builder } : {}) } : {}),
       ...(!failed && read.galleryHeadings ? { galleryHeadings: read.galleryHeadings } : {}),
@@ -1286,7 +1310,12 @@ export async function wordpressSource(
       ...(frontPage ? { frontPage: true } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       ...migrationOf(search, shared, failed ? [] : read.shortcodes, item, oldPath),
-      notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...shared.notes]
+      notes: [
+        ...(store ? [storeNote(store, guessed && store === 'shop')] : []),
+        ...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes),
+        ...search.notes,
+        ...shared.notes
+      ]
     });
   }
   // The site's icon and its theme's logo (#3705), after every post's and page's pictures, so theirs keep their keys.
@@ -1532,7 +1561,8 @@ const SETTING_OPTIONS: ReadonlySet<string> = new Set([
   'custom_logo',
   'permalink_structure',
   'category_base',
-  'tag_base'
+  'tag_base',
+  ...STORE_PAGE_OPTIONS.map(([name]) => name)
 ]);
 
 /** The taxonomies whose terms a review keeps: categories, which posts' addresses and links name, and tags and menus, which menus link to and are (#3706). */

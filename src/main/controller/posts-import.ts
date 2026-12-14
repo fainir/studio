@@ -1801,7 +1801,8 @@ export class PostsImport {
       const id = menuChoice[part];
       if (id === undefined) continue;
       const offer = offers.find((m) => m.preview.id === id);
-      const rows = offer?.rows[part];
+      // Its links to the old site's shop kept going there (#6177), when the author chose so and it has any.
+      const rows = (offer?.storeRows && menuChoice.store?.includes(id) ? offer.storeRows : offer?.rows)?.[part];
       if (!offer || !rows)
         return { ok: false, message: `That menu can’t go in the ${part}, so nothing was imported. Choose Import… again.` };
       chosen[part] = rows;
