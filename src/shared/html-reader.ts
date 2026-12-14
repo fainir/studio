@@ -1433,6 +1433,12 @@ function embedAddress(el: HElement): string | null {
   return tried.find((url) => /^https?:\/\/[^\s<>"]+$/i.test(url)) ?? null;
 }
 
+/** `el` with every picture in it taken out: a figure's caption's are read with the figure's own. */
+const withoutImages = (el: HElement): HElement => ({
+  ...el,
+  children: el.children.flatMap((c) => (typeof c === 'string' ? c : c.tag === 'img' ? [] : withoutImages(c)))
+});
+
 const childElements = (el: HElement) => el.children.filter((c): c is HElement => typeof c !== 'string');
 
 /** What a WordPress post's own text names: its footnotes and the places its HTML gives an ID. */
@@ -1768,22 +1774,29 @@ function convert(
       const all = descendants(node, 'img');
       const imgs = opts.tablePictures === false ? descendants(node, 'img', [], 'table') : all;
       if (imgs.length) {
+        // A picture or figure within a caption is the caption's: it makes no gallery of the figure.
+        const photos = (f: HElement) => descendants(f, 'img', [], 'figcaption');
+        const figures = descendants(node, 'figure', [], 'figcaption');
+        const lone = all.length === 1 ? all[0] : photos(node).length === 1 ? photos(node)[0] : undefined;
         // In a block-editor gallery, a figure of figures, each picture's own figure holds one of its own (#2230): the
-        // innermost one, read last. A caption in none of them is the one several pictures share (see below).
-        const own = new Map(
-          all.length > 1
-            ? descendants(node, 'figure').flatMap((f) =>
-                descendants(f, 'img').length === 1 ? [[descendants(f, 'img')[0], f] as const] : []
-              )
-            : []
-        );
-        const captions = descendants(node, 'figcaption');
-        const owned = new Set(all.length > 1 ? [...own.values()].flatMap((f) => descendants(f, 'figcaption')) : captions);
+        // innermost one, read last. A caption in none of them is the one several pictures share.
+        const own = new Map(lone ? [] : figures.flatMap((f) => (photos(f).length === 1 ? [[photos(f)[0], f] as const] : [])));
+        const owned = new Set((lone ? [node] : [...own.values()]).flatMap((f) => descendants(f, 'figcaption')));
         // A picture's own caption is plain text, so its links are only heard.
         for (const cap of owned) for (const a of descendants(cap, 'a')) if (a.attrs.href) opts.captionLink?.(a.attrs.href);
+        // A shared one follows its own figure's last picture, an inner figure's first; one left out with its table has none.
+        const after = new Map<HElement, HElement[]>();
+        const read = new Set(imgs);
+        for (const f of [node, ...figures].reverse()) {
+          const last = photos(f)
+            .filter((i) => read.has(i))
+            .at(-1);
+          const shared = descendants(f, 'figcaption', [], 'figure').filter((c) => !owned.has(c));
+          if (last && shared.length) after.set(last, [...(after.get(last) ?? []), ...shared]);
+        }
         const around = linksAround(node, within.link);
         for (const img of imgs) {
-          const holder = all.length === 1 ? node : own.get(img);
+          const holder = img === lone ? node : own.get(img);
           const caption = holder
             ? oneLine(
                 descendants(holder, 'figcaption')
@@ -1791,17 +1804,17 @@ function convert(
                   .join(' ')
               )
             : '';
-          const read = imageOf(img);
-          const key = opts.image(read);
+          const picture = imageOf(img);
+          const key = opts.image(picture);
           if (key)
             out.push({
               tag: 'figure',
-              image: { ...pictureIn(key, read, around.get(img), opts, within.linked), ...(caption ? { caption } : {}) },
+              image: { ...pictureIn(key, picture, around.get(img), opts, within.linked), ...(caption ? { caption } : {}) },
               children: []
             });
+          // The caption several pictures share belongs to none of them: it follows them, once, its links kept (#6240).
+          for (const cap of after.get(img) ?? []) captionParagraph(withoutImages(cap));
         }
-        // The caption several pictures share belongs to none of them: it follows them, once, its links kept (#6240).
-        for (const cap of captions) if (!owned.has(cap)) captionParagraph(cap);
       } else {
         const url = embedAddress(node);
         if (url) {

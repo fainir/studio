@@ -360,6 +360,43 @@ describe('the HTML reader', () => {
     ]);
   });
 
+  it('places each shared caption once, after the pictures it belongs to (#6240)', () => {
+    const img = (name: string) => `<img src="${name}.jpg" alt="${name}">`;
+    const picture = (name: string, caption?: string) => ({
+      type: 'image',
+      assetId: `m:${name}.jpg`,
+      alt: name,
+      ...(caption ? { caption } : {})
+    });
+    const words = (text: string) => ({ type: 'p', spans: [{ text }] });
+    const gallery = (names: string[], caption: string) => `<figure>${names.map(img).join('')}<figcaption>${caption}</figcaption></figure>`;
+    // Two galleries in one figure: each caption follows its own pictures, and the outer one follows them all.
+    expect(
+      htmlToRichText(`<figure>${gallery(['a', 'b'], 'One')}${gallery(['c', 'd'], 'Two')}<figcaption>Both</figcaption></figure>`, opts())
+    ).toEqual([picture('a'), picture('b'), words('One'), picture('c'), picture('d'), words('Two'), words('Both')]);
+    // A picture in a caption makes no gallery: the photo keeps its caption.
+    expect(htmlToRichText(gallery(['a'], `Go ${img('icon')} north`), opts())).toEqual([picture('a', 'Go north'), picture('icon')]);
+    // A figure within a shared caption is said once, and its picture is read once.
+    const seen: string[] = [];
+    const read = htmlToRichText(gallery(['a', 'b'], `<figure>${img('icon')}<figcaption>Gate</figcaption></figure>`), {
+      ...opts(),
+      image: (i) => (seen.push(i.src), `m:${i.src}`)
+    });
+    expect(read.filter((b) => b.type === 'p')).toEqual([words('Gate')]);
+    expect(seen).toEqual(['a.jpg', 'b.jpg', 'icon.jpg']);
+    // Left in its table, a gallery's caption is left with it.
+    expect(
+      htmlToRichText(`<figure>${img('a')}<table><tr><td>${gallery(['b', 'c'], 'Table')}</td></tr></table></figure>`, {
+        ...opts(),
+        tablePictures: false
+      })
+    ).toEqual([picture('a')]);
+    // A shared caption keeps its link, so it is never heard as one lost to plain text.
+    const lost: string[] = [];
+    htmlToRichText(gallery(['a', 'b'], '<a href="/map">Map</a>'), { ...opts(), captionLink: (href) => lost.push(href) });
+    expect(lost).toEqual([]);
+  });
+
   it('keeps an embedded video as a link to it', () => {
     const report = emptyReport();
     const blocks = htmlToRichText(
