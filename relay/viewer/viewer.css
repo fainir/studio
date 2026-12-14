@@ -975,11 +975,12 @@ label[for='name'] {
   display: none;
 }
 
-/* A dot on the view options button: something new is inside (editing became available). */
+/* A dot on the view options button: something new is inside (editing became available, a note kept through a reload). */
 .bar-more[data-attention='true'] {
   position: relative;
 }
 
+#notes-button[data-attention='true']::after,
 .bar-more[data-attention='true']::after {
   content: '';
   position: absolute;
@@ -990,6 +991,11 @@ label[for='name'] {
   border-radius: 50%;
   background: var(--accent-fill);
   box-shadow: 0 0 0 2px var(--panel);
+}
+
+#notes-button[data-attention='true']::after {
+  top: -3px;
+  right: -3px;
 }
 
 /* ---------- The handoff to the desktop app ---------- */
@@ -1790,6 +1796,13 @@ label[for='name'] {
 /* While the guest picks what to pin a note to (#2188), the notes step aside so the whole page can be clicked. */
 .notes[data-pinning='true'] {
   display: none;
+}
+
+.note-kept {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .note-pin {

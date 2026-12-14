@@ -68,7 +68,9 @@ state the relay reports: waiting, the host reconnecting (`host:availability`), l
 ended. Its Content Security Policy allows exactly its room's socket and preview origin. Once the host admits the
 guest, the page redeems the preview ticket on the preview origin and only then makes the preview frame; when the
 guest's access ends for any reason the frame is removed at once. The page keeps no cookies; the guest's place (its
-name and resume token) is in the tab's `sessionStorage`, so a reload or a dropped connection takes it back.
+name and resume token) is in the tab's `sessionStorage`, so a reload or a dropped connection takes it back. So are the
+words of a note the guest has not sent, with its page and pin: a reload puts them back in Notes, and only the guest sends
+them. If the tab's storage refuses them, the browser asks before the page goes.
 
 The viewer follows the host's page and width from the host's presence (`previewPath`, `viewportWidth`), or lets the
 guest browse on their own at Desktop, Tablet or Mobile width. The relay keeps the host's latest page, without its
