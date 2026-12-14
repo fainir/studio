@@ -1628,6 +1628,14 @@ export function planPostImport(
       };
     }
     const notes: string[] = [];
+    const own = p === whole ? undefined : whole.body[whole.heading!.at!];
+    if (
+      own &&
+      spanRuns(own)
+        .flat()
+        .some((x) => x.link)
+    )
+      notes.push('Its heading lost its link: the page’s introduction holds words alone.');
     // Its Page Builder sections' links too (#2154), whichever way each widget comes in.
     const read = [...p.body, ...widgetLinkBlocks(p)];
     // A page already here takes the source's text alone, planned as a new page's is, so it parts where that page's

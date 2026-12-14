@@ -1362,6 +1362,16 @@ describe('a page’s heading and its browser title (#5977)', () => {
     expect(browserTitle(state, '/shop/')).toBe('The shop · Bridge Pottery');
   });
 
+  it('says when the heading it took was a link', async () => {
+    const root = folder({
+      'index.html': page(site, '<p>Hello.</p>'),
+      'visit.html': page('Plan a visit', '<h1><a href="https://example.org/map">Plan a visit</a></h1><p>Words.</p>')
+    });
+    const plan = planPostImport(blank(), await readStaticSite(root, {}), '2026-12-14');
+    expect(plan.pages[1].notes).toEqual(['Its heading lost its link: the page’s introduction holds words alone.']);
+    expect(plan.pages[0].notes.join(' ')).not.toMatch(/heading/);
+  });
+
   it('keeps the heading in the text where no introduction shows it: Home with sections of its own', async () => {
     const root = folder({ 'index.html': page(site, '<h1>Handmade bowls</h1><p>Hello.</p>') });
     const start = createStarterState('business', site, false);
