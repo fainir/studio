@@ -190,7 +190,15 @@ import {
   untrust,
   recentUnavailable
 } from '../settings';
-import { MAX_COPY_NAME, packageNameFor, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
+import {
+  isProjectFolderName,
+  MAX_COPY_NAME,
+  packageNameFor,
+  projectDisplayName,
+  projectFolder,
+  projectFolderName,
+  redesignFolderName
+} from '@shared/project-name';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
 import { packFileInfo, readPackFile } from '../packs/files';
@@ -847,6 +855,7 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
     optionalText(o.themeId) &&
     optionalText(o.attempt) &&
     optionalText(o.source) &&
+    (o.folder === undefined || (typeof o.folder === 'string' && isProjectFolderName(o.folder))) &&
     (o.redesign === undefined || typeof o.redesign === 'boolean') &&
     optionalText(o.redesignOpening) &&
     (o.wordpressStart === undefined ||
@@ -871,6 +880,30 @@ async function occupied(dir: string): Promise<boolean> {
   const st = await fs.stat(dir).catch(() => null);
   return !!st && (!st.isDirectory() || (await fs.readdir(dir)).length > 0);
 }
+
+/**
+ * What a new project's folder already taken is told as. A name with nothing a folder can keep ("🌸🌸") always leads to
+ * the same folder, so then the name is what to change, and the message says how. A folder given apart from the name
+ * (`apart`, a redesigned copy's, #5929) is answered by another folder: the name is one to keep.
+ */
+function takenMessage(name: string, dir: string, { fallback, apart }: { fallback: boolean; apart: boolean }): string {
+  if (apart) return `${dir} already exists and is not empty. Choose another folder.`;
+  return fallback
+    ? `“${name}” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
+    : `${dir} already exists and is not empty. Choose another name or folder.`;
+}
+
+/**
+ * Why a redesigned copy can't go in `parentDir`, a folder that is a project itself, such as an earlier copy chosen to be
+ * replaced (#5929), or null: the copy would be made inside that project.
+ */
+async function insideProject(parentDir: string): Promise<string | null> {
+  const project = await fs.lstat(join(parentDir, 'siteorigin.project.json')).catch(() => null);
+  return project ? `${parentDir} is a project already, and a copy can’t be made inside it. Choose another folder.` : null;
+}
+
+/** How many folders a redesigned copy is looked for in before the first is suggested anyway, and told as taken. */
+const REDESIGN_FOLDERS = 200;
 
 /** A path by its real place on disk: the nearest part of it that is there, by its real path, and the rest as written. */
 async function realPlace(path: string): Promise<string> {
@@ -1345,21 +1378,24 @@ export class ProjectLifecycle {
    * Why a new project named `name` can't be made in `parentDir`, as Create would say it, or null (#4562): checked as the
    * author types, so the form says so before Create is pressed; Create checks it all again. `about` is what to change: the
    * name for a folder of that name already taken, the folder otherwise. `source`, a folder or file the project starts
-   * from, is only read, so the project is never made inside it. Nothing is written.
+   * from, is only read, so the project is never made inside it. `folder`: the folder it would be made in when that isn't
+   * the one its name gives (#5929), which is then what to change when it is taken. Nothing is written.
    */
   async checkCreateDestination(
     name: string,
     parentDir: string,
-    source?: string
+    source?: string,
+    ownFolder?: string
   ): Promise<{ about: 'name' | 'location'; message: string } | null> {
     if (typeof name !== 'string' || typeof parentDir !== 'string' || (source !== undefined && typeof source !== 'string')) return null;
+    if (ownFolder !== undefined && (typeof ownFolder !== 'string' || !isProjectFolderName(ownFolder))) return null;
     const trimmed = name.trim();
     if (!trimmed || !parentDir || !isAbsolute(parentDir)) return null;
     const { folder, fallback } = projectFolder(trimmed);
-    const dir = join(parentDir, folder);
+    const dir = join(parentDir, ownFolder ?? folder);
     const unservable = unservableLocation(dir);
     if (unservable) return { about: 'location', message: unservable };
-    const inside = source ? await insideSource(dir, source) : null;
+    const inside = (source ? await insideSource(dir, source) : null) ?? (ownFolder === undefined ? null : await insideProject(parentDir));
     if (inside) return { about: 'location', message: inside };
     // A folder not made yet (the projects folder before the first project) is made by Create in the nearest folder up
     // that is there: that one must be a folder this app may write to.
@@ -1377,10 +1413,8 @@ export class ProjectLifecycle {
     if (taken === null) return { about: 'location', message: `SiteOrigin Studio can’t look inside ${dir}. Choose another name or folder.` };
     if (taken)
       return {
-        about: 'name',
-        message: fallback
-          ? `“${trimmed}” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
-          : `${dir} already exists and is not empty. Choose another name or folder.`
+        about: ownFolder === undefined ? 'name' : 'location',
+        message: takenMessage(trimmed, dir, { fallback, apart: ownFolder !== undefined })
       };
     // Create writes inside an empty folder of the project's name that is already there, so that folder is the one that
     // must take writing; only a folder still to be made needs the nearest folder up to.
@@ -1398,6 +1432,25 @@ export class ProjectLifecycle {
         message: 'SiteOrigin Studio can’t save here. Choose a folder you can write to.'
       };
     return null;
+  }
+
+  /**
+   * The folder to suggest for a redesigned copy of the site `name` on the theme `themeName` in `parentDir` (#5929): the
+   * first of its names with nothing there, an empty folder or a link that leads nowhere included, so a second copy of the
+   * same design gets a folder of its own. Only looked for: Create checks it again.
+   */
+  async suggestRedesignFolder(name: string, themeName: string, parentDir: string): Promise<string> {
+    const first = redesignFolderName(name, themeName);
+    if (!isAbsolute(parentDir)) return first;
+    for (let copy = 1; copy <= REDESIGN_FOLDERS; copy++) {
+      const folder = redesignFolderName(name, themeName, copy);
+      const there = await fs.lstat(join(parentDir, folder)).then(
+        () => true,
+        (e: NodeJS.ErrnoException) => e.code !== 'ENOENT' && e.code !== 'ENOTDIR'
+      );
+      if (!there) return folder;
+    }
+    return first;
   }
 
   /** `looked`: called once the creation has asked whether to wait on the website tools the form set going (#4393). */
@@ -1447,21 +1500,18 @@ export class ProjectLifecycle {
     // The themes the check above read: changed by the time they are held (below), they are checked again.
     const checkedThemes = packsGeneration();
     const { folder, fallback } = projectFolder(name);
-    let dir = join(opts.parentDir, folder);
+    let dir = join(opts.parentDir, opts.folder ?? folder);
     // A folder whose path the preview cannot run under (#1366) is refused before anything is made there: judged where
     // the project would really be, so an empty folder of its name that links elsewhere is judged by where it leads.
     const unservable = unservableLocation(dir);
     if (unservable) return { ok: false, message: unservable };
-    const inside = opts.source ? await insideSource(dir, opts.source) : null;
+    // A redesign starts from the open project, whose own folder is no place for the copy either (#5929).
+    const startsFrom = redesignFrom?.dir ?? opts.source;
+    const inside =
+      (startsFrom ? await insideSource(dir, startsFrom) : null) ?? (opts.folder === undefined ? null : await insideProject(opts.parentDir));
     if (inside) return { ok: false, message: inside };
-    // Told the same way whenever the folder turns out to be taken. A name with nothing a folder can keep ("🌸🌸") always
-    // leads to the same folder, so then the name is what to change, and the message says how.
-    const taken = () =>
-      new FolderTakenError(
-        fallback
-          ? `“${name}” has no letters or numbers to name its folder, so it would go in ${dir}, which already exists and is not empty. Add a letter or number to the name, or choose another folder.`
-          : `${dir} already exists and is not empty. Choose another name or folder.`
-      );
+    // Told the same way whenever the folder turns out to be taken.
+    const taken = () => new FolderTakenError(takenMessage(name, dir, { fallback, apart: opts.folder !== undefined }));
     if (await occupied(dir)) return { ok: false, message: taken().message };
     // Asked before the new project is made, so keeping editing costs no setup, and again at the switch, for anything
     // typed meanwhile (on macOS a window reopened during setup shows the open project without this dialog).
@@ -1508,7 +1558,7 @@ export class ProjectLifecycle {
       progress({ step: 'files', message: 'Preparing project files…' });
       const filing = perf.span('create.files');
       // Where it is going is looked at again just before anything is written: a link may lead elsewhere by now.
-      const intoSource = opts.source ? await insideSource(dir, opts.source) : null;
+      const intoSource = startsFrom ? await insideSource(dir, startsFrom) : null;
       if (intoSource) throw new FolderTakenError(intoSource);
       await fs.mkdir(dirname(dir), { recursive: true });
       try {

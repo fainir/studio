@@ -1359,6 +1359,11 @@ export interface StarterRefusal {
 export interface CreateProjectOptions {
   name: string;
   parentDir: string;
+  /**
+   * The folder made for it in `parentDir`, when it isn't the one `name` gives: a redesigned copy keeps the site's name
+   * and goes in a folder of its own beside the original (projects.suggestRedesignFolder, #5929).
+   */
+  folder?: string;
   /** One of the theme's site kits by ID, `blank`, or the dev-only `showcase` (catalogue/starters.ts startersFor). */
   starter: string;
   sampleImages: boolean;
@@ -4665,13 +4670,20 @@ export interface BuilderApi {
     /**
      * Why a new project named `name` can't be made in `parentDir`, as Create would say it, or null (#4562): checked while
      * New project is filled in. `about`: the name to change (a folder of it is there), or the folder. `source`: the
-     * folder or file it starts from, which the project is never made inside.
+     * folder or file it starts from, which the project is never made inside. `folder`: the folder it would be made in,
+     * when it isn't the one the name gives (CreateProjectOptions.folder); one already taken is then about the folder.
      */
     checkCreateDestination(
       name: string,
       parentDir: string,
-      source?: string
+      source?: string,
+      folder?: string
     ): Promise<{ about: 'name' | 'location'; message: string } | null>;
+    /**
+     * The folder for a redesigned copy of the site `name` on the theme `themeName`, in `parentDir` (#5929): the first of
+     * redesignFolderName's with nothing there. Nothing is made.
+     */
+    suggestRedesignFolder(name: string, themeName: string, parentDir: string): Promise<string>;
     /**
      * Cancel the new project being made: the one whose create call named `attempt` (#4991), or without one, the latest
      * begun. An attempt that has ended cancels nothing.

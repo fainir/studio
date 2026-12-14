@@ -1003,9 +1003,14 @@ export class Controller {
   checkCreateDestination(
     name: string,
     parentDir: string,
-    source?: string
+    source?: string,
+    folder?: string
   ): Promise<{ about: 'name' | 'location'; message: string } | null> {
-    return this.lifecycle.checkCreateDestination(name, parentDir, source);
+    return this.lifecycle.checkCreateDestination(name, parentDir, source, folder);
+  }
+
+  suggestRedesignFolder(name: string, themeName: string, parentDir: string): Promise<string> {
+    return this.lifecycle.suggestRedesignFolder(name, themeName, parentDir);
   }
 
   get isCreating(): boolean {
