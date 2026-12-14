@@ -292,7 +292,7 @@ describe('opening a project whose saved posts went missing', () => {
     expect(held(s).sort()).toEqual([at('en_draft1'), at(PUBLISHED)].sort());
     // Shown as last saved meanwhile, never as gone.
     expect(entries(s)).toEqual(['en_draft1', PUBLISHED, OTHER].sort());
-    expect(s.missingHeld()).toBe(2);
+    expect(s.missingHeld()).toEqual([at('en_draft1'), at(PUBLISHED)].sort());
     expect(s.recoveryNotes.join(' ')).toContain(
       '2 documents SiteOrigin Studio had saved were missing from the project folder when it opened: “Reservations” and “Opening hours”.'
     );
@@ -302,7 +302,7 @@ describe('opening a project whose saved posts went missing', () => {
     expect(readFileSync(join(dir, at('en_draft1')), 'utf8')).toBe(draft);
     expect(await s.resolveConflict(at(PUBLISHED), 'keep')).toEqual({ ok: true });
     expect(entries(s)).toEqual(['en_draft1', OTHER].sort());
-    expect(s.missingHeld()).toBe(0);
+    expect(s.missingHeld()).toEqual([]);
     await close(s);
 
     // Settled both ways, nothing is held again.
@@ -450,15 +450,15 @@ describe('opening a project whose saved posts went missing', () => {
     let s = await open(dir);
     expect(s.conflicts).toEqual([]);
     expect(s.recoveryNotes.join(' ')).toContain('A document SiteOrigin Studio had saved was missing from the project folder');
-    expect(s.missingHeld()).toBe(1);
+    expect(s.missingHeld()).toEqual([at(PUBLISHED)]);
     await close(s);
     // Still recorded, so still counted as the project opens again; once the file is back, neither.
     s = await open(dir);
-    expect(s.missingHeld()).toBe(1);
+    expect(s.missingHeld()).toEqual([at(PUBLISHED)]);
     await close(s);
     writeFileSync(join(dir, at(PUBLISHED)), text);
     s = await open(dir);
-    expect(s.missingHeld()).toBe(0);
+    expect(s.missingHeld()).toEqual([]);
     expect(s.recoveryNotes).toEqual([]);
   });
 

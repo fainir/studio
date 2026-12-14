@@ -18,9 +18,9 @@ const archive = vi.hoisted(() => ({
   landsAfterAbort: false,
   // Whether the folder could be synced once the ZIP was named.
   synced: true,
-  // How many files the site uses the next backups are made without.
-  lacking: 0,
-  // Older backups removed by the real pruneBackups, which keeps the newest complete one.
+  // The files the site uses the next backups are made without.
+  lacking: [] as string[],
+  // Older backups removed by the real pruneBackups, which keeps the newest made with each file the newest lacks.
   realPrune: false
 }));
 
@@ -47,7 +47,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
         mtime,
         sha256: 'x',
         at: Date.now(),
-        ...(archive.lacking ? { lacking: archive.lacking } : {}),
+        ...(archive.lacking.length ? { lacking: archive.lacking } : {}),
         synced: archive.synced
       };
     },
@@ -69,6 +69,8 @@ const { BackupStore } = await import('../../src/main/project/backup-archive');
 const { backupSummary } = await import('@shared/backup');
 
 const HOUR = 3_600_000;
+/** `n` files of a picture the site shows. */
+const pictures = (n: number) => Array.from({ length: n }, (_, i) => `static/assets/kitchen-854c5a0c-${i}w.png`);
 const dirs: string[] = [];
 const temp = () => {
   const d = realpathSync(mkdtempSync(join(tmpdir(), 'so-backup-schedule-')));
@@ -84,7 +86,7 @@ beforeEach(() => {
   archive.auto = true;
   archive.landsAfterAbort = false;
   archive.synced = true;
-  archive.lacking = 0;
+  archive.lacking = [];
   archive.realPrune = false;
 });
 afterEach(() => {
@@ -95,7 +97,7 @@ afterEach(() => {
 function setUp(
   over: {
     waitReason?: () => string | null;
-    missing?: () => number;
+    missing?: () => string[];
     readOnly?: boolean;
     capture?: () => Promise<void>;
     folderFacts?: () => Promise<{ provider: string | null; sameDisk: boolean | null }>;
@@ -787,16 +789,16 @@ describe('automatic backups', () => {
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     const complete = archive.writes[0]!.name;
     // Ten files of a picture the site shows went missing (a sync cut short): every backup after lacks them.
-    archive.lacking = 10;
+    archive.lacking = pictures(10);
     for (let i = 0; i < 2; i++) {
       const r = await t.backups.backUpNow('o1');
       expect(r).toEqual({ ok: true, warning: expect.stringContaining('made without 10 files the site uses') });
-      expect(r.ok && r.warning).toContain(`The last backup that has every file, ${complete}, is kept as well`);
+      expect(r.ok && r.warning).toContain(`The last backup made with them, ${complete}, is kept as well`);
     }
     // The complete one and the newest are in the folder; the incomplete one between them went.
     expect(readdirSync(t.folder).sort()).toEqual([complete, archive.writes[2]!.name].sort());
     const auto = t.backups.status(t.session)!.automatic!;
-    expect(auto).toMatchObject({ lacking: 10, lastComplete: complete, count: 2 });
+    expect(auto).toMatchObject({ lacking: 10, lastWith: [complete], unheld: 0, count: 2 });
     expect(backupSummary({ copies: [], automatic: auto })).toMatchObject({
       tone: 'warn',
       title: 'The newest backup is missing files the site uses.'
@@ -804,17 +806,17 @@ describe('automatic backups', () => {
     // Removed by hand since: it is named no longer, though it is still recorded.
     rmSync(join(t.folder, complete));
     const r = await t.backups.backUpNow('o1');
-    expect(r.ok && r.warning).toContain('No backup this computer made in the folder has every file the site uses.');
-    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 10, lastComplete: null });
+    expect(r.ok && r.warning).toContain('No backup this computer made in the folder has them.');
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 10, lastWith: [], unheld: 10 });
     // The files are back: the next backup has them, and the one kept for them goes.
-    archive.lacking = 0;
+    archive.lacking = [];
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(readdirSync(t.folder)).toEqual([archive.writes[4]!.name]);
-    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastComplete: null, count: 1 });
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastWith: [], unheld: 0, count: 1 });
   });
 
   it('count the documents the project holds that its folder is missing among what a backup lacks (#6376)', async () => {
-    let missing = 0;
+    let missing: string[] = [];
     const t = setUp({ missing: () => missing });
     archive.realPrune = true;
     await t.backups.attach(t.session, 'o1');
@@ -824,20 +826,52 @@ describe('automatic backups', () => {
     const complete = archive.writes[0]!.name;
     // Two posts went missing while the project was closed, and are held as last saved: every backup after lacks them,
     // counted with the picture files it lacks.
-    missing = 2;
-    archive.lacking = 3;
+    missing = ['siteorigin/collections/posts/entries/opening-hours.json', 'siteorigin/collections/posts/entries/reservations.json'];
+    archive.lacking = pictures(3);
     for (let i = 0; i < 2; i++) {
       const r = await t.backups.backUpNow('o1');
       expect(r).toEqual({ ok: true, warning: expect.stringContaining('made without 5 files the site uses') });
-      expect(r.ok && r.warning).toContain(`The last backup that has every file, ${complete}, is kept as well`);
+      expect(r.ok && r.warning).toContain(`The last backup made with them, ${complete}, is kept as well`);
     }
     expect(readdirSync(t.folder).sort()).toEqual([complete, archive.writes[2]!.name].sort());
-    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 5, lastComplete: complete, count: 2 });
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 5, lastWith: [complete], unheld: 0, count: 2 });
     // Put back or kept deleted in Project health: the next backup has every document, and the one kept for them goes.
-    missing = 0;
-    archive.lacking = 0;
+    missing = [];
+    archive.lacking = [];
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(readdirSync(t.folder)).toEqual([archive.writes[3]!.name]);
+  });
+
+  it('keep the last backup made with each missing post, though it lacks another post that went missing before (#6475)', async () => {
+    const winter = 'siteorigin/collections/posts/entries/winter-supper.json';
+    const beacon = 'siteorigin/collections/posts/entries/beacon-watch.json';
+    let missing: string[] = [];
+    const t = setUp({ missing: () => missing });
+    archive.realPrune = true;
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 24, 1);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const complete = archive.writes[0]!.name;
+    // Winter supper set aside: the backup made has Beacon watch, written since the complete one.
+    missing = [winter];
+    let r = await t.backups.backUpNow('o1');
+    expect(r.ok && r.warning).toContain(`The last backup made with it, ${complete}, is kept as well until a backup has it again.`);
+    const withBeacon = archive.writes[1]!.name;
+    // Winter supper put back and Beacon watch set aside: the only backup with Beacon watch stays, and the complete one,
+    // which predates it, goes.
+    missing = [beacon];
+    for (let i = 0; i < 2; i++) {
+      r = await t.backups.backUpNow('o1');
+      expect(r.ok && r.warning).toContain(`The last backup made with it, ${withBeacon}, is kept as well until a backup has it again.`);
+      expect(readdirSync(t.folder).sort()).toEqual([withBeacon, archive.writes.at(-1)!.name].sort());
+    }
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 1, lastWith: [withBeacon], unheld: 0, count: 2 });
+    // Beacon watch put back: the next backup has both, and only it is kept.
+    missing = [];
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(readdirSync(t.folder)).toEqual([archive.writes.at(-1)!.name]);
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastWith: [], unheld: 0, count: 1 });
   });
 
   it('never put back what a look begun before a backup found', async () => {

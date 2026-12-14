@@ -47,12 +47,12 @@ export interface BackupFile {
   sha256: string;
   at: number;
   /**
-   * How many files the site uses it was made without (#6349): library images' originals and smaller copies, documents,
-   * videos, recordings and fonts missing or damaged in the project as it was copied, as Project health counts them,
-   * and the documents the project held that its folder was missing (#6376). Absent when it has them all. One lacking
-   * files never displaces the newest backup that has them (pruneBackups).
+   * The files the site uses it was made without (#6349), by their paths in the project: library images' originals and
+   * smaller copies, documents, videos, recordings and fonts missing or damaged in the project as it was copied, as
+   * Project health counts them, and the documents the project held that its folder was missing (#6376). Absent when it
+   * has them all. One lacking a file never displaces the newest backup made with it (pruneBackups, #6475).
    */
-  lacking?: number;
+  lacking?: string[];
 }
 
 /** The automatic backups of one project on this computer (its folder and ID: backupKey). */
@@ -245,15 +245,21 @@ async function checkOpens(dir: string): Promise<ProjectState> {
 }
 
 /**
- * How many files the site uses the project unpacked at `dir` is without (BackupFile.lacking): each missing or damaged
- * file of a library image, document, video, recording or font the site uses, as Project health counts it as a problem,
- * and each project code component's file.
+ * The files the site uses the project unpacked at `dir` is without (BackupFile.lacking), by path: each missing or
+ * damaged file of a library image, document, video, recording or font the site uses, as Project health counts it as a
+ * problem, and each project code component's file.
  */
-async function lackingFiles(dir: string, state: ProjectState): Promise<number> {
+async function lackingFiles(dir: string, state: ProjectState): Promise<string[]> {
   const used = assetUsages(state);
   // Only those the site uses are looked at: an unused picture's copies are never read.
   const assets = Object.fromEntries(Object.entries(state.assets.assets).filter(([id]) => used[id]));
   const missing = await findMissingAssetFiles(dir, assets);
+  const paths = new Set<string>();
+  for (const m of missing) {
+    const file = state.assets.assets[m.assetId]?.file;
+    if (m.original && typeof file === 'string') paths.add(file);
+    for (const v of m.variants) paths.add(v);
+  }
   // A project code component whose file is gone (#6419): deleted outside the app, its code is only in the editor and in
   // older backups, whatever the watcher has said of it by the time they would be pruned.
   const gone = async (rel: string) => {
@@ -264,9 +270,8 @@ async function lackingFiles(dir: string, state: ProjectState): Promise<number> {
       return true;
     }
   };
-  let code = 0;
-  for (const c of Object.values(state.components)) if (c.sourcePath && (await gone(c.sourcePath))) code++;
-  return missing.reduce((n, m) => n + (m.original ? 1 : 0) + m.variants.length, code);
+  for (const c of Object.values(state.components)) if (c.sourcePath && (await gone(c.sourcePath))) paths.add(c.sourcePath);
+  return [...paths].sort();
 }
 
 /**
@@ -354,7 +359,16 @@ export async function writeBackup(opts: {
       () => false
     );
     const st = await fs.stat(final);
-    return { folder, name, size: st.size, mtime: st.mtimeMs, sha256: digest, at: Date.now(), ...(lacking ? { lacking } : {}), synced };
+    return {
+      folder,
+      name,
+      size: st.size,
+      mtime: st.mtimeMs,
+      sha256: digest,
+      at: Date.now(),
+      ...(lacking.length ? { lacking } : {}),
+      synced
+    };
   } finally {
     await removeTree(staging);
   }
@@ -459,22 +473,17 @@ export async function pruneBackups(
   // The newest still as they were written stay. None is read: a cloud drive may hold the older ones online only, and
   // reading them would download them all again.
   let good = 0;
-  // The newest backup that has every file the site uses stays too, past the number kept, while each one kept lacks
-  // some (#6349): a backup made after files went missing never displaces the last one that has them.
-  let complete = false;
-  let short = false;
+  // The files every backup kept so far was made without. For each, the newest backup made with it stays too, past the
+  // number kept (#6349): a backup made after a file went missing never displaces the last one that has it, whatever
+  // else that one lacks (#6475).
+  let need: Set<string> | null = null;
   for (const f of [...present].reverse()) {
     const file = join(folder, f.name);
-    if (good < keeping() || signal?.aborted) {
-      good++;
-      if (f.lacking) short = true;
-      else complete = true;
+    const newest = good < keeping() || !!signal?.aborted;
+    if (newest || (need && hasSome(f, need))) {
+      if (newest) good++;
       kept.push(f);
-      continue;
-    }
-    if (short && !complete && !f.lacking) {
-      complete = true;
-      kept.push(f);
+      need = need ? lackedBy(need, f) : new Set(f.lacking);
       continue;
     }
     try {
@@ -495,6 +504,29 @@ export async function pruneBackups(
       ? `${failed === 1 ? 'An older backup' : `${failed} older backups`} couldn’t be removed from ${folder}, so the folder holds more than ${keeping()}.`
       : null
   };
+}
+
+/** Of `need`, the files `f` was made without too. */
+const lackedBy = (need: ReadonlySet<string>, f: BackupFile) => new Set((f.lacking ?? []).filter((p) => need.has(p)));
+
+/** Whether `f` was made with any of `need`: it lacks fewer than all of them. */
+const hasSome = (f: BackupFile, need: ReadonlySet<string>) => lackedBy(need, f).size < need.size;
+
+/**
+ * Of a folder's backups, newest first, those after the first that have what it was made without (#6475): for each file
+ * it lacks, the newest made with it, each named once; and how many of those files none of them was made with.
+ */
+export function lastWith(newestFirst: readonly BackupFile[]): { holders: BackupFile[]; unheld: number } {
+  const [newest, ...older] = newestFirst;
+  let need = new Set(newest?.lacking);
+  const holders: BackupFile[] = [];
+  for (const f of older) {
+    if (!need.size) break;
+    if (!hasSome(f, need)) continue;
+    holders.push(f);
+    need = lackedBy(need, f);
+  }
+  return { holders, unheld: need.size };
 }
 
 /** The record of a project's backups is kept by its ID and folder: a copy of it elsewhere has backups of its own. */
@@ -720,7 +752,7 @@ function validRecord(r: unknown): r is BackupRecord {
         typeof f.mtime === 'number' &&
         typeof f.sha256 === 'string' &&
         typeof f.at === 'number' &&
-        (f.lacking === undefined || typeof f.lacking === 'number')
+        (f.lacking === undefined || (Array.isArray(f.lacking) && f.lacking.every((p) => typeof p === 'string')))
     )
   );
 }
