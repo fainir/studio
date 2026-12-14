@@ -51,6 +51,7 @@ import {
   type State,
   variationsKey
 } from '../store';
+import { connectionOpened } from './connect-pending';
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, viewChoice, workspaceFor } from './workspace';
@@ -3380,15 +3381,15 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
     );
   if (opening.kind === 'sourceSettings') {
     const workspaceKey = getState().snapshot?.workspaceKey;
-    return void (
-      workspaceKey &&
-      chatDialog({
-        kind: 'source-settings',
-        collectionId: opening.collectionId,
-        opening: workspaceKey,
-        ...(opening.draft ? { draft: opening.draft } : {})
-      })
-    );
+    if (!workspaceKey) return;
+    // Chat's connection is a new one too: a service Import was waiting to connect is let go of (#6235).
+    connectionOpened(opening.collectionId);
+    return void chatDialog({
+      kind: 'source-settings',
+      collectionId: opening.collectionId,
+      opening: workspaceKey,
+      ...(opening.draft ? { draft: opening.draft } : {})
+    });
   }
   if (opening.kind === 'import') return void importFromChat(opening, still);
   switch (opening.view) {

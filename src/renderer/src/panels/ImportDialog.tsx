@@ -380,7 +380,12 @@ export function ImportDialog({
     });
   };
   /** Content, where collections are made and connected: Import gives way to it. */
-  const openContent = () => still() && setState({ modal: null, ...viewChoice(getState(), 'posts') });
+  const openContent = (): boolean => {
+    if (!still()) return false;
+    // Any service a connection was waiting for is let go of: only the route that names one (contentFor) keeps it.
+    setState({ modal: null, pendingConnect: null, ...viewChoice(getState(), 'posts') });
+    return true;
+  };
   /** A collection's Source settings, for `platform`'s kind of source when it has one: Import gives way to them. */
   const connect = (collectionId: string, p: ImportPlatform, adapter: string | undefined) => {
     if (busy.current || !still()) return;
@@ -414,9 +419,8 @@ export function ImportDialog({
       ? {
           ...contentLink,
           run: () => {
-            if (!still()) return;
+            if (!openContent()) return;
             rememberConnect({ opening, name: p.name, adapter, articles });
-            openContent();
           }
         }
       : contentLink;
@@ -491,7 +495,7 @@ export function ImportDialog({
         const why = ownName && !mine ? connectBlocked(state, own!, ownName, p, !!r.articles) : undefined;
         if (!to.length)
           return {
-            note: `${why ?? 'A connection fills an empty collection.'} Make ${r.articles ? 'a collection of articles' : 'one'} in Content, then choose Connect external source… there.`,
+            note: `${why ?? 'A connection fills an empty collection.'} Make ${r.articles ? 'a collection of articles' : 'one'} in Content, then choose ${adapter ? `Connect to ${p.name}…` : 'Connect external source…'} there.`,
             actions: [contentFor(p, adapter, !!r.articles)]
           };
         return {
@@ -821,7 +825,7 @@ export function ImportDialog({
                   ))}
                 {/* None that can take it now (each refused), or more than are offered: Content, where one is chosen or made. */}
                 {next.elsewhere?.to === 'records' && (!recordInto.length || recordInto.length > OFFERED) && (
-                  <button type="button" className="btn btn-sm" disabled={reading} onClick={openContent}>
+                  <button type="button" className="btn btn-sm" disabled={reading} onClick={() => openContent()}>
                     <LayoutList aria-hidden="true" /> Open Content
                   </button>
                 )}

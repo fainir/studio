@@ -1630,7 +1630,7 @@ export function PostsPanel() {
     if (!canDesign) return [];
     return [
       {
-        label: connectLabel(connectingTo(collectionId)),
+        label: connectingTo(collectionId) ? `Connect to ${connectingTo(collectionId)!.name}…` : 'Connect external source…',
         icon: <Plug />,
         description: Object.keys(c.entries).length
           ? 'Only an empty collection can be connected: its first sync brings in every entry.'

@@ -68,9 +68,18 @@ export function openConnect(collectionId: string, opening: string): void {
   const pending = pendingConnectFor(s.pendingConnect, state, opening, collectionId);
   const draft = pending && state ? connectDraft(state, collectionId, pending.name, pending.adapter) : undefined;
   const modal: Modal = { kind: 'source-settings', collectionId, opening, ...(draft ? { draft } : {}) };
-  // A collection's settings for the source it has already are not a new connection: the service waits for one.
-  const uses = !!state && canConnect(state, collectionId, false);
-  setState({ modal, ...(uses ? { pendingConnect: null } : {}) });
+  setState({ modal });
+  connectionOpened(collectionId);
+}
+
+/**
+ * A connection of `collectionId` opened, from Content or elsewhere (Chat): a new connection uses the remembered service
+ * up, whichever service it starts at. A collection's settings for the source it has already are not a new connection,
+ * so the service waits for one.
+ */
+export function connectionOpened(collectionId: string): void {
+  const s = getState();
+  if (s.pendingConnect && s.snapshot && canConnect(s.snapshot.state, collectionId, false)) setState({ pendingConnect: null });
 }
 
 /** The remembered service collection `collectionId`'s Connect action opens at, for its label. */

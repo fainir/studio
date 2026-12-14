@@ -28,9 +28,16 @@ const store = (await load('../../src/renderer/src/store')) as {
   getState: () => EditorState;
   setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
 };
-const { canConnect, connectLabel, openConnect, pendingConnectFor, rememberConnect } = (await load(
+const { canConnect, connectLabel, connectionOpened, openConnect, pendingConnectFor, rememberConnect } = (await load(
   '../../src/renderer/src/lib/connect-pending'
-)) as typeof import('../../src/renderer/src/lib/connect-pending');
+)) as {
+  canConnect: (state: ProjectState, id: string, articles: boolean) => boolean;
+  connectLabel: (pending: Pending | null) => string;
+  connectionOpened: (collectionId: string) => void;
+  openConnect: (collectionId: string, opening: string) => void;
+  pendingConnectFor: (pending: Pending | null, state: ProjectState | null, opening: string | null, collectionId: string) => Pending | null;
+  rememberConnect: (pending: Pending | null) => void;
+};
 
 const OPENING = 'site#1';
 const GHOST: Pending = { opening: OPENING, name: 'Ghost', adapter: 'ghost', articles: true };
@@ -82,6 +89,38 @@ describe('the service Import remembers for a collection made in Content', () => 
     expect(pendingConnectFor(GHOST, state, OPENING, 'team')).toBeNull();
     openConnect('team', OPENING);
     expect(store.getState().modal).toEqual({ kind: 'source-settings', collectionId: 'team', opening: OPENING });
+    expect(store.getState().pendingConnect).toBeNull();
+  });
+
+  it('names a source the collection’s own ID can’t take after its owner', () => {
+    const state = run(site(), {
+      type: 'source.upsert',
+      sourceId: 'dispatches',
+      name: 'Sheet',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: 'https://example.com/team.json' }
+    } as EditOperation);
+    open(state);
+    rememberConnect(GHOST);
+    openConnect('dispatches', OPENING);
+    expect(store.getState().modal).toMatchObject({ draft: { sourceId: 'dispatches-2', adapter: 'ghost', collectionId: 'dispatches' } });
+  });
+
+  it('is used up by a new connection opened elsewhere (Chat), never by an existing one’s settings', () => {
+    const state = run(site(), {
+      type: 'source.upsert',
+      sourceId: 'team',
+      name: 'Sheet',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: 'https://example.com/team.json' }
+    } as EditOperation);
+    open(state);
+    rememberConnect(GHOST);
+    connectionOpened('team');
+    expect(store.getState().pendingConnect).toEqual(GHOST);
+    connectionOpened('dispatches');
     expect(store.getState().pendingConnect).toBeNull();
   });
 
