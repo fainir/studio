@@ -254,12 +254,26 @@ describe('opening a malformed or unreadable package', () => {
     manifest.files.content = { file: 'content.json', sha256: sha256(wrong), bytes: 3 };
     files.set(HELP_MANIFEST_FILE, JSON.stringify(manifest));
     expect(await open(files)).toEqual({ status: 'unavailable', problems: ['content.json is not Help content data'] });
+    // Nor an index with a term that has no postings, which search would fail on.
+    const index = JSON.parse(files.get('index.json')!) as { postings: unknown[] };
+    index.postings[0] = null;
+    const badIndex = `${JSON.stringify(index)}\n`;
+    files.set('index.json', badIndex);
+    manifest.files.index = { file: 'index.json', sha256: sha256(badIndex), bytes: Buffer.byteLength(badIndex) };
+    files.set(HELP_MANIFEST_FILE, JSON.stringify(manifest));
+    expect(await open(files)).toEqual({
+      status: 'unavailable',
+      problems: ['content.json is not Help content data', 'index.json is not Help index data']
+    });
     // Nor one whose articles aren't articles, which a reader would fail on.
     const broken = '{"locales":[{"locale":"en","articles":[null]}]}\n';
     files.set('content.json', broken);
     manifest.files.content = { file: 'content.json', sha256: sha256(broken), bytes: Buffer.byteLength(broken) };
     files.set(HELP_MANIFEST_FILE, JSON.stringify(manifest));
-    expect(await open(files)).toEqual({ status: 'unavailable', problems: ['content.json is not Help content data'] });
+    expect(await open(files)).toEqual({
+      status: 'unavailable',
+      problems: ['content.json is not Help content data', 'index.json is not Help index data']
+    });
   });
 
   it('reports a part that cannot be read, with the reason, beside the others', async () => {

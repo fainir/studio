@@ -183,12 +183,30 @@ const PART_SHAPES: Record<HelpPart, (v: unknown) => boolean> = {
     isRecord(v) &&
     Array.isArray(v.locales) &&
     v.locales.every((l) => isRecord(l) && isEditorLocale(l.locale) && Array.isArray(l.articles) && l.articles.every(isArticle)),
-  index: (v) =>
-    isRecord(v) &&
-    arrays(v, ['docs', 'terms', 'postings', 'forms', 'formTerms', 'labels', 'labelDocs']) &&
-    (v.terms as unknown[]).length === (v.postings as unknown[]).length &&
-    (v.forms as unknown[]).length === (v.formTerms as unknown[]).length &&
-    (v.labels as unknown[]).length === (v.labelDocs as unknown[]).length
+  index: (v) => {
+    if (!isRecord(v) || !arrays(v, ['docs', 'terms', 'postings', 'forms', 'formTerms', 'labels', 'labelDocs'])) return false;
+    const [docs, terms, postings, forms, formTerms, labels, labelDocs] = [
+      v.docs,
+      v.terms,
+      v.postings,
+      v.forms,
+      v.formTerms,
+      v.labels,
+      v.labelDocs
+    ] as unknown[][];
+    return (
+      docs.every((d) => isRecord(d) && isString(d.ref) && isEditorLocale(d.locale)) &&
+      terms.every(isText) &&
+      forms.every(isText) &&
+      labels.every(isText) &&
+      postings.length === terms.length &&
+      formTerms.length === forms.length &&
+      labelDocs.length === labels.length &&
+      formTerms.every(isCount) &&
+      postings.every((p) => Array.isArray(p) && p.every((n) => typeof n === 'number')) &&
+      labelDocs.every((l) => Array.isArray(l) && l.every(isCount))
+    );
+  }
 };
 
 /**
