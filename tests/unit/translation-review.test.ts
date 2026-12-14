@@ -619,11 +619,12 @@ describe('links that follow a deletion (#5937)', () => {
     const home: LinkValue = { type: 'page', target: s.site.homePageId };
     const same: LinkValue = { type: 'page', target: heir };
     // The last sends the link where the deletion would have.
-    for (const edit of [editText(s, fr, 'Nos nouveaux prix'), setLink(fr, home), setLink(fr, same)])
-      for (const ops of [
+    for (const edit of [editText(s, fr, 'Nos nouveaux prix'), setLink(fr, home), setLink(fr, same)]) {
+      const orders: EditOperation[][] = [
         [edit, remove],
         [remove, edit]
-      ] as EditOperation[][]) {
+      ];
+      for (const ops of orders) {
         // After the deletion the link already goes there: setting it again changes nothing.
         if (ops[0] === remove && 'value' in edit && edit.value === same) continue;
         const after = apply(s, ...ops);
@@ -631,6 +632,7 @@ describe('links that follow a deletion (#5937)', () => {
         expect(review(after, fr)).toEqual({ [de]: 'updated' });
         expect(review(after, en)).toEqual({ [fr]: 'pending', [de]: 'pending' });
       }
+    }
     // A design choice made beside the deletion is no catching up either.
     expect(review(apply(s, choice(s, fr).op, remove), fr)).toEqual({ [de]: 'pending' });
     // Words changed and put back around the deletion are no edit.
