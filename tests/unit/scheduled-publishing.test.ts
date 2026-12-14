@@ -291,10 +291,15 @@ describe('the Posts workspace', () => {
       post('en_regular', 'Regular', '2025-05-06', '2027-03-07T17:30:00Z'),
       // As text these two sort the other way round: the offset puts this one first.
       post('en_later', 'Later', '2024-01-02', '2026-12-14T23:30:00Z'),
-      post('en_first', 'First', '2024-01-01', '2026-12-15T00:15:00+02:00')
+      // The newest article date of the two, so neither date sort lands on the release order by chance.
+      post('en_first', 'First', '2024-01-03', '2026-12-14T22:15:00Z')
     );
     const posts = s.collections.posts;
-    const order = ['en_first', 'en_later', 'en_regular', 'en_morning'];
+    // As a file written by hand may hold it: as text this sorts after Later's, as a moment before it.
+    posts.entries.en_first.publishAt = '2026-12-15T00:15:00+02:00';
+    // A time that names no moment never comes: last.
+    posts.entries.en_broken = { ...posts.entries.en_later, id: 'en_broken', slug: 'broken', title: 'Broken', publishAt: 'soon' };
+    const order = ['en_first', 'en_later', 'en_regular', 'en_morning', 'en_broken'];
     for (const sort of ['newest', 'oldest'] as const)
       expect(postRows(posts, '', sort, { status: 'scheduled' }).map((r) => r.id)).toEqual(order);
     expect(entryListView(posts, '', 'scheduled').rows.map((r) => r.id)).toEqual(order);

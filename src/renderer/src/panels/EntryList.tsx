@@ -1,7 +1,7 @@
 import './EntryList.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { AlertTriangle, ChevronRight, Eye, FileDown, FileText, Newspaper, Plug, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
-import { hasDetailPages, isScheduledEntry } from '@shared/collections';
+import { hasDetailPages } from '@shared/collections';
 import type { Collection } from '@shared/types';
 import { getState, setState, useStore } from '../store';
 import { guestHeld, viewRole } from '../lib/remote-session';
@@ -294,13 +294,20 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     () => !!state && Object.keys(collection.entries).some((e) => !!entryPicture(state, collection, e)),
     [state, collection]
   );
-  const datedRows = useMemo(
-    () =>
-      Object.values(collection.entries).some(
-        (e) => isScheduledEntry(e) || isCalendarDate(isArticleCollection(collection) ? e.publishedAt : e.updatedAt)
-      ),
+  const storedDates = useMemo(
+    () => Object.values(collection.entries).some((e) => isCalendarDate(isArticleCollection(collection) ? e.publishedAt : e.updatedAt)),
     [collection]
   );
+  // A scheduled entry's time takes the column too, while it waits.
+  const datedRows = storedDates || view.totals.scheduled > 0;
+  // Turned to Scheduled, the list starts at its top, where the next release is; returned to, it stays where it was.
+  const shownStatus = useRef(status);
+  useLayoutEffect(() => {
+    if (shownStatus.current === status) return;
+    shownStatus.current = status;
+    const box = tabled ? listRef.current : scrollRef.current;
+    if (status === 'scheduled' && box) box.scrollTop = 0;
+  }, [status, tabled]);
   /** The list is scrolled under its find and filter: a rule then says rows run on underneath, as the sidebar's does. */
   const [scrolled, setScrolled] = useState(false);
   /** A find or filter narrowed the list since it showed: its status region then says when the whole list is back. */

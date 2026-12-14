@@ -370,8 +370,7 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
 
   it('says a post waiting for its time is scheduled, never a draft', async () => {
     await type('Morning announcement');
-    await expect.poll(() => first().textContent()).toContain('Scheduled');
-    expect(await first().textContent()).not.toContain('Draft');
+    await expect.poll(() => first().locator('.cmdk-badge').allTextContents()).toEqual(['Scheduled']);
     expect(errors).toEqual([]);
   });
 

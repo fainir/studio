@@ -146,7 +146,7 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
   }, 60_000);
 
   beforeEach(async () => {
-    context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    context = await browser.newContext({ viewport: { width: 1200, height: 900 }, timezoneId: 'UTC' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
@@ -226,12 +226,19 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
       'posts'
     );
     const regular = row('en_regular');
-    await expect.poll(() => regular.getAttribute('aria-label')).toMatch(/^Regular, scheduled for March 7, 2999/);
-    expect(await regular.getAttribute('aria-label')).not.toContain('2025');
-    await expect.poll(() => regular.locator('time').allTextContents()).toEqual([expect.stringContaining('Mar 7, 2999')]);
+    await expect.poll(() => regular.getAttribute('aria-label')).toMatch(/^Regular, scheduled for March 7, 2999 at 5:30\sPM$/);
+    await expect.poll(() => regular.locator('time').allTextContents()).toEqual([expect.stringMatching(/^Mar 7, 2999, 5:30\sPM$/)]);
+    expect(await regular.locator('time').getAttribute('datetime')).toBe('2999-03-07T17:30:00.000Z');
+    // A sort chosen for the whole list doesn't carry into Scheduled.
+    await page.getByRole('button', { name: 'Posts options' }).click();
+    await page.getByRole('menuitemradio', { name: 'Title' }).click();
     await page.getByRole('radio', { name: /Scheduled/ }).click();
     await expect
-      .poll(() => page.locator('[role="option"][data-post]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-post'))))
+      .poll(() =>
+        page
+          .locator('[role="option"][data-post]')
+          .evaluateAll((rows) => rows.map((r) => (r as unknown as { dataset: { post: string } }).dataset.post))
+      )
       .toEqual(['en_regular', 'en_morning']);
     await expect.poll(() => page.locator('.posts-count').textContent()).toBe('Sorted by next release first');
   });

@@ -2273,6 +2273,8 @@
   }
   .post-meta time {
     font-variant-numeric: tabular-nums;
+    /* A scheduled time wraps in a narrow sidebar rather than running under the … button. */
+    white-space: normal;
   }
   /* A record's facts (#2869): one line beside its Draft badge, cut with an ellipsis; a zero basis keeps a long line
      from wrapping under the badge, and the whole of it is in the row's description. */

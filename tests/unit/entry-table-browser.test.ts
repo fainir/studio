@@ -548,6 +548,29 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     expect(await so('drafts')).toBe(0);
   });
 
+  it('dates a scheduled record by its release in the list and the table, the next one first (#6009)', async () => {
+    const at = (entryId: string, publishAt: string) =>
+      ({ type: 'entry.update', collectionId: 'team', entryId, publishAt }) as EditOperation;
+    await mount(applyOperations(team(), [at(id(1), '2999-09-30T11:59:00Z'), at(id(2), '2999-03-07T11:59:00Z')]).state);
+    await page.getByRole('radio', { name: /^Scheduled/ }).click();
+    const rows = page.locator('.entry-list-row');
+    await expect
+      .poll(() => rows.evaluateAll((els) => els.map((e) => (e as unknown as { dataset: { entry: string } }).dataset.entry)))
+      .toEqual([id(2), id(1)]);
+    expect(await rows.first().getAttribute('aria-label')).toMatch(/^Member 2, scheduled for .*2999 at /);
+    expect(await rows.first().locator('time').textContent()).toContain('2999');
+    await toTable();
+    const status = cell(id(1), await colOf('Status'));
+    expect(await status.locator('time').textContent()).toContain('2999');
+    // The whole of the badge and time, never cut short at the cell's end.
+    expect(
+      await status.evaluate((td) => {
+        const el = td as unknown as { scrollWidth: number; clientWidth: number };
+        return el.scrollWidth <= el.clientWidth;
+      })
+    ).toBe(true);
+  });
+
   it('lets go of a date cell whose column comes to mean another date, as the collection becomes articles', async () => {
     await mount();
     await toTable();
