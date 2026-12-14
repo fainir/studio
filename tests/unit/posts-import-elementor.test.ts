@@ -495,6 +495,13 @@ describe('reading Elementor layouts', () => {
       container({}, { ...widget('nested-tabs', { tabs: [{ tab_title: 'One' }] }), elements: [container({}, box('In'))] }, box('Out'))
     ];
     expect((elementorParts('builder', JSON.stringify(outside)) as Array<{ widgets: SoWidget[] }>)[0].widgets).toHaveLength(3);
+    // What a linked container in a panel claimed stays its own: the one around the tabs never links it too.
+    const to = (name: string) => ({ html_tag: 'a', link: { url: `https://${name}.example/` } });
+    const inner = container(to('inner'), widget('heading', { title: 'A' }), widget('heading', { title: 'B' }));
+    const around = [container(to('outer'), { ...widget('nested-tabs', { tabs: [{ tab_title: 'One' }] }), elements: [inner] })];
+    const linked = JSON.stringify((elementorParts('builder', JSON.stringify(around)) as Array<{ widgets: SoWidget[] }>)[0].widgets);
+    expect(linked).toContain('https://inner.example/');
+    expect(linked).not.toContain('https://outer.example/');
     // A blank label is said beside a mismatch too.
     expect(nested('nested-tabs', { tabs: [{ tab_title: '' }] }, panel('A'), panel('B')).notes).toContain(
       'A tab had no label: it is headed with its number.'

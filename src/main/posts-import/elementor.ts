@@ -619,7 +619,11 @@ export function elementorParts(
               // A type of its own: never a hero's heading, nor one that heads the widget under it.
               into.push({ type: 'nested-label', widgets: [{ kind: 'text', title: labels[i], html: '', autop: false }], parent: el, at: i });
             } else bare.push(labels[i]);
-            for (const r of panel) into.push({ ...r, widgets: r.widgets.map((w) => ({ ...w, panel: true })) });
+            // Marked where it is: a linked container knows what it has claimed by the read itself (#6167).
+            for (const r of panel) {
+              for (const w of r.widgets) w.panel = true;
+              into.push(r);
+            }
             if (cut) return;
           }
           const left = bare.concat(extra);
