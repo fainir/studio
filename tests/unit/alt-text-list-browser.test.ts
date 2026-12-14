@@ -2,7 +2,7 @@
  * The alt text list (#4143), in a real browser: opened at the images with no alt text, as Project health opens it; an
  * image given words there sends one edit made on the project as shown, leaves the narrowed list once the project comes
  * back with them, and reads its new words under All images. Escape leaves the editor, not the dialog; an edit the
- * filter hides is left; and words for an image changed meanwhile are never saved on it unseen.
+ * filter hides is kept, draft and all; and words for an image changed meanwhile are never saved on it unseen.
  */
 import { dirname, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -50,7 +50,8 @@ const BRIDGE = `
       if (path === 'project.apply') {
         window.applied.push(args[0].operations);
         window.revisions.push(args[0].expectedRevision);
-        return Promise.resolve({ ok: true, revision: 2, results: [] });
+        const done = { ok: true, revision: 2, results: [] };
+        return window.holdApply ? new Promise((resolve) => { window.releaseApply = () => resolve(done); }) : Promise.resolve(done);
       }
       return path === 'on' ? () => {} : Promise.resolve(undefined);
     }
@@ -184,6 +185,40 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     expect(await page.locator('.alt-list-row').count()).toBe(altRows(after).length);
   });
 
+  it('holds the filter while a save is in flight', async () => {
+    const { state } = project();
+    await open(state);
+    await page.getByRole('radio', { name: /All images/ }).click();
+    const described = page.locator('.alt-list-row[data-status="described"]').first();
+    await described.getByRole('button', { name: /^Edit the alt text/ }).click();
+    await page.locator('.alt-list-edit textarea').fill(WORDS);
+    await page.evaluate('window.holdApply = true');
+    await page.locator('.alt-list-edit').getByRole('button', { name: 'Save' }).click();
+    await page.waitForFunction('window.applied.length === 1');
+    await page.getByRole('radio', { name: /No alt text/ }).click();
+    expect(await page.getByRole('radio', { name: /All images/ }).getAttribute('aria-checked')).toBe('true');
+    await page.evaluate('window.releaseApply()');
+  });
+
+  it('shows a picture replaced while its editor is open as it is now rather than save the old words on it', async () => {
+    const { state, heroId } = project();
+    await open(state);
+    await page.getByRole('radio', { name: /All images/ }).click();
+    await row(heroId)
+      .getByRole('button', { name: /^Edit the alt text/ })
+      .click();
+    await page.getByLabel('Alt text of Image on Home', { exact: true }).fill(WORDS);
+    // Replace file keeps the image's id and words and changes the file.
+    const theirs = structuredClone(state);
+    const hero = theirs.pages[theirs.site.homePageId].nodes[heroId] as InstanceNode;
+    const a = theirs.assets.assets[(hero.props.image as ImageValue).assetId!];
+    a.hash = 'b'.repeat(64);
+    await receive(theirs, 2);
+    await row(heroId).getByRole('button', { name: 'Save' }).click();
+    expect(await page.getByRole('alert').textContent()).toContain('This image changed while you were editing');
+    expect(await applied()).toEqual([]);
+  });
+
   it('leaves the editor on Escape and keeps the dialog open, and saves nothing for empty words', async () => {
     const { state, heroId } = project();
     await open(state);
@@ -210,14 +245,26 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     expect(await page.evaluate('document.activeElement?.textContent')).toBe('Edit');
   });
 
-  it('leaves an edit the filter hides, and shows an image changed meanwhile as it is now rather than save over it', async () => {
+  it('keeps an edit the filter hides, with what was typed, and shows an image changed meanwhile as it is now rather than save over it', async () => {
     const { state, heroId } = project();
     await open(state);
     await page.getByRole('radio', { name: /All images/ }).click();
     const described = page.locator('.alt-list-row[data-status="described"]').first();
     await described.getByRole('button', { name: /^Edit the alt text/ }).click();
-    expect(await page.locator('.alt-list-edit').count()).toBe(1);
+    const typed = page.locator('.alt-list-edit textarea');
+    await typed.fill(WORDS);
     await page.getByRole('radio', { name: /No alt text/ }).click();
+    expect(await page.locator('.alt-list-edit').count()).toBe(0);
+    // The draft is not dropped: another image can't be opened over it, and the way back is offered (#5726).
+    expect(
+      await row(heroId)
+        .getByRole('button', { name: /^Edit the alt text/ })
+        .isEnabled()
+    ).toBe(false);
+    await page.getByRole('button', { name: 'Show all images' }).click();
+    expect(await typed.inputValue()).toBe(WORDS);
+    // Cancel still leaves it.
+    await page.locator('.alt-list-edit').getByRole('button', { name: 'Cancel' }).click();
     expect(await page.locator('.alt-list-edit').count()).toBe(0);
     expect(
       await row(heroId)
