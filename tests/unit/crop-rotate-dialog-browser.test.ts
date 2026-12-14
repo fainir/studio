@@ -549,7 +549,11 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
       expect(await applied()).toEqual([{ rotate: 0, crop: { x, y, width, height } }]);
     });
 
-    it('puts a drag back when the window changes the picture’s size under it', async () => {
+    // Lower, the picture is drawn smaller; only wider, it stays its size and the dialog moves.
+    it.each([
+      [1100, 700],
+      [1200, 900]
+    ])('puts a drag back when the window is resized to %i × %i under it', async (width, height) => {
       await open(photo({ width: 1024, height: 1280 }));
       await icon();
       const box = (await page.locator('.crop-dialog-crop').boundingBox())!;
@@ -557,7 +561,7 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
       await page.mouse.down();
       await page.mouse.move(box.x + 60, box.y + 60, { steps: 3 });
       await expect.poll(fields).not.toEqual([64, 64, 470, 580]);
-      await page.setViewportSize({ width: 1100, height: 700 });
+      await page.setViewportSize({ width, height });
       await expect.poll(fields).toEqual([64, 64, 470, 580]);
       await page.mouse.move(box.x + 90, box.y + 20);
       await page.mouse.up();
@@ -633,6 +637,34 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
       await onPixels();
       await page.getByRole('button', { name: 'Rotate right' }).click();
       expect(await fields()).toEqual([64, 64, x, y]);
+    });
+
+    it('keeps a held shape whole through a typed place, a rotation and a nudge at the picture’s edge', async () => {
+      await open(photo({ width: 1536, height: 864 }));
+      await page.getByRole('radio', { name: '16:9' }).click();
+      await set(/^Width/, 38);
+      await set(/^Top/, 0);
+      await set(/^Left/, 1);
+      await page.getByRole('button', { name: 'Rotate right' }).click();
+      expect((await fields()).slice(0, 3)).toEqual([21, 38, 843]);
+      // Nothing is left to grow into: pulled out, the corner stays, and takes no row away.
+      await page.getByRole('button', { name: 'Bottom right corner' }).focus();
+      await page.keyboard.press('ArrowDown');
+      expect((await fields()).slice(0, 2)).toEqual([21, 38]);
+    });
+
+    it('keeps the crop where it is when its shape is picked again after a rotation', async () => {
+      await open(photo({ width: 1536, height: 864 }));
+      await set(/^Width/, 32);
+      await set(/^Height/, 52);
+      await set(/^Left/, 0);
+      await set(/^Top/, 700);
+      await page.getByRole('radio', { name: '3:2' }).click();
+      await page.getByRole('button', { name: 'Rotate right' }).click();
+      const before = await fields();
+      await page.getByRole('radio', { name: 'Free', exact: true }).click();
+      await page.getByRole('radio', { name: '2:3' }).click();
+      expect(await fields()).toEqual(before);
     });
 
     it('keeps the dialog and a panorama still while the status beside it changes', async () => {

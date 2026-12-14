@@ -220,7 +220,13 @@ export function CropRotateDialog({
   }, []);
   const [limit, setLimit] = useState(stageLimit);
   useEffect(() => {
-    const fit = () => setLimit(stageLimit());
+    const fit = () => {
+      setLimit(stageLimit());
+      // The picture is no longer where the pointer took hold of it: a drag is put back, as Escape puts it.
+      if (!gesture.current) return;
+      setCrop(gesture.current.start);
+      finish();
+    };
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   }, []);
@@ -254,14 +260,6 @@ export function CropRotateDialog({
   useEffect(() => {
     if (shown !== 'ok') finish();
   }, [shown]);
-  // A picture drawn at another size (the window resized) is no longer where the pointer took hold of it: the drag is put
-  // back, as Escape puts it.
-  useEffect(() => {
-    const g = gesture.current;
-    if (!g || g.scale === scale) return;
-    setCrop(g.start);
-    finish();
-  }, [scale]);
   const finish = () => {
     const g = gesture.current;
     // Cleared first, so the capture's release that follows finds no drag.
@@ -327,7 +325,10 @@ export function CropRotateDialog({
       const at = roundRect(c, turned);
       let next: CropRect;
       if (field === 'x' || field === 'y') {
-        next = field === 'x' ? dragRect(at, 'move', value - at.x, 0, turned, ratio) : dragRect(at, 'move', 0, value - at.y, turned, ratio);
+        // Moved from the place shown, its size keeping the fraction a held shape gave it.
+        const from = { ...at, width: c.width, height: c.height };
+        next =
+          field === 'x' ? dragRect(from, 'move', value - at.x, 0, turned, ratio) : dragRect(from, 'move', 0, value - at.y, turned, ratio);
         framed.current = reframed(base, at, next, true, turned);
         return next;
       } else {

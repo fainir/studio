@@ -78,8 +78,9 @@ export function turnRect(r: CropRect, size: Size, dir: 1 | -1): CropRect {
 export function turnDraft(r: CropRect, size: Size, dir: 1 | -1): CropRect {
   const turned = turnRect(r, size, dir);
   const shown = turnRect(roundRect(r, size), size, dir);
-  // The places that round to the one shown: from half a pixel before it to just short of half a pixel after.
-  const near = (at: number, to: number) => Math.min(Math.max(at, to - 0.5), to + 0.499);
+  // The places that round to the one shown, just short of half a pixel either side: on the half itself, the next sum done
+  // with it could fall the other way.
+  const near = (at: number, to: number) => Math.min(Math.max(at, to - 0.499), to + 0.499);
   return { ...turned, x: near(turned.x, shown.x), y: near(turned.y, shown.y) };
 }
 
