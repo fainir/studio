@@ -62,7 +62,8 @@ import { CollectionIndexDates } from './CollectionIndexDates';
 import { redirectRecords } from '@shared/redirects';
 import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, useStore } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
-import { ltrPath, ltrText } from '../lib/i18n';
+import { ltrText } from '../lib/i18n';
+import { ltrPath } from '../lib/ltr-path';
 import { pageAddress, previewPlace } from '../lib/preview-place';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -283,7 +284,14 @@ function RouteText({ route, words, within }: { route: string; words: string[]; w
       {/* Shortened from its start, so what stays is the part next to the page's own segment. */}
       <span className="page-route-dir">
         {'\u200e'}
-        <Runs chars={drawn} hit={hit} to={cut} />
+        {drawn === chars ? (
+          <Runs chars={drawn} hit={hit} to={cut} />
+        ) : (
+          // Right-to-left folders: the box reads right to left to be cut at its start, so they are kept in order here.
+          <bdi dir="ltr">
+            <Runs chars={drawn} hit={hit} to={cut} />
+          </bdi>
+        )}
         {'\u200e'}
       </span>
       <span className="page-route-leaf">
@@ -3062,7 +3070,7 @@ function CollectionRow({
     <li className={`pages-collection${open ? ' open' : ''}${held ? '' : ' has-gear'}`} aria-current={open ? 'true' : undefined}>
       {/* One target for the icon, name, count and address. Design controls are independent buttons alongside it. */}
       {page ? (
-        <Tooltip side="right" label={pageAction} state={ltrText(page.route)}>
+        <Tooltip side="right" label={pageAction} state={ltrText(ltrPath(page.route))}>
           <button
             type="button"
             className="pages-collection-summary pages-collection-view"

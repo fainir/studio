@@ -6,7 +6,7 @@ import { storefrontPath } from '@shared/storefront/routes';
 import { checkPaymentLink, PAYMENT_PRICE_MAX, PAYMENT_PROVIDERS, paymentLinkCaution, priceText, providerList } from '@shared/payment-links';
 import { type PendingEdit, toast, useStore } from '../../store';
 import { pageContentLanguage } from '../../lib/content-language';
-import { ltrPath } from '../../lib/i18n';
+import { ltrPath } from '../../lib/ltr-path';
 import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
 import { DraftInput, SwitchRow } from '../../components/ui';

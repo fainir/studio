@@ -479,6 +479,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await page.locator('.toolbar-page').click();
     await page.locator('[role="menu"]').waitFor();
     expect(await drawnBefore('[role="menu"] [aria-checked="true"] .grow', '!', 'A2')).toBe(true);
+    expect(await page.locator('[role="menu"] [aria-checked="true"] .grow bdi').getAttribute('lang')).toBe('ar-EG');
     // Left to right in either editor: the exclamation mark ends the English title on its right.
     expect(await drawnBefore('[role="menu"]', 'Write', '!')).toBe(true);
     expect(await drawnBefore('[role="menu"]', '2027', 'submissions')).toBe(true);

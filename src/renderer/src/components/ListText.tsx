@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import { fold, folded } from '@shared/fold';
 import type { ContentLanguage } from '../lib/content-language';
-import { ltrPath } from '../lib/i18n';
+import { ltrPath } from '../lib/ltr-path';
 
 export { fold, folded };
 

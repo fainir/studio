@@ -79,15 +79,6 @@ export const useEditorDirection = () => useSyncExternalStore(subscribe, directio
  */
 export const ltrText = (text: string): string => (direction() === 'rtl' ? `\u2066${text}\u2069` : text);
 
-const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
-
-/**
- * An address drawn in a left-to-right run, its segments in their order: two neighbouring ones in a right-to-left script
- * would otherwise be read as one run across the slash between them, and swap. A left-to-right mark before each slash
- * keeps them apart; an address with no right-to-left letters is unchanged.
- */
-export const ltrPath = (path: string): string => (RTL_LETTER.test(path) ? path.replaceAll('/', '\u200E/') : path);
-
 /**
  * A title or an address as plain text (a tooltip), in the direction it is written: isolated, so the editor's words around
  * it and the way the editor reads leave its order alone.

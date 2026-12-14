@@ -95,7 +95,8 @@ import {
 } from '../lib/draft-copies';
 import { useDraftCopyCards } from '../lib/draft-recovery';
 import { runPhase } from '../lib/savestate';
-import { ltrPath, useEditorDirection } from '../lib/i18n';
+import { useEditorDirection } from '../lib/i18n';
+import { ltrPath } from '../lib/ltr-path';
 import { rowStep } from '../lib/row-keys';
 import { POST_SAVE_DELAY, POST_SAVE_MAX_WAIT } from '../lib/post-draft';
 import type { ProjectSnapshot } from '@shared/api';

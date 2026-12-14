@@ -150,7 +150,8 @@ import { perfCount } from '../lib/perf';
 import { pageMenuItems } from '../lib/page-switch';
 import { collectionPageMenuItems, collectionPages, indexRowId } from '../lib/collection-pages';
 import { contentLanguage, pageContentLanguage, type ContentLanguage } from '../lib/content-language';
-import { directedText, ltrPath } from '../lib/i18n';
+import { directedText } from '../lib/i18n';
+import { ltrPath } from '../lib/ltr-path';
 import { previewAddress, pageAddress, previewPlace } from '../lib/preview-place';
 import { selectCollectionPage, showIndexSettings } from './collection-preview';
 import {
@@ -663,7 +664,11 @@ function PreviewLayers({ path }: { path: string }) {
               ltrPath(path)
             )
           }
-          tip={index ? `${directedText(index.title, contentLanguage(state.site, index.language).dir)} index` : undefined}
+          tip={
+            index
+              ? `${directedText(index.title, contentLanguage(state.site, index.language).dir)} index`
+              : directedText(ltrPath(path), 'ltr')
+          }
           menu={menu}
         />
       </div>

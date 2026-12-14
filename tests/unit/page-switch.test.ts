@@ -11,7 +11,7 @@ import {
   pageChoices,
   pageMenuItems
 } from '../../src/renderer/src/lib/page-switch';
-import { ltrPath } from '../../src/renderer/src/lib/i18n';
+import { ltrPath } from '../../src/renderer/src/lib/ltr-path';
 
 /** The issue's studio site: two pages titled Portfolio, at /lookbook/ and /portfolio-archive/. */
 function twoPortfolios() {
@@ -183,6 +183,9 @@ describe('page switchers', () => {
 describe('an address in a left-to-right run', () => {
   it('keeps right-to-left segments apart at each slash, and leaves any other address as it is (#6082)', () => {
     expect(ltrPath('/2027/submissions/writing/')).toBe('/2027/submissions/writing/');
-    expect(ltrPath('/مدونة/اخبار/')).toBe('‎/مدونة‎/اخبار‎/');
+    expect(ltrPath('/مدونة/اخبار/')).toBe('\u200e/مدونة\u200e/اخبار\u200e/');
+    // Hebrew, and Adlam from beyond the first plane.
+    expect(ltrPath('/חדשות/')).toBe('\u200e/חדשות\u200e/');
+    expect(ltrPath('/𞤢𞤤/')).toBe('\u200e/𞤢𞤤\u200e/');
   });
 });
