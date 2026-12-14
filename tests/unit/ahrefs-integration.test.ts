@@ -39,6 +39,10 @@ describe('Ahrefs Web Analytics', () => {
       `<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>\n${TAG}`,
       `<script src="https://other.example/a.js?from=https://analytics.ahrefs.com/" data-key="AnotherServicesKey0000"></script>${TAG}`,
       `<script src="https://other.example/a.js" data-key="AnotherServicesKey0000"></script>\n<script>s.src = 'https://analytics.ahrefs.com/analytics.js'; s.setAttribute("data-key", "${KEY}");</script>`,
+      `<script src="https://other.example/a.js" data-note=' src="https://analytics.ahrefs.com/a.js" > ' data-key="AnotherServicesKey0000"></script>${TAG}`,
+      // However a browser would read the tag's address.
+      TAG.replace('src="https:', 'SRC=" '),
+      `<script>s.src = '//analytics.ahrefs.com/analytics.js'; s.setAttribute('data-key', '${KEY}');</script>`,
       // Nor is an old key, commented out, nor another attribute's.
       `<!-- ${TAG.replace(KEY, 'AnOldProjectsKey000000')} -->\n${TAG}`,
       TAG.replace('data-key', 'x-data-key="AnotherAttributes00000" data-key')
