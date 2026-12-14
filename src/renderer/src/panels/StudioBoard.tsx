@@ -245,8 +245,11 @@ export function StudioBoard({
           def.id,
           board.axis,
           board.grid.axis,
-          // What differs from the design's defaults: styling the option already shown, or a new variant, is no new choice.
-          Object.entries(studioVariants(def, view, styled)).filter(([axis, option]) => def.variantAxes?.[axis]?.default !== option),
+          // An untouched default is left out, so styling it, or a variant the design gains, is no new choice; a choice made
+          // stays in, even once the design starts there.
+          Object.entries(studioVariants(def, view, styled)).filter(
+            ([axis, option]) => Object.hasOwn(view.variants, axis) || def.variantAxes?.[axis]?.default !== option
+          ),
           view.sample,
           view.placement,
           view.states,

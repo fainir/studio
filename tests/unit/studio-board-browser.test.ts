@@ -28,7 +28,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: home, viewport: 1280, snapshot: { state, revision: 1, workspaceKey: 'w1', readOnly: null }, definitionMode: { definitionId: def.id, returnPageId: home, studio: { variants: { tone: 'o1' }, sample: 'defaults', board: 'tone' } } }));",
   // The look being styled: set once the studio is open, which lets go of any look styled before it.
   "flushSync(() => useStore.setState({ variantStyle: { definitionId: def.id, axis: 'tone', variant: 'o2' } }));",
-  'const App = () => { const open = useStore((s) => !!s.definitionMode?.studio?.board); return open ? h(StudioBoard, { def, url: window.__preview, viewport: 1280 }) : null; };',
+  'const App = () => { const open = useStore((s) => !!s.definitionMode?.studio?.board); const d = useStore((s) => s.snapshot.state.components[def.id]); return open ? h(StudioBoard, { def: d, url: window.__preview, viewport: 1280 }) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { position: 'relative', width: '1200px', height: '700px' } }, h(App))));",
   'window.store = useStore;'
 ].join('\n');
@@ -475,6 +475,20 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     );
     await painted();
     expect(await scrolled()).toEqual([0, 0]);
+    // Nor is an edit to the design: the option chosen made its default, or a variant added.
+    for (const edit of [
+      `{ tone: { ...axes.tone, default: 'o2' } }`,
+      `{ weight: { label: 'Weight', default: 'a', options: { a: { label: 'A' }, b: { label: 'B' } } } }`
+    ]) {
+      await page.evaluate(`window.store.setState((s) => {
+        const def = s.snapshot.state.components[${JSON.stringify(def.id)}];
+        const axes = def.variantAxes;
+        const components = { ...s.snapshot.state.components, [def.id]: { ...def, variantAxes: { ...axes, ...${edit} } } };
+        return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, components } } };
+      })`);
+      await painted();
+      expect(await scrolled()).toEqual([0, 0]);
+    }
     // Moved with no input the page hears (a screen reader, the scrollbar dragged), then the previews are prepared
     // again: the cards' new heights move nothing.
     await view({ variants: { tone: 'o2', size: 'md' } });
