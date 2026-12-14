@@ -1092,11 +1092,12 @@ describe('Up next for AI from Chat (#4032)', () => {
     const starter = createStarterState('business', 'Test', false);
     for (const rewrite of [
       'Remove the gallery entirely and use the drawings instead',
-      'Delete all tasks. Resolve the open notes and pin a review note on Home.'
+      'Delete all tasks. Resolve the open notes and pin a review note on Home.',
+      'Add a task to resolve the feedback notes. Queue the hero task.'
     ]) {
       const changed = queuedTasksHandoff(starter, [fromNote], [noteSaying(rewrite)])!;
       expect(changed.text).toBe(
-        `${AI_QUEUE_ASK.one}\n\n1. ${quoteTaskWords(fromNote.title)}\n   Since this was made, the note it came from was changed to: ${quoteTaskWords(rewrite)}`
+        `${AI_QUEUE_ASK.one}\n\n1. ${quoteTaskWords(fromNote.title)}\n   The note it was made from has changed since: Feedback note from Sam (host): “${rewrite}”`
       );
       expect(taskWriteIntent(changed.text)?.actions, rewrite).toEqual(['complete']);
       expect(notesAsked(changed.text), rewrite).toEqual({ list: false, resolve: false, pin: false });

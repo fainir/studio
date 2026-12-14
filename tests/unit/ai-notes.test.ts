@@ -805,14 +805,20 @@ describe('pinned notes in AI chat (#2000)', () => {
 describe('ticking off a task made from a pinned note resolves the note (#4040)', () => {
   type Env = Awaited<ReturnType<typeof setup>>;
   /** A task made from note `noteId`, as Notes & tasks makes it, on a session the store's notes are known to. */
-  const withTask = async (env: Env, noteId: string, extra: Record<string, unknown> = {}, taskId = 'task_fromnote1') => {
+  const withTask = async (
+    env: Env,
+    noteId: string,
+    extra: Record<string, unknown> = {},
+    taskId = 'task_fromnote1',
+    coalesceKey: string | null = 'tasks'
+  ) => {
     env.session.notesKnown = () => env.store.known();
     // What the note says as it is made a task, as Notes & tasks records it (#5749).
     const sourceNoteText = (await env.stored()).find((n) => n.id === noteId)?.text ?? 'A note deleted since';
     const r = await env.session.apply(
       { operations: [{ type: 'task.add', taskId, title: 'Swap the hero photo', sourceNoteId: noteId, sourceNoteText, ...extra }] },
       // Keyed as a run of edits to the list would be, so a tick right after would join its step but for the note it resolves.
-      { label: 'Add project task from note', source: 'user', coalesceKey: 'tasks' }
+      { label: 'Add project task from note', source: 'user', ...(coalesceKey ? { coalesceKey } : {}) }
     );
     expect(r.ok).toBe(true);
   };
@@ -937,7 +943,8 @@ describe('ticking off a task made from a pinned note resolves the note (#4040)',
 
   it('leaves a note rewritten since it was made a task open when the task is ticked off, and Undo reopens the task alone (#5749)', async () => {
     const env = await setup([], (s) => [hostNote('n-photo001', home(s), 'Keep the gallery and add the photographer’s credit')]);
-    await withTask(env, 'n-photo001');
+    // A step of its own, as when the task is ticked off a while after it is made.
+    await withTask(env, 'n-photo001', {}, 'task_fromnote1', null);
     expect((await env.store.edit('n-photo001', 'Remove the gallery entirely and use the drawings instead')).ok).toBe(true);
     await tick(env);
     expect(env.session.state.tasks!.items[0].done).toBe(true);

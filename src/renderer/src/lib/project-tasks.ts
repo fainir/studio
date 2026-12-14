@@ -6,7 +6,8 @@ import type { ElementRef, ProjectState, ProjectTask, ProjectTaskTarget, TaskSite
 import type { SeoHandoff } from '@shared/seoHandoff';
 import { findEntry, orderedEntries } from '@shared/collections';
 import { AI_QUEUE_ASK, quoteTaskWords, rewrittenSourceNote, TASK_SITE_FIELDS, taskTargetFound } from '@shared/tasks';
-import type { LiveNote } from '@shared/live/notes';
+import { quoteNoteFeedback, type LiveNote } from '@shared/live/notes';
+import { NOTE_ROLE_WORDS } from '@shared/noteHandoff';
 import { childLists, displayName } from '@engine/tree';
 import { getState, setState, toast, type NotesFocusTarget } from '../store';
 import { claimDialogFocus } from '../components/ui';
@@ -232,7 +233,9 @@ export const AI_BATCH_MAX = 10;
  * standing context marks the same tasks as up next with their places (agent/task-tools taskContext), so quoted titles
  * still name the very tasks when two read alike. The author's own message asks for them to be ticked off when done,
  * which is what lets the run tick them off (taskWriteIntent). A task made from a note rewritten since (#5749) carries
- * the note's new words too, quoted as its own are, so neither the author nor the AI works from the old request alone.
+ * the note's new words too, so neither the author nor the AI works from the old request alone: quoted as feedback, as
+ * Fix with AI quotes a note (quoteNoteFeedback), which the AI takes back out before it chooses its tools, so whatever
+ * the note now asks of the notes or the list is never the request's own.
  * Nothing is sent: the author reads it, changes it if they like, and sends it.
  */
 export function queuedTasksHandoff(
@@ -251,7 +254,12 @@ export function queuedTasksHandoff(
       : '';
     const note = t.note ? `\n   Note: ${quoteTaskWords(t.note)}` : '';
     const rewritten = rewrittenSourceNote(t, notes);
-    const now = rewritten ? `\n   Since this was made, the note it came from was changed to: ${quoteTaskWords(rewritten.text)}` : '';
+    // Fences kept from pairing with the request's own, as a task's words are (quoteTaskWords).
+    const words = rewritten?.text.replace(/`{3,}|~{3,}/g, (run) => run.split('').join('\u200b'));
+    const now =
+      rewritten && words
+        ? `\n   The note it was made from has changed since: ${quoteNoteFeedback(rewritten.authorName, NOTE_ROLE_WORDS[rewritten.authorRole], words)}`
+        : '';
     return `${i + 1}. ${quoteTaskWords(t.title)}${where}${note}${now}`;
   });
   const one = batch.length === 1;
