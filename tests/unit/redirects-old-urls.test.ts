@@ -576,6 +576,28 @@ describe('issue 6121: a page whose old address has an accent', () => {
     expect((s.site.redirects ?? []).filter((r) => r.from.startsWith('/tag/'))).toMatchObject([{ from: '/tag/caf\u00e9/' }]);
   });
 
+  it('issue 6120: credits every post that brings an archive spelling left out, a category’s and a tag’s at one address', async () => {
+    const at = 'https://harbourkitchen.example';
+    const term = (domain: string, slug: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[Café]]></category>`;
+    const file = join(scratch, 'shared-base-6120.xml');
+    writeFileSync(
+      file,
+      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${at}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${at}/</wp:base_site_url><wp:base_blog_url>${at}/</wp:base_blog_url>${item(21, 'post', `${at}/one/`, 'One', term('category', 'caf%c3%a9'))}${item(22, 'post', `${at}/two/`, 'Two', term('category', 'cafe%cc%81'))}${item(23, 'post', `${at}/three/`, 'Three', term('post_tag', 'cafe%cc%81'))}</channel></rss>`
+    );
+    // Categories and tags in one folder on the old site, so both terms spelled apart have one address there.
+    const source = {
+      ...(await readWordPress(file, {}, () => undefined, undefined, true)),
+      wordpressFolders: { category: 'topics', tag: 'topics', author: 'author' }
+    };
+    const plan = planPostImport(site(), source, '2026-11-24');
+    const apart = (plan.archiveSeen ?? []).filter((a) => a.address === '/topics/cafe\u0301/');
+    expect(apart).toHaveLength(1);
+    expect(apart[0].status).toBe('unmapped');
+    const bringing = plan.posts.filter((p) => p.title !== 'One').map((p) => p.key);
+    expect([...apart[0].keys].sort()).toEqual([...bringing].sort());
+    expect([...plan.archiveLostSources['/topics/cafe\u0301/']].sort()).toEqual([...bringing].sort());
+  });
+
   const cafePage = (link: string) => item(4, 'page', link, 'Café du Port', '<wp:post_name>cafe-du-port</wp:post_name>');
 
   const warns = (address: string) => expect.stringContaining(`Its old address (${address}) can’t keep working`);
