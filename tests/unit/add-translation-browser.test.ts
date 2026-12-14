@@ -93,7 +93,13 @@ function site(): ProjectState {
 }
 
 /** The dialog for a page (Contact unless named), in an editor reading `dir`. */
-async function open(browser: Browser, built: { script: string; styles: string }, dir: 'ltr' | 'rtl', pageId = 'pg_contact'): Promise<Page> {
+async function open(
+  browser: Browser,
+  built: { script: string; styles: string },
+  dir: 'ltr' | 'rtl',
+  pageId = 'pg_contact',
+  state = site()
+): Promise<Page> {
   const page = await browser.newPage();
   await page.route(`${SITE}/`, (route) =>
     route.fulfill({
@@ -102,7 +108,7 @@ async function open(browser: Browser, built: { script: string; styles: string },
     })
   );
   await page.goto(`${SITE}/`);
-  await page.evaluate(`window.__project = ${JSON.stringify(site()).replace(/</g, '\\u003c')};`);
+  await page.evaluate(`window.__project = ${JSON.stringify(state).replace(/</g, '\\u003c')};`);
   await page.evaluate(`window.__pageId = ${JSON.stringify(pageId)};`);
   await page.addScriptTag({ content: BRIDGE });
   await page.addScriptTag({ content: built.script });
@@ -235,6 +241,18 @@ describe.skipIf(!browserInstalled)('the title while adding a translation (#5919)
     await language('ar-EG');
     await page.locator('[data-add-translation-language]').press('Tab');
     await expect.poll(() => page.locator('.field-error').textContent()).toBe('“\u2067Studio اتصل بنا\u2069” is in Arabic (Egypt) already.');
+  });
+
+  it('orders a title by its first letter when pages running different ways share it', async () => {
+    const shared = applyOperations(site(), [
+      { type: 'page.create', pageId: 'pg_twin', title: 'Studio اتصل بنا', route: '/studio-en/' }
+    ]).state;
+    // The English page comes first in the project, whichever one the refusal is about.
+    const { pg_twin, ...rest } = shared.pages;
+    page = await open(browser, built, 'ltr', 'pg_ar', { ...shared, pages: { pg_twin, ...rest } });
+    await language('ar-EG');
+    await page.locator('[data-add-translation-language]').press('Tab');
+    await expect.poll(() => page.locator('.field-error').textContent()).toBe('“\u2068Studio اتصل بنا\u2069” is in Arabic (Egypt) already.');
   });
 
   it('keeps an English page title left to right in a right-to-left editor, in the field and in the dialog’s words', async () => {
