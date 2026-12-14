@@ -10,8 +10,8 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Check, CircleAlert, Ellipsis, Globe, Link2, Plus, RotateCcw, TriangleAlert } from 'lucide-react';
-import type { FontDisplay, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
+import { Check, CircleAlert, Ellipsis, Eye, Globe, Link2, Plus, RotateCcw, TriangleAlert } from 'lucide-react';
+import type { FontDisplay, GraphNode, ProjectState, TextStyleValue, TokenDef } from '@shared/types';
 import { ELEMENT_DEFAULT_TAGS, type ElementDefaultTag } from '@shared/types';
 import type { PackRefusal } from '@shared/api';
 import { fluidZoomIssuesFor } from '@shared/fluid-zoom';
@@ -48,13 +48,17 @@ import {
   activePairing,
   activeTypeScale,
   availablePairings,
+  FLUID_MAX_WIDTH,
+  FLUID_MIN_WIDTH,
+  fluidSize,
   pairingOps,
   scaleRoles,
   sizeAtWidth,
   typeScale,
   typeScaleOps,
   TYPE_SCALE_CHOICES,
-  type TypeScaleChoice
+  type TypeScaleChoice,
+  type TypeScaleRole
 } from '@shared/type-scale';
 import type { TokenUsePlaces } from '@engine/tokens';
 import { PresetLibrary } from './StylePresets';
@@ -117,7 +121,18 @@ import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@sh
 import { ELEMENT_DEFAULT_LABELS, elementContrastPairs } from '@shared/element-defaults';
 import { SiteElementsControls, type ElementLook, type ElementSampleKit } from './SiteElements';
 import './SiteStyles.css';
-import { endTypedPreviews, previewTokens, sendTokens, showTyped, tokenLane, tokenPreviewId } from '../lib/token-preview';
+import {
+  chooseTokens,
+  endTypedPreviews,
+  pointTokens,
+  previewTokens,
+  sendTokens,
+  showTyped,
+  tokenLane,
+  tokenPreviewId,
+  tokenPreviewRules
+} from '../lib/token-preview';
+import { pageOutline } from '@shared/outline';
 import { VariationPointer, type VariationContext } from '../lib/variation-preview';
 import type { Op } from '@shared/ops';
 import { GRID_COLUMNS, GRID_COLUMNS_RANGE, GRID_GUTTER, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
@@ -355,13 +370,94 @@ const CASES: Array<[string, string]> = [
 /** A text style's metric with the engine's defaults filled in, so "no case" and "none" compare equal. */
 const metricOf = (v: TextStyleValue | undefined, k: TextMetric) => v?.[k] ?? (k === 'transform' ? 'none' : undefined);
 
-/** The widths the type specimen shows each text style at: a phone, and a desktop window. */
+/**
+ * The widths Exact sizes shows each text style at: the smallest phone and the desktop a fluid size grows between, so its
+ * numbers are each scale's range ends, as the choices say them.
+ */
 const SPECIMEN_WIDTHS = [
-  { label: 'Phone', width: 375 },
-  { label: 'Desktop', width: 1280 }
+  { label: 'Phone', width: FLUID_MIN_WIDTH },
+  { label: 'Desktop', width: FLUID_MAX_WIDTH }
 ] as const;
 /** A size drawn small enough for the dock and in the same order as the real ones: body text reads at 13px, the biggest display near 36px. */
 const specimenPx = (px: number) => Math.round(13 * Math.pow(Math.max(px, 1) / 16, 0.55) * 2) / 2;
+
+/**
+ * How much smaller the type sample draws its lines than the site does: the same for every scale and both widths, so a
+ * scale pointed at grows or shrinks against the one in use, and body text stays readable. The sample is an excerpt, a
+ * line of each style; how the words wrap is the canvas's to show.
+ */
+const SAMPLE_REDUCTION = 0.625;
+/** The sample's room above and below its lines, in the dock's pixels. */
+const SAMPLE_PAD = 6;
+/** Each choice's title, drawn smaller by one rule at every width, so a bigger heading is always drawn bigger. */
+const rowTitlePx = (px: number) => Math.round((7 + px * 0.27) * 2) / 2;
+/** A line height as a multiplier, whichever way it is written ('1.06', 1.2). */
+const leading = (v: unknown) => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number.parseFloat(v) : Number.NaN;
+  return Number.isFinite(n) && n > 0 && n < 4 ? n : 1.2;
+};
+
+/** What the type sample reads, from the page shown: its title, its first subheading and its first paragraph. */
+type PageCopy = { title: string; sub: string | null; body: string };
+const copyCache = new WeakMap<ProjectState, Map<string, PageCopy>>();
+const PLACEHOLDER_SUB = 'A subheading, between the title and its text';
+const PLACEHOLDER_BODY = 'Body text sits under the headings, at the size most of a page is read in. This is how a few lines of it look.';
+function pageCopy(state: ProjectState, pageId: string | null): PageCopy {
+  const id = pageId && Object.hasOwn(state.pages, pageId) ? pageId : state.site.homePageId;
+  let byPage = copyCache.get(state);
+  if (!byPage) copyCache.set(state, (byPage = new Map()));
+  const kept = byPage.get(id);
+  if (kept) return kept;
+  const page = state.pages[id];
+  let title = '';
+  let sub: string | null = null;
+  try {
+    const heads = page
+      ? pageOutline(state, id)
+          .rows.map((r) => r.heading)
+          .filter((h) => h.text.trim())
+      : [];
+    const first = heads.find((h) => h.level === 1) ?? heads[0];
+    title = first?.text.trim() ?? '';
+    sub = heads.find((h) => h !== first && h.level >= 2 && heads.indexOf(h) > heads.indexOf(first!))?.text.trim() ?? null;
+  } catch {
+    // A page the outline cannot read still has its title.
+  }
+  // The first paragraph of the page's own text, in order, then what it says of itself, then the site's description.
+  let para = '';
+  if (page) {
+    const nodes = page.nodes as Record<string, GraphNode>;
+    const walk = (ids: string[]): boolean =>
+      ids.some((nid) => {
+        const n = nodes[nid];
+        if (!n) return false;
+        if (n.kind === 'text' && n.tag === 'p' && typeof n.text === 'string' && n.text.trim().length > 40) return !!(para = n.text.trim());
+        // A section's own words: the first of its text properties that reads as a sentence (a hero's introduction, say).
+        if (n.kind === 'instance') {
+          const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+          const said = Object.entries(def?.properties ?? {}).find(([k, spec]) => {
+            const v = Object.hasOwn(n.props, k) ? n.props[k] : spec.default;
+            if (spec.type !== 'string' || typeof v !== 'string') return false;
+            const t = v.trim();
+            return t.length > 40 && /\s/.test(t) && /[.!?…]$/.test(t) && !/^(https?:|\/|#)/.test(t);
+          });
+          if (said) return !!(para = String(Object.hasOwn(n.props, said[0]) ? n.props[said[0]] : said[1].default).trim());
+          if (n.slots && walk(Object.values(n.slots).flat())) return true;
+        }
+        return 'children' in n && Array.isArray(n.children) ? walk(n.children as string[]) : false;
+      });
+    walk(page.rootIds);
+  }
+  // A section's property that only repeats a heading is not its text.
+  if (para && (para === title || para === sub)) para = '';
+  const copy: PageCopy = {
+    title: title || page?.title || state.site.name,
+    sub: sub || PLACEHOLDER_SUB,
+    body: para || page?.seo?.description?.trim() || state.site.description?.trim() || PLACEHOLDER_BODY
+  };
+  byPage.set(id, copy);
+  return copy;
+}
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const refOf = (v: unknown) => (v && typeof v === 'object' && 'token' in (v as object) ? String((v as { token: string }).token) : null);
@@ -874,7 +970,7 @@ function ResetDot({ label, theme, onReset, from = 'theme' }: { label: string; th
 
 /** What a type scale does, behind the info button beside Type scale. */
 const SCALE_INFO =
-  'A scale sets the size, line height and letter spacing of every style in the table at once, keeping their fonts. The samples are drawn smaller; the numbers are the sizes on the site.';
+  'A scale sets the size, line height and letter spacing of the eight main heading and text styles at once, on phones and desktops, keeping their fonts. Each choice shows how big Heading 1 grows from phone to desktop. Point at one to see it on the page before you choose it; the sample is drawn smaller, and its numbers are the sizes on the site.';
 
 /** The preview a theme is pictured by: its split hero, or else its first section with a thumbnail. */
 function themeShotFile(theme: Pick<ThemePack, 'previews'>): string | undefined {
@@ -2321,6 +2417,42 @@ function ThemedSiteStyles() {
   const [openText, setOpenText] = useState<string | null>(null);
   // The Elements row shown open: one at a time, as Text's rows; Project health opens the one its finding is about.
   const [openElement, setOpenElement] = useState<ElementDefaultTag | null>(null);
+  // Type scale (#5907): whether its comparison is open, the scale the pointer is on (drawn in the sample and shown on the
+  // canvas, never saved), and the width the sample is drawn at when the owner picks one (null: the canvas's).
+  const [scaleOpen, setScaleOpen] = useState(false);
+  const [pointedScale, setPointedScale] = useState<TypeScaleChoice | null>(null);
+  const [sampleWidth, setSampleWidth] = useState<'phone' | 'desktop' | null>(null);
+  const canvasWidth = useStore((s) => s.viewport);
+  const shownPageId = useStore((s) => s.pageId);
+  // The canvas changing width takes the sample with it.
+  useEffect(() => setSampleWidth(null), [canvasWidth]);
+  const pointed = useRef<{ now: TypeScaleChoice | null; held: TypeScaleChoice | null }>({ now: null, held: null });
+  // The sample's width in the dock, which its page column is drawn down to fit.
+  const [sampleBox, setSampleBox] = useState(0);
+  const sampleWatch = useRef<ResizeObserver | null>(null);
+  const sampleRef = useCallback((el: HTMLDivElement | null) => {
+    sampleWatch.current?.disconnect();
+    sampleWatch.current = null;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(([e]) => setSampleBox(Math.round(e.contentRect.width)));
+    watch.observe(el);
+    sampleWatch.current = watch;
+  }, []);
+  // Escape takes the scale pointed at off the canvas, wherever focus is; it shows again once the pointer moves to another.
+  useEffect(
+    () =>
+      onEditorEscape(() => {
+        const p = pointed.current;
+        if (!p.now) return false;
+        [p.held, p.now] = [p.now, null];
+        pointTokens(null);
+        setPointedScale(null);
+        return true;
+      }),
+    []
+  );
+  // The panel going takes the scale pointed at off the canvas.
+  useEffect(() => () => void pointTokens(null), []);
   // Type scale choices, one at a time: the arrow keys choose as they move, faster than a choice saves. Each is planned
   // against the project as the one before it left it; a choice overtaken while it waits is skipped for the newest.
   // The toast the last choice raised gives way to the next one's rather than stacking under it.
@@ -2418,6 +2550,24 @@ function ThemedSiteStyles() {
   // One kind of style at a time. A tab the theme no longer has (Buttons) shows Basics in its place.
   const [chosenTab, setChosenTab] = useState(readTab);
   const shownTab = tabs.some((t) => t.id === chosenTab) ? chosenTab : tabs[0].id;
+  // Another kind of style shown takes the scale pointed at off the canvas: its choices are out of view.
+  useEffect(() => {
+    if (shownTab === 'tok-text' || !pointed.current.now) return;
+    pointed.current = { now: null, held: null };
+    setPointedScale(null);
+    pointTokens(null);
+  }, [shownTab]);
+  // A text style opened (from its row, from Exact sizes, from Review) comes into view whole under the scale's row, which
+  // stays at the top of the pane, so its fields show with its name.
+  useEffect(() => {
+    if (!openText) return;
+    const frame = requestAnimationFrame(() =>
+      frameRef.current
+        ?.querySelector(`#${CSS.escape(`${TAB_ID}-panel-tok-text`)} [data-token-id="${CSS.escape(openText)}"]`)
+        ?.scrollIntoView({ block: 'nearest' })
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [openText]);
   const chooseTab = useCallback((id: string) => {
     setChosenTab(id);
     keepTab(id);
@@ -3956,6 +4106,29 @@ function ThemedSiteStyles() {
   const scaleName = (c: TypeScaleChoice) => (c === 'theme' ? 'Theme' : typeScale(c).label);
   const scaleDescription = (c: TypeScaleChoice) => (c === 'theme' ? `${theme.name}’s own sizes` : typeScale(c).description);
   // Said in a toast with its Undo, as the palette's choices are: one step puts back every size it replaced, own sizes included.
+  /** What a choice would set now, as edits: nothing for the scale the sizes already match. */
+  const scaleOpsNow = (c: TypeScaleChoice) => {
+    const s = getState().snapshot;
+    if (!s) return null;
+    const { ops } = typeScaleOps(effectiveTokens(s.state), siteTheme(s.state).tokens, s.state.tokens.overrides, c);
+    return { state: s.state, ops: ops as Array<Op<'token.set'>>, quiet: !!(s.aiBusy || s.readOnly) };
+  };
+  /**
+   * The scale the pointer is on (null: none), shown on the canvas over the saved sizes and drawn in the sample, never
+   * saved: History and the project are untouched. Moving from one choice to the next replaces it in one step, so the
+   * saved sizes never flash between them; leaving the choices or Escape takes it off.
+   */
+  const pointScale = (c: TypeScaleChoice | null) => {
+    const p = pointed.current;
+    if (c === null) p.held = null;
+    else if (p.held === c) return;
+    else p.held = null;
+    if (p.now === c) return;
+    p.now = c;
+    setPointedScale(c);
+    const plan = c ? scaleOpsNow(c) : null;
+    pointTokens(plan && !plan.quiet && plan.ops.length ? tokenPreviewRules(plan.state, plan.ops) : null);
+  };
   const chooseScale = (c: TypeScaleChoice) => {
     const run = scaleRun.current;
     // Made in this opening of this project, and applied and answered only there.
@@ -3964,6 +4137,14 @@ function ThemedSiteStyles() {
     const newest = () => run.seq === seq;
     const here = () => getState().snapshot?.workspaceKey === opening;
     setPendingScale({ choice: c, opening });
+    // Shown on the canvas at once, in place of the one pointed at, and kept until the page shows its save (or it is
+    // refused, or overtaken by the next choice), so a choice made with the keys shows as it is made.
+    let settle: (r: unknown) => void = () => {};
+    const answered = new Promise<unknown>((r) => (settle = r));
+    const plan = scaleOpsNow(c);
+    void chooseTokens(plan && !plan.quiet && plan.ops.length ? tokenPreviewRules(plan.state, plan.ops) : null, () => answered);
+    pointed.current.now = null;
+    setPointedScale(null);
     let saved = false;
     const say = (text: string, kind: 'info' | 'error' = 'info', undo?: Parameters<typeof toast>[2]) => {
       if (!here()) return;
@@ -3996,6 +4177,7 @@ function ThemedSiteStyles() {
           undefined,
           now.revision
         );
+        settle(r);
         if (!r?.ok || r.workspaceKey !== opening) return;
         run.after = { opening, revision: r.revision };
         saved = true;
@@ -4011,20 +4193,86 @@ function ThemedSiteStyles() {
       // One choice that fails never stops the next.
       .catch(() => say('The type scale could not be changed. Choose it again.', 'error'))
       .finally(() => {
+        // Whatever was not saved comes off the canvas.
+        settle(null);
         // A saved choice stays pending until the panel shows its revision; anything else lets go at once.
         if (newest() && !saved) setPendingScale(null);
       });
   };
-  // How big the largest style a scale sets runs, phone to desktop: said on each choice, so its words are never the only clue.
-  const lead = roles[0];
+  // How big the style each choice pictures (Heading 1, else the largest a scale sets) runs, phone to desktop: said on each
+  // choice beside its sample, so its words are never the only clue and its numbers are the sample's.
+  const lead = roles.includes('text.h1') ? 'text.h1' : roles[0];
   const scaleRange = (c: TypeScaleChoice) => {
     if (!lead) return '';
     if (c !== 'theme') {
       const [lo, hi] = typeScale(c).roles[lead];
-      return `${byId(lead)?.label ?? ''} ${lo === hi ? `${lo}px` : `${lo}–${hi}px`}`;
+      return lo === hi ? `${lo}px` : `${lo}–${hi}px`;
     }
     const v = textMetrics(theme.tokens, lead);
-    return v ? `${byId(lead)?.label ?? ''} ${friendlySize(v.size)}` : '';
+    return v ? friendlySize(v.size) : '';
+  };
+  /** A style's size, line height and letter spacing at a window width under a choice ('now': as the site has it). */
+  const roleAt = (c: TypeScaleChoice | 'now', id: TypeScaleRole, width: number) => {
+    if (c !== 'now' && c !== 'theme') {
+      const [lo, hi, lineHeight, tracking] = typeScale(c).roles[id];
+      const px = sizeAtWidth(fluidSize(lo, hi), width);
+      return px === null ? null : { px, lineHeight, tracking };
+    }
+    const v = c === 'theme' ? textMetrics(theme.tokens, id) : textMetrics(tokens, id, themeValue(id));
+    const px = v ? sizeAt(id, v.size, width) : null;
+    return v && px !== null ? { px, lineHeight: v.lineHeight, tracking: v.tracking } : null;
+  };
+  /** The look a style keeps whatever the scale: its font, weight and letter case, as the site has them. */
+  const roleLook = (id: string): React.CSSProperties => {
+    const v = textMetrics(tokens, id, themeValue(id));
+    return v
+      ? {
+          fontFamily: shownStack(textStack(v)),
+          fontWeight: v.weight,
+          textTransform: (v.transform as React.CSSProperties['textTransform']) ?? 'none'
+        }
+      : {};
+  };
+  // The scale in view: the one pointed at, else the one being chosen, else the one the sizes match (or the site's own).
+  const inUse: TypeScaleChoice | 'now' = ((pendingChoice as TypeScaleChoice | null) ?? scale ?? 'now') as TypeScaleChoice | 'now';
+  const viewing: TypeScaleChoice | 'now' = pointedScale && pointedScale !== inUse ? pointedScale : inUse;
+  const previewing = viewing !== inUse;
+  // Drawn at the width the canvas shows (a phone's under 768px), unless the owner picks the other.
+  const phoneCanvas = canvasWidth < 768;
+  const sampleAt: 'phone' | 'desktop' = sampleWidth ?? (phoneCanvas ? 'phone' : 'desktop');
+  const sampleVw =
+    sampleAt === 'phone' ? (phoneCanvas ? canvasWidth : FLUID_MIN_WIDTH) : phoneCanvas ? FLUID_MAX_WIDTH : Math.max(768, canvasWidth);
+  const copy = pageCopy(st, shownPageId);
+  const sampleRoles = (['text.h1', 'text.h2', 'text.body'] as const).filter((id) => roles.includes(id));
+  const lineOf = (c: TypeScaleChoice | 'now', id: (typeof sampleRoles)[number]) => {
+    const m = roleAt(c, id, sampleVw);
+    const text = id === 'text.h1' ? copy.title : id === 'text.h2' ? copy.sub : copy.body;
+    return m && text ? { id, m, text, label: byId(id)?.label ?? id } : null;
+  };
+  const sampleLines = sampleRoles.flatMap((id) => lineOf(viewing, id) ?? []);
+  // One line of each style, at one reduction: the sample is as tall as the tallest scale draws it at this width, so
+  // pointing from one scale to the next never moves the choices under the pointer.
+  const linesHeight = (c: TypeScaleChoice | 'now') =>
+    sampleRoles.reduce((sum, id, i) => {
+      const l = lineOf(c, id);
+      return l ? sum + l.m.px * leading(l.m.lineHeight) + (i ? l.m.px * 0.3 : 0) : sum;
+    }, 0);
+  const sampleHeight = Math.ceil(
+    Math.max(...[...TYPE_SCALE_CHOICES, inUse].map((c) => linesHeight(c))) * SAMPLE_REDUCTION + SAMPLE_PAD * 2
+  );
+  // A size that grows with the window is said in whole pixels, as the ranges are; a fixed one as its field shows it.
+  const grows = (c: TypeScaleChoice | 'now', id: string) => {
+    if (c !== 'now' && c !== 'theme') return true;
+    const v = c === 'theme' ? textMetrics(theme.tokens, id) : textMetrics(tokens, id, themeValue(id));
+    return !!v && !!clampRange(v.size);
+  };
+  const sizeText = (px: number, fluid = true) => (fluid ? `${Math.round(px)}px` : `${Math.round(px * 10) / 10}px`);
+  const scaleWord = (c: TypeScaleChoice | 'now') => (c === 'now' ? 'Your own sizes' : scaleName(c));
+  // Each choice draws the page's title at its Heading 1 size and letter spacing, by one rule at every width, so what gets
+  // louder reads down the list, and from phone to desktop.
+  const rowSample = (c: TypeScaleChoice) => {
+    const m = roles.includes('text.h1') ? roleAt(c, 'text.h1', sampleVw) : null;
+    return m ? { fontSize: rowTitlePx(m.px), letterSpacing: m.tracking } : null;
   };
   const specimen = roles.flatMap((id) => {
     const t = byId(id);
@@ -4036,20 +4284,27 @@ function ThemedSiteStyles() {
         id,
         label: t.label,
         v,
-        stack: textStack(v),
         // Worked out where the size allows (one in em from Body's at that width); a size written some other way is shown as
         // written, never guessed. A size that grows with the window is said in whole pixels, as its row's range is; a
         // fixed one as its size field shows it.
-        sizes: SPECIMEN_WIDTHS.map((w, i) => {
+        sizes: SPECIMEN_WIDTHS.map((w) => {
           const px = sizeAt(id, v.size, w.width);
-          return {
-            px,
-            drawn: specimenPx(px ?? ends?.[i] ?? toPx(v.size) ?? 16),
-            text: px === null ? 'Custom CSS' : ends ? `${Math.round(px)}px` : pxText(px)
-          };
+          return { px, text: px === null ? 'Custom CSS' : ends ? `${Math.round(px)}px` : pxText(px) };
         })
       }
     ];
+  });
+
+  // Exact sizes say what the sample shows: the scale pointed at, while one is.
+  const exactRows = specimen.map((r) => {
+    if (!previewing || viewing === 'now') return r;
+    return {
+      ...r,
+      sizes: SPECIMEN_WIDTHS.map((w, i) => {
+        const px = roleAt(viewing, r.id as TypeScaleRole, w.width)?.px;
+        return px === undefined ? r.sizes[i] : { px, text: `${Math.round(px)}px` };
+      })
+    };
   });
 
   // Every style drawn bigger than the one above it, among the headings or among the text styles, at either width: said in
@@ -4336,20 +4591,37 @@ function ThemedSiteStyles() {
     'tok-text': (
       <div className="ss-pane-body">
         {roles.length > 0 && (
-          <div className="ss-scale">
-            {/* What the sizes are now: the scale they match, or sizes of the owner's own (a state of its own, never an empty choice). */}
-            <div className="ss-group-label ss-scale-head">
-              <span className="ss-scale-title">
-                <span id={`${uid}-scale`}>Type scale</span>
-                <InfoTip label="Type scale">{SCALE_INFO}</InfoTip>
-              </span>
-              <span className="ss-scale-now" id={`${uid}-scale-now`}>
-                {scale === 'theme' ? `${theme.name}’s sizes` : scale ? scaleName(scale) : 'Your own sizes'}
-              </span>
+          <>
+            {/* The scale in use, on a row that stays at the top of the pane while the comparison or the styles scroll under
+                it, so which scale is in use never scrolls away. It opens the comparison; the styles follow it directly. */}
+            <div className="ss-scale-head">
+              <button
+                type="button"
+                className="ss-scale-toggle"
+                aria-expanded={scaleOpen}
+                aria-controls={`${uid}-scale-body`}
+                data-testid="ss-scale-fold"
+                onClick={(e) => {
+                  if (scaleOpen) pointScale(null);
+                  else {
+                    // Opened from a style far down the list: back up to the comparison, under this row.
+                    const pane = e.currentTarget.closest<HTMLElement>('.ss-pane');
+                    if (pane && pane.scrollTop > 0) requestAnimationFrame(() => pane.scrollTo({ top: 0 }));
+                  }
+                  setScaleOpen(!scaleOpen);
+                }}
+              >
+                <DisclosureMark />
+                <span className="ss-scale-title" id={`${uid}-scale`}>
+                  Type scale
+                </span>
+                <span className="ss-scale-now" id={`${uid}-scale-now`}>
+                  {scaleWord(inUse)}
+                </span>
+              </button>
+              <InfoTip label="Type scale">{SCALE_INFO}</InfoTip>
             </div>
-            {/* The comparison and the presets are a deliberate, occasional step: folded, so the styles themselves
-                follow the scale's name directly. */}
-            {/* Sizes that run the wrong way are said beside the scale, not inside its fold: the list below is where they are fixed. */}
+            {/* Sizes that run the wrong way are said under the scale, open or not: the list below is where they are fixed. */}
             {inverted.length > 0 && (
               <ul className="ss-scale-warn">
                 {inverted.map((line) => (
@@ -4360,93 +4632,194 @@ function ThemedSiteStyles() {
                 ))}
               </ul>
             )}
-            <Disclosure className="ss-scale-fold" summary="Compare sizes and change the scale" testId="ss-scale-fold">
-              <div className="ss-scale-body">
-                {/* Each scaled style at a phone's and a desktop's width, row by row, so one style compares across. */}
-                <table className="ss-type-specimen">
-                  <caption className="sr-only">Text sizes on a phone and on a desktop</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">
-                        <span className="sr-only">Style</span>
-                      </th>
-                      {SPECIMEN_WIDTHS.map((w) => (
-                        <th scope="col" key={w.label}>
-                          {w.label} <span className="ss-type-width">{w.width}px</span>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {specimen.map((r) => (
-                      <tr key={r.id}>
-                        <th scope="row">{r.label}</th>
-                        {SPECIMEN_WIDTHS.map((w, i) => (
-                          <td key={w.label}>
-                            <span className="ss-type-cell">
-                              {/* Drawn smaller than life, in order; a size only CSS can work out has no sample to draw. */}
-                              {r.sizes[i].px !== null ? (
-                                <span
-                                  className="ss-type-sample"
-                                  aria-hidden="true"
-                                  style={{
-                                    fontFamily: shownStack(r.stack),
-                                    fontWeight: r.v.weight,
-                                    fontSize: r.sizes[i].drawn,
-                                    letterSpacing: r.v.tracking,
-                                    textTransform: (r.v.transform as React.CSSProperties['textTransform']) ?? 'none'
-                                  }}
-                                >
-                                  Aa
-                                </span>
-                              ) : (
-                                <span />
-                              )}
-                              <span className="ss-type-px">{r.sizes[i].text}</span>
-                            </span>
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <span id={`${uid}-scale-hint`} hidden>
-                  {SCALE_INFO}
-                </span>
-                {/* The shared radio cards (one tab stop, the arrows choose): each scale is named by its label alone, and
-                  says what it does, and how big its largest heading gets, in its detail line. */}
-                {lead && (
-                  <p className="ss-scale-caption">Sizes are each scale’s {byId(lead)?.label ?? 'largest style'}, phone to desktop</p>
-                )}
-                <div className="ss-scale-choices">
-                  <Segmented
-                    radio
-                    cards
-                    labelledBy={`${uid}-scale`}
-                    describedBy={`${uid}-scale-now ${uid}-scale-hint`}
-                    value={(pendingChoice ?? scale ?? '') as TypeScaleChoice}
-                    options={TYPE_SCALE_CHOICES.map((c) => ({
-                      value: c,
-                      label: scaleName(c),
-                      detail: (
+            <div className="ss-scale" id={`${uid}-scale-body`} hidden={!scaleOpen}>
+              {scaleOpen && (
+                <>
+                  {/* A line of each of the page's own styles (its title, a subheading, its text), in the scale in view: the
+                      one pointed at, else the one in use. All at one reduction, so how loud the title is against its text
+                      reads at a glance, and the canvas shows how the words wrap. */}
+                  <div className="ss-scale-sample-head">
+                    <span className="ss-scale-viewing" aria-live="polite">
+                      {previewing ? (
                         <>
-                          {/* The sizes alone, so a long range fits the card; the style they belong to is read, not shown, as the hint says it. */}
-                          {scaleRange(c) && (
-                            <span className="ss-scale-range">
-                              <span className="sr-only">{scaleRange(c).replace(/\s*[\d.]+(?:–[\d.]+)?px$/, '')} </span>
-                              {scaleRange(c).match(/[\d.]+(?:–[\d.]+)?px$/)?.[0] ?? scaleRange(c)}
-                            </span>
-                          )}
-                          <span className="ss-scale-desc">{scaleDescription(c)}</span>
+                          <Eye aria-hidden="true" />
+                          <span className="sr-only">Previewing </span>
+                          <span className="ss-scale-viewing-name">{scaleWord(viewing)}</span>
                         </>
-                      )
-                    }))}
-                    onChange={chooseScale}
-                  />
-                </div>
-              </div>
-            </Disclosure>
-          </div>
+                      ) : (
+                        <span className="ss-scale-viewing-at">Sizes at {sampleVw}px wide</span>
+                      )}
+                    </span>
+                    <Segmented
+                      label="Show sizes on"
+                      ringed
+                      value={sampleAt}
+                      onChange={(v) => setSampleWidth(v)}
+                      options={[
+                        { value: 'phone', label: 'Phone' },
+                        { value: 'desktop', label: 'Desktop' }
+                      ]}
+                    />
+                  </div>
+                  <div
+                    className="ss-scale-sample"
+                    ref={sampleRef}
+                    aria-hidden="true"
+                    style={
+                      {
+                        height: sampleHeight,
+                        background: shownHex('color.background') || undefined,
+                        color: shownHex('color.text') || undefined
+                      } as React.CSSProperties
+                    }
+                  >
+                    <div className="ss-scale-page" style={{ width: (sampleBox || 240) / SAMPLE_REDUCTION - 32, zoom: SAMPLE_REDUCTION }}>
+                      {sampleLines.map((l) => (
+                        <div
+                          key={l.id}
+                          className="ss-scale-line"
+                          data-role={l.id}
+                          style={{ ...roleLook(l.id), fontSize: l.m.px, lineHeight: l.m.lineHeight, letterSpacing: l.m.tracking }}
+                        >
+                          {l.text}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  {/* The exact sizes of what the sample draws, at the width it is drawn for; while another scale is pointed at,
+                      each says what it becomes. Label over value, in columns that never wrap, so pointing moves nothing. */}
+                  <dl className="ss-scale-facts">
+                    {sampleLines.map((l) => {
+                      const was = previewing ? roleAt(inUse, l.id, sampleVw)?.px : undefined;
+                      const now = sizeText(l.m.px, grows(viewing, l.id));
+                      return (
+                        <div key={l.id}>
+                          <dt>{l.label}</dt>
+                          <dd>
+                            {was !== undefined && sizeText(was, grows(inUse, l.id)) !== now ? (
+                              <>
+                                {sizeText(was, grows(inUse, l.id)).replace('px', '')} <span aria-label="becomes">→</span> {now}
+                              </>
+                            ) : (
+                              now
+                            )}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                  <span id={`${uid}-scale-hint`} hidden>
+                    {SCALE_INFO}
+                  </span>
+                  {/* The shared radio cards (one tab stop, the arrows choose), one to a row: each names its scale, says how big
+                      its largest style runs, phone to desktop, and draws the page's title at its size, all at one reduction,
+                      so what gets louder reads down the list. Pointing at one shows it on the canvas and in the sample. */}
+                  <div
+                    className="ss-scale-choices"
+                    onPointerOver={(e) => {
+                      if (e.pointerType === 'touch') return;
+                      const card = (e.target as Element).closest('[role="radio"]');
+                      const i = card ? [...e.currentTarget.querySelectorAll('[role="radio"]')].indexOf(card) : -1;
+                      if (i >= 0) pointScale(TYPE_SCALE_CHOICES[i]);
+                    }}
+                    onPointerLeave={() => pointScale(null)}
+                    onBlur={(e) => {
+                      // Focus moving on (Tab) takes the scale pointed at off, until the pointer moves to another, as Escape does.
+                      if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                      const p = pointed.current;
+                      if (!p.now) return;
+                      [p.held, p.now] = [p.now, null];
+                      pointTokens(null);
+                      setPointedScale(null);
+                    }}
+                  >
+                    <Segmented
+                      radio
+                      cards
+                      labelledBy={`${uid}-scale`}
+                      describedBy={`${uid}-scale-now ${uid}-scale-hint`}
+                      value={(pendingChoice ?? scale ?? '') as TypeScaleChoice}
+                      options={TYPE_SCALE_CHOICES.map((c) => ({
+                        value: c,
+                        label: scaleName(c),
+                        detail: (
+                          <>
+                            <span className="ss-scale-range">
+                              <span className="sr-only">{byId(lead)?.label ?? 'Largest style'} </span>
+                              {scaleRange(c)}
+                              <span className="sr-only">. {scaleDescription(c)}</span>
+                            </span>
+                            {rowSample(c) && (
+                              <span className="ss-scale-row-sample" aria-hidden="true" style={{ ...roleLook('text.h1'), ...rowSample(c) }}>
+                                {copy.title}
+                              </span>
+                            )}
+                          </>
+                        )
+                      }))}
+                      onChange={chooseScale}
+                    />
+                  </div>
+                  {/* Every scaled style's size at the smallest phone and on a desktop, the ends each scale grows between; a
+                      style's name opens it in the list below, to adjust it alone. */}
+                  <Disclosure
+                    className="ss-scale-exact"
+                    summary={
+                      <>
+                        Exact sizes
+                        {previewing && (
+                          <span className="ss-scale-exact-preview">
+                            <Eye aria-hidden="true" />
+                            <span className="sr-only">, previewing </span>
+                            {scaleWord(viewing)}
+                          </span>
+                        )}
+                      </>
+                    }
+                  >
+                    <table className="ss-type-specimen">
+                      <caption className="sr-only">Text sizes on a phone and on a desktop</caption>
+                      <thead>
+                        <tr>
+                          <th scope="col">Style</th>
+                          {SPECIMEN_WIDTHS.map((w) => (
+                            <th scope="col" key={w.label}>
+                              {w.label} <span className="ss-type-width">{w.width}px</span>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {exactRows.map((r) => (
+                          <tr key={r.id}>
+                            <th scope="row">
+                              <button
+                                type="button"
+                                className="ss-type-open"
+                                onClick={() => {
+                                  // To the style's own fields: the comparison folds away, its row above still naming the scale.
+                                  pointScale(null);
+                                  setScaleOpen(false);
+                                  jumpToToken(r.id);
+                                }}
+                              >
+                                {r.label}
+                              </button>
+                            </th>
+                            {SPECIMEN_WIDTHS.map((w, i) => (
+                              <td key={w.label}>
+                                <span className="ss-type-px">{r.sizes[i].text}</span>
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </Disclosure>
+                </>
+              )}
+            </div>
+          </>
         )}
         <div className="ss-text-list">{listed('text').map(textRow)}</div>
       </div>

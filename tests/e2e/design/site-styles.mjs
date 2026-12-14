@@ -283,12 +283,13 @@ await win.locator(`${PANEL} [data-testid="ss-harmony-fold"] > summary`).click();
 // ---- Type scale: the comparison and presets, opened from their fold ----
 {
   const fold = `${PANEL} [data-testid="ss-scale-fold"]`;
+  // The scale's row is a button that says whether its comparison is open.
   const setOpen = (open) =>
     win.evaluate(
       ([sel, o]) => {
-        const d = document.querySelector(sel);
-        if (d) d.open = o;
-        return !!d;
+        const b = document.querySelector(sel);
+        if (b && (b.getAttribute('aria-expanded') === 'true') !== o) b.click();
+        return !!b;
       },
       [fold, open]
     );

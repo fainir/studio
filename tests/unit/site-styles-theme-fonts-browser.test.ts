@@ -205,8 +205,8 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
     await text(1);
 
     await page.getByRole('tab', { name: /^Text$/ }).click();
-    await page.getByTestId('ss-scale-fold').locator('summary').click();
-    const samples = await painted('.ss-type-sample');
+    await page.getByTestId('ss-scale-fold').click();
+    const samples = await painted('.ss-scale-sample');
     expect(samples.length).toBeGreaterThan(0);
     expect(samples.filter((f) => f === 'system')).toEqual([]);
     await tab(/^Basics$/);
