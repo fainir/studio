@@ -980,7 +980,8 @@ function blockEditValue(
     return issue('blockEdit changes text alone: send the block without a picture, and add a picture with body');
   const store = (v: unknown): RichText | string => {
     try {
-      return normalizeRichText(v, state, 'the block', undefined, { article: true });
+      // A link the text already has to a page or entry since gone stays with its words (#5934).
+      return normalizeRichText(v, state, 'the block', undefined, { article: true, held: body });
     } catch (e) {
       return (e as Error).message;
     }

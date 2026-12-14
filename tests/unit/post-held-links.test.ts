@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { LinkValue, ProjectState, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { withoutUnheldLinks } from '@engine/values';
+import { liveBodyFromCopy } from '../../src/renderer/src/lib/post-live';
 import { run } from './fixtures/seo-site';
 
 const GONE: LinkValue = { type: 'page', target: 'pg_0eyzw0ef' };
@@ -44,6 +45,24 @@ describe('links to destinations since gone, in an entry’s text', () => {
     expect(body(one)).toEqual(text(home, MENU));
     const both = body(update(one, text(home, home)));
     expect(JSON.stringify(both)).not.toContain('pg_0eyzw0ef');
+  });
+
+  it('include entries and collections, in lists too', () => {
+    const held: RichText = [
+      { type: 'ul', items: [[{ text: 'entry', link: ENTRY }], [{ text: 'posts', link: { type: 'collection', target: 'gone' } }]] }
+    ];
+    const state = site();
+    state.collections.posts.entries.en_guide.body = held;
+    const next: RichText = [...held, { type: 'p', spans: [{ text: 'More.' }] }];
+    expect(body(update(state, next))).toEqual(next);
+    expect(withoutUnheldLinks(held, state, [])).toEqual([{ type: 'ul', items: [[{ text: 'entry' }], [{ text: 'posts' }]] }]);
+  });
+
+  it('are put back on the words a Live edit hands back without them', () => {
+    const state = site();
+    expect(liveBodyFromCopy([{ tag: 'p', children: ['link0, then 0. Now.'] }], state, text(GONE))).toEqual([
+      { type: 'p', spans: [{ text: 'link0', link: GONE }, { text: ', then 0. Now.' }] }
+    ]);
   });
 
   it('are refused when the text did not already have them', () => {

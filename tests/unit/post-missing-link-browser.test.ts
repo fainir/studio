@@ -185,13 +185,7 @@ describe.skipIf(!browserInstalled)('a link to a missing page in the post writer 
     await open();
     await button('Update link').click();
     // Still open, at the field that says why.
-    await expect
-      .poll(() =>
-        dialog()
-          .getByRole('combobox', { name: 'Page' })
-          .evaluate((el) => el === document.activeElement)
-      )
-      .toBe(true);
+    await expect.poll(() => dialog().locator('select:focus').count()).toBe(1);
     await button('Cancel').click();
     expect(await saved()).toBe('null');
     await typeElsewhere();
@@ -204,6 +198,7 @@ describe.skipIf(!browserInstalled)('a link to a missing page in the post writer 
     await page.keyboard.type('Now: ');
     await expect.poll(() => uses('Now: ')).toBe(1);
     expect(await uses(GONE)).toBe(2);
+    expect(await uses('"anchor":"menu"')).toBe(1);
   });
 
   it('points the link at the page chosen instead', async () => {
@@ -219,5 +214,6 @@ describe.skipIf(!browserInstalled)('a link to a missing page in the post writer 
     await button('Remove link').click();
     await expect.poll(() => uses('advance order')).toBeGreaterThan(0);
     expect(await uses(GONE)).toBe(1);
+    expect(await page.locator('#writer .post-body a').allTextContents()).toEqual(['the menu']);
   });
 });
