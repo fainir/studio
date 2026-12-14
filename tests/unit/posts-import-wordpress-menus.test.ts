@@ -120,6 +120,65 @@ describe('WordPress menus read from an export (#3706)', () => {
     ]);
   });
 
+  it('names the post type of links whose targets the export has none of, telling each apart (#6203)', async () => {
+    // An export of All content that left out a type not set to be exported: its menu items still name the type and IDs.
+    const xml = menuExport([
+      ...MENU_ITEMS,
+      { id: 401, menu: 'main', order: 11, type: 'post_type', object: 'letting_team', objectId: 61 },
+      { id: 402, menu: 'main', order: 12, type: 'post_type', object: 'letting_team', objectId: 62 },
+      { id: 403, menu: 'main', order: 13, type: 'post_type', object: 'post', objectId: 905 }
+    ]);
+    const state = fresh();
+    const src = await source(state, readWxr(xml, 'export.xml'));
+    expect(src.menus![0].items.slice(-3).map((it) => [it.label, it.target])).toEqual([
+      [
+        'Untitled',
+        { kind: 'lost', why: 'it links to “letting_team” item 61, and the export has no “letting_team” items', absentType: 'letting_team' }
+      ],
+      [
+        'Untitled',
+        { kind: 'lost', why: 'it links to “letting_team” item 62, and the export has no “letting_team” items', absentType: 'letting_team' }
+      ],
+      // A post the export lacks, of a type it has: an item missing, not its type.
+      ['Untitled', { kind: 'lost', why: 'it links to “post” item 905, which is not in the export' }]
+    ]);
+    const [main] = checkPlan(state, planPostImport(state, src, '2026-12-14', { check: false }));
+    expect(main.preview.items.slice(-3).map((it) => it.absentType ?? null)).toEqual(['letting_team', 'letting_team', null]);
+    // The rest of the menu still comes.
+    expect(main.preview.header).toMatchObject({ links: 6 });
+  });
+
+  it('never says a database or backup has none of a type, as it reads some items filtered out (#6203)', async () => {
+    const xml = menuExport([...MENU_ITEMS, { id: 401, menu: 'main', order: 11, type: 'post_type', object: 'letting_team', objectId: 61 }]);
+    const state = fresh();
+    const src = await wordpressSource(readWxr(xml, 'export.xml'), {
+      label: 'site.sql',
+      pictures: folderLookup('/nowhere', '/nowhere'),
+      pages: pagesOf(state),
+      withPages: true,
+      readFrom: 'dump'
+    });
+    expect(src.menus![0].items.at(-1)!.target).toEqual({
+      kind: 'lost',
+      why: 'it links to “letting_team” item 61, which is not in the export'
+    });
+  });
+
+  it('says what the menus link to when an export has nothing else to import (#6203)', async () => {
+    // An export whose posts and pages were all of the type it left out: only its menus are left.
+    const xml = menuExport([{ id: 401, menu: 'main', order: 1, type: 'post_type', object: 'letting_team', objectId: 61 }]).replace(
+      /<item>(?:(?!<\/item>)[\s\S])*?<wp:post_type><!\[CDATA\[(?:post|page)\]\]><\/wp:post_type>[\s\S]*?<\/item>/g,
+      ''
+    );
+    const state = fresh();
+    const src = await source(state, readWxr(xml, 'export.xml'));
+    expect(src.posts).toEqual([]);
+    const plan = planPostImport(state, src, '2026-12-14', { check: false });
+    expect(plan.problems[0]).toMatch(
+      /^export\.xml has no posts or pages to import\. Its menus link to “letting_team” items, and it has none of that type\. .*Can Export/
+    );
+  });
+
   it('never cuts a label between the halves of one character', () => {
     expect(clipLabel(`${'a'.repeat(9)}😀b`, 10)).toBe('a'.repeat(9));
     expect(clipLabel(`${'a'.repeat(8)}😀b`, 10)).toBe(`${'a'.repeat(8)}😀`);

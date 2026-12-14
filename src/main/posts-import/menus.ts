@@ -34,6 +34,8 @@ export interface PlannedMenuItem {
    * going to that address when the author chooses so.
    */
   store?: NonNullable<SourcePage['store']>;
+  /** It went to an item of this post type, which the source has none of (#6203). */
+  absentType?: string;
 }
 
 export interface PlannedMenu {
@@ -131,7 +133,7 @@ function menuLink(
   target: SourceMenu['items'][number]['target'],
   at: MenuLinks,
   newTab: boolean
-): ({ link: LinkValue } | { why: string }) & Pick<PlannedMenuItem, 'store'> {
+): ({ link: LinkValue } | { why: string }) & Pick<PlannedMenuItem, 'store' | 'absentType'> {
   const tab = newTab ? { newTab: true } : {};
   switch (target.kind) {
     case 'post': {
@@ -177,7 +179,7 @@ function menuLink(
       return link ? { link } : { why: `its address (${target.url.slice(0, 80)}) is not one a link can keep` };
     }
     case 'lost':
-      return { why: target.why };
+      return { why: target.why, ...(target.absentType ? { absentType: target.absentType } : {}) };
   }
 }
 
@@ -284,6 +286,7 @@ export function menuOffers(state: ProjectState, menus: readonly PlannedMenu[]): 
           depth: depth.get(it.id) ?? 0,
           ...(it.newTab ? { newTab: true as const } : {}),
           ...(it.left ? { left: it.left } : {}),
+          ...(it.left && it.absentType ? { absentType: it.absentType } : {}),
           ...(to ? { to } : {})
         };
       }),

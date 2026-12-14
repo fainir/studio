@@ -35,7 +35,7 @@ import { detailsSwitchLabel, heldDraftsSentence, namesTerms } from '../lib/post-
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewSummary, summaryGroups } from './ImportReview';
 import { openImport } from './ImportDialog';
 import './ImportReview.css';
-import { isFeaturedLeftNote, isPicturesNotFoundNote } from '@shared/post-import-notes';
+import { absentTypes, absentTypesAdvice, absentTypesSaid, isFeaturedLeftNote, isPicturesNotFoundNote } from '@shared/post-import-notes';
 import { lostFiles, lostFilesAdvice } from '@shared/post-import-files';
 import { languageName } from '../lib/language-name';
 
@@ -1234,6 +1234,8 @@ export function PostImportReviewModal({
       taken.add(want);
     }
   const menuPart = (m: PostImportMenu): MenuPart | 'none' => placed.get(m.id) ?? 'none';
+  // The menus' links to post types the export has none of (#6203), by type.
+  const absent = absentTypes(menus.flatMap((m) => m.items.map((it) => it.absentType)));
   const headerMenu = menus.find((m) => menuPart(m) === 'header');
   const footerMenu = menus.find((m) => menuPart(m) === 'footer');
   // The chosen menus whose links to the old site's shop go there (#6177).
@@ -3236,6 +3238,20 @@ export function PostImportReviewModal({
     !blocked && menus.length > 0 && (
       <div key="wp-menus" className="post-import-choice" data-testid="post-import-menus">
         <h4 className="post-import-choice-title">{menus.length === 1 ? 'The WordPress menu' : 'The WordPress menus'}</h4>
+        {absent.length > 0 && (
+          // Links to a post type the export has none of (#6203), by type: what is missing, and how to get an export that has it.
+          <div className="post-import-choice-note" data-testid="post-import-menu-absent-types">
+            <p>{absentTypesSaid(absent)}</p>
+            {absent.length > 1 && (
+              <ul className="import-summary-list">
+                {absent.map((t) => (
+                  <li key={t.type}>{`“${t.type}”, ${t.links === 1 ? 'one link' : `${t.links.toLocaleString()} links`}`}</li>
+                ))}
+              </ul>
+            )}
+            <p>{absentTypesAdvice(absent)}</p>
+          </div>
+        )}
         {menus.map((m, i) => {
           const id = `post-import-wpmenu-${preview.id}-${i}`;
           const at = menuPart(m);

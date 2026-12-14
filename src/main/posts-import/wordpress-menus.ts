@@ -43,6 +43,11 @@ export interface MenuContext {
   why(item: Pick<WordPressItem, 'type' | 'status' | 'password' | 'id'>): string;
   /** The site's own address (`https://example.com/blog`), whose path is its Home: empty when it names none. */
   home: string;
+  /**
+   * The site was read from its export, which has every item of each post type it brings: a type it has none of was left
+   * out of it (#6203). A database or backup is read with some items filtered out, so it never says so.
+   */
+  exported?: boolean;
 }
 
 const plain = (html: string) =>
@@ -139,7 +144,13 @@ export function wordpressMenus(
   for (const m of kept) for (const it of m.items) if (meta(it, '_menu_item_type') === 'post_type') wanted.add(objectId(it));
   for (const m of blocks) for (const l of m.links) if (l.spec?.type === 'post_type') wanted.add(l.spec.objectId);
   const targets = new Map<string, WordPressItem>();
-  if (wanted.size) for (const it of site.items) if (wanted.has(it.id) && !targets.has(it.id)) targets.set(it.id, it);
+  // The post types the site's items have, for naming a type a menu links to that none of them is (#6203).
+  const types = new Set<string>();
+  if (wanted.size)
+    for (const it of site.items) {
+      types.add(it.type);
+      if (wanted.has(it.id) && !targets.has(it.id)) targets.set(it.id, it);
+    }
 
   let origin = '';
   let homePath = '/';
@@ -161,7 +172,7 @@ export function wordpressMenus(
         ? { target: { kind: 'home' as const }, fallback: 'Home' }
         : l.dynamic
           ? { target: { kind: 'lost' as const, why: l.dynamic } }
-          : blockTarget(l.spec!, site, targets, ctx, origin, homePath);
+          : blockTarget(l.spec!, site, targets, types, ctx, origin, homePath);
       return {
         id: l.id,
         ...(l.parent ? { parent: l.parent } : {}),
@@ -179,7 +190,7 @@ export function wordpressMenus(
     const links = ordered.slice(0, MAX_MENU_ITEMS);
     left += ordered.length - links.length;
     const read: SourceMenuItem[] = links.map(({ item, parent }) => {
-      const { target, fallback } = targetOf(classicLink(item), site, targets, ctx, origin, homePath);
+      const { target, fallback } = targetOf(classicLink(item), site, targets, types, ctx, origin, homePath);
       const label = plain(item.title) || fallback || 'Untitled';
       return {
         id: item.id,
@@ -345,13 +356,14 @@ function blockTarget(
   spec: LinkSpec,
   site: WordPressSite,
   targets: ReadonlyMap<string, WordPressItem>,
+  types: ReadonlySet<string>,
   ctx: MenuContext,
   origin: string,
   homePath: string
 ): { target: SourceMenuTarget; fallback?: string } {
-  const found = targetOf(spec, site, targets, ctx, origin, homePath);
+  const found = targetOf(spec, site, targets, types, ctx, origin, homePath);
   if (spec.type !== 'custom' && spec.url && found.target.kind === 'lost' && !found.fallback)
-    return targetOf({ type: 'custom', object: 'custom', objectId: '', url: spec.url }, site, targets, ctx, origin, homePath);
+    return targetOf({ type: 'custom', object: 'custom', objectId: '', url: spec.url }, site, targets, types, ctx, origin, homePath);
   return found;
 }
 
@@ -406,11 +418,28 @@ function inMenuOrder(items: WordPressItem[]): Array<{ item: WordPressItem; paren
   return out;
 }
 
+/** The longest post type named of a link whose target is missing: a type's key is at most 20 characters in WordPress. */
+const TYPE_CHARS = 40;
+
+/**
+ * Why a link to the site's item `id` of type `object` is left out when the source doesn't have that item: named by its
+ * type and ID, so links with no words of their own tell apart, and with `absentType` when an export (`types`, the post
+ * types it has) has no item of that type at all, as one leaves out a type that isn't set to be exported (#6203).
+ */
+function missingTarget(object: string, id: string, types: ReadonlySet<string> | null): SourceMenuTarget {
+  const type = object.slice(0, TYPE_CHARS);
+  if (!type || !/^[\w-]+$/.test(type)) return { kind: 'lost', why: 'what it links to is not in the export' };
+  const which = /^\d+$/.test(id) ? `“${type}” item ${id}` : `a “${type}” item`;
+  if (!types || types.has(object)) return { kind: 'lost', why: `it links to ${which}, which is not in the export` };
+  return { kind: 'lost', why: `it links to ${which}, and the export has no “${type}” items`, absentType: type };
+}
+
 /** Where a menu item goes, and the words a link with none of its own takes (its target's title or name). */
 function targetOf(
   link: LinkSpec,
   site: WordPressSite,
   targets: ReadonlyMap<string, WordPressItem>,
+  types: ReadonlySet<string>,
   ctx: MenuContext,
   origin: string,
   homePath: string
@@ -420,7 +449,7 @@ function targetOf(
     const id = link.objectId;
     const found = targets.get(id);
     const fallback = found ? plain(found.title) : undefined;
-    if (!found) return { target: { kind: 'lost', why: 'what it links to is not in the export' } };
+    if (!found) return { target: missingTarget(object, id, ctx.exported ? types : null) };
     if (found.type === 'attachment')
       return { target: { kind: 'lost', why: 'it links to a media file, which the import doesn’t bring as a page' }, fallback };
     const kind = found.type === 'page' ? 'page' : 'post';

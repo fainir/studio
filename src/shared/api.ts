@@ -3577,8 +3577,11 @@ export interface PostImportMenu {
   name: string;
   locations: string[];
   suggested?: 'header' | 'footer';
-  /** Each link, with `to` where one that stays goes on the website (#6220): a page's or entry's route, or its address. */
-  items: Array<{ label: string; depth: number; newTab?: true; left?: string; to?: string }>;
+  /**
+   * Each link, with `to` where one that stays goes on the website (#6220): a page's or entry's route, or its address.
+   * `absentType`: one left out because it went to an item of that post type, which the export has none of (#6203).
+   */
+  items: Array<{ label: string; depth: number; newTab?: true; left?: string; to?: string; absentType?: string }>;
   header: PostImportMenuPart;
   footer: PostImportMenuPart;
   /**

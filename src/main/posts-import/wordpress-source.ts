@@ -1046,7 +1046,8 @@ export async function wordpressSource(
         return part ? { kind: 'post', key: part.key } : byPath.get(path);
       },
       why,
-      home: site.home
+      home: site.home,
+      exported: readFrom === 'export'
     },
     navigation.filter((n) => n.status === 'publish')
   );
