@@ -1542,7 +1542,6 @@ describe('the language a page declares (#5980)', () => {
     write(root, 'es/index.html', page('<html lang="es">', 'Talleres de cerámica', alternates));
     write(root, 'capitals.html', page('<html lang="EN">', 'Capitals'));
     write(root, 'british.html', page('<html lang="en-gb">', 'British'));
-    write(root, 'american.html', page('<html lang="en-US">', 'American'));
     write(root, 'none.html', page('<html>', 'No language'));
     write(root, 'empty.html', page('<html lang="  ">', 'Empty'));
     write(root, 'bad.html', page('<!-- <html lang="fr"> --><html lang="en_US">', 'Underscored'));
@@ -1552,16 +1551,15 @@ describe('the language a page declares (#5980)', () => {
   const planned = async (root: string, state: ProjectState, frontPage?: 'home' | 'replace') =>
     selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-14', { frontPage }), 'skip');
 
-  it('keeps a language of its own on its page, inherits the website’s usual one, and links no translations', async () => {
+  it('keeps a language of its own on its page, inherits a regional form of the site’s, and links no translations', async () => {
     const root = school();
     const state = createStarterState('blank', 'Pottery', false);
     const plan = await planned(root, state, 'home');
     const after = commit(state, plan);
     const home = after.pages[after.site.homePageId];
-    // Its usual British English is this English site's own language, not a second one.
+    // Its British English is this English site's own language, not a second one.
     expect(home.language).toBeUndefined();
     expect(after.pages[idOf(root, 'british.html')].language).toBeUndefined();
-    expect(after.pages[idOf(root, 'american.html')].language).toBe('en-US');
     expect(after.pages[idOf(root, 'es/index.html')]).toMatchObject({ route: '/es/', language: 'es' });
     expect(after.pages[idOf(root, 'commented.html')].language).toBe('ar');
     for (const rel of ['capitals.html', 'none.html', 'empty.html', 'bad.html'])
@@ -1581,21 +1579,24 @@ describe('the language a page declares (#5980)', () => {
       routeLanguages(after)
         .map(([, language]) => language)
         .sort()
-    ).toEqual(['ar', 'en-US', 'es']);
+    ).toEqual(['ar', 'es']);
   });
 
-  it('keeps a regional language the website doesn’t show to be its usual one, or that runs another way', async () => {
-    const punjabi = applyOperations(createStarterState('blank', 'Pottery', false), [{ type: 'site.update', language: 'pa' }]).state;
-    for (const home of ['<html>', '<html lang="pa-PK">']) {
-      const root = school(home);
-      write(root, 'lahore.html', page('<html lang="pa-PK">', 'Lahore'));
-      const lahore = (await planned(root, punjabi)).pages.find((p) => p.from === 'lahore.html')!;
-      expect(lahore.language, home).toBe('pa-PK');
-    }
-    // With no language on its front page, a website has none that is usual: each page keeps what it says.
+  it('keeps a region where it tells pages apart, or writes the other way', async () => {
     const state = createStarterState('blank', 'Pottery', false);
-    const untagged = await planned(school('<html>'), state);
-    expect(untagged.pages.find((p) => p.from === 'british.html')!.language).toBe('en-gb');
+    // Two Englishes on one website are each kept.
+    const two = school();
+    write(two, 'american.html', page('<html lang="en-US">', 'American'));
+    const plan = await planned(two, state);
+    const of = (from: string) => plan.pages.find((p) => p.from === from)!.language;
+    expect([of('index.html'), of('british.html'), of('american.html')]).toEqual(['en-GB', 'en-gb', 'en-US']);
+    // One English on every page but an untagged front page is the site's own.
+    const one = await planned(school('<html>'), state);
+    expect(one.pages.find((p) => p.from === 'british.html')!.language).toBeUndefined();
+    // Punjabi as written in Pakistan runs right to left, so it is not the site's Punjabi.
+    const punjabi = applyOperations(state, [{ type: 'site.update', language: 'pa' }]).state;
+    const root = school('<html lang="pa-PK">');
+    expect((await planned(root, punjabi)).pages.find((p) => p.from === 'index.html')!.language).toBe('pa-PK');
   });
 
   it('leaves the language Home has while it keeps its sections or translations, and says so', async () => {
