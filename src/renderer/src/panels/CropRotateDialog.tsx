@@ -325,10 +325,7 @@ export function CropRotateDialog({
       const at = roundRect(c, turned);
       let next: CropRect;
       if (field === 'x' || field === 'y') {
-        // Moved from the place shown, its size keeping the fraction a held shape gave it.
-        const from = { ...at, width: c.width, height: c.height };
-        next =
-          field === 'x' ? dragRect(from, 'move', value - at.x, 0, turned, ratio) : dragRect(from, 'move', 0, value - at.y, turned, ratio);
+        next = field === 'x' ? dragRect(at, 'move', value - at.x, 0, turned, ratio) : dragRect(at, 'move', 0, value - at.y, turned, ratio);
         framed.current = reframed(base, at, next, true, turned);
         return next;
       } else {

@@ -88,12 +88,14 @@ const sameRect = (a: CropRect, b: CropRect) => a.x === b.x && a.y === b.y && a.w
 
 /**
  * A crop held inside the picture and to whole pixels, each side at least one pixel and at most the picture's. Its size
- * is rounded first, then its place, so moving a crop never changes its size.
+ * is rounded first, then its place, so moving a crop never changes its size. A half the arithmetic left a hair short
+ * (48.49999999999999) still rounds up, so fitting the same shape again gives the same pixels.
  */
 export function roundRect(r: CropRect, bounds: Size): CropRect {
+  const round = (n: number) => Math.round(n + 1e-6);
   const axis = (at: number, length: number, limit: number) => {
-    const size = Math.min(Math.max(1, Math.round(length)), Math.max(1, limit));
-    return [Math.min(Math.max(0, Math.round(at)), Math.max(0, limit - size)), size] as const;
+    const size = Math.min(Math.max(1, round(length)), Math.max(1, limit));
+    return [Math.min(Math.max(0, round(at)), Math.max(0, limit - size)), size] as const;
   };
   const [x, width] = axis(r.x, r.width, bounds.width);
   const [y, height] = axis(r.y, r.height, bounds.height);

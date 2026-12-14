@@ -85,6 +85,13 @@ describe('image edit geometry (#1932)', () => {
   });
 
   it('rounds a crop to whole pixels inside the picture', () => {
+    // A half that the arithmetic left a hair short is still a half.
+    expect(roundRect({ x: 127.49999999999999, y: 3, width: 65, height: 48.49999999999999 }, { width: 900, height: 900 })).toEqual({
+      x: 128,
+      y: 3,
+      width: 65,
+      height: 49
+    });
     expect(roundRect({ x: -3.2, y: 10.4, width: 100.6, height: 20.5 }, { width: 90, height: 40 })).toEqual({
       x: 0,
       y: 10,

@@ -639,18 +639,28 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
       expect(await fields()).toEqual([64, 64, x, y]);
     });
 
-    it('keeps a held shape whole through a typed place, a rotation and a nudge at the picture’s edge', async () => {
+    it('keeps a held shape whole through a rotation and a nudge at the picture’s edge', async () => {
       await open(photo({ width: 1536, height: 864 }));
       await page.getByRole('radio', { name: '16:9' }).click();
       await set(/^Width/, 38);
-      await set(/^Top/, 0);
-      await set(/^Left/, 1);
+      expect(await fields()).toEqual([38, 21, 0, 0]);
       await page.getByRole('button', { name: 'Rotate right' }).click();
       expect((await fields()).slice(0, 3)).toEqual([21, 38, 843]);
       // Nothing is left to grow into: pulled out, the corner stays, and takes no row away.
       await page.getByRole('button', { name: 'Bottom right corner' }).focus();
       await page.keyboard.press('ArrowDown');
       expect((await fields()).slice(0, 2)).toEqual([21, 38]);
+    });
+
+    it('moves a held shape typed against the edge at the first press', async () => {
+      await open(photo({ width: 1536, height: 864 }));
+      await page.getByRole('radio', { name: '4:3' }).click();
+      await set(/^Width/, 22);
+      await set(/^Top/, 864);
+      expect((await fields())[3]).toBe(847);
+      await page.getByRole('group', { name: 'Crop frame' }).focus();
+      await page.keyboard.press('ArrowUp');
+      expect((await fields())[3]).toBe(846);
     });
 
     it('keeps the crop where it is when its shape is picked again after a rotation', async () => {
