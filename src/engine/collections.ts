@@ -553,12 +553,18 @@ function keepArchiveAddresses(
     const folder = /^([a-z0-9-]+)\//.exec(rest.toLowerCase())?.[1];
     return folder !== undefined && folder !== 'page' && !folders.includes(folder);
   };
-  // An address a page of the archive had as it moved follows that page, as any delivered address does: an old address
-  // kept there behind it for a term that had it before (#5734) gives way, whatever the website served there since.
+  // An address an export delivered for the archive, with a page of it there as it moved, follows that page, as any
+  // delivered address does: an old address kept there behind it for a term that had it before (#5734) gives way.
   const shown = new Set(before.filter((p) => !p.authorId).map((p) => p.route.toLowerCase()));
   const list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (r?.archiveOf !== collectionId || typeof r.to !== 'string') return [r];
-    if (typeof r.from === 'string' && shown.has(r.from.toLowerCase()) && isTermArchiveAddress(from, r.from, read)) return [];
+    if (
+      typeof r.from === 'string' &&
+      shown.has(r.from.toLowerCase()) &&
+      isTermArchiveAddress(from, r.from, read) &&
+      publishedArchiveAt(state, r.from) === collectionId
+    )
+      return [];
     // One leading to a page of the archive at the old address, or kept at one while the archive was off there. Its
     // query and section go with it.
     const target = splitRedirectTarget(r.to);
@@ -1538,6 +1544,27 @@ export function collectionUpdate(
       // Old addresses of its own archive pages there (kept when it moved away and the grouping went) are taken back.
       if (added.length) releaseArchiveAddresses(state, c.settings.id, c.settings.route, archiveFolders({ taxonomies }), added);
       refuseFolderClash(state, c.settings.route, c.settings.id, added, 'Choose another ID for the grouping, or move that first.', false);
+    }
+    // A grouping it no longer has takes its terms' archives with it: an old address kept from one of its terms' to
+    // another's (a rename's, #5734) leads nowhere now, and two that swapped would lead round into each other.
+    if (op.taxonomies !== undefined) {
+      const left = new Set(archiveFolders({ taxonomies }));
+      const removed = archiveFolders(c.settings).filter((f) => !left.has(f));
+      const prefixes = [was.route, c.settings.route].filter((p): p is string => typeof p === 'string');
+      const inside = (route: string) =>
+        prefixes.find((p) => removed.some((f) => route.toLowerCase().startsWith(`${p}${f}/`.toLowerCase())));
+      const kept = keptAddresses(state);
+      const list = kept.filter(
+        (r) =>
+          !(
+            r?.archiveOf === c.settings.id &&
+            typeof r.from === 'string' &&
+            typeof r.to === 'string' &&
+            inside(r.from) !== undefined &&
+            inside(r.from) === inside(splitRedirectTarget(r.to).path)
+          )
+      );
+      if (removed.length && list.length !== kept.length) setKeptAddresses(state, list);
     }
     // Read against the groupings it will have: a default's text may link to a term this very change adds (#2278).
     const had = c.settings.taxonomies;

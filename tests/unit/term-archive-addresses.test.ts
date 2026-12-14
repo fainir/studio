@@ -414,8 +414,69 @@ describe("a renamed term's archive", () => {
         tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } }
       }
     } as EditOperation);
+    // Their archives went with the grouping, and so did the old addresses kept from one to the other.
+    expect((removed.site.redirects ?? []).filter((r) => r.from.startsWith('/journal/topics/'))).toEqual([]);
     expect(resolveRedirects(removed, 'website').problems.filter((p) => p.kind === 'loop' || p.kind === 'self')).toEqual([]);
     expect(validateState(removed).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
+    // Nor once the collection moves after.
+    const moved = run(removed, { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation);
+    expect(validateState(moved).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
+  });
+
+  it('follows an old address kept in the folder of a grouping since removed on, as any other', () => {
+    const s = run(
+      journal(),
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        taxonomies: {
+          categories: { label: 'Categories', terms: { news: { label: 'News' } } },
+          tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } },
+          topics: { label: 'Topics', terms: { craft: { label: 'Craft' } } }
+        }
+      } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_one', terms: { topics: ['craft'] } } as EditOperation
+    );
+    const moved = run(
+      exported(s),
+      { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation,
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        taxonomies: {
+          categories: { label: 'Categories', terms: { news: { label: 'News' } } },
+          tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } }
+        }
+      } as EditOperation
+    );
+    expect(moved.site.redirects).toEqual(
+      expect.arrayContaining([{ from: '/journal/topics/craft/', to: '/notes/topics/craft/', archiveOf: 'posts' }])
+    );
+    // One the collection keeps there now (as an import of old addresses adds) is followed on.
+    const chained = structuredClone(moved);
+    chained.site.redirects = [...chained.site.redirects!, { from: '/notes/topics/craft/', to: '/notes/', archiveOf: 'posts' }];
+    expect(sent(chained)['/journal/topics/craft/']).toBe('/notes/');
+  });
+
+  it('keeps an old address kept by hand where a new term’s archive is when the collection moves, until an export delivers it', () => {
+    const books = run(
+      journal(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Books' } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_one', terms: { tags: ['books'] } } as EditOperation
+    );
+    const repaired = run(exported(books), {
+      type: 'redirect.add',
+      from: '/journal/tag/retired/',
+      to: '/journal/tag/books/'
+    } as EditOperation);
+    // Retired then made with a published post, and the collection moved before any export has its archive there.
+    const moved = run(
+      exported(repaired),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Retired' } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', terms: { tags: ['retired'] } } as EditOperation,
+      { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation
+    );
+    expect(sent(moved)['/journal/tag/retired/']).toBe('/notes/tag/books/');
   });
 
   it('keeps the addresses when renamed while the term archives are off, working once they are on', () => {

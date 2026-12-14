@@ -18,7 +18,7 @@
  * the whole way temporary.
  */
 import { archivePages, authorArchiveAwaiter, isTermArchiveAddress, termArchiveAwaiter } from './archives';
-import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
+import { archiveFolders, isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, readablePath, validateRoute, validateSegment } from './routes';
 import { RSS_HREF, siteFeedGap } from './rss-files';
 import { publicUrl, siteMount } from './public-url';
@@ -317,13 +317,9 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   let awaited: ReturnType<typeof termArchiveAwaiter> | undefined;
   // An author's archive that waits for a published post crediting them (#4339), the same way.
   let awaitedAuthor: ReturnType<typeof authorArchiveAwaiter> | undefined;
-  // Whether an address has the shape of a term's archive page of a collection's, in any folder (one of a grouping
-  // since removed included): see step.
   const termAddressOf = (collectionId: string, at: string) => {
-    const prefix = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId]?.settings?.route : undefined;
-    if (typeof prefix !== 'string' || !at.startsWith(prefix.toLowerCase())) return false;
-    const folder = /^([a-z0-9-]+)\//.exec(at.slice(prefix.length))?.[1];
-    return folder !== undefined && isTermArchiveAddress(prefix, at, [folder]);
+    const settings = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId]?.settings : undefined;
+    return typeof settings?.route === 'string' && isTermArchiveAddress(settings.route, at, archiveFolders(settings));
   };
   const awaitsArchive = (collectionId: string, at: string, from: string) =>
     !!(awaited ??= termArchiveAwaiter(state))(collectionId, at, from) ||
