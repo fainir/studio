@@ -1,4 +1,5 @@
 /** Component operations (`component.*`) and storefront templates (`storefront.*`). */
+import { freePropLabel } from '@shared/prop-labels';
 import { presetLinksRefused } from '@shared/element-presets';
 import { withProp } from '@shared/bindings';
 import {
@@ -385,6 +386,13 @@ export function createFromNode(state: ProjectState, op: Op<'component.createFrom
     const key = propName(`${words}Link`);
     properties[key] = { type: 'link', label: `${titleCase(words)} link`, default: clone(n.link) };
     n.link = { $prop: key };
+  }
+  // Two linked headings, or a hoisted property and a new one, would read the same in each placement's Content (#5899):
+  // each label after the first that reads like an earlier one takes the next free number.
+  const labelled: Record<string, { label: string }> = {};
+  for (const [name, schema] of Object.entries(properties)) {
+    schema.label = freePropLabel(labelled, schema.label);
+    labelled[name] = schema;
   }
   const def: ComponentDefinition = {
     schemaVersion: SCHEMA_VERSION,

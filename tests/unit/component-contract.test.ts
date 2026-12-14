@@ -33,10 +33,13 @@ import {
   setRequiredOp,
   defaultVariantOp,
   exposePartOp,
+  freePropLabel,
   liveStyleTarget,
   movePropOp,
   newPropSchema,
   placementOrder,
+  propLabelClash,
+  propLabelProblem,
   propertyUses,
   removeVariantOp,
   renamePartOp,
@@ -227,7 +230,7 @@ describe('making a field of the design one each placement fills in', () => {
 
   it('leaves a field a property or list item already fills in alone', () => {
     const hero = forked('hero.split');
-    expect(bindNewProperty(hero.s, hero.def(hero.s), hero.def(hero.s).tree!.nodes.heading, 'text', 'Heading')).toBeNull();
+    expect(bindNewProperty(hero.s, hero.def(hero.s), hero.def(hero.s).tree!.nodes.heading, 'text', 'Opening hours')).toBeNull();
     const grid = forked('features.grid');
     const g = grid.def(grid.s);
     expect(bindNewProperty(grid.s, g, g.tree!.nodes['card-icon'], 'icon', 'Icon')).toBeNull();
@@ -239,7 +242,7 @@ describe('making a field of the design one each placement fills in', () => {
     const def = h.def(s);
     for (let i = Object.keys(def.properties).length; i < 60; i++)
       def.properties[`extra${i}`] = { type: 'string', label: `Extra ${i}`, default: '' };
-    expect(bindNewProperty(s, def, h.node(s, 'n_head01'), 'text', 'Heading')).toBeNull();
+    expect(bindNewProperty(s, def, h.node(s, 'n_head01'), 'text', 'Opening hours')).toBeNull();
   });
 
   it('is one undo step', async () => {
@@ -248,7 +251,7 @@ describe('making a field of the design one each placement fills in', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, h.s);
     try {
-      const plan = bindNewProperty(session.state, h.def(session.state), h.node(session.state, 'n_head01'), 'text', 'Heading')!;
+      const plan = bindNewProperty(session.state, h.def(session.state), h.node(session.state, 'n_head01'), 'text', 'Summer hours')!;
       const res = await session.apply({ operations: plan.operations }, { label: 'Fill in heading text on each placement', source: 'user' });
       expect(res.ok).toBe(true);
       expect(h.def(session.state).properties[plan.prop]).toBeTruthy();
@@ -312,7 +315,7 @@ describe('showing an existing property, and making a field the same everywhere a
     expect((h.node(t, 'n_head01') as TextNode).text).toEqual({ $prop: 'cta', field: 'label' });
     expect(errors(t)).toEqual([]);
     // A field one object field fills in is not fixed in the design either.
-    expect(bindNewProperty(t, h.def(t), h.node(t, 'n_head01'), 'text', 'Heading')).toBeNull();
+    expect(bindNewProperty(t, h.def(t), h.node(t, 'n_head01'), 'text', 'Opening hours')).toBeNull();
   });
 
   it('makes a bound field show its property’s default in every placement, and keeps the property and placement values', () => {
@@ -333,6 +336,143 @@ describe('showing an existing property, and making a field the same everywhere a
     s = apply(s, [bindExistingOp(hero.def(s), 'heading', 'text', { $prop: 'heading' })]);
     expect((hero.def(s).tree!.nodes.heading as TextNode).text).toEqual({ $prop: 'heading' });
     expect(errors(s)).toEqual([]);
+  });
+});
+
+describe('property names authors can tell apart (#5899)', () => {
+  it('refuses a new property named like one the component has, and offers that property to show instead', () => {
+    const h = heroWithFixedContent();
+    const s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    const def = h.def(s);
+    const hours = Object.keys(def.properties).find((k) => def.properties[k].label === 'Opening hours')!;
+    // The button's caption, typed with the heading's name in another case and with spaces around it.
+    for (const typed of ['Opening hours', '  opening HOURS ', 'OPENING HOURS']) {
+      expect(propLabelClash(def, typed)).toBe(hours);
+      expect(propLabelProblem(def, typed)).toMatch(/already has a property called “Opening hours”/);
+      expect(bindNewProperty(s, def, h.node(s, 'n_btn001'), 'label', typed)).toBeNull();
+    }
+    // The heading's property is the one the form offers to show in the caption instead.
+    expect(bindChoices(s, def, h.node(s, 'n_btn001'), 'label').find((c) => c.binding.$prop === hours)).toMatchObject({
+      binding: { $prop: hours },
+      label: 'Opening hours'
+    });
+    // The suggested name is still free, and so is any other.
+    expect(propLabelClash(def, suggestedPropLabel(def, h.node(s, 'n_btn001'), 'label'))).toBeNull();
+    expect(bindNewProperty(s, def, h.node(s, 'n_btn001'), 'label', 'Opening hours 2')).not.toBeNull();
+    expect(propLabelProblem(def, '')).toBeNull();
+  });
+
+  it('refuses renaming a property to another’s name, and suggests a free one', () => {
+    const h = heroWithFixedContent();
+    let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    s = apply(s, bindNewProperty(s, h.def(s), h.node(s, 'n_btn001'), 'label', 'Caption')!.operations);
+    const def = h.def(s);
+    const caption = Object.keys(def.properties).find((k) => def.properties[k].label === 'Caption')!;
+    expect(renamePropOp(def, caption, 'opening hours')).toBeNull();
+    expect(propLabelProblem(def, ' Opening hours', caption)).not.toBeNull();
+    expect(freePropLabel(def, 'Opening hours', caption)).toBe('Opening hours 2');
+    // A property keeps its own name in another case: it reads the same as itself.
+    expect(propLabelProblem(def, 'caption', caption)).toBeNull();
+    expect(renamePropOp(def, caption, 'caption')).not.toBeNull();
+    const t = apply(s, [renamePropOp(def, caption, 'Opening hours 2')!]);
+    const labels = Object.values(h.def(t).properties).map((p) => p.label.trim().toLowerCase());
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it('is refused by the engine too, whoever sends it, while a code component keeps the labels its source gives', () => {
+    const h = heroWithFixedContent();
+    const s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    const def = h.def(s);
+    const hours = Object.keys(def.properties).find((k) => def.properties[k].label === 'Opening hours')!;
+    const add = (label: string) =>
+      applyOperations(s, [
+        { type: 'component.setPropSchema', definitionId: h.defId, prop: 'caption', schema: { type: 'string', label, default: '' } }
+      ]);
+    expect(() => add('opening  HOURS')).toThrow(/already has a property called "Opening hours"/);
+    expect(add('Caption').state.components[h.defId].properties.caption.label).toBe('Caption');
+    // A rename that changes only the label, to another property's: refused, naming the property it would be mistaken for.
+    const other = Object.keys(def.properties).find((k) => k !== hours)!;
+    const rename = (label: string) =>
+      applyOperations(s, [
+        {
+          type: 'component.setPropSchema',
+          definitionId: h.defId,
+          prop: other,
+          schema: { ...(def.properties[other] as unknown as Record<string, unknown>), label }
+        }
+      ]);
+    expect(() => rename(' Opening hours ')).toThrow(new RegExp(`\\("${hours}"\\)`));
+    // A property renamed to its own label in other capitals is not mistaken for itself.
+    expect(applyOperations(s, [renamePropOp(def, hours, 'OPENING HOURS')!]).state.components[h.defId].properties[hours].label).toBe(
+      'OPENING HOURS'
+    );
+  });
+
+  it('checks only a label that changes, so two labels saved alike never block other edits', () => {
+    const h = heroWithFixedContent();
+    let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    s = apply(s, bindNewProperty(s, h.def(s), h.node(s, 'n_btn001'), 'label', 'Caption')!.operations);
+    const t = structuredClone(s);
+    const props = h.def(t).properties;
+    const caption = Object.keys(props).find((k) => props[k].label === 'Caption')!;
+    props[caption].label = 'Opening hours'; // written into the project's files by hand
+    const write = (schema: Record<string, unknown>) =>
+      applyOperations(t, [{ type: 'component.setPropSchema', definitionId: h.defId, prop: caption, schema }]);
+    const stored = props[caption] as unknown as Record<string, unknown>;
+    expect(() => write({ ...stored, required: true })).not.toThrow();
+    expect(() => write({ ...stored })).not.toThrow();
+    // Changing it to another label that reads the same is still refused; a free one is taken.
+    expect(() => write({ ...stored, label: 'opening hours' })).toThrow(/already has a property called/);
+    expect(write({ ...stored, label: 'Caption' }).state.components[h.defId].properties[caption].label).toBe('Caption');
+  });
+
+  it('gives a component made from a selection one label per property, and lets each be edited', () => {
+    let s = createStarterState('blank', 'Test Studio', false);
+    const o = pageOwner(s);
+    s = applyOperations(s, [{ type: 'node.insert', owner: o, parentId: null, index: 0, primitive: 'stack' }]).state;
+    const stack = home(s).rootIds[0];
+    s = applyOperations(s, [
+      { type: 'node.insert', owner: o, parentId: stack, primitive: 'heading', text: 'Rooms', newNodeId: 'n_h1' },
+      { type: 'node.insert', owner: o, parentId: stack, primitive: 'heading', text: 'Rates', newNodeId: 'n_h2' }
+    ]).state;
+    // Two headings whose words link somewhere: each becomes a "Heading link" property.
+    for (const id of ['n_h1', 'n_h2']) (home(s).nodes[id] as TextNode).link = { type: 'url', target: `https://example.com/${id}` };
+    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: o, nodeId: stack, name: 'Rooms' }]);
+    const def = made.state.components[made.results[0].definitionId as string];
+    const labels = Object.values(def.properties).map((p) => p.label.trim().toLowerCase());
+    expect(labels).toContain('heading link');
+    expect(labels).toContain('heading link 2');
+    expect(new Set(labels).size).toBe(labels.length);
+    // A full schema write keeps working for every property.
+    for (const [prop, schema] of Object.entries(def.properties))
+      expect(() =>
+        applyOperations(made.state, [
+          {
+            type: 'component.setPropSchema',
+            definitionId: def.id,
+            prop,
+            schema: { ...(schema as unknown as Record<string, unknown>), required: true }
+          }
+        ])
+      ).not.toThrow();
+  });
+
+  it('keeps the menu that shows an existing property free of labels that read the same', () => {
+    const h = heroWithFixedContent();
+    let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    // Every new property the form suggests or is typed, for every field, takes a name no other goes by.
+    for (const [id, field] of [
+      ['n_btn001', 'label'],
+      ['n_para01', 'text']
+    ] as const) {
+      const node = h.node(s, id);
+      expect(bindNewProperty(s, h.def(s), node, field, 'Opening hours')).toBeNull();
+      s = apply(s, bindNewProperty(s, h.def(s), node, field, suggestedPropLabel(h.def(s), node, field))!.operations);
+    }
+    const offered = bindChoices(s, h.def(s), h.node(s, 'n_head01'), 'link').map((c) => c.label.trim().toLowerCase());
+    const texts = bindChoices(s, h.def(s), h.node(s, 'n_btn001'), 'label').map((c) => c.label.trim().toLowerCase());
+    expect(new Set(offered).size).toBe(offered.length);
+    expect(new Set(texts).size).toBe(texts.length);
   });
 });
 

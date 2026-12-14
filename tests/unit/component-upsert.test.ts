@@ -259,6 +259,14 @@ describe('component.upsert: building a managed component in one operation (#358)
     ).toThrow(/cannot be a node ID/);
   });
 
+  it('refuses a design whose properties read the same to the people who fill them in (#5899)', () => {
+    const blank = createStarterState('blank', 'Expo', false);
+    const op = pricing();
+    const twin = { ...op, properties: { ...op.properties, title: { type: 'string', label: ' heading', default: 'Plans' } } };
+    expect(() => applyOperations(blank, [twin])).toThrow(/already has a property called "Heading" \("heading"\)/);
+    expect(() => applyOperations(blank, [op])).not.toThrow();
+  });
+
   it('takes no styles on a list or a slot, which render no element of their own (#3091)', () => {
     const op = pricing();
     for (const id of ['plans', 'notes']) {
@@ -674,7 +682,7 @@ describe('component.upsert: building a managed component in one operation (#358)
     });
     // The card now repeats over "offers": the styles set for one plan are no item's of that list.
     const next = pricing({ definitionId: id });
-    next.properties = { ...next.properties, offers: next.properties.plans };
+    next.properties = { ...next.properties, offers: { ...(next.properties.plans as Record<string, unknown>), label: 'Offers' } };
     next.nodes = next.nodes.map((n) => (n.id === 'plans' ? { ...n, list: 'offers' } : n));
     const after = applyOperations(st, [next]).state;
     const inst = after.pages[home.id].nodes[nodeId] as InstanceNode;

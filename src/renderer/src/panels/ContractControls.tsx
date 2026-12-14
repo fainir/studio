@@ -16,7 +16,7 @@ import { instancesOf } from '@engine/tree';
 import { slotAccepts, slotDeclProblem } from '@engine/slots';
 import { applyOps, claimRefusals, confirmDialog, getState, setState, toast, useStore } from '../store';
 import { isRequiredRefusal } from '@shared/required';
-import { Disclosure, DraftInput, Facts, Field, Section, Segmented, Switch } from '../components/ui';
+import { Disclosure, DraftInput, Facts, Field, Section, Segmented, Switch, type DraftHandle, type DraftProblem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { DefaultTableField } from './DefaultTableField';
 import { PropRulesEditor, type PropRulesPatch } from './PropRulesEditor';
@@ -53,6 +53,9 @@ import {
   canExposePart,
   exposableTable,
   exposeTableProperty,
+  freePropLabel,
+  propLabelClash,
+  propLabelProblem,
   suggestedTableLabel,
   canRequire,
   isRequired,
@@ -129,10 +132,20 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
   const what = `${nodeName(node)} ${FIELD_WORDS[field]}`;
   const choices = bindChoices(state, def, node, field);
   const full = Object.keys(def.properties).length >= MAX_PROPERTIES;
+  // A name another property goes by is refused (#5899): when the field can show that property, it is offered
+  // instead; otherwise the next free name is.
+  const clash = full ? null : propLabelClash(def, label);
+  const reuse = clash ? choices.find((c) => c.binding.$prop === clash && c.binding.field === undefined) : undefined;
+  const taken = !clash
+    ? null
+    : reuse
+      ? `${def.name} already has a property called “${reuse.label.trim()}”. Show it here, or give this one another name.`
+      : propLabelProblem(def, label);
+  const free = clash && !reuse ? freePropLabel(def, label) : null;
   const create = async () => {
     const now = current(def.id, node.id);
     // Planned only while the field is still fixed in the design, as the form said.
-    if (!now || contentNow(now.def, now.node, field)?.source !== 'design') return;
+    if (!now || contentNow(now.def, now.node, field)?.source !== 'design' || propLabelClash(now.def, label)) return;
     const plan = bindNewProperty(now.snap.state, now.def, now.node!, field, label);
     if (!plan) return;
     if (await apply(plan.operations, `Fill in ${what.toLowerCase()} on each placement`, now.snap)) setOpen(false);
@@ -223,7 +236,7 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
           {def.name} has {MAX_PROPERTIES} properties, the most it can have. Remove one, or show one it has.
         </p>
       ) : (
-        <Field label="Property name">
+        <Field label="Property name" error={taken} controlId={`${id}-name`}>
           <input
             className="input"
             value={label}
@@ -236,8 +249,23 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
       )}
       <div className="contract-actions">
         {!full && (
-          <button className="btn btn-sm btn-primary" onClick={() => void create()}>
+          <button
+            className="btn btn-sm btn-primary"
+            aria-disabled={!!taken || undefined}
+            aria-describedby={taken ? `${id}-name-note` : undefined}
+            onClick={() => void create()}
+          >
             Add property
+          </button>
+        )}
+        {reuse && (
+          <button className="btn btn-sm" onClick={() => void use(choiceKey(reuse))}>
+            Show “{reuse.label.trim()}” here
+          </button>
+        )}
+        {free && (
+          <button className="btn btn-sm" onClick={() => setLabel(free)}>
+            Use “{free}”
           </button>
         )}
         <button className="btn btn-sm" onClick={() => setOpen(false)}>
@@ -264,10 +292,12 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
   if (!state || readOnly || !schema) return null;
   const full = Object.keys(def.properties).length >= MAX_PROPERTIES;
   const what = `${nodeName(node)} ${schema.label.toLowerCase()}`;
+  const taken = full ? null : propLabelProblem(def, label);
+  const free = taken ? freePropLabel(def, label) : null;
   const create = async () => {
     const now = current(def.id, node.id);
     // Planned only while the placement still holds the table itself, as the form said.
-    if (!now?.node) return;
+    if (!now?.node || propLabelClash(now.def, label)) return;
     const plan = exposeTableProperty(now.snap.state, now.def, now.node, prop, label);
     if (!plan) return;
     if (await apply(plan.operations, `Fill in ${what} on each placement`, now.snap)) setOpen(false);
@@ -297,7 +327,7 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
           {def.name} has {MAX_PROPERTIES} properties, the most it can have. Remove one first.
         </p>
       ) : (
-        <Field label="Property name">
+        <Field label="Property name" error={taken} controlId={`${id}-name`}>
           <input
             className="input"
             value={label}
@@ -310,8 +340,18 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
       )}
       <div className="contract-actions">
         {!full && (
-          <button className="btn btn-sm btn-primary" onClick={() => void create()}>
+          <button
+            className="btn btn-sm btn-primary"
+            aria-disabled={!!taken || undefined}
+            aria-describedby={taken ? `${id}-name-note` : undefined}
+            onClick={() => void create()}
+          >
             Add property
+          </button>
+        )}
+        {free && (
+          <button className="btn btn-sm" onClick={() => setLabel(free)}>
+            Use “{free}”
           </button>
         )}
         <button className="btn btn-sm" onClick={() => setOpen(false)}>
@@ -547,19 +587,7 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
               <li key={prop} className="contract-item" data-prop={prop}>
                 <div className="contract-row">
                   <div className="contract-row-main">
-                    <DraftInput
-                      className="input sm"
-                      value={schema.label}
-                      limit={PROPERTY_MAX}
-                      quietCount
-                      ariaLabel={`Name of the ${schema.label} property`}
-                      onCommit={(v) => {
-                        if (!v.trim()) return false;
-                        const now = current(def.id);
-                        const op = now && renamePropOp(now.def, prop, v);
-                        if (op) void apply([op], `Rename ${schema.label} property`, now.snap);
-                      }}
-                    />
+                    <PropLabelInput def={def} prop={prop} label={schema.label} />
                   </div>
                   <RowActions label={`Actions for ${schema.label}`}>
                     <Tooltip label="Move up">
@@ -778,6 +806,57 @@ export const styleVariant = (def: ComponentDefinition, target: StyleTarget) =>
  * A row's action buttons as one Tab stop: the arrow keys (and Home, End) move between them, unavailable ones included
  * so their reasons can be heard, and Tab goes on to the next row's name. The buttons keep their own names.
  */
+/**
+ * A property's name in the component's list of them. A name another property goes by is refused, kept here unsaved
+ * with the reason beside it, and the next free name offered (#5899).
+ */
+function PropLabelInput({ def, prop, label }: { def: ComponentDefinition; prop: string; label: string }) {
+  const [problem, setProblem] = useState<DraftProblem | null>(null);
+  const handle = useRef<DraftHandle | null>(null);
+  const problemId = useId();
+  const fix = problem?.suggestion;
+  return (
+    <>
+      <DraftInput
+        className="input sm"
+        value={label}
+        limit={PROPERTY_MAX}
+        quietCount
+        ariaLabel={`Name of the ${label} property`}
+        handle={handle}
+        check={(v) => {
+          const taken = propLabelProblem(def, v, prop);
+          if (!taken) return null;
+          const free = freePropLabel(def, v, prop);
+          return { message: taken, suggestion: free, fix: `Use “${free}”` };
+        }}
+        onProblem={setProblem}
+        aria-invalid={problem ? true : undefined}
+        aria-describedby={problem ? problemId : undefined}
+        onCommit={(v) => {
+          if (!v.trim()) return false;
+          const now = current(def.id);
+          if (!now || propLabelClash(now.def, v, prop)) return false;
+          const op = renamePropOp(now.def, prop, v);
+          if (op) void apply([op], `Rename ${label} property`, now.snap);
+        }}
+      />
+      {problem && (
+        <div className="field-error" id={problemId}>
+          <span role="alert">
+            {problem.message} <span className="field-saved">Not saved.</span>
+          </span>
+          {fix && (
+            <button type="button" className="link-btn field-fix" onClick={() => handle.current?.commit(fix)}>
+              {problem.fix}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 function RowActions({ label, children }: { label: string; children: ReactNode }) {
   const [at, setAt] = useState(0);
   const ref = useRef<HTMLDivElement>(null);

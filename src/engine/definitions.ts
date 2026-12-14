@@ -25,6 +25,7 @@ import type {
 } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
+import { propLabelClash } from '@shared/prop-labels';
 import { isDateFieldValue } from '@shared/dates';
 import {
   repeatProp,
@@ -531,12 +532,29 @@ export function setPropSchema(state: ProjectState, op: Op<'component.setPropSche
   const prev = own(def.properties, op.prop);
   if (prev && settingsJson(op.schema) === settingsJson(prev)) {
     const label = typeof op.schema.label === 'string' ? op.schema.label.trim().slice(0, 80) : '';
+    if ((label || op.prop) !== prev.label) checkLabelFree(def, def.properties, op.prop, label || op.prop);
     prev.label = label || op.prop;
     return {};
   }
   checkPropName(op.prop);
-  applyPropSchema(state, def, op.prop, normalizePropSchema(op.schema, state, op.prop));
+  const schema = normalizePropSchema(op.schema, state, op.prop);
+  // Only a label that changes is checked: one a property already has never blocks an edit to its other settings.
+  if (schema.label !== prev?.label) checkLabelFree(def, def.properties, op.prop, schema.label);
+  applyPropSchema(state, def, op.prop, schema);
   return {};
+}
+
+/**
+ * Refuse a label another property of a design already reads as (#5899): placements list properties by label, so two
+ * that read the same can't be told apart. A code component's labels come from its source, which says what it says.
+ */
+function checkLabelFree(def: ComponentDefinition, properties: Record<string, PropSchema>, prop: string, label: string) {
+  if (def.kind !== 'managed') return;
+  const clash = propLabelClash(properties, label, prop);
+  if (clash)
+    fail(
+      `"${def.name}" already has a property called "${properties[clash].label}" ("${clash}"). Give "${prop}" a label that reads differently, or show "${clash}" instead.`
+    );
 }
 
 /**
@@ -665,6 +683,12 @@ export function replaceProperties(
 ) {
   const next = normalizeProperties(raw, state);
   checkRenames(def, next, renames);
+  // Each label checked against the ones before it, so the message names the first of two that read the same.
+  const seen: Record<string, PropSchema> = {};
+  for (const [name, schema] of Object.entries(next)) {
+    checkLabelFree(def, seen, name, schema.label);
+    seen[name] = schema;
+  }
   const from = new Set(renames.map((r) => r.from));
   const to = new Set(renames.map((r) => r.to));
   // Removed: a stored property the new schema leaves out, or whose name a renamed one takes over.
