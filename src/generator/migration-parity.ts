@@ -1,0 +1,135 @@
+/**
+ * How the addresses a WordPress import found (#5770, shared/wordpress-migration) fare on the website as the project
+ * has it now (#5783): each served at the same address, sent on by a redirect, or lost. Worked out afresh from
+ * the project, never from what the import noted of each (`status`, `to`), so an entry published, an address changed or
+ * a redirect added since counts at once. Every address is followed as Test an address follows it (./redirect-trace), so
+ * the two agree, but for capital letters: an address spelled with others is another one here. A site kept back (Coming
+ * soon or Maintenance) is read as it will be once it is public, since that is when its old addresses come to it.
+ */
+import type { ProjectState } from '@shared/types';
+import type { MigrationUrlKind, WordpressMigrationUrl } from '@shared/wordpress-migration';
+import { isScheduledEntry } from '@shared/collections';
+import { isExternalRedirect } from '@shared/redirects';
+import { siteMount } from '@shared/public-url';
+import { holdingMode } from '@shared/site-visibility';
+import { isFileAddress, readablePath } from '@shared/routes';
+import { createRedirectTracer } from './redirect-trace';
+
+export const PARITY_OUTCOMES = ['unmapped', 'redirected', 'matched'] as const;
+export type ParityOutcome = (typeof PARITY_OUTCOMES)[number];
+
+/**
+ * Why an address is unmapped: it is outside the folder the website is published in (`outside`), it is told apart by its
+ * query, which the website's addresses never are (`query`), a draft or a scheduled entry is there or at the end of its
+ * redirect (`draft`, `scheduled`), its redirect leads to an address the website has nothing at (`missing`), waits for an
+ * archive or the feed (`pending`), goes round in a loop (`loop`) or names no address the site can have (`invalid`), the
+ * website's own differs from it in capital letters, which many hosts tell apart (`case`), or nothing is there (`none`).
+ */
+export type UnmappedReason = 'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'loop' | 'invalid' | 'case' | 'none';
+
+/** One of the old site's addresses, and how it fares. */
+export interface ParityRow {
+  /** The address, as the import found it, from its host's root: unique among the rows. */
+  from: string;
+  kind: MigrationUrlKind;
+  outcome: ParityOutcome;
+  /** The import's own row for it, the latest one's: where it was to lead, for what puts an unmapped one right. */
+  url: WordpressMigrationUrl;
+  /**
+   * Where visitors land: the website's address, its folder included, or another site's. For an unmapped one, where its
+   * draft is or its redirect leads, when there is such a place.
+   */
+  to?: string;
+  /** The page's, entry's or archive's title there. */
+  title?: string;
+  /** A redirect's status: 302 when any step of the way is temporary. */
+  status?: 301 | 302;
+  /** A chain's first old address on the way, the website's folder included, and how many it passes through in all. */
+  via?: { first: string; hops: number };
+  /** Why it is unmapped. */
+  reason?: UnmappedReason;
+}
+
+export interface MigrationParity {
+  /** How many imports found them. */
+  imports: number;
+  /** Each address once, in the order the imports found them. */
+  rows: ParityRow[];
+  counts: Record<ParityOutcome, number>;
+}
+
+/** Whether the project has a migration scorecard to show: a WordPress import went into it, and it is not dismissed. */
+export const hasMigrationScorecard = (state: Pick<ProjectState, 'wordpressMigration'> | null | undefined): boolean =>
+  !!state?.wordpressMigration && !state.wordpressMigration.dismissed;
+
+/** How every address the project's WordPress imports found fares now, or null with no scorecard to show. */
+export function migrationParity(state: ProjectState): MigrationParity | null {
+  if (!hasMigrationScorecard(state)) return null;
+  const { batches } = state.wordpressMigration!;
+  // An address several imports found, or one import found twice (as a page and as an archive), is one address here.
+  const urls = new Map<string, WordpressMigrationUrl>();
+  for (const batch of batches) {
+    const own = new Set<string>();
+    for (const url of batch.urls) {
+      if (own.has(url.from)) continue;
+      own.add(url.from);
+      urls.set(url.from, url);
+    }
+  }
+  const trace = createRedirectTracer(holdingMode(state.site) ? { ...state, site: { ...state.site, visibility: undefined } } : state);
+  const mount = siteMount(state.site);
+  const counts: Record<ParityOutcome, number> = { unmapped: 0, redirected: 0, matched: 0 };
+  const rows = [...urls.values()].map((url): ParityRow => {
+    const row = { from: url.from, kind: url.kind, url, ...fate(state, trace, mount, url.from) };
+    counts[row.outcome]++;
+    return row;
+  });
+  return { imports: batches.length, rows, counts };
+}
+
+type Fate = Omit<ParityRow, 'from' | 'kind' | 'url'>;
+
+function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer>, mount: string, from: string): Fate {
+  const lost = (reason: UnmappedReason, at: { to?: string; title?: string } = {}): Fate => ({ outcome: 'unmapped', reason, ...at });
+  const cut = from.search(/[?#]/);
+  const path = cut < 0 ? from : from.slice(0, cut);
+  const within = withinMount(mount, path);
+  if (within === null) return lost('outside');
+  // An import gives every address a final slash, a file's (`/offer.html`, of a permalink ending in one) among them.
+  const file = within.replace(/\/$/, '');
+  const at = isFileAddress(file) ? file : within;
+  const t = trace(at + (cut < 0 ? '' : from.slice(cut)));
+  if (!t) return lost('none');
+  const { end, hops } = t;
+  // What a query names (`/?p=42`) is not what the website has at the path: only a redirect there sends it anywhere.
+  if (cut >= 0 && !hops.length) return lost('query');
+  const place = 'to' in end ? { to: isExternalRedirect(end.to) ? end.to : mount + end.to } : {};
+  const named = 'title' in end ? { ...place, title: end.title } : place;
+  if (end.kind === 'none' || end.kind === 'loop' || end.kind === 'invalid' || end.kind === 'missing') return lost(end.kind, place);
+  if (end.kind === 'outside') return lost('outside');
+  // Where the way starts, as the website spells it: publishing what is there, or what it
+  // waits for, leaves another spelling as lost as it was.
+  const asked = readablePath(at);
+  const spelled = hops.length ? hops[0].from : end.to;
+  if (slashed(spelled) !== slashed(asked)) return lost('case', { to: mount + spelled });
+  if (end.kind === 'pending') return lost('pending', place);
+  if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
+    return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);
+  if (!hops.length) return { outcome: 'matched', ...named };
+  return {
+    outcome: 'redirected',
+    ...named,
+    to: t.landing ?? named.to,
+    status: t.temporary ? 302 : 301,
+    ...(hops.length > 1 ? { via: { first: mount + hops[1].from, hops: hops.length - 1 } } : {})
+  };
+}
+
+/** An address without its final slash, which the website answers with and without. */
+const slashed = (path: string) => path.replace(/\/$/, '');
+
+/** An address from its host's root as the website has it, the folder it is published in taken off, or null outside that folder. */
+function withinMount(mount: string, path: string): string | null {
+  if (path === mount) return '/';
+  return path.startsWith(`${mount}/`) ? path.slice(mount.length) : null;
+}

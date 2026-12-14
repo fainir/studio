@@ -342,7 +342,7 @@ export type Modal =
       /** The name it opens with: what was searched for when nothing matched. */ name?: string;
     }
   | { kind: 'edit-definition'; ref: ElementRef }
-  | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' }
+  | { kind: 'health'; section?: 'seo' | 'warnings' | 'samples' | 'updates' | 'wordpress-migration' }
   | { kind: 'packages' }
   | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] }
   | {

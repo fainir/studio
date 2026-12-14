@@ -1516,4 +1516,31 @@
     display: block;
     color: var(--text-2);
   }
+  /* The WordPress migration scorecard (#5783): its counts choose the list below them. */
+  .wordpress-migration > h4 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .migration-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 8px;
+  }
+  .migration-count {
+    margin-inline-start: 2px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .wordpress-migration .health-text code {
+    overflow-wrap: anywhere;
+    /* Copied into Test an address, or a new redirect. */
+    user-select: text;
+  }
+  [dir='rtl'] .migration-go {
+    transform: scaleX(-1);
+  }
 }
