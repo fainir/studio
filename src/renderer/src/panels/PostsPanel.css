@@ -1332,6 +1332,10 @@
     margin-top: 1px;
     color: var(--text-3);
   }
+  /* Centred on the first line, as the icon is. */
+  .posts-source-note > .spinner {
+    margin-top: 1px;
+  }
   .posts-source-note > .posts-source-text {
     flex: 1 1 calc(100% - 28px);
     min-width: 0;
@@ -1346,17 +1350,16 @@
     color: var(--amber);
   }
   /* Indented under the words. A narrow sidebar has no room for that beside the widest countdown, so there the button
-     takes the whole row, and a font too wide even for that wraps its label rather than clip it. */
+     takes the whole row. Its label never wraps, which would move the records as the countdown shortened it: in a font
+     too wide for the row it spills evenly into the padding. */
   .posts-source-note > .posts-source-sync {
     margin-inline-start: 21px;
   }
   .side-panel.narrow .posts-source-note > .posts-source-sync {
     flex: 1 1 100%;
-    height: auto;
-    min-height: 26px;
+    min-width: 0;
     margin-inline-start: 0;
     padding-inline: 0;
-    white-space: normal;
   }
   /* Add a collection (AddCollection), in the sidebar and, larger, in the centre. A starter is a card: identified by its
      glyph and words, so it takes .action-card's soft ring and lift, never a control's edge. The card is the list item;

@@ -107,7 +107,9 @@ describe.skipIf(!browserInstalled)('a synced collection’s note in the sidebar 
       const n = note.getBoundingClientRect();
       const t = note.querySelector('.posts-source-text').getBoundingClientRect();
       const b = button.getBoundingClientRect();
+      const icon = note.querySelector('svg').getBoundingClientRect();
       return {
+        iconOnFirstLine: Math.abs(icon.top + icon.height / 2 - (t.top + 8)) <= 1.5,
         noteWidth: n.width,
         noteHeight: n.height,
         textWidth: t.width,
@@ -126,10 +128,26 @@ describe.skipIf(!browserInstalled)('a synced collection’s note in the sidebar 
           const m = await measure(width, cooldown, status);
           // The text has the note's width beside its icon.
           expect(m.textWidth).toBeGreaterThan(m.noteWidth - 45);
-          expect(m).toMatchObject({ buttonBelow: true, buttonInside: true, buttonCut: false, noteHeight: ready.noteHeight });
+          expect(m).toMatchObject({
+            iconOnFirstLine: true,
+            buttonBelow: true,
+            buttonInside: true,
+            buttonCut: false,
+            noteHeight: ready.noteHeight
+          });
         }
         expect(errors).toEqual([]);
       });
     }
   }
+
+  it('holds the records still at the minimum width even in a font too wide for the button', async () => {
+    const wide = await page.addStyleTag({ content: '.posts-source-sync { font-family: Menlo, monospace; letter-spacing: 1px; }' });
+    const ready = await measure(PANEL_LIMITS.left.min, 0, STATUSES.synced);
+    for (const cooldown of [30, 10, 9]) {
+      const m = await measure(PANEL_LIMITS.left.min, cooldown, STATUSES.synced);
+      expect(m).toMatchObject({ buttonInside: true, noteHeight: ready.noteHeight });
+    }
+    await wide.evaluate((tag) => (tag as unknown as { remove(): void }).remove());
+  });
 });
