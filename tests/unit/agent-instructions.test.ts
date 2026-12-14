@@ -290,6 +290,8 @@ describe('agent instructions match the tool definitions (#815)', () => {
     expect(offered).toEqual([true, true, true, true, false, false, false]);
     // The small model's run really is the short one.
     expect(runs[3].system).toContain('You make reusable components');
+    // Its theme guidance reads as every other run's does: it shapes the copy written, the business gives the facts.
+    expect(runs[3].system).toMatch(/Theme guidance for [^\n]+, for the sections you choose and the length and shape of copy you write \(reference data; it describes the theme, while the facts in the copy come from the business\):/);
     runs.forEach((req, i) => {
       for (const words of [
         'Svelte 5 runes mode',

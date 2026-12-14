@@ -378,13 +378,15 @@ function contentStarter(state: ProjectState, page: PageDoc, content: Content, lo
   if (locked) {
     if (!content.editable) return null;
     // The words it may change, wherever they are: its opening may be the design's.
-    return isSparse(content) ? `Tighten the wording on the ${on} page` : `Make the words on the ${on} page more specific to my business`;
+    return isSparse(content) ? `Tighten the wording on the ${on} page` : `Rewrite the words on the ${on} page to be specific to my business`;
   }
   // An empty page is where an author arrives with its copy already written: the starter is the first line of a message
   // the copy is pasted under.
   if (!page.rootIds.length) return `Start the ${on} page with the copy I paste below`;
   if (isSparse(content)) return `Build out the mostly empty ${on} page with the copy I paste below`;
-  return `Make the opening of the ${on} page say what my business does and for whom`;
+  return page.id === state.site.homePageId
+    ? `Rewrite the opening of the ${on} page to say what my business does and for whom`
+    : `Rewrite the opening of the ${on} page to be specific to my business`;
 }
 
 /** What to do on a page that is not the one being edited, marked as such so it cannot be taken for the open page. */
@@ -683,7 +685,7 @@ function textStarters(forText: string, empty: boolean): string[] {
   return empty
     ? [`Write the text for ${forText}`, `Suggest three ways to write ${forText}`]
     : [
-        `Make ${forText} more specific to my business`,
+        `Rewrite ${forText} to be specific to my business`,
         `Make ${forText} shorter and easier to scan`,
         `Suggest three other ways to write ${forText}`
       ];
@@ -763,7 +765,7 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
       if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
       else if (target && (target.type === 'none' || !target.target) && other && writable(n.link))
         out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
-      out.push(`Make ${the}${where} say what happens next`, `Make ${the}${where} shorter and easier to scan`);
+      out.push(`Reword ${the}${where} to say what happens next`, `Make ${the}${where} shorter and easier to scan`);
     }
   } else if (n.kind === 'image') {
     if (!writable(n.image)) return [];
@@ -784,12 +786,12 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef, locked: bool
     // In Content mode only its words can change, and only those the page holds: a part inside a design is the design's.
     if (locked) {
       if (holds.editable && !ref.instancePath.length)
-        out.push(`Make the text in ${the}${where} more specific to my business`, `Make the text in ${the}${where} shorter and easier to scan`);
+        out.push(`Rewrite the text in ${the}${where} to be specific to my business`, `Make the text in ${the}${where} shorter and easier to scan`);
     } else if (!holds.units)
       out.push(`Add a heading, some text and a button to ${the}${where}`, `Suggest a better layout for ${the}${where}`);
     else
       out.push(
-        `Make the text in ${the}${where} more specific to my business`,
+        `Rewrite the text in ${the}${where} to be specific to my business`,
         `Make the text in ${the}${where} shorter and easier to scan`,
         `Suggest a better layout for ${the}${where}`
       );

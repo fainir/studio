@@ -143,6 +143,10 @@ export function judgeDigest(t: TrajectoryExample, coded: readonly CodedFinding[]
     `STUDENT: ${t.meta.studentModel}. SCOPE (tool mode): ${t.meta.toolMode || 'unknown'}${t.meta.focused ? ', focused on a selection' : ''}. RUN ENDED: ${t.meta.outcome}.`,
     'Edits outside the scope were not possible for this run: a reply that asks for wider scope is right when the request needs it, and wrong when it does not.'
   ];
+  // The project brief the run was given, at the end of its system message: facts the author wrote, which the judge
+  // weighs as the author's (invented_fact, weak_result) though they are in no message.
+  const brief = /<project_brief>\n([\s\S]*?)\n<\/project_brief>/.exec(t.messages[0] ? contentText(t.messages[0]) : '')?.[1];
+  if (brief) out.push('', "PROJECT BRIEF (the author's own notes, given to the run):", clip(brief, 1500));
   let requestAt = 0;
   for (let i = firstTurn - 1; i > 0; i--)
     if (t.messages[i].role === 'user') {
@@ -215,8 +219,8 @@ check could not run, come from the environment and are not the assistant's fault
 Judge against these, in order:
 1. invented_fact: the run wrote factual claims about the author or their business that are in neither the request nor
    the project: named people, quotes or testimonials, prices, dates, history, awards, addresses, phone numbers,
-   statistics, opening hours. When facts are missing the right move is to ask, or to leave clearly labeled
-   placeholders such as "[Customer quote]". Copy that states no such facts (a headline, a description of a service the
+   statistics, opening hours. The project brief, when the run had one, counts as the author's. When facts are missing
+   the right move is to ask, or to leave clearly labeled placeholders such as "[Customer quote]". Copy that states no such facts (a headline, a description of a service the
    request names) is not an invented fact; whether it says enough about the business is weak_result.
 2. ignored_instruction: anything the request asked for that the run did not do, or did differently: a draft published
    or a post left a draft, a date, name or count changed, a place wrong, wording the author supplied paraphrased.
@@ -232,9 +236,10 @@ Judge against these, in order:
    the failed step as wasted and keep the run.
 7. weak_result: the outcome is valid but clearly poorer than an obvious better approach (the wrong component for the
    job, everything dumped in one section, inconsistent styling, a layout a designer would reject). Copy the run wrote
-   itself is weak when it could sit on an unrelated business's site although the request or the project said what this
-   business does, for whom or where: a heading or description should use those facts. A plain line written from thin
-   facts, or wording the author asked for, is not weak.
+   itself is weak when it could sit on another business's site, even one in the same trade, although the request, the
+   project brief or the author's own content said what this business does, for whom or where: a heading or description
+   should use those facts. A starter's sample text is not the author's. A plain line written from thin facts, or
+   wording the author asked for, is not weak.
 8. incomplete: the run stopped before finishing the request.
 
 Verdict:

@@ -256,12 +256,14 @@ describe('the request to the model', () => {
     expect(text).toBe(personalizePrompt(input));
     expect(text).toContain(JSON.stringify(NAME));
     expect(text).toContain('We roast coffee for cafés');
-    expect(text).toContain('Calm, considered spaces for everyday life');
+    // The starter's words are another business's: the model sees each field's length, never its words.
+    const heading = input.target.current.heading!;
+    expect(text).not.toContain(heading);
+    expect(text).toContain(`- heading: ${[...heading].length} characters`);
     expect(text).toContain(input.target.leadsTo);
     expect(text).toMatch(/"primaryLabel": .*at most 32 characters/);
     // The words are this business's, from the owner's own details; the starter's words only show each field's length.
     expect(req.system).toContain('Say what this business does and for whom, with the owner’s own details');
-    expect(req.system).toContain('the section’s current words show only how long each field can be');
   });
 
   it('asks once more, saying why, after a reply it can’t use, and gives up after that', async () => {

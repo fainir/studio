@@ -814,11 +814,44 @@ describe('judging an export', () => {
   });
 });
 
-describe('the rubric on copy the run wrote itself', () => {
-  it('marks copy that could be any business’s as a weak result when the run had the facts, and leaves thin facts and the author’s wording alone', () => {
-    expect(JUDGE_RUBRIC).toContain('Copy the run wrote\n   itself is weak when it could sit on an unrelated business\'s site');
-    expect(JUDGE_RUBRIC).toContain('A plain line written from thin\n   facts, or wording the author asked for, is not weak.');
-    // Copy without facts is no invented fact, but no longer passes as fine on its own.
+describe('copy the run wrote itself', () => {
+  it('is weak when it could be another business’s, even one in the same trade, and not when the facts were thin or the wording the author’s', () => {
+    expect(JUDGE_RUBRIC).toContain("itself is weak when it could sit on another business's site, even one in the same trade");
+    expect(JUDGE_RUBRIC).toContain("A starter's sample text is not the author's.");
+    expect(JUDGE_RUBRIC).toContain('A plain line written from thin facts, or\n   wording the author asked for, is not weak.');
+    // Copy without facts is no invented fact, and no longer passes as fine on its own.
     expect(JUDGE_RUBRIC).not.toContain('is fine.\n2. ignored_instruction');
+  });
+
+  it('is judged against the project brief the run was given, which the judge reads as the author’s', () => {
+    const t = trajectory('Write a heading for the home page', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Saturday bike repair classes in Leeds' }] }, result: { ok: true } }] }
+    ]);
+    expect(judgeDigest(t)).not.toContain('PROJECT BRIEF');
+    // The brief is at the end of the run's system message (brief.ts), in no message the digest otherwise shows.
+    t.messages[0] = {
+      role: 'system',
+      content: 'You are the student.\n\nProject brief: the author’s notes.\n<project_brief>\nDescription: Saturday bike repair classes in Leeds\n</project_brief>'
+    };
+    const digest = judgeDigest(t);
+    expect(digest).toContain("PROJECT BRIEF (the author's own notes, given to the run):\nDescription: Saturday bike repair classes in Leeds");
+    expect(JUDGE_RUBRIC).toContain("The project brief, when the run had one, counts as the author's.");
+  });
+
+  it('is asked for by suggestions the judge reads as rewrites, so a changed quotation is weighed, never vetoed', () => {
+    // The forms chatSuggestions.ts offers, each followed by a quotation long enough to read as supplied copy.
+    const quote = '"We bake every loaf by hand before dawn"';
+    for (const ask of [
+      'Rewrite the text in the Split hero to be specific to my business',
+      'Rewrite the Heading 1 to be specific to my business',
+      'Rewrite the opening of the “Home” page to say what my business does and for whom',
+      'Rewrite the words on the “About” page to be specific to my business',
+      'Reword the Button to say what happens next'
+    ]) {
+      const t = trajectory(`${ask}: ${quote}`, [
+        { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Bread from 6 am on Station Road' }] }, result: { ok: true } }] }
+      ]);
+      expect(codedChecks(t).filter((f) => f.severity === 'veto'), ask).toEqual([]);
+    }
   });
 });
