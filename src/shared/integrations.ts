@@ -520,7 +520,8 @@ function ahrefsKeyText(v: unknown): string {
  * Before the form's code has started, the browser sends it and Ahrefs counts it.
  */
 const AHREFS_FORMS = `<script>addEventListener('submit', (e) => {
-	if (!(e.target instanceof HTMLFormElement) || !e.target.matches('form[data-keep-draft][novalidate]')) return;
+	// The prototype's method, in case a field of the form is named "matches".
+	if (!(e.target instanceof HTMLFormElement) || !Element.prototype.matches.call(e.target, '[data-keep-draft][novalidate]')) return;
 	const get = () => e.eventPhase === Event.AT_TARGET || Reflect.get(Event.prototype, 'defaultPrevented', e);
 	Object.defineProperty(e, 'defaultPrevented', { configurable: true, get });
 }, true);</script>`;

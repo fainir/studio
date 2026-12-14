@@ -49,7 +49,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import assert from 'node:assert/strict';
-import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page, type Request, type Route as Routed } from 'playwright';
 import { readPackFile } from '../../src/main/packs/files';
 import { loadBundledPacks } from '../../src/main/packs/installed';
 import { createStarterState } from '@catalogue/starters';
@@ -491,7 +491,7 @@ async function openSite(
   scripts: Record<Source, Buffer>,
   source: Source = SERVICE[service].source,
   /** Answers a request itself, ahead of the site and the service, when it returns true. */
-  answers: (route: Route, url: URL) => Promise<boolean> = async () => false
+  answers: (route: Routed, url: URL) => Promise<boolean> = async () => false
 ): Promise<{ context: BrowserContext; tab: Page; ledger: Ledger; errors: string[] }> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   context.setDefaultTimeout(15_000);
