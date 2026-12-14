@@ -278,7 +278,7 @@ describe('the welcome card on this computer', () => {
 
   it('is shown as a project opens, only for an unseen note of a project of this computer’s with no dialog up', () => {
     const snap = { workspaceKey: 'w1', state: { handover: doc(NOTE) } };
-    expect(handoverCardOnOpen(snap, { remote: false, dialogOpen: false })).toEqual({ kind: 'handover', opening: 'w1' });
+    expect(handoverCardOnOpen(snap, { remote: false, dialogOpen: false })).toEqual({ kind: 'handover', opening: 'w1', via: 'arrival' });
     expect(handoverCardOnOpen(snap, { remote: true, dialogOpen: false })).toBeNull();
     expect(handoverCardOnOpen(snap, { remote: false, dialogOpen: true })).toBeNull();
     expect(handoverCardOnOpen({ workspaceKey: 'w1', state: {} }, { remote: false, dialogOpen: false })).toBeNull();

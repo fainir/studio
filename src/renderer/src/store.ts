@@ -377,7 +377,11 @@ export type Modal =
   | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable; opener?: HTMLElement | null }
   | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string }
   | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string }
-  | { kind: 'handover'; opening: string }
+  /**
+   * The welcome card of a handed-over project (#2406, #5930): `arrival` as the project first opens on this computer,
+   * `preview` as its author checks it from Site settings, neither when it is read again later.
+   */
+  | { kind: 'handover'; opening: string; via?: 'arrival' | 'preview' }
   /** Write suggested alt text with AI for many library images, and review it (#4266). */
   | { kind: 'alt-run'; opening: string };
 

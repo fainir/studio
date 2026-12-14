@@ -1,28 +1,30 @@
 @layer components {
-  /* The welcome card of a handed-over project (#2406): the author's note as written, then three ways to begin. */
+  /* The welcome card of a handed-over project (#2406, #5930): the author's note set as a letter, what can be changed,
+     then the things a client may want later, quietly. Start editing is the dialog's one primary action, in its footer. */
   .handover-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    max-width: 520px;
+    gap: 16px;
   }
-  .handover-lead {
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-2);
-  }
+  /* The author's own words, read like a letter rather than a form field: body type with room between paragraphs, and
+     no box. The dialog's body scrolls a long one, so the note never scrolls inside it. */
   .handover-note {
-    max-height: 40vh;
-    overflow: auto;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--panel);
-    font-size: 13px;
-    line-height: 1.5;
+    font-size: 14px;
+    line-height: 1.6;
     color: var(--text);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .handover-note p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .handover-note p + p {
+    margin-top: 10px;
+  }
+  /* Focused as the card opens, so reading starts here; it is not a control, so no ring is drawn for it. */
+  .handover-note:focus {
+    outline: none;
   }
   .handover-published {
     display: flex;
@@ -40,23 +42,102 @@
     font-size: 12px;
     color: var(--text-2);
   }
+  /* What is safe to change. Protected, it takes the Content mode band's plum, so the band the client meets next reads
+     as the same message. */
+  .handover-scope {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--active);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .handover-scope > span {
+    text-wrap: pretty;
+  }
+  .handover-scope strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .handover-scope > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    color: var(--text-2);
+  }
+  .handover-scope.locked {
+    background: color-mix(in srgb, var(--plum) 11%, var(--panel));
+  }
+  .handover-scope.locked > svg,
+  .handover-scope.locked strong {
+    color: var(--plum);
+  }
+  /* The AI assistant and Publish or Export: labelled optional, drawn flat on the dialog with a hairline instead of
+     raised, so they are there when wanted and never read as steps before Start editing. */
+  .handover-extras {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 6px 8px;
+  }
+  .handover-extras-label {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .handover-extras .action-card {
+    height: 100%;
+    padding: 8px 10px;
+    align-items: center;
+  }
+  /* A tile that can't be used now keeps the house disabled look. */
+  .handover-extras .action-card:not(:disabled) {
+    background: transparent;
+    box-shadow: 0 0 0 1px var(--border);
+  }
+  .handover-extras .action-card:hover:not(:disabled, [aria-disabled='true'], .still) {
+    background: var(--hover);
+    box-shadow: 0 0 0 1px var(--border-strong);
+  }
+  /* Previewed by its author: the tile as the client sees it, as text that leads nowhere. */
+  .handover-extras .action-card.still {
+    cursor: default;
+  }
+  .handover-extras .action-card strong {
+    font-weight: 500;
+  }
+  .handover-extras .action-card .ico {
+    width: 28px;
+    height: 28px;
+  }
+  .handover-extras .action-card .grow > span {
+    display: block;
+    margin-top: 1px;
+    text-wrap: pretty;
+    font-size: 12px;
+    color: var(--text-2);
+  }
   .handover-later {
     margin: 0;
     font-size: 12px;
     color: var(--text-2);
   }
-  .handover-actions {
-    display: grid;
-    gap: 8px;
-    margin-top: 4px;
+  .handover-later strong {
+    font-weight: 600;
+    color: var(--text);
   }
-  .handover-actions .action-card {
-    padding: 10px 12px;
-  }
-  .handover-actions .action-card .grow > span {
-    display: block;
-    margin-top: 1px;
+  /* Where the note is kept: a quiet way there beside Start editing, in secondary ink so the footer has one lead. */
+  .modal-foot .handover-find {
     font-size: 12px;
     color: var(--text-2);
+  }
+  .modal-foot .handover-find:hover {
+    color: var(--text);
   }
 }

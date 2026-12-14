@@ -9,11 +9,12 @@ import './ProjectSettings.css';
  * (#3069). Site details' default search description is the
  * visitor-facing one, and stays where it is.
  */
-import { useRef } from 'react';
-import { ArchiveRestore } from 'lucide-react';
+import { useCallback, useRef, useState } from 'react';
+import { ArchiveRestore, Eye } from 'lucide-react';
+import { Tooltip } from '../components/Tooltip';
 import { briefText } from '@shared/brief';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { applyOps, setState, useStore } from '../store';
+import { applyOps, getState, setState, useStore } from '../store';
 import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
 import { DraftInput, Field } from '../components/ui';
 import { ContentModeSetting } from './ContentModeSetting';
@@ -130,21 +131,9 @@ function ProjectFields() {
           </>
         )}
       </section>
-      {/* The note for whoever the project is handed to (#2406): unlike the brief, it travels with the project. */}
+      {/* The handover (#2406, #5930): the note for whoever the project is handed to, which unlike the brief travels with
+          the project, and the design lock it opens with, set up and checked together in one card. */}
       <HandoverField locked={locked} held={held} />
-      {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
-      <div
-        className="ssv-card brief-content-mode"
-        id="project-content-mode-row"
-        tabIndex={-1}
-        role="group"
-        aria-labelledby="project-design-lock-title"
-      >
-        <h3 className="ssv-card-title" id="project-design-lock-title">
-          Design lock
-        </h3>
-        <ContentModeSetting id="project-content-mode" label="Lock design (Content mode)" hint={CONTENT_MODE_HINT} />
-      </div>
       {/* Whether the writer's Publish updates the live site (#3069): set up, like the design lock, before a handover. */}
       <div
         className="ssv-card brief-content-mode"
@@ -203,53 +192,102 @@ function ProjectNameField({ locked, held }: { locked: boolean; held: string | un
   );
 }
 
-const HANDOVER_HINT =
-  'Shown once to whoever opens this project on another computer, and in editable project exports. Never on the website.';
+const HANDOVER_HINT = 'This note goes with the editable project. It appears once on each computer that opens it, never on the website.';
 
 /**
- * The client handover note (#2406): what to edit, how to connect AI, how to publish, for whoever the project is handed
- * to. Their copy greets them with it once, as a welcome card; here it can be read again, and shown as that card.
+ * Whether opening `opening` has `text` saved as its welcome note, waiting a moment for a save on its way (a note just
+ * typed and left). A note the field refused to save (too long, say) never arrives, and the field says why.
+ */
+function noteSaved(opening: string, text: string): Promise<boolean> {
+  const has = () => {
+    const snap = getState().snapshot;
+    return snap?.workspaceKey === opening && handoverNote(snap.state.handover).trim() === text.trim();
+  };
+  if (has()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (v: boolean) => {
+      stop();
+      clearTimeout(timer);
+      resolve(v);
+    };
+    const stop = useStore.subscribe(() => void (has() && done(true)));
+    const timer = setTimeout(() => done(has()), 2000);
+  });
+}
+
+/**
+ * The client handover (#2406, #5930): the welcome note for whoever the project is handed to, a preview of the welcome
+ * card it becomes, and the design lock (Content mode, #2403) the project opens with. Their copy greets them with the
+ * card once; here it is written, previewed as they will see it, and can be restored as it was handed over.
  */
 function HandoverField({ locked, held }: { locked: boolean; held: string | undefined }) {
   const doc = useStore((s) => s.snapshot?.state.handover);
   const note = handoverNote(doc);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
+  // The note in the field while it differs from the saved one (typed, or put back after a refused save or a restart):
+  // Preview welcome is ready as soon as there is something to show, and previews that text, never the older note.
+  const [typed, setTyped] = useState<string | null>(null);
+  const latest = useRef<string | null>(null);
+  const drafted = useCallback((dirty: boolean, draft: string) => {
+    latest.current = dirty ? draft : null;
+    setTyped(dirty ? draft : null);
+  }, []);
+  // The note's last save, which a preview waits for, so it shows what was just typed.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const welcome = !!(typed ?? note).trim() || !!handoverPublication(doc);
+  const preview = async () => {
+    // The note as the author left it, saved or on its way: the card opens once the project has that note, never an
+    // older one, and never for nothing to show.
+    const want = latest.current ?? handoverNote(getState().snapshot?.state.handover);
+    if (!opening || (!want.trim() && !handoverPublication(getState().snapshot?.state.handover))) return;
+    await saving.current;
+    if (await noteSaved(opening, want)) setState({ modal: { kind: 'handover', opening, via: 'preview' } });
+  };
   return (
     <section className="ssv-card brief-fields brief-handover" aria-labelledby="project-handover-title">
-      <h3 className="ssv-card-title" id="project-handover-title">
-        Client handover
-      </h3>
-      <Field label="Handover note" hint={HANDOVER_HINT}>
+      <div className="brief-handover-head">
+        <h3 className="ssv-card-title" id="project-handover-title">
+          Client handover
+        </h3>
+        {opening && (
+          // Always here, so the author knows the welcome can be checked; it waits for something to show.
+          <Tooltip state={welcome ? 'See the welcome card your client sees' : 'Write a welcome note to preview it'}>
+            <button type="button" className="btn btn-sm brief-handover-show" aria-disabled={!welcome} onClick={() => void preview()}>
+              <Eye aria-hidden="true" />
+              Preview welcome
+            </button>
+          </Tooltip>
+        )}
+      </div>
+      <Field label="Welcome note" hint={HANDOVER_HINT}>
         {locked ? (
-          <textarea id="project-handover" className="textarea" readOnly rows={4} value={note} aria-describedby={held} />
+          <textarea id="project-handover" className="textarea brief-handover-note" readOnly rows={4} value={note} aria-describedby={held} />
         ) : (
           <DraftInput
             id="project-handover"
             multiline
             rows={4}
             quietCount
-            placeholder="A welcome for your client: what to edit, how to connect AI, how to publish"
+            className="textarea brief-handover-note"
+            placeholder="Which page should your client start with, and what should they change first?"
             limit={TEXT_LIMITS.handoverNote}
             keep="handover:note"
             value={note}
             aria-describedby={held}
+            onDirty={drafted}
             onCommit={(v) => {
               // Written here, so never shown here as a welcome: the card is for the computer it is handed to.
               markHandoverDocSeen({ schemaVersion: doc?.schemaVersion ?? 0, ...doc, note: v });
-              void applyOps([{ type: 'handover.update', note: v }], 'Edit handover note');
+              saving.current = applyOps([{ type: 'handover.update', note: v }], 'Edit welcome note');
+              return saving.current;
             }}
           />
         )}
       </Field>
-      {(note.trim() || handoverPublication(doc)) && opening && (
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm brief-handover-show"
-          onClick={() => setState({ modal: { kind: 'handover', opening } })}
-        >
-          Show welcome card
-        </button>
-      )}
+      {/* How the project opens for editing (#2403): turned on before it is handed to a client. */}
+      <div className="brief-handover-lock" id="project-content-mode-row" tabIndex={-1} role="group" aria-label="Design lock">
+        <ContentModeSetting id="project-content-mode" label="Lock design (Content mode)" hint={CONTENT_MODE_HINT} />
+      </div>
       <Recovery />
     </section>
   );

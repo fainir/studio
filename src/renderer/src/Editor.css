@@ -47,11 +47,20 @@
   /* --border-control is set for neutral panels; on the band's tint it falls under 3:1, so every neutral control the band
      draws (its buttons, Studio's choices and fields) takes an edge a step toward the ink (3.7:1 light, 3.4:1 dark), and
      a further step under the pointer. Unavailable ones keep the shared disabled edge. */
-  .mode-band :is(.btn:not(.mode-band-done), .studio-pick):not(:disabled, [aria-disabled='true'], :has(:disabled)) {
+  .mode-band :is(.btn:not(.mode-band-done, .btn-ghost), .studio-pick):not(:disabled, [aria-disabled='true'], :has(:disabled)) {
     border-color: color-mix(in srgb, var(--border-control) 70%, var(--text-2));
   }
-  .mode-band :is(.btn:not(.mode-band-done), .studio-pick):not(:disabled, [aria-disabled='true'], :has(:disabled)):hover {
+  .mode-band :is(.btn:not(.mode-band-done, .btn-ghost), .studio-pick):not(:disabled, [aria-disabled='true'], :has(:disabled)):hover {
     border-color: var(--text-2);
+  }
+  /* A ghost button in the band (Content mode's Unlock design editing, #5930) keeps no edge: it reads as the band's
+     quiet way out, in its secondary ink, and takes the band's tint a step deeper under the pointer. */
+  .mode-band .btn-ghost:not(:disabled, [aria-disabled='true']) {
+    color: var(--text-2);
+  }
+  .mode-band .btn-ghost:hover:not(:disabled, [aria-disabled='true']) {
+    background: color-mix(in srgb, var(--plum) 14%, transparent);
+    color: var(--text);
   }
   .mode-band-text span {
     text-wrap: pretty;

@@ -17,6 +17,7 @@ import {
   FolderOpen,
   FolderSearch,
   History,
+  Handshake,
   House,
   Keyboard,
   LayoutGrid,
@@ -45,6 +46,8 @@ import {
   Tablet,
   Undo2
 } from 'lucide-react';
+import { showWelcomeNote } from '../components/HandoverCard';
+import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { commentModeOn, pagePins, toggleCommentMode } from '../lib/comment-pins';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { CANVAS_SHORTCUTS, shortcutHint, type CanvasCommand } from '@shared/shortcuts';
@@ -984,11 +987,18 @@ export function Toolbar() {
         viewChoice('copy-editor', VIEW_AS_LABELS['copy-editor'], 'See which words and pictures a copy editor can change.'),
         { separator: true }
       ];
+  // The note the project was handed over with (#2406, #5930), read again from the project's own menu too. A guest's is
+  // the host's.
+  const welcomeRows: MenuItem[] =
+    !remoteShell && (handoverNote(state.handover).trim() || handoverPublication(state.handover))
+      ? [{ label: 'Welcome note', icon: <Handshake />, onSelect: showWelcomeNote }]
+      : [];
   // This project's own actions. Home is the way back to the site from anywhere in the editor (#3313). Viewed as another
   // role (#5206), only Home, View as and Close project: the rest are the author's, and wait for their own editor.
   projectRows.current = viewing
     ? [
         { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
+        ...welcomeRows,
         ...lockRows,
         ...(lockRows.length ? [] : [{ separator: true as const }]),
         ...viewRows,
@@ -996,6 +1006,7 @@ export function Toolbar() {
       ]
     : [
         { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
+        ...welcomeRows,
         { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
         // The project's own code files, as the command menu offers them (#4120).
         ...(codeTools

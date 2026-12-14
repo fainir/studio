@@ -738,13 +738,16 @@ export const INTERACTIONS: Interaction[] = [
     start: 'A project open; or a project received from another computer opening for the first time',
     routes: [
       'command:handover',
-      'panel:Site settings › Project › Handover note',
-      'panel:Site settings › Project › Show welcome card',
+      'command:welcome-note',
+      'panel:Site settings › Project › Welcome note',
+      'panel:Site settings › Project › Preview welcome',
       'panel:Site settings › Project › Restore original handover…',
-      'dialog:Welcome to the site › Show it there',
-      'dialog:Welcome to the site › Start editing',
-      'dialog:Welcome to the site › Connect an AI provider',
-      'dialog:Welcome to the site › Export the site'
+      'status:Welcome note',
+      'item:Toolbar:Welcome note',
+      'dialog:Welcome note › View in Site settings',
+      'dialog:Welcome note › Start editing',
+      'dialog:Welcome note › Set up the AI assistant',
+      'dialog:Welcome note › Export the site'
     ],
     outcome:
       'The note is kept in the project and its editable exports, never on the website or with live-session guests; it greets whoever opens the project on another computer once, never its author',

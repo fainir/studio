@@ -30,13 +30,44 @@
   .brief .brief-notes + .field-count.quiet {
     visibility: hidden;
   }
-  /* The handover note (#2406), which unlike the brief goes with the project, and the way back to the project as it was
-     handed over. */
+  /* The client handover (#2406, #5930): the welcome note, which unlike the brief goes with the project, the way to
+     preview the welcome it becomes, the design lock it opens with, and the way back to the project as it was handed
+     over, in one card. */
   .brief-fields.brief-handover {
-    gap: 10px;
+    gap: 14px;
+  }
+  .brief-handover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 26px;
+  }
+  .brief-handover-head > .ssv-card-title {
+    margin: 0;
   }
   .brief-handover-show {
-    align-self: flex-start;
+    flex: none;
+  }
+  /* The note is a letter of several paragraphs as often as a line or two: it grows with what is written, as the AI
+     working notes do, so the author reads it whole while writing it. */
+  .brief-fields .brief-handover-note {
+    height: auto;
+    min-height: 96px;
+    max-height: clamp(200px, 45vh, 440px);
+    field-sizing: content;
+    line-height: 1.55;
+  }
+  .brief-fields .field-frame:has(> .brief-handover-note) {
+    max-height: none;
+  }
+  /* The design lock, set apart from the note by a rule: the second half of the same handover. */
+  .brief-handover-lock {
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .brief-handover-lock:focus:not(:focus-visible) {
+    outline: none;
   }
   .brief-recovery .link-btn {
     display: inline-flex;

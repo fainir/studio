@@ -1,7 +1,9 @@
 /**
- * The client handover note in a real browser (#2406): written in Site settings' Project group (#2897), which marks it
- * seen on this computer so its author is never greeted by it, and shown as the welcome card, whose three actions lead to
- * editing, Settings at AI and Export, and whose link leads back to the note. Each change goes to the project as handover.update, applied here by the engine as main would.
+ * The client handover note in a real browser (#2406, #5930): written in Site settings' Project group (#2897), which
+ * marks it seen on this computer so its author is never greeted by it, previewed there as its client will see it, and
+ * shown as the welcome card, which leads into editing the home page, offers the AI assistant and Export as optional, and
+ * whose link leads back to the note. Each change goes to the project as handover.update, applied here by the engine as
+ * main would.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -111,7 +113,7 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
           })
     );
     await page.goto(`${SITE}/`);
-    await page.getByLabel('Handover note').waitFor();
+    await page.locator('#project-handover').waitFor();
   }
 
   const fresh = () => createStarterState('business', 'Harbour Pottery', false);
@@ -119,49 +121,109 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
   const modal = () => page.evaluate<unknown>('window.store.getState().modal');
   const dialog = () => page.getByRole('dialog');
 
-  it('is written in Site settings’ Project group and never greets its author, who can still show the card', async () => {
+  const preview = () => page.getByRole('button', { name: 'Preview welcome' });
+
+  it('is written in Site settings’ Project group and never greets its author, who can preview the card', async () => {
     await open(fresh());
-    // No note: no card, and no way to show one.
+    // No note: no card, and Preview welcome waits for something to show.
     expect(await dialog().count()).toBe(0);
-    expect(await page.getByRole('button', { name: 'Show welcome card' }).count()).toBe(0);
-    const field = page.getByLabel('Handover note');
+    expect(await preview().getAttribute('aria-disabled')).toBe('true');
+    // Focusable, so its tooltip can say why; pressing it does nothing.
+    await preview().click({ force: true });
+    expect(await dialog().count()).toBe(0);
+    const field = page.locator('#project-handover');
     await field.fill(NOTE);
     await field.blur();
-    await expect.poll(sent).toEqual([{ operations: [{ type: 'handover.update', note: NOTE }], label: 'Edit handover note' }]);
+    await expect.poll(sent).toEqual([{ operations: [{ type: 'handover.update', note: NOTE }], label: 'Edit welcome note' }]);
     // Written here, so seen here: the project opening again on this computer shows no card.
     expect(await page.evaluate('window.unseen()')).toBe(false);
-    await page.getByRole('button', { name: 'Show welcome card' }).click();
+    await preview().click();
     await expect.poll(() => dialog().count()).toBe(1);
-    expect(await dialog().textContent()).toContain('Change the class times on the Classes page.');
+    const said = (await dialog().textContent()) ?? '';
+    expect(said).toContain('Preview of the welcome your client sees');
+    expect(said).toContain('Change the class times on the Classes page.');
+    // The optional tiles show as the client sees them, as text that leads nowhere, and the way out is back to the note.
+    expect(said).toContain('Export the site');
+    expect(
+      await dialog()
+        .getByRole('button', { name: /Export the site/ })
+        .count()
+    ).toBe(0);
+    await dialog().getByRole('button', { name: 'Back to the note' }).click();
+    expect(await modal()).toBeNull();
   });
 
-  it('greets whoever opens a project with a note not seen here, once, with its three ways to begin', async () => {
+  it('previews the note as just typed, straight from the field, and never an older one', async () => {
+    const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
+    await open(state);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => dialog().count()).toBe(0);
+    const field = page.locator('#project-handover');
+    // Typed and previewed at once: leaving the field saves it, and the card waits for that save.
+    await field.fill('Hi Ana! The spring timetable is ready.');
+    await preview().click();
+    await expect.poll(() => dialog().count()).toBe(1);
+    expect(await dialog().textContent()).toContain('The spring timetable is ready.');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => dialog().count()).toBe(0);
+    // A note too long to save is never saved, so no card shows the older note in its place.
+    const count = (await sent()).length;
+    await field.fill('x'.repeat(4001));
+    await preview().click();
+    await page.waitForTimeout(2300);
+    expect(await dialog().count()).toBe(0);
+    expect((await sent()).length).toBe(count);
+  });
+
+  it('greets whoever opens a project with a note not seen here, once, on the home page with nothing selected', async () => {
     const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
     await open(state);
     await expect.poll(() => dialog().count()).toBe(1);
     const said = (await dialog().textContent()) ?? '';
-    expect(said).toContain('Welcome to Harbour Pottery');
+    expect(said).toContain('Harbour Pottery');
+    expect(said).toContain('Welcome note');
     expect(said).toContain('Hi Ana!');
+    expect(said).toContain('To read this again, choose Welcome note at the bottom of the window.');
     // Seen once shown: opening the project again greets no one.
     expect(await page.evaluate('window.unseen()')).toBe(false);
-    await page.getByRole('button', { name: /Connect an AI provider/ }).click();
+    // Behind it, the editor the client starts in: the home page in Edit, with the pages beside it and the Inspector away.
+    expect(
+      await page.evaluate('(({ mode, leftTab, dockOpen, selection }) => ({ mode, leftTab, dockOpen, selection }))(window.store.getState())')
+    ).toEqual({ mode: 'edit', leftTab: 'pages', dockOpen: false, selection: null });
+    await page.getByRole('button', { name: /Set up the AI assistant/ }).click();
     expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
-    await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
-    // No site published: Export the site, and no Publish (#3070).
+    await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1', via: 'arrival' } })");
+    // No site published: Export the site, at Export files, and no Publish (#3070).
     expect(await page.getByRole('button', { name: /^Publish/ }).count()).toBe(0);
     await page.getByRole('button', { name: /Export the site/ }).click();
-    expect(await modal()).toEqual({ kind: 'export' });
-    await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
+    expect(await modal()).toEqual({ kind: 'export', tab: 'files' });
+    await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1', via: 'arrival' } })");
     await page.getByRole('button', { name: /Start editing/ }).click();
     expect(await modal()).toBeNull();
-    expect(
-      await page.evaluate('(({ mode, leftTab, rightTab, dockOpen }) => ({ mode, leftTab, rightTab, dockOpen }))(window.store.getState())')
-    ).toEqual({ mode: 'edit', leftTab: 'pages', rightTab: 'inspect', dockOpen: true });
+    expect(await page.evaluate('(({ mode, leftTab, dockOpen }) => ({ mode, leftTab, dockOpen }))(window.store.getState())')).toEqual({
+      mode: 'edit',
+      leftTab: 'pages',
+      dockOpen: false
+    });
     // Escape dismisses it too.
-    await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1' } })");
+    await page.evaluate("window.store.setState({ modal: { kind: 'handover', opening: 'w1', via: 'arrival' } })");
     await expect.poll(() => dialog().count()).toBe(1);
     await page.keyboard.press('Escape');
     await expect.poll(() => dialog().count()).toBe(0);
+  });
+
+  it('says which parts are safe to change, as the design lock has it', async () => {
+    const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
+    await open(state);
+    await expect.poll(() => dialog().count()).toBe(1);
+    const scope = page.locator('#handover-scope');
+    expect(await scope.innerText()).toContain('You can edit the whole site');
+    await page.evaluate(
+      "window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, manifest: { ...s.snapshot.state.manifest, editingMode: 'content' } } } }))"
+    );
+    await expect.poll(() => scope.innerText()).toContain('The design is protected.');
+    // It describes the dialog, after its subtitle.
+    expect(await dialog().getAttribute('aria-describedby')).toContain('handover-scope');
   });
 
   it('says where the site is published in the app’s own words, and leads to Publish to web, not Export (#3070)', async () => {
@@ -208,8 +270,7 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
     await open(state);
     await expect.poll(() => dialog().count()).toBe(1);
-    expect(await dialog().textContent()).toContain('You’ll find it again in Site settings, under Project.');
-    await page.getByRole('button', { name: 'Show it there' }).click();
+    await page.getByRole('button', { name: 'View in Site settings' }).click();
     expect(await modal()).toBeNull();
     expect(await page.evaluate<string | null>('window.store.getState().leftTab')).toBe('site');
     await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.id')).toBe('project-handover');
@@ -230,16 +291,20 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
     expect(await dialog().count()).toBe(0);
   });
 
-  it('keeps Start editing and Export from a project opened read-only, and the note and AI settings within reach', async () => {
+  it('says a project opened read-only is for reading, keeps Export from it, and leaves the note and AI settings within reach', async () => {
     const state = applyOperations(fresh(), [{ type: 'handover.update', note: NOTE }]).state;
     await open(state);
     await page.evaluate(
       "window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Another window has this project open.', canUnlock: false } } }))"
     );
-    expect(await page.getByRole('button', { name: /Start editing/ }).isDisabled()).toBe(true);
+    expect(await page.locator('#handover-scope').innerText()).toContain('Open to read only. Another window has this project open.');
+    // Nothing to start editing: Done is the way on.
+    expect(await page.getByRole('button', { name: /Start editing/ }).count()).toBe(0);
     expect(await page.getByRole('button', { name: /Export the site/ }).isDisabled()).toBe(true);
-    expect(await page.getByRole('button', { name: /Connect an AI provider/ }).isDisabled()).toBe(false);
+    expect(await page.getByRole('button', { name: /Set up the AI assistant/ }).isDisabled()).toBe(false);
     expect(await dialog().textContent()).toContain('Hi Ana!');
+    await page.getByRole('button', { name: 'Done' }).click();
+    expect(await modal()).toBeNull();
   });
 
   it('waits for Join live session to close before greeting', async () => {
@@ -257,7 +322,7 @@ describe.skipIf(!browserInstalled)('the client handover note (#2406)', { timeout
           })
     );
     await page.goto(`${SITE}/`);
-    await page.getByLabel('Handover note').waitFor();
+    await page.locator('#project-handover').waitFor();
     expect(await dialog().count()).toBe(0);
     expect(await page.evaluate('window.unseen()')).toBe(true);
     await page.evaluate('window.store.setState({ joinOpen: false })');
