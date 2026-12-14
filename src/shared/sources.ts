@@ -94,7 +94,8 @@ export function syncedWithoutPicture(c: Pick<Collection, 'settings'>, e: Pick<En
 /**
  * The entries a collection's syncs wrote without a picture (#6238), in words for the author: which entries (the titles of
  * the first few and how many more), that the list marks them, that every sync tries again while the source still has
- * the record (one it no longer has, kept or made a draft, is never synced again), and what keeps one out.
+ * the record (one it no longer has, kept or made a draft, is synced again only if the record comes back), and what keeps
+ * one out.
  */
 export function entriesWithoutPicturesText(m: { records: number; titles: readonly string[] }): string {
   const one = m.records === 1;
