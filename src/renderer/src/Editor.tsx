@@ -1430,6 +1430,8 @@ export function Editor() {
           cmd === 'studio-help')
       )
         return;
+      // Help → Studio Help (#5809) is the app's own, so it opens over this project and a host's alike.
+      if (cmd === 'studio-help') return setState({ modal: { kind: 'help' } });
       // The host's project, as a guest in its live session (#766): nothing of this computer's opens over it, and
       // closing it is leaving the session.
       if (showsRemote()) {
@@ -1438,7 +1440,6 @@ export function Editor() {
           toast('Leave the live session first: a project of your own opens once you have left.', 'info');
         else if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
         else if (cmd === 'keyboard-shortcuts') setState({ modal: KEYBOARD_SHORTCUTS });
-        else if (cmd === 'studio-help') setState({ modal: { kind: 'help' } });
         return;
       }
       // Viewing the editor as another role (#5206): publishing, importing and saved versions wait for Author view.
@@ -1452,7 +1453,6 @@ export function Editor() {
       if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
       // Help → Keyboard Shortcuts (#4154): the reference, as Cmd/Ctrl+/ opens it.
       if (cmd === 'keyboard-shortcuts') setState({ modal: KEYBOARD_SHORTCUTS });
-      if (cmd === 'studio-help') setState({ modal: { kind: 'help' } });
       // Leaving the project saves what is being typed first (the main process asks; see lib/leave.ts).
       if (cmd === 'close-project') void closeProject();
       // Switching projects from the editor uses the same New project and Trust dialogs as Welcome, shown over

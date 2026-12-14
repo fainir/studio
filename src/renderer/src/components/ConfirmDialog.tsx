@@ -344,6 +344,7 @@ function ConfirmDialog({ req }: { req: ConfirmRequest }) {
         </span>
       }
       onClose={() => req.resolve(null)}
+      closeLabel={req.closeLabel}
       describedBy="confirm-body"
       footer={
         <>

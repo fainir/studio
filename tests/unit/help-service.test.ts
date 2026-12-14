@@ -823,6 +823,7 @@ describe('reading several sections at once', () => {
     ]);
     expect(together[0]).toMatchObject({ status: 'ok', section: { ref: 'importing.wordpress' } });
     expect(together[1]).toMatchObject({ status: 'ok', section: { ref: 'importing.wordpress#existing-project' } });
+    expect(together[2].map((s) => s.ref)).toContain('importing.wordpress#existing-project');
     // The manifest and the content.
     expect(mainReads).toHaveLength(2);
     await service.list('en');
@@ -834,6 +835,8 @@ describe('reading several sections at once', () => {
       { status: 'rejected', reason: { code: 'unavailable' } },
       { status: 'rejected', reason: { code: 'unavailable' } }
     ]);
+    // One failed look for the manifest, for the two of them.
+    expect(mainReads).toHaveLength(5);
     for (const [path, text] of kept) files.set(path, text);
     await expect(service.list('en')).resolves.not.toHaveLength(0);
     expect(spawn).not.toHaveBeenCalled();

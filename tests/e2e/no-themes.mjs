@@ -11,7 +11,17 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { answerChoosers, chooseMenu, createProject, eventually, launch, scratch, showRightPanel, step } from './harness.mjs';
+import {
+  answerChoosers,
+  chooseMenu,
+  createProject,
+  eventually,
+  launch,
+  openAppSettings,
+  scratch,
+  showRightPanel,
+  step
+} from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('no-themes');
 const root = process.cwd();
@@ -32,6 +42,20 @@ assert.deepEqual(await installed(), [], 'no theme is loaded');
 assert.deepEqual(await win.evaluate(async () => (await window.builder.app.catalogue()).refused), [], 'no theme is reported missing');
 /** Looked for in Help and found nowhere: nor, at the end, in anything the app wrote. */
 const UNMATCHED = 'zxqvbnm';
+/** Turns AI features on or off in App settings, as a person does, so the app and the window both know. */
+async function setAi(on) {
+  const welcome = win.locator('.welcome-foot').getByRole('button', { name: 'App settings' });
+  if (await welcome.isVisible()) await welcome.click();
+  else await openAppSettings(win);
+  const dialog = win.getByRole('dialog', { name: 'App settings' });
+  await dialog.getByRole('tab', { name: 'AI' }).click();
+  await dialog.getByRole('switch', { name: 'AI features' }).click();
+  await eventually(async () =>
+    assert.equal((await win.evaluate(() => window.builder.app.getSettings())).ai.enabled, on, `AI is ${on ? 'on' : 'off'}`)
+  );
+  await win.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+}
 /** The project, chats and view, which nothing Studio Help does changes. */
 const state = () =>
   win.evaluate(async () => {
@@ -117,15 +141,14 @@ async function checkHelp(where) {
   assert.match(r.refused, /was refused/, `${where}: a path is no section`);
   assert.deepEqual(await state(), before, `${where}: nothing else changed`);
 }
-await win.evaluate(() => window.builder.app.setSettings({ ai: { enabled: false } }));
+await setAi(false);
 
 step('Help > Studio Help reads a section over Welcome with no theme and AI off, and closing returns to it');
 await readHelp('Welcome', win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }));
 
 step('Help answers on Welcome with AI off, and with it on and no provider');
-assert.equal((await win.evaluate(() => window.builder.app.getSettings())).ai.enabled, false, 'AI is off');
 await checkHelp('Welcome with AI off');
-await win.evaluate(() => window.builder.app.setSettings({ ai: { enabled: true } }));
+await setAi(true);
 await checkHelp('Welcome with no theme or AI provider');
 const hero = win.locator('.welcome-hero');
 await hero.waitFor();
@@ -243,9 +266,9 @@ const dir = join(parentDir, 'studio-site');
 await checkHelp('a project open to edit');
 
 step('Help > Studio Help is the same reader over an open project with AI off, which stays as it was');
-await win.evaluate(() => window.builder.app.setSettings({ ai: { enabled: false } }));
+await setAi(false);
 await readHelp('a project', win.locator('.rail:not(.rail-right) [data-rail][aria-pressed="true"]'));
-await win.evaluate(() => window.builder.app.setSettings({ ai: { enabled: true } }));
+await setAi(true);
 
 step('the open project keeps its theme, and opens read-only once that has gone');
 // The open project's theme is never removed from under it.

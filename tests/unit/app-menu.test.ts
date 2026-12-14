@@ -125,7 +125,12 @@ describe('the application menu (#810)', () => {
 
   it('leads Help with Studio Help on every platform, with or without a project, and not under a dialog (#5809)', () => {
     for (const p of PLATFORMS)
-      for (const options of [{ projectOpen: true }, { projectOpen: false }, { projectOpen: true, remoteActive: true }]) {
+      for (const options of [
+        { projectOpen: true },
+        { projectOpen: false },
+        { projectOpen: true, remoteActive: true },
+        { projectOpen: false, remoteActive: true }
+      ]) {
         const a = actions();
         const item = menu(p, 'Help', false, a, options)?.[0];
         expect(item, p).toMatchObject({ id: 'studio-help', label: 'Studio Help', enabled: true });

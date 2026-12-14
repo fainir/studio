@@ -6158,6 +6158,8 @@ export interface ConfirmRequest {
   body: string;
   confirmLabel: string;
   cancelLabel?: string;
+  /** The × button's name, for a question asked in the editor's language. */
+  closeLabel?: string;
   /** A third, safe choice ("Keep editing") that resolves like a dismissal and takes the initial focus, so
    *  a second Enter never discards anything. */
   stayLabel?: string;

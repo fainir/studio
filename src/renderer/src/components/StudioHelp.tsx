@@ -4,16 +4,26 @@ import '../panels/HelpReader.css';
 import { CircleHelp } from 'lucide-react';
 import { deferred, type DeferredLoad } from '../lib/deferred';
 import { useI18n } from '../lib/i18n';
-import { Loading } from '../panels/DialogSkeleton';
 import { setState } from '../store';
-import { Modal } from './ui';
+import { Modal, Spinner } from './ui';
 
 function LoadingHelp({ load }: { load: DeferredLoad }) {
   const { t } = useI18n('help');
   return (
     <Modal title={t('title')} icon={<CircleHelp />} closeLabel={t('close')} onClose={() => setState({ modal: null })}>
       <div className="help-body">
-        <Loading load={load} />
+        {load.failed ? (
+          <div className="dialog-loading" role="alert">
+            <span>{t('unavailable.title')}</span>
+            <button type="button" className="btn btn-sm" onClick={load.retry}>
+              {t('retry')}
+            </button>
+          </div>
+        ) : (
+          <div className="dialog-loading" role="status">
+            <Spinner decorative /> {t('loading')}
+          </div>
+        )}
       </div>
     </Modal>
   );

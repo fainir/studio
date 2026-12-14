@@ -7765,11 +7765,11 @@ export const INTERACTIONS: Interaction[] = [
     id: 'desktop.help-reader',
     area: 'desktop',
     intent: 'Read how something in Studio works, with no project, account or connection needed',
-    start: 'Welcome or a project open',
+    start: 'Welcome, a project open, or another computer’s live session',
     routes: ['menu:Help > Studio Help'],
     outcome:
       'The Studio Help dialog lists every topic with its sections; one opens scrolled to its heading with focus there, a link in an article opens its section in the same reader, and Back returns to the place and link it was left from; a website link asks before it opens; a page that is gone, Help that cannot be read and words still in English each say so; Escape or Close returns focus to where the person was, with the project, chats and view unchanged',
-    scenario: 'no theme · none',
+    scenario: 'no theme, then a data-only theme · none',
     proof: [
       {
         test: 'tests/e2e/no-themes.mjs',
@@ -7783,6 +7783,8 @@ export const INTERACTIONS: Interaction[] = [
       },
       { test: 'tests/unit/help-reader-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/help-markdown.test.ts', kind: 'unit' },
+      { test: 'tests/unit/open-outline-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/remote-viewer-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/app-menu.test.ts', kind: 'unit' }
     ]
   },

@@ -13,6 +13,12 @@
     min-height: 0;
     padding: 8px 18px 28px;
   }
+  .modal:has(.help-body) .modal-subtitle {
+    white-space: normal;
+  }
+  .help-back {
+    flex: none;
+  }
   .help-back svg:dir(rtl) {
     transform: scaleX(-1);
   }
@@ -104,14 +110,6 @@
   }
   .help-article > section:has(> h4) {
     margin-top: 16px;
-  }
-  .help-language {
-    padding: 8px 12px;
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
-    color: var(--text-2);
-    font-size: 13px;
-    line-height: 20px;
   }
   .help-article :is(ul, ol) {
     margin: 0;

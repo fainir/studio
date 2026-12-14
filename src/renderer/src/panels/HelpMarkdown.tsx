@@ -87,8 +87,9 @@ export function HelpMarkdown({ source, onOpen }: { source: string; onOpen: OpenH
         return <p>{all(n.children)}</p>;
       case 'heading': {
         // Under the article's title (h3) and the section's heading (h4).
-        const Heading = (n.depth ?? 3) <= 3 ? 'h5' : 'h6';
-        return <Heading>{all(n.children)}</Heading>;
+        const level = Math.max(n.depth ?? 3, 3) + 2;
+        const Heading = level === 5 ? 'h5' : 'h6';
+        return <Heading aria-level={level > 6 ? level : undefined}>{all(n.children)}</Heading>;
       }
       case 'strong':
         return <strong>{all(n.children)}</strong>;

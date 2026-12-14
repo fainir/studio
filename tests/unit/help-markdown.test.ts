@@ -27,13 +27,15 @@ describe('a Help section’s Markdown', () => {
     );
     expect(html('3. One\n4. Two')).toBe('<ol start="3"><li>One</li><li>Two</li></ol>');
     expect(html('- One\n  - Inner\n- Two')).toBe('<ul><li>One<ul><li>Inner</li></ul></li><li>Two</li></ul>');
+    expect(html('- One\n\n  More')).toBe('<ul><li><p>One</p><p>More</p></li></ul>');
     expect(html('- One\n\n- Two')).toBe('<ul><li><p>One</p></li><li><p>Two</p></li></ul>');
     expect(html('```sh\nnpm <b>\n```')).toBe('<pre dir="ltr" tabindex="0"><code>npm &lt;b&gt;</code></pre>');
     expect(html('> Note\n\n---')).toBe('<blockquote><p>Note</p></blockquote><hr/>');
   });
 
   it('puts headings under the section’s own', () => {
-    expect(html('### Steps\n\n#### Detail')).toBe('<h5>Steps</h5><h6>Detail</h6>');
+    expect(html('### Steps\n\n#### Detail\n\n##### More')).toBe('<h5>Steps</h5><h6>Detail</h6><h6 aria-level="7">More</h6>');
+    expect(html('> ## Quoted')).toBe('<blockquote><h5>Quoted</h5></blockquote>');
   });
 
   it('makes a reference a link the reader follows, and one that isn’t a reference only its words', () => {
@@ -56,7 +58,7 @@ describe('a Help section’s Markdown', () => {
       const read = readHelpSection(HELP_BUNDLE.content, ref, 'en');
       if (read.status !== 'ok') throw new Error(`${ref} could not be read`);
       const text = html(read.section.markdown);
-      expect(text, ref).not.toBe('');
+      expect(text.replace(/<[^>]*>/g, '').trim(), ref).not.toBe('');
       // No marker, heading ID or other notation of the source is left in the words (a code example may show some).
       expect(text.replace(/<pre.*?<\/pre>/gs, ''), ref).not.toMatch(/destination:|\{#|\*\*/);
     }
