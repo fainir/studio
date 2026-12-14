@@ -236,7 +236,7 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
           {def.name} has {MAX_PROPERTIES} properties, the most it can have. Remove one, or show one it has.
         </p>
       ) : (
-        <Field label="Property name" error={taken}>
+        <Field label="Property name" error={taken} controlId={`${id}-name`}>
           <input
             className="input"
             value={label}
@@ -249,7 +249,12 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
       )}
       <div className="contract-actions">
         {!full && (
-          <button className="btn btn-sm btn-primary" aria-disabled={!!taken || undefined} onClick={() => void create()}>
+          <button
+            className="btn btn-sm btn-primary"
+            aria-disabled={!!taken || undefined}
+            aria-describedby={taken ? `${id}-name-note` : undefined}
+            onClick={() => void create()}
+          >
             Add property
           </button>
         )}
@@ -322,7 +327,7 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
           {def.name} has {MAX_PROPERTIES} properties, the most it can have. Remove one first.
         </p>
       ) : (
-        <Field label="Property name" error={taken}>
+        <Field label="Property name" error={taken} controlId={`${id}-name`}>
           <input
             className="input"
             value={label}
@@ -335,7 +340,12 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
       )}
       <div className="contract-actions">
         {!full && (
-          <button className="btn btn-sm btn-primary" aria-disabled={!!taken || undefined} onClick={() => void create()}>
+          <button
+            className="btn btn-sm btn-primary"
+            aria-disabled={!!taken || undefined}
+            aria-describedby={taken ? `${id}-name-note` : undefined}
+            onClick={() => void create()}
+          >
             Add property
           </button>
         )}

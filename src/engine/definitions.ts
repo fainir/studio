@@ -532,13 +532,14 @@ export function setPropSchema(state: ProjectState, op: Op<'component.setPropSche
   const prev = own(def.properties, op.prop);
   if (prev && settingsJson(op.schema) === settingsJson(prev)) {
     const label = typeof op.schema.label === 'string' ? op.schema.label.trim().slice(0, 80) : '';
-    checkLabelFree(def, def.properties, op.prop, label || op.prop);
+    if ((label || op.prop) !== prev.label) checkLabelFree(def, def.properties, op.prop, label || op.prop);
     prev.label = label || op.prop;
     return {};
   }
   checkPropName(op.prop);
   const schema = normalizePropSchema(op.schema, state, op.prop);
-  checkLabelFree(def, def.properties, op.prop, schema.label);
+  // Only a label that changes is checked: one a property already has never blocks an edit to its other settings.
+  if (schema.label !== prev?.label) checkLabelFree(def, def.properties, op.prop, schema.label);
   applyPropSchema(state, def, op.prop, schema);
   return {};
 }

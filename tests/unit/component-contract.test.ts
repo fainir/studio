@@ -408,6 +408,37 @@ describe('property names authors can tell apart (#5899)', () => {
     );
   });
 
+  it('gives a component made from a selection one label per property, and lets each be edited', () => {
+    let s = createStarterState('blank', 'Test Studio', false);
+    const o = pageOwner(s);
+    s = applyOperations(s, [{ type: 'node.insert', owner: o, parentId: null, index: 0, primitive: 'stack' }]).state;
+    const stack = home(s).rootIds[0];
+    s = applyOperations(s, [
+      { type: 'node.insert', owner: o, parentId: stack, primitive: 'heading', text: 'Rooms', newNodeId: 'n_h1' },
+      { type: 'node.insert', owner: o, parentId: stack, primitive: 'heading', text: 'Rates', newNodeId: 'n_h2' }
+    ]).state;
+    // Two headings whose words link somewhere: each becomes a "Heading link" property.
+    for (const id of ['n_h1', 'n_h2']) (home(s).nodes[id] as TextNode).link = { type: 'url', target: `https://example.com/${id}` };
+    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: o, nodeId: stack, name: 'Rooms' }]);
+    const def = made.state.components[made.results[0].definitionId as string];
+    const labels = Object.values(def.properties).map((p) => p.label.trim().toLowerCase());
+    expect(labels).toContain('heading link');
+    expect(labels).toContain('heading link 2');
+    expect(new Set(labels).size).toBe(labels.length);
+    // A full schema write keeps working for every property.
+    for (const [prop, schema] of Object.entries(def.properties))
+      expect(() =>
+        applyOperations(made.state, [
+          {
+            type: 'component.setPropSchema',
+            definitionId: def.id,
+            prop,
+            schema: { ...(schema as unknown as Record<string, unknown>), required: true }
+          }
+        ])
+      ).not.toThrow();
+  });
+
   it('keeps the menu that shows an existing property free of labels that read the same', () => {
     const h = heroWithFixedContent();
     let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
