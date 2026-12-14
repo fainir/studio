@@ -4,7 +4,7 @@
  */
 import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import { ownVisibility } from '@shared/layers';
-import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
+import type { ComponentDefinition, ConditionalDefault, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
@@ -627,13 +627,31 @@ function readByDesign(state: ProjectState, owner: OwnerRef, nodeId: string, f: P
   const inst = tree && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
   const def =
     inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+  // The property itself, and every property whose default follows it (through a conditional default, at any remove):
+  // changing it changes what they show too.
+  const props = new Set(f.itemId ? [] : [f.prop]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, schema] of Object.entries(def?.properties ?? {}))
+      if (
+        !props.has(name) &&
+        ((schema as { conditionalDefaults?: ConditionalDefault[] }).conditionalDefaults ?? []).some(
+          (d) => 'prop' in d.when && props.has(d.when.prop)
+        )
+      ) {
+        props.add(name);
+        grew = true;
+      }
+  }
   const reads = (c: unknown) => {
     const ref = conditionRef(c);
     return (
       !!ref &&
       (f.itemId
         ? '$item' in ref && ref.$item === f.field
-        : '$prop' in ref && ref.$prop === f.prop && (f.field === undefined || ref.field === undefined || ref.field === f.field))
+        : '$prop' in ref &&
+          props.has(ref.$prop) &&
+          (ref.$prop !== f.prop || f.field === undefined || ref.field === undefined || ref.field === f.field))
     );
   };
   return Object.values(def?.tree?.nodes ?? {}).some((n) => reads(n.when) || reads(n.unless));

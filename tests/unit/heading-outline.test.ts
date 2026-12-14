@@ -1809,6 +1809,34 @@ describe('page outline rows and fixes', () => {
     expect(row.fix).toBeUndefined();
   });
 
+  it('offers no one-step fix for a level a property’s conditional default follows, when the design reads that property (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // “Show” defaults to true only while the level is Heading 1, and decides whether the first title shows.
+    const def = projectDef(
+      s,
+      'p_follow',
+      {
+        level: P.choice('Level', 'h1', [
+          ['h1', 'H1'],
+          ['h2', 'H2']
+        ]),
+        show: { ...P.bool('Show', false), conditionalDefaults: [{ when: { prop: 'level', equals: 'h1' }, value: true }] }
+      },
+      [
+        { id: 'root', kind: 'element', tag: 'div', children: ['first', 'title'] },
+        { id: 'first', kind: 'text', tag: 'h1', text: 'Shown', when: { $prop: 'show' } },
+        { id: 'title', kind: 'text', tag: { $prop: 'level' }, text: 'Second' }
+      ]
+    );
+    const inst = makeInstance(def, {});
+    s.pages[home].nodes[inst.id] = inst;
+    s.pages[home].rootIds = [inst.id];
+    const row = pageOutline(s, home).rows.find((r) => r.heading.text === 'Second')!;
+    expect(row).toMatchObject({ extraTitle: true, heading: { levelConditions: true } });
+    expect(row.fix).toBeUndefined();
+  });
+
   it('keys each row apart, even headings a list shows through one nested placement', () => {
     const s = fresh();
     const home = s.site.homePageId;
