@@ -659,12 +659,7 @@ const isKeptAlias = (r: SiteRedirect | undefined): r is KeptAlias =>
  * of them), so the loop ends where that one was. Any other loop is left as it is. `eligible` names the old addresses
  * whose loops are broken instead: a term's archive's (#5734).
  */
-function breakAliasLoops(
-  state: ProjectState,
-  list: SiteRedirect[],
-  prefer: ReadonlyArray<(r: KeptAlias) => boolean>,
-  eligible?: (r: KeptAlias) => boolean
-): SiteRedirect[] {
+function breakAliasLoops(state: ProjectState, list: SiteRedirect[], prefer: ReadonlyArray<(r: KeptAlias) => boolean>): SiteRedirect[] {
   const inAuthorFolder = (r: KeptAlias) => {
     const prefix = Object.hasOwn(state.collections, r.archiveOf) ? state.collections[r.archiveOf].settings.route : undefined;
     return (
@@ -697,7 +692,7 @@ function breakAliasLoops(
       .slice(on.get(at))
       .map((key) => ours.get(key))
       .filter((r): r is KeptAlias => r !== undefined);
-    if (!members.some(eligible ?? inAuthorFolder)) continue;
+    if (!members.some(inAuthorFolder)) continue;
     const gone = prefer.reduce<KeptAlias | undefined>((found, test) => found ?? members.find(test), undefined) ?? members[0];
     if (gone) drop.add(gone);
   }
@@ -834,17 +829,8 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
     if (holder(route, { collectionId })) continue;
     list.push({ from: route, to, archiveOf: collectionId });
   }
-  // Old addresses that now lead round into each other (two terms that swapped IDs, in one grouping or across two)
-  // give way: one an archive page has now first, since visitors never reach it while the page is there, and one at the
-  // term's new address before another.
-  const folders = archiveFolders(settings);
-  const isTermAlias = (r: KeptAlias) =>
-    r.archiveOf === collectionId &&
-    isTermArchiveAddress(prefix, r.from, folders) &&
-    isTermArchiveAddress(prefix, splitRedirectTarget(r.to).path, folders);
-  const atNew = (r: KeptAlias) => tail(r.from)?.id === now;
-  const shadowed = (r: KeptAlias) => pages.has(r.from.toLowerCase());
-  list = breakAliasLoops(state, list, [(r) => shadowed(r) && atNew(r), shadowed, atNew], isTermAlias);
+  // Old addresses that lead round into each other (two terms that swapped IDs) all stay, each for the visitors it was
+  // kept for: none leads on through another kept at a term's archive address (see resolveRedirects), so they never loop.
   const kept = keptAddresses(state);
   if (list.length !== kept.length || list.some((r, i) => r !== kept[i])) setKeptAddresses(state, list);
 }

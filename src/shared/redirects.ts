@@ -376,10 +376,10 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     const place = placeAt(at);
     if (place) return { ok: true, ...own, ...place };
     // A collection's own old address leading to the address of one of its terms' archive pages ends there, never on
-    // through an old address kept at it (#5734): that one is for whatever had the address before, a term renamed
-    // since, so the archive page is the way's end. It waits for the page while the archive waits for a published post,
-    // and leads nowhere while the archive has no such page.
-    if (rules.has(at) && r.archiveOf !== undefined && termAddressOf(r.archiveOf, at))
+    // through another old address the collection keeps at it (#5734): that one is for whatever had the address
+    // before, a term renamed since. It waits for the page while the archive waits for a published post, and leads
+    // nowhere while the archive has no such page. A redirect of the author's own there is followed as any other.
+    if (r.archiveOf !== undefined && rules.get(at)?.archiveOf === r.archiveOf && termAddressOf(r.archiveOf, at))
       return { ok: false, kind: awaitsArchive(r.archiveOf, at, r.from) ? 'pending' : 'missing', to };
     if (rules.has(at)) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).

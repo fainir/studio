@@ -83,8 +83,15 @@ describe("a renamed term's archive", () => {
     expect(out.get(page('/journal/tag/reading/'))).toContain('/journal/tag/book-reviews/');
     expect(out.get(page('/journal/tag/reading/page/2/'))).toContain('/journal/tag/book-reviews/page/2/');
     const rules = generateHostRedirects(publishedState(renamed))!;
-    expect(rules).toMatch(/^\/journal\/tag\/reading\/ \/journal\/tag\/book-reviews\/ 301$/m);
-    expect(rules).toMatch(/^\/journal\/tag\/reading\/page\/2\/ \/journal\/tag\/book-reviews\/page\/2\/ 301$/m);
+    // Forced ahead of the page the website keeps there for Netlify, and plain for Cloudflare Pages.
+    expect(rules.split('\n').filter((l) => l.startsWith('/journal/tag/reading'))).toEqual([
+      '/journal/tag/reading/ /journal/tag/book-reviews/ 301!',
+      '/journal/tag/reading/page/2/ /journal/tag/book-reviews/page/2/ 301!',
+      '/journal/tag/reading/ /journal/tag/book-reviews/ 301',
+      '/journal/tag/reading /journal/tag/book-reviews/ 301',
+      '/journal/tag/reading/page/2/ /journal/tag/book-reviews/page/2/ 301',
+      '/journal/tag/reading/page/2 /journal/tag/book-reviews/page/2/ 301'
+    ]);
     // The collection's own old address in its archive folders is no clash.
     expect(validateState(renamed).filter((d) => d.code === 'ARCHIVE_ADDRESS_TAKEN' || d.code.startsWith('REDIRECT'))).toEqual([]);
   });
@@ -223,10 +230,11 @@ describe("a renamed term's archive", () => {
       '/journal/tag/spare/page/2/': '/journal/tag/plans/page/2/'
     });
     expect(resolveRedirects(s, 'website').problems.filter((p) => p.kind === 'loop')).toEqual([]);
-    // The first pages' old addresses: Reading's leads to the original Reading, now Plans; the one at Plans, which led
-    // back round to Reading, gave way.
+    // The first pages' old addresses all stay, each for the visitors it was kept for: Reading's leads to the original
+    // Reading, now Plans, and Plans's to the original Plans, now Reading. Neither leads on through the other.
     expect(s.site.redirects!.filter((r) => !r.from.includes('/page/')).map((r) => [r.from, r.to])).toEqual([
       ['/journal/tag/reading/', '/journal/tag/plans/'],
+      ['/journal/tag/plans/', '/journal/tag/reading/'],
       ['/journal/tag/spare/', '/journal/tag/plans/']
     ]);
     // Nor once every post is a draft and no archive is there to hide a loop.
@@ -328,6 +336,29 @@ describe("a renamed term's archive", () => {
     );
     // Books's address leads to the original Books, now Painting; Art's to the original Art, now Drawing.
     expect(sent(moved)).toEqual({ '/journal/tag/books/': '/journal/tag/painting/', '/journal/tag/art/': '/journal/tag/drawing/' });
+  });
+
+  it('never gives a swapped term’s old address to the other when it is renamed again', () => {
+    const s = run(
+      journal(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Art' } as EditOperation,
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Books' } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_one', terms: { tags: ['art'] } } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', terms: { tags: ['books'] } } as EditOperation
+    );
+    const moved = run(
+      exported(s),
+      renameTerm('tags', 'art', 'Spare'),
+      renameTerm('tags', 'books', 'Art'),
+      renameTerm('tags', 'spare', 'Books'),
+      renameTerm('tags', 'books', 'Drawing')
+    );
+    // The original Art is Drawing and the original Books is Art: each old address leads to its own term.
+    expect(sent(moved)).toEqual({ '/journal/tag/books/': '/journal/tag/art/' });
+    // Art's, behind the original Books's archive page now, waits there for the original Art, now Drawing.
+    expect(moved.site.redirects).toEqual(
+      expect.arrayContaining([{ from: '/journal/tag/art/', to: '/journal/tag/drawing/', archiveOf: 'posts' }])
+    );
   });
 
   it('keeps the addresses when renamed while the term archives are off, working once they are on', () => {
@@ -447,7 +478,7 @@ describe("an old address in a collection's archive folders, kept by hand", () =>
     ]);
   });
 
-  it('is refused, added or sent somewhere new, where it would come back round once an archive page on the way is gone', () => {
+  it('never loops, added or sent somewhere new, once an archive page on the way is gone', () => {
     const two = run(
       renamed(),
       add('/journal/tag/old/', '/journal/'),
@@ -462,12 +493,20 @@ describe("an old address in a collection's archive folders, kept by hand", () =>
       } as EditOperation
     );
     const once = run(two, { type: 'redirect.update', from: '/journal/tag/old/', to: '/journal/tag/older/' } as EditOperation);
-    expect(() => run(once, { type: 'redirect.update', from: '/journal/tag/older/', to: '/journal/tag/old/' } as EditOperation)).toThrow(
-      /could make a loop/
-    );
+    const both = run(once, { type: 'redirect.update', from: '/journal/tag/older/', to: '/journal/tag/old/' } as EditOperation);
+    // Each ends at the other's archive page while it is there, and waits for it once it has no post, never round a loop.
+    const gone = run(both, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      terms: { categories: ['news'], tags: [] }
+    } as EditOperation);
+    expect(resolveRedirects(gone, 'website').problems.filter((p) => p.kind === 'loop' || p.kind === 'self')).toEqual([]);
+    expect(traceRedirect(gone, '/journal/tag/old/')?.end.kind).toBe('pending');
+    expect(traceRedirect(gone, '/journal/tag/older/')?.end.kind).toBe('pending');
   });
 
-  it('is refused where it would come back round once an archive page on the way is gone', () => {
+  it('never loops back round through an old address kept at its destination', () => {
     // Old kept by hand leading to Book reviews; then a new Old with a published post, and Book reviews gone.
     const s = run(
       renamed(),
@@ -477,7 +516,17 @@ describe("an old address in a collection's archive folders, kept by hand", () =>
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', terms: { categories: ['news'] } } as EditOperation,
       { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'book-reviews' } as EditOperation
     );
-    expect(() => run(s, add('/journal/tag/book-reviews/', '/journal/tag/old/'))).toThrow(/could make a loop/);
+    const back = run(s, add('/journal/tag/book-reviews/', '/journal/tag/old/'));
+    expect(sent(back)).toMatchObject({ '/journal/tag/book-reviews/': '/journal/tag/old/' });
+    // With Old's post moved away too, each waits for the archive it leads to, never round a loop.
+    const gone = run(back, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      terms: { categories: ['news'], tags: [] }
+    } as EditOperation);
+    expect(resolveRedirects(gone, 'website').problems.filter((p) => p.kind === 'loop' || p.kind === 'self')).toEqual([]);
+    expect(traceRedirect(gone, '/journal/tag/book-reviews/')?.end.kind).toBe('pending');
   });
 
   it('can be pasted into Import redirects, and is added as the preview says', () => {

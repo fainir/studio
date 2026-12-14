@@ -289,9 +289,6 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   const temporary = op.temporary ? { temporary: true as const } : {};
   appendRedirect(state, { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect);
   if (!archiveOf || vacant) refuseRedirectLoop(state, from);
-  // Nor one that comes back round once an archive page on the way is gone (its posts drafts, its term renamed).
-  if (vacant && mayLoop(state, from))
-    fail(`Sending ${from} there could make a loop of old addresses once an archive page on the way is gone. Choose another address.`);
   refuseAuthorAliasLoop(state, from, target.to);
   return { from, ...target, ...temporary };
 }
@@ -379,9 +376,6 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
   refuseRedirectLoop(state, was.from);
   refuseAuthorAliasLoop(state, was.from, target.to);
-  // A term's old address there may not come back round once an archive page on the way is gone, as a new one may not.
-  if (termAddress && mayLoop(state, was.from))
-    fail(`Sending ${was.from} there could make a loop of old addresses once an archive page on the way is gone. Choose another address.`);
   return { from: was.from, ...target, ...temporary };
 }
 
