@@ -10,6 +10,7 @@ import { validateOperation } from '@shared/ops';
 import { RUNTIME_DIR, STYLES_DIR, generateProject, languageSelectorSets } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { languageChoice, ownLanguageName } from '@generator/language-selector';
+import { languageSwitch } from '@generator/language-switcher';
 import { MEDIA_QUERIES } from '@shared/styles';
 import { visibleReach } from '@agent/preview-check';
 import { describeOps } from '@agent/report';
@@ -73,6 +74,35 @@ describe('what the selector calls each language', () => {
     expect(ownLanguageName('zh-yue')).not.toBe('zh-yue');
     // A regional code is named as its readers say it, in its own case.
     expect(ownLanguageName('pt-BR')).toBe('Português (Brasil)');
+  });
+
+  it('gives each language the name the header’s language switcher gives it, regional codes included (#5920)', () => {
+    let s = fresh();
+    const about = byTitle(s, 'About').id;
+    const codes = ['fr-CA', 'ar', 'pt-BR', 'en-GB', 'zh-Hant', 'es-419', 'de'];
+    for (const code of codes) {
+      const res = applyOperations(s, [{ type: 'page.duplicate', pageId: about, title: `About ${code}` }]);
+      const id = (res.results[0] as { pageId: string }).pageId;
+      s = apply(res.state, {
+        type: 'page.update',
+        pageId: id,
+        route: `/${code.toLowerCase()}/about/`,
+        language: code,
+        linkTranslationTo: about
+      });
+    }
+    s = apply(s, { type: 'site.update', languageSelector: true, languageSwitcher: true });
+    const [set] = languageSelectorSets(s);
+    const selector = new Map(set.map((c) => [c.language, [c.name, c.dir]]));
+    expect(selector.get('fr-CA')).toEqual(['Français (Canada)', 'ltr']);
+    // From each version, the switcher links every other: together they name every language the selector lists.
+    const sw = languageSwitch(s, new Set())!;
+    const switcher = new Map<string, unknown[]>();
+    for (const c of set) for (const l of sw.routes[c.id]) switcher.set(l.lang, [l.label, l.dir]);
+    expect(Object.fromEntries(switcher)).toEqual(Object.fromEntries(selector));
+    // The exported layout writes those names, the current language's among them.
+    const layout = generateProject(s).get(LAYOUT)!;
+    expect(layout).not.toMatch(/canadien/i);
   });
 
   it('shows the code as written when the platform has no name for it in that language', () => {

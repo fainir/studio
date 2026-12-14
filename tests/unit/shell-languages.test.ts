@@ -7,7 +7,8 @@ import { validateState } from '@pipeline/validate';
 import { anchorsInUse, shellFor, shellMenu, shellMenus } from '@engine/tree';
 import { generateProject } from '@generator/index';
 import { publishedState } from '@engine/published-state';
-import { languageSwitch, nativeLanguageName } from '@generator/language-switcher';
+import { languageSwitch } from '@generator/language-switcher';
+import { visitorLanguageName } from '@generator/language-selector';
 import { pageIds, pageTrees, publicationPlan } from '@generator/checks';
 import { shellMarkFor, shellMarkOf, shownShellRoots } from '@shared/shell-languages';
 import { pageShowing, pagesShowing } from '@shared/page-shell';
@@ -376,11 +377,12 @@ describe('the layout with a language version and the language switcher', () => {
   });
 
   it('names a language in its own words, or by its code', () => {
-    expect(nativeLanguageName('es')).toBe('Español');
-    expect(nativeLanguageName('de')).toBe('Deutsch');
-    expect(nativeLanguageName('ar')).toBe('العربية');
-    expect(nativeLanguageName('qqq')).toBe('qqq');
-    expect(nativeLanguageName('not a code')).toBe('not a code');
+    const name = (code: string) => visitorLanguageName(code).name;
+    expect(name('es')).toBe('Español');
+    expect(name('de')).toBe('Deutsch');
+    expect(name('ar')).toBe('العربية');
+    expect(name('qqq')).toBe('qqq');
+    expect(name('not a code')).toBe('not a code');
   });
 });
 

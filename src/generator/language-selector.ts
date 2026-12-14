@@ -26,15 +26,17 @@ export interface LanguageChoice {
 
 /**
  * A language's name in that language, capitalized as a choice in a list is ("Français", not "français"): what a
- * reader of that language looks for. A code the platform knows by another (an old or extended one, "iw", "zh-yue") is
- * named as the one that replaced it. The code as written when the platform knows no name for it in that language and
- * script (an ancient or private-use language, Arabic written in Latin letters), rather than its name in another.
+ * reader of that language looks for. A regional code names its region apart ("Français (Canada)", not "Français
+ * canadien"), as the editor names languages, so every region of a language reads the same way. A code the platform
+ * knows by another (an old or extended one, "iw", "zh-yue") is named as the one that replaced it. The code as written
+ * when the platform knows no name for it in that language and script (an ancient or private-use language, Arabic
+ * written in Latin letters), rather than its name in another.
  */
 export function ownLanguageName(code: string): string {
   try {
     const [locale] = Intl.getCanonicalLocales(languageKey(code));
     if (!locale || !Intl.DisplayNames.supportedLocalesOf([locale]).length) return code;
-    const names = new Intl.DisplayNames([locale], { type: 'language', fallback: 'none' });
+    const names = new Intl.DisplayNames([locale], { type: 'language', languageDisplay: 'standard', fallback: 'none' });
     // A language the platform has wording for in another script only, which would name it in that script.
     const script = (tag: string) => new Intl.Locale(tag).maximize().script;
     if (script(names.resolvedOptions().locale) !== script(locale)) return code;
@@ -48,17 +50,19 @@ export function ownLanguageName(code: string): string {
   }
 }
 
+/**
+ * What a visitor's language control calls a language, and which way that name runs: the selector above the header and
+ * the switcher in its menu (language-switcher.ts) both name each language this way, so one never offers it under
+ * another name than the other (#5920). A language named by its code reads left to right, as the code is written.
+ */
+export function visitorLanguageName(code: string): { name: string; dir: TextDirection } {
+  const name = ownLanguageName(code);
+  return { name, dir: name === code ? 'ltr' : languageDirection(code) };
+}
+
 /** A version of a page as the selector lists it. */
 export function languageChoice(version: { language: string; route: string }, id: string): LanguageChoice {
-  const name = ownLanguageName(version.language);
-  // A language named by its code reads left to right, as the code is written.
-  return {
-    language: version.language,
-    name,
-    dir: name === version.language ? 'ltr' : languageDirection(version.language),
-    id,
-    route: version.route
-  };
+  return { language: version.language, ...visitorLanguageName(version.language), id, route: version.route };
 }
 
 /**
