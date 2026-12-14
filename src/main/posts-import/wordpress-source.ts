@@ -1573,7 +1573,13 @@ export async function wordpressSource(
         // its text.
         ...recipe.notes(
           [...body, ...widgets.flatMap((w) => w.fallback)].flatMap((b) =>
-            'spans' in b ? [b.spans.map((x) => x.text).join('')] : 'items' in b ? b.items.map((i) => i.map((x) => x.text).join('')) : []
+            'spans' in b
+              ? [b.spans.map((x) => x.text).join('')]
+              : 'items' in b
+                ? b.items.map((i) => i.map((x) => x.text).join(''))
+                : 'rows' in b
+                  ? b.rows.flatMap((r) => r.map((c) => c.map((x) => x.text).join('')))
+                  : []
           )
         )
       ],

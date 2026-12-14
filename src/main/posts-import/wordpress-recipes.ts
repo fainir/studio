@@ -94,8 +94,10 @@ const escapeHtml = (s: string) =>
 
 /** A copy's opening marker, which names its recipe, or its closing one. */
 const MARKER = /<!--\s*(End\s+)?WPRM Recipe\b(?:\s+(\d{1,20}))?\s*-->/gi;
-/** The parts of a copy its card showed the facts before: its equipment, ingredients, steps or notes. */
-const PARTS = /wprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
+/** The parts of a copy its card showed the facts before, by their class: its equipment, ingredients, steps or notes. */
+const PARTS = /\bclass\s*=\s*["'][^"'<>]*\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
+/** A copy's own container, which a copy holds one of: a second is another copy's, whose opening marker is lost. */
+const CONTAINER = /\bwprm-fallback-recipe(?![\w-])/gi;
 /** The longest name a note gives a copy. */
 const NAME_CHARS = 200;
 
@@ -156,7 +158,8 @@ export function withRecipeFacts(
   recipes: ReadonlyMap<string, readonly RecipeFact[]>
 ): { content: string; notes: (lines: readonly string[]) => string[] } {
   if (!/<!--\s*WPRM Recipe\b/i.test(content)) return { content, notes: () => [] };
-  const written = new Map<string, { name: string; facts: readonly RecipeFact[] }>();
+  /** Each copy given facts, in the text's order: one recipe's twice is two. */
+  const written: Array<{ id: string; name: string; facts: readonly RecipeFact[] }> = [];
   const missing = new Map<string, string>();
   let broken = false;
   const marks = [...content.matchAll(MARKER)].map((m) => ({ at: m.index, end: m.index + m[0].length, close: !!m[1], id: m[2] ?? '' }));
@@ -170,22 +173,39 @@ export function withRecipeFacts(
       return;
     }
     const inner = content.slice(open.end, close.at);
+    if ((inner.match(CONTAINER)?.length ?? 0) > 1) {
+      broken = true;
+      return;
+    }
     const facts = recipes.get(open.id);
     if (!facts) {
       if (!missing.has(open.id)) missing.set(open.id, nameOf(inner));
       return;
     }
     if (!facts.length) return;
-    if (!written.has(open.id)) written.set(open.id, { name: nameOf(inner), facts });
+    written.push({ id: open.id, name: nameOf(inner), facts });
     const at = open.end + factsAt(inner);
     out += `${content.slice(from, at)}${facts.map((f) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}</p>`).join('')}`;
     from = at;
   });
   const notes = (lines: readonly string[]): string[] => {
-    const shown = new Set(lines.map((l) => l.replace(/\s+/g, ' ').trim()));
-    const copies = [...written.values()];
-    const kept = copies.filter((c) => c.facts.every((f) => shown.has(factLine(f))));
-    const left = copies.filter((c) => !kept.includes(c));
+    // Each copy shown claims its own lines: one copy's never stand for another's with the same facts.
+    const shown = new Map<string, number>();
+    for (const l of lines) {
+      const line = l.replace(/\s+/g, ' ').trim();
+      shown.set(line, (shown.get(line) ?? 0) + 1);
+    }
+    const keptCopies = written.filter((c) => {
+      const want = new Map<string, number>();
+      for (const f of c.facts) want.set(factLine(f), (want.get(factLine(f)) ?? 0) + 1);
+      if (![...want].every(([line, n]) => (shown.get(line) ?? 0) >= n)) return false;
+      for (const [line, n] of want) shown.set(line, shown.get(line)! - n);
+      return true;
+    });
+    // A recipe is named once, however many of its copies there are.
+    const byId = (list: typeof written) => [...new Map(list.map((c) => [c.id, c])).values()];
+    const kept = byId(keptCopies);
+    const left = byId(written.filter((c) => !keptCopies.includes(c)));
     const notes: string[] = [];
     if (kept.length) {
       const kinds = new Set(kept.flatMap((c) => c.facts.map((f) => f.kind)));

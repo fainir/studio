@@ -12,7 +12,7 @@ import { gzipSync } from 'node:zlib';
 import { readWxr } from '../../src/main/posts-import/wxr';
 import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
 import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
-import { recipeTime } from '../../src/main/posts-import/wordpress-recipes';
+import { recipeTime, withRecipeFacts, type RecipeFact } from '../../src/main/posts-import/wordpress-recipes';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import type { WordPressSite } from '../../src/main/posts-import/wordpress-site';
 import type { ParsedSource, SourcePost } from '../../src/main/posts-import/source';
@@ -295,6 +295,39 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     if (!('posts' in dump)) throw new Error('expected one site');
     const strip = (src: ParsedSource) => src.posts.map((p) => [p.title, lines(p), p.notes]);
     expect(strip(dump)).toEqual(strip(await read(site)));
+  });
+
+  it('counts each copy’s facts as shown only by its own lines, and never pairs a copy with another’s end', () => {
+    const facts: RecipeFact[] = [{ label: 'Servings', text: '4', kind: 'servings' }];
+    const recipes = new Map([
+      ['1', facts],
+      ['2', facts]
+    ]);
+    const bare = (id: number) => copy(id, `Loaf ${id}`, ['flour'], ['Bake.'], false);
+    const both = withRecipeFacts(`${bare(1)}${bare(2)}`, recipes);
+    expect(both.content.match(/Servings:/g)).toHaveLength(2);
+    // Only one copy's lines are brought (the other's text was read in place of by a layout): one is named for adding.
+    expect(both.notes(['Servings: 4'])).toEqual([
+      'Its recipe’s servings are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.',
+      'Its recipe “Loaf 2” had servings and times on the old site, but its layout is brought in place of the text that held it: add them by hand where the recipe shows, if it does.'
+    ]);
+    expect(both.notes(['Servings: 4', 'Servings: 4'])).toEqual([
+      'Its recipes’ servings are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.'
+    ]);
+    // An unclosed copy, then one whose own opener is lost: the end is no end of the first one's.
+    const lost = withRecipeFacts(
+      `<!--WPRM Recipe 1--><div class="wprm-fallback-recipe"><h2 class="wprm-fallback-recipe-name">Loaf 1</h2></div>${bare(2).replace('<!--WPRM Recipe 2-->', '<!--WPRM Recipe two-->')}`,
+      recipes
+    );
+    expect(lost.content).not.toMatch(/Servings:/);
+    expect(lost.notes([])).toEqual([
+      'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.'
+    ]);
+    // A title that names a part's class is no part: the facts go before the part itself.
+    const named = withRecipeFacts(bare(1).replace('Loaf 1', 'Loaf <em>1</em> wprm-fallback-recipe-ingredients'), recipes);
+    expect(named.content).toMatch(
+      /wprm-fallback-recipe-ingredients<\/h2>[\s\S]*<p><strong>Servings:<\/strong> 4<\/p>\n?<div class="wprm-fallback-recipe-ingredients">/
+    );
   });
 
   it('writes a time the plugin keeps in minutes in words', () => {
