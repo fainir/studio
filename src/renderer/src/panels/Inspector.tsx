@@ -159,7 +159,10 @@ function InspectorBody() {
                 })
           }
         >
-          <DraftStopsAt state={st} place={{ owner: { kind: 'component', id: editingDef.id }, instancePath: [], nodeId: '' }}>
+          <DraftStopsAt
+            state={st}
+            place={{ owner: { kind: 'component', id: editingDef.id }, instancePath: [], nodeId: view.kind === 'node' ? view.node.id : '' }}
+          >
             {view.kind === 'node' ? (
               <DefinitionNodeInspector state={st} def={editingDef} node={view.node} tokens={tokens} />
             ) : view.kind === 'nested-part' ? (

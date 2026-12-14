@@ -10,6 +10,6 @@ export function DraftStopsAt({ state, place, children }: { state: ProjectState; 
   const key = JSON.stringify(place);
   // A scheduled entry's links start to count as its time passes, with the project unchanged.
   const clock = useScheduleTick();
-  const stops = useMemo(() => draftStopsAt(state, place), [state, key, clock]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stops = useMemo(() => draftStopsAt(state, place, clock), [state, key, clock]); // eslint-disable-line react-hooks/exhaustive-deps
   return <DraftStops.Provider value={stops}>{children}</DraftStops.Provider>;
 }
