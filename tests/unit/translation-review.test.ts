@@ -490,7 +490,7 @@ function linkedElsewhere(link: Partial<LinkValue> = {}) {
   expect(queue(t)).toEqual(waiting);
   return { s: t, en, fr, de, old: old.id, heir: heir.id, waiting, queue };
 }
-const writeLink = (s: ProjectState, pageId: string) => (s.pages[pageId].nodes.n_write as LinkNode).link;
+const writeLink = (s: ProjectState, pageId: string) => (s.pages[pageId].nodes.n_write as LinkNode).link as LinkValue;
 const setLink = (pageId: string, value: LinkValue): EditOperation => ({
   type: 'node.setContent',
   owner: { kind: 'page', id: pageId },
