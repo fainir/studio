@@ -22,6 +22,7 @@ import {
 } from '@shared/component-preview';
 import { savedEntryOf, savedEntryTarget, savedVersionFirstPage, savedVersionPages, savedVersionTargets } from '@shared/version-review';
 import { siteEntries } from '@shared/collections';
+import { toRichText } from '@shared/richtext';
 import {
   generateComponentPreview,
   generateSavedEntryPreview,
@@ -166,8 +167,18 @@ describe('a saved version’s entry as its view shows it (#5897)', () => {
       [file, out.files.get(file)!]
     ])
       expect(() => compile(text, { generate: 'client', filename: path.split('/').pop() })).not.toThrow();
-    // Every stylesheet of the saved site, the collection layout's rules among the page styles.
     const library = generateLibrary(state, { instrument: true });
+    // What the entry's module and the view import of the library, and what that imports in turn: the view's own copies.
+    let reached = 0;
+    for (const [path, text] of out.files)
+      for (const imported of relativeImports(path, text)) {
+        const own = library.has(imported) ? imported : library.has(`${imported}.ts`) ? `${imported}.ts` : null;
+        if (!own) continue;
+        reached++;
+        expect(out.files.get(own), `${path} → ${own}`).toBe(library.get(own));
+      }
+    expect(reached).toBeGreaterThan(0);
+    // Every stylesheet of the saved site, the collection layout's rules among the page styles.
     for (const path of SAVED_PAGE_STYLES) expect(out.files.get(path), path).toBe(rootedUrls(library.get(path)!, path));
     expect(JSON.parse(out.files.get(PREVIEW_META)!)).toEqual({ lang: 'en', dir: 'ltr' });
     expect(JSON.stringify(state)).toBe(before);
@@ -180,12 +191,16 @@ describe('a saved version’s entry as its view shows it (#5897)', () => {
     saved.collections[collection.settings.id].entries[entry.id] = {
       ...entry,
       title: 'An earlier ending',
+      body: toRichText(['The story ended at the window seat.']),
       draft: true
     };
     const out = generateSavedEntryPreview(saved, collection.settings.id, entry.id);
     if ('error' in out) throw new Error(out.error);
     expect(out.title).toBe('An earlier ending');
-    expect([...out.files.values()].some((t) => typeof t === 'string' && t.includes('An earlier ending'))).toBe(true);
+    // Its own words, in the entry's module: what the site holds now never enters it.
+    const module = out.files.get(entryFile(siteEntries(saved)[1].route))!;
+    expect(module).toContain('The story ended at the window seat.');
+    expect(module).not.toContain(JSON.stringify(entry.title).slice(1, -1));
     expect(savedVersionTargets(saved).find((t) => t.id === savedEntryTarget(collection.settings.id, entry.id))?.title).toBe(
       'An earlier ending'
     );
@@ -205,6 +220,12 @@ describe('a saved version’s entry as its view shows it (#5897)', () => {
     const { collection, entry } = siteEntries(state)[0];
     const refusal = { error: 'That entry isn’t in this saved version, or has no page of its own there.' };
     expect(generateSavedEntryPreview(state, collection.settings.id, 'en_nope')).toEqual(refusal);
+    // A page at its address holds it, as on the site.
+    const taken = structuredClone(state);
+    const other = taken.site.pageOrder.find((id) => id !== taken.site.homePageId)!;
+    taken.pages[other] = { ...taken.pages[other], route: siteEntries(state)[0].route };
+    expect(generateSavedEntryPreview(taken, collection.settings.id, entry.id)).toEqual(refusal);
+    expect(savedVersionTargets(taken).some((t) => t.id === savedEntryTarget(collection.settings.id, entry.id))).toBe(false);
     state.collections[collection.settings.id].settings.pages = { detail: false, archive: false } as never;
     expect(generateSavedEntryPreview(state, collection.settings.id, entry.id)).toEqual(refusal);
     expect(savedVersionTargets(state).some((t) => t.collection)).toBe(false);

@@ -134,8 +134,9 @@ async function run(mode) {
     const footer = win.locator('.modal-foot');
     /** The saved page the view shows has mounted in its frame: its header, its main content, and a title naming it. */
     const viewed = async (page) => {
-      const title = `“${page}” as saved in “Approved by client”`;
-      await view.locator(`.version-view-frame[data-state="ready"] iframe[title=${JSON.stringify(title)}]`).waitFor({ timeout: 60_000 });
+      // Its title goes on to say how wide it is laid out (#5730).
+      const title = `“${page}” as saved in “Approved by client”, `;
+      await view.locator(`.version-view-frame[data-state="ready"] iframe[title^=${JSON.stringify(title)}]`).waitFor({ timeout: 60_000 });
       const inside = view.frameLocator('.version-view-frame iframe');
       await inside.locator('main#main').waitFor();
       assert.ok((await inside.locator('main#main').innerText()).trim().length > 0, 'the saved page’s content is shown');

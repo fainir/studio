@@ -55,7 +55,12 @@ const BRIDGE = `
     },
     releaseComponentPreview: async (key) => void window.calls.push(['release', key]),
     // A review the test sets (window.review) is answered; otherwise it is still being worked out.
-    reviewVersion: (id) => (window.calls.push(['review', id]), window.review ? Promise.resolve({ ok: true, review: window.review }) : new Promise(() => {}))
+    reviewVersion: async (id) => {
+      window.calls.push(['review', id]);
+      if (window.holdReview) await new Promise((r) => (window.releaseReview = r));
+      if (window.reviewFails) return { ok: false, message: window.reviewFails };
+      return window.review ? { ok: true, review: window.review } : new Promise(() => {});
+    }
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) =>
@@ -261,64 +266,72 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
       ]);
   });
 
-  it('shows an entry from its review row as saved, and goes back to that same review with nothing worked out again (#5897)', async () => {
-    const CHAIR = 'entry:journal/en_chair';
-    const none = { back: [], gone: [], changed: [] };
-    const row = (n: number) => ({
-      kind: 'page',
-      path: `siteorigin/pages/p_${n}.json`,
-      title: `Page ${n}`,
-      detail: `/page-${n}/`,
-      status: 'changed',
-      current: 'a'.repeat(64),
-      design: true
-    });
-    const review = {
-      revision: 1,
-      pages: { ...none, changed: Array.from({ length: 12 }, (_, i) => `Page ${i}`) },
-      entries: { ...none, changed: ['Start with the chair'] },
-      collections: none,
-      sources: none,
-      site: false,
-      styles: false,
-      components: 0,
-      library: false,
-      tasks: false,
-      authors: false,
-      other: false,
-      documents: true,
-      files: [],
-      replaced: [],
-      left: [],
-      others: [],
-      missing: [],
-      unchanged: false,
-      items: [],
-      restorable: [
-        // A page the version's view has no page for offers no View.
-        ...Array.from({ length: 12 }, (_, i) => row(i)),
-        {
-          kind: 'entry',
-          path: 'siteorigin/collections/journal/entries/en_chair.json',
-          title: 'Start with the chair',
-          titleNow: 'Start with the sofa',
-          detail: 'Journal',
-          status: 'changed',
-          current: 'c'.repeat(64),
-          design: false,
-          view: CHAIR
-        }
-      ]
-    };
-    const listed = [
-      { id: 'p_home', title: 'Home', route: '/' },
-      { id: 'p_about', title: 'About', route: '/about/' },
-      { id: CHAIR, title: 'Start with the chair', route: '/journal/start-with-the-chair/', collection: { id: 'journal', name: 'Journal' } },
-      { id: 'entry:journal/en_light', title: 'Light first', route: '/journal/light-first/', collection: { id: 'journal', name: 'Journal' } }
-    ];
-    await open();
+  const CHAIR = 'entry:journal/en_chair';
+  const none = { back: [], gone: [], changed: [] };
+  const row = (n: number) => ({
+    kind: 'page',
+    path: `siteorigin/pages/p_${n}.json`,
+    title: `Page ${n}`,
+    detail: `/page-${n}/`,
+    status: 'changed',
+    current: 'a'.repeat(64),
+    design: true
+  });
+  const review = {
+    revision: 1,
+    pages: { ...none, changed: Array.from({ length: 12 }, (_, i) => `Page ${i}`) },
+    entries: { ...none, changed: ['Start with the chair'] },
+    collections: none,
+    sources: none,
+    site: false,
+    styles: false,
+    components: 0,
+    library: false,
+    tasks: false,
+    authors: false,
+    other: false,
+    documents: true,
+    files: [],
+    replaced: [],
+    left: [],
+    others: [],
+    missing: [],
+    unchanged: false,
+    items: [],
+    restorable: [
+      // A page the version's view has no page for offers no View.
+      ...Array.from({ length: 12 }, (_, i) => row(i)),
+      {
+        kind: 'entry',
+        path: 'siteorigin/collections/journal/entries/en_chair.json',
+        title: 'Start with the chair',
+        titleNow: 'Start with the sofa',
+        detail: 'Journal',
+        status: 'changed',
+        current: 'c'.repeat(64),
+        design: false,
+        view: CHAIR
+      }
+    ]
+  };
+  const listed = [
+    { id: 'p_home', title: 'Home', route: '/' },
+    { id: 'p_about', title: 'About', route: '/about/' },
+    { id: CHAIR, title: 'Start with the chair', route: '/journal/start-with-the-chair/', collection: { id: 'journal', name: 'Journal' } },
+    { id: 'entry:journal/en_light', title: 'Light first', route: '/journal/light-first/', collection: { id: 'journal', name: 'Journal' } },
+    { id: 'entry:notes/en_note', title: 'A short note', route: '/notes/a-short-note/', collection: { id: 'notes', name: 'Notes' } }
+  ];
+  /** A review of v1 with a post among its rows (#5897), opened from v1's row. */
+  async function reviewWithPost() {
     await run(`window.review = ${JSON.stringify(review)}; window.pages = ${JSON.stringify(listed)};`);
     await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
+  }
+  const viewPost = () => page.getByTestId('version-items').getByRole('button', { name: 'View entry “Start with the chair” as saved' });
+  const scrollTop = () => page.getByTestId('version-review').evaluate((el) => (el as HTMLElement).scrollTop);
+
+  it('shows an entry from its review row as saved, and goes back to that same review with nothing worked out again (#5897)', async () => {
+    await open();
+    await reviewWithPost();
     const items = page.getByTestId('version-items');
     await items.locator('li').first().waitFor();
     expect(await items.getByTestId('view-item').count()).toBe(1);
@@ -326,7 +339,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     const scroller = page.getByTestId('version-review');
     const viewEntry = items.getByRole('button', { name: 'View entry “Start with the chair” as saved' });
     await viewEntry.scrollIntoViewIfNeeded();
-    const top = await scroller.evaluate((el) => el.scrollTop);
+    const top = await scrollTop();
     expect(top).toBeGreaterThan(0);
     await viewEntry.click();
     await frame().and(page.locator('[data-state="ready"]')).waitFor();
@@ -339,11 +352,12 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     // The entry is chosen among the version's pages, its collection's entries under its name.
     const pick = view().getByRole('combobox', { name: 'Page' });
     expect(await pick.inputValue()).toBe(CHAIR);
-    expect(await pick.locator('optgroup').getAttribute('label')).toBe('Journal');
-    expect(await pick.locator('optgroup option').allTextContents()).toEqual([
+    expect(await pick.locator('optgroup').evaluateAll((g) => g.map((x) => x.getAttribute('label')))).toEqual(['Journal', 'Notes']);
+    expect(await pick.locator('optgroup').first().locator('option').allTextContents()).toEqual([
       'Start with the chair (/journal/start-with-the-chair/)',
       'Light first (/journal/light-first/)'
     ]);
+    expect(await pick.locator('optgroup').nth(1).locator('option').allTextContents()).toEqual(['A short note (/notes/a-short-note/)']);
     expect(await pick.locator(':scope > option').allTextContents()).toEqual(['Home (/)', 'About (/about/)']);
     // The review is kept, out of sight, to go back to.
     expect(await scroller.isHidden()).toBe(true);
@@ -355,7 +369,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await expect
       .poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null"))
       .toBe('View entry “Start with the chair” as saved');
-    expect(await scroller.evaluate((el) => el.scrollTop)).toBe(top);
+    expect(await scrollTop()).toBe(top);
     await expect.poll(calls).toEqual([
       ['review', 'v1'],
       ['prepare', 'v1', CHAIR, 'w1'],
@@ -367,6 +381,47 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     expect((await calls()).at(-1)).toEqual(['prepare', 'v1', CHAIR, 'w1']);
     await foot().getByRole('button', { name: 'Back to review' }).click();
     await expect.poll(async () => (await focused())?.trim()).toBe('View pages');
+  });
+
+  it('keeps the pages opened from a review that then can’t be worked out, saying why, and leads on to Restore again (#5897)', async () => {
+    await open();
+    await run('window.holdReview = true; window.reviewFails = "That saved version could not be read."');
+    await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
+    await page.getByTestId('version-review').waitFor();
+    await foot().getByRole('button', { name: 'View pages' }).click();
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    await run('window.holdReview = false; window.releaseReview()');
+    await expect.poll(() => view().textContent()).toContain('That saved version could not be read.');
+    // Still the version's pages, not the list: only the review behind them has gone.
+    expect(await view().count()).toBe(1);
+    expect(await page.getByTestId('version-review').count()).toBe(0);
+    expect(await page.locator('.versions-list').count()).toBe(0);
+    expect((await foot().getByRole('button').allTextContents()).map((t) => t.trim())).toEqual(['All saved versions', 'Restore…']);
+  });
+
+  it('goes back to a review worked out again meanwhile where it was left, once it is (#5897)', async () => {
+    await open();
+    await reviewWithPost();
+    await viewPost().waitFor();
+    await viewPost().scrollIntoViewIfNeeded();
+    const top = await scrollTop();
+    expect(top).toBeGreaterThan(0);
+    await viewPost().click();
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    // Another of the version's entries, chosen from its collection's group in the list.
+    await view().getByRole('combobox', { name: 'Page' }).selectOption('entry:notes/en_note');
+    await expect.poll(async () => (await calls()).at(-1)).toEqual(['prepare', 'v1', 'entry:notes/en_note', 'w1']);
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    // The site moves on while the pages are shown: the review behind them is worked out again, and takes its time.
+    await run('window.holdReview = true; window.review = { ...window.review, revision: 2 }; window.bump(2)');
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'review').length).toBe(2);
+    await foot().getByRole('button', { name: 'Back to review' }).click();
+    await page.getByTestId('version-review').locator('.version-loading').waitFor();
+    await run('window.holdReview = false; window.releaseReview()');
+    await expect
+      .poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null"))
+      .toBe('View entry “Start with the chair” as saved');
+    expect(await scrollTop()).toBe(top);
   });
 
   it('says why a page can’t be shown, keeps the version’s other pages to choose from, and tries again', async () => {
