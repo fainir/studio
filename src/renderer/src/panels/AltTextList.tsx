@@ -225,6 +225,8 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
     }
   };
   const choose = (v: Filter) => {
+    // Not while a save is in flight: its refusal is shown in the editor, which the filter could hide.
+    if (busy) return;
     setFilter(v);
     setSaid('');
   };
@@ -377,7 +379,7 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
             </section>
           ))}
         </div>
-        {state && filter === 'missing' && !shown && rows.length > 0 && (
+        {state && filter === 'missing' && !shown && rows.length > 0 && !hiddenEdit && (
           <button className="btn btn-sm" onClick={() => choose('all')}>
             Show all images
           </button>
