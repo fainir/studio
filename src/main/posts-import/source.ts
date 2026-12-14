@@ -72,6 +72,8 @@ export interface SourceMigration {
   social?: Record<string, WordpressSeoPlugin>;
   shortcodes?: string[];
   queryAddress?: string;
+  /** The attachment ID of a featured picture the export left out. */
+  missingFeatured?: string;
 }
 
 /** A post's search settings as the source gave them (#1514): each one left out falls back as an entry's does. */

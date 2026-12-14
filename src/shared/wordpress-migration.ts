@@ -39,6 +39,8 @@ export const MAX_MIGRATION_URLS = 50000;
 export const MAX_MIGRATION_SHORTCODES = 20;
 /** The most pictures and files named as missing for one item. */
 export const MAX_MIGRATION_MISSING = 2000;
+/** The longest reason an address row gives for not being kept. */
+export const MAX_MIGRATION_REASON = 500;
 
 /** What an imported post or page became: an entry of a collection, or a page of the site. */
 export type MigrationItemTarget = { kind: 'entry'; collectionId: string; entryId: string } | { kind: 'page'; pageId: string };
@@ -142,7 +144,8 @@ const URL_TARGET = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('feed') }).strict()
 ]);
 
-const ITEM = z
+/** One item of a batch: each one a batch is made of is checked alone first (main/posts-import/wordpress-migration). */
+export const WORDPRESS_MIGRATION_ITEM = z
   .object({
     key: z.string().min(1).max(200),
     target: ITEM_TARGET,
@@ -166,7 +169,8 @@ const ITEM = z
   })
   .strict();
 
-const URL_ROW = z
+/** One address of a batch. */
+export const WORDPRESS_MIGRATION_URL = z
   .object({
     kind: z.enum(MIGRATION_URL_KINDS),
     from: z.string().min(1).max(4096),
@@ -174,7 +178,7 @@ const URL_ROW = z
     target: URL_TARGET.optional(),
     to: z.string().min(1).max(4096).optional(),
     pending: z.literal(true).optional(),
-    reason: z.string().min(1).max(500).optional()
+    reason: z.string().min(1).max(MAX_MIGRATION_REASON).optional()
   })
   .strict()
   .refine((u) => u.status !== 'unmapped' || !u.pending, 'An address that is not kept waits for nothing.')
@@ -191,8 +195,8 @@ export const WORDPRESS_MIGRATION_BATCH = z
       .max(400)
       .refine(isWordpressSiteKey, 'The site is its http(s) address and installation path, with no user name, query or fragment.')
       .optional(),
-    items: z.array(ITEM).max(MAX_MIGRATION_ITEMS),
-    urls: z.array(URL_ROW).max(MAX_MIGRATION_URLS)
+    items: z.array(WORDPRESS_MIGRATION_ITEM).max(MAX_MIGRATION_ITEMS),
+    urls: z.array(WORDPRESS_MIGRATION_URL).max(MAX_MIGRATION_URLS)
   })
   .strict()
   .superRefine((b, ctx) => {

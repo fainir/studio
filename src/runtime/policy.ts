@@ -438,6 +438,8 @@ export function previewFsPolicy(dir: string, tools?: string) {
       '**/siteorigin/.brief.json*',
       '**/siteorigin/#brief.json#',
       '**/siteorigin/*handover*.json*',
+      // What a WordPress import found (#5770): old addresses and missing files, the project's and never the website's.
+      '**/siteorigin/*wordpress-migration*.json*',
       '**/siteorigin/*tasks*.json*',
       '**/siteorigin/sources/**',
       '**/*source-secrets*.json*',

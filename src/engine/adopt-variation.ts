@@ -49,14 +49,14 @@ const pageName = (p: PageDoc) => p.title?.trim() || p.route || 'Untitled page';
 /**
  * The site's whole design as `source` has it (#5177), in place of `current`'s: its pages, styles, components, media
  * library, collections and settings. What is the project's rather than its design stays as `current` has it: its
- * identity (named as the site it holds now, #2755), its brief, its to-do list, its handover note and its record of what
- * was exported, as restoring a saved version keeps them.
+ * identity (named as the site it holds now, #2755), its brief, its to-do list, its handover note, its record of what
+ * was exported and its WordPress migration record (#5770), as restoring a saved version keeps them.
  */
 export function adoptWhole(current: ProjectState, source: ProjectState): ProjectState {
   const next: ProjectState = clone(source);
   next.manifest =
     source.site.name === current.manifest.name ? clone(current.manifest) : { ...clone(current.manifest), name: source.site.name };
-  for (const key of ['brief', 'tasks', 'handover', 'published'] as const) {
+  for (const key of ['brief', 'tasks', 'handover', 'published', 'wordpressMigration'] as const) {
     if (current[key]) (next as unknown as Record<string, unknown>)[key] = clone(current[key]);
     else delete next[key];
   }

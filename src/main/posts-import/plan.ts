@@ -510,6 +510,13 @@ export interface ArchiveSeen {
   authorId?: string;
   reason?: string;
   keys: string[];
+  /**
+   * Matched: the archive at its address waits for a published post filed under its term or crediting its author, when
+   * the posts already here are skipped (`pending`) or updated (`updatePending`). selectPlan keeps the one its choice
+   * makes as `pending`.
+   */
+  pending?: true;
+  updatePending?: true;
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -950,7 +957,11 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   });
   const archiveRedirectsLost = plan.archiveRedirectsLost.filter((r) => (plan.archiveLostSources[lower(r.from)] ?? []).some(bringing));
   // The archive addresses the migration record names (#5770): those a post or page imported brings, as for the redirects.
-  const archiveSeen = plan.archiveSeen?.filter((a) => a.keys.some(bringing) && !(a.authorId && unmade.has(a.authorId)));
+  const archiveSeen = plan.archiveSeen
+    ?.filter((a) => a.keys.some(bringing) && !(a.authorId && unmade.has(a.authorId)))
+    .map(({ pending: skipping, updatePending, ...a }) =>
+      (existing === 'update' ? updatePending : skipping) ? { ...a, pending: true as const } : a
+    );
   // The old site's links of the posts imported, each saying where it is sent when it is one of those.
   const sent = new Map(archiveRedirects.map((r) => [lower(r.from), r]));
   const home = plan.source.kind === 'wordpress' && plan.source.siteKey ? homeOf(plan.source.siteKey) : null;
@@ -2421,7 +2432,7 @@ export function planPostImport(
           ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1)
           : route;
       // What the migration record says of it (#5770): a term's, an author's, or the old posts page's (no term at all).
-      const see = (status: ArchiveSeen['status'], reason?: string) =>
+      const see = (status: ArchiveSeen['status'], reason?: string, waiting?: Pick<ArchiveSeen, 'pending' | 'updatePending'>) =>
         archiveSeen.push({
           address,
           route: from,
@@ -2431,7 +2442,8 @@ export function planPostImport(
           ...(tax ? { taxonomy: tax, termId: term.id } : {}),
           ...(author ? { authorId: author } : {}),
           ...(reason ? { reason } : {}),
-          keys: term.keys
+          keys: term.keys,
+          ...waiting
         });
       // The review names it as the old site spelled it.
       const lose = (reason: string) => {
@@ -2444,7 +2456,10 @@ export function planPostImport(
       if (misspelled) return lose('its address can’t be spelled as an address of the website');
       const k = lower(from);
       // An imported post's own old address goes on to that post.
-      if (redirects.has(k)) return null;
+      if (redirects.has(k)) {
+        see('unmapped', 'it is the old address of an imported post, which goes on to that post');
+        return null;
+      }
       if (pageRoutes.has(k) || pageRedirects.has(k)) return lose('it is the address of an imported page');
       const problem = redirectSourceProblem(from);
       if (problem) return lose(problem.replace(/\.$/, ''));
@@ -2481,7 +2496,9 @@ export function planPostImport(
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
       if (lower(to) === k) {
-        see('matched');
+        const skipping = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
+        const updating = tax ? liveUpdating(tax, term.id) : author ? authorLiveUpdating(author) : true;
+        see('matched', undefined, { ...(skipping ? {} : { pending: true }), ...(updating ? {} : { updatePending: true }) });
         return null;
       }
       // Another author's archive in the collection's own author folder (#4339): theirs, whatever a redirect there says.

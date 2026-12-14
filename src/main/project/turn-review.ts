@@ -375,6 +375,7 @@ export function docChanges(
   }
   if (path === TASKS_FILE) return taskChanges(a, b);
   if (path === HANDOVER_FILE) return existence('Project', 'Handover note');
+  if (path === WORDPRESS_MIGRATION_FILE) return existence('Project', 'WordPress migration record');
   // The site's authors (#4325), each by name: added, removed, or its profile changed.
   if (path === AUTHORS_FILE) {
     const profiles = (d: Obj | null) =>

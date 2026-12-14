@@ -913,14 +913,16 @@ export async function wordpressSource(
     shared: { social: Record<string, WordpressSeoPlugin> },
     shortcodes: readonly string[],
     ownLink: string,
-    oldPath: string | undefined
+    oldPath: string | undefined,
+    missingFeatured?: string
   ): { migration?: SourceMigration } => {
     const queryAddress = oldPath ? undefined : queryAddressOf(ownLink, siteOrigin);
     const m: SourceMigration = {
       ...(search.sources ? { seo: search.sources } : {}),
       ...(Object.keys(shared.social).length ? { social: shared.social } : {}),
       ...(shortcodes.length ? { shortcodes: [...shortcodes] } : {}),
-      ...(queryAddress ? { queryAddress } : {})
+      ...(queryAddress ? { queryAddress } : {}),
+      ...(missingFeatured ? { missingFeatured: missingFeatured.slice(0, 100) } : {})
     };
     return Object.keys(m).length ? { migration: m } : {};
   };
@@ -994,7 +996,7 @@ export async function wordpressSource(
       ...(oldPath ? { oldPath } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       ...custom,
-      ...migrationOf(search, shared, read.shortcodes, ownLink, oldPath),
+      ...migrationOf(search, shared, read.shortcodes, ownLink, oldPath, thumbId && !thumbUrl ? thumbId : undefined),
       notes
     });
   }

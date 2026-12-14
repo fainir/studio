@@ -1,7 +1,7 @@
 /**
  * The WordPress migration record (#5770, shared/wordpress-migration): its document, its operations, and the project
  * session's History, reopening and projections. What an import puts in it is tested with the import
- * (posts-import-migration.test.ts).
+ * (posts-import-migration.test.ts, and posts-import-controller.test.ts through a real import).
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,6 +28,11 @@ const { snapshotPlace } = await import('../../src/main/project/snapshot-inventor
 const { ProjectSession } = await import('../../src/main/project/session');
 const { liveSnapshot } = await import('../../src/shared/live/snapshot');
 const { canEditOperation } = await import('../../src/shared/live/capabilities');
+const { adoptWhole } = await import('@engine/adopt-variation');
+const { docChanges } = await import('../../src/main/project/turn-review');
+const { copyProjectSource, isMigrationRecord } = await import('../../src/main/export');
+const { createPreviewStage, removePreviewStage, syncPreviewStage } = await import('../../src/main/runtime/stage');
+const { previewFsPolicy } = await import('../../src/runtime/policy');
 
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -243,6 +248,8 @@ describe('the migration record beyond the editor', () => {
     const s = apply(s0, [record(batch(s0, 'wm_aaaa1111'))]);
     expect(websiteState(s).wordpressMigration).toBeUndefined();
     expect(publicationState(s).wordpressMigration).toBeUndefined();
+    // Left out of a copy, never taken from the project itself.
+    expect(s.wordpressMigration?.batches).toHaveLength(1);
     const shared = liveSnapshot(
       { state: s, revision: 1, readOnly: false, aiBusy: false, runtime: 'starting', copyEditable: {}, shipped: {}, diagnostics: [] },
       []
@@ -253,5 +260,82 @@ describe('the migration record beyond the editor', () => {
     expect(copy.wordpressMigration).toBeUndefined();
     // A project without one is the website's state itself, as before.
     expect(websiteState(s0)).toBe(s0);
+  });
+});
+
+describe('the migration record in copies, the preview and History', () => {
+  /** A project folder on disk with a record. */
+  async function project() {
+    const s0 = fresh();
+    const src = join(temp('src'), 'site');
+    mkdirSync(join(src, 'siteorigin'), { recursive: true });
+    for (const [path, text] of stateToDocs(apply(s0, [record(batch(s0, 'wm_aaaa1111'))]))) {
+      mkdirSync(join(src, path, '..'), { recursive: true });
+      writeFileSync(join(src, path), text);
+    }
+    return src;
+  }
+
+  it('goes with a duplicate and an editable export, never into what builds the website or a stale copy of it', async () => {
+    const src = await project();
+    const record = readFileSync(join(src, WORDPRESS_MIGRATION_FILE), 'utf8');
+    writeFileSync(join(src, 'siteorigin', 'Copy of wordpress-migration.json'), record);
+    const editable = join(temp('export'), 'site');
+    await copyProjectSource(src, editable, { handover: true });
+    expect(readFileSync(join(editable, WORDPRESS_MIGRATION_FILE), 'utf8')).toBe(record);
+    expect(existsSync(join(editable, 'siteorigin', 'Copy of wordpress-migration.json'))).toBe(false);
+    const duplicate = join(temp('dup'), 'site');
+    await copyProjectSource(src, duplicate, { keepPrivate: true });
+    expect(existsSync(join(duplicate, WORDPRESS_MIGRATION_FILE))).toBe(true);
+    const build = join(temp('build'), 'site');
+    await copyProjectSource(src, build);
+    expect(existsSync(join(build, WORDPRESS_MIGRATION_FILE))).toBe(false);
+    expect(existsSync(join(build, 'siteorigin/site.json'))).toBe(true);
+    for (const p of [
+      'siteorigin/wordpress-migration.json',
+      'siteorigin/WordPress-Migration.JSON',
+      'siteorigin/.wordpress-migration.json.swp'
+    ])
+      expect(isMigrationRecord(src, join(src, p)), p).toBe(true);
+    // A file of the author's own with a word of its name is theirs.
+    for (const p of ['siteorigin/migration.json', 'siteorigin/wordpress-settings.json', 'siteorigin/pages/wordpress-migration.json'])
+      expect(isMigrationRecord(src, join(src, p)), p).toBe(false);
+  });
+
+  it('stays out of the preview’s copy and what the preview server serves', async () => {
+    const src = await project();
+    mkdirSync(join(src, 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(src, 'node_modules', 'pkg', 'index.js'), '');
+    const stage = await createPreviewStage(src, temp('stages'));
+    try {
+      expect(existsSync(join(stage, 'siteorigin/site.json'))).toBe(true);
+      expect(existsSync(join(stage, WORDPRESS_MIGRATION_FILE))).toBe(false);
+      writeFileSync(join(src, WORDPRESS_MIGRATION_FILE), readFileSync(join(src, WORDPRESS_MIGRATION_FILE), 'utf8') + ' ');
+      await syncPreviewStage(src, stage);
+      expect(existsSync(join(stage, WORDPRESS_MIGRATION_FILE))).toBe(false);
+    } finally {
+      await removePreviewStage(stage);
+    }
+    expect(previewFsPolicy('/p').deny).toContain('**/siteorigin/*wordpress-migration*.json*');
+  });
+
+  it('is kept when a whole design variation is adopted, which never carries one', () => {
+    const s0 = fresh();
+    const current = apply(s0, [record(batch(s0, 'wm_aaaa1111')), record(batch(s0, 'wm_bbbb2222')), manage('dismiss')]);
+    const source = structuredClone(s0);
+    expect(adoptWhole(current, source).wordpressMigration).toEqual(current.wordpressMigration);
+    // Nor does one only the variation has come with it.
+    expect(adoptWhole(s0, structuredClone(current)).wordpressMigration).toBeUndefined();
+  });
+
+  it('is named in History as the project’s', () => {
+    const s0 = fresh();
+    const doc = apply(s0, [record(batch(s0, 'wm_aaaa1111'))]).wordpressMigration;
+    expect(docChanges({ path: WORDPRESS_MIGRATION_FILE, before: null, after: doc }, s0)).toEqual([
+      { owner: 'Project', property: 'WordPress migration record', change: 'added' }
+    ]);
+    expect(docChanges({ path: WORDPRESS_MIGRATION_FILE, before: doc, after: null }, s0)).toEqual([
+      { owner: 'Project', property: 'WordPress migration record', change: 'removed' }
+    ]);
   });
 });

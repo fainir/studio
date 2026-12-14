@@ -534,11 +534,12 @@ export async function versionMediaPaths(session: SavedVersionsHost, docs: Map<st
   } catch {
     return [...out].sort();
   }
-  // The brief, the to-do list and the handover note are notes: a file they name is not one the site uses.
+  // The brief, the to-do list and the handover note are notes: a file they name is not one the site uses. Nor is one the
+  // WordPress migration record names, which says what an import could not bring (#5770).
   // A cropped or turned picture's source is the library's (above), but the copies made of it before it was edited are
   // no one's (#2280): the asset document is read without its edit sources.
   const texts = [...docs]
-    .filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE && p !== HANDOVER_FILE)
+    .filter(([p]) => p !== BRIEF_FILE && p !== TASKS_FILE && p !== HANDOVER_FILE && p !== WORDPRESS_MIGRATION_FILE)
     .map(([p, t]) => (p === ASSETS_DOC ? (assetSearchText(withoutOriginalNames(t))?.text ?? withoutOriginalNames(t)) : t));
   const byAddress = (rel: string) => {
     const address = rel.slice('static'.length);

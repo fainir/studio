@@ -17,6 +17,7 @@ import {
   inBatches,
   inProjectSource,
   isHandoverNote,
+  isMigrationRecord,
   isPrivateProjectFile,
   isSourcesFolder
 } from '../export';
@@ -344,9 +345,10 @@ export async function syncPreviewStage(project: string, stage: string): Promise<
   // The project brief and to-do list stay out of the copy, as they do from the first one (copyProjectSource), and only
   // they: a folder is neither, whatever its name.
   // So do external sources' settings (#676), which the site never reads (see copyProjectSource).
-  // And the handover note (#2406), which is no part of the website.
+  // And the handover note (#2406) and the WordPress migration record (#5770), which are no part of the website.
   const privateFile = (root: string, p: string) =>
-    (isPrivateProjectFile(root, p) || isHandoverNote(root, p)) && !lstatSync(p, { throwIfNoEntry: false })?.isDirectory();
+    (isPrivateProjectFile(root, p) || isHandoverNote(root, p) || isMigrationRecord(root, p)) &&
+    !lstatSync(p, { throwIfNoEntry: false })?.isDirectory();
   const sources = await mirror(
     project,
     stage,

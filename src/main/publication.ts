@@ -331,19 +331,7 @@ async function leaveOutSyncScript(dir: string): Promise<void> {
 }
 
 /** The words a top-level canonical document's name is made of (siteorigin/site.json, theme-lock.json, ...). */
-const DOCUMENT_WORDS = new Set([
-  'site',
-  'tokens',
-  'assets',
-  'theme',
-  'lock',
-  'brief',
-  'tasks',
-  'published',
-  'authors',
-  'wordpress',
-  'migration'
-]);
+const DOCUMENT_WORDS = new Set(['site', 'tokens', 'assets', 'theme', 'lock', 'brief', 'tasks', 'published', 'authors']);
 
 /**
  * Whether `rel` in the staged copy `dir` is a copy of a canonical document that is no document itself, which may still
@@ -653,9 +641,11 @@ async function buildInputProblem(dir: string, staged: readonly string[]): Promis
  * the copy has it, its markers taken out.
  */
 async function documentsUnread(dir: string, state: ProjectState): Promise<boolean> {
-  // The handover note (#2406) is the project's but never the website's: the build's copy leaves it out.
-  const { handover: _handover, ...built } = state;
+  // The handover note (#2406) and the WordPress migration record (#5770) are the project's but never the website's: the
+  // build's copy leaves them out.
+  const { handover: _handover, wordpressMigration: _migration, ...built } = state;
   void _handover;
+  void _migration;
   const docs = stateToDocs(built);
   const paths = new Set([
     ...(await stagedFiles(dir)).filter(isCanonicalPath),

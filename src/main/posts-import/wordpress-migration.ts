@@ -7,9 +7,16 @@
 import type { ProjectState } from '@shared/types';
 import { isImageBlock } from '@shared/richtext';
 import { RSS_HREF } from '@shared/rss-files';
+import { addressesLeft } from '@shared/published';
 import {
+  MAX_MIGRATION_ITEMS,
   MAX_MIGRATION_MISSING,
+  MAX_MIGRATION_REASON,
   MAX_MIGRATION_SHORTCODES,
+  MAX_MIGRATION_URLS,
+  WORDPRESS_MIGRATION_BATCH,
+  WORDPRESS_MIGRATION_ITEM,
+  WORDPRESS_MIGRATION_URL,
   WORDPRESS_SEO_FIELDS,
   type MigrationItemTarget,
   type MigrationMediaReason,
@@ -48,6 +55,8 @@ export interface MigrationBatchInput {
 const QUERY_REASON = 'an address with a query can’t be an address of the website';
 /** Why the address a post or page already here has at the source now is not kept, when importing left it as it was. */
 const SKIPPED_REASON = 'the post or page already here was left as it is, so its address at the source now is not kept';
+/** Why the old front page's address is not this page's: it is the website's own, which shows the Home page. */
+const FRONT_REASON = 'it was the old website’s front page, whose address stays with the Home page';
 
 /** The batch, or null for an import that names no WordPress post, page or address. */
 export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBatch | null {
@@ -62,13 +71,16 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     const k = `${row.kind}\n${lower(row.from)}`;
     if (seen.has(k)) return;
     seen.add(k);
+    // A reason the review gives in full (one naming a long address) is clipped: the record is never why an import fails.
+    if (row.reason && row.reason.length > MAX_MIGRATION_REASON) row.reason = `${row.reason.slice(0, MAX_MIGRATION_REASON - 1)}…`;
     urls.push(row);
   };
   // The redirects the project had, and the page addresses an export delivered, by their address in lowercase.
   const redirects = new Map(
     (input.before.site.redirects ?? []).flatMap((r) => (typeof r?.from === 'string' ? [[lower(r.from), r] as const] : []))
   );
-  const publishedPages = input.before.published?.pages ?? {};
+  // The addresses an export delivered for a page that it has left since, which the website keeps working for it.
+  const left = new Set(addressesLeft(input.before).flatMap((r) => ('pageId' in r && r.pageId ? [`${r.from}\n${r.pageId}`] : [])));
   const mediaByKey = new Map(plan.media.map((m) => [m.key, m]));
   const refused = [...input.refused];
 
@@ -91,15 +103,14 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     }
     const at = onWebsite(plan.mount, p.oldPath);
     if (at === null) return lost(outside(plan.mount));
-    // WordPress's static front page, whose address stays with the Home page.
-    if ('frontPage' in p && p.frontPage)
-      return url({ kind, from, status: 'matched', target: { kind: 'page', pageId: input.before.site.homePageId }, to: '/' });
     if (lower(at) === lower(p.route))
       return url({ kind, from, status: 'matched', target, to: p.route, ...(pending(at) ? { pending: true } : {}) });
     const was = redirects.get(lower(at));
     if (was) return url({ kind, from, status: 'existing', target, to: typeof was.to === 'string' ? was.to : p.route });
-    if (kind === 'page' && 'pageId' in p && publishedPages[lower(at)] === p.pageId)
+    if (kind === 'page' && 'pageId' in p && left.has(`${lower(at)}\n${p.pageId}`))
       return url({ kind, from, status: 'existing', target, to: p.route });
+    // WordPress's static front page, imported as a page of its own: its address stays with the Home page.
+    if (at === '/') return lost(FRONT_REASON);
     // Let go of by the author, or by nothing the import could tell.
     return lost();
   };
@@ -155,7 +166,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
       const r = a.route === null ? undefined : archived.get(lower(a.route));
       // One the import's choice leaves out is no redirect it makes.
       if (r) url({ kind, from: a.address, status: 'redirect', target, to: r.to, ...(r.pending ? { pending: true } : {}) });
-    } else url({ kind, from: a.address, status: a.status, target, to: a.to });
+    } else
+      url({ kind, from: a.address, status: a.status, target, to: a.to, ...(a.status === 'matched' && a.pending ? { pending: true } : {}) });
   }
 
   // The old site's feed.
@@ -166,14 +178,23 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   else if (plan.feedRedirect) url({ kind: 'feed', from: oldFeed(plan.feedRedirect.from), status: 'redirect', target: feed, to: RSS_HREF });
   if (plan.feedKept) url({ kind: 'feed', from: oldFeed(plan.feedKept), status: 'existing', target: feed, to: RSS_HREF });
 
-  if (!items.length && !urls.length) return null;
-  return {
+  // Each item and address as the record keeps them, one that can't be (a key or address longer than it keeps) left out.
+  const keys = new Set<string>();
+  const kept = items.filter((i) => {
+    if (keys.has(i.key) || !WORDPRESS_MIGRATION_ITEM.safeParse(i).success) return false;
+    keys.add(i.key);
+    return true;
+  });
+  const batch: WordpressMigrationBatch = {
     id: input.id,
     importedAt: input.importedAt,
     ...(plan.source.siteKey ? { site: plan.source.siteKey } : {}),
-    items,
-    urls
+    items: kept.slice(0, MAX_MIGRATION_ITEMS),
+    urls: urls.filter((u) => WORDPRESS_MIGRATION_URL.safeParse(u).success).slice(0, MAX_MIGRATION_URLS)
   };
+  if (!batch.items.length && !batch.urls.length) return null;
+  if (!WORDPRESS_MIGRATION_BATCH.safeParse(batch).success) delete batch.site;
+  return WORDPRESS_MIGRATION_BATCH.safeParse(batch).success ? batch : null;
 
   /** What item `p` brought, with the pictures and files of `media` (its media keys) that did not come. */
   function item(p: PlannedPost | PlannedPage, target: MigrationItemTarget, media: ReadonlySet<string>): WordpressMigrationItem {
@@ -198,6 +219,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     };
     for (const m of plan.missing)
       if (m.key === p.key) miss(m.ref, m.downloadFailed ? 'download-failed' : m.notFound ? 'not-found' : 'missing', !!m.file);
+    // A featured picture whose attachment the export left out, by the attachment's ID.
+    if (p.migration?.missingFeatured) miss(`attachment:${p.migration.missingFeatured}`, 'missing', false);
     for (const keys of refused)
       for (const k of keys)
         if (media.has(k)) {

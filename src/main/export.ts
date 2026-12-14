@@ -107,6 +107,7 @@ import { PRECOMPRESSED, precompress, unpackWithin } from './precompressed';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
 import { HANDOVER_FILE, handoverPublicationOf } from '@shared/handover-note';
+import { WORDPRESS_MIGRATION_FILE } from '@shared/wordpress-migration';
 import { packageNameFor } from '@shared/project-name';
 import { BRIEF_FILE } from '@shared/brief';
 import { TASKS_FILE } from '@shared/tasks';
@@ -240,6 +241,9 @@ export async function copyProjectSource(src: string, dest: string, opts: { keepP
     if (!opts.keepPrivate && !e.isDirectory() && isPrivateProjectFile(src, p)) return false;
     // An editable export takes the note itself, never a stale copy of it left beside it.
     if (!opts.keepPrivate && !e.isDirectory() && isHandoverNote(src, p) && !(opts.handover && isCanonicalHandoverNote(src, p)))
+      return false;
+    // So does the WordPress migration record (#5770), which is the project's and never the website's.
+    if (!opts.keepPrivate && !e.isDirectory() && isMigrationRecord(src, p) && !(opts.handover && isCanonicalMigrationRecord(src, p)))
       return false;
     // Sources' settings are written from the project's own (writeExportedSources), never copied as the folder has them.
     return !isSourcesFolder(src, p);
@@ -416,6 +420,20 @@ export async function writeExportedNotes(dest: string, state: ProjectState, aske
  */
 export function isHandoverNote(root: string, p: string): boolean {
   return /^siteorigin\/[^/]*handover[^/]*\.json[^/]*$/i.test(relative(root, p).split(sep).join('/'));
+}
+
+/**
+ * Is `p` the WordPress migration record (#5770) of the project in `root`, or a copy of it an editor or a file manager
+ * left beside it? A JSON file at the top of `siteorigin/` named for it, as with the handover note. Without case.
+ */
+export function isMigrationRecord(root: string, p: string): boolean {
+  return /^siteorigin\/[^/]*wordpress-migration[^/]*\.json[^/]*$/i.test(relative(root, p).split(sep).join('/'));
+}
+
+/** Is `p` the migration record itself, never a copy of it beside it? As the disk compares names. */
+function isCanonicalMigrationRecord(root: string, p: string): boolean {
+  const rel = relative(root, p).split(sep).join('/');
+  return process.platform === 'linux' ? rel === WORDPRESS_MIGRATION_FILE : rel.toLowerCase() === WORDPRESS_MIGRATION_FILE;
 }
 
 /** Is `p` the handover note itself, never a copy of it beside it? As the disk compares names. */
