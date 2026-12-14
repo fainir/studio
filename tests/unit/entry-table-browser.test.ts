@@ -800,7 +800,7 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     // Closed, focus is back on the options it was opened from.
     await page.keyboard.press('Escape');
     await settings.waitFor({ state: 'detached' });
-    await expect.poll(() => button.evaluate((b) => b === b.ownerDocument.activeElement)).toBe(true);
+    await expect.poll(() => page.locator(':focus').getAttribute('aria-label')).toBe('Team options');
   });
 
   it('offers a synced collection’s table its export and source, and no import (#6273)', async () => {
