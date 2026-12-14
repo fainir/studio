@@ -211,6 +211,45 @@ describe('a backup ZIP file', () => {
     expect(whole).not.toHaveProperty('lacking');
   });
 
+  it('counts a project code component whose file is gone, deleted outside the app (#6419)', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const scratch = temp('scratch');
+    const source = 'src/lib/siteorigin/custom/OpeningHours.svelte';
+    mkdirSync(join(project, 'siteorigin', 'components', 'cmp_hours'), { recursive: true });
+    writeFileSync(
+      join(project, 'siteorigin', 'components', 'cmp_hours', 'component.json'),
+      JSON.stringify({
+        schemaVersion: SCHEMA_VERSION,
+        id: 'cmp_hours',
+        componentId: 'custom.hours',
+        contractVersion: 1,
+        kind: 'code',
+        owner: 'project',
+        name: 'Opening hours',
+        description: '',
+        category: 'content',
+        tags: [],
+        properties: {},
+        parts: {},
+        sourcePath: source
+      })
+    );
+    mkdirSync(join(project, 'src', 'lib', 'siteorigin', 'custom'), { recursive: true });
+    writeFileSync(join(project, source), '<p>Open daily</p>\n');
+    const whole = await writeBackup({ folder, name: 'storefront-backup-a.zip', capture: capture(project), scratch });
+    expect(whole).not.toHaveProperty('lacking');
+    // Gone from the folder: the ZIP is without it, so the last backup that has it is kept when older ones are pruned.
+    rmSync(join(project, source));
+    const without = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
+    expect(without.lacking).toBe(1);
+    // A folder in its place has no code either.
+    mkdirSync(join(project, source));
+    writeFileSync(join(project, source, 'note.txt'), 'not code');
+    const folderInstead = await writeBackup({ folder, name: 'storefront-backup-c.zip', capture: capture(project), scratch });
+    expect(folderInstead.lacking).toBe(1);
+  });
+
   it('is never written to a folder that isn’t there, and that folder is never made', async () => {
     const project = await makeProject();
     const gone = join(temp('drive'), 'Backups');

@@ -246,14 +246,27 @@ async function checkOpens(dir: string): Promise<ProjectState> {
 
 /**
  * How many files the site uses the project unpacked at `dir` is without (BackupFile.lacking): each missing or damaged
- * file of a library image, document, video, recording or font the site uses, as Project health counts it as a problem.
+ * file of a library image, document, video, recording or font the site uses, as Project health counts it as a problem,
+ * and each project code component's file.
  */
 async function lackingFiles(dir: string, state: ProjectState): Promise<number> {
   const used = assetUsages(state);
   // Only those the site uses are looked at: an unused picture's copies are never read.
   const assets = Object.fromEntries(Object.entries(state.assets.assets).filter(([id]) => used[id]));
   const missing = await findMissingAssetFiles(dir, assets);
-  return missing.reduce((n, m) => n + (m.original ? 1 : 0) + m.variants.length, 0);
+  // A project code component whose file is gone (#6419): deleted outside the app, its code is only in the editor and in
+  // older backups, whatever the watcher has said of it by the time they would be pruned.
+  const gone = async (rel: string) => {
+    try {
+      // A folder or a link in its place holds no code to load either.
+      return !(await fs.lstat(safeJoin(dir, rel))).isFile();
+    } catch {
+      return true;
+    }
+  };
+  let code = 0;
+  for (const c of Object.values(state.components)) if (c.sourcePath && (await gone(c.sourcePath))) code++;
+  return missing.reduce((n, m) => n + (m.original ? 1 : 0) + m.variants.length, code);
 }
 
 /**

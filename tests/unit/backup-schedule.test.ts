@@ -63,7 +63,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
   };
 });
 
-const { ProjectBackups, BackupRaced, BACKUP_SETTLE_MS, BACKUP_RETRY_MS, BACKUP_WAIT_MS, BACKUP_RECHECK_MS } =
+const { ProjectBackups, BackupRaced, BACKUP_CONFLICT, BACKUP_SETTLE_MS, BACKUP_RETRY_MS, BACKUP_WAIT_MS, BACKUP_RECHECK_MS } =
   await import('../../src/main/controller/backups');
 const { BackupStore } = await import('../../src/main/project/backup-archive');
 const { backupSummary } = await import('@shared/backup');
@@ -381,6 +381,100 @@ describe('automatic backups', () => {
     await vi.advanceTimersByTimeAsync(BACKUP_WAIT_MS);
     await settle();
     expect(archive.writes).toHaveLength(1);
+  });
+
+  it('keep the backups in the folder while a file is in conflict, and say the one due is held (#6419)', async () => {
+    let wait: string | null = null;
+    let conflictDuringCopy = false;
+    const t = setUp({
+      waitReason: () => wait,
+      capture: async () => {
+        if (!conflictDuringCopy) return;
+        // A conflict found as the files are copied: the copy may hold the other version only.
+        conflictDuringCopy = false;
+        wait = BACKUP_CONFLICT;
+        throw new BackupRaced();
+      }
+    });
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 1, 1);
+    await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+    await settle();
+    expect(archive.writes).toHaveLength(1);
+    const kept = readdirSync(t.folder);
+    expect(kept).toHaveLength(1);
+
+    // Reopened with a file in conflict, the owner yet to choose: neither Back up now nor the hourly backup makes one.
+    wait = BACKUP_CONFLICT;
+    t.backups.changed(t.session);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: false, message: BACKUP_CONFLICT });
+    await vi.advanceTimersByTimeAsync(3 * HOUR);
+    await settle();
+    expect(archive.writes).toHaveLength(1);
+    expect(readdirSync(t.folder)).toEqual(kept);
+    const held = t.backups.status(t.session)!;
+    expect(held.automatic).toMatchObject({ waiting: BACKUP_CONFLICT, failure: null });
+    expect(backupSummary(held)).toMatchObject({ tone: 'warn', title: 'A backup is due, but it is waiting.' });
+    expect(backupSummary(held).detail).toContain(BACKUP_CONFLICT);
+
+    // Chosen: the backup due is made, and nothing is said to be held.
+    wait = null;
+    await vi.advanceTimersByTimeAsync(BACKUP_WAIT_MS);
+    await settle();
+    expect(archive.writes).toHaveLength(2);
+    expect(t.backups.status(t.session)!.automatic!.waiting).toBeUndefined();
+    expect(backupSummary(t.backups.status(t.session)!).title).not.toMatch(/waiting/);
+
+    // A conflict found while the files are copied: the copy is thrown away, the reason said, the backup held.
+    await vi.advanceTimersByTimeAsync(HOUR);
+    t.backups.changed(t.session);
+    conflictDuringCopy = true;
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: false, message: BACKUP_CONFLICT });
+    expect(archive.writes).toHaveLength(2);
+    expect(t.backups.status(t.session)!.automatic!.failure).toBeNull();
+    conflictDuringCopy = true;
+    wait = null;
+    await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+    await settle();
+    expect(archive.writes).toHaveLength(2);
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ waiting: BACKUP_CONFLICT, failure: null });
+
+    // Made weekly while it is held: not due for a week, so not said to be held until it is.
+    await t.backups.setSchedule('o1', 168, 1);
+    expect(t.backups.status(t.session)!.automatic!.waiting).toBeUndefined();
+  });
+
+  it('keep the older backups when a file comes into conflict as the newest is made (#6419)', async () => {
+    let wait: string | null = null;
+    const t = setUp({ waitReason: () => wait });
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 24, 1);
+    await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+    await settle();
+    expect(readdirSync(t.folder)).toHaveLength(1);
+
+    // Heard of once the files were copied, as the ZIP is written.
+    archive.auto = false;
+    await vi.advanceTimersByTimeAsync(HOUR);
+    const asked = t.backups.backUpNow('o1');
+    await settle();
+    expect(archive.writes).toHaveLength(2);
+    wait = BACKUP_CONFLICT;
+    archive.writes[1]!.resolve();
+    expect(await asked).toEqual({ ok: true });
+    expect(readdirSync(t.folder)).toHaveLength(2);
+    expect(archive.pruned).toHaveLength(1);
+    expect(t.backups.status(t.session)!.automatic!.pruneProblem).toMatch(/two versions to choose between/);
+
+    // Chosen, and backed up: the older ones go as the number kept says, and nothing more is said of them.
+    wait = null;
+    archive.auto = true;
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(readdirSync(t.folder)).toHaveLength(1);
+    expect(t.backups.status(t.session)!.automatic!.pruneProblem).toBeNull();
   });
 
   it('stop when the project closes: a backup being made is called off, said as such, and still owed', async () => {
