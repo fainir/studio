@@ -433,6 +433,18 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       two
     );
     expect(titled.content.match(/Servings:<\/strong> \d/g)).toEqual(['Servings:</strong> 4', 'Servings:</strong> 8']);
+    // A `/` an unquoted value ends with closes nothing; CDATA in SVG is words; SVG nested past what is tracked is
+    // still SVG; and HTML in MathML's annotation is HTML.
+    for (const before of [
+      '<svg data-source=https://example.com/><title /></svg>',
+      '<svg><script><![CDATA[const icon = "<svg></svg>";]]></script><title /></svg>',
+      `${'<svg>'.repeat(257)}${'</svg>'.repeat(256)}<title /></svg>`,
+      '<math><annotation-xml encoding="text/html"><textarea><!--WPRM Recipe 9--></textarea></annotation-xml></math>'
+    ]) {
+      const read = withRecipeFacts(`${before}${bare(1)}`, recipes);
+      expect(read.content, before).toMatch(/Servings:/);
+      expect(read.notes, before).toHaveLength(1);
+    }
     // A long run of them is read once.
     const many = `<p><svg><title /></svg></p>`.repeat(20_000);
     const started = performance.now();

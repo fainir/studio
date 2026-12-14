@@ -121,6 +121,10 @@ const HTML_IN: Readonly<Record<string, ReadonlySet<string>>> = {
   svg: new Set(['foreignobject', 'desc', 'title']),
   math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext'])
 };
+/** The encodings that make MathML's `annotation-xml` hold HTML. */
+const HTML_ANNOTATION = new Set(['text/html', 'application/xhtml+xml']);
+/** The elements that open or leave SVG, MathML or HTML in them, whose end tags close what they opened. */
+const NESTING = new Set(['svg', 'math', 'annotation-xml', ...HTML_IN.svg, ...HTML_IN.math]);
 /** The deepest SVG, MathML and HTML in them read apart: what is deeper is read as the deepest. */
 const MAX_NESTING = 256;
 
@@ -147,6 +151,8 @@ export function tokens(html: string): Token[] {
    * A `title` or `style` in SVG holds markup, never words alone.
    */
   const nesting: Array<{ name: string; foreign: 'svg' | 'math' | null }> = [];
+  /** How many of those it is in past MAX_NESTING, read as foreign until their end tags close them. */
+  let deeper = 0;
   let i = 0;
   while ((i = html.indexOf('<', i)) >= 0) {
     if (html.startsWith('<!--', i)) {
@@ -160,6 +166,13 @@ export function tokens(html: string): Token[] {
       continue;
     }
     const c = html[i + 1] ?? '';
+    // CDATA in SVG or MathML is words to its `]]>`.
+    if ((deeper || nesting.at(-1)?.foreign) && html.startsWith('<![CDATA[', i)) {
+      const end = html.indexOf(']]>', i + 9);
+      if (end < 0) break;
+      i = end + 3;
+      continue;
+    }
     // `<!…>` and `<?…>` are comments of a kind no copy is read by.
     if (c === '!' || c === '?') {
       const end = html.indexOf('>', i + 2);
@@ -178,10 +191,14 @@ export function tokens(html: string): Token[] {
     const name = html.slice(nameAt, j).toLowerCase();
     let classes = '';
     let seenClass = false;
+    let encoding = '';
     let ended = false;
+    // Closed as it opens: a `/` of its own just before its `>`, never one an unquoted value ends with.
+    let selfClosed = false;
     while (j < html.length) {
       const ch = html[j];
       if (space.test(ch) || ch === '/') {
+        selfClosed = ch === '/' && html[j + 1] === '>';
         j++;
         continue;
       }
@@ -221,11 +238,14 @@ export function tokens(html: string): Token[] {
         seenClass = true;
         classes = value;
       }
+      if (attr === 'encoding' && !encoding) encoding = value.trim().toLowerCase() || ' ';
     }
     // A tag the text ends inside is no tag.
     if (!ended) break;
     if (closing) {
-      if (nesting.at(-1)?.name === name) nesting.pop();
+      if (deeper) {
+        if (NESTING.has(name)) deeper--;
+      } else if (nesting.at(-1)?.name === name) nesting.pop();
       if (/^h[1-6]$/.test(name)) out.push({ kind: 'close', at: i, end: j, name });
       i = j;
       continue;
@@ -234,17 +254,24 @@ export function tokens(html: string): Token[] {
       out.push({ kind: 'open', at: i, end: j, name, classes: new Set(classes.toLowerCase().split(/\s+/).filter(Boolean)) });
     i = j;
     const inside = nesting.at(-1)?.foreign ?? null;
-    if (inside) {
-      // One closed as it opens (`<title />`) holds nothing.
-      if (html[j - 2] === '/' || nesting.length >= MAX_NESTING) continue;
-      if (name === 'svg' || name === 'math') nesting.push({ name, foreign: name });
-      else if (HTML_IN[inside].has(name)) nesting.push({ name, foreign: null });
+    /** What it opens, when it opens SVG, MathML or HTML in them. */
+    const opens =
+      name === 'svg' || name === 'math'
+        ? name
+        : !inside
+          ? undefined
+          : HTML_IN[inside].has(name) || (inside === 'math' && name === 'annotation-xml' && HTML_ANNOTATION.has(encoding))
+            ? null
+            : inside === 'math' && name === 'annotation-xml'
+              ? 'math'
+              : undefined;
+    // One closed as it opens (`<title />`) holds nothing.
+    if (opens !== undefined && !selfClosed) {
+      if (deeper || nesting.length >= MAX_NESTING) deeper++;
+      else nesting.push({ name, foreign: opens });
       continue;
     }
-    if ((name === 'svg' || name === 'math') && html[j - 2] !== '/' && nesting.length < MAX_NESTING) {
-      nesting.push({ name, foreign: name });
-      continue;
-    }
+    if (inside || deeper) continue;
     if (name === 'plaintext') break;
     if (RAW_TEXT.has(name)) {
       const endTag = new RegExp(`</${name}[\\s/>]`, 'gi');
