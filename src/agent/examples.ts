@@ -55,9 +55,8 @@ function wordSeq(text: string): string[] {
 
 /**
  * A word with a plain plural's ending folded ("plans", "floorplans", "studies" as "study"), so either form of a keyword
- * matches either form in a request ("labs", "maps"). Three-letter words and endings that are rarely plurals keep
- * theirs ("news", "business", "focus", "axis"), and both sides fold the same way, so what it joins is a word and its
- * plural.
+ * matches either form in a request. Short words and rare plural endings keep theirs ("news", "business", "focus"),
+ * and both sides fold the same way, so what it joins is a word and its plural.
  */
 const fold = (w: string) =>
   w.length <= 3 || !w.endsWith('s') || /(?:ss|us|is|ws)$/.test(w) ? w : w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.slice(0, -1);
@@ -65,10 +64,7 @@ const fold = (w: string) =>
 const keywordWords = new Map<string, string[]>();
 function keywordSeq(keyword: string): string[] {
   let seq = keywordWords.get(keyword);
-  if (seq) return seq;
-  // Bounded, for a process that loads many theme revisions.
-  if (keywordWords.size > 10_000) keywordWords.clear();
-  keywordWords.set(keyword, (seq = wordSeq(keyword).filter((w) => w !== BOUNDARY)));
+  if (!seq) keywordWords.set(keyword, (seq = wordSeq(keyword).filter((w) => w !== BOUNDARY)));
   return seq;
 }
 
@@ -80,10 +76,7 @@ const requestWords = (request: string): RequestWords => {
   return { exact: { seq: exact, has: new Set(exact) }, folded: { seq: folded, has: new Set(folded) } };
 };
 
-/**
- * A keyword's words are in the request: adjacent and in order within a clause, or, for a phrase, joined into one word.
- * The sets keep a long pasted request from being scanned for every keyword.
- */
+/** A keyword's words are in the request: adjacent and in order within a clause, or, for a phrase, joined into one word. */
 const uses = ({ seq, has }: Words, want: string[]) =>
   has.has(want.join('')) || (want.length > 1 && want.every((w) => has.has(w)) && hasPhrase(seq, want));
 
