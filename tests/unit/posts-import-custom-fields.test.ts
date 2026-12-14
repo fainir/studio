@@ -1020,7 +1020,7 @@ describe('the custom fields a post already here differs in (#6226)', () => {
     const brief = comparePost(
       state.collections.posts.entries[id],
       as,
-      { media: () => undefined, assets: {}, termLabel: (_t, x) => x, ...fieldWords(state, plan) },
+      { media: () => undefined, assets: {}, termLabel: (_t, x) => x, groupingLabel: (t) => t, ...fieldWords(state, plan) },
       { chars: 1, paragraph: 300 }
     );
     expect(brief.compare?.fields.map((f) => f.label)).toEqual(['Price in rand']);
