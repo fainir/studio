@@ -1454,6 +1454,13 @@ function placedValue(state: ProjectState, tree: NodeTree, placementId: string, f
   return v?.[f.field] ?? (schema.default as Record<string, unknown> | undefined)?.[f.field] ?? schema.fields[f.field]?.default;
 }
 
+/** The library image a tree's image field holds now (a design's default while it holds none of its own), if any. */
+export function imageFieldAsset(state: ProjectState, tree: NodeTree, f: ImageField): string | null {
+  const node = tree.nodes[f.nodeId];
+  const value = f.prop !== undefined ? placedValue(state, tree, f.nodeId, f as PlacementField) : node?.kind === 'image' ? node.image : null;
+  return (value as ImageValue | null | undefined)?.assetId ?? null;
+}
+
 /**
  * Where the rich text a node shows (`blocks`) is stored, when writing it back there changes what shows here: the
  * page's own node, or a field of the placement. Nothing for a design's own words, or a collection's rows.
