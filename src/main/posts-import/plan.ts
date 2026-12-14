@@ -778,26 +778,35 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): { 
   return { credits: out, altered: again > 0 || merged > 0 || over };
 }
 
+/** Whether one of two language codes is the other with a region added: `en-GB` and `en`. */
+function addsRegion(a: string, b: string): boolean {
+  const [short, long] = [a.toLowerCase(), b.toLowerCase()].sort((x, y) => x.length - y.length);
+  return long.startsWith(`${short}-`) && /^([a-z]{2}|\d{3})$/.test(long.slice(short.length + 1));
+}
+
 /**
  * The language a new page takes from the web page it was, which declares `declared` (#5980): its own when that is not the
- * one it would be in here, and none when it would be anyway. A page already here that it goes into (`into`) keeps its
+ * one it would be in here, and none when it would be anyway. The website's usual language (`usual`, its front page's)
+ * is this site's too when they differ only by a region one of them leaves unsaid: an `en-GB` website in an `en` site is
+ * in one language, never two that search and the language switcher would tell apart. A page already here that it goes into (`into`) keeps its
  * language while it has one of its own, translations, or sections that stay (`keeps`), and `notes` says so, as they do
  * of a declaration that is no language code.
  */
 function plannedLanguage(
   state: ProjectState,
   declared: string | undefined,
+  usual: string | undefined,
   into: PageDoc | undefined,
   keeps: boolean,
   notes: string[]
 ): string | undefined {
   if (!declared) return undefined;
   if (!isLanguageCode(declared) || declared.length > PAGE_LANGUAGE_CHARS) {
-    notes.push(`It gives its language as “${declared}”, which isn’t a language code, so that isn’t kept.`);
+    notes.push(`It gives its language as “${declared}”, which a page here can’t take, so that isn’t kept.`);
     return undefined;
   }
   const now = into ? pageLanguage(state.site, into) : siteLanguage(state.site);
-  if (sameLanguage(declared, now)) return undefined;
+  if (sameLanguage(declared, now) || (sameLanguage(declared, usual ?? declared) && addsRegion(declared, now))) return undefined;
   if (into && (keeps || into.language || into.translationGroup)) {
     notes.push(`It gives its language as “${declared}”, but the page it goes into stays in “${now}”. Check Language in Page settings.`);
     return undefined;
@@ -2142,6 +2151,7 @@ export function planPostImport(
     if (at) pageClaims.set(lower(at), (pageClaims.get(lower(at)) ?? 0) + 1);
   }
   const pageRedirects = new Set<string>();
+  const usualLanguage = sourcePages.find((p) => p.frontPage)?.language;
   const pages: PlannedPage[] = sourcePages.map((p, i) => {
     const pageId = pageIds.get(p.key)!;
     const pr = pageRoute.get(p.key)!;
@@ -2194,7 +2204,8 @@ export function planPostImport(
     // WordPress's static front page, kept at the website's own address: Home answers there, as it did on the old site.
     const frontPage = at === '/' && !!p.frontPage;
     const starter = replacing.get(p.key);
-    const language = plannedLanguage(state, p.language, p === intoHome ? homePage : starter, p === intoHome && homeKept > 0, notes);
+    const into = p === intoHome ? homePage : starter;
+    const language = plannedLanguage(state, p.language, usualLanguage, into, p === intoHome && homeKept > 0, notes);
     if (starter)
       notes.push(
         `It takes the place of the starter’s page “${clipAtWord(starter.title, 200).text}” at ${starter.route}, whose sections it replaces. Every link to that page leads here.`

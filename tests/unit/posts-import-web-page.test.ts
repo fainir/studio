@@ -21,7 +21,7 @@ import {
 } from '../../src/main/posts-import/web-page';
 import { srcsetCandidates } from '@shared/html-reader';
 import { createStarterState } from '@catalogue/starters';
-import { planPostImport } from '../../src/main/posts-import/plan';
+import { planOperations, planPostImport } from '../../src/main/posts-import/plan';
 
 /** Every link in a page's text, as its words and where it goes. */
 function linksIn(body: RichText): Array<{ text: string; link: unknown }> {
@@ -189,8 +189,13 @@ describe('reading a published web page (#5395)', () => {
       'https://x.example/es',
       {}
     );
-    const plan = planPostImport(createStarterState('blank', 'Pottery', false), source, '2026-12-14');
-    expect(plan.pages.map((p) => p.language)).toEqual(['es']);
+    const state = createStarterState('blank', 'Pottery', false);
+    const plan = planPostImport(state, source, '2026-12-14');
+    expect(planOperations(plan, new Map(), [])).toContainEqual(
+      expect.objectContaining({ type: 'page.create', draft: true, language: 'es' })
+    );
+    const british = await readWebPage('<html lang="en-GB"><body><p>Pottery.</p></body></html>', 'https://x.example/en', {});
+    expect(planPostImport(state, british, '2026-12-14').pages[0].language).toBeUndefined();
   });
 
   it('refuses a page a script draws, with nothing in its HTML to import', async () => {
