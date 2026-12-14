@@ -197,7 +197,8 @@ import { createWebPageHost } from './web-page/host';
 import { threadParser } from './web-page/parse';
 import { liveHostAi } from './live/host-ai';
 import { RELAY_URL_ENV } from '@shared/live/relay-url';
-import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
+import { discoverLocalContext, LocalAdapter, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
+import { teacherServerKey } from '@shared/teacher-endpoints';
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { runThreadTask, spawnTaskThread, stopThreadPool, trimThreadPool } from './thread-client';
@@ -1384,6 +1385,21 @@ const siteOriginOptions = (signal?: AbortSignal) => {
   return { origin: siteOriginOrigin(), auth: siteOriginSession().auth, fetch: gated, onCheck: recordSiteOriginCheck };
 };
 
+/** Why teacher mode was asked for at launch and could not start (learning.ts): then no request is sent anywhere. */
+let teacherRefused: string | null = null;
+const TEACHER_ONLY =
+  'This launch records teaching chats, so it sends only the open project’s chats, and only to its teacher. Quit and open SiteOrigin Studio without --learning-teacher for anything else.';
+
+/**
+ * Teacher mode (#4919, @agent/teacher): the recipient every author request in this launch goes to, the open model that
+ * teaches (named at launch, @shared/teacher-endpoints), or why none can; null in any other launch.
+ */
+function teacherRecipient(): Recipient | { error: string } | null {
+  if (teacherRefused) return { error: `Teacher mode could not start, so nothing is sent: ${teacherRefused}` };
+  const endpoint = learning?.teacherEndpoint;
+  return endpoint ? { provider: 'local', model: endpoint.model, localServer: teacherServerKey(endpoint.host) } : null;
+}
+
 async function orchestratorAdapter(signal?: AbortSignal) {
   return orchestratorDeps.adapter(signal);
 }
@@ -1393,6 +1409,27 @@ const orchestratorDeps = {
     const s = (await loadSettings()).settings.ai;
     // Every request reaches a provider through here (chat, a collaborator's, a code fix): none while AI is off.
     if (!aiFeaturesOn || !s.enabled) return { error: AI_OFF, repair: 'settings' };
+    // A teacher launch (#4919) sends only to its teacher, opened here and nowhere else, so only its runs teach
+    // (teacherFor). Not the Welcome chat, a code fix or a request for any other model: none of them would be recorded as
+    // teaching, and an AI driving the launch is told so rather than having them answered by another model.
+    const teaching = teacherRecipient();
+    if (teaching) {
+      const endpoint = learning?.teacherEndpoint;
+      if ('error' in teaching || !endpoint) return { error: 'error' in teaching ? teaching.error : TEACHER_ONLY };
+      if (want?.provider !== 'local' || want.localServer !== teaching.localServer || want.model !== endpoint.model)
+        return { error: TEACHER_ONLY };
+      const adapter = new LocalAdapter(
+        { baseURL: endpoint.baseURL, model: endpoint.model, apiKey: endpoint.key, allowRemote: true, toolMode: 'native' },
+        deadlineFetch ? { fetch: deadlineFetch } : {}
+      );
+      return {
+        adapter,
+        model: endpoint.model,
+        provider: 'local' as const,
+        localServer: teaching.localServer!,
+        teacher: { host: endpoint.host, model: endpoint.model }
+      };
+    }
     // The conversation's own model (#3393), or the default model for a request that names none.
     const provider = want?.provider ?? s.provider;
     if (!provider) return { error: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' };
@@ -1443,7 +1480,14 @@ const orchestratorDeps = {
     want?: Recipient | null,
     pinned?: boolean
   ) => Promise<
-    | { adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string }
+    | {
+        adapter: import('@agent/types').AgentModelAdapter;
+        model: string;
+        provider: ProviderId;
+        auto?: boolean;
+        localServer?: string;
+        teacher?: import('@shared/teacher-endpoints').TeacherEndpointId;
+      }
     | { error: string; repair?: 'settings' | 'key' }
   >;
 };
@@ -1930,6 +1974,7 @@ const projectAssistant = projectChat(() => controller.openingKey, {
   // The model a request that names none goes to (#5169), bound as it is admitted so that it waits its turn on the
   // right model and never goes to another.
   defaultRecipient,
+  teacher: teacherRecipient,
   autoCompact: async () => (await loadSettings()).settings.ai.autoCompact,
   emit: (e) => {
     aiJournal?.record(e);
@@ -5717,7 +5762,10 @@ learning = openLearning({
   // default, read without asking for userData, which would make the folder (#4919).
   ordinary: [join(app.getPath('appData'), app.name, 'learning')],
   app: { name: app.name, version: app.getVersion(), commit: BUILD.commit },
-  log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m)))
+  log: (level, m) => (logging ? mainLog.write(level, redact(m)) : console.info(redact(m))),
+  refused: (why) => {
+    teacherRefused = why;
+  }
 });
 /**
  * Whether the app is still writing what it must not be cut off in: learning mode's last records, saved credentials, or

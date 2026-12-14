@@ -51,6 +51,7 @@ import type { MotionAt, MotionCheckResult } from '@shared/motion-check';
 import { type FormRoutingGrant } from '@engine/form-routing';
 import { type ChatRecord, type ChatRecorder } from './learning';
 import type { TeacherTarget } from './teacher';
+import type { TeacherEndpointId } from '@shared/teacher-endpoints';
 import type { WebsitePageResult } from '@shared/website-design';
 import { type Recipient } from '@shared/turn-model';
 
@@ -463,6 +464,8 @@ export interface OpenedAdapter {
   onDevice?: Recipient['onDevice'];
   /** Local only: the server it sends to (`localServerKey`). */
   localServer?: string;
+  /** Opened for the launch's teacher (#4919, teacher.ts): the open model that teaches, and its host. */
+  teacher?: TeacherEndpointId;
 }
 
 export interface OrchestratorDeps {
@@ -492,6 +495,12 @@ export interface OrchestratorDeps {
    * and is scheduled on the right model. Absent: the default model is read as the request starts.
    */
   defaultRecipient?(): Promise<Recipient | null>;
+  /**
+   * Teacher mode (#4919, teacher.ts): the recipient every author request in this launch goes to, the open model that
+   * teaches, whatever model the conversation or Settings name, never routed or handed on; or an error that refuses every
+   * request (teacher mode was asked for and could not start). Absent or null: requests go as ever.
+   */
+  teacher?(): Recipient | { error: string } | null;
   /**
    * The share of the context window, in percent, at which an author's request compacts its conversation before its
    * first step goes (#4543), as Settings has it: 'off' or absent, never; null, nothing chosen, which compacts a small
@@ -761,10 +770,12 @@ export interface ActiveRun {
    */
   learn: ((record: ChatRecord) => void) | null;
   /**
-   * Teacher mode (#4919, teacher.ts), as learning mode had it when the run was admitted: the model whose contract an
-   * attempt on a frontier model is held to while it is recorded. Null otherwise.
+   * Teacher mode (#4919, teacher.ts), as learning mode had it when the run was admitted: the student whose contract an
+   * attempt on the launch's teacher is held to while it is recorded. Null otherwise.
    */
   teacher: TeacherTarget | null;
+  /** Teacher mode: the note for the teacher alone, as learning mode had it when the run was admitted (withTeacherNote). */
+  teacherNote?: string | null;
   /** Capturing the client review edition it asked for (#1984), its changes already kept: Stop then stops only the capture. */
   capturing?: boolean;
   /**

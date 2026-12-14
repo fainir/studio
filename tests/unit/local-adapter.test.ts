@@ -2578,10 +2578,10 @@ describe('hosted open models (teacher.ts)', () => {
     const reply = toolCallReply('read_page', { pageId: 'p' });
     return {
       frames: [
-        reply.frames[0],
+        reply.frames![0],
         sseChunk({ reasoning_content: reasoning.slice(0, 5) }),
         sseChunk({ reasoning_content: reasoning.slice(5) }),
-        ...reply.frames.slice(1)
+        ...reply.frames!.slice(1)
       ]
     };
   };

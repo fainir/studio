@@ -4,6 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { redact } from '@agent/types';
 import type { ChatRecorder, ChatRecord } from '@agent/learning';
 import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
+import { readTeacherEndpoint, TEACHER_ENV, teacherHostName, type TeacherEndpoint } from '@shared/teacher-endpoints';
 import { stableHash } from '@shared/ids';
 
 /**
@@ -63,8 +64,12 @@ export interface LearningConfig {
   labels: Record<string, string>;
   /** What could not be read in the labels, each said as the log should say it. */
   problems: string[];
-  /** Teacher mode (#4919, @agent/teacher): the model frontier runs are held to the contract of, or null. */
+  /** Teacher mode (#4919, @agent/teacher): the student whose contract teaching runs are held to, or null. */
   teacher: TeacherTarget | null;
+  /** Teacher mode: the open model that teaches (@shared/teacher-endpoints), with its key. */
+  endpoint?: TeacherEndpoint;
+  /** Teacher mode: a note for the teacher alone, added to its system message (TEACHER_ENV.note). */
+  note?: string;
 }
 
 const ON = /^(1|true|yes|on)$/i;
@@ -130,7 +135,11 @@ export function readLearningConfig(
   const ordinary = [defaultDir, ...(launch.ordinary ?? [])].find((folder) => holds(folder, dir));
   if (ordinary)
     return off(`${dir} is the folder ordinary recordings go to, ${ordinary}, or inside it: name a folder of teacher recordings' own.`);
-  return { ...ordinaryConfig(env, dir), teacher: asked };
+  // Only an open model teaches (@shared/teacher-endpoints): never the provider Settings name.
+  const endpoint = readTeacherEndpoint(env);
+  if ('refused' in endpoint) return off(`the teacher can't be reached: ${endpoint.refused}`);
+  const note = env[TEACHER_ENV.note]?.trim();
+  return { ...ordinaryConfig(env, dir), teacher: asked, endpoint, ...(note ? { note } : {}) };
 }
 
 /**
@@ -162,24 +171,33 @@ export function openLearning(opts: {
   ordinary?: readonly string[];
   app: LearningRecorderOptions['app'];
   log: (level: 'start' | 'warn', message: string) => void;
+  /**
+   * Told why teacher mode was asked for and refused: the launch then sends no chat anywhere, rather than to the model
+   * Settings name, which would leave an AI driving it unaware that nothing is recorded.
+   */
+  refused?: (why: string) => void;
 }): LearningRecorder | null {
   const config = readLearningConfig(opts.env, opts.defaultDir, { automated: opts.automated, argv: opts.argv, ordinary: opts.ordinary });
   if (!config) return null;
   if ('refused' in config) {
     opts.log('warn', config.refused);
+    opts.refused?.(config.refused);
     return null;
   }
   const recorder = new LearningRecorder({
     dir: config.dir,
     labels: config.labels,
     teacher: config.teacher,
+    ...(config.endpoint ? { teacherEndpoint: config.endpoint } : {}),
+    ...(config.note ? { teacherNote: config.note } : {}),
     app: opts.app,
     warn: (m) => opts.log('warn', m)
   });
   const labels = Object.entries(config.labels).map(([k, v]) => `${k}=${v}`);
-  const teaching = config.teacher
-    ? `, in teacher mode: a frontier model's chats are held to the ${config.teacher} model's tools and limits`
-    : '';
+  const teaching =
+    config.teacher && config.endpoint
+      ? `, in teacher mode: every chat goes to ${config.endpoint.model} on ${teacherHostName(config.endpoint.host)}, held to the ${config.teacher} model's tools and limits${config.note ? ', with a note for the teacher' : ''}`
+      : '';
   opts.log(
     'start',
     `Learning mode is on: every AI chat is recorded to ${config.dir}${teaching}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`
@@ -191,8 +209,12 @@ export function openLearning(opts: {
 export interface LearningRecorderOptions {
   dir: string;
   labels: Record<string, string>;
-  /** Teacher mode (#4919): the model frontier runs are held to the contract of, named in each file's header. */
+  /** Teacher mode (#4919): the student teaching runs are held to the contract of, named in each file's header. */
   teacher?: TeacherTarget | null;
+  /** Teacher mode: the open model that teaches, named (never its key) in each file's header. */
+  teacherEndpoint?: TeacherEndpoint;
+  /** Teacher mode: a note for the teacher alone (TEACHER_ENV.note). */
+  teacherNote?: string;
   app: { name: string; version: string; commit: string | null };
   /** Where a file that cannot be written is reported, once. */
   warn: (message: string) => void;
@@ -275,6 +297,15 @@ export class LearningRecorder implements ChatRecorder {
 
   get teacher(): TeacherTarget | null {
     return this.opts.teacher ?? null;
+  }
+
+  /** The open model that teaches, with its key: for the main process to send to, never to be recorded whole. */
+  get teacherEndpoint(): TeacherEndpoint | null {
+    return this.opts.teacher ? (this.opts.teacherEndpoint ?? null) : null;
+  }
+
+  get teacherNote(): string | null {
+    return this.opts.teacher ? (this.opts.teacherNote ?? null) : null;
   }
 
   /** Records written or being written: none means nothing would be lost by quitting now. */
@@ -440,6 +471,10 @@ export class LearningRecorder implements ChatRecorder {
         continued: !!existing,
         labels: this.opts.labels,
         ...(this.opts.teacher ? { teacher: this.opts.teacher } : {}),
+        ...(this.opts.teacher && this.opts.teacherEndpoint
+          ? { teacherEndpoint: { host: this.opts.teacherEndpoint.host, model: this.opts.teacherEndpoint.model } }
+          : {}),
+        ...(this.opts.teacher && this.opts.teacherNote ? { teacherNoted: true } : {}),
         app: { name, version, commit }
       };
       await this.append(file, redact(JSON.stringify(header)));
