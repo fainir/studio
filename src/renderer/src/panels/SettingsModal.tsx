@@ -1,5 +1,18 @@
 import './SettingsModal.css';
-import { Fragment, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction
+} from 'react';
 import {
   TriangleAlert,
   Check,
@@ -11,6 +24,7 @@ import {
   History,
   Info,
   KeyRound,
+  Keyboard,
   Laptop,
   Mic,
   Monitor,
@@ -51,6 +65,7 @@ import { defaultChatModel, sameChatModel } from '../lib/chatModel';
 import { DialogHandoff, dialogOpener, Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
 import { aiFeaturesOn } from '../lib/ai-features';
+import { useMediaMatch } from '../lib/use-media-match';
 import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
@@ -61,13 +76,17 @@ import { FRONTIER_PROVIDERS, isFrontierProvider, type FrontierProvider } from '@
 import { MyThemes } from './MyThemes';
 import { DictationSettings } from './DictationSettings';
 import { HostingSettings } from './HostingSettings';
-import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
+import { SHORTCUT_SEARCH, ShortcutsSection } from './ShortcutSettings';
+import { SettingsGroup, SettingsPage } from './SettingsPage';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY, autoAltNote, describerPrivacy } from '../lib/ai-privacy';
 import { routeOf } from '@shared/auto-alt';
 import { useDescriberChoice } from '../components/AltWriter';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 import { ltrText, useI18n } from '../lib/i18n';
 import { EDITOR_LOCALES, isEditorLanguage } from '@shared/i18n/locales';
+
+/** Where the section list moves from beside the page to a row above it (SettingsModal.css says the same). */
+const SETTINGS_NARROW = '(max-width: 760px)';
 
 const Downloads = lazy(() => import('./Downloads').then(({ Downloads }) => ({ default: Downloads })));
 
@@ -203,6 +222,7 @@ export function SettingsModal() {
   // A relay address typed but not yet saved (null: none, the field shows what is saved). Kept here rather than in its
   // row, so switching sections keeps it and closing can ask about it, as it does about a typed key.
   const [relayDraft, setRelayDraft] = useState<string | null>(null);
+  const narrow = useMediaMatch(SETTINGS_NARROW);
   const [testing, setTesting] = useState<ProviderId | null>(null);
   // What the running test was started with, so editing the key or model mid-test shows the new draft as untested.
   const [testingWith, setTestingWith] = useState('');
@@ -339,7 +359,7 @@ export function SettingsModal() {
   // Opened straight to a section (from chat, say), focus starts on that section's tab rather than the first one.
   const loaded = !!settings;
   // Asked for one setting (Developer mode, from a chat turn that needed it), focus lands on its switch instead (#1329).
-  // Asked for the keyboard shortcuts (Cmd/Ctrl+/, the command menu), on the heading above them (#2267).
+  // Asked for the keyboard shortcuts (Cmd/Ctrl+/, the command menu), in their search (#2267, #5911).
   const focusTarget =
     modal?.kind !== 'settings'
       ? null
@@ -350,7 +370,7 @@ export function SettingsModal() {
           : modal.focus === 'ai-features'
             ? AI_FEATURES_SWITCH
             : modal.focus === 'keyboard-shortcuts'
-              ? SHORTCUT_REFERENCE_HEADING
+              ? SHORTCUT_SEARCH
               : null;
   useEffect(() => {
     if (!loaded) return;
@@ -359,7 +379,7 @@ export function SettingsModal() {
     // enters the setup that was asked for rather than starting again at the top.
     const provider = askedFor ? document.getElementById(`settings-provider-${askedFor}-toggle`) : null;
     if (target) {
-      target.scrollIntoView({ block: focusTarget === SHORTCUT_REFERENCE_HEADING ? 'start' : 'center' });
+      if (focusTarget !== SHORTCUT_SEARCH) target.scrollIntoView({ block: 'center' });
       target.focus();
     } else if (provider) {
       provider.scrollIntoView({ block: 'nearest' });
@@ -2009,7 +2029,17 @@ export function SettingsModal() {
       busy={!!connecting}
       footer={
         <>
-          <span className="settings-foot-note">{tab === 'downloads' ? t('foot.downloads') : t('foot.note')}</span>
+          {/* Save and Connect are only in General (the relay) and AI assistant: elsewhere every change is immediate. Themes,
+              Hosting and the read-only reference (AI features off) have actions but no settings, so nothing to say. */}
+          <span className="settings-foot-note">
+            {tab === 'downloads'
+              ? t('foot.downloads')
+              : tab === 'general' || tab === 'ai'
+                ? t('foot.note')
+                : tab === 'themes' || tab === 'hosting' || (tab === 'shortcuts' && !aiOnNow)
+                  ? ''
+                  : t('foot.instant')}
+          </span>
           <span className="spacer" />
           <Tooltip state={connecting ? t('foot.closeWaits') : undefined}>
             <button className="btn" aria-disabled={!!connecting || undefined} onClick={connecting ? undefined : () => close()}>
@@ -2025,135 +2055,160 @@ export function SettingsModal() {
         {announcement}
       </span>
       <div className="settings-body">
+        {/* The sections as a list beside the open one (#5911), each a page with its name pinned above what scrolls. A
+            narrow view (zoomed in) lays them in a row above it instead, and its arrow keys follow. */}
         <Tabs
           value={tab}
           onChange={setTab}
           label={t('sections')}
           idBase="settings"
-          panelClassName="settings-panel"
+          orientation={narrow ? 'horizontal' : 'vertical'}
+          className="settings-nav"
+          tabClassName="settings-nav-item"
+          panelClassName="settings-page"
           options={[
             {
               value: 'general',
               label: t('tabs.general'),
               icon: <SlidersHorizontal aria-hidden="true" />,
               panel: () => (
-                <>
-                  <div className="settings-group">
-                    <InlineRow id="settings-appearance" label={t('general.appearance')} hint={t('general.appearanceHint')}>
-                      <Segmented<AppSettings['appearance']>
-                        radio
-                        labelledBy="settings-appearance-label"
-                        describedBy="settings-appearance-note"
-                        value={settings.appearance}
-                        onChange={(appearance) => void update({ appearance })}
-                        options={[
-                          { value: 'system', label: t('general.appearanceSystem'), icon: <Monitor /> },
-                          { value: 'light', label: t('general.appearanceLight'), icon: <Sun /> },
-                          { value: 'dark', label: t('general.appearanceDark'), icon: <Moon /> }
-                        ]}
-                      />
-                    </InlineRow>
-                    {/* The editor's own language (#4565), each named in itself; the website's languages are Site settings'. */}
-                    <InlineRow
-                      id="settings-language"
-                      controlId="settings-language-select"
-                      label={t('general.language')}
-                      hint={t('general.languageHint')}
-                    >
-                      <select
-                        id="settings-language-select"
-                        className="select"
-                        aria-describedby="settings-language-note"
-                        value={settings.language}
-                        onChange={(e) => {
-                          const language = e.target.value;
-                          if (isEditorLanguage(language)) update({ language }).catch(() => toast(t('general.languageFailed'), 'error'));
-                        }}
-                      >
-                        <option value="system">{t('general.languageSystem')}</option>
-                        {EDITOR_LOCALES.map((l) => (
-                          <option key={l.code} value={l.code} lang={l.code} dir={l.dir}>
-                            {l.name}
-                          </option>
-                        ))}
-                      </select>
-                    </InlineRow>
-                    <div className="settings-row">
-                      <SwitchRow
-                        id={DEVELOPER_MODE_SWITCH}
-                        checked={settings.developerMode}
-                        onChange={(v) => void setDeveloperMode(v)}
-                        label={t('general.developerMode')}
-                        hint={t('general.developerModeHint')}
-                      />
-                    </div>
-                    {settings.developerMode && (
-                      <CodeEditorRow
-                        editor={settings.externalEditor}
-                        onDefault={() => void update({ externalEditor: { kind: 'system' } })}
-                      />
-                    )}
-                    <div className="settings-row">
-                      <SwitchRow
-                        id={GIT_SNAPSHOTS_SWITCH}
-                        checked={settings.gitSnapshots}
-                        onChange={(v) => void update({ gitSnapshots: v })}
-                        label={t('general.gitSnapshots')}
-                        hint={t('general.gitSnapshotsHint')}
-                      />
-                      {settings.gitSnapshots && <GitStatus />}
-                    </div>
-                    <LiveRelayRow
-                      relay={settings.liveRelayUrl}
-                      save={(liveRelayUrl) => update({ liveRelayUrl })}
-                      draft={relayDraft}
-                      setDraft={setRelayDraft}
-                    />
-                  </div>
-                  <div className="settings-aside">
-                    <History aria-hidden="true" />
-                    <span>{t('general.history')}</span>
-                  </div>
-                  <h3 className="settings-group-title">{t('general.credentials')}</h3>
-                  <div className="settings-group">
-                    <CredentialProtectionRow />
-                  </div>
-                  <h3 className="settings-group-title" id={SHORTCUT_REFERENCE_HEADING} tabIndex={-1}>
-                    {t('general.shortcuts')}
-                  </h3>
-                  {/* Edit with AI's key and how the chat sends are kept while AI features are off, but neither offered nor listed (#3385). */}
-                  {aiFeaturesOn({ settings }) && (
+                <SettingsPage id="general" title={t('tabs.general')} lede={t('lede.general')}>
+                  <SettingsGroup id="settings-general-editor" title={t('general.groupEditor')}>
                     <div className="settings-group">
-                      <AskAiShortcut
-                        binding={settings.shortcuts.askAi}
-                        save={async (askAi) => void (await update({ shortcuts: { askAi } }))}
-                      />
-                      <SendKeyChoice sendOnEnter={settings.ai.sendOnEnter} save={(sendOnEnter) => void update({ ai: { sendOnEnter } })} />
+                      <InlineRow id="settings-appearance" label={t('general.appearance')} hint={t('general.appearanceHint')}>
+                        <Segmented<AppSettings['appearance']>
+                          radio
+                          labelledBy="settings-appearance-label"
+                          describedBy="settings-appearance-note"
+                          value={settings.appearance}
+                          onChange={(appearance) => void update({ appearance })}
+                          options={[
+                            { value: 'system', label: t('general.appearanceSystem'), icon: <Monitor /> },
+                            { value: 'light', label: t('general.appearanceLight'), icon: <Sun /> },
+                            { value: 'dark', label: t('general.appearanceDark'), icon: <Moon /> }
+                          ]}
+                        />
+                      </InlineRow>
+                      {/* The editor's own language (#4565), each named in itself; the website's languages are Site settings'. */}
+                      <InlineRow
+                        id="settings-language"
+                        controlId="settings-language-select"
+                        label={t('general.language')}
+                        hint={t('general.languageHint')}
+                      >
+                        <select
+                          id="settings-language-select"
+                          className="select"
+                          aria-describedby="settings-language-note"
+                          value={settings.language}
+                          onChange={(e) => {
+                            const language = e.target.value;
+                            if (isEditorLanguage(language)) update({ language }).catch(() => toast(t('general.languageFailed'), 'error'));
+                          }}
+                        >
+                          <option value="system">{t('general.languageSystem')}</option>
+                          {EDITOR_LOCALES.map((l) => (
+                            <option key={l.code} value={l.code} lang={l.code} dir={l.dir}>
+                              {l.name}
+                            </option>
+                          ))}
+                        </select>
+                      </InlineRow>
+                      <div className="settings-row">
+                        <SwitchRow
+                          id={DEVELOPER_MODE_SWITCH}
+                          checked={settings.developerMode}
+                          onChange={(v) => void setDeveloperMode(v)}
+                          label={t('general.developerMode')}
+                          hint={t('general.developerModeHint')}
+                        />
+                      </div>
+                      {settings.developerMode && (
+                        <CodeEditorRow
+                          editor={settings.externalEditor}
+                          onDefault={() => void update({ externalEditor: { kind: 'system' } })}
+                        />
+                      )}
                     </div>
-                  )}
-                  <ShortcutReference askAi={settings.shortcuts.askAi} ai={aiFeaturesOn({ settings })} />
-                </>
+                  </SettingsGroup>
+                  <SettingsGroup id="settings-general-live" title={t('general.groupLive')}>
+                    <div className="settings-group">
+                      <LiveRelayRow
+                        relay={settings.liveRelayUrl}
+                        save={(liveRelayUrl) => update({ liveRelayUrl })}
+                        draft={relayDraft}
+                        setDraft={setRelayDraft}
+                      />
+                    </div>
+                  </SettingsGroup>
+                  <SettingsGroup id="settings-general-history" title={t('general.groupHistory')}>
+                    <div className="settings-group">
+                      <div className="settings-row">
+                        <SwitchRow
+                          id={GIT_SNAPSHOTS_SWITCH}
+                          checked={settings.gitSnapshots}
+                          onChange={(v) => void update({ gitSnapshots: v })}
+                          label={t('general.gitSnapshots')}
+                          hint={t('general.gitSnapshotsHint')}
+                        />
+                        {settings.gitSnapshots && <GitStatus />}
+                      </div>
+                    </div>
+                    <div className="settings-aside">
+                      <History aria-hidden="true" />
+                      <span>{t('general.history')}</span>
+                    </div>
+                  </SettingsGroup>
+                  <SettingsGroup id="settings-general-credentials" title={t('general.credentials')}>
+                    <div className="settings-group">
+                      <CredentialProtectionRow />
+                    </div>
+                  </SettingsGroup>
+                </SettingsPage>
+              )
+            },
+            {
+              value: 'shortcuts',
+              label: t('general.shortcuts'),
+              icon: <Keyboard aria-hidden="true" />,
+              panel: () => (
+                <ShortcutsSection
+                  title={t('general.shortcuts')}
+                  lede={t('lede.shortcuts')}
+                  askAi={settings.shortcuts.askAi}
+                  // Edit with AI's key and how the chat sends are kept while AI features are off, but neither offered nor listed (#3385).
+                  ai={aiFeaturesOn({ settings })}
+                  sendOnEnter={settings.ai.sendOnEnter}
+                  saveAskAi={async (askAi) => void (await update({ shortcuts: { askAi } }))}
+                  saveSendOnEnter={(sendOnEnter) => void update({ ai: { sendOnEnter } })}
+                />
               )
             },
             {
               value: 'themes',
               label: t('tabs.themes'),
               icon: <Palette aria-hidden="true" />,
-              panel: () => <MyThemes onBrowse={() => close({ themesOpen: true, themesOpener: openedBy.current ?? undefined })} />
+              panel: () => (
+                <SettingsPage id="themes" title={t('tabs.themes')} lede={t('lede.themes')}>
+                  <MyThemes onBrowse={() => close({ themesOpen: true, themesOpener: openedBy.current ?? undefined })} />
+                </SettingsPage>
+              )
             },
             {
               value: 'downloads',
               label: t('tabs.downloads'),
               icon: <Download aria-hidden="true" />,
               panel: () => (
-                <Suspense fallback={<Spinner decorative />}>
-                  <Downloads
-                    onManage={() => {
-                      setTab('themes');
-                      focusById('settings-tab-themes');
-                    }}
-                  />
-                </Suspense>
+                <SettingsPage id="downloads" title={t('tabs.downloads')} lede={t('lede.downloads')}>
+                  <Suspense fallback={<Spinner decorative />}>
+                    <Downloads
+                      onManage={() => {
+                        setTab('themes');
+                        focusById('settings-tab-themes');
+                      }}
+                    />
+                  </Suspense>
+                </SettingsPage>
               )
             },
             {
@@ -2161,7 +2216,7 @@ export function SettingsModal() {
               label: t('tabs.ai'),
               icon: <Sparkles aria-hidden="true" />,
               panel: () => (
-                <>
+                <SettingsPage id="ai" title={t('tabs.ai')} lede={t('lede.ai')}>
                   {/* The app-wide choice comes first, on its own (#3385): off, everything below it folds away. */}
                   <div className="settings-group">
                     <div className="settings-row">
@@ -2180,24 +2235,24 @@ export function SettingsModal() {
                           keeps its place either way, so connecting one leaves its open setup where it is. */}
                       {!firstVisit && (
                         <>
-                          <h3 className="settings-group-title" id="settings-new-chats-title">
+                          <h4 className="settings-group-title" id="settings-new-chats-title">
                             New chats
-                          </h3>
+                          </h4>
                           <div className="settings-group" role="group" aria-labelledby="settings-new-chats-title">
                             {defaultRow}
                             {routingRows}
                           </div>
                         </>
                       )}
-                      <h3 className="settings-group-title" id="settings-providers-title">
+                      <h4 className="settings-group-title" id="settings-providers-title">
                         Providers
-                      </h3>
+                      </h4>
                       {providersList()}
                       {firstVisit && (
                         <>
-                          <h3 className="settings-group-title" id="settings-new-chats-title">
+                          <h4 className="settings-group-title" id="settings-new-chats-title">
                             New chats
-                          </h3>
+                          </h4>
                           <div className="settings-group" role="group" aria-labelledby="settings-new-chats-title">
                             {defaultRow}
                             {routingRows}
@@ -2205,9 +2260,9 @@ export function SettingsModal() {
                         </>
                       )}
                       {/* How a turn's changes are offered on its card (#4549): applied with Undo, or each to keep or undo. */}
-                      <h3 className="settings-group-title" id="settings-ai-changes-title">
+                      <h4 className="settings-group-title" id="settings-ai-changes-title">
                         AI changes
-                      </h3>
+                      </h4>
                       <div className="settings-group" role="group" aria-labelledby="settings-ai-changes-title">
                         <div className="settings-row">
                           <SwitchRow
@@ -2221,9 +2276,9 @@ export function SettingsModal() {
                       </div>
                       {(describer || settings.ai.autoAltText) && (
                         <>
-                          <h3 className="settings-group-title" id="settings-alt-ai-title">
+                          <h4 className="settings-group-title" id="settings-alt-ai-title">
                             Alt text with AI
-                          </h3>
+                          </h4>
                           {/* Writing it for new images on its own (#4269): turned on for the model named here alone. */}
                           <div className="settings-group" role="group" aria-labelledby="settings-alt-ai-title">
                             <div className="settings-row">
@@ -2248,28 +2303,34 @@ export function SettingsModal() {
                       )}
                     </>
                   )}
-                </>
+                </SettingsPage>
               )
             },
             {
               value: 'dictation',
               label: 'Dictation',
               icon: <Mic aria-hidden="true" />,
-              panel: () => <DictationSettings />
+              panel: () => (
+                <SettingsPage id="dictation" title="Dictation" lede={t('lede.dictation')}>
+                  <DictationSettings />
+                </SettingsPage>
+              )
             },
             {
               value: 'hosting',
               label: t('tabs.hosting'),
               icon: <Cloud aria-hidden="true" />,
               panel: () => (
-                <HostingSettings
-                  onOpenPublish={() =>
-                    close({
-                      modal: { kind: 'export', tab: 'publish', opener: openedBy.current },
-                      opening: getState().snapshot?.workspaceKey ?? null
-                    })
-                  }
-                />
+                <SettingsPage id="hosting" title={t('tabs.hosting')} lede={t('lede.hosting')}>
+                  <HostingSettings
+                    onOpenPublish={() =>
+                      close({
+                        modal: { kind: 'export', tab: 'publish', opener: openedBy.current },
+                        opening: getState().snapshot?.workspaceKey ?? null
+                      })
+                    }
+                  />
+                </SettingsPage>
               )
             }
           ]}
@@ -2312,10 +2373,13 @@ function LiveRelayRow({
   /** What is typed and not saved, held by Settings so it outlasts a switch of section; null shows what is saved, so
    *  a reset or another window moving it is followed, and never replaces typing. */
   draft: string | null;
-  setDraft: (draft: string | null) => void;
+  setDraft: Dispatch<SetStateAction<string | null>>;
 }) {
   const [env, setEnv] = useState<string | null>(null);
   const draft = typed ?? relay ?? '';
+  // A save that lands clears what was typed only if it is still what was sent: typing since (even after leaving General
+  // and coming back) is kept. Asked of Settings' own draft, which outlasts this row.
+  const settle = (sent: string | null) => setDraft((now) => (now === sent ? null : now));
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -2339,10 +2403,11 @@ function LiveRelayRow({
     );
   const apply = async (text: string) => {
     setProblem(null);
-    if (!text.trim()) return (await store(null)) && setDraft(null);
+    const sent = typed;
+    if (!text.trim()) return (await store(null)) && settle(sent);
     const check = checkRelayUrl(text);
     if (!check.ok) return setProblem(check.message);
-    if (check.url === relay || (await store(check.url))) setDraft(null);
+    if (check.url === relay || (await store(check.url))) settle(sent);
   };
   const used = resolveRelayUrl({ env, setting: relay });
   const hint = env
@@ -2386,7 +2451,7 @@ function LiveRelayRow({
             onClick={() => {
               setProblem(null);
               setDraft('');
-              void store(null).then((ok) => ok && setDraft(null));
+              void store(null).then((ok) => ok && settle(''));
             }}
           >
             Use default

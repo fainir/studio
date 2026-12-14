@@ -207,7 +207,7 @@ describe.skipIf(!browserInstalled)('Local model’s status when its setup opens 
     // setup opens across the panel's top edge, where its nearest edge is the bottom one.
     it(`shows the status of ${name} when its row is opened from the keyboard while scrolled out of sight above`, async () => {
       // Short enough for the panel to scroll the closed row out of sight above it.
-      await mount(null, server, 150, 420);
+      await mount(null, server, 150, 380);
       const above = await page.evaluate<boolean>(`(() => {
         const panel = document.querySelector('.settings-panel:not([hidden])');
         const toggle = document.getElementById('settings-provider-local-toggle');

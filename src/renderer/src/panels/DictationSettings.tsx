@@ -124,9 +124,9 @@ export function DictationSettings() {
         </InlineRow>
       </div>
 
-      <h3 className="settings-group-title" id="settings-dictation-models-title">
+      <h4 className="settings-group-title" id="settings-dictation-models-title">
         Speech model
-      </h3>
+      </h4>
       <div className="settings-group" role="radiogroup" aria-labelledby="settings-dictation-models-title">
         {DICTATION_TIERS.map((tier) => (
           <TierRow
@@ -390,9 +390,9 @@ function TryDictation({
   const busy = phase !== 'idle';
   return (
     <>
-      <h3 className="settings-group-title" id="settings-dictation-try-title">
+      <h4 className="settings-group-title" id="settings-dictation-try-title">
         Try dictation
-      </h3>
+      </h4>
       <div className="settings-group" role="group" aria-labelledby="settings-dictation-try-title">
         <div className="settings-row dictation-try">
           <div className="dictation-try-controls">

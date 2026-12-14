@@ -176,7 +176,7 @@ describe.skipIf(!browserInstalled)('connected hosting accounts in App settings (
   it('lists every account by host, a Cloudflare connection by every account it reaches', async () => {
     await mount({ accounts: ACCOUNTS, reach: { hc_cf: ['Studio', 'Agency Client'] } });
     await expect.poll(() => rows().allTextContents()).toEqual(['Studio and Agency Client', 'Corner Client', 'Sam (1)', 'Sam (2)']);
-    expect(await page.locator('[data-testid="settings-hosting"] h3').allTextContents()).toEqual([
+    expect(await page.locator('[data-testid="settings-hosting"] h4').allTextContents()).toEqual([
       expect.stringContaining('Cloudflare'),
       expect.stringContaining('Netlify'),
       expect.stringContaining('Vercel')

@@ -1,7 +1,8 @@
 /**
- * Settings → General → Keyboard shortcuts lists every editor shortcut (#2267). Opened for it (Cmd/Ctrl+/, the command
- * menu's Keyboard shortcuts), focus lands on the heading above the reference; opened any other way it starts on the
- * tab as before. The real Settings dialog and store run in a real browser over a fake preload bridge.
+ * Settings → Keyboard shortcuts lists every editor shortcut (#2267), in a section of its own (#5911). Opened for it
+ * (Cmd/Ctrl+/, the command menu's Keyboard shortcuts), focus lands in its search; opened any other way it starts on the
+ * tab as before. A search narrows the reference and says how many it found, and Escape clears it before it closes
+ * Settings. The real Settings dialog and store run in a real browser over a fake preload bridge.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -113,10 +114,24 @@ describe.skipIf(!browserInstalled)('the keyboard shortcuts reference in Settings
       .getByRole('cell')
       .innerText();
 
-  it('lands on the Keyboard shortcuts heading when opened for it', async () => {
+  it('lands in the Keyboard shortcuts section’s search when opened for it', async () => {
     await mount(true);
-    await expect.poll(() => page.evaluate(`document.activeElement?.id`)).toBe('settings-keyboard-shortcuts');
-    await expect.poll(() => page.evaluate(`document.activeElement?.textContent`)).toBe('Keyboard shortcuts');
+    await expect.poll(() => page.evaluate(`document.activeElement?.id`)).toBe('settings-shortcut-search');
+    expect(await page.getByRole('tab', { name: 'Keyboard shortcuts' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('narrows the reference to a search, says how many it found, and clears it on Escape before closing', async () => {
+    await mount(true);
+    const search = page.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+    await search.fill('arrow');
+    await page.getByRole('table', { name: 'Image focus point' }).waitFor();
+    expect(await page.getByRole('table', { name: 'Code editor' }).count()).toBe(0);
+    expect(await page.locator('#settings-shortcut-count').innerText()).toMatch(/^\d+ shortcuts in \d+ groups$/);
+    await search.press('Escape');
+    await expect.poll(() => search.inputValue()).toBe('');
+    expect(await page.getByRole('dialog').count()).toBe(1);
+    await search.fill('zzqx');
+    await page.getByText('No shortcut matches “zzqx”.').waitFor();
   });
 
   it('starts on the tab when opened any other way', async () => {
@@ -146,14 +161,16 @@ describe.skipIf(!browserInstalled)('the keyboard shortcuts reference in Settings
   });
   it('offers what Enter does while writing as a choice beside the keys, and saves it', async () => {
     await mount(false);
-    const group = page.getByRole('radiogroup', { name: 'When writing a message, press Enter to:' });
-    const send = group.getByRole('radio', { name: 'Send the message' });
-    const newline = group.getByRole('radio', { name: 'Start a new line' });
+    await page.getByRole('tab', { name: 'Keyboard shortcuts' }).click();
+    const group = page.getByRole('radiogroup', { name: 'Enter in an AI message' });
+    const send = group.getByRole('radio', { name: 'Send' });
+    const newline = group.getByRole('radio', { name: 'New line' });
     expect(await send.getAttribute('aria-checked')).toBe('true');
-    expect(await newline.innerText()).toContain('Ctrl+Enter sends');
     await newline.click();
     await expect.poll(() => page.evaluate('window.bridge.saved')).toEqual([{ ai: { sendOnEnter: false } }]);
     await expect.poll(() => newline.getAttribute('aria-checked')).toBe('true');
+    // With Enter starting a line, the row says which key sends instead.
+    await expect.poll(() => page.locator('#settings-send-key-note').innerText()).toContain('Ctrl+Enter sends');
     // The arrow keys choose too, and back again.
     await newline.press('ArrowLeft');
     await expect.poll(() => page.evaluate('window.bridge.saved')).toEqual([{ ai: { sendOnEnter: false } }, { ai: { sendOnEnter: true } }]);

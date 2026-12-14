@@ -148,7 +148,7 @@ function Fonts() {
   const offline = useOffline();
   return (
     <>
-      <h3 className="settings-group-title">{t('downloads.fonts')}</h3>
+      <h4 className="settings-group-title">{t('downloads.fonts')}</h4>
       <div className="settings-group">
         <Row
           name={t('downloads.included', { count: FONT_LIBRARY.length })}
@@ -288,7 +288,7 @@ export function Downloads({ onManage }: { onManage: () => void }) {
         />
         <OpenProject />
       </div>
-      <h3 className="settings-group-title">{t('tabs.themes')}</h3>
+      <h4 className="settings-group-title">{t('tabs.themes')}</h4>
       <div className="settings-group">
         {installed.map(({ theme, bytes, withdrawn }) => {
           const saved = previews?.find((p) => p.digest === theme.digest);

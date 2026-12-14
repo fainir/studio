@@ -1,14 +1,20 @@
 @layer components {
-  /* Settings dialog. The title, section tabs and Close stay put and only the open section scrolls; its 10px
-     scrollbar sits in a reserved gutter, so the content's right edge lines up with Close in every state.
-     Settings are grouped into cards (a soft hairline and a lift) whose rows are split by straight dividers: an
-     inline row puts a compact control beside its label, a stacked row puts a full-width field under it. The AI
-     assistant's card leads with the connection status, whose action is the page's one primary when it is the
-     next step; a hosted provider with no key leads with its key field instead (below). It keeps one height
-     whichever section is open and whatever it says, as History does, so the title, the tabs and Close never move. */
+  /* Settings dialog (#5911). The title and Close stay put; below them the sections are a list down the left, and the open
+     section is a page: its name and a line on what it holds pinned at the top, and only what is under them scrolls. The
+     page's 10px scrollbar sits in a reserved gutter, so the content's right edge lines up with Close in every state.
+     Settings are grouped into cards (a soft hairline and a lift) whose rows are split by straight dividers: an inline row
+     puts a compact control beside its label, a stacked row puts a full-width field under it. A group's title stays in
+     view while any of the group is. The AI assistant's card leads with the connection status, whose action is the page's
+     one primary when it is the next step; a hosted provider with no key leads with its key field instead (below). The
+     dialog keeps one size whichever section is open and whatever it says, so the title, the list and Close never move:
+     wide enough for a 200px list beside a comfortable reading column, and as tall as the window allows up to 800px,
+     since the long sections (General, the shortcut reference, AI assistant) are read top to bottom. */
   .modal:has(.settings-body) {
-    width: min(600px, calc(100vw - 48px));
-    height: min(640px, max(240px, calc(89vh - max(32px, var(--toast-band, 0px)))));
+    width: min(900px, calc(100vw - 48px));
+    height: min(800px, max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px)))));
+  }
+  .modal:has(.settings-body) .modal-head {
+    border-bottom: 1px solid var(--border);
   }
   .modal:has(.settings-body) .modal-body {
     display: flex;
@@ -20,44 +26,156 @@
   }
   .settings-body {
     display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  /* The sections, as Site settings lists its groups: a quiet column, the open one in the accent's tint and ring. */
+  .settings-nav {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    gap: 3px;
+    width: 200px;
+    padding: 12px 10px;
+    overflow-y: auto;
+    border-inline-end: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .settings-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 34px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+  }
+  .settings-nav-item > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--text-3);
+  }
+  .settings-nav-item:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .settings-nav-item[aria-selected='true'] {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .settings-nav-item[aria-selected='true'] > svg {
+    color: var(--accent-text);
+  }
+  /* The ring sits on the row's own edge, so it never reaches into the next row. On the open row the accent ring steps
+     inside it past a gap of the list's ground, so focus is a second line rather than a thicker one (as in Site settings). */
+  .settings-nav-item:focus-visible {
+    outline-offset: 0;
+  }
+  .settings-nav-item[aria-selected='true']:focus-visible {
+    box-shadow:
+      inset 0 0 0 3px var(--bg),
+      inset 0 0 0 4px var(--accent);
+  }
+  @media (forced-colors: active) {
+    .settings-nav-item[aria-selected='true'] {
+      forced-color-adjust: none;
+      background: SelectedItem;
+      color: SelectedItemText;
+      box-shadow: none;
+    }
+    .settings-nav-item[aria-selected='true'] > svg {
+      color: SelectedItemText;
+    }
+    /* The selected row opts out of forced colors for its fill, so its focus ring is given a system color by hand. */
+    .settings-nav-item[aria-selected='true']:focus-visible {
+      outline: 2px solid CanvasText;
+      outline-offset: 0;
+    }
+  }
+  .settings-page[hidden] {
+    display: none;
+  }
+  .settings-page:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    background: var(--panel);
+  }
+  .settings-page-body {
+    display: flex;
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
   }
-  .settings-body > .tabs {
+  /* The open section's name and what it holds, pinned above what scrolls; the shortcut search sits under them. */
+  .settings-page-head {
+    display: flex;
+    flex-direction: column;
     flex: none;
+    gap: 2px;
+    padding: 18px 24px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .settings-page-title {
     margin: 0;
-    padding: 0 12px;
-    overflow-x: auto;
-    overflow-y: hidden;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
   }
-  .settings-body .tab {
+  .settings-page-lede {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  .settings-page-tools {
+    display: flex;
+    margin-top: 10px;
+  }
+  .settings-page-tools {
+    align-items: center;
+    gap: 12px;
+  }
+  .settings-page-tools > .input {
+    flex: 1;
+  }
+  /* How many shortcuts a search found, beside the field, so it can be seen without scrolling the list. */
+  .settings-shortcut-count {
     flex: none;
-    padding-inline: 7px;
-    white-space: nowrap;
+    font-size: 12px;
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
   }
-  .settings-body .tab:focus-visible {
-    outline-offset: -7px;
-    border-radius: var(--r-sm);
-  }
-  .settings-body .tab[aria-selected='true'] svg {
-    color: var(--accent-text);
-  }
-  .settings-panel[hidden] {
-    display: none;
-  }
-  .settings-panel:not([hidden]) {
+  .settings-panel {
+    --settings-top: 16px;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
     gap: 12px;
     min-height: 0;
-    padding-block: 18px 20px;
-    padding-inline: 20px 10px;
+    padding-block: var(--settings-top) 24px;
+    padding-inline: 24px 14px;
     overflow-y: auto;
     scrollbar-gutter: stable;
-    scroll-padding-block: 16px;
-    background: var(--panel);
+    /* Room for a group's pinned title above whatever focus or a jump brings into view. */
+    scroll-padding-block: calc(var(--settings-top) + 30px) 16px;
+  }
+  .settings-panel:focus-visible {
+    outline-offset: -3px;
   }
   .settings-panel::-webkit-scrollbar {
     width: 10px;
@@ -71,6 +189,65 @@
   .settings-panel::-webkit-scrollbar-thumb:hover,
   .settings-panel::-webkit-scrollbar-thumb:active {
     background-color: var(--text-3);
+  }
+  /* A titled group: the title pins to the top of the page while any of the group is in view, then the next group's
+     title takes its place. Pinned, it fills the band from the page's top edge to just under its text on the page's own
+     ground, a little wider than the cards, so nothing that scrolls under it shows above, beside or close below it. At
+     rest it sits where the first thing on any page sits, and a group starts as far below the last as a plain title does
+     in the other sections. */
+  .settings-section {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+  }
+  .settings-section > :not(.settings-group-title) + * {
+    margin-top: 8px;
+  }
+  .settings-section:not(:first-child),
+  .settings-shortcut-reference:not(:first-child) > .settings-section:first-child {
+    margin-top: 8px;
+  }
+  .settings-section > .settings-group-title {
+    position: sticky;
+    top: calc(-1 * var(--settings-top));
+    z-index: 1;
+    margin: calc(-1 * var(--settings-top)) -4px 0;
+    padding: var(--settings-top) 6px 8px;
+    background: var(--panel);
+  }
+
+  /* A narrow view (the window zoomed in, or text made large) keeps a reading column: the sections become a row above the
+     page that scrolls sideways, and a shortcut's keys may wrap. */
+  @media (max-width: 760px) {
+    .modal:has(.settings-body) {
+      width: calc(100vw - 16px);
+    }
+    .settings-body {
+      flex-direction: column;
+    }
+    .settings-nav {
+      flex-direction: row;
+      width: auto;
+      padding: 8px 10px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      border-inline-end: 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .settings-nav-item {
+      flex: none;
+      width: auto;
+      white-space: nowrap;
+    }
+    .settings-page-head {
+      padding-inline: 16px;
+    }
+    .settings-panel {
+      padding-inline: 16px 6px;
+    }
+    .settings-panel .settings-shortcut-table td {
+      white-space: normal;
+    }
   }
 
   .settings-group,
@@ -159,10 +336,16 @@
   .settings-group-title[tabindex='-1']:focus:not(:focus-visible) {
     outline: none;
   }
+  /* Its groups are spaced and pinned like every other group. The list is a Tab stop (nothing in it takes focus), ringed
+     just outside its cards when it has focus. */
   .settings-shortcut-reference {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: inherit;
+    border-radius: var(--r-md);
+  }
+  .settings-shortcut-reference:focus-visible {
+    outline-offset: 3px;
   }
   .settings-shortcut-table {
     width: 100%;
@@ -171,14 +354,8 @@
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--raised);
+    box-shadow: var(--shadow-sm);
     font-size: 12px;
-  }
-  .settings-shortcut-table caption {
-    caption-side: top;
-    text-align: start;
-    padding: 0 2px 6px;
-    font-weight: 600;
-    color: var(--text-2);
   }
   .settings-shortcut-table :is(th, td) {
     padding: 7px 14px;
@@ -418,6 +595,16 @@
     background: var(--raised);
     color: var(--text-2);
     box-shadow: inset 0 0 0 1px var(--border);
+  }
+  /* A status that is the whole card (no hosting account, no shortcut found): on the card's own surface, rounded all
+     round, its icon in the sunken well instead. */
+  .settings-status-alone {
+    align-items: center;
+    border-radius: calc(var(--r-md) - 1px);
+    background: transparent;
+  }
+  .settings-status-alone .settings-status-icon {
+    background: var(--panel-2);
   }
   .settings-status-icon > svg {
     width: 16px;
@@ -677,8 +864,8 @@
     font-size: 12px;
     color: var(--text-3);
   }
-  /* A short window keeps more of the open section in view. */
-  @media (max-height: 680px) {
+  /* A short window (the 1100×700 minimum among them) keeps more of the open section in view. */
+  @media (max-height: 760px) {
     .overlay-backdrop:has(> .modal .settings-body) {
       padding-block: 24px;
       --backdrop-clear: max(0px, calc(var(--toast-band, 0px) - 24px));
@@ -693,9 +880,13 @@
     .modal:has(.settings-body) .modal-foot {
       padding-block: 8px;
     }
-    .settings-panel:not([hidden]) {
+    .settings-page-head {
+      padding-block: 12px 10px;
+    }
+    .settings-panel {
+      --settings-top: 12px;
       gap: 10px;
-      padding-block: 12px 14px;
+      padding-block: var(--settings-top) 16px;
     }
     .settings-status {
       padding: 10px 14px;
@@ -705,6 +896,31 @@
     }
     .settings-advanced > summary {
       min-height: 36px;
+    }
+  }
+  /* A short view (a zoomed window) keeps room to read: the section's name and search stay, the line under the name goes,
+     and the dialog's own head and foot tighten. */
+  @media (max-height: 520px) {
+    .modal:has(.settings-body) {
+      height: calc(100vh - 16px);
+    }
+    .modal:has(.settings-body) .modal-head {
+      padding-block: 8px 6px;
+    }
+    .modal:has(.settings-body) .modal-foot {
+      padding-block: 6px;
+    }
+    .settings-page-head {
+      padding-block: 8px;
+    }
+    .settings-page-lede {
+      display: none;
+    }
+    .settings-page-tools {
+      margin-top: 6px;
+    }
+    .settings-nav {
+      padding-block: 6px;
     }
   }
   /* Keep the whole address visible and the field in place when typing reveals Use default. */
@@ -756,13 +972,6 @@
   .my-themes > section:first-child > .settings-group-title {
     margin-top: 0;
   }
-  .my-themes section > .note {
-    margin: -2px 2px 0;
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--text-2);
-    text-wrap: pretty;
-  }
   /* Hosting accounts (#4186): each host's connections in a card, a row each with its Disconnect at the end. */
   .settings-hosting {
     display: flex;
@@ -777,6 +986,10 @@
   .settings-hosting-intro {
     margin: 0;
     padding: 0 4px;
+  }
+
+  .settings-hosting > section:first-of-type > .settings-group-title {
+    margin-top: 0;
   }
   .settings-hosting .settings-group-title {
     display: flex;
@@ -809,16 +1022,14 @@
     flex: none;
   }
   .settings-hosting-problem,
-  .settings-hosting-left,
-  .settings-hosting-none {
+  .settings-hosting-left {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
     padding: 0 4px;
   }
-  .settings-hosting-left > p,
-  .settings-hosting-none > p {
+  .settings-hosting-left > p {
     margin: 0;
   }
   .my-theme-list {

@@ -1,7 +1,8 @@
 /**
  * The keyboard shortcuts reference and the keys that reach it (#2267): Cmd/Ctrl+/ opens Settings on the reference,
  * from the editor and from the preview frame, and F6 is passed on out of the page; the reference lists the keys as each
- * platform writes them; a focus point's arrow keys step by one point, or ten with Shift.
+ * platform writes them, and can be searched by action, place or key (#5911); a focus point's arrow keys step by one
+ * point, or ten with Shift.
  */
 import { forwardedKeyRuns, type HistoryContext } from '../../src/renderer/src/lib/history';
 import { forwardsKey } from '../../src/main/history-keys';
@@ -13,7 +14,9 @@ const STORE = '../../src/renderer/src/store';
 const FOCUS = '../../src/renderer/src/panels/FocusEditor';
 const REFERENCE_LIST = '../../src/renderer/src/lib/shortcut-reference';
 type Group = { title: string; rows: { action: string; keys: string[]; join: 'or' | 'then' }[] };
-let shortcutReference: (platform: string, askAi: string) => Group[];
+let shortcutReference: (platform: string, askAi: string, ai?: boolean) => Group[];
+let searchShortcuts: (groups: Group[], search: string) => Group[];
+let matchesSearch: (entry: { action: string; group: string; keys: string[]; also?: string }, search: string) => boolean;
 let handleShortcut: (key: string, mod: boolean, shift: boolean) => boolean;
 let editorWideKey: (k: { key: string; meta: boolean; ctrl: boolean; shift: boolean }) => boolean;
 let getState: () => { modal: unknown };
@@ -26,10 +29,10 @@ beforeAll(async () => {
   ({ handleShortcut, editorWideKey } = await import(/* @vite-ignore */ EDITOR));
   ({ getState, setState } = await import(/* @vite-ignore */ STORE));
   ({ stepPercent } = await import(/* @vite-ignore */ FOCUS));
-  ({ shortcutReference } = await import(/* @vite-ignore */ REFERENCE_LIST));
+  ({ shortcutReference, searchShortcuts, matchesSearch } = await import(/* @vite-ignore */ REFERENCE_LIST));
 });
 
-const REFERENCE = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
+const REFERENCE = { kind: 'settings', tab: 'shortcuts', focus: 'keyboard-shortcuts' };
 const press = (over: Partial<{ key: string; code: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }> = {}) => ({
   key: '/',
   code: 'Slash',
@@ -41,7 +44,7 @@ const press = (over: Partial<{ key: string; code: string; meta: boolean; ctrl: b
 });
 const canvas: HistoryContext = { editor: true, mode: 'edit', inlineEdit: false, frameText: false, overlay: false, focus: 'canvas' };
 
-describe('Cmd/Ctrl+/ opens the keyboard shortcuts reference', () => {
+describe('Cmd/Ctrl+/ opens the keyboard shortcuts reference, in its own section (#5911)', () => {
   beforeEach(() => setState({ modal: null, leaving: false }));
 
   it('opens Settings on the reference and is consumed', () => {
@@ -212,6 +215,65 @@ describe('the reference', () => {
       expect(new Set(g.rows.map((r) => r.action)).size, g.title).toBe(g.rows.length);
       for (const r of g.rows) expect(r.keys.length, r.action).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('searching the reference (#5911)', () => {
+  const found = (search: string, platform = 'darwin') =>
+    searchShortcuts(shortcutReference(platform, 'Mod+J'), search).flatMap((g) => g.rows.map((r) => r.action));
+
+  it('finds every use of the arrow keys by the word, plural or not, under the groups that say where each works', () => {
+    const groups = searchShortcuts(shortcutReference('darwin', 'Mod+J'), 'arrow');
+    const actions = groups.flatMap((g) => g.rows.map((r) => r.action));
+    expect(actions).toEqual(
+      expect.arrayContaining(['Select the next or previous section or element', 'Move a page up or down', 'Step by 10%'])
+    );
+    expect(groups.map((g) => g.title)).toEqual(
+      expect.arrayContaining(['The canvas, while editing', 'Pages and Layers', 'Image focus point'])
+    );
+    for (const g of groups) for (const r of g.rows) expect(r.keys.join(' '), r.action).toMatch(/[↑↓←→]/);
+    expect(found('arrows')).toEqual(actions);
+  });
+
+  it('reads a chord however it is written, and its letter as the key alone', () => {
+    for (const search of ['cmd k', 'cmd+k', '⌘k', 'Command K']) expect(found(search), search).toEqual(['Command menu']);
+    expect(found('cmd c')).toEqual(['Copy']);
+    expect(found('ctrl+k', 'win32')).toEqual(['Command menu']);
+  });
+
+  it('finds an action by its own words, short ones included, and narrows as they are typed', () => {
+    expect(found('add a project task')).toEqual(['Add a project task']);
+    expect(found('move a page up or down')).toEqual(['Move a page up or down']);
+    expect(found('image a').length).toBeGreaterThan(0);
+    expect(found('image arrow').every((a) => /image|step/i.test(a))).toBe(true);
+  });
+
+  it('keeps a plus that is the key, rather than dropping it and matching everything', () => {
+    const all = shortcutReference('darwin', 'Mod+J').flatMap((g) => g.rows).length;
+    for (const search of ['+', '⌘+', 'ctrl++']) expect(found(search).length, search).toBeLessThan(all);
+  });
+
+  it('finds keys by the names Windows and Linux give them', () => {
+    expect(found('esc', 'win32')).toContain('Clear a find or search');
+    expect(found('opt up')).toEqual(expect.arrayContaining(['Move a picked image up or down']));
+  });
+
+  it('keeps everything for an empty search, and nothing for one no shortcut answers to', () => {
+    const all = shortcutReference('darwin', 'Mod+J');
+    expect(searchShortcuts(all, '  ')).toBe(all);
+    expect(found('zzqx')).toEqual([]);
+  });
+
+  it('finds the shortcuts that can be changed by what they do, as well as by their keys', () => {
+    const send = { action: 'Enter in an AI message', group: 'Shortcuts you can change', keys: ['↵'], also: 'send new line' };
+    for (const search of ['send', 'enter', 'new line', 'return']) expect(matchesSearch(send, search), search).toBe(true);
+    expect(matchesSearch({ action: 'Edit with AI', group: 'Shortcuts you can change', keys: ['⌘J'] }, 'cmd j')).toBe(true);
+  });
+
+  it('leaves out a group whose every key needs AI features, rather than a heading over nothing', () => {
+    const titles = shortcutReference('darwin', 'Mod+J', false).map((g) => g.title);
+    expect(titles).not.toContain('AI conversation');
+    expect(shortcutReference('darwin', 'Mod+J', false).every((g) => g.rows.length > 0)).toBe(true);
   });
 });
 

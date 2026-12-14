@@ -4,7 +4,7 @@
  * dialog. A web server is no account here: each project keeps the sign-in for its own folder.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { Cloud, ExternalLink } from 'lucide-react';
 import {
   accountLabels,
   CLOUD_HOSTING_PROVIDERS,
@@ -60,8 +60,8 @@ function connectionName(account: HostingConnectedAccount, listed: string, reache
 function LeftAtHost({ provider }: { provider: CloudHostingProviderId }) {
   const [warning] = useSignOutWarning(provider);
   return (
-    // Always there, so a screen reader hears it arrive.
-    <div role="status">
+    // Always there, so a screen reader hears it arrive; out of the layout until it has something to say.
+    <div role="status" className={warning ? undefined : 'sr-only'}>
       {warning && (
         <div className="settings-hosting-left" data-testid={`settings-hosting-left-${provider}`}>
           <p className="field-hint">{warning.message}</p>
@@ -232,9 +232,6 @@ export function HostingSettings({ onOpenPublish }: { onOpenPublish?: () => void 
 
   return (
     <div className="settings-hosting" ref={panel} tabIndex={-1} data-testid="settings-hosting">
-      <p className="field-hint settings-hosting-intro">
-        Hosting accounts are saved on this computer, and any project can publish with them.
-      </p>
       <span className="sr-only" role="status">
         {said}
       </span>
@@ -257,29 +254,39 @@ export function HostingSettings({ onOpenPublish }: { onOpenPublish?: () => void 
           </button>
         </div>
       ) : !connected!.length ? (
-        publishable && onOpenPublish ? (
-          <div className="settings-hosting-none">
-            <p className="settings-aside" data-testid="settings-hosting-none">
-              No hosting accounts are connected. Connect one in this project’s Publish dialog.
-            </p>
-            <button type="button" className="btn btn-sm" onClick={onOpenPublish}>
-              Open Publish…
-            </button>
+        // Nothing connected is still a status, in the card every section's status takes, with the way to connect one
+        // beside it where there is one (#5911).
+        <div className="settings-card">
+          <div className="settings-status settings-status-alone">
+            <span className="settings-status-icon" aria-hidden="true">
+              <Cloud />
+            </span>
+            <div className="settings-status-text" data-testid="settings-hosting-none">
+              <div className="settings-status-title">No hosting accounts are connected.</div>{' '}
+              <div className="settings-status-detail">
+                {publishable && onOpenPublish
+                  ? 'Connect one in this project’s Publish dialog.'
+                  : 'To connect one, open a project and choose Publish.'}
+              </div>
+            </div>
+            {publishable && onOpenPublish && (
+              <div className="settings-status-actions">
+                <button type="button" className="btn btn-sm" onClick={onOpenPublish}>
+                  Open Publish…
+                </button>
+              </div>
+            )}
           </div>
-        ) : (
-          <p className="settings-aside" data-testid="settings-hosting-none">
-            No hosting accounts are connected. To connect one, open a project and choose Publish.
-          </p>
-        )
+        </div>
       ) : (
         connected!.map(({ provider, accounts }) => {
           const labels = accountLabels(accounts);
           const host = HOSTING_PROVIDER_LABELS[provider];
           return (
             <section key={provider} aria-labelledby={`settings-hosting-${provider}`}>
-              <h3 className="settings-group-title" id={`settings-hosting-${provider}`}>
+              <h4 className="settings-group-title" id={`settings-hosting-${provider}`}>
                 <HostMark provider={provider} size={14} decorative /> {host}
-              </h3>
+              </h4>
               <ul className="settings-group settings-hosting-list">
                 {accounts.map((account) => {
                   const reached = provider === 'cloudflare' ? reach[account.id] : undefined;

@@ -141,9 +141,9 @@ function EntryList<T>({
   const done = () => setEditing(null);
   return (
     <section aria-labelledby={`${id}-title`}>
-      <h3 className="settings-group-title" id={`${id}-title`}>
+      <h4 className="settings-group-title" id={`${id}-title`}>
         {title}
-      </h3>
+      </h4>
       <p className="field-hint dictation-words-hint">{hint}</p>
       <ul className="settings-group dictation-words" data-testid={id}>
         {entries.map((e) =>

@@ -354,7 +354,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
   it.each(['Keybindings', 'Keyboard shortcuts', 'Cheat sheet'])(
     '"%s" opens Settings on the keyboard shortcuts reference (#2267)',
     async (query) => {
-      expect((await pick(query)).modal).toEqual({ kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' });
+      expect((await pick(query)).modal).toEqual({ kind: 'settings', tab: 'shortcuts', focus: 'keyboard-shortcuts' });
     }
   );
 

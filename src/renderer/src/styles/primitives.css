@@ -2281,6 +2281,13 @@
     border-radius: 2px;
     background: var(--accent);
   }
+  /* Forced colours paint backgrounds over, so the chosen tab's underline is drawn in the system's selected colour. */
+  @media (forced-colors: active) {
+    .tab[aria-selected='true']::after {
+      background: SelectedItem;
+      forced-color-adjust: none;
+    }
+  }
 
   /* ---------- Menus, popovers, modals, toasts ---------- */
   /* Menus (Menu in ui.tsx, on Radix DropdownMenu). Radix positions the popup; the shell is a --r-md card

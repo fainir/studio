@@ -225,7 +225,7 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
       expect(await page.locator('[role="dialog"]').count()).toBe(0);
       await page.keyboard.press('Meta+/');
       await page.waitForSelector('[role="dialog"]', { timeout: 8000 });
-      await expect.poll(() => page.evaluate(`document.activeElement?.id`)).toBe('settings-keyboard-shortcuts');
+      await expect.poll(() => page.evaluate(`document.activeElement?.id`)).toBe('settings-shortcut-search');
     } finally {
       await close();
     }
