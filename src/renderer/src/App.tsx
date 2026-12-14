@@ -688,6 +688,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     contentReturn: null,
     contentRequest: null,
     toolRequest: null,
+    insertAim: null,
     // A new entry begun in the last project is never this one's.
     newEntry: null,
     entryListShown: null,

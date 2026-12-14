@@ -824,6 +824,11 @@ export interface State {
    */
   toolRequest: ImportToolRequest | null;
   /**
+   * The result Find in Insert asked for (#6051), by its key: Insert highlights that one while its search still holds
+   * `query`, however late it is listed, until the author highlights another or leaves Insert.
+   */
+  insertAim: { key: string; query: string } | null;
+  /**
    * A new entry being named in Content (#4078), whichever of its forms shows it, the sidebar's or the main list's
    * (lib/new-entry). Kept while Content is left, so its title is never lost; never saved.
    */
@@ -1519,6 +1524,7 @@ const live = create<State>((set) => ({
   contentReturn: null,
   contentRequest: null,
   toolRequest: null,
+  insertAim: null,
   newEntry: null,
   entryListShown: null,
   entryTableShown: null,

@@ -679,7 +679,7 @@ export function ComponentsPanel() {
     return [
       head,
       ...(entry.kind !== 'code' || dev
-        ? [{ label: 'Find in Insert', icon: <Search />, onSelect: () => openInsertSearchFor(entry.name) }]
+        ? [{ label: 'Find in Insert', icon: <Search />, onSelect: () => openInsertSearchFor(entry.name, `saved:${one.id}`) }]
         : []),
       {
         label: 'Rename…',
