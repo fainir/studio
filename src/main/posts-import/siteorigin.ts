@@ -324,13 +324,20 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
         .map((f) => {
           const frame = obj(f);
           const bg = obj(frame.background);
+          const html = rich(frame.content);
+          const buttons = list(frame.buttons).flatMap((b) => {
+            const inner = obj(obj(b).button);
+            const one = button(inner.text, inner.url, inner.new_window);
+            return one ? [one] : [];
+          });
+          // A frame that is a link as a whole (#6254), the Hero's on its background and the Slider's on the frame: a click
+          // on it, or on a button of its with no link of its own, goes there. With no button, one named by its heading does.
+          const whole = soHref(bg.url) ? button('', bg.url, bg.new_window) : button('', frame.url, frame.new_window);
+          const linked = whole?.href ? buttons.map((b) => (b.href ? b : { ...whole, label: b.label })) : buttons;
+          if (whole?.href && !linked.length) linked.push({ ...whole, label: plainText(headingOf(html).heading) });
           return {
-            html: rich(frame.content),
-            buttons: list(frame.buttons).flatMap((b) => {
-              const inner = obj(obj(b).button);
-              const one = button(inner.text, inner.url, inner.new_window);
-              return one ? [one] : [];
-            }),
+            html,
+            buttons: linked,
             picture: picture(
               bg.image || frame.foreground_image || frame.background_image,
               bg.image_fallback || frame.foreground_image_fallback || frame.background_image_fallback,
@@ -346,11 +353,11 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
         .slice(0, MAX_ITEMS)
         .map((f) => {
           const o = obj(f);
-          const more = plain(o.more_text, 200);
+          // Its link, with or without words of its own (#6254): one without them is named by the feature's title.
           return {
             title: plain(o.title),
             html: rich(o.text),
-            more: more ? button(more, o.more_url, w.new_window) : null,
+            more: button(o.more_text, o.more_url, w.new_window),
             picture: picture(o.icon_image, o.icon_image_fallback)
           };
         })
@@ -714,9 +721,10 @@ function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => st
         heading(2, w.title) +
         w.items
           .map((f) => {
-            const linked = w.titleLinks && f.more?.href && f.title;
+            // A link with no words of its own is its title's (#6254).
+            const linked = (w.titleLinks || !f.more?.label) && f.more?.href && f.title;
             const title = linked ? `<h3>${anchor({ ...f.more!, label: f.title })}</h3>` : heading(3, f.title);
-            const shown = w.pictures ? img(f.picture) : '';
+            const shown = img(f.picture);
             return (shown ? `<p>${shown}</p>` : '') + title + text(f.html) + (f.more && !linked ? `<p>${anchor(f.more)}</p>` : '');
           })
           .join('')
@@ -727,10 +735,13 @@ function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => st
       return (
         heading(2, w.title) +
         w.items
-          .map(
-            (t) =>
-              `<blockquote>${text(t.html)}</blockquote>${t.name || t.role ? `<p>${esc([t.name, t.role].filter(Boolean).join(', '))}</p>` : ''}`
-          )
+          .map((t) => {
+            // Its portrait, and its link on its name (#6254), or on its address when it has no name.
+            const shown = img(t.picture);
+            const name = t.href ? anchor({ label: t.name, href: t.href, newTab: false }) : esc(t.name);
+            const who = [name, esc(t.role)].filter(Boolean).join(', ');
+            return `${shown ? `<p>${shown}</p>` : ''}<blockquote>${text(t.html)}</blockquote>${who ? `<p>${who}</p>` : ''}`;
+          })
           .join('')
       );
     case 'prices':
@@ -792,6 +803,11 @@ export interface SoSection {
   props: Record<string, unknown>;
   /** Its options, by axis, where the design's own default isn't the widget's (#3874). */
   variants?: Record<string, string>;
+  /**
+   * One of its widget's last, that can stay out when the page has no room left for it (#6254): each paragraph of its
+   * text (`body`) is then named in the page's notes.
+   */
+  spare?: true;
 }
 
 /** What turning a widget into sections needs from the import: its pictures and links read as a post's text reads them. */
@@ -820,6 +836,9 @@ const chunks = <T>(items: T[], size: number): T[][] => {
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 };
+
+/** HTML as plain text on one line: its words, without its markup. */
+const plainText = (html: string) => plain(html.replace(/<[^>]*>/g, ' '), 200);
 
 /** The first heading of `html` as plain text, and the rest of it. */
 function headingOf(html: string): { heading: string; rest: string } {
@@ -882,7 +901,7 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
                 text: r.plain(f.html),
                 ...(image ? { image } : {}),
                 side: j % 2 ? 'start' : 'end',
-                ...(f.more ? action({ ...f.more, label: f.more.label || f.title }, 'linkLabel', 'link') : {})
+                ...(f.more ? action({ ...f.more, label: f.more.label || f.title || f.more.href }, 'linkLabel', 'link') : {})
               };
             })
           }
@@ -891,11 +910,16 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
         componentId: 'features.grid',
         props: {
           heading: i ? '' : w.title,
-          items: items.map((f) => ({
-            title: f.title,
-            description: r.plain(f.html),
-            ...(f.more ? action(f.more, 'linkLabel', 'link') : {})
-          }))
+          items: items.map((f) => {
+            // Its picture in place of the icon, and its link named by its title when it has no words of its own (#6254).
+            const image = r.image(f.picture);
+            return {
+              title: f.title,
+              description: r.plain(f.html),
+              ...(image ? { image } : {}),
+              ...(f.more ? action({ ...f.more, label: f.more.label || f.title || f.more.href }, 'linkLabel', 'link') : {})
+            };
+          })
         }
       }));
     case 'accordion': {
@@ -927,10 +951,23 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
         ...(r.image(t.picture) ? { portrait: r.image(t.picture) } : {})
       }));
       if (items.some((t) => !t.quote)) return null;
-      return chunks(items, SECTION_ITEMS.testimonials).map((list, i) => ({
-        componentId: 'testimonials.grid',
-        props: { heading: i ? '' : w.title, items: list }
-      }));
+      // The site's quotes link nowhere (#6254): text under them keeps each quote's link, on its name, beside its role.
+      const linked = w.items.filter((t) => t.href);
+      const links = linked.length
+        ? r.rich(
+            linked
+              .map((t) => `<p>${anchor({ label: t.name, href: t.href, newTab: false })}${t.role ? `, ${esc(t.role)}` : ''}</p>`)
+              .join('')
+          )
+        : [];
+      if (!links) return null;
+      return [
+        ...chunks(items, SECTION_ITEMS.testimonials).map((list, i) => ({
+          componentId: 'testimonials.grid',
+          props: { heading: i ? '' : w.title, items: list }
+        })),
+        ...(links.length ? [{ componentId: 'content.text', props: { body: links }, spare: true as const }] : [])
+      ];
     }
     case 'prices':
       return chunks(w.columns, SECTION_ITEMS.plans).map((cols, i) => ({
