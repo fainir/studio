@@ -121,7 +121,8 @@ async function shot(state, { query = '', expects = [], active = null, enter = nu
     if (!(await menu.isVisible())) throw new Error(`state "${state}" (${theme}): the menu is not open; refusing to write`);
     if ((await input.inputValue()) !== query)
       throw new Error(`state "${state}" (${theme}): field holds "${await input.inputValue()}", expected "${query}"`);
-    if (!(await input.evaluate((el) => document.activeElement === el))) throw new Error(`state "${state}" (${theme}): focus left the field`);
+    if (!(await input.evaluate((el) => document.activeElement === el)))
+      throw new Error(`state "${state}" (${theme}): focus left the field`);
     if (!(await optionRows.count())) throw new Error(`state "${state}" (${theme}): no results rendered`);
     if ((await activeRow.count()) !== 1) throw new Error(`state "${state}" (${theme}): wrong number of highlighted rows`);
     for (const text of expects)
@@ -130,11 +131,13 @@ async function shot(state, { query = '', expects = [], active = null, enter = nu
     const activeText = (await activeRow.innerText()).replace(/\s+/g, ' ');
     if (active && !(active instanceof RegExp ? active.test(activeText) : activeText.includes(active)))
       throw new Error(`state "${state}" (${theme}): the highlighted row is "${activeText}", expected "${active}"`);
-    if (!(await activeRow.evaluate((el) => {
-      const list = el.closest('[role="listbox"]').getBoundingClientRect();
-      const r = el.getBoundingClientRect();
-      return r.top >= list.top - 1 && r.bottom <= list.bottom + 1;
-    })))
+    if (
+      !(await activeRow.evaluate((el) => {
+        const list = el.closest('[role="listbox"]').getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return r.top >= list.top - 1 && r.bottom <= list.bottom + 1;
+      }))
+    )
       throw new Error(`state "${state}" (${theme}): the highlighted row is not in view`);
     // What Enter does is said on the row it runs, where the eye already is.
     if (enter && !(await enterCue()).includes(enter))
@@ -178,13 +181,25 @@ for (const [owner, tag, hero, visit] of [
   [
     home,
     'home',
-    { eyebrow: 'Pottery and ceramics', heading: 'A day at the wheel', lead: 'Two hundred years of potters of the Cape.', primaryLabel: 'Plan your visit', primaryLink: '/visit/schools/' },
+    {
+      eyebrow: 'Pottery and ceramics',
+      heading: 'A day at the wheel',
+      lead: 'Two hundred years of potters of the Cape.',
+      primaryLabel: 'Plan your visit',
+      primaryLink: '/visit/schools/'
+    },
     { eyebrow: 'Plan your visit', heading: 'Opening hours', lead: 'Admission is free. School visits are welcome by arrangement.' }
   ],
   [
     schools,
     'school',
-    { eyebrow: 'For teachers', heading: 'A day at the wheel', lead: 'Follow a pot from a handful of clay to the kiln.', primaryLabel: 'Plan your visit', primaryLink: '/' },
+    {
+      eyebrow: 'For teachers',
+      heading: 'A day at the wheel',
+      lead: 'Follow a pot from a handful of clay to the kiln.',
+      primaryLabel: 'Plan your visit',
+      primaryLink: '/'
+    },
     { eyebrow: 'Plan your visit', heading: 'Booking a class', lead: 'Classes of up to thirty, Tuesday to Friday mornings.' }
   ]
 ]) {
@@ -256,7 +271,12 @@ await selectSchoolsHero();
 
 // 1. "visit": the first row would insert beside the selected hero; the same words are sections already on two pages.
 await openMenu('visit');
-await shot('page-visit', { query: 'visit', expects: ['School groups'], active: 'Visit and opening hours', enter: 'Insert after Split hero' });
+await shot('page-visit', {
+  query: 'visit',
+  expects: ['School groups'],
+  active: 'Visit and opening hours',
+  enter: 'Insert after Split hero'
+});
 
 // 2. Down to the same name already on Home: Enter now shows it, nothing is added.
 await openMenu('visit');
