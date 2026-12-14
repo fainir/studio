@@ -218,6 +218,13 @@ async function loadThemeFace(key: string, at: string, family: string) {
   const data = await api.project.themeFontFace(family, at).catch(() => null);
   const e = themeFaces.get(key);
   if (!e || opening !== at) return;
+  // Main reads the theme it has when asked: a reply that lands after the site moved to another theme or release may be
+  // that one's file, so it is not kept, and the face is asked for again when this one is back.
+  const s = useStore.getState().snapshot?.state;
+  if (!key.startsWith(`${at}\n${s?.site.themeId}\n${s?.themeLock?.theme?.digest ?? ''}\n`)) {
+    themeFaces.delete(key);
+    return changed();
+  }
   if (!data) {
     e.status = 'failed';
     return changed();
@@ -268,15 +275,22 @@ export function useThemeFontAliases(families: readonly string[]): (family: strin
   };
 }
 
+/** A family's quoted name may hold a comma of its own. */
+const COMMA_OUTSIDE_QUOTES = /,(?=(?:[^'"]|'[^']*'|"[^"]*")*$)/;
+
 /**
  * A font stack as the editor draws it: every family the project imports, and every theme font `themeAlias` has a face
  * for, is swapped for its private name, so the sample shows those files whatever the machine has installed. An imported
  * family wins over a theme font of the same name, as on the site. Everything else (installed and system fonts, generic
  * keywords) stays as it is. `imported` holds the imported families as `familyKey` gives them.
  */
-export function previewStack(stack: string, imported: ReadonlySet<string>, themeAlias: (family: string) => string | null = () => null): string {
+export function previewStack(
+  stack: string,
+  imported: ReadonlySet<string>,
+  themeAlias: (family: string) => string | null = () => null
+): string {
   return stack
-    .split(',')
+    .split(COMMA_OUTSIDE_QUOTES)
     .map((part) => {
       const bare = !/^\s*['"]/.test(part);
       const name = familyKey(part.trim().replace(/^['"]|['"]$/g, ''));

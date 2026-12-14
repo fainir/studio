@@ -46,8 +46,11 @@ const BRIDGE = `
       if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
       if (path === 'app.info') return Promise.resolve({ dev: false });
       if (path === 'project.themeFontFace') {
+        window.__asked.push(args[0]);
         const face = window.__faces[args[0]];
-        return Promise.resolve(face ? { bytes: Uint8Array.from(atob(face.bytes), (c) => c.charCodeAt(0)), weight: face.weight } : null);
+        const reply = face ? { bytes: Uint8Array.from(atob(face.bytes), (c) => c.charCodeAt(0)), weight: face.weight } : null;
+        // A held reply waits for the test to let it go.
+        return window.__hold ? new Promise((done) => window.__held.push(() => done(reply))) : Promise.resolve(reply);
       }
       return Promise.resolve(undefined);
     }
@@ -135,7 +138,7 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs}; window.__faces = ${JSON.stringify(faces)};</script><script src="/app.js"></script></body>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs}; window.__faces = ${JSON.stringify(faces)}; window.__asked = []; window.__held = [];</script><script src="/app.js"></script></body>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -201,5 +204,26 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
     await show(paired(1), 'w2');
     await basics(1);
     await text(1);
+  });
+
+  it('asks again for a face whose reply landed after the site moved to another release', async () => {
+    const on = (digest: string): ProjectState => {
+      const s = paired(0);
+      s.themeLock = { ...s.themeLock, theme: { ...s.themeLock?.theme, id: s.site.themeId, digest } } as ProjectState['themeLock'];
+      return s;
+    };
+    const asked = () => page.evaluate<number>('window.__asked.length');
+    await page.evaluate('window.__hold = true');
+    await show(on('a'), 'w1');
+    await page.evaluate('window.mount()');
+    await expect.poll(asked).toBe(theme.fonts.length);
+    await show(on('b'), 'w1');
+    await expect.poll(asked).toBe(theme.fonts.length * 2);
+    await page.evaluate('window.__hold = false; window.__held.splice(0).forEach((go) => go())');
+    await basics(0);
+    // Back on the first release, its dropped replies are asked for anew.
+    await show(on('a'), 'w1');
+    await expect.poll(asked).toBe(theme.fonts.length * 3);
+    await basics(0);
   });
 });
