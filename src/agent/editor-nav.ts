@@ -306,11 +306,13 @@ export function asksToCaptureReviewEdition(text: string): boolean {
   if (!asksForReviewEdition(text)) return false;
   // Clause by clause, the making word before the edition it names: "list the editions, then take me to About" makes none.
   // A question about how to capture one captures none (#5776).
-  return withoutHowTo(text).split(/[.?!\n;]+|\bthen\b/iu).some((clause) => {
-    const named = clause.search(REVIEW_EDITION);
-    const made = clause.search(MAKE_EDITION);
-    return named >= 0 && made >= 0 && made < named + 40 && !NOT_MADE.test(clause.slice(0, Math.max(named, made)));
-  });
+  return withoutHowTo(text)
+    .split(/[.?!\n;]+|\bthen\b/iu)
+    .some((clause) => {
+      const named = clause.search(REVIEW_EDITION);
+      const made = clause.search(MAKE_EDITION);
+      return named >= 0 && made >= 0 && made < named + 40 && !NOT_MADE.test(clause.slice(0, Math.max(named, made)));
+    });
 }
 
 /**
