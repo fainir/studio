@@ -55,14 +55,11 @@ export function updateVisitor(patch: Partial<VisitorActionRecord>) {
   const visitor = { ...now.visitor, ...patch };
   for (const k of Object.keys(visitor) as Array<keyof VisitorActionRecord>) if (visitor[k] === undefined) delete visitor[k];
   const next = { ...now, visitor };
-  saveLocal({ firstSteps: next });
   setState({ firstSteps: next });
+  saveLocal({ firstSteps: next });
 }
 
-const without = (map: Record<string, string> | undefined, key: string) => {
-  const { [key]: _, ...rest } = map ?? {};
-  return Object.keys(rest).length ? rest : undefined;
-};
+const without = (map: Record<string, string> = {}, key: string) => Object.fromEntries(Object.entries(map).filter(([k]) => k !== key));
 
 let lastLive: { state: ProjectState; provider: string; prints: Partial<Record<string, string>> } | null = null;
 
@@ -115,7 +112,7 @@ export function confirmVisitorAction(opening: string | undefined, print: string)
   if (!opening || s.snapshot?.workspaceKey !== opening || !s.firstSteps) return null;
   const route = currentRoute();
   if (!route?.goal || !visitorConfirmable(route.stage) || !route.places.some((p) => p.print === print)) return null;
-  updateVisitor({ confirmed: { ...s.firstSteps.visitor?.confirmed, [print]: new Date().toISOString() } });
-  // Undo takes back this one alone, whatever was confirmed since.
+  const was = s.firstSteps.visitor?.confirmed;
+  updateVisitor({ confirmed: { ...was, [print]: new Date().toISOString() } });
   return { undo: () => updateVisitor({ confirmed: without(getState().firstSteps?.visitor?.confirmed, print) }) };
 }
