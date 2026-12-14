@@ -951,7 +951,7 @@ describe('Before you publish, folded to one line (#4050)', () => {
     expect(publishChecksText({ ...none, problems: 1 })).toMatchObject({ lead: '1 problem in Project health.', advisory: true, kinds: 1 });
     // A missing Public URL is named among what is optional, never as what keeps visitors away (#4214).
     expect(publishChecksText({ ...none, publicUrl: true })).toMatchObject({
-      lead: 'Only optional checks remain: no Public URL.',
+      lead: 'Only optional checks remain: no usable Public URL.',
       advisory: false,
       kinds: 1
     });
@@ -1031,7 +1031,7 @@ describe('Before you publish, folded to one line (#4050)', () => {
     expect(publishChecksText({ ...none, samples: 1 })).toMatchObject({ lead: 'Only optional checks remain: 1 sample item.', kinds: 1 });
     // Past four kinds, the rest are counted as kinds, in the order the fold lists them.
     expect(publishChecksText({ ...none, publicUrl: true, notices: 1, tasks: 1, seo: 2, other: 3, samples: 5 }).lead).toBe(
-      'Only optional checks remain: no Public URL, 1 expired header notice, 1 open task and 3 more kinds of check.'
+      'Only optional checks remain: no usable Public URL, 1 expired header notice, 1 open task and 3 more kinds of check.'
     );
   });
 

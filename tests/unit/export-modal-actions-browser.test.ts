@@ -1229,7 +1229,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     );
     // Counted under Optional in the order the fold lists them: the Public URL Export files names first, then the notice.
     expect(await page.getByTestId('publish-checks-optional').innerText()).toBe(
-      'These checks don’t prevent exporting. Optional: no Public URL and 1 expired header notice.'
+      'These checks don’t prevent exporting. Optional: no usable Public URL and 1 expired header notice.'
     );
     await openChecks(page);
     const box = page.getByTestId('export-notice-review');
@@ -1812,7 +1812,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const blank = createStarterState('blank', 'Test Studio', false);
     await open(1480, 920, { quiet: true, state: blank });
     // With nothing visitors would meet, the line says only what is optional (#5946).
-    expect(await page.locator('#publish-checks-line').innerText()).toBe('Only optional checks remain: no Public URL.');
+    expect(await page.locator('#publish-checks-line').innerText()).toBe('Only optional checks remain: no usable Public URL.');
     await openChecks(page);
     const note = page.getByTestId('export-public-url-note');
     expect(await note.innerText()).toMatch(

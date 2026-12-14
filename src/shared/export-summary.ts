@@ -812,7 +812,7 @@ export function publishChecksText(c: PublishChecks): {
   ].filter(Boolean);
   // In the order the fold lists them under Optional (#5946).
   const rest = [
-    c.publicUrl ? 'no Public URL' : '',
+    c.publicUrl ? 'no usable Public URL' : '',
     c.notices ? count(c.notices, 'expired header notice') : '',
     c.sourceSyncs ? count(c.sourceSyncs, 'failed source sync') : '',
     c.tasks ? count(c.tasks, 'open task') : '',
