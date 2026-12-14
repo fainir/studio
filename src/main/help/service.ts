@@ -11,8 +11,9 @@
  * - **One search at a time** goes to the thread. The rest wait here in turn, at most `HELP_SEARCH_QUEUE_LIMIT` of them,
  *   and a search asked for again while it waits or runs is answered with the first one's hits.
  * - **Giving up.** A caller whose signal aborts is answered at once with its reason. A search nobody is waiting for any
- *   more is dropped while it waits; once sent, it finishes on the thread anyway, since ending a thread part way through
- *   a search throws its loaded index away, and typing would otherwise cost a load a keystroke.
+ *   more is dropped until its thread has it (while it waits here, or for a thread still ending); after that it finishes
+ *   on the thread anyway, since ending a thread part way through a search throws its loaded index away, and typing
+ *   would otherwise cost a load a keystroke.
  * - **Failure.** A search its thread fails or ends ends that thread before the next search is sent, so the next one
  *   starts clean, and loads again.
  */
@@ -73,11 +74,12 @@ export interface HelpServiceOptions {
 
 /**
  * Whether `text` could find anything: search only matches letters, digits and marks, after folding compatibility forms
- * (`™` is `TM`), so text with none of them never does, and is answered without a thread. Its own normalising
- * (tokenize.ts normalizeHelpText) only removes characters after that, so nothing it finds is missed here.
+ * (`™` is `TM`), so text with none of them never does, and is answered without a thread. Of what its own normalising
+ * (tokenize.ts normalizeHelpText) removes after that, only apostrophes are none of those, and taking one out can join
+ * the halves of a letter written either side of it, so they go here too: nothing search finds is missed.
  */
 export function helpQueryHasWords(text: string): boolean {
-  return /[\p{L}\p{N}\p{M}]/u.test(text.normalize('NFKD'));
+  return /[\p{L}\p{N}\p{M}]/u.test(text.normalize('NFKD').replace(/['’]/g, ''));
 }
 
 interface Waiter {
@@ -92,6 +94,10 @@ interface Entry {
   key: string;
   query: HelpSearchQuery;
   waiters: Set<Waiter>;
+  /** Takes it back from the pool while it waits there for a thread, one still ending: never once a thread has it. */
+  withdraw: AbortController;
+  /** Its thread has it, and it finishes there. */
+  sent: boolean;
 }
 
 export function createHelpService(opts: HelpServiceOptions): HelpService {
@@ -109,7 +115,8 @@ export function createHelpService(opts: HelpServiceOptions): HelpService {
   const answer = (entry: Entry, ok: boolean, value: unknown) => {
     for (const waiter of entry.waiters) {
       waiter.unlisten();
-      if (ok) waiter.resolve(value as HelpSearchHit[]);
+      // Each caller's own hits, so none can change another's.
+      if (ok) waiter.resolve((value as HelpSearchHit[]).map((hit) => ({ ...hit })));
       else waiter.reject(value);
     }
     entry.waiters.clear();
@@ -122,17 +129,32 @@ export function createHelpService(opts: HelpServiceOptions): HelpService {
     if (!entry) return;
     active = entry;
     const input: HelpSearchInput = { resources, query: entry.query };
-    // No signal: aborting a running task ends its thread, and with it the loaded index.
-    void pool.run<HelpSearchTask>(HELP_SEARCH_TASK, { bytes: HELP_SEARCH_BYTES, prepare: () => ({ value: input }) }).then(
-      (hits) => finish(entry, true, hits),
-      () => finish(entry, false, new HelpServiceError('unavailable', 'Help could not be searched.'))
-    );
+    // Its signal is aborted only before its input is made, while no thread has it: aborting a task a thread is running
+    // ends that thread, and with it the loaded index.
+    void pool
+      .run<HelpSearchTask>(HELP_SEARCH_TASK, {
+        bytes: HELP_SEARCH_BYTES,
+        signal: entry.withdraw.signal,
+        prepare: () => {
+          entry.sent = true;
+          return { value: input };
+        }
+      })
+      .then(
+        (hits) => finish(entry, true, hits),
+        () => finish(entry, false, new HelpServiceError('unavailable', 'Help could not be searched.'))
+      );
   };
 
   const finish = (entry: Entry, ok: boolean, value: unknown) => {
     // Stopped meanwhile: everyone has had their answer.
     if (active !== entry) return;
     active = null;
+    // Taken back before any thread had it (and nobody has joined it since): nothing ran, so nothing failed.
+    if (entry.withdraw.signal.aborted && !entry.sent) {
+      next();
+      return;
+    }
     // The thread may hold a broken or half-loaded index: it ends before the next search can reach it.
     if (!ok) pool.trim();
     answer(entry, ok, value);
@@ -144,9 +166,10 @@ export function createHelpService(opts: HelpServiceOptions): HelpService {
     waiter.unlisten();
     waiter.reject(reason);
     if (entry.waiters.size) return;
-    // Nobody waits for it: dropped before it is sent, and left to finish once it has been.
+    // Nobody waits for it: dropped until a thread has it, and left to finish once one has.
     const at = waiting.indexOf(entry);
     if (at >= 0) waiting.splice(at, 1);
+    else if (entry === active && !entry.sent) entry.withdraw.abort();
   };
 
   const content = async (): Promise<HelpContent> => {
@@ -157,7 +180,9 @@ export function createHelpService(opts: HelpServiceOptions): HelpService {
     } catch {
       throw new HelpServiceError('unavailable', 'Help could not be read.');
     }
-    if (!Array.isArray((parsed as Partial<HelpContent> | null)?.locales))
+    // Every article is written in English first: content without it is damaged, not empty.
+    const locales = (parsed as Partial<HelpContent> | null)?.locales;
+    if (!Array.isArray(locales) || !locales.some((l: unknown) => (l as { locale?: unknown } | null)?.locale === 'en'))
       throw new HelpServiceError('unavailable', 'Help is not in a form this version can read.');
     return parsed as HelpContent;
   };
@@ -176,22 +201,25 @@ export function createHelpService(opts: HelpServiceOptions): HelpService {
     list: (locale) => withContent((c) => listHelpSections(c, locale)),
     read: (ref, locale) => withContent((c) => readHelpSection(c, ref, locale)),
     search(query, { signal } = {}) {
+      // Read once, before anything else, so nothing of the caller's runs after the checks below.
+      const { text, locale, limit } = query;
       if (stopped) return Promise.reject(stoppedError());
       if (signal?.aborted) return Promise.reject(signal.reason);
-      const { text, locale, limit } = query;
       if (typeof text !== 'string' || !helpQueryHasWords(text)) return Promise.resolve([]);
       // A copy of what the thread needs, nothing else of the caller's object; the key tells an omitted limit, NaN and
       // Infinity apart, as search reads each differently.
       const asked: HelpSearchQuery = limit === undefined ? { text, locale } : { text, locale, limit };
       const key = JSON.stringify([text, locale, limit === undefined ? null : String(limit)]);
       return new Promise<HelpSearchHit[]>((resolve, reject) => {
-        let entry = active?.key === key ? active : waiting.find((e) => e.key === key);
+        // Joined while it waits or runs, unless it has been taken back.
+        let entry = active?.key === key && !active.withdraw.signal.aborted ? active : waiting.find((e) => e.key === key);
         if (!entry) {
-          if (waiting.length >= queueLimit) {
+          // With nothing running it goes straight to the thread, so waits for nothing.
+          if (active && waiting.length >= queueLimit) {
             reject(new HelpServiceError('queue-full', `Help is already searching for ${queueLimit} other things.`));
             return;
           }
-          entry = { key, query: asked, waiters: new Set() };
+          entry = { key, query: asked, waiters: new Set(), withdraw: new AbortController(), sent: false };
           waiting.push(entry);
         }
         const joined = entry;

@@ -42,7 +42,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 
 /**
  * The keyword index and the content its hits are drawn from, read from `resources`. A part that can't be read, or isn't
- * the shape it should be, fails the load, rather than failing every search after it.
+ * the shape it should be, fails the load, rather than failing every search after it; every list search walks is a real
+ * array, so a damaged one can't make a search run on without end.
  */
 export async function loadKeywordEngine(resources: HelpResources, read: HelpTextReader = readText): Promise<HelpSearchEngine> {
   const [catalogue, content, index] = await Promise.all(
@@ -51,10 +52,14 @@ export async function loadKeywordEngine(resources: HelpResources, read: HelpText
   if (
     !isObject(catalogue) ||
     !Array.isArray(catalogue.sections) ||
+    !catalogue.sections.every(isObject) ||
     !isObject(content) ||
     !Array.isArray(content.locales) ||
     !isObject(index) ||
-    !['docs', 'terms', 'postings', 'forms', 'formTerms', 'labels', 'labelDocs'].every((key) => Array.isArray(index[key]))
+    !['docs', 'terms', 'postings', 'forms', 'formTerms', 'labels', 'labelDocs'].every((key) => Array.isArray(index[key])) ||
+    !(index.docs as unknown[]).every(isObject) ||
+    !(index.postings as unknown[]).every(Array.isArray) ||
+    !(index.labelDocs as unknown[]).every(Array.isArray)
   )
     throw new TypeError('The Help bundle is not one this version can read.');
   const bundle = { catalogue, content, index } as unknown as HelpBundle;
