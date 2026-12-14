@@ -415,11 +415,26 @@ describe('the generated wording', () => {
       { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' }
     );
     const consent = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings', 'consentClose'];
+    // A banner with a box for each purpose, and its words, are for a site with an advertising service alone (#5766).
+    const purposes = [
+      'consentAnalytics',
+      'consentAnalyticsInfo',
+      'consentMarketing',
+      'consentMarketingInfo',
+      'consentAcceptAll',
+      'consentRejectAll',
+      'consentSave'
+    ];
     // The cart's and the storefront's words go only to a site that sells from a Shopify store, which this one does not.
     // Nor do the words of a form's Turnstile check, to a site without one, or an embedded widget's waiting note (#5511).
     const all = (drop: string[], banner = false) =>
       VISITOR_TEXT_KEYS.filter(
-        (k) => !drop.includes(k) && (banner || !consent.includes(k)) && !/^(cart|store|formCheck)/.test(k) && k !== 'embedConsent'
+        (k) =>
+          !drop.includes(k) &&
+          (banner || !consent.includes(k)) &&
+          !purposes.includes(k) &&
+          !/^(cart|store|formCheck)/.test(k) &&
+          k !== 'embedConsent'
       );
     // No Light/Dark switch, language selector or consent banner on this site, so their words go nowhere, English or not.
     expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle', 'languages']), ur: all(['themeToggle', 'languages']) });

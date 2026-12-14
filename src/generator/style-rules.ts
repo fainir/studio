@@ -104,7 +104,7 @@ import { designRises, pageRises, scrollMotionCss, siteRises, type Rise } from '.
 import { motionHelpers, siteMotionCss } from './motion';
 import { THEME_TOGGLE_CSS, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS } from './language-selector';
-import { CONSENT_CSS, showsConsent } from './privacy-consent';
+import { CONSENT_CSS, CONSENT_PURPOSES_CSS, asksPurposes, showsConsent } from './privacy-consent';
 import { perRun } from './structured-data';
 import { designCalled, calledFor, parentMap, STYLES_DIR } from './primitives';
 import { defKey } from '@shared/component-paths';
@@ -2009,7 +2009,8 @@ function siteCssText(state: ProjectState, rules: string, instrument: boolean, ri
   // The visitor's Light/Dark switch, while the site has one.
   const toggle = usesThemeToggle(state) ? `\n${THEME_TOGGLE_CSS}` : '';
   // The consent banner and its Privacy settings button, while the site asks visitors before analytics load.
-  const consent = showsConsent(state) ? `\n${CONSENT_CSS}` : '';
+  // A banner with a box for each purpose has rules of its own, on a site with an advertising service.
+  const consent = showsConsent(state) ? `\n${CONSENT_CSS}${asksPurposes(state) ? CONSENT_PURPOSES_CSS : ''}` : '';
   // The visitor's language selector, while some page shows it.
   const selector = usesLanguageSelector(state) ? `\n${LANGUAGE_SELECTOR_CSS}` : '';
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.

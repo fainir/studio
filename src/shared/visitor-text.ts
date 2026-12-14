@@ -201,6 +201,13 @@ export const VISITOR_TEXT_KEYS = [
   'consentReject',
   'consentSettings',
   'consentClose',
+  'consentAnalytics',
+  'consentAnalyticsInfo',
+  'consentMarketing',
+  'consentMarketingInfo',
+  'consentAcceptAll',
+  'consentRejectAll',
+  'consentSave',
   'storeShop',
   'storeCollections',
   'storeInStock',
@@ -891,7 +898,30 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
         key: 'consentClose',
         label: 'Close',
         hint: 'The banner’s button, shown when it is opened again from Privacy settings, that closes it and keeps the choice made.'
-      }
+      },
+      {
+        key: 'consentAnalytics',
+        label: 'Analytics choice',
+        hint: 'The banner’s checkbox for visit counts and the other services that are not advertising, on a site with an advertising service.'
+      },
+      { key: 'consentAnalyticsInfo', label: 'Analytics description', hint: 'What the banner says under Analytics.' },
+      {
+        key: 'consentMarketing',
+        label: 'Marketing choice',
+        hint: 'The banner’s checkbox for advertising services, on a site with one (Google Ads).'
+      },
+      { key: 'consentMarketingInfo', label: 'Marketing description', hint: 'What the banner says under Marketing.' },
+      {
+        key: 'consentAcceptAll',
+        label: 'Accept all',
+        hint: 'The button that agrees to Analytics and Marketing at once, on a banner with both.'
+      },
+      {
+        key: 'consentRejectAll',
+        label: 'Reject all',
+        hint: 'The button that refuses Analytics and Marketing at once. It looks the same as Accept all.'
+      },
+      { key: 'consentSave', label: 'Save choices', hint: 'The button that keeps the boxes as they are ticked.' }
     ]
   }
 ];
@@ -1092,6 +1122,14 @@ const EN: VisitorText = {
   storeMarketApply: 'Update',
   storeMarketFailed: 'Your country or language couldn’t be changed. Try again.',
   consentClose: 'Close',
+  consentAnalytics: 'Analytics',
+  consentAnalyticsInfo:
+    'Counts visits and how the site is used, and loads services such as fonts, embedded content and security checks on forms.',
+  consentMarketing: 'Marketing',
+  consentMarketingInfo: 'Lets advertisers measure their ads, and may track your visits on other websites.',
+  consentAcceptAll: 'Accept all',
+  consentRejectAll: 'Reject all',
+  consentSave: 'Save choices',
   cart: 'Cart',
   cartItemsOne: '1 item',
   cartItemsMany: '{count} items',
@@ -1328,6 +1366,13 @@ const AR: VisitorText = {
   storeMarketApply: 'تحديث',
   storeMarketFailed: 'تعذّر تغيير البلد أو اللغة. حاول مرة أخرى.',
   consentClose: 'إغلاق',
+  consentAnalytics: 'التحليلات',
+  consentAnalyticsInfo: 'تحسب الزيارات وطريقة استخدام الموقع، وتحمّل خدمات مثل الخطوط والمحتوى المضمّن وفحوص الأمان في النماذج.',
+  consentMarketing: 'التسويق',
+  consentMarketingInfo: 'تتيح للمعلنين قياس أداء إعلاناتهم، وقد تتتبّع زياراتك على مواقع أخرى.',
+  consentAcceptAll: 'قبول الكل',
+  consentRejectAll: 'رفض الكل',
+  consentSave: 'حفظ الاختيارات',
   cart: 'السلة',
   cartItemsOne: 'منتج واحد',
   cartItemsMany: '{count} منتجات',
@@ -1563,6 +1608,13 @@ const HE: VisitorText = {
   storeMarketApply: 'עדכון',
   storeMarketFailed: 'לא ניתן היה לשנות את המדינה או השפה. כדאי לנסות שוב.',
   consentClose: 'סגירה',
+  consentAnalytics: 'ניתוח',
+  consentAnalyticsInfo: 'סופר ביקורים ואת אופן השימוש באתר, וטוען שירותים כמו גופנים, תוכן מוטמע ובדיקות אבטחה בטפסים.',
+  consentMarketing: 'שיווק',
+  consentMarketingInfo: 'מאפשר למפרסמים למדוד את המודעות שלהם, ועשוי לעקוב אחר הביקורים שלך באתרים אחרים.',
+  consentAcceptAll: 'אישור הכול',
+  consentRejectAll: 'דחיית הכול',
+  consentSave: 'שמירת הבחירות',
   cart: 'עגלה',
   cartItemsOne: 'פריט אחד',
   cartItemsMany: '{count} פריטים',

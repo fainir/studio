@@ -35,7 +35,6 @@ import { runsOnNode } from '@shared/deploy-target';
 import { derived } from './cache';
 import { pageMetadata, type SeoMetadata } from './seo-metadata';
 import { ogLocale, siteNoindex, twitterHandle } from '@shared/seo';
-import { showsTurnstile } from './turnstile';
 import { keepsDrafts, keepsSearches } from './kept-history';
 import { storefrontPaths } from './storefront';
 import { CART_DRAWER_FILE, CART_PAGE_FILE, SHOPIFY_CART_FILE, cartConfigJs, sellsOnline } from './shopify-cart';
@@ -57,17 +56,15 @@ import { webMcpOn } from '@shared/webmcp';
 import { siteGlobalCss } from '@shared/site-code';
 import { linkEventsScript } from './link-events';
 import {
-  CONSENT_BANNER,
   CONSENT_SETTINGS,
   CONSENT_TEMPLATE_ID,
-  consentPolicy,
+  consentBanner as siteConsentBanner,
+  consentPolicies,
   consentScript,
   consentStorageKey,
+  goesByAnalytics,
   publishedHeadParts,
-  showsConsent,
-  widgetHosts,
-  bookingHosts,
-  newsletterHosts
+  showsConsent
 } from './privacy-consent';
 import { consentDenials, integrationCookies } from '@shared/integrations';
 import { verificationHead } from '@shared/site-verification';
@@ -838,7 +835,8 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
   // After the skip link, which stays the first thing a keyboard reaches.
   const fallbackTags = fallbacks ? `{#if !dev}{@html ${js(fallbacks)}}{/if}\n` : '';
-  const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';
+  // One answer, or a box for each purpose on a site with an advertising service (./privacy-consent, consentBanner).
+  const consentBanner = consent ? `{#if !dev}\n${siteConsentBanner(state)}\n{/if}\n` : '';
   // A site selling from a Mock.shop demo store says so on every page of the website (#3218): its products are Shopify's
   // samples and nothing can be bought. Never in the editor's preview. A website of such a site is built only once the
   // author has chosen to deliver a demo (shared/shopify-setup.ts, shopifyDeliveryStop).
@@ -947,7 +945,7 @@ export function globalCssFile(css: string): string {
 export function publishedHead(state: ProjectState): string {
   const { now, waits } = publishedHeadParts(state.site);
   const held = showsConsent(state)
-    ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state), widgetHosts(state), bookingHosts(state), newsletterHosts(state)), integrationCookies(state.site), consentDenials(state.site))}`
+    ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicies(state), integrationCookies(state.site), consentDenials(state.site), goesByAnalytics(state))}`
     : '';
   // Clicks on counted links, recorded only while the visitor accepts when the site asks (./link-events).
   return [verificationHead(state.site), now, held, linkEventsScript(state.site)].filter(Boolean).join('\n');

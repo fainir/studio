@@ -12,7 +12,14 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { publishedHead } from '@generator/index';
-import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS, publishedHeadParts } from '@generator/privacy-consent';
+import {
+  CONSENT_BANNER,
+  CONSENT_CSS,
+  CONSENT_PURPOSES_BANNER,
+  CONSENT_PURPOSES_CSS,
+  CONSENT_SETTINGS,
+  publishedHeadParts
+} from '@generator/privacy-consent';
 import { formEventsScript } from '@generator/form-events';
 import { FORM_SUBMITTED_EVENT, type IntegrationId } from '@shared/integrations';
 import { builtInVisitorText } from '@shared/visitor-text';
@@ -42,8 +49,10 @@ function site(integrations: Partial<Record<IntegrationId, Record<string, string>
 const words = builtInVisitorText('en') as Record<string, string>;
 const plain = (svelte: string) =>
   svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+/** The banner the site shows: a box for each purpose where its consent script asks about Marketing (#5766). */
+const purposes = (head: string) => /POLICY = \{[^}]*"marketing"/.test(head);
 const page = (head: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.calls = [];</script>\n${head}</head><body>\n${plain(CONSENT_BANNER)}\n<main id="main"><h1>Riverside</h1></main>\n${plain(CONSENT_SETTINGS)}</body></html>`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}${purposes(head) ? CONSENT_PURPOSES_CSS : ''}</style><script>window.calls = [];</script>\n${head}</head><body>\n${plain(purposes(head) ? CONSENT_PURPOSES_BANNER : CONSENT_BANNER)}\n<main id="main"><h1>Riverside</h1></main>\n${plain(CONSENT_SETTINGS)}</body></html>`;
 
 /** gtag.js, loaded from whichever Google service's ID comes first. */
 const GTAG = `const run = (a) => { if (a[0] !== 'event') return; const { event_callback, ...params } = a[2]; calls.push(['ga', a[1], params]); setTimeout(event_callback, 10); };
@@ -183,10 +192,14 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     expect(await sent('contact')).toBe(1);
     expect(await calls()).toEqual([['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]]);
     await context.close();
-    // Alone, on a site that asks, nothing is recorded until the visitor accepts.
+    // Alone, on a site that asks, nothing is recorded until the visitor accepts, Marketing as well as Analytics.
     await open(publishedHead(site({ googleAds: ADS }, true)));
     expect(await sent('contact')).toBe(0);
-    await tab.getByRole('button', { name: 'Accept' }).click();
+    await tab.getByRole('checkbox', { name: words.consentAnalytics }).check();
+    await tab.getByRole('button', { name: words.consentSave }).click();
+    expect(await sent('contact')).toBe(0);
+    await tab.getByRole('button', { name: words.consentSettings }).click();
+    await tab.getByRole('button', { name: words.consentAcceptAll }).click();
     await expect.poll(() => tab.evaluate('typeof window.gtag')).toBe('function');
     expect(await sent('contact')).toBe(1);
     expect(await calls()).toEqual([['ga', 'conversion', { send_to: 'AW-123456789/AbC-D_efG123', event_timeout: 1000 }]]);
