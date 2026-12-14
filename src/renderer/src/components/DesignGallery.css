@@ -729,6 +729,8 @@
     flex: none;
     display: inline-flex;
     align-items: center;
+    /* As tall as the name's line, so the arrow alone (a narrow card's cue) is centred on it, not pinned to its top. */
+    min-height: 20px;
     gap: 4px;
     font-size: 12px;
     line-height: 20px;
@@ -748,7 +750,8 @@
   /* What a card does is said where the pointer or focus is, not on every card at once: the cue keeps its room so the
      name never moves, and shows on the card under the pointer or keyboard. Its words are for sight; the card's own
      description says what it opens. */
-  .design-card:not(:disabled):is(:hover, :focus-visible) .design-go {
+  .design-card:not(:disabled):is(:hover, :focus-visible) .design-go,
+  .np-more-card:not(:disabled):is(:hover, :focus-visible) .design-go {
     opacity: 1;
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -758,16 +761,13 @@
     .design-go > svg:dir(rtl) {
       transform: translateX(2px) scaleX(-1);
     }
-    .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg {
+    .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg,
+    .np-more-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg {
       transform: none;
     }
-    .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg:dir(rtl) {
+    .design-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg:dir(rtl),
+    .np-more-card:not(:disabled):is(:hover, :focus-visible) .design-go > svg:dir(rtl) {
       transform: scaleX(-1);
-    }
-  }
-  @media (forced-colors: active) {
-    .design-go {
-      opacity: 1;
     }
   }
   @container (max-width: 248px) {
@@ -1250,35 +1250,22 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
     gap: 10px;
   }
+  /* The theme's other designs, as the gallery's cards are (.design-card): the picture alone is the face, with the
+     picture's ring and radius, and the name and its pages sit under it on the ground with no box of their own. A hover
+     swipes the page and shows the Preview cue (below), with no ring or lift of its own. */
   .np-more-card {
     container-type: inline-size;
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
     padding: 0;
     border: 0;
     border-radius: var(--r-md);
-    background: var(--raised);
-    box-shadow: var(--card-ring);
+    background: transparent;
     color: var(--text);
     font: inherit;
     text-align: start;
-    overflow: hidden;
-    transition:
-      box-shadow 140ms,
-      transform 140ms;
-  }
-  /* Hovered as a gallery card is: the control edge, the card's lift. */
-  .np-more-card:hover {
-    box-shadow:
-      0 0 0 1px var(--border-control),
-      var(--card-ring-hover);
-    transform: translateY(-1px);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .np-more-card:hover {
-      transform: none;
-    }
   }
   .np-more-card:focus-visible {
     outline-offset: 2px;
@@ -1288,6 +1275,11 @@
     flex: none;
     aspect-ratio: 16 / 10;
     height: auto;
+    border-radius: var(--r-md);
+    box-shadow: var(--picture-ring);
+    overflow: hidden;
+  }
+  .np-more-card > .starter-art:not(.cover, .design-none) {
     padding: 8px 8px 0;
     gap: 6px;
   }
@@ -1300,15 +1292,25 @@
     border-radius: 0;
     box-shadow: none;
   }
-  .np-more-card > .starter-art.cover > .kit-cover > img {
+  .np-more-card > .starter-art.cover > .kit-cover > img,
+  .np-more-card > .kit-cover-card > .kit-cover > img {
     object-position: center top;
   }
-  .np-more-name {
-    padding: 6px 8px 8px;
-    border-top: 1px solid var(--border);
-    font-size: 12px;
-    line-height: 16px;
-    overflow-wrap: anywhere;
+  /* Smaller cards than the gallery's: the words closer under the picture, the name a step down. */
+  .np-more-card > .design-copy {
+    padding: 8px 2px 0;
+    gap: 0;
+  }
+  .np-more-card .design-name {
+    min-height: 18px;
+  }
+  .np-more-card .design-name > strong {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .np-more-card .design-go {
+    min-height: 18px;
+    line-height: 18px;
   }
   /* A style shown by what it is made of: its colours, and its fonts named in themselves. */
   .np-specimen {
@@ -1578,8 +1580,7 @@
   }
   /* Cards are drawn by their ring, which forced colours take away: a plain edge there instead. */
   @media (forced-colors: active) {
-    .design-card,
-    .np-more-card {
+    .design-card {
       border: 1px solid CanvasText;
     }
   }
@@ -1603,6 +1604,8 @@
     gap: 24px;
     padding: 16px 16px 24px;
     overflow-y: auto;
+    /* A control scrolled into view keeps its focus ring, drawn 4px outside it, clear of the panel's edge. */
+    scroll-padding-block: 8px;
     background: var(--panel);
     border-inline-start: 1px solid var(--border);
   }
@@ -1616,25 +1619,60 @@
     margin: 0;
     font-size: 13px;
     font-weight: 600;
+    line-height: 18px;
     color: var(--text);
+  }
+  /* A section's title with its status after it (the theme's Installed), as the gallery's theme line has it. */
+  .np-aside-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .np-aside-title-row > .badge {
+    font-weight: 500;
+  }
+  .np-aside-title-row > .badge > svg {
+    width: 12px;
+    height: 12px;
   }
   .np-aside-note {
     margin: 0;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 18px;
     color: var(--text-3);
   }
+  /* What a section says in a sentence, in the body's ink; the facts that follow it muted, a step smaller and kept
+     together, as the gallery's muted line under a design's name is. */
   .np-aside .np-preview-about {
     font-size: 13px;
     line-height: 19px;
   }
+  /* A page title or a font's name in a list moves to the next line whole, and wraps inside only when it is wider than
+     the line itself. */
+  .np-whole {
+    display: inline-block;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+  }
+  .np-aside-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
   .np-aside .np-preview-facts {
     font-size: 12px;
-    line-height: 17px;
+    line-height: 18px;
     color: var(--text-3);
   }
+  .np-aside .np-details-note {
+    font-size: 12px;
+    line-height: 18px;
+    text-align: start;
+  }
+  /* The section's one action closes it, a step clear of the words above. */
   .np-aside-theme > .themes-offer {
-    margin-block: 2px 4px;
+    margin-block-start: 4px;
   }
   .themes-offer {
     display: flex;
@@ -1642,61 +1680,55 @@
     align-items: center;
     gap: 8px;
   }
-  /* Each style as a row: the page on show in it, its name and colours; chosen, the accent's edge and tint and a check. */
-  .np-style-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
   .np-aside {
     container: design-aside / inline-size;
   }
-  .np-style-option {
+  /* The design's styles two to a row, each its page in that style with the name under it on the ground, as the
+     gallery's designs and the theme's other designs below are (tokens.css, Cards). The rows are wider apart than the
+     columns, where the names sit under the pictures. */
+  .np-style-grid {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 10px;
-    padding-block: 5px;
-    padding-inline: 5px 10px;
-    border: 1px solid var(--border-control);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 12px;
+  }
+  .np-style-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
     border-radius: var(--r-md);
-    background: var(--raised);
+    background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 13px;
     text-align: start;
     cursor: pointer;
   }
-  .np-style-option:hover:not([data-on]) {
-    background: color-mix(in srgb, var(--text) 5%, var(--raised));
-  }
-  /* Chosen as a kind of site is (.np-type): the accent's edge and tint, with a check; a 1px edge, never the focus ring. */
-  .np-style-option[data-on] {
-    border-color: var(--accent, var(--text));
-    background: color-mix(in srgb, var(--accent) 10%, var(--raised));
-  }
-  .np-style-option:focus-visible {
+  /* Focus goes round the whole choice, picture and name, 2px out: the only ring a style takes. */
+  .np-style-tile:focus-visible {
     outline-offset: 2px;
   }
-  /* Its corners concentric with the row's, its edge drawn inside so a white page keeps it on a white row. */
+  .np-style-face {
+    position: relative;
+    display: block;
+    line-height: 0;
+  }
+  /* The picture is the choice's face: the page's own proportions from its top, the picture's radius and ring. */
   .np-style-pic {
     position: relative;
     display: block;
-    inline-size: 56px;
+    inline-size: 100%;
     aspect-ratio: 16 / 10;
-    border-radius: var(--r-xs);
+    border-radius: var(--r-md);
+    box-shadow: var(--picture-ring);
     overflow: hidden;
-  }
-  .np-style-pic:not(.np-style-mini)::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent);
-    pointer-events: none;
   }
   .np-style-pic > .kit-cover {
     height: 100%;
+    border-radius: 0;
+    box-shadow: none;
   }
   .np-style-pic > .kit-cover > img {
     width: 100%;
@@ -1713,58 +1745,97 @@
     place-items: center;
     background: var(--raised);
     color: var(--text);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent);
   }
   .np-style-mini-type {
-    font-size: 16px;
+    font-size: 22px;
     font-weight: 600;
     line-height: 1;
   }
   .np-style-mini > i {
     position: absolute;
+    inset-inline-end: 8px;
+    inset-block-end: 8px;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
+  }
+  /* The style chosen: a picked check on its picture's corner (the accent's fill, as a picked check takes, kept off the
+     page by a hairline of the panel) and its name in the accent's ink at the chosen weight. No ring of its own, so
+     it is never taken for focus, and never colour alone. */
+  .np-style-check {
+    position: absolute;
+    inset-block-start: 6px;
     inset-inline-end: 6px;
-    inset-block-end: 6px;
-    width: 10px;
-    height: 10px;
-    border-radius: 2px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--r-sm);
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    box-shadow:
+      0 0 0 1.5px var(--panel),
+      var(--shadow-sm);
   }
-  .np-style-text {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-inline-size: 0;
+  .np-style-check > svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2.5;
   }
-  /* A style's name is the choice: it wraps rather than being cut. */
   .np-style-name {
-    line-height: 17px;
+    padding-inline: 2px;
+    font-size: 13px;
+    line-height: 18px;
     overflow-wrap: anywhere;
   }
-  .np-style-option[data-on] .np-style-name {
+  /* Under the pointer, the name is underlined: the stage only changes on a click. Set only then, so forced colours,
+     which draw every underline in the text's colour, show none at rest. */
+  .np-style-tile:hover:not([data-on]) .np-style-name {
+    text-decoration: underline 1px var(--border-control);
+    text-underline-offset: 3px;
+  }
+  .np-style-tile[data-on] .np-style-name {
     font-weight: 600;
+    color: var(--accent-text);
   }
-  .np-style-check {
-    width: 16px;
-    height: 16px;
-    color: var(--accent-text, var(--text));
+  .np-style-tile > .np-swatches {
+    padding-inline: 2px;
   }
-  .np-style-pic-wrap {
-    display: block;
-    line-height: 0;
-  }
-  /* After the rules it overrides: the system's own colours for the choice made, its check included. */
+  /* After the rules it overrides: the system's own colours for the choice made, its check included; the picture keeps
+     the one edge its page draws. */
   @media (forced-colors: active) {
-    .np-style-option[data-on] {
+    /* A style's colours are what it is: kept, as in the gallery's swatch chips, so a style without pictures is still
+       told from the others. */
+    .np-style-mini,
+    .np-style-tile > .np-swatches {
       forced-color-adjust: none;
-      border-color: SelectedItem;
+    }
+    /* The rounded picture takes the one edge, all the way round its corners; the square page inside it none, whose
+       edge its corners would clip. */
+    .np-style-pic,
+    .np-more-card > .starter-art,
+    .np-more-card > .kit-cover-card {
+      border: 1px solid CanvasText;
+    }
+    .np-style-pic > .kit-cover,
+    .np-more-card .kit-cover {
+      border: 0;
+    }
+    .np-style-check {
+      forced-color-adjust: none;
       background: SelectedItem;
       color: SelectedItemText;
+      border: 1px solid SelectedItemText;
+      box-shadow: 0 0 0 1.5px Canvas;
     }
-    .np-style-option[data-on] .np-style-check {
-      color: SelectedItemText;
+    .np-style-tile[data-on] .np-style-name {
+      color: CanvasText;
     }
   }
   .np-aside .np-more {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 12px;
   }
   /* A card in another style says so in a tag kept small for the small card. */
   .np-aside .np-more-card .kit-cover-card > .kit-variation {
