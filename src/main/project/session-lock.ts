@@ -398,8 +398,8 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
     session.emit('history');
     return 'lost';
   }
-  // Still this session's lock, but around a different project's files (#6368): nothing more is written to them.
-  const replaced = await otherProjectHere(session);
+  // Still this session's lock, but around a different project's files (#6368), looked for at each heartbeat: no more.
+  const replaced = beat ? await otherProjectHere(session) : null;
   if (replaced && session.lockState === 'held') return (await session.noteReplaced(replaced.name, claimed), 'lost');
   // Only the time changes, never the content, and only under the claim, so a heartbeat never touches a lock that
   // replaced this one. Each beat is later than the last even if this computer's clock steps back.

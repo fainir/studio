@@ -417,13 +417,28 @@ describe('an open project whose folder now holds a different project', { timeout
     for (const name of readdirSync(dir)) if (name !== '.siteorigin') rmSync(join(dir, name), { recursive: true, force: true });
     for (const name of readdirSync(other)) if (name !== '.siteorigin') renameSync(join(other, name), join(dir, name));
     expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(true);
-    // The check every write makes first finds it, before any watch has said a thing.
+    // The heartbeat finds it, with no watch saying a thing, and from then on no write is this session's.
+    await expect(session.refreshLock()).resolves.toBe('lost');
     await expect(session.stillOwner()).resolves.toBe(false);
     expect(c.snapshot()?.readOnly).toMatchObject({ reason: expect.stringMatching(/different project/), canUnlock: false });
     expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(false);
     const r = await session.reloadFromDisk();
     expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/different project/) });
     expect(session.state.manifest.projectId).toBe(mine);
+  });
+
+  it('takes no write into another project’s files put around its lock before the reload looks', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    const mine = session.state.manifest.projectId;
+    const other = await otherProject();
+    for (const name of readdirSync(dir)) if (name !== '.siteorigin') rmSync(join(dir, name), { recursive: true, force: true });
+    for (const name of readdirSync(other)) if (name !== '.siteorigin') renameSync(join(other, name), join(dir, name));
+    const r = await session.reloadFromDisk();
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/different project/) });
+    expect(session.state.manifest.projectId).toBe(mine);
+    expect(c.snapshot()?.readOnly).toMatchObject({ reason: expect.stringMatching(/different project/), canUnlock: false });
+    expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(false);
   });
 
   it('is found when the other project has none of the app’s local folders', async () => {
