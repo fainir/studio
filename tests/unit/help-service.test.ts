@@ -472,6 +472,28 @@ describe('the idle thread', () => {
     expect(spawn).toHaveBeenCalledTimes(3);
     expect(asked(threads[2])).toEqual(['backup']);
   });
+  it('sends a search asked for again just after it was taken back as one of its own', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { service, threads, spawn } = setup();
+    await service.search(q('pictures'));
+    await tick();
+    threads[0].holdExit = true;
+    vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS);
+    await tick();
+    const a = new AbortController();
+    const gone = service.search(q('wordpress'), { signal: a.signal });
+    await tick();
+    // Asked again before the one taken back has been put away: it must not join it.
+    a.abort();
+    const again = service.search(q('wordpress'));
+    await expect(gone).rejects.toMatchObject({ name: 'AbortError' });
+    threads[0].exit();
+    await tick();
+    expect(await settled(again)).toBe('resolved');
+    await expect(again).resolves.toEqual(expected('wordpress'));
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(asked(threads[1])).toEqual(['wordpress']);
+  });
 });
 
 describe('giving up', () => {
