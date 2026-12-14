@@ -52,6 +52,7 @@ interface LiveHostModule {
   PRESENCE_DELAY_MS: number;
 }
 interface JoinModule {
+  JoinRequests(): unknown;
   JoinRequestList(props: { live: LiveHostState }): unknown;
 }
 
@@ -331,6 +332,25 @@ describe('following the session', () => {
     expect(store.getState().liveNotice.text).toBe('Noor: admitted as viewer');
     emit('live:state', active('/sites/acme#1', 'run-3'));
     expect(store.getState().liveNotice.text).toBe('');
+  });
+
+  it('keeps the status to the session the editor shows', () => {
+    const run = { workspaceKey: '/sites/acme#1', runId: 'run-1' };
+    store.setState({
+      snapshot: snap('/sites/acme#1'),
+      live: active('/sites/acme#1', 'run-1', [pending('Noor', 'g1')]),
+      liveNotice: { id: 7, text: 'Noor wants to join the live session', run, guestIds: ['g1'] }
+    });
+    // The server render reads the store through a view whose initial state is the current one.
+    const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
+    const status = () =>
+      /role="status"[^>]*><span>([^<]*)<\/span>/.exec(
+        renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(join.JoinRequests as never)))
+      )?.[1];
+    expect(status()).toBe('Noor wants to join the live session');
+    // Another project is open: its editor is not told of this one's guests.
+    store.setState({ snapshot: snap('/sites/other#2') });
+    expect(status()).toBe('');
   });
 
   it('tells screen readers apart two guests asking under one name (#1796)', async () => {
