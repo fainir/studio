@@ -8,6 +8,7 @@ import { useStore, setState, getOverlay, setOverlay, showLayer } from '../../sto
 import { useEffect, useMemo, useRef } from 'react';
 import { collectionDesignOffered, openArchiveLayout, openInContent, showArchiveLayout } from '../../lib/actions';
 import { contentJumpsOffered } from '../../lib/collection-jumps';
+import { Tooltip } from '../../components/Tooltip';
 import type { PreviewPlace } from '../../lib/preview-place';
 import { selectCollectionPage, showIndexSettings } from '../collection-preview';
 import { entryContext, layoutParts, partReach, partShown, ruleWords } from '../../lib/layout-parts';
@@ -301,9 +302,9 @@ export function LayoutOverview({
                         {hidden && <span className="badge">Hidden here</span>}
                         <span className="grow ellipsis">{part.label}</span>
                         {count && (
-                          <span className="insp-layout-part-count" title={part.rule ? ruleWords(c, part.rule) : undefined}>
-                            {count}
-                          </span>
+                          <Tooltip label={part.rule ? ruleWords(c, part.rule) : undefined}>
+                            <span className="insp-layout-part-count">{count}</span>
+                          </Tooltip>
                         )}
                         <ChevronRight className="insp-layout-part-go" aria-hidden="true" />
                       </span>
