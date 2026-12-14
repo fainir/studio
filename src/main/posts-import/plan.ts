@@ -69,6 +69,7 @@ import {
 } from '@shared/routes';
 import {
   cleanBlocks,
+  cleanSpans,
   isImageBlock,
   isListBlock,
   isListStart,
@@ -81,7 +82,7 @@ import {
   withoutArticleForms,
   type RichPages
 } from '@shared/richtext';
-import { pictureLink, type LinkedImageBlock } from '@shared/html-reader';
+import { headingId, pictureLink, type AnchoredHeading, type LinkedImageBlock } from '@shared/html-reader';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@pipeline/apply';
@@ -95,8 +96,8 @@ import {
   normalizeProp
 } from '@engine/values';
 import { catalogueComponent, siteTheme } from '@catalogue/index';
-import { pageIds } from '@generator/checks';
-import { linkNotes, type LinkNotes } from './notes';
+import { newPageIds, pageIds } from '@generator/checks';
+import { linkNotes, settledSection, type LinkNotes } from './notes';
 import { sameTitle, saysSiteName, withoutSiteName } from '../site-title';
 import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
 import { fieldValue } from '@engine/collections';
@@ -136,6 +137,7 @@ import { isDroppedAddress } from '@shared/published';
 import { isUntouchedStarterPage } from '@catalogue/starters';
 import { pageLinkUses } from '@engine/page-links';
 import { hasLocks } from '@engine/locks';
+import { anchorCapable, anchorsInUse, RESERVED_ANCHORS } from '@engine/tree';
 import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import { clipAtWord } from '@shared/clip-text';
@@ -1768,7 +1770,8 @@ export function planPostImport(
         notes: [],
         linked: [],
         linkedPosts: new Set<string>(),
-        linkedEntries: new Set<string>()
+        linkedEntries: new Set<string>(),
+        twice: new Set<string>()
       };
     }
     const notes: string[] = [];
@@ -1801,12 +1804,24 @@ export function planPostImport(
     const pictured = linkBlock(planned.pictureLinks);
     const linked = [...pageLinksOf(read), ...pageLinksOf(pictured)];
     const { linkedPosts, linkedEntries } = entryLinksOf([...read, ...pictured]);
+    const twice = sharedHeadingIds([...p.body, ...(p.widgets ?? []).flatMap((w) => w.fallback)]);
     if (opts.consume) {
       (p as { body: RichText }).body = [];
       delete p.widgets;
     }
-    return { ...text, notes, linked, linkedPosts, linkedEntries };
+    return { ...text, notes, linked, linkedPosts, linkedEntries, twice };
   });
+  // The sections of the pages the import brings that a link can go to (#5967), by the page's ID. A link to one of
+  // their sections was read before those were known: it keeps the section where its page has it, and otherwise opens
+  // the page at the top, which is named.
+  const sectionsOf = plannedSections(state, sourcePages, pageTexts, pageIds, pagesHere, headingMax !== null);
+  for (const t of pageTexts) {
+    const notes = linkNotes();
+    const settle = (link: LinkValue) => settledSection(link, sectionsOf.get(link.target), notes);
+    t.sections = t.sections.map((section) => settledLinks(section, settle));
+    t.widgets = t.widgets.map((w) => ({ ...w, props: mapPropValues(w.props, { link: settle }) as Record<string, unknown> }));
+    t.notes.push(...notes.list());
+  }
   const sourcePageAt = new Map(sourcePages.map((p, i) => [p.key, i]));
   /** Whether imported page `key` arrives as a draft (one already here: is one). */
   const pageDraft = (key: string) => {
@@ -1860,7 +1875,7 @@ export function planPostImport(
   }
 
   const byKey = new Map(source.posts.map((p) => [p.key, p]));
-  const noSection = sectionCheck(state);
+  const noSection = sectionCheck(state, sectionsOf);
   // Every post's text first: one cut to fit arrives as a draft, which the posts linking to it are told. The imported
   // posts each one links to, as its text was read, are kept for that.
   const texts = source.posts.map((p) => {
@@ -3494,18 +3509,20 @@ export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spe
   }
 }
 
-type SectionCheck = (link: LinkValue, notes: LinkNotes) => void;
+type SectionCheck = (link: LinkValue, notes: LinkNotes) => LinkValue;
 
 /**
  * Names a link to a section the import can't find: a page's that its page doesn't have, and one within the post, whose
- * imported text has no section IDs. Each keeps the section it names.
+ * imported text has no section IDs. Each keeps the section it names, but one of a page the import brings, which goes to
+ * it only where `imported`, that page's sections, has it (#5967).
  */
-function sectionCheck(state: ProjectState): SectionCheck {
+function sectionCheck(state: ProjectState, imported: ReadonlyMap<string, ReadonlySet<string>>): SectionCheck {
   const ids = new Map<string, Set<string>>();
   return (link, notes) => {
+    if (Object.hasOwn(link, 'href')) return settledSection(link, imported.get(link.target), notes);
     if (link.type === 'anchor')
       notes.add(`#${link.target}`, 'was kept, but an imported post’s text has no section with that ID: check where it goes.');
-    if (link.type !== 'page' || !link.anchor || !Object.hasOwn(state.pages, link.target)) return;
+    if (link.type !== 'page' || !link.anchor || !Object.hasOwn(state.pages, link.target)) return link;
     let found = ids.get(link.target);
     if (!found) ids.set(link.target, (found = pageIds(state, link.target)));
     if (!found.has(link.anchor))
@@ -3513,8 +3530,100 @@ function sectionCheck(state: ProjectState): SectionCheck {
         `${state.pages[link.target].route}#${link.anchor}`,
         'was kept, but that page has no section with that ID: check where it goes.'
       );
+    return link;
   };
 }
+
+/** The anchors a section takes: those the engine gives one (see nodeSetContent). */
+const SECTION_ANCHOR_RE = /^[A-Za-z][\w-]{0,60}$/;
+
+/**
+ * `text`, which withoutArticleForms made of `read`, its section headings with the IDs they had there (see
+ * AnchoredHeading, #5967): each heading of `read` with words is one of `text`'s, in order. None has one when they don't
+ * match up.
+ */
+function withHeadingIds(read: RichText, text: RichText): RichText {
+  const ids = read.flatMap((b) => (b.type === 'h2' && 'spans' in b && cleanSpans(b.spans).length ? [headingId(b)] : []));
+  if (!ids.some(Boolean) || ids.length !== text.filter((b) => b.type === 'h2').length) return text;
+  let k = 0;
+  return text.map((b) => {
+    const id = b.type === 'h2' && 'spans' in b ? ids[k++] : undefined;
+    if (!id || !('spans' in b)) return b;
+    const heading: AnchoredHeading = { type: 'h2', spans: b.spans, id };
+    return heading;
+  });
+}
+
+/** The IDs two or more of a text's section headings have (see AnchoredHeading), which name none of them (#5967). */
+function sharedHeadingIds(blocks: RichText): Set<string> {
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  for (const b of blocks) {
+    const id = headingId(b);
+    if (id !== undefined) (seen.has(id) ? out : seen).add(id);
+  }
+  return out;
+}
+
+/**
+ * The sections of each page the import brings that a link can go to (#5967), by the page's ID: the text sections of a
+ * page it makes, or of Home or a starter's page it goes into, that take their heading from one with an ID. That ID is
+ * the section's anchor where it can be one, no other heading of the page's source has it and nothing the page shows
+ * already uses it. Every other heading's ID is left out of its text. `headed`: the design's text section takes a heading.
+ */
+function plannedSections(
+  state: ProjectState,
+  pages: SourcePage[],
+  texts: Array<{ sections: RichText[]; twice: ReadonlySet<string> }>,
+  ids: ReadonlyMap<string, string>,
+  here: ReadonlySet<string>,
+  headed: boolean
+): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const def = catalogueComponent(state, PAGE_TEXT_SECTION);
+  const anchored = headed && !!def && anchorCapable(state, state.components[def.id] ?? def);
+  let fresh: Set<string> | undefined;
+  /** What a new page has already: its layout's IDs, and the shared header's and footer's in every language. */
+  const newPage = () =>
+    (fresh ??= new Set([
+      ...RESERVED_ANCHORS,
+      ...newPageIds(state),
+      ...[state.site.shell.header, state.site.shell.footer].flatMap((t) => Object.values(t.nodes).flatMap((n) => (n.anchor ? [n.anchor] : [])))
+    ]));
+  pages.forEach((p, i) => {
+    const t = texts[i];
+    const pageId = ids.get(p.key);
+    const kept = new Set<string>();
+    if (anchored && pageId && !here.has(p.key)) {
+      // Home or a starter's page keeps nothing that uses an ID, its sections the import takes the place of included.
+      const taken = Object.hasOwn(state.pages, pageId)
+        ? new Set([...pageIds(state, pageId, undefined, true), ...anchorsInUse(state, { kind: 'page', id: pageId })])
+        : newPage();
+      for (const section of t.sections) {
+        const id = !isGallerySection(section) && section[0] ? headingId(section[0]) : undefined;
+        if (id && SECTION_ANCHOR_RE.test(id) && !t.twice.has(id) && !taken.has(id)) kept.add(id);
+      }
+    }
+    if (kept.size && pageId) out.set(pageId, kept);
+    t.sections = t.sections.map((section) =>
+      section.map((b, k) => {
+        const id = headingId(b);
+        if (id === undefined || (k === 0 && kept.has(id) && !isGallerySection(section))) return b;
+        const plain: RichBlock = { type: 'h2', spans: (b as AnchoredHeading).spans };
+        return plain;
+      })
+    );
+  });
+  return out;
+}
+
+/** Text with each of its links, its pictures' too, as `settle` has it. */
+const settledLinks = (blocks: RichText, settle: (link: LinkValue) => LinkValue): RichText =>
+  blocks.map((b) => {
+    const link = pictureLink(b);
+    if (link) return { ...b, link: settle(link) } as LinkedImageBlock;
+    return mapRuns(b, (run) => run.map((s) => (s.link ? { ...s, link: settle(s.link) } : s)));
+  });
 
 /** The most reasons for leaving pictures out that a post's notes spell out. */
 const MAX_REASONS_NOTED = 3;
@@ -3830,10 +3939,7 @@ function planBody(
   const sections = linkNotes();
   const relinkPages = pageRelinker(pageIds, notes);
   const relink = (spans: RichSpan[]): RichSpan[] =>
-    relinkPages(spans).map((s) => {
-      if (s.link) noSection(s.link, sections);
-      return relinkPost(s, entryIds);
-    });
+    relinkPages(spans).map((s) => relinkPost(s.link ? { ...s, link: noSection(s.link, sections) } : s, entryIds));
   const pictures = pictureKeeper(p, media, missing, picturesIn);
   const out: RichBlock[] = [];
   /** Whether each picture kept was a link. */
@@ -4490,11 +4596,11 @@ function planPageText(
   // A list or paragraph longer than a section holds is parted where it can be, so the rest of the text still fits.
   let parted = 0;
   // A gallery's heading as the text would have it, for the text again when its pictures make no gallery.
-  const textOf = (blocks: RichBlock[]) =>
-    withoutArticleForms(
-      blocks.map((b) => mapRuns(b, relink)),
-      { keepSectionHeadings: headingMax !== null }
-    );
+  const textOf = (blocks: RichBlock[]) => {
+    const read = blocks.map((b) => mapRuns(b, relink));
+    const text = withoutArticleForms(read, { keepSectionHeadings: headingMax !== null });
+    return headingMax === null ? text : withHeadingIds(read, text);
+  };
   const parts = runs.map(
     (r): { pictures: ImageBlock[]; heading?: RichBlock[] } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> } =>
       'pictures' in r
@@ -4764,7 +4870,10 @@ function headedSections(
       );
       if (words.cut) shortened++;
       if (b.spans.some((x) => x.link)) unlinked++;
-      current = [{ type: 'h2', spans: [{ text: words.text }] }];
+      // Its ID goes with it, for the section to take as its anchor (#5967).
+      const id = headingId(b);
+      const heading: AnchoredHeading = { type: 'h2', spans: [{ text: words.text }], ...(id ? { id } : {}) };
+      current = [heading];
     }
     out.push(current);
     outGaps.push(gap);
@@ -4792,8 +4901,14 @@ export function sectionHeading(section: RichText): { heading: string | null; bod
 /** The props of an imported page's text section holding `section`: the design's, its heading its own (#2773). */
 function textSectionProps(plan: PostImportPlan, section: RichText): Record<string, unknown> {
   const { heading, body } = sectionHeading(section);
-  return { ...plan.pageText, ...(heading !== null && Object.hasOwn(plan.pageText, 'heading') ? { heading } : {}), body };
+  // A heading's ID is its section's anchor, never a part of its text (#5967).
+  const text = body.map((b): RichBlock => (headingId(b) === undefined ? b : { type: 'h2', spans: (b as AnchoredHeading).spans }));
+  return { ...plan.pageText, ...(heading !== null && Object.hasOwn(plan.pageText, 'heading') ? { heading } : {}), body: text };
 }
+
+/** The anchor of an imported page's text section holding `section`: its heading's ID, kept for it (#5967). */
+const textSectionAnchor = (plan: PostImportPlan, section: RichText): string | undefined =>
+  section[0] && Object.hasOwn(plan.pageText, 'heading') ? headingId(section[0]) : undefined;
 
 /** The characters a block of text holds, as the engine counts them against MAX_RICH_CHARS. */
 const blockChars = (b: RichBlock) =>
@@ -5148,13 +5263,17 @@ export function planOperations(
       widgetsAt(at);
       if (!isGallerySection(body)) {
         carried = null;
+        const nodeId = importedTextNodeId(texts++);
         ops.push({
           type: 'node.insert',
-          newNodeId: importedTextNodeId(texts++),
+          newNodeId: nodeId,
           owner,
           componentId: PAGE_TEXT_SECTION,
           props: textSectionProps(plan, files(body))
         } as EditOperation);
+        // The ID its heading had, which links to it name (#5967).
+        const anchor = textSectionAnchor(plan, body);
+        if (anchor) ops.push({ type: 'node.setContent', owner, nodeId, field: 'anchor', value: anchor } as EditOperation);
         continue;
       }
       // A gallery whose pictures could not all be added to the library shows the rest, and none with fewer left than it

@@ -5847,6 +5847,89 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(after.collections).toEqual(s.collections);
   });
 
+  it('keeps a page heading’s ID as its section’s anchor, and the links to it from the other pages and posts (#5967)', async () => {
+    const s = site();
+    const inscriptions =
+      '<h2 id="places">Places disponibles</h2><p>Deux places.</p>' +
+      '<!-- wp:heading {"anchor":"fees"} --><h2 class="wp-block-heading" id="fees">Course prices</h2><!-- /wp:heading --><p>Prices.</p>' +
+      '<h3 id="small">Small print</h3><p>Terms.</p>' +
+      '<h2 id="twice">Morning</h2><p>Early.</p><h2 id="twice">Evening</h2><p>Late.</p>' +
+      '<h2 id="main">Main hall</h2><p>Upstairs.</p>';
+    const file = wxr([
+      page(
+        10,
+        live('Accueil', 'accueil', 'https://old.example/'),
+        '<p><a href="/inscriptions/#places">Réserver deux places</a>, <a href="https://old.example/inscriptions/#fees">the fees</a>, ' +
+          '<a href="/?page_id=11#places">again</a>, <a href="/inscriptions/#gone">gone</a>, <a href="/inscriptions/#small">small</a>, ' +
+          '<a href="/inscriptions/#twice">twice</a> and <a href="/inscriptions/#main">main</a>.</p>'
+      ),
+      page(11, live('Inscriptions', 'inscriptions', 'https://old.example/inscriptions/'), inscriptions),
+      page(12, live('Tarifs', 'tarifs', 'https://old.example/inscriptions/tarifs/'), '<p><a href="../#fees">Back to the fees</a>.</p>'),
+      item(
+        1,
+        { title: 'Spring term', link: 'https://old.example/2020/spring/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' },
+        '<p><a href="https://old.example/inscriptions/#places">Book</a>.</p>'
+      )
+    ]);
+    const plan = selectPlan(planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'replace' }), 'skip');
+    expect(plan.problems).toEqual([]);
+    const ops = planOperations(plan, new Map());
+    for (const op of ops) expect(validateOperation(op)).toMatchObject({ ok: true });
+    const after = applyOperations(s, ops).state;
+    const target = at(after, '/inscriptions/')!;
+    // Each heading with an ID of its own heads a section that takes it as its anchor: never one two headings share, an
+    // h3's (which heads no section), or one the page's layout has already.
+    const anchors = target.rootIds.flatMap((id) => {
+      const n = target.nodes[id];
+      return n.kind === 'instance' && after.components[n.definitionId].componentId === 'content.text' ? [[n.props.heading, n.anchor ?? null]] : [];
+    });
+    expect(anchors).toEqual([
+      ['Places disponibles', 'places'],
+      ['Course prices', 'fees'],
+      ['Morning', null],
+      ['Evening', null],
+      ['Main hall', null]
+    ]);
+    const linksOf = (body: RichText) => body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [x.link] : []));
+    const pageBody = (route: string) =>
+      at(after, route)!.rootIds.flatMap((id) => {
+        const n = at(after, route)!.nodes[id];
+        return n.kind === 'instance' && Array.isArray(n.props.body) ? (n.props.body as RichText) : [];
+      });
+    // Absolute, root-relative and page-ID links keep the section; the others open the page at the top, as they said.
+    expect(linksOf(pageBody('/'))).toEqual([
+      { type: 'page', target: target.id, anchor: 'places' },
+      { type: 'page', target: target.id, anchor: 'fees' },
+      { type: 'page', target: target.id, anchor: 'places' },
+      { type: 'page', target: target.id },
+      { type: 'page', target: target.id },
+      { type: 'page', target: target.id },
+      { type: 'page', target: target.id }
+    ]);
+    const home = plan.pages.find((p) => p.title === 'Accueil')!;
+    expect(home.notes.filter((n) => n.includes('opens its page at the top'))).toEqual(
+      ['gone', 'small', 'twice', 'main'].map(
+        (id) => `The link “/inscriptions/#${id}” opens its page at the top: an imported page has no section “#${id}” to go to.`
+      )
+    );
+    // A relative link from a page below it, and a post's link, keep it too, and nothing is said of them.
+    expect(linksOf(pageBody(at(after, '/inscriptions/tarifs/') ? '/inscriptions/tarifs/' : '/tarifs/'))).toEqual([
+      { type: 'page', target: target.id, anchor: 'fees' }
+    ]);
+    const post = Object.values(after.collections.posts.entries).find((e) => e.title === 'Spring term')!;
+    expect(linksOf(post.body)).toEqual([{ type: 'page', target: target.id, anchor: 'places' }]);
+    expect([...plan.pages, ...plan.posts].flatMap((p) => p.notes).filter((n) => n.includes('#places') || n.includes('#fees'))).toEqual([]);
+    expect(sectionLinks(after)).toEqual([]);
+    // The website's link goes to the section, and still does once the page moves.
+    expect(resolveLink({ type: 'page', target: target.id, anchor: 'places' }, { state: after } as never)).toEqual({
+      href: '/inscriptions/#places'
+    });
+    const moved = applyOperations(after, [{ type: 'page.update', pageId: target.id, route: '/courses/' }]).state;
+    expect(resolveLink({ type: 'page', target: target.id, anchor: 'places' }, { state: moved } as never)).toEqual({
+      href: '/courses/#places'
+    });
+  });
+
   it('links pages and posts each way: a page’s link to a post goes to the post’s entry, wherever the website is (#2278)', async () => {
     const s = site();
     const source = await read(

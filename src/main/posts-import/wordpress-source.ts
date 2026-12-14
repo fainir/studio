@@ -770,7 +770,8 @@ export async function wordpressSource(
               .filter((pair) => !new URLSearchParams(`&${pair}`).has(selector))
               .join('&')}`;
       const rest = query.length > 1 ? query : '';
-      if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links);
+      // Its section waits for the page's to be known (#5967).
+      if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links, true);
       if (found) return postLink(found.key, t, query, section, newTab, links);
       // A post the project has that the import's limits leave out (#3652), at its address as the export gives it.
       const left = p === null && !selected ? leftHere.get(sitePath(url.pathname).toLowerCase()) : undefined;
@@ -823,7 +824,9 @@ export async function wordpressSource(
       autop: !blocks,
       shortcodes: true,
       gallery,
-      wordpress: { footnotes }
+      wordpress: { footnotes },
+      // A page's section headings keep their IDs, which its sections can take (#5967).
+      ...(asPage ? { headingIds: true as const } : {})
     };
     const meta = (key: string) => itemMeta.get(key);
     let body: RichText;

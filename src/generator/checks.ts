@@ -4442,6 +4442,15 @@ export function pageIds(state: ProjectState, pageId: string, shell?: ShellIds, k
   return treeIds(state, [page], out, kept);
 }
 
+/**
+ * The IDs a new page has before it is given sections of its own: its layout's and those of the shared header and
+ * footer it shows, as the site's language has them. An import gives a section of a page it makes none of these (#5967).
+ */
+export function newPageIds(state: ProjectState): Set<string> {
+  const shell = shellIds(state);
+  return new Set([...LAYOUT_IDS, ...shell.header, ...shell.footer]);
+}
+
 /** The IDs a page's elements render, those of the shared header and footer it shows included: not the layout's. */
 export function elementIds(state: ProjectState, pageId: string): Set<string> {
   const page = state.pages[pageId];

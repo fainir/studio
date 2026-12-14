@@ -11,7 +11,7 @@
  * The reader never fails on bad markup (it closes what is left open, as a browser does), and every scan moves
  * forward, so a damaged post is read in one pass. Its size is capped by the file it came from.
  */
-import type { LinkValue, RichBlock, RichImageBlock, RichText } from './types';
+import type { LinkValue, RichBlock, RichImageBlock, RichText, RichTextBlock } from './types';
 import { cleanBlocks, codeLang, isImageBlock, isListStart, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from './richtext';
 import { wholeNumber } from './list-starts';
 import { blocksFromDom, type RichDomNode } from './richtext-tree';
@@ -109,6 +109,18 @@ export interface LinkedImageBlock extends RichImageBlock {
 /** The link an import read around a picture (see LinkedImageBlock), or undefined for any other block. */
 export const pictureLink = (b: RichBlock): LinkValue | null | undefined => (isImageBlock(b) ? (b as LinkedImageBlock).link : undefined);
 
+/**
+ * A section heading as an import reads it with the ID the HTML gave it (#5967), which a link to that section names. An
+ * import's alone: the section of a page that takes it as its heading takes the ID as its anchor, and no text ever keeps it.
+ */
+export interface AnchoredHeading extends RichTextBlock {
+  type: 'h2';
+  id?: string;
+}
+
+/** The ID an import read on a section heading (see AnchoredHeading), or undefined for any other block. */
+export const headingId = (b: RichBlock): string | undefined => (b.type === 'h2' ? (b as AnchoredHeading).id : undefined);
+
 export interface ReadHtmlOptions {
   /** The key a picture is known by in the import, or null to leave it out (the caller says why). */
   image: (img: HtmlImage) => string | null;
@@ -118,6 +130,8 @@ export interface ReadHtmlOptions {
   pictureLinks?: true;
   /** Filled with the blocks of the text each top heading (`<h1>`) with words became, in order (#5977): a picture in one parts it into several. */
   topHeadings?: RichBlock[][];
+  /** True to keep the ID of each section heading (`<h1>` and `<h2>`) as its block's `id` (see AnchoredHeading). */
+  headingIds?: true;
   /** The address the page's own are read from, which its pictures' and links' are read from to tell a link to the picture itself. */
   base?: string;
   /** Hears each link in a picture's caption, which is plain text and so keeps none (#5979). */
@@ -1794,7 +1808,10 @@ function convert(
         out.push({ tag, children });
         pushAll(out, below);
       }
-    } else if (KEEP.has(tag)) out.push({ tag, children: kids() });
+    } else if (KEEP.has(tag)) {
+      const id = opts.headingIds && (tag === 'h1' || tag === 'h2') ? node.attrs.id?.trim() : undefined;
+      out.push({ tag, children: kids(), ...(id ? { id } : {}) });
+    }
     else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
     // A list whose tables gave up pictures puts every picture in it after it, in the order they were in: one within an
@@ -1924,6 +1941,8 @@ function withoutPictures(
 
 /** What the type of a top heading's blocks starts with while the text is read, before its place among them (see htmlToRichText). */
 const TOP_HEADING = 'h1:';
+/** What the type of a section heading with an ID starts with while the text is read, before its ID is put on it (see htmlToRichText). */
+const SECTION_ID = 'h2#';
 
 /**
  * A post's HTML as the blocks of an entry's text. Pictures carry the key `opts.image` gave them in place of an asset
@@ -1939,13 +1958,15 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   const places = opts.wordpress && scan ? postPlaces(parsed, opts.wordpress.footnotes, report, scan, opts) : undefined;
   const linked: LinkedPictures = { pictures: [], anchors: new Map() };
   const tree = convert(parsed, opts, report, false, places, { linked });
-  // Each top heading's blocks have a type of their own until the text is cleaned, which makes every block anew.
+  // Each top heading's blocks have a type of their own until the text is cleaned, which makes every block anew, and so
+  // does each section heading with an ID.
   const tops: RichBlock[][] = [];
-  const { blocks, droppedLinks } = blocksFromDom(
-    tree,
-    {},
-    { link: opts.link, ...(opts.topHeadings ? { topHeading: () => `${TOP_HEADING}${tops.push([]) - 1}` } : {}) }
-  );
+  const ids: string[] = [];
+  const { blocks, droppedLinks } = blocksFromDom(tree, {}, {
+    link: opts.link,
+    ...(opts.topHeadings ? { topHeading: () => `${TOP_HEADING}${tops.push([]) - 1}` } : {}),
+    ...(opts.headingIds ? { sectionId: (id: string) => `${SECTION_ID}${ids.push(id) - 1}` } : {})
+  });
   report.droppedLinks += droppedLinks;
   // A table larger than an article's table holds keeps its words, a row a paragraph, so the post still imports.
   const clean = cleanBlocks(
@@ -1964,6 +1985,12 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
     }
     for (const t of tops) if (t.length) opts.topHeadings.push(t);
   }
+  if (ids.length)
+    for (const [i, b] of clean.entries()) {
+      if (!b.type.startsWith(SECTION_ID) || !('spans' in b)) continue;
+      const heading: AnchoredHeading = { type: 'h2', spans: b.spans, id: ids[Number(b.type.slice(SECTION_ID.length))] };
+      clean[i] = heading;
+    }
   if (!linked.pictures.length) return clean;
   return clean.map((b): RichBlock => {
     if (!isImageBlock(b) || !b.assetId.startsWith(LINKED)) return b;
