@@ -28,6 +28,7 @@ import {
   MAX_LIST_DEPTH,
   MAX_LINK_QUERY,
   MAX_TABLE_CELLS,
+  MAX_TABLE_COLUMNS,
   linkToTarget,
   spanRuns,
   tableFits,
@@ -2068,6 +2069,110 @@ export function tableTab(root: HTMLElement, back: boolean): boolean {
     block: to.offsetHeight > scrollport.clientHeight ? 'start' : 'nearest',
     inline: to.offsetWidth > scrollport.clientWidth ? 'start' : 'nearest'
   });
+  return true;
+}
+
+/** A change to the rows and columns of the table the caret is in (#5836). */
+export type TableEdit = 'rowAbove' | 'rowBelow' | 'columnLeft' | 'columnRight' | 'deleteRow' | 'deleteColumn' | 'deleteTable';
+
+/** The table the caret is in, with its rows and the caret's cell, row and column: null when the caret is in no cell. */
+function caretTable(root: HTMLElement) {
+  const cell = caretCell(root);
+  if (!cell) return null;
+  const table = cell.closest('table')!;
+  const rows = [...table.querySelectorAll<HTMLTableRowElement>(':scope > * > tr')];
+  const tr = cell.parentElement as HTMLTableRowElement;
+  const width = Math.max(...rows.map((r) => r.cells.length));
+  // The heading row as the text keeps it: the first row, in the table's head or all of its cells headings.
+  const isHead = (r: HTMLTableRowElement) =>
+    r === rows[0] && (r.parentElement?.tagName === 'THEAD' || [...r.cells].every((c) => c.tagName === 'TH'));
+  return { table, rows, cell, tr, row: rows.indexOf(tr), column: cell.cellIndex, width, isHead };
+}
+
+/**
+ * Which of the table edits can be made where the caret is: null when it is in no table. A row never goes above the
+ * heading row (it would take the headings' place), the last row or column is never deleted (Delete table is), and a
+ * table never grows past what a table holds.
+ */
+export function tableEdits(root: HTMLElement): Record<TableEdit, boolean> | null {
+  const at = caretTable(root);
+  if (!at) return null;
+  const { rows, width, tr } = at;
+  const row = rows.length * width + width <= MAX_TABLE_CELLS;
+  const column = width < MAX_TABLE_COLUMNS && rows.length * (width + 1) <= MAX_TABLE_CELLS;
+  return {
+    rowAbove: row && !at.isHead(tr),
+    rowBelow: row,
+    columnLeft: column,
+    columnRight: column,
+    deleteRow: rows.length > 1,
+    deleteColumn: width > 1,
+    deleteTable: true
+  };
+}
+
+/**
+ * Insert or delete a row or column at the caret's cell, or delete the table (#5836). Every other cell keeps its words,
+ * marks and links, in the row and column it was in; a row's cells in a table whose rows differ in length stay where they
+ * were. The caret goes to the new cell, or to the cell that takes a deleted one's place. False when the caret is in no
+ * table or the edit can't be made there (tableEdits).
+ */
+export function editTable(root: HTMLElement, edit: TableEdit): boolean {
+  const at = caretTable(root);
+  if (!at || !tableEdits(root)?.[edit]) return false;
+  const doc = root.ownerDocument;
+  const { table, rows, tr, row, column, width } = at;
+  const newCell = (tag: 'td' | 'th') => {
+    const c = doc.createElement(tag);
+    c.appendChild(doc.createElement('br'));
+    return c;
+  };
+  let to: Node | null = null;
+  if (edit === 'rowAbove' || edit === 'rowBelow') {
+    const fresh = doc.createElement('tr');
+    for (let i = 0; i < Math.max(width, 1); i++) fresh.appendChild(newCell('td'));
+    // A row below the heading row starts the table's body: never a second row of headings.
+    if (edit === 'rowBelow' && tr.parentElement?.tagName === 'THEAD') {
+      const body = table.tBodies[0] ?? table.appendChild(doc.createElement('tbody'));
+      body.insertBefore(fresh, body.firstChild);
+    } else if (edit === 'rowBelow') tr.after(fresh);
+    else tr.before(fresh);
+    to = fresh.cells[Math.min(column, fresh.cells.length - 1)];
+  } else if (edit === 'columnLeft' || edit === 'columnRight') {
+    const index = edit === 'columnLeft' ? column : column + 1;
+    for (const r of rows) {
+      // A shorter row with no cell at that place is left as it is: the text fills it out to the table's width.
+      if (r.cells.length < index) continue;
+      const beside = r.cells[index] ?? r.cells[index - 1];
+      const c = newCell(beside?.tagName === 'TH' ? 'th' : 'td');
+      r.insertBefore(c, r.cells[index] ?? null);
+      if (r === tr) to = c;
+    }
+  } else if (edit === 'deleteRow') {
+    const next = rows[row + 1] ?? rows[row - 1];
+    const section = tr.parentElement!;
+    tr.remove();
+    if (section !== table && !section.querySelector('tr')) section.remove();
+    to = next.cells[Math.min(column, next.cells.length - 1)] ?? next.cells[next.cells.length - 1];
+  } else if (edit === 'deleteColumn') {
+    for (const r of rows) {
+      const gone = r.cells[column];
+      // A short row whose only cell goes keeps its place as an empty cell of the same kind: its heading row stays one.
+      if (gone && r.cells.length === 1) gone.replaceWith(newCell(gone.tagName === 'TH' ? 'th' : 'td'));
+      else gone?.remove();
+    }
+    to = tr.cells[Math.min(column, tr.cells.length - 1)];
+  } else {
+    // The block after the table takes the caret: the paragraph placeBlock left there, or a new one.
+    let next = table.nextElementSibling;
+    if (!next || next.tagName === 'TABLE' || next.tagName === 'HR' || next.tagName === 'FIGURE') {
+      next = emptyParagraph(doc);
+      table.after(next);
+    }
+    table.remove();
+    to = next;
+  }
+  if (to) caretTo(to, 0);
   return true;
 }
 

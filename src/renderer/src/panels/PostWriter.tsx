@@ -52,6 +52,10 @@ import {
   Settings2,
   Table,
   Tags,
+  BetweenHorizontalEnd,
+  BetweenHorizontalStart,
+  BetweenVerticalEnd,
+  BetweenVerticalStart,
   TriangleAlert,
   Unlink,
   Upload
@@ -236,6 +240,8 @@ import {
   scrollToSelection,
   setBlock,
   spaceShortcut,
+  editTable,
+  tableEdits,
   tableTab,
   toggleCode,
   toggleList,
@@ -243,7 +249,8 @@ import {
   watchWordCount,
   type ArticleBlockTag,
   type ArticleCaret,
-  type ArticleListKind
+  type ArticleListKind,
+  type TableEdit
 } from '../lib/post-dom';
 import {
   MAX_POST_TITLE,
@@ -1141,6 +1148,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const styleMenu = useMenu();
   const barMenu = useMenu();
   const moreToolsMenu = useMenu();
+  const tableMenu = useMenu();
   const [pressed, setPressed] = useState<{
     bold: boolean;
     italic: boolean;
@@ -2490,6 +2498,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // here through the menu (lib/plain-paste.ts).
     if (mod && e.shiftKey && !e.altKey && k === 'v') return void (e.preventDefault(), e.stopPropagation(), pastePlain());
     const el = root.current;
+    // Alt+F10 moves to the formatting toolbar with the caret left where it is: from a table's cell, where Tab moves between
+    // cells, it is how the keyboard reaches the Table menu for that cell (#5836).
+    if (el && e.altKey && !mod && !e.shiftKey && e.key === 'F10') {
+      const stop = [...(pageRef.current?.querySelectorAll<HTMLElement>('.post-tools button[tabindex="0"]') ?? [])].find(
+        (b) => b.offsetParent
+      );
+      if (stop) return void (e.preventDefault(), stop.focus());
+    }
     if (!el || mod || e.altKey) return;
     // Enter in a block of code is a new line (or, on its empty last line, a paragraph after it); in a paragraph of only
     // "```" or "---", it makes a block of code or a rule; at the end of a heading, it starts a plain paragraph; on a
@@ -3653,6 +3669,53 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       { returnTo: () => (chosen && root.current ? root.current : btn) }
     );
   };
+  /**
+   * What can be done to the rows and columns of the table the caret is in (#5836), as menu items: in the Table menu,
+   * and in More formatting while the paper is narrow. Each is one undo step, and one that can't be made there is shown
+   * unavailable. `chosen` hears whether the pointer chose it, so the text can take its focus back.
+   */
+  const tableItems = (chosen: (byPointer: boolean) => void): MenuItem[] => {
+    const can = root.current ? tableEdits(root.current) : null;
+    const item = (id: TableEdit, label: string, undo: string, icon?: React.ReactNode, danger?: boolean): MenuItem => ({
+      id: `table-${id}`,
+      label,
+      icon,
+      danger,
+      disabled: !can?.[id],
+      onSelect: () => {
+        chosen(!lastInputWasKey());
+        command(() => void editTable(root.current!, id), undo);
+      }
+    });
+    return [
+      item('rowAbove', 'Insert row above', 'Insert table row', <BetweenHorizontalStart />),
+      item('rowBelow', 'Insert row below', 'Insert table row', <BetweenHorizontalEnd />),
+      item('columnLeft', 'Insert column left', 'Insert table column', <BetweenVerticalStart />),
+      item('columnRight', 'Insert column right', 'Insert table column', <BetweenVerticalEnd />),
+      { separator: true },
+      item('deleteRow', 'Delete row', 'Delete table row', undefined, true),
+      item('deleteColumn', 'Delete column', 'Delete table column', undefined, true),
+      item('deleteTable', 'Delete table', 'Delete table', undefined, true)
+    ];
+  };
+  /** The Table menu, under the Table button while the caret is in a table: its rows and columns, as openStyles. */
+  const openTable = (focusLast = false) => {
+    const btn = pageRef.current?.querySelector<HTMLElement>('.post-tools [data-tool="table"]');
+    if (!btn || !caretInTable()) return;
+    let chosen = false;
+    tableMenu.openAt(
+      btn,
+      () =>
+        tableItems((byPointer) => {
+          chosen = byPointer;
+        }),
+      'Table',
+      { focusLast, returnTo: () => (chosen && root.current ? root.current : btn) }
+    );
+  };
+  const inTable = pressed.block === 'table';
+  // Where the caret is now, not as the toolbar last drew it: a selection that just moved may not have reached `pressed`.
+  const caretInTable = () => !!root.current && !!tableEdits(root.current);
   // Undo and Redo are the app's, in its header: while the writer is in front they run as the writer's own (they save what
   // was typed first, lib/post-draft), so the toolbar does not repeat them.
   const tools: Array<{
@@ -3712,7 +3775,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     { id: 'link', label: 'Link', keys: '⌘K', icon: <Link />, on: pressed.held, run: openLink, gap: true },
     { id: 'unlink', label: 'Remove link', icon: <Unlink />, off: !pressed.link, run: () => command(() => unlinkSelection(root.current!)) },
     { id: 'image', label: 'Picture', icon: <ImagePlus />, run: () => openImage(null), gap: true, more: true },
-    { id: 'table', label: 'Table', icon: <Table />, run: () => command(() => void insertTable(root.current!), 'Insert table'), more: true },
+    // In a table, Table opens what can be done to its rows and columns (#5836): a table never goes inside another.
+    {
+      id: 'table',
+      label: 'Table',
+      icon: <Table />,
+      run: () => (caretInTable() ? openTable() : command(() => void insertTable(root.current!), 'Insert table')),
+      more: true
+    },
     {
       id: 'hr',
       label: 'Horizontal rule',
@@ -3750,17 +3820,24 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           .filter((t) => t.more)
           .flatMap((t, i, all) => [
             ...(i > 0 && t.gap && !all[i - 1].gap ? [{ separator: true } as MenuItem] : []),
-            {
-              id: t.id,
-              label: t.label,
-              icon: t.icon,
-              shortcut: t.keys && shortcutLabel(t.keys, api.platform),
-              disabled: t.off,
-              onSelect: () => {
-                chosen = !lastInputWasKey();
-                t.run();
-              }
-            }
+            // In a table, what the Table menu holds stands in for Table (#5836): one menu never opens another.
+            ...(t.id === 'table' && caretInTable() && !t.off
+              ? tableItems((byPointer) => {
+                  chosen = byPointer;
+                })
+              : [
+                  {
+                    id: t.id,
+                    label: t.label,
+                    icon: t.icon,
+                    shortcut: t.keys && shortcutLabel(t.keys, api.platform),
+                    disabled: t.off,
+                    onSelect: () => {
+                      chosen = !lastInputWasKey();
+                      t.run();
+                    }
+                  }
+                ])
           ]),
       'More formatting',
       {
@@ -3787,6 +3864,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && buttons[from].dataset.tool === 'more') {
       e.preventDefault();
       return void openMoreTools();
+    }
+    // So does Table, while it is the menu of the table the caret is in.
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && buttons[from].dataset.tool === 'table' && caretInTable() && editable) {
+      e.preventDefault();
+      return void openTable(e.key === 'ArrowUp');
     }
     const to =
       e.key === 'ArrowRight'
@@ -4358,7 +4440,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                                     ? 'Edit link'
                                     : t.id === 'image' && pressed.figure
                                       ? 'Edit picture'
-                                      : t.label
+                                      : t.id === 'table' && inTable && !t.off
+                                        ? 'Table rows and columns'
+                                        : t.label
                                 }
                                 keys={t.keys && shortcutLabel(t.keys, api.platform)}
                                 state={t.off ? 'Unavailable here' : undefined}
@@ -4370,6 +4454,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                                   className={`icon-btn${t.more ? ' post-tool-extra' : ''}`}
                                   aria-label={t.label}
                                   aria-pressed={t.on === undefined ? undefined : t.on}
+                                  // Table is a menu button while the caret is in a table (#5836).
+                                  {...(t.id === 'table' && inTable && !t.off ? tableMenu.triggerProps('table') : {})}
                                   // Off, but still reachable with the arrow keys, so the toolbar never loses its one stop.
                                   aria-disabled={t.off || undefined}
                                   tabIndex={t.id === rovingAt || (rovingAt === 'more' && t.id === firstMore) ? 0 : -1}
@@ -4412,6 +4498,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     suppressContentEditableWarning
                     role="textbox"
                     aria-multiline="true"
+                    // Alt+F10 moves to the formatting toolbar, the caret left where it is (#5836).
+                    aria-keyshortcuts="Alt+F10"
                     // The prompt over an empty text that can be written in, drawn while it is blank (watchBlankArticle).
                     aria-placeholder={editable && !projectLocked ? 'Start writing…' : undefined}
                     // Read only (a deleted entry's text, kept to copy): still reached with Tab and selectable.
@@ -4626,6 +4714,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       )}
       {styleMenu.node}
       {moreToolsMenu.node}
+      {tableMenu.node}
       {barMenu.node}
       {dialog?.kind === 'link' && (
         <LinkDialog
