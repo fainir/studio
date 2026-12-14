@@ -84,6 +84,16 @@ describe('the query scorer', () => {
     // Not lowered by how much else was asked, nor raised by a word written twice or one no section has.
     expect(support('import wordpress zebra')).toBeCloseTo(low / high, 6);
     for (const one of ['import', 'import import', 'import zebra']) expect(support(one), one).toBe(0);
+    // The two words that count most, wherever they are.
+    const [, next, most] = ['posts', 'import', 'wordpress'].map(weight).sort((a, b) => a - b);
+    for (const text of ['posts import wordpress', 'wordpress posts import', 'import wordpress posts'])
+      expect(support(text), text).toBeCloseTo(next / most, 6);
+    // A piece two words share counts for both, whichever comes first.
+    const shared = (text: string) => scorer.search(text).find((h) => h.ref === 'publish-netlify')!.support;
+    const [piece] = model.tokenizer.tokenize('netlify', null);
+    expect(model.tokenizer.tokenize('net', null)).toEqual([piece]);
+    expect(shared('net netlify')).toBeGreaterThan(0);
+    expect(shared('netlify net')).toBe(shared('net netlify'));
     // One word in several pieces, each of which the section has.
     expect(model.tokenizer.tokenize('netlify', null).length).toBeGreaterThan(1);
     expect(scorer.search('netlify')[0]).toMatchObject({ ref: 'publish-netlify', coverage: 1, support: 0 });

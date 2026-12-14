@@ -108,6 +108,8 @@ describe('exact names', () => {
     const long = 'how do I read a .sql.gz file into a brand new website';
     expect(keyword(long)).toEqual([]);
     expect(refs(long, other)).toEqual([FILES, 'importing.wordpress', CROP, NEW]);
+    // Or for meaning to.
+    expect(refs(long, near())).toEqual([FILES]);
   });
 
   it('do not include a label that is only part of a longer question', () => {

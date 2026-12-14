@@ -209,16 +209,14 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
   };
 }
 
-/** The query's words, each as its pieces. A piece already in an earlier word is left out, so a word repeated is one. */
-function wordsOf(tokens: readonly number[], tokenizer: ShimmerTokenizer): number[][] {
-  const seen = new Set<number>();
+/** The query's different words, each as its different pieces, so neither a repeat nor the words' order counts. */
+function wordsOf(tokens: readonly number[], tokenizer: ShimmerTokenizer): Set<number>[] {
   const words: number[][] = [];
   for (const id of tokens) {
     if (!words.length || tokenizer.startsWord(id)) words.push([]);
-    if (!seen.has(id)) words[words.length - 1].push(id);
-    seen.add(id);
+    words[words.length - 1].push(id);
   }
-  return words;
+  return [...new Map(words.map((word) => [word.join(), new Set(word)])).values()];
 }
 
 /** Distinct token IDs in ascending order, each with how often it occurs. */

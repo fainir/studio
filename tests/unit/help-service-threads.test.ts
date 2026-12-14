@@ -153,7 +153,7 @@ describe('Help search on real threads', () => {
     expect(sent).toEqual(given.map((output) => ({ id: expect.any(Number), ok: true, output })));
     const fields = ['ref', 'locale', 'article', 'articleTitle', 'anchor', 'heading', 'rank', 'score', 'excerpt'];
     for (const hit of (given as HelpSearchHit[][]).flat()) {
-      expect(fields).toEqual(expect.arrayContaining(Object.keys(hit)));
+      expect(Object.keys(hit).sort()).toEqual([...fields].sort());
       expect(JSON.stringify(hit).length).toBeLessThan(1024);
     }
   });

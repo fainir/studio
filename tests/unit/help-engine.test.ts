@@ -64,6 +64,7 @@ describe('searching the installed Help by meaning', () => {
     expect(await refs('WXR')).toEqual(keyword('WXR').map((h) => h.ref));
     expect((await refs('can it read a .sql.gz from my host'))[0]).toBe('importing.wordpress#file-types');
     expect((await refs('how to import .wpress backups into a website'))[0]).toBe('importing.wordpress#file-types');
+    expect(await refs('can Studio handle a .wpress archive generated externally')).toEqual(['importing.wordpress#file-types']);
     expect(await refs('recipe for banana bread')).toEqual([]);
     // Help has `backup` and `return`, and nothing else of these.
     for (const text of ['backup quarterback', 'when is my tax return due']) expect(await refs(text), text).toEqual([]);

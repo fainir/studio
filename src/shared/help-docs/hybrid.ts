@@ -61,9 +61,9 @@ export function searchHelpByMeaning(bundle: HelpBundle, byMeaning: HelpMeaningSe
   const known = new Set(bundle.catalogue.sections.map((s) => s.ref));
   const evident = (m: HelpMeaningMatch) => m.coverage >= MIN_COVERAGE && m.strength >= MIN_STRENGTH && m.support >= MIN_SUPPORT;
   const near = byMeaning(query.text).filter((m) => evident(m) && known.has(m.ref));
-  if (!near.length) return searchHelp(bundle, query);
-
   const { found, exact } = rankHelpKeywords(bundle, query);
+  // Nothing to add to the keyword results, unless the query names a file type in too long a question for them.
+  if (!near.length && exact.every(({ ref }) => found.some((f) => f.ref === ref))) return helpSearchHits(bundle.content, found, query);
   const fused = new Map<string, number>();
   // Keyword first, so equal sections stay in its order: the sort below is stable.
   for (const ranking of [found, near])
