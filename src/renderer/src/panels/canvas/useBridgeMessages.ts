@@ -5,7 +5,7 @@ import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { CANVAS_DRAFT, reportRefused } from '../../lib/pending';
 import { holdRevealedItem } from '../prop-editors/use-revealed-item';
 import { standInReport } from '../../lib/stand-ins';
-import { frameReady, settleScrollMotionJump, visitorMovedOn } from '../../lib/scroll-motion-preview';
+import { frameReady, scrollMotionJumpLeft, settleScrollMotionJump, visitorMovedOn } from '../../lib/scroll-motion-preview';
 import { clickTargetIn, clickedListItem } from '@shared/model';
 import type { ElementRef } from '@shared/types';
 import { refKey, sameRef } from '@shared/types';
@@ -873,6 +873,10 @@ export function useBridgeMessages(ctx: BridgeContext): void {
         case 'scrollMotionPreviewResult':
           // What the page shows at the point of the rise the Inspector jumped to (#5056), for the jump still on its way.
           settleScrollMotionJump(p);
+          break;
+        case 'scrollMotionPreviewLeft':
+          // The page was scrolled away from where the jump left it: what it said, and its mark, are about a place left.
+          scrollMotionJumpLeft();
           break;
         case 'motion':
           // Whether the canvas shows reduced motion: the Inspector's Replay says why it is off.

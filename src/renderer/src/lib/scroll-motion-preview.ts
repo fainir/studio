@@ -63,7 +63,14 @@ const shows = (s: State, jump: ScrollMotionJump) =>
 
 // Each change the store takes is looked at, so a change away and back again (another selection, then this one) still
 // lets go of a jump asked before it.
+// The canvas's reduced motion, as a jump was answered under: a change of it changes what the page shows there.
+let reducedWas = false;
 useStore.subscribe((s) => {
+  const reduced = s.previewReducedMotion || s.canvasReducedMotion;
+  if (reduced !== reducedWas) {
+    reducedWas = reduced;
+    if (current && current.status !== 'pending') set(null);
+  }
   if (current && !shows(s, current)) set(null);
   if (carried && (s.mode !== 'preview' || !s.selection || refKey(s.selection) !== carried)) carried = null;
 });
@@ -119,6 +126,11 @@ export function previewScrollMotion(owner: OwnerRef, nodeId: string, point: Scro
  * about the page before. A jump still on its way, asked for the page now arriving, goes on.
  */
 export function frameReady() {
+  if (current && current.status !== 'pending') set(null);
+}
+
+/** The page was scrolled away from where an answered jump left it: what that jump said is about a place it has left. */
+export function scrollMotionJumpLeft() {
   if (current && current.status !== 'pending') set(null);
 }
 

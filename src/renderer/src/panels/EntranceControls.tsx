@@ -33,8 +33,8 @@ import { treeFor } from '@shared/model';
 import { activeScrollMotion } from '@shared/scroll-motion';
 import { fieldKey } from '@shared/held';
 import { applyOps, getState, useStore } from '../store';
-import { Field, SwitchRow } from '../components/ui';
-import { Disclosure } from '../components/Disclosure';
+import { ChoiceField, Field, SwitchRow } from '../components/ui';
+import type { EditOperation } from '@shared/ops';
 import { Tooltip } from '../components/Tooltip';
 import { forLabel, refTo } from '../lib/edit-label';
 import { replayEntrance } from '../lib/entrance-replay';
@@ -52,6 +52,34 @@ export function useRiseHeld(owner: OwnerRef, nodeId: string): boolean {
       ? fieldKey([{ type: 'node.setScrollMotion', owner: { kind: owner.kind, id: owner.id }, nodeId, motion: null }])
       : '';
   return useStore((s) => !!key && s.heldEdits.some((h) => h.key === key && h.workspace === s.snapshot?.workspaceKey));
+}
+
+/** The fields of a container's motion: its entrance, how it times it, and its scroll motion. */
+const MOTION_FIELDS = new Set(['appear', 'appearFrom', 'appearDelay']);
+
+/**
+ * Whether an edit of the motion of `nodeId` is held for the author to save or put aside (an edit made while the AI
+ * ran): its scroll motion, its entrance or how the entrance is timed, alone or in one batch with the others (a change of
+ * Motion's kind writes two). The Motion field waits for it as a whole.
+ */
+export function useMotionHeld(owner: OwnerRef, nodeId: string): boolean {
+  return useStore(
+    (s) =>
+      !!s.snapshot &&
+      s.heldEdits.some(
+        (h) =>
+          h.workspace === s.snapshot?.workspaceKey &&
+          h.operations.some(
+            (op) =>
+              'nodeId' in op &&
+              op.nodeId === nodeId &&
+              'owner' in op &&
+              op.owner.kind === owner.kind &&
+              op.owner.id === owner.id &&
+              (op.type === 'node.setScrollMotion' || (op.type === 'node.setContent' && MOTION_FIELDS.has(op.field)))
+          )
+      )
+  );
 }
 
 /** Each entrance as the editor names it. */
@@ -109,26 +137,33 @@ export const APPEAR_FROM_LABELS: Record<AppearFrom, string> = { below: 'From bel
 /** How long an entrance waits, as the Inspector names it. */
 export const APPEAR_DELAY_LABELS: Record<AppearDelay, string> = { 0: 'No delay', 1: '1 step', 2: '2 steps', 3: '3 steps' };
 
-const FROM_HINT =
+const FROM_INFO =
   'Only a lift travels: from below it rises into place, from above it comes down into it, for content that sits low on the screen.';
-const DELAY_HINT =
+const DELAY_INFO =
   'Waits this many short steps before it starts, so the parts of a section can come in one after another. In a staggered list it adds to the item’s own step.';
 
 /**
- * An entrance's advanced options: which way a lift travels, and how many steps the entrance waits. Shown while there is
- * an entrance to change (a direction only for a lift), and while one is set, so it can be cleared. A placement follows
- * its design's choice for its root until it makes its own; anything else starts from below, with no wait.
+ * An entrance's direction and delay, shown under the entrance while there is one to time (a direction only for a lift),
+ * and while one is set, so it can be cleared: each a row of choices, as the rest of the Inspector chooses between a few
+ * short options. A placement follows its design's choice for its root until it makes its own; anything else starts
+ * from below, with no wait.
  */
-function EntranceOptions({
+export function EntranceOptions({
   state,
   owner,
   node,
-  preset
+  preset,
+  still,
+  commit
 }: {
   state: ProjectState;
   owner: OwnerRef;
   node: ElementNode | InstanceNode | TextNode | ImageNode;
   preset: string | undefined;
+  /** Why the choices wait (a change to the motion on its way or held), or nothing while they can be made. */
+  still?: string;
+  /** Sends a choice as part of a field that waits for its own saves (the Motion field); otherwise sent on its own. */
+  commit?: (ops: EditOperation[], label: string) => void;
 }) {
   const placed = node.kind === 'instance';
   const def = placed ? state.components[node.definitionId] : undefined;
@@ -142,78 +177,88 @@ function EntranceOptions({
   const design = placed ? designModifiers(state, def) : {};
   const from = (node.kind === 'element' || node.kind === 'instance') && isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
   const delay = isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;
-  const showFrom = (takes.from && preset === 'lift') || from !== undefined;
-  const showDelay = (takes.delay && !!preset) || delay !== undefined;
+  // Each while it does something: a direction for a lift, a delay for any entrance. One kept from an entrance it no longer
+  // times stays in the project, unshown; one the node can't take any more (body text) is shown only to be cleared.
+  const showFrom = (takes.from && preset === 'lift') || (!takes.from && from !== undefined);
+  const showDelay = (takes.delay && !!preset) || (!takes.delay && delay !== undefined);
   if (!showFrom && !showDelay) return null;
   const set = (field: 'appearFrom' | 'appearDelay', value: string) => {
+    if (still) return;
     const v = value === '' ? null : field === 'appearDelay' ? Number(value) : value;
-    void applyOps(
-      [{ type: 'node.setContent', owner, nodeId: node.id, field, value: v }],
-      named(field === 'appearFrom' ? 'Set entrance direction' : 'Set entrance delay', owner, node.id)
-    );
+    const ops: EditOperation[] = [{ type: 'node.setContent', owner, nodeId: node.id, field, value: v } as EditOperation];
+    const label = field === 'appearFrom' ? 'Set entrance direction' : 'Set entrance delay';
+    if (commit) commit(ops, label);
+    else void applyOps(ops, named(label, owner, node.id));
   };
-  const shownFrom = from ?? design.from ?? 'below';
-  const shownDelay = delay ?? design.delay ?? 0;
-  const said = [showFrom ? APPEAR_FROM_LABELS[shownFrom] : '', showDelay && shownDelay ? `waits ${APPEAR_DELAY_LABELS[shownDelay]}` : '']
-    .filter(Boolean)
-    .join(', ');
+  // A choice that only clears is offered alone with what is set when the node can't take it any more.
+  const followFrom = APPEAR_FROM_LABELS[design.from ?? 'below'];
+  const followDelay = APPEAR_DELAY_LABELS[design.delay ?? 0];
+  const fromValue = placed ? (from ?? '') : from === 'above' ? 'above' : '';
+  const delayValue = placed ? (delay === undefined ? '' : String(delay)) : delay ? String(delay) : '';
   return (
-    <Disclosure
-      className="insp-entrance-more"
-      testId="entrance-options"
-      summary={
-        <>
-          <span>Advanced options</span>
-          {said && <span className="insp-link-more-state">{said}</span>}
-        </>
-      }
-    >
+    <div className="insp-entrance-more" data-testid="entrance-options">
       {showFrom && (
-        <Field label="Direction" hint={FROM_HINT}>
-          <select
-            className="select"
-            value={placed ? (from ?? '') : from === 'above' ? 'above' : ''}
-            onChange={(e) => set('appearFrom', e.target.value)}
-          >
-            {placed ? (
-              <option value="">Follow ({APPEAR_FROM_LABELS[design.from ?? 'below']})</option>
-            ) : (
-              <option value="">{APPEAR_FROM_LABELS.below}</option>
-            )}
-            {APPEAR_FROMS.filter((f) => placed || f !== 'below').map((f) => (
-              <option key={f} value={f} disabled={!takes.from}>
-                {APPEAR_FROM_LABELS[f]}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <ChoiceField<string>
+          label="Direction"
+          info={FROM_INFO}
+          full
+          ringed
+          value={fromValue}
+          onChange={(v) => set('appearFrom', v)}
+          options={[
+            placed
+              ? {
+                  value: '',
+                  label: 'Follow',
+                  tip: still ? undefined : `As the design has it: ${followFrom.toLowerCase()}`,
+                  disabled: !!still,
+                  title: still
+                }
+              : { value: '', label: APPEAR_FROM_LABELS.below, disabled: !!still, title: still },
+            ...APPEAR_FROMS.filter((f) => placed || f !== 'below').map((f) => ({
+              value: f,
+              label: APPEAR_FROM_LABELS[f],
+              disabled: !!still || (!takes.from && f !== from),
+              title: still ?? (!takes.from && f !== from ? 'This entrance doesn’t travel.' : undefined)
+            }))
+          ]}
+        />
       )}
       {showDelay && (
-        <Field label="Delay" hint={DELAY_HINT}>
-          <select
-            className="select"
-            value={placed ? (delay === undefined ? '' : String(delay)) : delay ? String(delay) : ''}
-            onChange={(e) => set('appearDelay', e.target.value)}
-          >
-            {placed ? (
-              <option value="">Follow ({APPEAR_DELAY_LABELS[design.delay ?? 0]})</option>
-            ) : (
-              <option value="">{APPEAR_DELAY_LABELS[0]}</option>
-            )}
-            {APPEAR_DELAYS.filter((d) => placed || d !== 0).map((d) => (
-              <option key={d} value={String(d)} disabled={!takes.delay}>
-                {APPEAR_DELAY_LABELS[d]}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <ChoiceField<string>
+          label="Delay (steps)"
+          info={DELAY_INFO}
+          full
+          ringed
+          value={delayValue}
+          onChange={(v) => set('appearDelay', v)}
+          options={[
+            placed
+              ? {
+                  value: '',
+                  label: 'Follow',
+                  tip: still ? undefined : `As the design has it: ${followDelay.toLowerCase()}`,
+                  disabled: !!still,
+                  title: still
+                }
+              : { value: '', label: 'None', disabled: !!still, title: still },
+            ...APPEAR_DELAYS.filter((d) => placed || d !== 0).map((d) => ({
+              value: String(d),
+              label: d === 0 ? 'None' : String(d),
+              name: APPEAR_DELAY_LABELS[d],
+              disabled: !!still || (!takes.delay && d !== delay),
+              title: still ?? (!takes.delay && d !== delay ? 'This entrance can’t wait.' : undefined)
+            }))
+          ]}
+        />
       )}
-    </Disclosure>
+    </div>
   );
 }
 
-const HINT =
-  'Plays the first time it scrolls into view. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
+const HINT = 'Plays once, the first time it scrolls into view.';
+/** Where an entrance doesn't play, for the field's info button. */
+export const ENTRANCE_INFO = 'Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows in its place.';
 const WORDS_HINT =
   'Words: its words rise in one after another the first time it scrolls into view. Lines: its lines rise one after another, each out of its own line. A heading whose lines can’t be set apart without changing how it wraps brings its words in instead, and one that can’t be split at all fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 
@@ -239,18 +284,18 @@ function replayable(state: ProjectState | undefined, owner: OwnerRef, nodeId: st
  * style's, as the Inspector resolves it. Nothing to show for a node with none; off, and saying why, while the canvas
  * shows reduced motion.
  */
-function ReplayButton({ owner, node }: { owner: OwnerRef; node: ElementNode | InstanceNode }) {
+export function ReplayButton({ owner, node, still }: { owner: OwnerRef; node: ElementNode | InstanceNode; still?: string }) {
   const state = useStore((s) => s.snapshot?.state);
   const reduced = useCanvasReduced();
   const resolved = replayable(state, owner, node.id);
   if (!resolved || !isAppearPreset(resolved.preset)) return null;
   const { preset, source } = resolved;
   return (
-    <Tooltip state={reduced ? REPLAY_REDUCED : `Plays the ${APPEAR_LABELS[preset].toLowerCase()} entrance once in the canvas`}>
+    <Tooltip state={reduced ? REPLAY_REDUCED : (still ?? `Plays the ${APPEAR_LABELS[preset].toLowerCase()} entrance once in the canvas`)}>
       <button
         type="button"
         className="link-btn"
-        disabled={reduced}
+        disabled={reduced || !!still}
         // The page plays the entrance it gives the element. The editor names one the page may not have: the site's motion
         // style's (#3497), and in Component Studio, which shows the design alone with no placement to turn it off, the
         // design's own (a design nothing places yet has no entrance on its page).
@@ -326,12 +371,28 @@ export function EntranceField({
     <>
       <Field
         label="Entrance"
+        info={ENTRANCE_INFO}
         hint={
           <>
-            {entranceWords(resolved)}
-            <span className="field-hint-note">
-              {rising ? (isAppearPreset(node.appear) ? BOTH_HINT : SCROLL_HINT) : playable && reduced ? `${HINT} ${REPLAY_REDUCED}` : HINT}
-            </span>
+            {/* Where it comes from, said once: a choice that follows names what it follows. */}
+            {value !== '' && (
+              <>
+                {value === 'none' ? 'Turned off here' : 'Set here'}
+                {inherited.preset ? `, in place of ${entranceWords(inherited).replace(', ', ' ')}` : ''}.
+              </>
+            )}
+            {/* What it does, while an entrance plays: one turned off says so above, and that is all. */}
+            {(rising || resolved.preset) && (
+              <span className={value !== '' ? 'field-hint-note' : undefined}>
+                {rising
+                  ? isAppearPreset(node.appear)
+                    ? BOTH_HINT
+                    : SCROLL_HINT
+                  : playable && reduced
+                    ? `${HINT} ${REPLAY_REDUCED}`
+                    : HINT}
+              </span>
+            )}
           </>
         }
         action={
@@ -376,8 +437,9 @@ export function EntranceField({
           ))}
         </select>
       </Field>
-      {/* The site's motion style doesn't play on page sections yet (#3497): nothing to time until it does. */}
-      <EntranceOptions state={state} owner={owner} node={node} preset={resolved.source === 'site' ? undefined : resolved.preset} />
+      {/* Whatever it comes from, the site's motion style included (#3497), the page times it by the section's own
+          direction and delay (generator/markup.ts modifierAttrs). */}
+      <EntranceOptions state={state} owner={owner} node={node} preset={resolved.preset} />
     </>
   );
 }

@@ -17,7 +17,7 @@ import { TagField } from '../TagField';
 import { ImageEditor, LinkEditor, IconPicker } from '../PropEditors';
 import { StyleControls } from '../StyleControls';
 import { appearSummary, EntranceField, ImageEntranceField } from '../EntranceControls';
-import { scrollMotionSummary, ScrollMotionField } from '../ScrollMotionControls';
+import { scrollMotionSummary, MotionField } from '../ScrollMotionControls';
 import { useStyleCopyItems, useGroupStyleItems } from '../StylePaste';
 import { layerRef } from '../../lib/layer-set';
 import { useCopyPasteItems } from '../CopyPaste';
@@ -538,10 +538,11 @@ export function PrimitiveInspector({
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>
         {takesDataAttributes(node) && <DataAttributesField owner={owner} node={node} readOnly={readOnly} />}
-        {(node.kind === 'element' || headingEntrance) && (
-          <EntranceField state={state} owner={owner} node={node as ElementNode | TextNode} />
+        {node.kind === 'element' ? (
+          <MotionField state={state} owner={owner} node={node} />
+        ) : (
+          headingEntrance && <EntranceField state={state} owner={owner} node={node as TextNode} />
         )}
-        {node.kind === 'element' && <ScrollMotionField state={state} owner={owner} node={node} />}
         {node.kind === 'image' && <ImageEntranceField state={state} owner={owner} node={node} />}
       </Section>
     </>
