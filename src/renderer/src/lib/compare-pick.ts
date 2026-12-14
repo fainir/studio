@@ -74,3 +74,22 @@ const read = compareSelection;
 export function useCompareSelection(): BridgeDesc | null {
   return useSyncExternalStore(subscribe, read, read);
 }
+
+/**
+ * Show selection (#5874): each size scrolls its own page to the canvas's selection, where it shows at that width (the
+ * page's bridge finds the copy shown there and keeps it clear of a header that stays at the top), and says so where the
+ * width hides it. Asked for, never followed: between asks the author scrolls each size as they please. The canvas's
+ * selection, its edit and the size on the canvas stay as they are.
+ */
+const showListeners = new Set<() => void>();
+/** Ask each size beside the canvas to bring the selection into view: whether there was a selection to show. */
+export function showCompareSelection(): boolean {
+  if (!selected) return false;
+  for (const l of showListeners) l();
+  return true;
+}
+/** Hear each ask to show the selection (showCompareSelection). Returns the way to stop. */
+export function onShowCompareSelection(l: () => void): () => void {
+  showListeners.add(l);
+  return () => void showListeners.delete(l);
+}

@@ -22,6 +22,7 @@ import {
   Code2,
   Columns2,
   Columns3,
+  Crosshair,
   Magnet,
   Globe,
   Languages,
@@ -164,6 +165,7 @@ import { fold, folded } from '@shared/fold';
 import { Runs } from '../components/ListText';
 import { runCanvasCommand, toggleSizeCompare } from '../lib/canvas-commands';
 import { sizeCompareAllowed } from '../lib/size-compare';
+import { showCompareSelection, useCompareSelection } from '../lib/compare-pick';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
 import { insertChoices, insertLanding } from '../lib/command-inserts';
@@ -684,6 +686,8 @@ export function CommandMenu() {
   const gridShown = useStore((s) => s.columnGridShown);
   const compareSizes = useStore((s) => s.compareSizes);
   const compareAllowed = useStore(sizeCompareAllowed);
+  // Something selected on the canvas for Compare sizes to show at every size (#5874).
+  const compareSelected = useCompareSelection() !== null;
   const gridSnap = useStore((s) => s.columnGrid.snap);
   const studio = useStore((s) => !!s.definitionMode?.studio);
   // In focus writing mode (#3028) every panel is out of sight: each toggle offers to show it.
@@ -1317,7 +1321,20 @@ export function CommandMenu() {
                     group: 'View',
                     icon: <Columns2 />,
                     run: () => void toggleSizeCompare()
-                  }
+                  },
+                  // Every size's page brought to the canvas's selection at once (#5874), in Edit with something selected.
+                  ...(compareSizes && compareAllowed && mode === 'edit' && compareSelected
+                    ? [
+                        {
+                          id: 'compare-sizes-show-selection',
+                          label: 'Show selection in Compare sizes',
+                          keywords: 'compare sizes scroll find locate reveal selected section desktop tablet phone responsive',
+                          group: 'View',
+                          icon: <Crosshair />,
+                          run: () => void showCompareSelection()
+                        }
+                      ]
+                    : [])
                 ]
               : [])
           ]),
@@ -1657,7 +1674,8 @@ export function CommandMenu() {
     gridShown,
     studio,
     compareSizes,
-    compareAllowed
+    compareAllowed,
+    compareSelected
   ]);
   // Pages that share a title, by id, with the address that tells them apart.
   const clashing = useMemo(() => {

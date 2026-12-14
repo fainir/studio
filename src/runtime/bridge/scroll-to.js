@@ -2,7 +2,7 @@
 // A scroll the editor asked for, to an element the page shows a moment later
 // ---------------------------------------------------------------------------
 
-import { bridge } from './state.js';
+import { bridge, measuring } from './state.js';
 import { anchorOf, findAll, rectOf, send } from './dom.js';
 import { scheduleRects } from './rects.js';
 import { stopKeeping } from './keep-in-view.js';
@@ -17,6 +17,12 @@ export const REVISION_WAIT_MS = 10000;
 const SHOWN_SETTLE_MS = 2500;
 /** Frames the page must go without scrolling before the element is put back: a smooth scroll moves it every frame. */
 const STILL_FRAMES = 6;
+/**
+ * Whether the page shows what the editor asks it to, waiting for one not there yet and holding it in view while the page
+ * settles: in Edit, and on a size beside the canvas (Compare sizes' Show selection, #5874), which shows its page as
+ * visitors see it but is asked to show the canvas's selection.
+ */
+export const showsAsked = () => bridge.mode === 'edit' || measuring;
 /** Room kept between the site's header and an element shown under it, in the editor's pixels: past the Add button on
  *  the element's top edge, which keeps 19px clear of a header (lib/add-place), with its outline and a little more. */
 const HEADER_ROOM = 24;
@@ -118,14 +124,7 @@ function shownTop(target, r, show, clear) {
 export function settleShown() {
   const h = bridge.shownHold;
   if (!h) return;
-  if (
-    performance.now() > h.until ||
-    bridge.mode !== 'edit' ||
-    bridge.editing ||
-    bridge.reveal ||
-    bridge.pendingScroll ||
-    passed(h.change)
-  ) {
+  if (performance.now() > h.until || !showsAsked() || bridge.editing || bridge.reveal || bridge.pendingScroll || passed(h.change)) {
     bridge.shownHold = null;
     return;
   }
@@ -445,7 +444,7 @@ export function retryScroll() {
   const p = bridge.pendingScroll;
   if (!p) return;
   if (p.change) return retryChange(p);
-  if (performance.now() > p.until || bridge.mode !== 'edit') bridge.pendingScroll = null;
+  if (performance.now() > p.until || !showsAsked()) bridge.pendingScroll = null;
   else if (p.after > bridge.revision) return;
   // An item opened in the inspector, or text being edited, meanwhile: the page shows that instead.
   else if (p.after && (bridge.reveal || bridge.editing)) bridge.pendingScroll = null;

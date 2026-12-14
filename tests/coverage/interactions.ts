@@ -4576,6 +4576,20 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'preview.compare-sizes-show-selection',
+    area: 'preview',
+    intent: 'See the section selected on the canvas at Desktop, Tablet and Phone together',
+    start: 'Business site open in Edit, Compare sizes shown, a section far down the page selected',
+    routes: ['command:compare-sizes-show-selection'],
+    outcome:
+      'Show selection (the Compare sizes head’s button, or the Command Menu) scrolls every size’s page to the selection where that width shows it, clear of a header that stays at the top, and a size whose width hides it says so; it is asked for, never followed, so each size scrolls on its own between asks, and the canvas’s selection, focus and size stay as they were (#5874)',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/size-compare-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/compare-show-selection-bridge-browser.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'preview.journey',
     area: 'preview',
     intent: 'Click through the site as a visitor, and back',
