@@ -10,8 +10,12 @@ export const HELP_ARTICLE_ID = new RegExp(`^${SEGMENT}(?:\\.${SEGMENT})*$`);
 /** A section ID: lowercase words joined by hyphens (`existing-project`). */
 export const HELP_SECTION_ID = new RegExp(`^${SEGMENT}$`);
 
+/** The longest reference there can be, in characters. */
+export const HELP_REF_MAX = 200;
+
 /** `importing.wordpress#existing-project` (without `help:`) as its parts, or null when it isn't one. */
 export function parseHelpRef(ref: string): { article: string; section: string | null } | null {
+  if (ref.length > HELP_REF_MAX) return null;
   const hash = ref.indexOf('#');
   const article = hash < 0 ? ref : ref.slice(0, hash);
   const section = hash < 0 ? null : ref.slice(hash + 1);

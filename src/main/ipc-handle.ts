@@ -29,6 +29,11 @@ export interface IpcBoundary {
 export interface HandleOptions {
   /** Answer at once, also while the theme packs are being verified and when that failed: for requests that never reach a pack. */
   anytime?: boolean;
+  /**
+   * Answer outside the project open as it is asked (`admit`): for requests that are never the project's, so what they
+   * start (a thread, a timer) and leave running never holds on to it.
+   */
+  deviceOnly?: boolean;
   /** Load on first use after pack verification. Finish synchronously at dispatch, once the sender is checked again. */
   prepare?: () => Promise<() => void> | undefined;
 }
@@ -44,7 +49,7 @@ export function createHandle({ ipcMain, authorize, after, trace, traced, quiet, 
   return function handle<C extends IpcChannel>(
     channel: C,
     fn: NoInfer<IpcHandler<C>>,
-    { anytime = false, prepare }: HandleOptions = {}
+    { anytime = false, deviceOnly = false, prepare }: HandleOptions = {}
   ): void {
     ipcMain.handle(channel, (event, ...sent: unknown[]) => {
       const again = () => authorize(event);
@@ -58,7 +63,7 @@ export function createHandle({ ipcMain, authorize, after, trace, traced, quiet, 
       try {
         // Checked before anything of it runs, and before it waits for the packs: a refusal answers at once.
         const args = checkIpcArgs(channel, sent);
-        const within = admit?.();
+        const within = deviceOnly ? undefined : admit?.();
         const run = within ? () => within(() => fn(...args)) : () => fn(...args);
         answer = anytime
           ? run()

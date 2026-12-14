@@ -6,7 +6,8 @@
  * page (projects:recentPicture) from the app's own store of them, without checking it against the project or its theme.
  * A siteorigin:// link can arrive at app start, and a link held unanswered would drop every link after it, so its answer
  * (app:answerDeepLink, #4578) never waits either; it reaches no pack. Welcome showing (app:welcomeShown, #5138) starts
- * a theme catalogue check without waiting on it, and reaches no pack.
+ * a theme catalogue check without waiting on it, and reaches no pack. Studio Help (help:*, #5805) reads only the app's own
+ * documentation.
  */
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
@@ -42,7 +43,7 @@ function channels(): Map<string, boolean> {
 }
 
 describe('requests answered before the theme packs are verified', () => {
-  it('are exactly the failure screens’, Welcome’s, the menu button’s and a deep link’s answer, none of which reaches a pack', () => {
+  it('are exactly the failure screens’, Welcome’s, Studio Help’s, the menu button’s and a deep link’s answer, none of which reaches a pack', () => {
     const all = channels();
     expect(all.size).toBeGreaterThan(50);
     expect(
@@ -58,6 +59,10 @@ describe('requests answered before the theme packs are verified', () => {
       'app:openExternal',
       'app:quit',
       'app:welcomeShown',
+      'help:cancelSearch',
+      'help:list',
+      'help:read',
+      'help:search',
       'menu:popup',
       'project:feed',
       'project:snapshot',

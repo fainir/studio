@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyHelpPath, parseHelpArticle, parseHelpRef } from '@shared/help-docs/article';
 import { HELP_DESTINATIONS } from '@shared/help-docs/destinations';
+import { HELP_REF_MAX } from '@shared/help-docs/ref';
 import WORDPRESS from './fixtures/help-docs/wordpress.md?raw';
 
 const FILE = 'en/importing/wordpress.md';
@@ -158,6 +159,17 @@ describe('a Help article', () => {
   it('leaves a draft out without checking its body', () => {
     const draft = parseHelpArticle('en/test.md', article('# Anything <b>goes</b>', 'id: Not Valid\ndraft: true'));
     expect(draft).toEqual({ article: null, draft: true, problems: [] });
+  });
+
+  it('refuses an article or section whose reference would be too long to open', () => {
+    const meta = (id: string) => `id: ${id}\ntitle: T\nsummary: s`;
+    const section = (id: string) => `Text.\n\n## A section {#${id}}\n\nText.`;
+    const longest = 'a'.repeat(HELP_REF_MAX - 'setup#'.length);
+    const { article: kept } = parseHelpArticle('en/a.md', article(section(longest), meta('setup')));
+    expect(kept?.sections.map((s) => parseHelpRef(s.ref)?.section)).toEqual([null, longest]);
+    expect(problems(article(section(`${longest}a`), meta('setup')))).toEqual([expect.stringMatching(/^\d+:1 section ID "a+" is too long/)]);
+    expect(problems(article('Text.', meta('a'.repeat(HELP_REF_MAX))))).toEqual([]);
+    expect(problems(article('Text.', meta('a'.repeat(HELP_REF_MAX + 1))))).toEqual(['2:1 "id" must be at most 200 characters']);
   });
 
   it('reports malformed metadata where it is', () => {

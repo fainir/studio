@@ -179,10 +179,12 @@ const isArticle = (a: unknown) =>
 const PART_SHAPES: Record<HelpPart, (v: unknown) => boolean> = {
   catalogue: (v) =>
     isRecord(v) && Array.isArray(v.sections) && v.sections.every((e) => isRecord(e) && isString(e.ref) && isString(e.article)),
+  // Every article is written in English first: content without it is damaged, not an empty Help.
   content: (v) =>
     isRecord(v) &&
     Array.isArray(v.locales) &&
-    v.locales.every((l) => isRecord(l) && isEditorLocale(l.locale) && Array.isArray(l.articles) && l.articles.every(isArticle)),
+    v.locales.every((l) => isRecord(l) && isEditorLocale(l.locale) && Array.isArray(l.articles) && l.articles.every(isArticle)) &&
+    v.locales.some((l) => (l as { locale: EditorLocale }).locale === BASE),
   index: (v) => {
     if (!isRecord(v) || !arrays(v, ['docs', 'terms', 'postings', 'forms', 'formTerms', 'labels', 'labelDocs'])) return false;
     const [docs, terms, postings, forms, formTerms, labels, labelDocs] = [

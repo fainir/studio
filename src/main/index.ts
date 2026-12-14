@@ -200,7 +200,10 @@ import { RELAY_URL_ENV } from '@shared/live/relay-url';
 import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter, testLocal } from '@agent/local';
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
-import { runThreadTask, stopThreadPool, trimThreadPool } from './thread-client';
+import { runThreadTask, spawnTaskThread, stopThreadPool, trimThreadPool } from './thread-client';
+import { createHelpRequests } from './help/requests';
+import { helpResourceDir } from './help/resources';
+import { createHelpService } from './help/service';
 import { setDeployFileRunner } from './hosting/publish';
 import { componentSources, packagesUsed, projectTokenVars } from './codecheck';
 import { checkSvelteSource, codeContractNames, codePropsTaken, useCompileWorkers } from './codecheck-offload';
@@ -465,6 +468,15 @@ const appClipboard = new AppClipboard(() => readWebflowClipboard(clipboard).then
 const pastedImages = new PastedImages();
 /** The stock photo search (#5205): what it found, and the credits of photos downloaded and not yet imported. */
 const stockPhotos = new StockPhotos();
+/**
+ * Studio Help (#5805): the one service everything that lists, reads or searches Help asks, the editor and the assistant
+ * alike, over the Help installed with the app. Making it reads and starts nothing.
+ */
+const help = createHelpService({
+  resources: { dir: helpResourceDir(app.getAppPath()), appVersion: app.getVersion() },
+  spawn: spawnTaskThread
+});
+const helpRequests = createHelpRequests(help);
 // Theme releases are read and hashed on the task threads, not the main process's event loop (#4289).
 usePackThreads({ run: runThreadTask, trim: trimThreadPool });
 /**
@@ -2147,7 +2159,7 @@ function isEditorUrl(url: string): boolean {
 /**
  * Answer the editor's requests on a channel of the IPC contract (ipc-handle.ts). A request made while the theme packs
  * are still being verified waits for them and is authorized again; `anytime` is for the few that never reach a pack (the
- * failure screens' Quit, build details and links, and what Welcome shows: the recent projects, and the open project, of
+ * failure screens' Quit, build details and links, Studio Help, and what Welcome shows: the recent projects, and the open project, of
  * which there is none until a request that waited has opened one), which answer at once, and also when verification
  * failed.
  */
@@ -2162,7 +2174,7 @@ const handle = createHandle({
   trace,
   traced,
   // The requests made so often that tracing each would crowd out the steps around them.
-  quiet: new Set(['live:presence', 'remote:presence', 'live:cursor', 'remote:cursor', 'menu:popup']),
+  quiet: new Set(['live:presence', 'remote:presence', 'live:cursor', 'remote:cursor', 'menu:popup', 'help:search', 'help:cancelSearch']),
   // The conversation open as a request is made: what it saves is that conversation's, however long it takes (#5168).
   admit: () => {
     const session = controller.session;
@@ -2284,6 +2296,11 @@ function registerIpc() {
     return shell.openPath(dir);
   });
   handle('app:quit', () => app.quit(), { anytime: true });
+  // Studio Help (#5805): the app's own documentation, never the project's, and read before any theme is verified.
+  handle('help:list', (locale) => helpRequests.list(locale), { anytime: true, deviceOnly: true });
+  handle('help:read', (ref, locale) => helpRequests.read(ref, locale), { anytime: true, deviceOnly: true });
+  handle('help:search', (request) => helpRequests.search(request), { anytime: true, deviceOnly: true });
+  handle('help:cancelSearch', (requestId) => helpRequests.cancelSearch(requestId), { anytime: true, deviceOnly: true });
   handle('packs:preview', (packId: unknown, file: unknown, release: unknown) => packPreview(packId, file, release));
   // My themes: install a theme from its .sopack file, and remove one.
   handle('packs:installFile', async () => {
@@ -4819,6 +4836,8 @@ async function createWindow() {
     dictationService?.release();
     // Nor is anyone left to stop the startup chat's run, which would keep asking its model (#5337).
     startupChat.stop();
+    // So do its Help searches (#5805).
+    helpRequests.releaseAll();
     // So does the New project form's hold on the website tools set up while it was open (#4393).
     controller.releaseWebsiteTools();
     if (!self.webContents.isDestroyed()) self.webContents.setIgnoreMenuShortcuts(false);
@@ -4887,6 +4906,8 @@ async function createWindow() {
     dictationService?.release();
     // And the startup chat's run it could stop: the new page reads the conversation as it was left (#5337).
     startupChat.stop();
+    // And its Help searches: none holds up the new page's (#5805).
+    helpRequests.releaseAll();
     // And its New project form, which never closed as such (#4393): the website tools set up for it stop.
     controller.releaseWebsiteTools();
     // A new page is the editor again, however it was loaded: any failure before it is over. The recovery screen is not.
@@ -4921,6 +4942,8 @@ async function createWindow() {
     dictationService?.release();
     // So does the startup chat's run, which nobody is left to stop, also while macOS keeps the app open (#5337).
     startupChat.stop();
+    // So do its Help searches (#5805).
+    helpRequests.releaseAll();
     // So does the New project form's hold on the website tools set up while it was open (#4393).
     controller.releaseWebsiteTools();
     // Nobody is left to release the images it pasted or was downloading.
@@ -5929,6 +5952,7 @@ app.on('will-quit', () => {
   compileWorkers.stop();
   // Task threads end with the app's process; stopping them first settles every task still waiting on one.
   stopThreadPool();
+  help.stop();
   stopPhotoDecoders();
   stopPostReads();
   // A model download keeps what it has, for Resume next time; the dictation engine ends.

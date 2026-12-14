@@ -1,10 +1,12 @@
 /**
  * Studio Help compiled from the test articles (tests/unit/fixtures/help-docs) and an Arabic translation of one of them,
- * with each part as the JSON text a build installs (help-service.test.ts, help-service-threads.test.ts).
+ * and the files a build installs it as (help-service.test.ts, help-service-threads.test.ts, help-requests.test.ts).
  */
 import { compileHelp } from '@shared/help-docs/bundle';
 import { readHelpCorpus } from '@shared/help-docs/corpus';
+import { HELP_MANIFEST_FILE, HELP_PART_FILES, packHelp, type HelpPart } from '@shared/help-docs/package';
 import type { HelpBundle } from '@shared/help-docs/types';
+import { sha256Hex } from '@shared/sha256';
 import WORDPRESS from '../fixtures/help-docs/wordpress.md?raw';
 import VERSIONS from '../fixtures/help-docs/versions.md?raw';
 import BACKUPS from '../fixtures/help-docs/backups.md?raw';
@@ -37,9 +39,20 @@ function compile(): HelpBundle {
 
 export const HELP_BUNDLE = compile();
 
-/** Each part's JSON text. */
-export const HELP_FILES = {
-  catalogue: JSON.stringify(HELP_BUNDLE.catalogue),
-  content: JSON.stringify(HELP_BUNDLE.content),
-  index: JSON.stringify(HELP_BUNDLE.index)
-};
+/** The Studio version the test Help is packed for. */
+export const HELP_VERSION = '1.0.0';
+
+/**
+ * The test Help's files by name, as a build installs them. A part given in `parts` is written as that text instead, under
+ * a manifest that names it as it is: data a build got wrong, rather than a file changed since.
+ */
+export function helpFiles(parts: Partial<Record<HelpPart, string>> = {}): Record<string, string> {
+  const { manifest, files } = packHelp(HELP_BUNDLE, HELP_VERSION);
+  const out = Object.fromEntries(files.map((f) => [f.file, f.text]));
+  const named = structuredClone(manifest);
+  for (const [part, text] of Object.entries(parts) as Array<[HelpPart, string]>) {
+    out[HELP_PART_FILES[part]] = text;
+    named.files[part] = { ...named.files[part], sha256: sha256Hex(text), bytes: Buffer.byteLength(text) };
+  }
+  return { ...out, [HELP_MANIFEST_FILE]: JSON.stringify(named) };
+}

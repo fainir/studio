@@ -1,9 +1,9 @@
 /**
- * Studio Help for the main process (#5803): the one service Help and both assistants share, given where the compiled
- * bundle is (engine.ts HelpResources) and how to start a task thread.
+ * Studio Help for the main process (#5803): the one service Help and both assistants share, given the installed Help
+ * (resources.ts) and how to start a task thread.
  *
- * - **Listing and reading** read the compiled content alone, each time, and keep nothing: no index, tokenizer or
- *   thread, so browsing Help or showing an old citation costs a file read and nothing more.
+ * - **Listing and reading** open the installed content alone, each time, and keep nothing: no index, tokenizer or
+ *   thread, so browsing Help or showing an old citation costs its manifest and content read and checked, no more.
  * - **Searching** happens on a task thread of Help's own (a one-thread pool, apart from the app's shared one, so no
  *   other work keeps it alive), started by the first search that has a word in it. That thread loads the index once
  *   and answers every search after it. It ends `HELP_SEARCH_IDLE_MS` after its last search has finished, a search before
@@ -18,12 +18,12 @@
  *   starts clean, and loads again.
  */
 import { addAbortListener } from 'node:events';
-import { readFile } from 'node:fs/promises';
 import type { EditorLocale } from '@shared/i18n/locales';
 import { listHelpSections, readHelpSection } from '@shared/help-docs/reader';
 import type { HelpContent, HelpReadResult, HelpSearchHit, HelpSearchQuery, HelpSectionSummary } from '@shared/help-docs/types';
 import { createThreadPool, type ThreadHandle } from '../thread-pool';
-import type { HelpResources, HelpSearchInput, HelpTextReader } from './engine';
+import type { HelpSearchInput } from './engine';
+import { openHelpContent, type HelpResources, type HelpTextReader } from './resources';
 
 /** How long Help's search thread, and everything it has loaded, outlives its last search. */
 export const HELP_SEARCH_IDLE_MS = 180_000;
@@ -101,8 +101,7 @@ interface Entry {
 }
 
 export function createHelpService(opts: HelpServiceOptions): HelpService {
-  const resources: HelpResources = { catalogue: opts.resources.catalogue, content: opts.resources.content, index: opts.resources.index };
-  const readText = opts.readText ?? ((path: string) => readFile(path, 'utf8'));
+  const resources: HelpResources = { dir: opts.resources.dir, appVersion: opts.resources.appVersion };
   const queueLimit = opts.queueLimit ?? HELP_SEARCH_QUEUE_LIMIT;
   const pool = createThreadPool(opts.spawn, { size: 1, idleMs: opts.idleMs ?? HELP_SEARCH_IDLE_MS });
   const waiting: Entry[] = [];
@@ -174,32 +173,16 @@ export function createHelpService(opts: HelpServiceOptions): HelpService {
 
   const content = async (): Promise<HelpContent> => {
     if (stopped) throw stoppedError();
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(await readText(resources.content));
-    } catch {
-      throw new HelpServiceError('unavailable', 'Help could not be read.');
-    }
-    // Every article is written in English first: content without it is damaged, not empty.
-    const locales = (parsed as Partial<HelpContent> | null)?.locales;
-    if (!Array.isArray(locales) || !locales.some((l: unknown) => (l as { locale?: unknown } | null)?.locale === 'en'))
-      throw new HelpServiceError('unavailable', 'Help is not in a form this version can read.');
-    return parsed as HelpContent;
-  };
-
-  /** `use` on the content, any failure of a damaged bundle's answered as Help being unavailable. */
-  const withContent = async <T>(use: (content: HelpContent) => T): Promise<T> => {
-    const parsed = await content();
-    try {
-      return use(parsed);
-    } catch {
-      throw new HelpServiceError('unavailable', 'Help is not in a form this version can read.');
-    }
+    const opened = await openHelpContent(resources.dir, resources.appVersion, opts.readText);
+    // Stopped while it was read: nothing is answered after that.
+    if (stopped) throw stoppedError();
+    if (opened.status !== 'ok') throw new HelpServiceError('unavailable', 'Help could not be read.');
+    return opened.value.content;
   };
 
   return {
-    list: (locale) => withContent((c) => listHelpSections(c, locale)),
-    read: (ref, locale) => withContent((c) => readHelpSection(c, ref, locale)),
+    list: async (locale) => listHelpSections(await content(), locale),
+    read: async (ref, locale) => readHelpSection(await content(), ref, locale),
     search(query, { signal } = {}) {
       // Read once, before anything else, so nothing of the caller's runs after the checks below.
       const { text, locale, limit } = query;

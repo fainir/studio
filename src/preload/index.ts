@@ -99,6 +99,7 @@ const api: BuilderApi = {
   app: { ...bridge.namespace('app'), releaseMemory: () => releaseGate.release() },
   edit: bridge.namespace('edit'),
   figma: bridge.namespace('figma'),
+  help: bridge.namespace('help'),
   dialogs: { ...bridge.namespace('dialogs'), chooseImages: async () => [] },
   projects: {
     ...projects,

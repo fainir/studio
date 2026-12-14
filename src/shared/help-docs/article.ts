@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { isHelpDestination, type HelpDestination } from './destinations';
 import { isEditorLocale, type EditorLocale } from '../i18n/locales';
 import { externalLink } from '../links';
-import { HELP_ARTICLE_ID, HELP_SECTION_ID, parseHelpRef } from './ref';
+import { HELP_ARTICLE_ID, HELP_REF_MAX, HELP_SECTION_ID, parseHelpRef } from './ref';
 
 export { HELP_ARTICLE_ID, HELP_SECTION_ID, parseHelpRef };
 
@@ -93,7 +93,10 @@ export function classifyHelpPath(path: string): HelpPath {
 }
 
 const METADATA = z.strictObject({
-  id: z.string().regex(HELP_ARTICLE_ID, 'must be lowercase words joined by hyphens, in dot-separated parts, like importing.wordpress'),
+  id: z
+    .string()
+    .max(HELP_REF_MAX, `must be at most ${HELP_REF_MAX} characters`)
+    .regex(HELP_ARTICLE_ID, 'must be lowercase words joined by hyphens, in dot-separated parts, like importing.wordpress'),
   title: z.string().trim().min(1, 'must not be empty'),
   summary: z.string().trim().min(1, 'must not be empty').max(HELP_SUMMARY_MAX, `must be at most ${HELP_SUMMARY_MAX} characters`),
   aliases: z.array(z.string().trim().min(1, 'must not be empty')).optional(),
@@ -292,6 +295,8 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
       else if (parts.id === undefined) report(n, `section "${heading}" needs an ID, like ## ${heading} {#${slug(heading)}}`);
       else if (!HELP_SECTION_ID.test(parts.id))
         report(n, `section ID "${parts.id}" must be lowercase words joined by hyphens, like existing-project`);
+      else if (parseHelpRef(`${id}#${parts.id}`) === null)
+        report(n, `section ID "${parts.id}" is too long: with the article's ID it must be at most ${HELP_REF_MAX - 1} characters`);
       else if (!heading) report(n, `section "${parts.id}" has an ID but no heading text`);
       else if (ids.has(parts.id)) report(n, `section ID "${parts.id}" is already used on line ${ids.get(parts.id)}`);
       else sectionId = parts.id;

@@ -15,8 +15,10 @@
  * `anything` here.
  */
 import type { BuilderApi, BuilderTestApi } from './api';
+import { parseHelpRef } from './help-docs/ref';
+import { HELP_QUERY_MAX, HELP_SEARCH_LIMIT } from './help-docs/types';
 import { localContextWindow } from './local';
-import { EDITOR_LANGUAGES } from './i18n/locales';
+import { EDITOR_LANGUAGES, EDITOR_LOCALES, type EditorLocale } from './i18n/locales';
 import { STOCK_ORIENTATIONS } from './stock-photos';
 import { VIEW_AS_ROLES } from './view-as';
 
@@ -370,6 +372,27 @@ const createProject = shape({
   // Checked in full by the controller (readStartupBrief), which refuses the project for one it can't keep.
   startupBrief: opt(obj)
 });
+/** One of the editor's locales (EditorLocale). */
+const editorLocale = oneOf<EditorLocale[]>(...EDITOR_LOCALES.map((l) => l.code));
+/** A Help section by its reference, never a path or an address (help-docs/ref.ts): which section has it is main's to say. */
+const helpRef = arg('a Help section reference', (v): v is string => typeof v === 'string' && parseHelpRef(v) !== null);
+/** The editor's ID for a Help search. */
+const helpRequestId = arg('an ID of 1 to 100 characters', (v): v is string => typeof v === 'string' && v.length >= 1 && v.length <= 100);
+/** A Help search (HelpSearchRequest). */
+const helpSearch = shape({
+  requestId: helpRequestId,
+  text: arg(
+    `text of 1 to ${HELP_QUERY_MAX} characters, not blank`,
+    (v): v is string => typeof v === 'string' && v.length <= HELP_QUERY_MAX && v.trim() !== ''
+  ),
+  locale: editorLocale,
+  limit: opt(
+    arg(
+      `a whole number from 1 to ${HELP_SEARCH_LIMIT}`,
+      (v): v is number => Number.isSafeInteger(v) && (v as number) >= 1 && (v as number) <= HELP_SEARCH_LIMIT
+    )
+  )
+});
 /** A dictation model's quality tier (DictationTier). */
 const dictationTier = oneOf('fast', 'balanced', 'best');
 /** A Shopify store as the Shopify settings name it (ShopifyDraft). */
@@ -511,6 +534,11 @@ export const IPC = {
   'dialogs:chooseTableFile': ch('dialogs.chooseTableFile'),
   'dialogs:chooseFigmaFile': ch('dialogs.chooseFigmaFile'),
   'dialogs:chooseTokenFile': ch('dialogs.chooseTokenFile'),
+  // Studio Help (#5805): the installed documentation, read and searched on this computer with or without a project open.
+  'help:list': ch('help.list', editorLocale),
+  'help:read': ch('help.read', helpRef, editorLocale),
+  'help:search': ch('help.search', helpSearch),
+  'help:cancelSearch': ch('help.cancelSearch', helpRequestId),
   'figma:tokenStatus': ch('figma.tokenStatus'),
   'figma:setToken': ch('figma.setToken', nullable(str)),
   'figma:fetchFrame': ch('figma.fetchFrame', str, nullable(str), opt(str)),

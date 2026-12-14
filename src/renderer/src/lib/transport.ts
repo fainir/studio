@@ -8,7 +8,7 @@ import { perfHanded, perfMark } from './perf';
  * `api` throughout; this routes each call when it is made, so a module that kept `api.project` or one of its methods
  * reaches whichever project is shown now.
  *
- * What is this computer's stays its own in either case: the app, its settings and AI keys, text-field Undo, the
+ * What is this computer's stays its own in either case: the app, its settings and AI keys, its Help, text-field Undo, the
  * menus, keys and appearance, and dictation. What is the project's (`projects`, `project`, `ai`, `live`, `notes`) goes to the remote project
  * while one is shown, and there only what the remote shell answers is ever done: a method it does not answer is
  * refused, never passed to this computer's own project by mistake.
@@ -18,7 +18,7 @@ import { perfHanded, perfMark } from './perf';
 const PROJECT_NAMESPACES = ['projects', 'project', 'ai', 'live', 'notes'] as const;
 type ProjectNamespace = (typeof PROJECT_NAMESPACES)[number];
 /** Every namespace of the API. */
-const NAMESPACES = ['app', 'edit', 'dialogs', 'figma', 'dictation', ...PROJECT_NAMESPACES, 'remote'] as const;
+const NAMESPACES = ['app', 'edit', 'dialogs', 'figma', 'help', 'dictation', ...PROJECT_NAMESPACES, 'remote'] as const;
 type Namespace = (typeof NAMESPACES)[number];
 
 /**

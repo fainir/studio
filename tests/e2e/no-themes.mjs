@@ -4,9 +4,11 @@
 // themes (#5148), and New project says a theme is needed and
 // installs the first one from a theme file. Installing the first theme and removing the last update every open
 // surface at once, and a project whose theme has gone opens read-only, Site styles saying why, until it is back.
+// Studio Help (#5805) answers throughout: on that first Welcome, with AI off, and with the project open either way.
 // The launch leaves out the committed releases (SITEORIGIN_SKIP_BUNDLED_PACKS); theme-packs.mjs is the control.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { answerChoosers, createProject, eventually, launch, scratch, showRightPanel, step } from './harness.mjs';
 
@@ -27,6 +29,57 @@ const { app, win, errors } = await launch(WORK, { SITEORIGIN_SKIP_BUNDLED_PACKS:
 const installed = () => win.evaluate(async () => (await window.builder.app.catalogue()).packs.map((p) => p.id));
 assert.deepEqual(await installed(), [], 'no theme is loaded');
 assert.deepEqual(await win.evaluate(async () => (await window.builder.app.catalogue()).refused), [], 'no theme is reported missing');
+/** Looked for in Help and found nowhere: nor, at the end, in anything the app wrote. */
+const UNMATCHED = 'zxqvbnm';
+/** Studio Help (#5805) lists, reads and searches here, as anywhere, and leaves the project, chats and view as they were. */
+async function checkHelp(where) {
+  const state = () =>
+    win.evaluate(async () => {
+      const snapshot = await window.builder.project.snapshot();
+      return {
+        project: snapshot && [snapshot.workspaceKey, snapshot.state.revision, !!snapshot.readOnly],
+        chats: snapshot && (await window.builder.ai.conversations()),
+        welcomeChat: await window.builder.ai.startupChatState(),
+        panels: [...document.querySelectorAll('[data-rail][aria-pressed="true"]')].map((b) => b.dataset.rail),
+        chosen: [...document.querySelectorAll('[aria-current], [aria-selected="true"]')].map((e) => e.textContent),
+        welcome: !!document.querySelector('.welcome')
+      };
+    });
+  const before = await state();
+  const r = await win.evaluate(async (unmatched) => {
+    const { help } = window.builder;
+    // Given up as soon as it is asked, and its ID used again for another.
+    const requestId = crypto.randomUUID();
+    const dropped = help.search({ requestId, text: 'saved versions', locale: 'en' });
+    const gaveUp = await help.cancelSearch(requestId);
+    const list = await help.list('en');
+    const read = await help.read('importing.wordpress#existing-project', 'ar');
+    const gone = await help.read('importing.wordpress#gone', 'en');
+    const found = await help.search({ requestId, text: 'import wordpress', locale: 'en' });
+    const none = await help.search({ requestId: crypto.randomUUID(), text: unmatched, locale: 'en' });
+    const refused = await help.read('../../package.json', 'en').catch((e) => String(e));
+    return { gaveUp, dropped: await dropped, list, read, gone, found, none, refused };
+  }, UNMATCHED);
+  assert.deepEqual([r.gaveUp, r.dropped], [true, { status: 'cancelled' }], `${where}: a search given up has no hits`);
+  assert.ok(
+    r.list.sections?.some((s) => s.ref === 'importing.wordpress#existing-project'),
+    `${where}: Help lists its sections`
+  );
+  assert.equal(r.read.section?.ref, 'importing.wordpress#existing-project', `${where}: a section opens`);
+  assert.equal(r.gone.status, 'missing', `${where}: a section that isn't there says so`);
+  assert.ok(
+    r.found.hits?.some((h) => h.article === 'importing.wordpress'),
+    `${where}: a search finds the article: ${JSON.stringify(r.found)}`
+  );
+  assert.deepEqual(r.none, { status: 'ok', hits: [] }, `${where}: a search with no match finds none`);
+  assert.match(r.refused, /was refused/, `${where}: a path is no section`);
+  assert.deepEqual(await state(), before, `${where}: nothing else changed`);
+}
+await checkHelp('Welcome with no theme or AI provider');
+await win.evaluate(() => window.builder.app.setSettings({ ai: { enabled: false } }));
+assert.equal((await win.evaluate(() => window.builder.app.getSettings())).ai.enabled, false, 'AI is off');
+await checkHelp('Welcome with AI off');
+await win.evaluate(() => window.builder.app.setSettings({ ai: { enabled: true } }));
 const hero = win.locator('.welcome-hero');
 await hero.waitFor();
 assert.equal(await win.locator('.welcome-packs').count(), 0, 'Welcome lists no theme that could not be loaded');
@@ -140,6 +193,7 @@ assert.equal((await win.evaluate(() => window.builder.app.installTheme())).ok, t
 const parentDir = join(WORK, 'sites');
 await createProject(win, { name: 'Studio Site', parentDir, themeId: 'studio', starter: 'blank' });
 const dir = join(parentDir, 'studio-site');
+await checkHelp('a project open to edit');
 // The open project's theme is never removed from under it.
 assert.equal((await win.evaluate(() => window.builder.app.removeTheme('studio'))).ok, false, 'the open project’s theme stays');
 await win.evaluate(() => window.builder.projects.close());
@@ -151,6 +205,7 @@ assert.ok(opened.ok, `the project opens: ${JSON.stringify(opened)}`);
 await win.waitForSelector('.editor');
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 assert.match((await snapshot())?.readOnly?.reason ?? '', /is not installed/, 'it is open read-only for want of its theme');
+await checkHelp('a project open read-only');
 await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').getByText('This site’s theme isn’t installed', { exact: false }).waitFor();
 await showRightPanel(win, 'inspect');
@@ -179,5 +234,17 @@ await eventually(async () => assert.equal((await snapshot())?.readOnly ?? null, 
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();
+step('what was looked for in Help was written nowhere: no trace, setting, log or project file has it');
+const kept = readdirSync(WORK, { recursive: true, withFileTypes: true })
+  .filter((e) => e.isFile() && !join(e.parentPath, e.name).includes('node_modules'))
+  .map((e) => join(e.parentPath, e.name));
+assert.ok(
+  kept.some((f) => /trace-.*\.log$/.test(f)),
+  'this launch was traced'
+);
+assert.deepEqual(
+  kept.filter((f) => readFileSync(f).includes(UNMATCHED)),
+  []
+);
 cleanup();
 console.log('\nno-themes: passed');
