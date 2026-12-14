@@ -492,9 +492,9 @@ describe('applying imported tokens', () => {
     const again = previewStylePreset(s, read(file, s).styles);
     expect(again.changed).toBe(false);
     const action = again.reused.find((x) => x.id.startsWith('color.'));
-    const inset = again.reused.find((x) => x.id.startsWith('spacing.'));
+    const inset = again.reused.find((x) => x.id.startsWith('space.'));
     expect(action).toEqual({ id: 'color.custom-action-2', label: 'Action 2', savedLabel: 'Action' });
-    expect(inset).toEqual({ id: 'spacing.custom-inset-2', label: 'Inset 2', savedLabel: 'Inset' });
+    expect(inset).toEqual({ id: 'space.custom-inset-2', label: 'Inset 2', savedLabel: 'Inset' });
     expect(reusedNote([action!])).toBe('Already here: “Action 2” (“Action” in the file).');
   });
 
