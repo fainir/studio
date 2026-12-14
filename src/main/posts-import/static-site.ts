@@ -15,7 +15,7 @@
  * has its own of. Nothing in the folder is changed, and nothing outside it is read.
  */
 import { promises as fs } from 'node:fs';
-import { basename, join, posix } from 'node:path';
+import { basename, extname, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { decodeEntities } from '@shared/html-entities';
 import { NOT_FOUND_DEFAULTS } from '@shared/not-found';
@@ -25,7 +25,7 @@ import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
 import { readContained, readContainedHead } from './files';
 import { folderLookup, SITE_ZIP_WORDING, type PictureLookup } from './pictures';
-import { linkedFileFormat, pathExtension } from './file-formats';
+import { formatOfExtension, pathExtension } from './file-formats';
 import { brandTokenEntries, mergeCssDeclarations, readCssDeclarations, type CssDeclarations } from './css-tokens';
 import {
   MAX_EXPORT_BYTES,
@@ -47,6 +47,8 @@ import { importedPageLink, linkNotes, pageLink, reportNotes, splitHref } from '.
 const PAGE = /\.html?$/i;
 /** A folder's own page, as a web server finds it at the folder's address. */
 const INDEX = /^index\.html?$/i;
+/** An address that names a folder: one ending in a slash, \`.\` or \`..\`, or an empty one. */
+const FOLDER_ADDRESS = /(?:^|\/)(?:\.\.?)?$/;
 /** The most folders deep, below the site's top, that pages are looked for. */
 const MAX_DEPTH = 8;
 /** The most files and folders looked through: a folder with more is no hand-made site, and is read only so far. */
@@ -57,6 +59,8 @@ const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_SITE_FILES = 200;
 /** The most files a line of the review names. */
 const NAMED = 5;
+/** The most linked files the import doesn't convert that are each given a line of the review. */
+const MAX_UNKEPT = 50;
 /** Fonts and pictures a stylesheet uses, by their names' endings: the kinds Assets takes. */
 const FONT = /\.(?:woff2?|ttf|otf)$/i;
 const CSS_PICTURE = /\.(?:jpe?g|png|webp|gif|avif|svg)$/i;
@@ -65,6 +69,24 @@ const CSS_PICTURE = /\.(?:jpe?g|png|webp|gif|avif|svg)$/i;
 function named(files: readonly string[]): string {
   const shown = files.slice(0, NAMED).join(', ');
   return files.length > NAMED ? `${shown} and ${(files.length - NAMED).toLocaleString('en')} more` : shown;
+}
+
+/**
+ * The file of `files` an address names: the one spelled so, else the only one that differs from it in capitals or in how
+ * its accents are written, as a computer may list a name otherwise than a page writes it.
+ */
+function fileFinder(files: readonly string[]): (address: string) => string | undefined {
+  const fold = (rel: string) => rel.normalize('NFC').toLowerCase();
+  const exact = new Set(files);
+  const folded = new Map<string, string | null>();
+  for (const f of files) folded.set(fold(f), folded.has(fold(f)) ? null : f);
+  return (address) => (exact.has(address) ? address : (folded.get(fold(address)) ?? undefined));
+}
+
+/** Why a link to a file of the site that is none the import brings for a link isn't kept. */
+function noDownload(file: string): string {
+  const ext = extname(file).slice(1).toLowerCase();
+  return `the import makes no download from ${ext ? `a .${ext} file` : 'a file without an extension'}`;
 }
 
 /** A megabyte, as file sizes are said. */
@@ -709,6 +731,10 @@ export async function readStaticSite(
   const stylesheetRefsOf = new Map<string, Set<string>>();
   const scripts = new Set<string>();
   const brokenLinks = new Set<string>();
+  // The folder's files that aren't pages; and those a page links that the import doesn't convert (#5979), each with the
+  // pages linking it: they are there, so never said to be missing.
+  const fileAt = fileFinder(found.others);
+  const unkept = new Map<string, Set<string>>();
   let total = 0;
 
   /** The page an address leads to from folder `dir`, by its key, or undefined when the folder has none there. */
@@ -717,7 +743,7 @@ export async function readStaticSite(
     if (!segs) return undefined;
     const rel = segs.join('/').toLowerCase();
     // An address ending in a slash (or `.`, `..`) names a folder, whose own page it is.
-    const folder = !segs.length || /(?:^|\/)(?:\.\.?)?$/.test(path);
+    const folder = !segs.length || FOLDER_ADDRESS.test(path);
     if (!folder && byFile.has(rel)) return byFile.get(rel);
     if (byFolder.has(rel)) return byFolder.get(rel);
     return folder ? undefined : byStem.get(rel);
@@ -760,7 +786,7 @@ export async function readStaticSite(
       const b = isLocal(files.base) ? splitHref(files.base).path : '';
       const to = b ? within(f.dir, b) : null;
       if (to) {
-        const folder = !to.length || /(?:^|\/)(?:\.\.?)?$/.test(b);
+        const folder = !to.length || FOLDER_ADDRESS.test(b);
         dir = folder ? to : to.slice(0, -1);
         basePath = b;
       } else
@@ -805,11 +831,18 @@ export async function readStaticSite(
       if (!path) return importedPageLink(f.key, t, query, section, newTab, links);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
       const segs = within(dir, path);
-      if (segs?.length && linkedFileFormat(path))
+      // By the name the address decodes to, so one that escapes its dot or a \`#\` is told by its ending all the same.
+      if (segs?.length && formatOfExtension(extname(segs[segs.length - 1])))
         return { type: 'document', target: media.fileKey(`/${segs.join('/')}`), ...(newTab ? { newTab: true } : {}) };
       // One of the project's own pages, at that address (an import into a project that has it).
       const own = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
       if (own) return own;
+      const file = segs && !FOLDER_ADDRESS.test(path) ? fileAt(segs.join('/')) : undefined;
+      if (file) {
+        if (!unkept.has(file)) unkept.set(file, new Set());
+        unkept.get(file)!.add(f.rel);
+        return lost(t, `the file is in ${here}, but ${noDownload(file)}.`);
+      }
       brokenLinks.add(t);
       if (!segs) return lost(t, `it leads outside ${lookup.place}.`);
       const ext = pathExtension(path);
@@ -880,11 +913,20 @@ export async function readStaticSite(
     skipped.push(
       `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file ${here} doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its words are' : 'their words are'} kept without the link.`
     );
+  for (const [file, by] of [...unkept].slice(0, MAX_UNKEPT))
+    skipped.push(
+      `${file} is in ${here}, but the ${by.size === 1 ? 'link to it' : 'links to it'} on ${named([...by])} ${by.size === 1 ? 'was' : 'were'} not kept: ${noDownload(file)}.`
+    );
+  if (unkept.size > MAX_UNKEPT)
+    skipped.push(
+      `${plural(unkept.size - MAX_UNKEPT, 'more linked file is', 'more linked files are')} in ${here} too, and the links to them were not kept.`
+    );
   // What no page shows or links to, and no stylesheet uses, stays in the folder: named, so nothing is lost unseen.
   const used = new Set<string>([
     ...media.items.flatMap((m) => (m.path ? [posix.normalize(relativeTo(root, m.path))] : [])),
     ...siteFiles.used,
-    ...scripts
+    ...scripts,
+    ...unkept.keys()
   ]);
   const unused = found.others.filter((o) => !used.has(o));
   if (unused.length)
