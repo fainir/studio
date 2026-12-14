@@ -103,8 +103,8 @@ interface Opening {
   folder: { provider: string | null; sameDisk: boolean | null };
   /** How many of the backups recorded in the folder are there, as last looked at. */
   present: number;
-  /** The newest of those that has every file the site uses (BackupFile.lacking), as last looked at. */
-  complete: string | null;
+  /** The newest of those that has every file the site uses (BackupFile.lacking), and its folder, as last looked at. */
+  complete: { folder: string; name: string } | null;
   /** Saved or published since the last backup began, so one is owed (BackupRecord.pending holds it until one is recorded). */
   pending: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -244,7 +244,11 @@ export class ProjectBackups {
             failure: r.failure,
             pruneProblem: r.pruneProblem,
             lacking: files.at(-1)?.lacking ?? 0,
-            lastComplete: files.at(-1)?.lacking ? o.complete : null,
+            // Only one found in this folder, and still recorded there.
+            lastComplete:
+              files.at(-1)?.lacking && o.complete?.folder === r.folder && files.some((f) => f.name === o.complete!.name)
+                ? o.complete.name
+                : null,
             running: !!o.running
           }
         : null;
@@ -416,7 +420,7 @@ export class ProjectBackups {
     // Another folder by now: what was found is of the one before, and the look that change starts says the rest.
     if ((record?.folder ?? null) === folder) {
       o.present = present.n;
-      o.complete = present.complete;
+      o.complete = present.complete && folder !== null ? { folder, name: present.complete } : null;
       o.folder = facts;
     }
     return true;
@@ -439,7 +443,7 @@ export class ProjectBackups {
     if (this.current !== o) return;
     const copies = await this.deps.copies(o.session.dir).catch(() => o.copies);
     if (this.current !== o) return;
-    const was = { present: o.present, complete: o.complete, record: o.record, copies: JSON.stringify(o.copies), ...o.folder };
+    const was = { present: o.present, complete: o.complete?.name, record: o.record, copies: JSON.stringify(o.copies), ...o.folder };
     o.copies = copies;
     // While a backup is made too: the newest look is kept, the run's own after it (look).
     const looked = await this.look(o);
@@ -447,7 +451,7 @@ export class ProjectBackups {
       was.copies !== JSON.stringify(o.copies) ||
       (looked &&
         (was.present !== o.present ||
-          was.complete !== o.complete ||
+          was.complete !== o.complete?.name ||
           was.record !== o.record ||
           was.provider !== o.folder.provider ||
           was.sameDisk !== o.folder.sameDisk));
@@ -525,8 +529,9 @@ export class ProjectBackups {
     this.deps.broadcast();
     let result: BackupResult = { ok: true };
     let recorded = false;
-    /** How many files the site uses the backup made was made without. */
+    /** How many files the site uses the backup made was made without, and the newest backup in the folder that has them. */
     let lacking = 0;
+    let complete: string | null = null;
     try {
       // The folder may have become a link into the project since it was chosen: looked at again as the ZIP goes in.
       const outside = async () => {
@@ -571,7 +576,12 @@ export class ProjectBackups {
         );
       }
       if (abort.signal.aborted) result = { ok: false, message: CALLED_OFF };
-      else lacking = file.lacking ?? 0;
+      else if (file.lacking) {
+        lacking = file.lacking;
+        // The one that has them all, as the folder holds it now that older ones are gone (pruneBackups keeps it).
+        const now = await this.deps.store.get(o.key).catch(() => null);
+        complete = now ? (await countPresent(now, folder)).complete : null;
+      }
     } catch (e) {
       if (abort.signal.aborted || this.current !== o || (e instanceof Error && e.message === CALLED_OFF))
         result = { ok: false, message: CALLED_OFF };
@@ -607,8 +617,7 @@ export class ProjectBackups {
     // The folder looked at again: a drive gone since, or another one in its place, isn't counted as before.
     await this.look(o);
     if (this.current !== o) return result;
-    // Said with the backup that has them all, as the folder holds it now (pruneBackups keeps it).
-    if (result.ok && lacking) result = { ok: true, warning: lackingNote(lacking, o.complete) };
+    if (result.ok && lacking) result = { ok: true, warning: lackingNote(lacking, complete) };
     this.schedule(o);
     this.deps.broadcast();
     return result;

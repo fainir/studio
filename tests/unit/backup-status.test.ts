@@ -318,6 +318,7 @@ describe('what the status says', () => {
     });
     const failed = backupSummary(status({ automatic: { ...lacking, failure: { message: 'The drive is full.', at: 0 } } }));
     expect(failed.tone).toBe('danger');
+    expect(failed.detail).toMatch(/^The drive is full\. The last backup was made /);
     expect(failed.detail).not.toContain('last good backup');
     expect(failed.detail).toContain(
       'The last backup that has every file, storefront-backup-2026-12-09T09-00-00Z-def456.zip, is kept as well'

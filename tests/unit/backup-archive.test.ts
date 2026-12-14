@@ -517,6 +517,9 @@ describe('keeping the number of backups set', () => {
     // Kept anyway when it is among the newest: not one more besides.
     const files = [put(folder, 'h1.zip', 1), put(folder, 'h2.zip', 2), lacking(put(folder, 'h3.zip', 3))];
     expect((await pruneBackups(folder, files, 2)).files.map((f) => f.name)).toEqual(['h2.zip', 'h3.zip']);
+    // With more kept, the same: past the newest two that both lack them.
+    const more = [put(folder, 'i1.zip', 1), put(folder, 'i2.zip', 2), lacking(put(folder, 'i3.zip', 3)), lacking(put(folder, 'i4.zip', 4))];
+    expect((await pruneBackups(folder, more, 2)).files.map((f) => f.name)).toEqual(['i2.zip', 'i3.zip', 'i4.zip']);
   });
 
   it('takes the last recorded as the newest, whatever the clock or its name says', async () => {
