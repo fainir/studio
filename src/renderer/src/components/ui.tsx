@@ -4205,8 +4205,13 @@ export function Toasts() {
             const handOff = () => {
               if (!document.activeElement || document.activeElement === document.body) focusOn(at);
             };
-            if (held) addEventListener('keyup', handOff, { once: true, capture: true });
-            else handOff();
+            if (!held) return handOff();
+            const letGo = (up: KeyboardEvent) => {
+              if (up.key !== 'Enter') return;
+              removeEventListener('keyup', letGo, true);
+              handOff();
+            };
+            addEventListener('keyup', letGo, true);
           }}
         >
           {t.action!.label}

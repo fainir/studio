@@ -433,38 +433,36 @@ describe('the personal library on disk', () => {
     const card = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
     const file = join(root, `${card.id}.card.json`);
     const rmFile = fsp.rm.bind(fsp);
-    /** The card's removal fails, after it has gone when `gone`, as a folder that can't be flushed makes it. */
-    const failing = (gone: boolean) =>
-      vi.spyOn(fsp, 'rm').mockImplementation((async (path: Parameters<typeof fsp.rm>[0], o?: Parameters<typeof fsp.rm>[1]) => {
-        if (String(path) !== file || gone) await rmFile(path, o);
-        if (String(path) === file) throw new Error('EIO');
-      }) as typeof fsp.rm);
-    const refused = failing(false);
-    await expect(store.removeSaved(root, card.id, card.digest)).rejects.toThrow('EIO');
-    refused.mockRestore();
-    const lstatFile = fsp.lstat.bind(fsp);
-    /** The disk can't say what is at `path`, once `when` holds. */
-    const unreadable = (path: string, when = () => true) =>
-      vi.spyOn(fsp, 'lstat').mockImplementation((async (at: Parameters<typeof fsp.lstat>[0], o?: Parameters<typeof fsp.lstat>[1]) => {
-        if (String(at) === path && when()) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
-        return lstatFile(at, o);
-      }) as typeof fsp.lstat);
-    // Nor is a card the disk stops showing as it is removed taken for one that has gone.
-    const closing = failing(false);
-    const hidden = unreadable(file, () => closing.mock.calls.length > 0);
+    // The card couldn't be removed: it is still there.
+    const refused = vi
+      .spyOn(fsp, 'rm')
+      .mockImplementation(((path: Parameters<typeof fsp.rm>[0], o?: Parameters<typeof fsp.rm>[1]) =>
+        String(path) === file ? Promise.reject(new Error('EACCES')) : rmFile(path, o)) as typeof fsp.rm);
     await expect(store.removeSaved(root, card.id, card.digest)).rejects.toThrow('EACCES');
-    hidden.mockRestore();
-    closing.mockRestore();
+    refused.mockRestore();
     expect((await store.listSaved(root)).map((c) => c.id)).toEqual([card.id]);
-    const unflushed = failing(true);
+    // Removed, though its folder couldn't be flushed: it went, so it can be put back.
+    const openFile = fsp.open.bind(fsp);
+    let unflushed = 0;
+    const flush = vi
+      .spyOn(fsp, 'open')
+      .mockImplementation(((...args: Parameters<typeof fsp.open>) =>
+        String(args[0]) === root ? (unflushed++, Promise.reject(new Error('EIO'))) : openFile(...args)) as typeof fsp.open);
     expect(await store.removeSaved(root, card.id, card.digest)).toBe('removed');
-    unflushed.mockRestore();
+    flush.mockRestore();
+    expect(unflushed).toBe(1);
     // The card couldn't be written: nothing is back, and the copy is still kept for the next try.
     const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(new Error('ENOSPC'));
     await expect(store.restoreSaved(root, card.id, card.digest)).rejects.toThrow('ENOSPC');
     rename.mockRestore();
     // Nor is a package the disk can't look at for a moment taken for one that has gone.
-    const away = unreadable(store.savedPackagePath(root, card));
+    const lstatFile = fsp.lstat.bind(fsp);
+    const away = vi
+      .spyOn(fsp, 'lstat')
+      .mockImplementation(((at: Parameters<typeof fsp.lstat>[0], o?: Parameters<typeof fsp.lstat>[1]) =>
+        String(at) === store.savedPackagePath(root, card)
+          ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
+          : lstatFile(at, o)) as typeof fsp.lstat);
     await expect(store.restoreSaved(root, card.id, card.digest)).rejects.toThrow('EACCES');
     away.mockRestore();
     expect(await store.listSaved(root)).toEqual([]);

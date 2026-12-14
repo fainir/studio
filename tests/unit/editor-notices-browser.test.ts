@@ -276,6 +276,8 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await page.evaluate("document.querySelector('#behind').addEventListener('click', () => window.ran.push('behind'))");
     await page.keyboard.down('Enter');
     expect(await page.evaluate('window.ran')).toEqual(['Undo']);
+    // Another key let go meanwhile doesn't end the hold.
+    await page.keyboard.press('Shift');
     await page.keyboard.down('Enter');
     await page.keyboard.up('Enter');
     expect(await shown()).toEqual([]);

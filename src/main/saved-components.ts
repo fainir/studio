@@ -27,7 +27,7 @@ import { COMPONENT_PACKAGE_SUFFIX, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEFINITIONS, d
 import { readLineage, type ComponentLineage } from '@shared/component-lineage';
 import { COMPONENT_CATEGORIES, type ComponentCategory } from '@shared/types';
 import { readRegularFile } from './packs/files';
-import { WriteNotDurable, atomicWrite, removeDurable, sha } from './project/fsutil';
+import { WriteNotDurable, atomicWrite, sha, syncDir } from './project/fsutil';
 
 const CARD_SUFFIX = '.card.json';
 /** A saved component's ID: also the start of its file names, so nothing else is ever accepted as one. */
@@ -383,13 +383,10 @@ export function removeSaved(root: string, id: string, digest?: string): Promise<
       return 'gone';
     }
     if (digest !== undefined && card.digest !== digest) return 'changed';
-    try {
-      await removeDurable(cardPath(root, id));
-    } catch (e) {
-      // Gone, though the folder couldn't be flushed: a power loss could only bring it back. One still there wasn't removed.
-      if (await entryAt(cardPath(root, id))) throw e;
-    }
+    await fs.rm(cardPath(root, id), { force: true });
     removed.set(removedKey(root, id), card);
+    // Gone by now: a folder that can't be flushed means only that a power loss could bring it back.
+    await syncDir(root).catch(() => undefined);
     return 'removed';
   });
 }
