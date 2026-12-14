@@ -318,7 +318,10 @@ function PublishAtField({
           }}
         />
         {value && !locked && (
-          <button type="button" className="link-btn" aria-label="Clear publish at"
+          <button
+            type="button"
+            className="link-btn"
+            aria-label="Clear publish at"
             onClick={() => (field.setPartial(false), void onClear())}
           >
             Clear

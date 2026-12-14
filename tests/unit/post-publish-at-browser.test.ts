@@ -119,7 +119,10 @@ describe.skipIf(!browserInstalled)('a post’s Publish at field (#5718)', { time
 
   const so = <T>(fn: (so: So) => T) =>
     // oxlint-disable-next-line typescript/no-implied-eval -- the page runs this text as written
-    page.evaluate((body) => new Function('so', `return (${body})(so)`)((globalThis as unknown as { so: So }).so), fn.toString()) as Promise<T>;
+    page.evaluate(
+      (body) => new Function('so', `return (${body})(so)`)((globalThis as unknown as { so: So }).so),
+      fn.toString()
+    ) as Promise<T>;
   const field = () => page.getByLabel('Publish at', { exact: true });
   const sent = () => so((s) => s.main.sent.length);
 
