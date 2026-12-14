@@ -52,7 +52,7 @@ import {
   type SourceTerm,
   type SourceWidget
 } from './source';
-import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
+import { entryLink, importedPageLink, linkNotes, lostFrom, pageLink, postLink, reportNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
 import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField } from './wordpress-fields';
@@ -617,12 +617,12 @@ export async function wordpressSource(
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
-    const lost = (href: string): null => {
-      namedLost++;
-      links.add(href, 'was left as plain words: its address could not be kept.');
-      return null;
-    };
-    const link = (href: string, newTab: boolean, rel: string[] = []): LinkValue | null => {
+    const link = (href: string, newTab: boolean, rel: string[] = [], picture = false): LinkValue | null => {
+      const lost = (href: string): null => {
+        if (!picture) namedLost++;
+        links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
+        return null;
+      };
       const t = href.trim();
       if (t.startsWith('#') && t.length > 1) return linkFromTarget(t, pages, newTab) ?? lost(t);
       if (!t || /^(mailto|tel):/i.test(t) || t.startsWith('#')) return linkFromTarget(t, pages, newTab);
@@ -720,6 +720,7 @@ export async function wordpressSource(
     const opts: ReadHtmlOptions = {
       image: (img) => media.key(img.src),
       link,
+      pictureLinks: true,
       autop: !blocks,
       shortcodes: true,
       gallery,

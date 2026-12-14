@@ -23,7 +23,7 @@ import {
 import { downloadAddress, MediaTable } from './media';
 import type { PictureLookup } from './pictures';
 import { firstHeading, pageFiles, pageParts, pageStyles } from './static-site';
-import { linkNotes, reportNotes } from './notes';
+import { linkNotes, lostFrom, reportNotes } from './notes';
 import type { ParsedSource, ReportProgress } from './source';
 
 /** The most pictures one page brings: a page showing more is a gallery of another site, and the rest are named. */
@@ -477,33 +477,32 @@ export async function readWebPage(
     }
     return media.key(abs.href);
   };
-  const link = (href: string, newTab: boolean, rel: string[] = []): LinkValue | null => {
+  const link = (href: string, newTab: boolean, rel: string[] = [], picture = false): LinkValue | null => {
     const t = href.trim();
     if (!t) return null;
+    const lost = (why: string): null => {
+      if (!picture) namedLost++;
+      links.add(t, `${lostFrom(picture)}: ${why}`);
+      return null;
+    };
     let abs: URL;
     try {
       abs = new URL(t, base);
     } catch {
-      namedLost++;
-      links.add(t, 'was left as plain words: its address can’t be read.');
-      return null;
+      return lost('its address can’t be read.');
     }
     if (abs.protocol === 'mailto:' || abs.protocol === 'tel:') return linkFromTarget(abs.href, pages, newTab, rel);
     if (abs.protocol !== 'https:' && abs.protocol !== 'http:') return null;
     // A place on this very page, which the draft has no section for.
     const here = new URL(page.href);
     here.hash = abs.hash;
-    if (abs.hash && abs.href === here.href) {
-      namedLost++;
-      links.add(t, 'was left as plain words: the imported page has no section to go to.');
-      return null;
-    }
+    if (abs.hash && abs.href === here.href) return lost('the imported page has no section to go to.');
     // Everywhere else, the old site's other pages included, as it was: only this page is imported.
     const kept = linkFromTarget(abs.href, pages, newTab, rel);
     return kept?.type === 'collection' || kept?.type === 'entry' || kept?.type === 'document' ? null : kept;
   };
   const report = emptyReport();
-  const body: RichText = htmlToRichText(parts.body, { image, link, published }, report);
+  const body: RichText = htmlToRichText(parts.body, { image, link, pictureLinks: true, published }, report);
   report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
   const words = richTextToPlain(body).trim();
   if ((!words || LOADING.test(words)) && !media.items.length) {

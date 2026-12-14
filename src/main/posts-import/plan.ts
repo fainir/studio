@@ -69,6 +69,7 @@ import {
   withoutArticleForms,
   type RichPages
 } from '@shared/richtext';
+import { pictureLink, type LinkedImageBlock } from '@shared/html-reader';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@pipeline/apply';
@@ -1544,6 +1545,7 @@ export function planPostImport(
         textCut: false,
         sectionsCut: false,
         widgets: [],
+        pictureLinks: [],
         notes: [],
         linked: [],
         linkedPosts: new Set<string>(),
@@ -1574,7 +1576,10 @@ export function planPostImport(
       asText
     );
     const text = here ? { ...planned, sections: planned.sections.filter((x) => !isGallerySection(x)) } : planned;
-    const { linkedPosts, linkedEntries } = entryLinksOf(read);
+    // The links its pictures keep are the page's too (#5976).
+    const pictured = linkBlock(planned.pictureLinks);
+    linked.push(...pageLinksOf(pictured));
+    const { linkedPosts, linkedEntries } = entryLinksOf([...read, ...pictured]);
     if (opts.consume) {
       (p as { body: RichText }).body = [];
       delete p.widgets;
@@ -2678,9 +2683,12 @@ export function planPostImport(
     for (const p of posts) p.body = p.body.map((b) => mapRuns(b, (spans) => spans.map(relinkArchive)));
     for (const p of pages) p.sections = p.sections.map((section) => section.map((b) => mapRuns(b, (spans) => spans.map(relinkArchive))));
     // Those go to the website's own pages now, so the review no longer lists them among the old site's.
-    // A Page Builder section's link stays at its address (#2154): a section's links can't go to an archive's term.
+    // A Page Builder section's link stays at its address (#2154), as a gallery's picture's does: a section's links can't
+    // go to an archive's term.
     const sectionUrls = new Set(
-      pages.flatMap((p) => (p.widgets ?? []).flatMap((w) => propLinks(w.props))).flatMap((l) => (l.type === 'url' ? [l.target] : []))
+      pages
+        .flatMap((p) => [...(p.widgets ?? []).flatMap((w) => propLinks(w.props)), ...pictureLinks(p.sections.flat())])
+        .flatMap((l) => (l.type === 'url' ? [l.target] : []))
     );
     for (let i = oldSiteLinks.length - 1; i >= 0; i--)
       if (local.get(oldSiteLinks[i].url) && !sectionUrls.has(oldSiteLinks[i].url)) oldSiteLinks.splice(i, 1);
@@ -2993,6 +3001,7 @@ function linksToOldSite(
     count(
       [
         ...p.sections.flat(),
+        ...linkBlock(pictureLinks(p.sections.flat())),
         ...(p.widgets ?? []).map((w): RichBlock => ({ type: 'p', spans: propLinks(w.props).map((link) => ({ text: ' ', link })) }))
       ],
       'pages'
@@ -3217,8 +3226,8 @@ function sectionCheck(state: ProjectState): SectionCheck {
 /** The most reasons for leaving pictures out that a post's notes spell out. */
 const MAX_REASONS_NOTED = 3;
 
-/** An image block of a post's or page's text. */
-type ImageBlock = Extract<RichBlock, { type: 'image' }>;
+/** An image block of a post's or page's text, with the link around it where the import read one. */
+type ImageBlock = LinkedImageBlock;
 
 /** The row for the picture `id` that post or page `item` goes without, `m` what was read of it. */
 /** Source `source` with its posts and pages left out, said in what it skips: only its site's settings come (#3705). */
@@ -3517,13 +3526,19 @@ function planBody(
     });
   const pictures = pictureKeeper(p, media, missing, picturesIn);
   const out: RichBlock[] = [];
+  let unlinked = 0;
   for (const b of p.body) {
     if (isImageBlock(b)) {
       const kept = pictures.keep(b);
       if (kept) out.push(kept);
+      if (kept && pictureLink(b) !== undefined) unlinked++;
     } else out.push(mapRuns(b, relink));
   }
   pictures.noted(notes);
+  if (unlinked)
+    notes.push(
+      `${unlinked === 1 ? 'A picture in its text was a link, and is a picture alone now' : `${unlinked} pictures in its text were links, and are pictures alone now`}: a post’s pictures hold no links.`
+    );
   // An entry's text has room for a long read; anything past that is cut, and said.
   notes.push(...sections.list());
   let blocks = cleanBlocks(out);
@@ -3563,6 +3578,13 @@ function entryLinksOf(body: RichText): { linkedPosts: Set<string>; linkedEntries
     linkedEntries: new Set(links.filter((t) => !t.startsWith(POST_LINK_PREFIX)))
   };
 }
+
+/** The links the pictures of a text go to, as an import read them (#5976). */
+const pictureLinks = (blocks: RichText): LinkValue[] => blocks.flatMap((b) => pictureLink(b) ?? []);
+
+/** Links as a text holding them, for what reads a text's links. */
+const linkBlock = (links: LinkValue[]): RichText =>
+  links.length ? [{ type: 'p', spans: links.map((link) => ({ text: ' ', link })) }] : [];
 
 /**
  * Links to pages of the import pointed at their pages, by the IDs they are made with: one to a page the import does not
@@ -3650,10 +3672,12 @@ function inMenuOrder(state: ProjectState, source: SourcePage[], planned: Planned
 
 /**
  * The props of the gallery an imported page's pictures go in (#2230), as the site's design has it (its own words left
- * empty), with the most pictures one holds, whether each takes a caption, and the most characters its heading takes (0
- * for none, #3654); or null when the design has no gallery.
+ * empty), with the most pictures one holds, whether each takes a caption, the most characters its heading takes (0
+ * for none, #3654), and whether each can be a link or open full size (#5976); or null when the design has no gallery.
  */
-function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pageGallery']> & { max: number; headingMax: number }) | null {
+function pageGalleryProps(
+  state: ProjectState
+): (NonNullable<PostImportPlan['pageGallery']> & { max: number; headingMax: number; links: boolean }) | null {
   const def = catalogueComponent(state, PAGE_GALLERY_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   const images = props?.images;
@@ -3663,6 +3687,8 @@ function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pag
   const max = Math.max(1, images.max ?? 24);
   const min = Math.max(1, images.min ?? 1);
   if (min > max) return null;
+  const { action, link } = images.fields;
+  const actions = action?.type === 'enum' ? action.options.map((o) => o.value) : [];
   return {
     props: Object.fromEntries(
       ['eyebrow', 'heading', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, ''])
@@ -3670,7 +3696,8 @@ function pageGalleryProps(state: ProjectState): (NonNullable<PostImportPlan['pag
     captions: caption?.type === 'string' ? Math.min(MAX_CAPTION, caption.maxLength ?? MAX_CAPTION) : 0,
     min,
     max,
-    headingMax: props.heading?.type === 'string' ? (props.heading.maxLength ?? DEFAULT_TEXT_MAX) : 0
+    headingMax: props.heading?.type === 'string' ? (props.heading.maxLength ?? DEFAULT_TEXT_MAX) : 0,
+    links: link?.type === 'link' && actions.includes('link') && actions.includes('image')
   };
 }
 
@@ -3962,12 +3989,21 @@ function planPageText(
     min: number;
     captions: number;
     headingMax: number;
+    links: boolean;
   } | null,
   updating = false,
   place: WidgetPlacer | null = null,
   headingMax: number | null = null,
   blocksAsText = false
-): { sections: RichText[]; gaps: number[]; cut: boolean; textCut: boolean; sectionsCut: boolean; widgets: PlannedWidget[] } {
+): {
+  sections: RichText[];
+  gaps: number[];
+  cut: boolean;
+  textCut: boolean;
+  sectionsCut: boolean;
+  widgets: PlannedWidget[];
+  pictureLinks: LinkValue[];
+} {
   const relinkPages = pageRelinker(pageIds, notes);
   // A page's text links to the imported posts' entries as a post's does (#2278).
   const relink = (spans: RichSpan[]): RichSpan[] => relinkPages(spans).map((s) => relinkPost(s, entryIds));
@@ -3988,6 +4024,8 @@ function planPageText(
   const runs: Array<
     { pictures: ImageBlock[]; heading?: RichBlock } | { text: RichBlock[] } | { widgets: Array<Omit<PlannedWidget, 'at'>> }
   > = [];
+  /** Where the pictures kept go when clicked, as read (#5976): none on a page already here, whose pictures stay its own. */
+  const goesTo: LinkValue[] = [];
   /** The heading over the pictures being taken, until the first of them kept starts a run of its own under it. */
   let held: RichBlock | null = null;
   const take = (b: RichBlock) => {
@@ -3996,6 +4034,11 @@ function planPageText(
       if (!pictures) unplaced++;
       const kept = pictures?.keep(b);
       if (!kept) return;
+      const link = pictureLink(b);
+      if (link !== undefined && !updating) {
+        kept.link = link && (relink([{ text: ' ', link }])[0].link ?? null);
+        if (link && kept.link && gallery!.links) goesTo.push(link);
+      }
       if (held) {
         runs.push({ pictures: [kept], heading: held });
         held = null;
@@ -4283,9 +4326,19 @@ function planPageText(
     notes.push(
       `${unfilled === 1 ? `A ${p.builder ?? 'Page Builder'} section` : `${unfilled} ${p.builder ?? 'Page Builder'} sections`} past the ${MAX_PAGE_WIDGETS} a page is given ${unfilled === 1 ? 'was' : 'were'} left out.`
     );
+  // A picture whose link can't be kept is one that opens full size, and says so: never without a word (#5976).
+  const wereLinks = sections.flat().filter((b) => pictureLink(b) !== undefined);
+  const lost = gallery?.links ? wereLinks.filter((b) => !pictureLink(b)).length : wereLinks.length;
+  if (!gallery?.links) for (const b of wereLinks) delete (b as ImageBlock).link;
+  if (lost)
+    notes.push(
+      gallery?.links
+        ? `${lost === 1 ? 'A picture in its text was a link, and opens full size instead' : `${lost} pictures in its text were links, and open full size instead`}: where ${lost === 1 ? 'it' : 'they'} went could not be kept.`
+        : `${lost === 1 ? 'A picture in its text was a link, and no longer is' : `${lost} pictures in its text were links, and no longer are`}: the pictures of the site’s gallery can’t be links.`
+    );
   const headed =
     headingMax === null ? { sections, gaps, widgets: filled } : headedSections(sections, gaps, filled, texts, headingMax, notes);
-  return { ...headed, cut: cut || unfilled > 0, textCut: cut, sectionsCut: unfilled > 0 };
+  return { ...headed, pictureLinks: goesTo, cut: cut || unfilled > 0, textCut: cut, sectionsCut: unfilled > 0 };
 }
 
 /**
@@ -4678,9 +4731,12 @@ export function planOperations(
       carried = null;
       const images = body.flatMap((b) => {
         const id = isImageBlock(b) ? assetIds.get(b.assetId) : undefined;
-        return id && isImageBlock(b)
-          ? [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}) }]
-          : [];
+        if (!id || !isImageBlock(b)) return [];
+        // The link it was (#5976); one that could not be kept opens the picture, whatever the design's own pictures do.
+        const was = pictureLink(b);
+        const link = was && fileLink(was);
+        const click = link && link.type !== 'none' ? { action: 'link', link } : was !== undefined ? { action: 'image' } : {};
+        return [{ image: { assetId: id, alt: b.alt }, ...(gallery?.captions && b.caption ? { caption: b.caption } : {}), ...click }];
       });
       if (gallery && images.length && images.length >= gallery.min)
         ops.push({

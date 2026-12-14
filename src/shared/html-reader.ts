@@ -11,8 +11,8 @@
  * The reader never fails on bad markup (it closes what is left open, as a browser does), and every scan moves
  * forward, so a damaged post is read in one pass. Its size is capped by the file it came from.
  */
-import type { LinkValue, RichText } from './types';
-import { cleanBlocks, codeLang, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from './richtext';
+import type { LinkValue, RichBlock, RichImageBlock, RichText } from './types';
+import { cleanBlocks, codeLang, isImageBlock, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from './richtext';
 import { blocksFromDom, type RichDomNode } from './richtext-tree';
 import { relsFromAttribute } from './link-rel';
 import { decodeEntities } from './html-entities';
@@ -93,11 +93,25 @@ export interface HtmlImage {
   lazySrcset?: string;
 }
 
+/**
+ * A picture as an import reads it, with the link around it on its page (#5976): where that goes, or null when its
+ * address could not be kept. Absent for a picture that was no link, or whose link only opened the picture itself. An
+ * import's alone: a page's pictures take it to their gallery, and no entry's text ever keeps it.
+ */
+export interface LinkedImageBlock extends RichImageBlock {
+  link?: LinkValue | null;
+}
+
+/** The link an import read around a picture (see LinkedImageBlock), or undefined for any other block. */
+export const pictureLink = (b: RichBlock): LinkValue | null | undefined => (isImageBlock(b) ? (b as LinkedImageBlock).link : undefined);
+
 export interface ReadHtmlOptions {
   /** The key a picture is known by in the import, or null to leave it out (the caller says why). */
   image: (img: HtmlImage) => string | null;
-  /** Where a link goes, or null when its address cannot be kept. */
-  link: (href: string, newTab: boolean, rel: string[]) => LinkValue | null;
+  /** Where a link goes, or null when its address cannot be kept. `picture` when it is asked for a picture the link is around. */
+  link: (href: string, newTab: boolean, rel: string[], picture?: boolean) => LinkValue | null;
+  /** True to say where the link around each picture goes (see LinkedImageBlock): what reads the text then does something with it. */
+  pictureLinks?: true;
   /** WordPress's classic editor: blank lines separate paragraphs and a single line break is a break. */
   autop?: boolean;
   /** WordPress shortcodes: [caption] becomes a captioned picture, [embed] a link, and the rest are removed. */
@@ -1432,6 +1446,60 @@ function lineText(n: HNode, report: HtmlReport): string {
   return !form ? inner : 'map' in form ? [...inner].map((c) => form.map[c] ?? c).join('') : `${form.mark}(${inner})`;
 }
 
+/** A picture file's address as what it is a picture of: its path, without its extension or the size WordPress adds to a copy's name. */
+function pictureFile(address: string): string | null {
+  let path: string;
+  try {
+    // Both addresses compared are the same page's, so any page does. Its folders are deep enough for `../`.
+    path = new URL(address.trim(), 'http://page.invalid/a/b/c/d/e/f/g/h/').pathname;
+  } catch {
+    return null;
+  }
+  const m = /^(.*\/[^/]+)\.(?:avif|bmp|gif|jfif|jpe?g|png|svg|webp)$/i.exec(path);
+  return m && m[1].replace(/-\d+x\d+$/, '').replace(/-scaled$/, '');
+}
+
+/** Whether a link around `img` to `href` only opens that picture: its own file, a copy of it at another size, or one it names. */
+function opensItself(href: string, img: HtmlImage): boolean {
+  const file = pictureFile(href);
+  if (!file) return false;
+  const shown = [img.src, img.lazy, ...[img.srcset, img.lazySrcset].flatMap((s) => s?.split(/,?\s+/))];
+  return shown.some((s) => {
+    const own = s ? pictureFile(s) : null;
+    // A picture served through another host's resizer has its own address at the end of that one.
+    return !!own && (own === file || own.endsWith(file) || file.endsWith(own));
+  });
+}
+
+/** The link around each picture in `el`, the nearest to it: `around` for one with none nearer. */
+function linksAround(el: HElement, around: HElement | undefined, out = new Map<HElement, HElement>()): Map<HElement, HElement> {
+  for (const c of childElements(el)) {
+    if (c.tag !== 'img') linksAround(c, isLink(c) ? c : around, out);
+    else if (around) out.set(c, around);
+  }
+  return out;
+}
+const isLink = (el: HElement) => el.tag === 'a' && !!el.attrs.href?.trim();
+
+/**
+ * The asset ID a picture stands in the tree by: its key, or, for one with a link around it, its place in `linked`,
+ * which keeps its key and its link until the text's blocks are made (see htmlToRichText). The same picture can be
+ * shown twice with two links, so the key alone does not say which.
+ */
+function standIn(key: string, img: HtmlImage, a: HElement | undefined, opts: ReadHtmlOptions, linked?: LinkedPicture[]): string {
+  const href = a?.attrs.href?.trim();
+  if (!linked || !opts.pictureLinks || !a || !href || opensItself(href, img)) return key;
+  const link = opts.link(href, a.attrs.target === '_blank', relsFromAttribute(a.attrs.rel), true);
+  // A place on the page itself is none in the import's: its sections have no names of the old page's.
+  linked.push({ key, link: link && link.type !== 'anchor' ? link : null });
+  return `${LINKED}${linked.length - 1}`;
+}
+const LINKED = '\u0000linked:';
+interface LinkedPicture {
+  key: string;
+  link: LinkValue | null;
+}
+
 function convert(
   nodes: HNode[],
   opts: ReadHtmlOptions,
@@ -1450,7 +1518,12 @@ function convert(
     const tag = node.tag;
     // The outermost list is told when its tables gave up pictures: then it puts its pictures after it (see below).
     const list: { tablePictures: boolean } | null = !within.list && (tag === 'ul' || tag === 'ol') ? { tablePictures: false } : null;
-    const inside: Within = { table: within.table || tag === 'table', list: within.list ?? list ?? undefined };
+    const inside: Within = {
+      table: within.table || tag === 'table',
+      list: within.list ?? list ?? undefined,
+      link: isLink(node) ? node : within.link,
+      linked: within.linked
+    };
     const convertKids = (children: HNode[]) => convert(children, opts, report, pre || node.tag === 'pre', places, inside);
     const kids = () => convertKids(node.children);
     if (tag === FOOTNOTES) {
@@ -1465,8 +1538,12 @@ function convert(
       out.push({ tag: 'ol', children: items });
       places.notes = null;
     } else if (tag === 'img') {
-      const key = opts.image(imageOf(node));
-      if (key) out.push({ tag: 'figure', image: { assetId: key, alt: oneLine(node.attrs.alt ?? '') }, children: [] });
+      const img = imageOf(node);
+      const key = opts.image(img);
+      if (key) {
+        const assetId = standIn(key, img, within.link, opts, within.linked);
+        out.push({ tag: 'figure', image: { assetId, alt: oneLine(node.attrs.alt ?? '') }, children: [] });
+      }
     } else if (tag === 'figure') {
       // Left out of a table (tablePictures), a picture is never the figure's: the table, read below, leaves it out.
       const all = descendants(node, 'img');
@@ -1481,6 +1558,7 @@ function convert(
               )
             : []
         );
+        const around = linksAround(node, within.link);
         for (const img of imgs) {
           const holder = all.length === 1 ? node : own.get(img);
           const caption = holder
@@ -1490,11 +1568,16 @@ function convert(
                   .join(' ')
               )
             : '';
-          const key = opts.image(imageOf(img));
+          const read = imageOf(img);
+          const key = opts.image(read);
           if (key)
             out.push({
               tag: 'figure',
-              image: { assetId: key, alt: oneLine(img.attrs.alt ?? ''), ...(caption ? { caption } : {}) },
+              image: {
+                assetId: standIn(key, read, around.get(img), opts, within.linked),
+                alt: oneLine(img.attrs.alt ?? ''),
+                ...(caption ? { caption } : {})
+              },
               children: []
             });
         }
@@ -1516,6 +1599,9 @@ function convert(
       // A link to a place the post itself names (a note, its number): an entry's text has no such places. A footnote's
       // number is said with the footnotes.
       if (withinPost(places, node.attrs.href) === 'place') report.inPostLinks++;
+      out.push({ tag: 'span', children: kids() });
+    } else if (tag === 'a' && opts.pictureLinks && !textBesideCaptions(node).trim() && descendants(node, 'img').length) {
+      // A link around pictures alone is theirs (see standIn): it has no words to be a link.
       out.push({ tag: 'span', children: kids() });
     } else if (tag === 'a') {
       const href = node.attrs.href;
@@ -1577,10 +1663,15 @@ function convert(
   return out;
 }
 
-/** Where convert is reading: within a table, and within a list, whose outermost one is told when a table in it gave up pictures. */
+/**
+ * Where convert is reading: within a table, within a list, whose outermost one is told when a table in it gave up
+ * pictures, and within a link, with where the pictures that have one are kept (see standIn).
+ */
 interface Within {
   table?: boolean;
   list?: { tablePictures: boolean };
+  link?: HElement;
+  linked?: LinkedPicture[];
 }
 
 /** `node` with every picture within it taken out, each put in `pictures` in the order it was read, and nothing else changed. */
@@ -1642,7 +1733,7 @@ function withoutPictures(
 
 /**
  * A post's HTML as the blocks of an entry's text. Pictures carry the key `opts.image` gave them in place of an asset
- * ID, and links what `opts.link` made of them.
+ * ID, links what `opts.link` made of them, and, with `opts.pictureLinks`, a picture the link around it.
  */
 export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: HtmlReport = emptyReport()): RichText {
   let text = html;
@@ -1652,17 +1743,25 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   const scan: PostScan | undefined = opts.wordpress ? { nodes: 0, ids: new Set(), numbered: new Set(), block: false } : undefined;
   const parsed = parseHtml(text, report, scan, true, !!opts.wordpress, opts.published);
   const places = opts.wordpress && scan ? postPlaces(parsed, opts.wordpress.footnotes, report, scan, opts) : undefined;
-  const tree = convert(parsed, opts, report, false, places);
+  const linked: LinkedPicture[] = [];
+  const tree = convert(parsed, opts, report, false, places, { linked });
   const { blocks, droppedLinks } = blocksFromDom(tree, {}, { link: opts.link });
   report.droppedLinks += droppedLinks;
   // A table larger than an article's table holds keeps its words, a row a paragraph, so the post still imports.
-  return cleanBlocks(
+  const clean = cleanBlocks(
     blocks.flatMap((b) => {
       if (!isTableBlock(b) || tableFits(b.rows)) return [b];
       report.tables++;
       return tableAsParagraphs(b);
     })
   );
+  if (!linked.length) return clean;
+  return clean.map((b): RichBlock => {
+    if (!isImageBlock(b) || !b.assetId.startsWith(LINKED)) return b;
+    const { key, link } = linked[Number(b.assetId.slice(LINKED.length))];
+    const picture: LinkedImageBlock = { ...b, assetId: key, link };
+    return picture;
+  });
 }
 
 /**

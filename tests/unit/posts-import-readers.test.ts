@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { LinkValue } from '@shared/types';
 import { linkFromTarget, richTextToPlain } from '@shared/richtext';
 import { XmlError, childText, parseXml, textOf } from '../../src/main/posts-import/xml';
-import { autop, emptyReport, htmlToPlain, htmlToRichText, type ReadHtmlOptions } from '@shared/html-reader';
+import { autop, emptyReport, htmlToPlain, htmlToRichText, pictureLink, type ReadHtmlOptions } from '@shared/html-reader';
 import { reportNotes } from '../../src/main/posts-import/notes';
 import { markdownToHtml } from '../../src/shared/markdown-html';
 
@@ -463,6 +463,46 @@ describe('the HTML reader', () => {
 
   it('reads plain text and entities', () => {
     expect(htmlToPlain('<p>Fish &amp; chips&nbsp;&mdash; <b>fresh</b></p><p>Daily</p>')).toBe('Fish & chips — fresh Daily');
+  });
+});
+
+describe('the links around pictures (#5976)', () => {
+  const read = (html: string, extra: Partial<ReadHtmlOptions> = { pictureLinks: true }) => {
+    const report = emptyReport();
+    const blocks = htmlToRichText(html, opts(extra), report);
+    return { links: blocks.map((b) => pictureLink(b)), blocks, report };
+  };
+  const there = { type: 'url', target: 'https://example.com/' };
+
+  it('reads the nearest link to each picture, in and around a figure, and only when asked', () => {
+    const html =
+      '<a href="https://example.com/"><img src="a.jpg"></a><figure><a href="https://example.com/"><img src="a.jpg"></a><figcaption>A</figcaption></figure><a href="https://example.com/"><figure><img src="a.jpg"></figure></a><img src="a.jpg">';
+    expect(read(html).links).toEqual([there, there, there, undefined]);
+    expect(read(html).blocks.map((b) => 'assetId' in b && b.assetId)).toEqual(Array(4).fill('m:a.jpg'));
+    const plain = read(html, {});
+    expect(plain.blocks.some((b) => 'link' in b)).toBe(false);
+    expect(JSON.stringify(plain.blocks)).not.toContain('linked:');
+  });
+
+  it('takes a link to the picture’s own file, or a copy of it, as no link, and one to another file as one', () => {
+    const at = (href: string, img: string) => read(`<a href="${href}"><img ${img}></a>`).links[0];
+    expect(at('https://old.example/up/pot.jpg', 'src="https://old.example/up/pot-300x200.jpg"')).toBeUndefined();
+    expect(at('/up/pot-scaled.jpg', 'src="/up/pot-1024x768.jpg"')).toBeUndefined();
+    expect(at('/up/pot.jpg', 'src="https://i0.wp.com/old.example/up/pot.jpg?w=300"')).toBeUndefined();
+    expect(at('big/pot.jpg', 'src="small/pot.jpg" srcset="small/pot.jpg 300w, big/pot.jpg 1200w"')).toBeUndefined();
+    expect(at('https://old.example/map.jpg', 'src="https://old.example/pot.jpg"')).toEqual({
+      type: 'url',
+      target: 'https://old.example/map.jpg'
+    });
+  });
+
+  it('says a link it can’t keep is lost, a place on the page too, and counts no words for it', () => {
+    for (const href of ['javascript:open()', '#', '#lightbox-1']) {
+      const { links, report } = read(`<a href="${href}"><img src="a.jpg"></a>`);
+      expect(links).toEqual([null]);
+      expect(report.droppedLinks).toBe(0);
+    }
+    expect(read('<a name="top"><img src="a.jpg"></a><a href=""><img src="a.jpg"></a>').links).toEqual([undefined, undefined]);
   });
 });
 

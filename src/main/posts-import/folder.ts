@@ -38,7 +38,7 @@ import {
   type SourcePost,
   type SourceTerm
 } from './source';
-import { linkNotes, pageLink, postLink, reportNotes, splitHref } from './notes';
+import { linkNotes, lostFrom, pageLink, postLink, reportNotes, splitHref } from './notes';
 import { readTemplates, templateNotes } from './templates';
 
 const MARKDOWN = /\.(md|markdown|mdx)$/i;
@@ -746,12 +746,12 @@ export async function readMarkdownFolder(
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
-    const lost = (href: string): null => {
-      namedLost++;
-      links.add(href, 'was left as plain words: its address could not be kept.');
-      return null;
-    };
-    const link = (href: string, newTab: boolean, rel: string[] = []): LinkValue | null => {
+    const link = (href: string, newTab: boolean, rel: string[] = [], picture = false): LinkValue | null => {
+      const lost = (href: string): null => {
+        if (!picture) namedLost++;
+        links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
+        return null;
+      };
       const t = href.trim();
       // A link to a collection's index, an entry or a library file by its ID names one of the project it was written for,
       // not this one.
@@ -826,7 +826,9 @@ export async function readMarkdownFolder(
     title ||= f.stem.replace(DATED_NAME, '$2').replace(/[-_]+/g, ' ').trim() || 'Untitled post';
     let blocks: RichText;
     try {
-      blocks = unread ? [] : htmlToRichText(markdownToHtml(body), { image: (img) => media.key(img.src, f.dir), link }, report);
+      blocks = unread
+        ? []
+        : htmlToRichText(markdownToHtml(body), { image: (img) => media.key(img.src, f.dir), link, pictureLinks: true }, report);
     } catch (e) {
       blocks = [];
       unread = true;
