@@ -71,6 +71,12 @@
  *   page changes made without a reload itself, when the path changes: not for a query alone, and it counts one address
  *   once a minute at most when that is also the last one it counted. It also records clicks on links off the site by
  *   itself, apart from its goals (as exit clicks), so a counted link's goal is sent for those too.
+ * - Pinterest Tag (#5791): Pinterest's tag (pintrk) with the tag ID, loading https://s.pinimg.com/ct/core.js, as
+ *   https://help.pinterest.com/en/business/article/install-the-pinterest-tag describes, without its <noscript> image,
+ *   which would report a visit before any consent. It is advertising. It does not follow page changes made without a
+ *   reload, so it hears of each page after the first (Integration.pageChanges), and records each form the website sends
+ *   as a lead named by the form. On a site that asks for consent, a withdrawal tells it no (`setconsent`), which has
+ *   its script forget what it kept, before the page reloads.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
@@ -104,7 +110,8 @@ export const INTEGRATION_IDS = [
   'posthog',
   'matomo',
   'ahrefs',
-  'datafast'
+  'datafast',
+  'pinterestTag'
 ] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
@@ -589,6 +596,82 @@ function datafastValue(v: unknown, key: 'websiteId' | 'domain'): string {
   const alone = new RegExp(`^data-${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'<>]+))$`, 'i').exec(t);
   return datafastSnippet(t)?.[key] ?? alone?.slice(1).find(Boolean)?.trim() ?? t;
 }
+/** Where the Pinterest Tag's script is served from: a loader for the tag's own code (/ct/lib/main.<hash>.js) beside it. */
+export const PINTEREST_SCRIPT = 'https://s.pinimg.com/ct/core.js';
+/** Where the Pinterest Tag reports its events, and where its code asks after the visitor's address (a6). */
+const PINTEREST_REPORTS = ['https://ct.pinterest.com', 'https://a6.pinterest.com'];
+/** A Pinterest tag ID: 13 digits, as Pinterest Ads Manager gives every tag. */
+const PINTEREST_TAG_ID = /^[0-9]{13}$/;
+/** Pinterest's own code: its pintrk calls, or its image's address at ct.pinterest.com. */
+const PINTEREST_CODE = /\bpintrk\b|\bct\.pinterest\.com\//i;
+/**
+ * An escape that could spell a digit (%32, &#50;, &#x32;, \x32, \u0032, \62): a paste holding one could name an ID no
+ * candidate shows, so it is kept as typed, for its check to refuse. Pinterest's base code has none.
+ */
+const PINTEREST_ESCAPES = /%[0-9a-f]{2}|&#|\\[xu0-9]/i;
+/**
+ * A pintrk('load', …) call naming its tag by anything but 13 digits (a tag manager's {{variable}}, a script's own, a
+ * comment before it): the live ID is not in the paste, so no number in it is taken for that ID.
+ */
+const PINTEREST_LOAD_UNNAMED = /\bpintrk\s*\(\s*(['"])load\1\s*,(?!\s*(['"]?)[0-9]{13}\2\s*[,)])/i;
+/** Every number a paste holds that could be a tag ID: 13 digits standing alone, never part of a longer word or number. */
+const PINTEREST_ID_CANDIDATES = /(?<![\w.])[0-9]{13}(?![\w.])/g;
+/**
+ * Automatic enhanced match turned off, as the tag's code reads it from the page's own partner data ahead of the tag's
+ * settings in Pinterest (its debug_aem_* keys, which it takes out of what it sends): on, which Pinterest makes it for many
+ * accounts, the tag reads the email addresses, names, phone numbers and the like typed into the site's forms, and sends
+ * them hashed. Every one is off, whatever the account says.
+ */
+const PINTEREST_NO_ENHANCED_MATCH = `{ ${['', 'fnln', 'ph', 'ge', 'db', 'loc', 'external_id']
+  .map((k) => `debug_aem${k && `_${k}`}_enabled: false`)
+  .join(', ')} }`;
+/** Room for the tag's whole base code pasted for its ID, which is kept as the ID alone. */
+const PINTEREST_PASTE_MAX = 4000;
+/**
+ * What is typed for the Pinterest tag ID, as kept: the ID alone, also out of the tag's base code pasted whole. Every
+ * 13-digit number in Pinterest's code is an ID it names (in its pintrk('load', …) call, its <noscript> image's tid, or
+ * left commented out), as it holds no other: telling a live call from a comment would take a script's parser, so a paste
+ * that names two IDs anywhere, or none, is kept as pasted for its check to refuse. Which tag is meant is never guessed,
+ * and an ID left commented out never wins over a live one.
+ */
+function pinterestTagIdText(v: unknown): string {
+  const t = trimmed(v);
+  if (
+    PINTEREST_TAG_ID.test(t) ||
+    t.length > PINTEREST_PASTE_MAX ||
+    !PINTEREST_CODE.test(t) ||
+    PINTEREST_ESCAPES.test(t) ||
+    PINTEREST_LOAD_UNNAMED.test(t)
+  )
+    return t;
+  const ids = new Set(t.match(PINTEREST_ID_CANDIDATES));
+  return ids.size === 1 ? [...ids][0] : t;
+}
+/**
+ * Pinterest's queue, made as its own snippet makes it (https://help.pinterest.com/en/business/article/install-the-pinterest-tag)
+ * unless the page already has it: each call waits on it until the tag's code has loaded, which then reads it in order and
+ * takes each call made after that at once.
+ */
+const PINTEREST_QUEUE =
+  "if (!window.pintrk) {\n\twindow.pintrk = function () { window.pintrk.queue.push(Array.prototype.slice.call(arguments)); };\n\twindow.pintrk.queue = [];\n\twindow.pintrk.version = '3.0';\n}";
+/**
+ * The statement a script of the tag's starts with: whether the visitor's yes to Marketing was what let it run, so that
+ * what it sends later goes only while that yes still holds (PINTEREST_SENDS).
+ */
+const PINTEREST_HELD = `const root = document.documentElement, held = root.getAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS.marketing)}) === 'accept';`;
+const PINTEREST_SENDS = `held && root.getAttribute(${JSON.stringify(CONSENT_PURPOSE_ATTRS.marketing)}) !== 'accept'`;
+/**
+ * A page seen after the first, as a page call. The tag reads the address as it takes a call, so one still waiting on
+ * the queue before its code has loaded counts the page in view then: a page seen meanwhile adds none, as it would count
+ * that page twice. The tag's own tags set it up: this never makes it before they have.
+ */
+const PINTEREST_PAGE_SEEN =
+  "() => {\n\t\tconst pin = window.pintrk, queue = pin?.queue;\n\t\tif (typeof pin !== 'function' || (Array.isArray(queue) && queue.push === Array.prototype.push && queue.some((c) => c?.[0] === 'page'))) return;\n\t\tpin('page');\n\t}";
+/**
+ * What the tag's code keeps in local storage beside its cookies (its first-party ID, the visitor's derived ID, enhanced
+ * match): its `setconsent` no clears them, and a withdrawal clears them itself too, for a page where the code never loaded.
+ */
+const PINTEREST_STORAGE = ['_epik_ls', '_derived_epik_ls', '_pin_unauth_ls', '_pin_aem_ls', '_pin_a6_ls'];
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
@@ -1779,6 +1862,65 @@ export const INTEGRATIONS: readonly Integration[] = [
     }),
     // Through the queue until its script has loaded, under a name DataFast takes (datafastGoalName).
     event: () => '(name, url) => window.datafast?.(datafastGoalName(name), { url })'
+  },
+  {
+    id: 'pinterestTag',
+    name: 'Pinterest Tag',
+    category: 'advertising',
+    rank: 3,
+    terms: ['Pinterest', 'pins', 'ads', 'advertising', 'conversion tracking', 'conversions', 'leads', 'pintrk', 'cookies'],
+    summary:
+      'Records the pages visitors see and the forms they send as leads for your Pinterest ads, so Pinterest can measure and optimize them. Sets cookies for advertising.',
+    links: {
+      service: 'https://ads.pinterest.com/',
+      setting: 'https://help.pinterest.com/en/business/article/install-the-pinterest-tag'
+    },
+    setup:
+      'The tag is added with Automatic enhanced match off, so it never reads what visitors type into the site’s forms: keep it off in the tag’s settings in Pinterest Ads Manager (Ads > Conversions) too.',
+    // Its own on the site's domain, as its code names them (_epik, _derived_epik, _pin_unauth, _pin_aem and the rest),
+    // and _pinterest_ct_ua, which Pinterest's cookie list names too.
+    cookies: /^(?:_epik(?:_fast|o)?|_derived_epik|_pin_unauth|_pin_aem|_nccapi_url|_pinterest_ct_ua)$/,
+    advertising: true,
+    handover: 'it records the pages visitors see, and each form sent as a lead, for the site’s Pinterest ads',
+    fields: [
+      {
+        key: 'tagId',
+        label: 'Tag ID',
+        info: 'The 13-digit ID of your Pinterest Tag, in Pinterest Ads Manager under Ads > Conversions. You can paste the tag’s whole base code here.',
+        placeholder: '2612345678901',
+        max: PINTEREST_PASTE_MAX,
+        missing: 'Enter the tag ID from Pinterest Ads Manager’s Conversions page.',
+        takesAddress: true,
+        text: pinterestTagIdText,
+        problem: (v) =>
+          PINTEREST_TAG_ID.test(v) ? null : 'A Pinterest tag ID is 13 digits, such as 2612345678901, from Pinterest Ads Manager.'
+      }
+    ],
+    // The ID is digits alone, so it needs no escaping. Pinterest's queue first, then its code, as its base code has
+    // them, without its <noscript> image: its page call counts the page it starts on. A page brought back by Back or
+    // Forward whole (the back-forward cache) runs nothing again, so it is counted as it shows, as a page seen is, while the yes holds (the
+    // consent script, which reads the answer again first, heard the event before).
+    tags: (s) =>
+      `<script>${PINTEREST_QUEUE}\nwindow.pintrk('load', '${s.tagId}', ${PINTEREST_NO_ENHANCED_MATCH});\nwindow.pintrk('page');\n(() => {\n\t${PINTEREST_HELD}\n\tconst seen = ${PINTEREST_PAGE_SEEN};\n\taddEventListener('pageshow', (e) => e.persisted && !(${PINTEREST_SENDS}) && seen());\n})();</script>\n<script async src="${PINTEREST_SCRIPT}"></script>`,
+    // A yes taken back: what still waits on the queue, before the tag's code has read it, is dropped, so a tag that
+    // loads after (a reload the page holds up) sends nothing; then its no (https://help.pinterest.com/en/business/article/pinterest-tag-parameters-and-cookies),
+    // on which its code deletes its cookies and what it keeps in local storage. What it kept there is cleared here too.
+    consent: () => ({
+      denied: `const pin = window.pintrk;
+			if (typeof pin === 'function') {
+				if (Array.isArray(pin.queue) && pin.queue.push === Array.prototype.push) pin.queue.length = 0;
+				pin('setconsent', false);
+			}
+			try { for (const key of ${JSON.stringify(PINTEREST_STORAGE)}) localStorage.removeItem(key); } catch {}`
+    }),
+    // Each page after the first (PINTEREST_PAGE_SEEN).
+    pageChanges: () => PINTEREST_PAGE_SEEN,
+    origins: [new URL(PINTEREST_SCRIPT).origin, ...PINTEREST_REPORTS],
+    // A lead, its type the form's name alone, with the tag's callback once it has been sent (or refused).
+    formEvent: () => ({
+      ready: 'window.pintrk',
+      send: "(form) => new Promise((done) => { const timer = setTimeout(done, 1000); window.pintrk('track', 'lead', { lead_type: form }, () => (clearTimeout(timer), done())); })"
+    })
   }
 ];
 

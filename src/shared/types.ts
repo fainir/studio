@@ -2315,6 +2315,8 @@ export interface SiteIntegrations {
   ahrefs?: { dataKey: string };
   /** DataFast, by the website ID and domain in its tracking script; it is run in its cookieless mode. */
   datafast?: { websiteId: string; domain: string };
+  /** The Pinterest Tag, by its 13-digit tag ID, for Pinterest ads. */
+  pinterestTag?: { tagId: string };
 }
 
 /**
