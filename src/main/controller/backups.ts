@@ -15,7 +15,7 @@
 import { promises as fs } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AutomaticBackup, BackupStatus, OffMachineCopy } from '@shared/backup';
-import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBackupKeep } from '@shared/backup';
+import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBackupKeep, lackingNote } from '@shared/backup';
 import {
   asWritten,
   backupKey,
@@ -87,7 +87,8 @@ export const BACKUP_WAIT_MS = 60_000;
 export const BACKUP_RECHECK_MS = 15 * 60_000;
 const HOUR = 3_600_000;
 
-export type BackupResult = { ok: true } | { ok: false; message: string };
+/** `warning`: the backup was made, but without files the site uses (lackingNote). */
+export type BackupResult = { ok: true; warning?: string } | { ok: false; message: string };
 
 const CALLED_OFF = 'The backup was called off: the project closed, or its backups were changed.';
 const INSIDE = 'Choose a folder outside the project: a backup inside it would be copied into every backup after it.';
@@ -102,6 +103,8 @@ interface Opening {
   folder: { provider: string | null; sameDisk: boolean | null };
   /** How many of the backups recorded in the folder are there, as last looked at. */
   present: number;
+  /** The newest of those that has every file the site uses (BackupFile.lacking), and its folder, as last looked at. */
+  complete: { folder: string; name: string } | null;
   /** Saved or published since the last backup began, so one is owed (BackupRecord.pending holds it until one is recorded). */
   pending: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -147,6 +150,7 @@ export class ProjectBackups {
       copies: [],
       folder: { provider: null, sameDisk: null },
       present: 0,
+      complete: null,
       pending: false,
       timer: null,
       recheck: null,
@@ -239,6 +243,12 @@ export class ProjectBackups {
             count: Math.min(o.present, files.length),
             failure: r.failure,
             pruneProblem: r.pruneProblem,
+            lacking: files.at(-1)?.lacking ?? 0,
+            // Only one found in this folder, and still recorded there.
+            lastComplete:
+              files.at(-1)?.lacking && o.complete?.folder === r.folder && files.some((f) => f.name === o.complete!.name)
+                ? o.complete.name
+                : null,
             running: !!o.running
           }
         : null;
@@ -400,13 +410,17 @@ export class ProjectBackups {
             countPresent(first, folder),
             this.deps.folderFacts(folder, o.session.dir).catch(() => ({ provider: null, sameDisk: null }))
           ])
-        : [0, { provider: null, sameDisk: null }];
+        : [
+            { n: 0, complete: null },
+            { provider: null, sameDisk: null }
+          ];
     const record = await this.deps.store.get(o.key).catch(() => first);
     if (this.current !== o || o.looks !== mine) return false;
     o.record = record;
     // Another folder by now: what was found is of the one before, and the look that change starts says the rest.
     if ((record?.folder ?? null) === folder) {
-      o.present = present;
+      o.present = present.n;
+      o.complete = present.complete && folder !== null ? { folder, name: present.complete } : null;
       o.folder = facts;
     }
     return true;
@@ -429,14 +443,18 @@ export class ProjectBackups {
     if (this.current !== o) return;
     const copies = await this.deps.copies(o.session.dir).catch(() => o.copies);
     if (this.current !== o) return;
-    const was = { present: o.present, record: o.record, copies: JSON.stringify(o.copies), ...o.folder };
+    const was = { present: o.present, complete: o.complete?.name, record: o.record, copies: JSON.stringify(o.copies), ...o.folder };
     o.copies = copies;
     // While a backup is made too: the newest look is kept, the run's own after it (look).
     const looked = await this.look(o);
     const moved =
       was.copies !== JSON.stringify(o.copies) ||
       (looked &&
-        (was.present !== o.present || was.record !== o.record || was.provider !== o.folder.provider || was.sameDisk !== o.folder.sameDisk));
+        (was.present !== o.present ||
+          was.complete !== o.complete?.name ||
+          was.record !== o.record ||
+          was.provider !== o.folder.provider ||
+          was.sameDisk !== o.folder.sameDisk));
     if (moved) this.deps.broadcast();
     this.planRecheck(o);
   }
@@ -511,6 +529,9 @@ export class ProjectBackups {
     this.deps.broadcast();
     let result: BackupResult = { ok: true };
     let recorded = false;
+    /** How many files the site uses the backup made was made without, and the newest backup in the folder that has them. */
+    let lacking = 0;
+    let complete: string | null = null;
     try {
       // The folder may have become a link into the project since it was chosen: looked at again as the ZIP goes in.
       const outside = async () => {
@@ -555,6 +576,12 @@ export class ProjectBackups {
         );
       }
       if (abort.signal.aborted) result = { ok: false, message: CALLED_OFF };
+      else if (file.lacking) {
+        lacking = file.lacking;
+        // The one that has them all, as the folder holds it now that older ones are gone (pruneBackups keeps it).
+        const now = await this.deps.store.get(o.key).catch(() => null);
+        complete = now ? (await countPresent(now, folder)).complete : null;
+      }
     } catch (e) {
       if (abort.signal.aborted || this.current !== o || (e instanceof Error && e.message === CALLED_OFF))
         result = { ok: false, message: CALLED_OFF };
@@ -590,15 +617,24 @@ export class ProjectBackups {
     // The folder looked at again: a drive gone since, or another one in its place, isn't counted as before.
     await this.look(o);
     if (this.current !== o) return result;
+    if (result.ok && lacking) result = { ok: true, warning: lackingNote(lacking, complete) };
     this.schedule(o);
     this.deps.broadcast();
     return result;
   }
 }
 
-/** How many of the backups recorded in `folder` are there now, as they were written (asWritten). */
-async function countPresent(r: BackupRecord, folder: string): Promise<number> {
+/**
+ * How many of the backups recorded in `folder` are there now, as they were written (asWritten), and the name of the
+ * newest of them that has every file the site uses.
+ */
+async function countPresent(r: BackupRecord, folder: string): Promise<{ n: number; complete: string | null }> {
   let n = 0;
-  for (const f of filesIn(r, folder)) if (asWritten(await fs.lstat(join(folder, f.name)).catch(() => null), f)) n++;
-  return n;
+  let complete: string | null = null;
+  for (const f of filesIn(r, folder))
+    if (asWritten(await fs.lstat(join(folder, f.name)).catch(() => null), f)) {
+      n++;
+      if (!f.lacking) complete = f.name;
+    }
+  return { n, complete };
 }

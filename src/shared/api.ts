@@ -5333,7 +5333,7 @@ export interface BuilderApi {
     /** Stop the project's automatic backups. The backups already made stay where they are. */
     turnOffBackups(opening: string): Promise<{ ok: true } | { ok: false; message: string }>;
     /** Back the project up now, whatever the interval; resolves once the backup is in its folder, or failed. */
-    backUpNow(opening: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    backUpNow(opening: string): Promise<{ ok: true; warning?: string } | { ok: false; message: string }>;
     /**
      * `opening` is the snapshot's workspaceKey of the project the change was made in: any other refuses it. `steps` saves
      * each operation as a History step of its own, in one save, with one key per operation that joins its step to the

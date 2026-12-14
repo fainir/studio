@@ -4,7 +4,7 @@
  * making one; never two at once; a failure said and tried again later without stopping anything; and nothing more once
  * the project closes.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,11 @@ const archive = vi.hoisted(() => ({
   // A write that reached the folder before it was called off still returns its file.
   landsAfterAbort: false,
   // Whether the folder could be synced once the ZIP was named.
-  synced: true
+  synced: true,
+  // How many files the site uses the next backups are made without.
+  lacking: 0,
+  // Older backups removed by the real pruneBackups, which keeps the newest complete one.
+  realPrune: false
 }));
 
 vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
@@ -36,9 +40,19 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
       if (!archive.landsAfterAbort) opts.signal?.throwIfAborted();
       write(at(opts.folder, opts.name), 'zip');
       const mtime = stat(at(opts.folder, opts.name)).mtimeMs;
-      return { folder: opts.folder, name: opts.name, size: 3, mtime, sha256: 'x', at: Date.now(), synced: archive.synced };
+      return {
+        folder: opts.folder,
+        name: opts.name,
+        size: 3,
+        mtime,
+        sha256: 'x',
+        at: Date.now(),
+        ...(archive.lacking ? { lacking: archive.lacking } : {}),
+        synced: archive.synced
+      };
     },
     pruneBackups: async (folder: string, files: Array<{ folder: string; name: string; at: number }>, keeping: number | (() => number)) => {
+      if (archive.realPrune) return real.pruneBackups(folder, files as unknown as Parameters<typeof real.pruneBackups>[1], keeping);
       const keep = typeof keeping === 'number' ? keeping : keeping();
       const here = files.filter((f) => f.folder === folder).sort((a, b) => a.at - b.at);
       archive.pruned.push({ folder, keep, count: here.length });
@@ -52,6 +66,7 @@ vi.mock('../../src/main/project/backup-archive', async (importOriginal) => {
 const { ProjectBackups, BackupRaced, BACKUP_SETTLE_MS, BACKUP_RETRY_MS, BACKUP_WAIT_MS, BACKUP_RECHECK_MS } =
   await import('../../src/main/controller/backups');
 const { BackupStore } = await import('../../src/main/project/backup-archive');
+const { backupSummary } = await import('@shared/backup');
 
 const HOUR = 3_600_000;
 const dirs: string[] = [];
@@ -69,6 +84,8 @@ beforeEach(() => {
   archive.auto = true;
   archive.landsAfterAbort = false;
   archive.synced = true;
+  archive.lacking = 0;
+  archive.realPrune = false;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -653,6 +670,41 @@ describe('automatic backups', () => {
     expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
     expect(archive.pruned.at(-1)).toEqual({ folder: t.folder, keep: 1, count: 3 });
     expect(t.backups.status(t.session)!.automatic!.pruneProblem).toBeNull();
+  });
+
+  it('keep the last complete backup, and say so, while each new one is made without files the site uses (#6349)', async () => {
+    const t = setUp();
+    archive.realPrune = true;
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 24, 1);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    const complete = archive.writes[0]!.name;
+    // Ten files of a picture the site shows went missing (a sync cut short): every backup after lacks them.
+    archive.lacking = 10;
+    for (let i = 0; i < 2; i++) {
+      const r = await t.backups.backUpNow('o1');
+      expect(r).toEqual({ ok: true, warning: expect.stringContaining('made without 10 files the site uses') });
+      expect(r.ok && r.warning).toContain(`The last backup that has every file, ${complete}, is kept as well`);
+    }
+    // The complete one and the newest are in the folder; the incomplete one between them went.
+    expect(readdirSync(t.folder).sort()).toEqual([complete, archive.writes[2]!.name].sort());
+    const auto = t.backups.status(t.session)!.automatic!;
+    expect(auto).toMatchObject({ lacking: 10, lastComplete: complete, count: 2 });
+    expect(backupSummary({ copies: [], automatic: auto })).toMatchObject({
+      tone: 'warn',
+      title: 'The newest backup is missing files the site uses.'
+    });
+    // Removed by hand since: it is named no longer, though it is still recorded.
+    rmSync(join(t.folder, complete));
+    const r = await t.backups.backUpNow('o1');
+    expect(r.ok && r.warning).toContain('No backup this computer made in the folder has every file the site uses.');
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 10, lastComplete: null });
+    // The files are back: the next backup has them, and the one kept for them goes.
+    archive.lacking = 0;
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(readdirSync(t.folder)).toEqual([archive.writes[4]!.name]);
+    expect(t.backups.status(t.session)!.automatic).toMatchObject({ lacking: 0, lastComplete: null, count: 1 });
   });
 
   it('never put back what a look begun before a backup found', async () => {

@@ -99,6 +99,8 @@ async function makeProject(): Promise<string> {
   return dir;
 }
 
+/** A whole 1×1 PNG, so a smaller copy of it is never judged damaged. */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 const capture = (project: string) => (dest: string) => copyProjectSource(project, dest, { keepPrivate: true });
 const digest = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
@@ -170,6 +172,43 @@ describe('a backup ZIP file', () => {
     const restored = await readProject(opened);
     expect(restored.state.site.name).toBe('Storefront');
     expect(JSON.parse(readFileSync(join(opened, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client: Ana');
+  });
+
+  it('counts the files the site uses that it was made without, which Project health reports missing (#6349)', async () => {
+    const project = await makeProject();
+    const folder = temp('folder');
+    const scratch = temp('scratch');
+    const assetsFile = join(project, 'siteorigin', 'assets.json');
+    const siteFile = join(project, 'siteorigin', 'site.json');
+    const assets = JSON.parse(readFileSync(assetsFile, 'utf8'));
+    const image = (id: string, stem: string) => ({
+      id,
+      name: stem,
+      kind: 'image',
+      file: `static/assets/${stem}.png`,
+      mime: 'image/png',
+      bytes: 4,
+      width: 960,
+      height: 640,
+      hash: '854c5a0c',
+      variants: [480, 768].map((width) => ({ width, file: `static/assets/${stem}-${width}w.png` }))
+    });
+    // The site shows the kitchen picture; the yard one is only in the library.
+    assets.assets.kitchen = image('kitchen', 'kitchen-854c5a0c');
+    assets.assets.yard = image('yard', 'yard-1a2b3c4d');
+    writeFileSync(assetsFile, JSON.stringify(assets));
+    const site = JSON.parse(readFileSync(siteFile, 'utf8'));
+    writeFileSync(siteFile, JSON.stringify({ ...site, socialImage: 'kitchen' }));
+    mkdirSync(join(project, 'static', 'assets'), { recursive: true });
+    // Only one of the kitchen picture's smaller copies is there: its original and the other copy went missing, and
+    // every file of the unused yard picture.
+    writeFileSync(join(project, 'static', 'assets', 'kitchen-854c5a0c-480w.png'), PNG);
+    const lacking = await writeBackup({ folder, name: 'storefront-backup-a.zip', capture: capture(project), scratch });
+    expect(lacking.lacking).toBe(2);
+    // Every file there: nothing is said.
+    for (const f of ['kitchen-854c5a0c.png', 'kitchen-854c5a0c-768w.png']) writeFileSync(join(project, 'static', 'assets', f), PNG);
+    const whole = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
+    expect(whole).not.toHaveProperty('lacking');
   });
 
   it('is never written to a folder that isn’t there, and that folder is never made', async () => {
@@ -455,6 +494,32 @@ describe('keeping the number of backups set', () => {
     // c1 and c3 are the two kept; c2 is forgotten and left where it is.
     expect(r.files.map((f) => f.name)).toEqual(['c1.zip', 'c3.zip']);
     expect(readdirSync(folder).sort()).toEqual(['c1.zip', 'c2.zip', 'c3.zip']);
+  });
+
+  it('keeps the newest backup that has every file the site uses past the number set, while newer ones lack some (#6349)', async () => {
+    const folder = temp('folder');
+    const lacking = (f: ReturnType<typeof put>) => ({ ...f, lacking: 10 });
+    const older = put(folder, 'g1.zip', 1);
+    const complete = put(folder, 'g2.zip', 2);
+    // Made once a picture's files went missing: it never displaces the last backup that has them.
+    const first = lacking(put(folder, 'g3.zip', 3));
+    let r = await pruneBackups(folder, [older, complete, first], 1);
+    expect(r.files.map((f) => f.name)).toEqual(['g2.zip', 'g3.zip']);
+    expect(r.problem).toBeNull();
+    // Another backup without them: the one before it goes, the complete one stays.
+    const second = lacking(put(folder, 'g4.zip', 4));
+    r = await pruneBackups(folder, [...r.files, second], 1);
+    expect(r.files.map((f) => f.name)).toEqual(['g2.zip', 'g4.zip']);
+    expect(readdirSync(folder).sort()).toEqual(['g2.zip', 'g4.zip']);
+    // One of the newest kept has them all: nothing more is kept.
+    r = await pruneBackups(folder, [...r.files, put(folder, 'g5.zip', 5)], 1);
+    expect(r.files.map((f) => f.name)).toEqual(['g5.zip']);
+    // Kept anyway when it is among the newest: not one more besides.
+    const files = [put(folder, 'h1.zip', 1), put(folder, 'h2.zip', 2), lacking(put(folder, 'h3.zip', 3))];
+    expect((await pruneBackups(folder, files, 2)).files.map((f) => f.name)).toEqual(['h2.zip', 'h3.zip']);
+    // With more kept, the same: past the newest two that both lack them.
+    const more = [put(folder, 'i1.zip', 1), put(folder, 'i2.zip', 2), lacking(put(folder, 'i3.zip', 3)), lacking(put(folder, 'i4.zip', 4))];
+    expect((await pruneBackups(folder, more, 2)).files.map((f) => f.name)).toEqual(['i2.zip', 'i3.zip', 'i4.zip']);
   });
 
   it('takes the last recorded as the newest, whatever the clock or its name says', async () => {

@@ -25,10 +25,13 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { BACKUP_KEEP_MAX } from '@shared/backup';
 import { slugify } from '@shared/routes';
+import type { ProjectState } from '@shared/types';
 import { zipDirectory } from '../zip';
 import { extractEntries, isLocalState, readProjectZip } from '../unzip';
 import { coreValidation } from '../../pipeline/validate';
+import { assetUsages } from '../../pipeline/apply';
 import { readProject } from './documents';
+import { findMissingAssetFiles } from './asset-files';
 import { atomicWrite, safeJoin, syncDir } from './fsutil';
 import { markHandover } from './handover-marker';
 import { isPrivateFileName } from './private-files';
@@ -43,6 +46,12 @@ export interface BackupFile {
   mtime: number;
   sha256: string;
   at: number;
+  /**
+   * How many files the site uses it was made without (#6349): library images' originals and smaller copies, documents,
+   * videos, recordings and fonts missing or damaged in the project as it was copied, as Project health counts them.
+   * Absent when it has them all. One lacking files never displaces the newest backup that has them (pruneBackups).
+   */
+  lacking?: number;
 }
 
 /** The automatic backups of one project on this computer (its folder and ID: backupKey). */
@@ -184,9 +193,10 @@ async function removeLocalState(root: string, rel = ''): Promise<void> {
 
 /**
  * Whether the project unpacked at `dir` opens as File › Open Project would open it: its documents read, its generated
- * files' manifest read, and none of the problems that stop a project with inconsistent documents from opening.
+ * files' manifest read, and none of the problems that stop a project with inconsistent documents from opening. Returns
+ * what it read.
  */
-async function checkOpens(dir: string): Promise<void> {
+async function checkOpens(dir: string): Promise<ProjectState> {
   const { state } = await readProject(dir);
   const manifest = await fs.readFile(join(dir, 'siteorigin', 'generated-manifest.json'), 'utf8').catch(() => null);
   // Empty or absent, opening starts from none; otherwise it takes what it parses as the generated files' record.
@@ -230,6 +240,19 @@ async function checkOpens(dir: string): Promise<void> {
         .map((d) => d.message)
         .join(' ')}`
     );
+  return state;
+}
+
+/**
+ * How many files the site uses the project unpacked at `dir` is without (BackupFile.lacking): each missing or damaged
+ * file of a library image, document, video, recording or font the site uses, as Project health counts it as a problem.
+ */
+async function lackingFiles(dir: string, state: ProjectState): Promise<number> {
+  const used = assetUsages(state);
+  // Only those the site uses are looked at: an unused picture's copies are never read.
+  const assets = Object.fromEntries(Object.entries(state.assets.assets).filter(([id]) => used[id]));
+  const missing = await findMissingAssetFiles(dir, assets);
+  return missing.reduce((n, m) => n + (m.original ? 1 : 0) + m.variants.length, 0);
 }
 
 /**
@@ -275,7 +298,7 @@ export async function writeBackup(opts: {
     const check = join(staging, 'check');
     await fs.mkdir(check);
     await extractEntries(zip, read.entries, read.root, check, signal);
-    await checkOpens(check);
+    const lacking = await lackingFiles(check, await checkOpens(check));
     signal?.throwIfAborted();
     const digest = await sha256(zip);
     // Into the folder under a name no backup has, then compared with what was checked, then named.
@@ -317,7 +340,7 @@ export async function writeBackup(opts: {
       () => false
     );
     const st = await fs.stat(final);
-    return { folder, name, size: st.size, mtime: st.mtimeMs, sha256: digest, at: Date.now(), synced };
+    return { folder, name, size: st.size, mtime: st.mtimeMs, sha256: digest, at: Date.now(), ...(lacking ? { lacking } : {}), synced };
   } finally {
     await removeTree(staging);
   }
@@ -422,10 +445,21 @@ export async function pruneBackups(
   // The newest still as they were written stay. None is read: a cloud drive may hold the older ones online only, and
   // reading them would download them all again.
   let good = 0;
+  // The newest backup that has every file the site uses stays too, past the number kept, while each one kept lacks
+  // some (#6349): a backup made after files went missing never displaces the last one that has them.
+  let complete = false;
+  let short = false;
   for (const f of [...present].reverse()) {
     const file = join(folder, f.name);
     if (good < keeping() || signal?.aborted) {
       good++;
+      if (f.lacking) short = true;
+      else complete = true;
+      kept.push(f);
+      continue;
+    }
+    if (short && !complete && !f.lacking) {
+      complete = true;
       kept.push(f);
       continue;
     }
@@ -539,7 +573,8 @@ function validRecord(r: unknown): r is BackupRecord {
         typeof f.size === 'number' &&
         typeof f.mtime === 'number' &&
         typeof f.sha256 === 'string' &&
-        typeof f.at === 'number'
+        typeof f.at === 'number' &&
+        (f.lacking === undefined || typeof f.lacking === 'number')
     )
   );
 }

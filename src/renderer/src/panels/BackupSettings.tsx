@@ -79,7 +79,7 @@ export function BackupSettingsCard() {
   const held = !!status.unavailable || busy !== null;
   const act = async (
     kind: NonNullable<typeof busy>,
-    run: () => Promise<{ ok: boolean; message?: string; canceled?: true }>,
+    run: () => Promise<{ ok: boolean; message?: string; warning?: string; canceled?: true }>,
     done?: string
   ) => {
     setBusy(kind);
@@ -90,6 +90,8 @@ export function BackupSettingsCard() {
       const r = await run();
       if (!current()) return;
       if (!r.ok && !r.canceled) setError(r.message ?? 'That didn’t work. Try again.');
+      // Made, but without files the site uses: said as a problem, which stays until dismissed.
+      else if (r.ok && r.warning) toast(`Backup made, with files missing. ${r.warning}`, 'error');
       else if (r.ok && done) toast(done);
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e));
