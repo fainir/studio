@@ -288,7 +288,13 @@ describe('restoring one item of a saved version (#4619)', () => {
     await edit(
       s,
       'Team',
-      { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: false, archive: false } } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'team',
+        name: 'Team',
+        kind: 'structured',
+        pages: { detail: false, archive: false }
+      } as EditOperation,
       { type: 'entry.create', collectionId: 'team', entryId: 'en_anaka', title: 'Ana', publishedAt: '2026-11-01', body: [] }
     );
     const saved = await ok(s.saveVersion('V1'));

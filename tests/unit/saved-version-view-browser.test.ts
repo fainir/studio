@@ -352,9 +352,9 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await scroller.waitFor();
     expect(await view().count()).toBe(0);
     // The same review, scrolled where it was, with focus back on the View that opened the entry: nothing asked again.
-    await expect.poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null")).toBe(
-      'View entry “Start with the chair” as saved'
-    );
+    await expect
+      .poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null"))
+      .toBe('View entry “Start with the chair” as saved');
     expect(await scroller.evaluate((el) => el.scrollTop)).toBe(top);
     await expect.poll(calls).toEqual([
       ['review', 'v1'],

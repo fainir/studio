@@ -117,7 +117,15 @@ async function run(mode) {
     assert.ok(
       (
         await apply(
-          [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_chairpost', title: 'Start with the sofa', body: ['A later ending.'] }],
+          [
+            {
+              type: 'entry.update',
+              collectionId: 'posts',
+              entryId: 'en_chairpost',
+              title: 'Start with the sofa',
+              body: ['A later ending.']
+            }
+          ],
           'Rewrite post'
         )
       ).ok
