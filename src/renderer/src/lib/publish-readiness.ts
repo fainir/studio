@@ -208,7 +208,11 @@ export type PublishFocus =
   | 'tools'
   | 'endpoints'
   | 'draft-links'
-  /** Links to sections their pages do not have, which the website's build stops on (#6260). */
+  /**
+   * Links to sections their pages do not have, which the website's build stops on (#6260): Publish changes opens the
+   * dialog at them rather than publishing, and the dialog says them above its tabs without disabling Publish, since the
+   * build is the last word on IDs the editor can't read.
+   */
   | 'section-links'
   | 'forms'
   | 'search'

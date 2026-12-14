@@ -1585,16 +1585,16 @@ export function ExportModal() {
   // Coming soon or Maintenance (#2616): the website is the holding page alone, so nothing on the whole site's pages stops it.
   const held = readiness?.held ?? null;
   const draftsStopWebsite = !!readiness?.draftsStopWebsite;
-  // Links to sections their pages do not have (#6260): the website's build stops on each, so they stop the website
-  // export and Publish, as links to drafts do, and are said here rather than among what is only worth checking.
+  // Links to sections their pages do not have (#6260): the website's build stops on each, so they are said above the
+  // tabs as what will stop it, before a folder is chosen, rather than among what is only worth checking. They don't
+  // disable the website card or Publish: the build is the last word on IDs the editor can't read (code a project wrote,
+  // a route of its own), and a build that does stop names the link in plain words.
   const sectionLinkStops = readiness?.sectionLinkStops;
   const sectionLinks = useMemo(
     () => (state && sectionLinkStops?.length ? sectionLinkStops.map((d) => sectionLinkRow(state, d)) : NO_SECTION_LINKS),
     [state, sectionLinkStops]
   );
   const sectionsStopWebsite = sectionLinks.length > 0;
-  // Whatever of the project's own content stops the website: the website card can't start while it does.
-  const contentStopsWebsite = draftsStopWebsite || sectionsStopWebsite;
   // Drafts are published, scheduled entries waited for (#6021), so each is named as what it is.
   const withheld = state ? withheldTargets(state, draftLinks) : { drafts: 0, scheduled: 0, until: '' };
   const draftTargets = withheld.drafts + withheld.scheduled;
@@ -2020,7 +2020,7 @@ export function ExportModal() {
   const orDue = withheld.scheduled && !withheld.drafts ? ', or until the scheduled time has come' : '';
   // Links to drafts stop the website (unless it is held) and the editable project with published content only.
   const draftsShown = draftsStopWebsite || (publishedOnly && draftLinks.length > 0);
-  const otherBlocker = heldBack || draftsShown || sectionsStopWebsite || toolsSettingUp;
+  const otherBlocker = heldBack || draftsShown || toolsSettingUp;
   const aiNote = otherBlocker
     ? awaiting
       ? 'The AI is waiting for your answer in the AI panel. Exporting waits until you answer and it finishes.'
@@ -2040,12 +2040,12 @@ export function ExportModal() {
           ? publishedOnly
             ? `Neither the website nor the published content can be exported until the links to ${linksTo} are changed${orDue}.`
             : `The website cannot be exported until its links to ${linksTo} are changed${orDue}. The editable project can still be exported.`
-          : sectionsStopWebsite
-            ? `The website cannot be exported until its links to missing sections are changed. The editable project can still be exported.`
-            : draftsShown
-              ? `The published content cannot be exported until the links to ${linksTo} are changed${orDue}. The website can still be exported.`
-              : toolsSettingUp
-                ? TOOLS_NOTE
+          : draftsShown
+            ? `The published content cannot be exported until the links to ${linksTo} are changed${orDue}. The website can still be exported.`
+            : toolsSettingUp
+              ? TOOLS_NOTE
+              : sectionsStopWebsite
+                ? 'Both exports are available. The website’s build will stop on its links to missing sections until they are changed.'
                 : 'Both exports are available.');
   const [announced, setAnnounced] = useState('');
   const lastAvailability = useRef(availability);
@@ -2099,7 +2099,7 @@ export function ExportModal() {
       sideBusy ||
       hosting.busy ||
       blocked ||
-      (kind === 'static' && (contentStopsWebsite || toolsSettingUp || modeSaving)) ||
+      (kind === 'static' && (draftsStopWebsite || toolsSettingUp || modeSaving)) ||
       (kind === 'source' && publishedOnly && draftLinks.length)
     )
       return;
@@ -2145,16 +2145,6 @@ export function ExportModal() {
             showServerEndpoints(now);
             return { ok: false, cancelled: true, message: '', warnings: [], endpointsWarned: true };
           }
-          // And for links to missing sections (#6260): a save that just brought one in stops it before the folder is
-          // chosen, the note above the tabs now naming it.
-          const saved = getState().snapshot?.state;
-          if (saved && websiteReadiness(saved, todayDate()).sectionLinkStops.length)
-            return {
-              ok: false,
-              cancelled: true,
-              message: 'The website wasn’t exported: a link goes to a section its page doesn’t have. Change it, then export again.',
-              warnings: []
-            };
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
           const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;
@@ -2333,7 +2323,8 @@ export function ExportModal() {
     ...(toolsSettingUp ? ['export-blocked-tools'] : [])
   ];
   // A change of the way it publishes being saved: what the website card builds is not settled yet (#2525).
-  // Whatever stops the website stops it here as it stops Publish changes (lib/publish-readiness.ts): the same blockers.
+  // Whatever stops the website stops it here as it stops Publish changes (lib/publish-readiness.ts): the same blockers,
+  // but links to missing sections, which Publish changes opens the dialog at and the dialog says above the tabs (#6260).
   const websiteUnavailable =
     publishStops({
       readOnly,
@@ -2341,7 +2332,7 @@ export function ExportModal() {
       heldBack,
       toolsSettingUp,
       ...contentFacts(readiness ? { ...readiness, protectedNotes: protectedPageNotes, sourceSyncs } : EMPTY_READINESS, keptValues)
-    }).some((stop) => stop.kind === 'blocker') || modeSaving;
+    }).some((stop) => stop.kind === 'blocker' && stop.at !== 'section-links') || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
@@ -2728,17 +2719,17 @@ export function ExportModal() {
         danger: true,
         text:
           sectionLinks.length === 1
-            ? 'A link to a missing section stops the website export.'
-            : `${sectionLinks.length} links to missing sections stop the website export.`,
+            ? 'A link to a missing section will stop the website export.'
+            : `${sectionLinks.length} links to missing sections will stop the website export.`,
         fix: only
           ? { text: only.text, name: `${only.text} to fix: ${sectionLinks[0].message}`, go: only.go }
           : { text: 'Show links', name: 'Show links to missing sections', go: showSectionLinks }
       });
     }
     // The website's own waits, which a link that stops it outlasts.
-    if (!contentStopsWebsite && toolsSettingUp)
+    if (!draftsStopWebsite && toolsSettingUp)
       lines.push({ key: 'tools', text: 'The website export waits for the website tools to be set up.' });
-    else if (!contentStopsWebsite && modeSaving)
+    else if (!draftsStopWebsite && modeSaving)
       lines.push({ key: 'saving', text: 'The website export waits while the way it publishes is saved.' });
     return lines;
   };
@@ -3740,7 +3731,7 @@ export function ExportModal() {
                 <Info aria-hidden />
                 <span className="export-note-body export-blocker-text" id="export-blocked-tools">
                   {/* With something else in the way too, its own note says what else waits. */}
-                  {blocked || draftsShown || sectionsStopWebsite ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
+                  {blocked || draftsShown ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
                 </span>
               </div>
             )}
@@ -3864,13 +3855,13 @@ export function ExportModal() {
                     <span className="export-blocker-text" id="export-section-links-summary">
                       <strong>
                         {sectionLinks.length === 1
-                          ? `A link to a missing section stops the ${tab === 'publish' ? 'website being published' : 'website export'}.`
-                          : `${sectionLinks.length} links to missing sections stop the ${tab === 'publish' ? 'website being published' : 'website export'}.`}
+                          ? `A link to a missing section will stop the ${tab === 'publish' ? 'website being published' : 'website export'}.`
+                          : `${sectionLinks.length} links to missing sections will stop the ${tab === 'publish' ? 'website being published' : 'website export'}.`}
                       </strong>{' '}
                       <span>
                         The website’s build checks every link to a section, and stops on one whose page has no section with that ID. Change{' '}
                         {sectionLinks.length === 1 ? 'it' : 'them'}, or give the page that section.
-                        {!blocked && ' The editable project can still be exported.'}
+                        {!blocked && ' The editable project isn’t affected.'}
                       </span>
                     </span>
                   </div>

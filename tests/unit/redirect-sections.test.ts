@@ -344,6 +344,9 @@ describe('a build stopped by a redirect to a missing section', () => {
     });
     expect(r.message).toMatch(/2 redirects send visitors to sections their pages do not have/);
     expect(r.fixes?.map((f) => (f as { from?: string }).from).sort()).toEqual(['/campaign/', '/summer/']);
+    // Each named in the editor's words, SvelteKit's own line kept to the details (#6260).
+    expect(r.warnings.every((w) => w.startsWith('The redirect from '))).toBe(true);
+    expect(r.warnings).toHaveLength(2);
     // A page's own link, with no redirect at its address, is the links Project health lists.
     const other = explainBuildFailure(live, {
       error: 'Prerendering failed',
