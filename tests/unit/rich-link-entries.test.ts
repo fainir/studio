@@ -20,8 +20,7 @@ const site = (): ProjectState =>
     draft: true
   });
 
-const pagesOf = (s: ProjectState): RichPages =>
-  Object.fromEntries(Object.values(s.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+const pagesOf = (s: ProjectState): RichPages => Object.fromEntries(Object.values(s.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
 
 /** As Apply reads a destination typed into the field. */
 const applied = (s: ProjectState, typed: string) =>

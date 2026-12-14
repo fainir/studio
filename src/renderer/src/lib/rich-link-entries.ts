@@ -24,12 +24,12 @@ export function richLinkEntries(state: ProjectState): RichLinkEntry[] {
   const hit = cache.get(state);
   if (hit) return hit;
   const out = siteEntries(state).map(({ collection, entry, route }) => ({
-      id: entry.id,
-      route,
-      title: entry.title,
-      collectionId: collection.settings.id,
-      collection: collection.settings.name,
-      draft: entry.draft,
+    id: entry.id,
+    route,
+    title: entry.title,
+    collectionId: collection.settings.id,
+    collection: collection.settings.name,
+    draft: entry.draft,
     ...(entry.publishAt !== undefined ? { publishAt: entry.publishAt } : {})
   }));
   cache.set(state, out);
