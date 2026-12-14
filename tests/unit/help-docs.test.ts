@@ -137,6 +137,14 @@ describe('a Help article', () => {
     expect(a!.sections.map((s) => s.text)).toEqual(['opening code', 'indented code', 'Text.']);
   });
 
+  it('reads a long run of blank lines in one pass', () => {
+    const { article: a } = parseHelpArticle(
+      'en/test.md',
+      article(`One.${'\n'.repeat(200_000)}Two.\n\n## Next {#next}\n\nText.${'\n'.repeat(200_000)}`)
+    );
+    expect(a!.sections.map((s) => s.markdown)).toEqual([`One.${'\n'.repeat(200_000)}Two.`, 'Text.']);
+  });
+
   it('leaves a draft out without checking its body', () => {
     const draft = parseHelpArticle('en/test.md', article('# Anything <b>goes</b>', 'id: Not Valid\ndraft: true'));
     expect(draft).toEqual({ article: null, draft: true, problems: [] });
@@ -230,6 +238,10 @@ describe('a Help article', () => {
         '',
         'Text.',
         '',
+        '## **Glued**{#glued-bold}',
+        '',
+        'Text.',
+        '',
         '## Last {#last}',
         '',
         'Text.'
@@ -248,7 +260,8 @@ describe('a Help article', () => {
       '44:1 section "Empty" has no text under its heading',
       '46:1 section "##Glued" is underlined: write it as ## ##Glued {#section-id}',
       '51:1 section "no-words" has an ID but no heading text',
-      '55:1 section "See importing" has a link in its heading: put the link in the text under it'
+      '55:1 section "See importing" has a link in its heading: put the link in the text under it',
+      '59:1 section "Glued{#glued-bold}" needs an ID, like ## Glued{#glued-bold} {#glued-glued-bold}'
     ]);
   });
 

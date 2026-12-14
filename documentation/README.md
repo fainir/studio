@@ -59,7 +59,7 @@ are left out of search and the reader.
 
 **Links.** Link to another article or section with `help:`, as in
 `[import into a project](help:importing.wordpress#existing-project)`, or to a whole article, read from its top, with
-`help:importing.wordpress`. Every link must reach an English article and section. Web pages are linked with `https:`
+`help:importing.wordpress`. Every link must reach an English article, and the section it names in that article. Web pages are linked with `https:`
 (not `http:`), email with `mailto:`.
 
 **Left out.** Help is plain CommonMark: no HTML (comments other than destination markers included), images, tables,

@@ -209,6 +209,10 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
     const last = kids[kids.length - 1];
     const written = last?.type === 'text' ? body.slice(from(last), to(last)).trimEnd() : '';
     const match = HEADING_ID.exec(written);
+    // An ID with nothing before it in its text counts only when it is the heading's whole text (`## {#x}`), so one glued
+    // to bold or code (`## **Install**{#x}`) is no ID.
+    if (match && match.index === 0 && !/^\s/.test(match[0]) && kids.length > 1)
+      return { id: undefined, text: inline(kids).replace(/\s+/g, ' ').trim() };
     if (!match) return { id: undefined, text: inline(kids).replace(/\s+/g, ' ').trim() };
     const rest = String(last.value).replace(/\s*\{#[^{}\s]*\}\s*$/, '');
     return { id: match[1], text: (inline(kids.slice(0, -1)) + rest).replace(/\s+/g, ' ').trim() };
@@ -308,11 +312,7 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
     for (const n of content) check(n, true, references);
     const searchText = content.flatMap(plainBlocks).filter(Boolean).join('\n');
     const startAt = lead ? to(span.nodes[lead - 1]) : span.heading ? to(span.heading) : 0;
-    const markdown = body
-      .slice(startAt, span.end)
-      .replace(/^(?:[ \t]*\n)+/, '')
-      // Only the blank lines at the end go: spaces closing the last line may be part of a code example.
-      .replace(/(?:\n[ \t]*)+$/, '');
+    const markdown = withoutTrailingBlankLines(body.slice(startAt, span.end).replace(/^(?:[ \t]*\n)+/, ''));
 
     if (!searchText) {
       if (span.heading) report(span.heading, `section "${heading}" has no text under its heading`);
@@ -355,6 +355,20 @@ const slug = (text: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'section-id';
+
+/**
+ * Text without the blank lines closing it, in one pass from the end. Spaces ending the last line with words on it stay:
+ * they may be part of a code example.
+ */
+function withoutTrailingBlankLines(text: string): string {
+  let cut = text.length;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const c = text[i];
+    if (c === '\n') cut = i;
+    else if (c !== ' ' && c !== '\t') break;
+  }
+  return text.slice(0, cut);
+}
 
 const hasLink = (n: Node): boolean => n.type === 'link' || (n.children ?? []).some(hasLink);
 
