@@ -164,7 +164,9 @@ describe.skipIf(!browserInstalled)('a post’s Publish at field (#5718)', { time
     const before = await sent();
     await field().focus();
     await page.keyboard.press('Backspace');
-    expect(await field().evaluate((el: HTMLInputElement) => [el.value, el.validity.badInput])).toEqual(['', true]);
+    expect(
+      await field().evaluate((el) => [(el as { value: string }).value, (el as { validity: { badInput: boolean } }).validity.badInput])
+    ).toEqual(['', true]);
     await page.getByRole('textbox', { name: 'Excerpt' }).first().click();
     await page.getByText('Finish the date and time or clear it.').waitFor();
     expect(await field().getAttribute('aria-invalid')).toBe('true');
