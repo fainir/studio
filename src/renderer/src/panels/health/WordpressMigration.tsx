@@ -76,6 +76,8 @@ export function WordpressMigration({
   const [chosen, setChosen] = useState<ParityOutcome | null>(null);
   // Where Redirects is offered: not with the design locked (Content mode).
   const redirects = useStore((s) => siteSettingsGroups(s).includes('redirects'));
+  // Likewise Site details, where the Public URL a feed waits for is set.
+  const details = useStore((s) => siteSettingsGroups(s).includes('details'));
   const held = useStore((s) => !!s.snapshot && !!holdingMode(s.snapshot.state.site));
   const when = held ? 'once it is public' : 'as you would publish it now';
   const { counts, rows } = parity;
@@ -154,7 +156,7 @@ export function WordpressMigration({
           ) : (
             <ul className="health-list" aria-label={OUTCOME_NAMES[shown]}>
               {list.slice(0, limit).map((r) => (
-                <UrlRow key={r.from} row={r} />
+                <UrlRow key={r.from} row={r} details={details} readOnly={readOnly} />
               ))}
               {list.length > limit && (
                 <ShowMore
@@ -179,7 +181,7 @@ const EMPTY: Record<ParityOutcome, string> = {
 };
 
 /** One address: what it was, with where it leads, or why it leads nowhere. */
-function UrlRow({ row: r }: { row: ParityRow }) {
+function UrlRow({ row: r, details, readOnly }: { row: ParityRow; details: boolean; readOnly: boolean }) {
   return (
     <HealthRow
       tone={r.outcome === 'unmapped' ? 'warn' : 'quiet'}
@@ -193,6 +195,14 @@ function UrlRow({ row: r }: { row: ParityRow }) {
         )
       }
       item={`migration-url:${r.from}`}
+      actions={
+        r.reason === 'feed-url' &&
+        details && (
+          <button className="btn btn-sm" onClick={() => openSiteSettings('baseUrl')}>
+            {readOnly ? 'Go to Public URL' : 'Set Public URL'}
+          </button>
+        )
+      }
     >
       <Address>{r.from}</Address> <span className="badge">{KIND_NAMES[r.kind]}</span>
       {r.outcome === 'redirected' && (
@@ -248,6 +258,14 @@ function detail(r: ParityRow): ReactNode {
       return <>Its redirect leads to {there}, where the website has nothing.</>;
     case 'pending':
       return <>Its redirect leads to {there}, which has nothing to show until a post there is published.</>;
+    case 'feed-url':
+      return <>Its redirect leads to {there}, the RSS feed, which the website makes only once it has a Public URL.</>;
+    case 'feed-entries':
+      return (
+        <>
+          Its redirect leads to {there}, the RSS feed, which has nothing to list yet. Publish a post in a collection that is in the feed and has no password.
+        </>
+      );
     case 'case':
       return <>The website has {there}, with different capital letters. Many hosts treat that as another address.</>;
     case 'loop':

@@ -28,6 +28,7 @@ const ENTRY = [
   'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); return [h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
   "flushSync(() => useStore.setState({ screen: 'editor', modal: null, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
+  'window.__where = () => { const s = useStore.getState(); return [s.modal, s.leftTab, s.siteSettingsGroup]; };',
   'window.__health = () => flushSync(() => useStore.setState({ modal: { kind: "health" } }));',
   'window.__guest = () => { window.__snap = { workspaceKey: remoteOpening("j1") }; flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: "admitted", joinId: "j1", role: "collaborator" }, snapshot: snapshot(2) })); };',
   'window.__edit = (project, revision) => { window.__project = project; flushSync(() => useStore.setState({ snapshot: snapshot(revision) })); };'
@@ -171,6 +172,45 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     await page.evaluate(`window.__edit(${json(fixed)}, 2)`);
     expect(await choices()).toEqual(['Unmapped 24', 'Redirected 2', 'Matched 1:1 1']);
     expect(await card().locator('.health-row', { hasText: '/lost-0/' }).textContent()).toContain('Permanent (301)');
+  });
+
+  it('names what a redirect to the feed waits for, and takes its author to the Public URL (#6098)', async () => {
+    const posted = run(
+      plain,
+      { type: 'redirect.add', from: '/feed/', to: '/rss.xml' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_levain', title: 'Levain', draft: false },
+      {
+        type: 'wordpressMigration.record',
+        batch: {
+          id: 'wm_test0002',
+          importedAt: '2026-12-01T10:00:00.000Z',
+          items: [],
+          urls: [{ kind: 'feed', from: '/feed/', status: 'unmapped' }]
+        }
+      } as EditOperation
+    );
+    await open(posted);
+    await link().click();
+    const row = card().locator('.health-row');
+    expect(await row.textContent()).toContain('the RSS feed, which the website makes only once it has a Public URL.');
+    expect(await row.textContent()).not.toContain('published');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-feed-url.png` });
+
+    // With an address and only a draft, it is the post that is missing, and the address is no longer asked for.
+    const drafted = run(
+      posted,
+      { type: 'site.update', baseUrl: 'https://riverside.example.com' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_levain', draft: true }
+    );
+    await page.evaluate(`window.__edit(${json(drafted)}, 2)`);
+    expect(await row.textContent()).toContain('Publish a post in a collection that is in the feed and has no password.');
+    expect(await row.getByRole('button').count()).toBe(0);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-feed-entries.png` });
+
+    await page.evaluate(`window.__edit(${json(posted)}, 3)`);
+    await row.getByRole('button', { name: 'Set Public URL' }).click();
+    await expect.poll(() => page.evaluate('window.__where()')).toEqual([null, 'site', 'details']);
   });
 
   it('is dismissed in one change, with its Undo in the footer, and its link in Redirects goes with it', async () => {

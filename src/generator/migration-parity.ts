@@ -9,10 +9,11 @@
 import type { ProjectState } from '@shared/types';
 import type { MigrationUrlKind, WordpressMigrationUrl } from '@shared/wordpress-migration';
 import { isScheduledEntry } from '@shared/collections';
-import { isExternalRedirect } from '@shared/redirects';
+import { isExternalRedirect, splitRedirectTarget } from '@shared/redirects';
 import { siteMount } from '@shared/public-url';
 import { holdingMode } from '@shared/site-visibility';
 import { isFileAddress, readablePath } from '@shared/routes';
+import { RSS_HREF, siteFeedGap } from '@shared/rss-files';
 import { createRedirectTracer } from './redirect-trace';
 
 export const PARITY_OUTCOMES = ['unmapped', 'redirected', 'matched'] as const;
@@ -22,10 +23,12 @@ export type ParityOutcome = (typeof PARITY_OUTCOMES)[number];
  * Why an address is unmapped: it is outside the folder the website is published in (`outside`), it is told apart by its
  * query, which the website's addresses never are (`query`), a draft or a scheduled entry is there or at the end of its
  * redirect (`draft`, `scheduled`), its redirect leads to an address the website has nothing at (`missing`), waits for an
- * archive or the feed (`pending`), goes round in a loop (`loop`) or names no address the site can have (`invalid`), the
- * website's own differs from it in capital letters, which many hosts tell apart (`case`), or nothing is there (`none`).
+ * archive (`pending`), waits for the site's feed, which wants a Public URL (`feed-url`) and then a published entry it
+ * lists (`feed-entries`; siteFeedGap), goes round in a loop (`loop`) or names no address the site can have (`invalid`),
+ * the website's own differs from it in capital letters, which many hosts tell apart (`case`), or nothing is there
+ * (`none`).
  */
-export type UnmappedReason = 'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'loop' | 'invalid' | 'case' | 'none';
+export type UnmappedReason = 'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'feed-url' | 'feed-entries' | 'loop' | 'invalid' | 'case' | 'none';
 
 /** One of the old site's addresses, and how it fares. */
 export interface ParityRow {
@@ -115,7 +118,11 @@ function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer
   const asked = readablePath(at);
   const spelled = hops.length ? hops[0].from : end.to;
   if (slashed(spelled) !== slashed(asked)) return lost('case', { to: mount + spelled });
-  if (end.kind === 'pending') return lost('pending', place);
+  if (end.kind === 'pending') {
+    // The feed waits for its own two things, not for a post: say which is missing.
+    if (splitRedirectTarget(end.to).path !== RSS_HREF) return lost('pending', place);
+    return lost(siteFeedGap(state) === 'public-url' ? 'feed-url' : 'feed-entries', place);
+  }
   if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
     return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);
   if (!hops.length) return { outcome: 'matched', ...named };
