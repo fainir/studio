@@ -60,8 +60,7 @@ const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number
   link: 'a web address'
 };
 /** The custom fields a review changes to the kind the export says (#6144), by meta key. */
-const convertedFields = (p: PostImportPreview) =>
-  (p.customFields ?? []).filter((f) => f.conflict?.conversion?.chosen).map((f) => f.key);
+const convertedFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f) => f.conflict?.conversion?.chosen).map((f) => f.key);
 /** A post type as the review names it: WordPress's own posts by their name, a custom type by its key read as words. */
 const typeLabel = (type: string) => (type === 'post' ? 'Posts' : type.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 
@@ -797,7 +796,9 @@ export function PostImportReviewModal({
     // A field's choice of kind, by its meta key (#6144), or the first choice left.
     if (was.startsWith('convert:')) {
       const key = was.slice('convert:'.length);
-      const group = [...(kindsRef.current?.querySelectorAll<HTMLElement>('[data-field-key]') ?? [])].find((g) => g.dataset.fieldKey === key);
+      const group = [...(kindsRef.current?.querySelectorAll<HTMLElement>('[data-field-key]') ?? [])].find(
+        (g) => g.dataset.fieldKey === key
+      );
       return (group ?? kindsRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
     }
     if (was.startsWith('starter:')) {

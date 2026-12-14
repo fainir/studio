@@ -2128,11 +2128,15 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
       }
     ]);
     // Only a field the review offers can be changed; the review stays.
-    expect(await c.refreshPostImport(again.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['flavour'] })).toEqual({
+    expect(
+      await c.refreshPostImport(again.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['flavour'] })
+    ).toEqual({
       ok: false,
       message: 'Those custom fields can’t be changed.'
     });
-    const changed = await c.refreshPostImport(again.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['tiers'] });
+    const changed = await c.refreshPostImport(again.id, key(), ['portfolio'], undefined, false, [], undefined, {
+      convertFields: ['tiers']
+    });
     if (!changed.ok) throw new Error(changed.message);
     expect(changed.preview.customFields?.[0]).toMatchObject({ type: 'string', conflict: { conversion: { chosen: true } } });
     // Read again for something else, the field is still changed; an empty choice keeps it a number.
@@ -2142,7 +2146,9 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     const back = await c.refreshPostImport(kept.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: [] });
     if (!back.ok) throw new Error(back.message);
     expect(back.preview.customFields?.[0]).toMatchObject({ type: 'number', conflict: { conversion: { chosen: false } } });
-    const chosen = await c.refreshPostImport(back.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['tiers'] });
+    const chosen = await c.refreshPostImport(back.preview.id, key(), ['portfolio'], undefined, false, [], undefined, {
+      convertFields: ['tiers']
+    });
     if (!chosen.ok) throw new Error(chosen.message);
     expect(await c.commitPostImport(chosen.preview.id, key(), false, 'update')).toMatchObject({ ok: true });
     const work = c.snapshot()!.state.collections.work;

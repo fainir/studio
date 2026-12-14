@@ -324,13 +324,26 @@ describe('custom fields of a WordPress export (#3879)', () => {
     // A field an import made for a key is that key's whatever kind the export says (#6144). Values that are all of the
     // field's kind fill it as they are; ACF saying otherwise, or a value that isn't one, is a conflict for the author.
     const made = { seats: { type: 'number', label: 'Seats', description: sourceNote('seats') } };
-    expect(offerCustomFields([{ seats: { value: '12' } }, { seats: { value: '0' } }], { seats: { ...made.seats, type: 'boolean' } }, new Set())[0]).toEqual(
-      expect.objectContaining({ name: 'seats', type: 'boolean', existing: true, conflict: { kind: 'number', own: 'boolean', field: 'Seats' } })
+    expect(
+      offerCustomFields(
+        [{ seats: { value: '12' } }, { seats: { value: '0' } }],
+        { seats: { ...made.seats, type: 'boolean' } },
+        new Set()
+      )[0]
+    ).toEqual(
+      expect.objectContaining({
+        name: 'seats',
+        type: 'boolean',
+        existing: true,
+        conflict: { kind: 'number', own: 'boolean', field: 'Seats' }
+      })
     );
     expect(offerCustomFields([{ seats: { value: '1' } }], { seats: { ...made.seats, type: 'boolean' } }, new Set())[0]).toEqual(
       expect.objectContaining({ name: 'seats', type: 'boolean', existing: true })
     );
-    expect(offerCustomFields([{ seats: { value: '1' } }], { seats: { ...made.seats, type: 'boolean' } }, new Set())[0]).not.toHaveProperty('conflict');
+    expect(offerCustomFields([{ seats: { value: '1' } }], { seats: { ...made.seats, type: 'boolean' } }, new Set())[0]).not.toHaveProperty(
+      'conflict'
+    );
     const coded = offerCustomFields([{ seats: { value: '00123', acf: 'text' } }], made, new Set(['seats']))[0];
     expect(coded).toMatchObject({ name: 'seats', type: 'number', conflict: { kind: 'string', own: 'number', acf: true, field: 'Seats' } });
     // Kept a number, a value the export says is text is taken only as it is: a code is never a number.
@@ -539,12 +552,21 @@ describe('one meta key imported again with more or less of what ACF says of it (
     let { state } = await importInto(createStarterState('business', 'Studio', false), propertiesOnly('20270115', '1', '1'));
     // A home the export doesn't have, with a value of its own, and one with none.
     state = applyOperations(state, [
-      { type: 'entry.create', collectionId: 'posts', entryId: 'cottage', title: 'Cottage', slug: 'cottage', values: { moveIn: 20261201, petsAllowed: 0 } },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'cottage',
+        title: 'Cottage',
+        slug: 'cottage',
+        values: { moveIn: 20261201, petsAllowed: 0 }
+      },
       { type: 'entry.create', collectionId: 'posts', entryId: 'loft', title: 'Loft', slug: 'loft' }
     ] as EditOperation[]).state;
     const kept = await importInto(state, allContent('20270331', '0', '0'));
     const fields = postImportPreview('r', kept.plan).customFields!;
-    expect(fields.map(({ key, name, type, conflict }) => [key, name, type, conflict?.kind, conflict?.own, conflict?.acf, conflict?.field])).toEqual([
+    expect(
+      fields.map(({ key, name, type, conflict }) => [key, name, type, conflict?.kind, conflict?.own, conflict?.acf, conflict?.field])
+    ).toEqual([
       ['move_in', 'moveIn', 'number', 'date', 'number', true, 'Move in'],
       ['pets_allowed', 'petsAllowed', 'number', 'boolean', 'number', true, 'Pets allowed'],
       ['on_show', 'onShow', 'number', 'boolean', 'number', true, 'On show']
@@ -565,7 +587,10 @@ describe('one meta key imported again with more or less of what ACF says of it (
     // Changed, each field becomes the export's kind in its place, every entry's value with it; the posts updated take the
     // export's, and leaving them as they are still changes the field.
     for (const existing of ['update', 'skip'] as const) {
-      const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', { customFields: KEYS, convertFields: KEYS });
+      const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', {
+        customFields: KEYS,
+        convertFields: KEYS
+      });
       expect(plan.problems).toEqual([]);
       expect(postImportPreview('r', plan).customFields!.map((f) => [f.type, f.conflict?.conversion?.chosen])).toEqual([
         ['date', true],
@@ -581,7 +606,9 @@ describe('one meta key imported again with more or less of what ACF says of it (
       expect(after.collections.posts.entries.cottage.values).toEqual({ moveIn: '2026-12-01', petsAllowed: false });
       expect(after.collections.posts.entries.loft.values).toEqual({});
       expect(Object.values(after.collections.posts.entries).find((e) => e.title === 'Harbour view')!.values).toEqual(
-        existing === 'update' ? { moveIn: '2027-03-31', petsAllowed: false, onShow: false } : { moveIn: '2027-01-15', petsAllowed: true, onShow: true }
+        existing === 'update'
+          ? { moveIn: '2027-03-31', petsAllowed: false, onShow: false }
+          : { moveIn: '2027-01-15', petsAllowed: true, onShow: true }
       );
       // Imported again, there is nothing left to choose.
       const again = planPostImport(after, await read(allContent('20270331', '0', '0')), '2026-12-14', { customFields: KEYS });
@@ -592,12 +619,24 @@ describe('one meta key imported again with more or less of what ACF says of it (
   it('can’t change a field while an entry’s value has no equal of the new kind, or the change would undo what reads it', async () => {
     let { state } = await importInto(createStarterState('business', 'Studio', false), propertiesOnly('20270115', '1', '1'));
     state = applyOperations(state, [
-      { type: 'entry.create', collectionId: 'posts', entryId: 'cottage', title: 'Cottage', slug: 'cottage', values: { moveIn: 5, onShow: 2 } },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'cottage',
+        title: 'Cottage',
+        slug: 'cottage',
+        values: { moveIn: 5, onShow: 2 }
+      },
       { type: 'collection.update', collectionId: 'posts', archiveSort: { field: 'field.petsAllowed', direction: 'desc' } }
     ] as EditOperation[]).state;
-    const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', { customFields: KEYS, convertFields: KEYS });
+    const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', {
+      customFields: KEYS,
+      convertFields: KEYS
+    });
     expect(plan.problems).toEqual([]);
-    expect(postImportPreview('r', plan).customFields!.map((f) => [f.type, f.conflict?.conversion?.chosen, f.conflict?.conversion?.blocked])).toEqual([
+    expect(
+      postImportPreview('r', plan).customFields!.map((f) => [f.type, f.conflict?.conversion?.chosen, f.conflict?.conversion?.blocked])
+    ).toEqual([
       ['number', false, '“Cottage” has “5” in Move in, which isn’t a date.'],
       ['number', false, 'Posts reads Pets allowed for the order its index lists entries in, which changing its kind would undo.'],
       ['number', false, '“Cottage” has “2” in On show, which isn’t yes or no.']
@@ -615,7 +654,13 @@ describe('one meta key imported again with more or less of what ACF says of it (
       (n) => n.kind === 'text' && typeof n.text === 'object' && n.text !== null && '$entry' in (n.text as object)
     )!;
     state = applyOperations(state, [
-      { type: 'node.setBinding', owner: { kind: 'template', id: 'posts' }, nodeId: text.id, field: 'text', binding: { $entry: 'field.moveIn' } }
+      {
+        type: 'node.setBinding',
+        owner: { kind: 'template', id: 'posts' },
+        nodeId: text.id,
+        field: 'text',
+        binding: { $entry: 'field.moveIn' }
+      }
     ] as EditOperation[]).state;
     const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', {
       customFields: KEYS,

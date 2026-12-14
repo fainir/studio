@@ -5206,7 +5206,9 @@ export function planOperations(
     const byEntry = new Map<string, Record<string, unknown>>();
     for (const ch of changes)
       for (const entryId of Object.keys(ch.values)) byEntry.set(entryId, { ...byEntry.get(entryId), [ch.name]: value(ch, entryId) });
-    return [...byEntry].map(([entryId, values]) => ({ type: 'entry.update', collectionId: plan.collection.id, entryId, values }) as EditOperation);
+    return [...byEntry].map(
+      ([entryId, values]) => ({ type: 'entry.update', collectionId: plan.collection.id, entryId, values }) as EditOperation
+    );
   };
   const fields =
     added.length || changes.length
