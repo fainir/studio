@@ -3735,7 +3735,7 @@ export function redirectSectionFailure(
     return (mount && (path === mount || path.startsWith(`${mount}/`)) ? path.slice(mount.length) || '/' : path).toLowerCase();
   };
   const byFrom = new Map(pages.map((r) => [r.from.toLowerCase(), r]));
-  const found: { from: string; id: string; title: string; to: string; line: string }[] = [];
+  const found: { from: string; id: string; title: string; to: string }[] = [];
   const lines = entries.flatMap((e) => e.split('\n'));
   for (let i = 0; i < lines.length; i++) {
     const m = missingSectionLine(lines[i]);
@@ -3749,7 +3749,7 @@ export function redirectSectionFailure(
       // The redirect's own link: to the page the build refused, with its section. A redirect's page also shows the
       // header and footer, whose own links the build names it for too.
       if (!r || r.to.toLowerCase() !== at || sectionId(r.hash) !== id || found.some((f) => f.from === r.from)) continue;
-      found.push({ from: r.from, id, title: r.page?.title ?? r.entry?.entry.title ?? r.title, to: r.to, line: lines[i].trim() });
+      found.push({ from: r.from, id, title: r.page?.title ?? r.entry?.entry.title ?? r.title, to: r.to });
     }
   }
   if (!found.length) return null;
@@ -3758,10 +3758,9 @@ export function redirectSectionFailure(
     found.length === 1
       ? `The production build failed because the redirect from ${one.from} sends visitors to #${one.id} on ${one.title} (${one.to}), which has no section with that ID. Choose a section the page has, or remove #${one.id}, in Site settings under Redirects, then export again.`
       : `The production build failed because ${found.length} redirects send visitors to sections their pages do not have. Choose a section each page has, or remove the section, in Site settings under Redirects, then export again.`;
-  const warnings = [
-    ...(found.length > 1 ? found.slice(0, 6).map((f) => `The redirect from ${f.from} goes to #${f.id} on ${f.title} (${f.to}).`) : []),
-    ...new Set(found.map((f) => f.line))
-  ].slice(0, 8);
+  // Named in the editor's words: SvelteKit's own lines, with their handleMissingId advice, stay in the details (#6260).
+  const warnings =
+    found.length > 1 ? found.slice(0, 8).map((f) => `The redirect from ${f.from} goes to #${f.id} on ${f.title} (${f.to}).`) : [];
   return { message, warnings, fixes: found.map((f) => ({ kind: 'site', field: 'redirects', from: f.from })) };
 }
 

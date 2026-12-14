@@ -313,6 +313,9 @@ describe('a build stopped by a redirect to a missing section', () => {
     const r = explainBuildFailure(live, { error: 'Prerendering failed', logs: [refusal('/studio/about/', 'team', '/studio/summer/')] });
     expect(r.message).toMatch(/the redirect from \/summer\/ sends visitors to #team on About/);
     expect(r.fixes).toEqual([{ kind: 'site', field: 'redirects', from: '/summer/' }]);
+    // SvelteKit's own line stays in the technical details, out of the visible warnings (#6260).
+    expect(r.warnings.join('\n')).not.toMatch(/prerender_missing_id|following pages contain/);
+    expect(r.details).toContain('[prerender_missing_id]');
   });
 
   it('reads an ID with a space, as SvelteKit prints a decoded %20', () => {

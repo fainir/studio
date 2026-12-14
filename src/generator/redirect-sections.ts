@@ -92,6 +92,14 @@ function pageIdKnowledge(state: ProjectState, page: PageDoc): { known: Set<strin
 }
 
 /**
+ * Whether the project's own code on a page (its own or its header's and footer's) works an ID out as it renders: the
+ * IDs its HTML holds can't all be read before the build (#6260).
+ */
+export function pageIdsUncertain(state: ProjectState, page: PageDoc): boolean {
+  return pageIdKnowledge(state, page).computes;
+}
+
+/**
  * A check of redirects' sections against one project state: each page's IDs are worked out once, however many
  * redirects lead to it. Null for no section, and for an end whose sections the build never checks: another site's
  * address, or the site's feed.

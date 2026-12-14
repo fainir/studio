@@ -3,11 +3,28 @@
  * says them as what stops the website, before a folder is chosen, and not among what is only worth checking. A link on
  * a draft, which is not built, does not stop it, nor does anything while the holding page is all the website builds.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Diagnostic } from '@shared/api';
 import type { InstanceNode, PageDoc, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { validateState } from '@pipeline/validate';
-import * as readiness from '../../src/renderer/src/lib/publish-readiness';
+import { applyOperations } from '@pipeline/apply';
+import { buildStoppingSectionDiagnostics, validateState } from '@pipeline/validate';
+import { makeInstance } from '@engine/install';
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- the renderer's store is loaded untyped, as other node tests load it, so its DOM types stay out of this project. */
+const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
+type Stop = { at: string; kind: string };
+type Readiness = { held: unknown; sectionLinkStops: Diagnostic[] } & Record<string, unknown>;
+let readiness: {
+  websiteReadiness: (state: ProjectState, today: string) => Readiness;
+  contentFacts: (r: unknown, kept: string[]) => Record<string, unknown>;
+  publishStops: (facts: Record<string, unknown>) => Stop[];
+  firstBlocker: (stops: Stop[]) => Stop | undefined;
+  withoutSectionLinkStops: (diagnostics: Diagnostic[], stops: Diagnostic[]) => Diagnostic[];
+};
+beforeAll(async () => {
+  readiness = await load('../../src/renderer/src/lib/publish-readiness');
+});
 
 const placed = (s: ProjectState, pageId: string, componentId: string) =>
   Object.values(s.pages[pageId].nodes).find(
@@ -21,7 +38,7 @@ function site(): ProjectState {
   return s;
 }
 
-const facts = (r: ReturnType<typeof readiness.websiteReadiness>) =>
+const facts = (r: Readiness) =>
   readiness.publishStops({
     readOnly: false,
     aiBusy: false,
@@ -78,5 +95,25 @@ describe('links to missing sections before the website goes out', () => {
   it('leave a starter with none free to go out', () => {
     const r = readiness.websiteReadiness(createStarterState('business', 'Studio', false), '2026-12-14');
     expect(r.sectionLinkStops).toEqual([]);
+  });
+
+  it('leave out a link whose page has project code working out IDs as it renders: only the build can tell', () => {
+    let s = site();
+    s = applyOperations(s, [
+      {
+        type: 'component.createCode',
+        name: 'Booking',
+        source: '<script>\n  let { anchor = "booking" } = $props();\n</script>\n\n<section id={anchor}>Book</section>\n',
+        properties: {}
+      }
+    ]).state;
+    s = structuredClone(s);
+    const def = Object.values(s.components).find((d) => d.owner === 'project')!;
+    const home = s.pages[s.site.homePageId];
+    const node = makeInstance(def, {});
+    home.nodes[node.id] = node;
+    home.rootIds.push(node.id);
+    expect(validateState(s).some((d) => d.code === 'LINK_SECTION_MISSING')).toBe(true);
+    expect(buildStoppingSectionDiagnostics(s)).toEqual([]);
   });
 });

@@ -2141,6 +2141,16 @@ export function ExportModal() {
             showServerEndpoints(now);
             return { ok: false, cancelled: true, message: '', warnings: [], endpointsWarned: true };
           }
+          // And for links to missing sections (#6260): a save that just brought one in stops it before the folder is
+          // chosen, the note above the tabs now naming it.
+          const saved = getState().snapshot?.state;
+          if (saved && websiteReadiness(saved, todayDate()).sectionLinkStops.length)
+            return {
+              ok: false,
+              cancelled: true,
+              message: 'The website wasn’t exported: a link goes to a section its page doesn’t have. Change it, then export again.',
+              warnings: []
+            };
           job.asked = true;
           // The website is built only if it still publishes the pages and entries counted here.
           const listed = from === 'later' ? shownPublication.current : plan ? publicationIds(plan) : undefined;

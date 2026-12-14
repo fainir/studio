@@ -5196,12 +5196,14 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
  * The links to sections that don't work: those to a section the page will not have (see missingSectionLinks), drafts'
  * included, and those the published website shows at a size where the section they go to is hidden. The second are only
  * those surely so: a link hidden wherever its section is (a pair made for one size, say) is not one, nor is one to an
- * ID that another element shown at that size has too. They are looked for unless `withHidden` is false.
+ * ID that another element shown at that size has too. They are looked for unless `withHidden` is false. With `asBuilt`,
+ * a section counts wherever its ID is in the page's HTML, a panel kept hidden included, as the build reads it (#6260).
  */
 export function sectionLinkIssues(
   state: ProjectState,
   parts?: CheckParts,
-  withHidden = true
+  withHidden = true,
+  asBuilt = false
 ): { missing: SectionLinkIssue[]; hidden: HiddenSectionLink[] } {
   const pages = state.site.pageOrder.map((id) => state.pages[id]).filter(Boolean);
   const shell = shellIds(state);
@@ -5218,7 +5220,8 @@ export function sectionLinkIssues(
   const ids = new Map<string, Set<string>>();
   // A link visitors see at first must find its section on screen. One in a panel kept in the page hidden shows with
   // that panel, so a section in a hidden panel (its own, say) will do: the build finds it in the HTML.
-  const idsOf = (pageId: string, hidden?: boolean) => {
+  const idsOf = (pageId: string, shut?: boolean) => {
+    const hidden = shut || asBuilt;
     const key = `${hidden ? 'kept' : 'shown'}:${pageId}`;
     if (!ids.has(key)) ids.set(key, pageIds(state, pageId, hidden ? undefined : shell, !!hidden));
     return ids.get(key)!;
@@ -5228,7 +5231,8 @@ export function sectionLinkIssues(
   const site = siteLanguage(state.site);
   const languageOf = (collectionId: string) => collectionLanguage(state, state.collections[collectionId]?.settings);
   const shellIdsIn = new Map<string, Set<string>>();
-  const entryIdsOf = (hidden: boolean | undefined, collectionId: string) => {
+  const entryIdsOf = (shut: boolean | undefined, collectionId: string) => {
+    const hidden = shut || asBuilt;
     const language = languageOf(collectionId);
     const key = `${hidden ? 'kept' : 'shown'}:${language.toLowerCase()}`;
     let found = shellIdsIn.get(key);
@@ -5252,7 +5256,8 @@ export function sectionLinkIssues(
     return { ...e, article: () => (tree ??= entryArticle(state, e.collection, e.entry)) };
   });
   const layoutIds = new Map<string, Set<string>>();
-  const storedIdsOf = (collectionId: string, hidden?: boolean) => {
+  const storedIdsOf = (collectionId: string, shut?: boolean) => {
+    const hidden = shut || asBuilt;
     const key = `${hidden ? 'kept' : 'shown'}:${collectionId}`;
     const template = storedLayout(state, collectionId);
     if (!layoutIds.has(key))
@@ -5264,7 +5269,8 @@ export function sectionLinkIssues(
   };
   // An entry's page reads what any part of the project but the pages' trees may hold: kept with those (CheckParts).
   const articleIds = parts ? parts.shared('entryPageIds', () => new Map<string, Set<string>>()) : new Map<string, Set<string>>();
-  const idsOnEntry = (a: (typeof articles)[number], hidden?: boolean) => {
+  const idsOnEntry = (a: (typeof articles)[number], shut?: boolean) => {
+    const hidden = shut || asBuilt;
     // Kept between states by the language too: the header and footer the page shows follow it.
     const key = JSON.stringify([hidden ? 'kept' : 'shown', a.collection.settings.id, a.entry.id, languageOf(a.collection.settings.id)]);
     if (!articleIds.has(key))
