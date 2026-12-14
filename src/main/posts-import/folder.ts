@@ -516,7 +516,7 @@ function dayAndTime(v: FrontValue | undefined): { day: string; iso: boolean; res
  * brackets may follow its offset; one alone gives no offset, so the time is not read.
  */
 const CLOCK =
-  /^[ \t,T]+(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?(?:[ \t]*([ap]m))?(?:[ \t]*(?:(Z|UTC|UT|GMT|[ECMP][SD]T)|(?:GMT|UTC)?([+-])(\d{1,2})(?::?(\d{2}))?)(?:\[[^\]]*\])?)?$/i;
+  /^(?:T|[ \t]*,[ \t]*|[ \t]+)(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?(?:[ \t]*([ap]m))?(?:[ \t]*(?:(Z|UTC|UT|GMT|[ECMP][SD]T)|(?:GMT|UTC)?([+-])(\d{1,2})(?::?(\d{2}))?)(?:\[[^\]]*\])?)?$/i;
 /** Hours from UTC of the zones a written date may name. */
 const ZONE_HOURS: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7 };
 const HOUR_MS = 3_600_000;

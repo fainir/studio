@@ -6926,7 +6926,10 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
             'f.md': post('title: Now\ndate: 2026-12-10\nexpiryDate: 2026-12-14T07:34:00Z'),
             // No offset, over read as UTC and as this computer’s time alike.
             'g.md': post('title: Long over\ndate: 2026-12-10\nexpiryDate: 2026-12-11 10:00'),
-            'h.md': post('title: Unreadable clock\ndate: 2026-12-10\nexpiryDate: 2026-12-20T99:99')
+            'h.md': post('title: Unreadable clock\ndate: 2026-12-10\nexpiryDate: 2026-12-20T99:99'),
+            // Over at its offset, though its time of day is still ahead read as UTC.
+            'i.md': post('title: Over east\ndate: 2026-12-10\nexpiryDate: 2026-12-14T09:00:00+02:00'),
+            'j.md': post('title: Doubled T\ndate: 2026-12-10\nexpiryDate: 2026-12-14TT21:00:00Z')
           }),
           {}
         );
@@ -6941,7 +6944,9 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
           ['West', 'kept'],
           ['Now', 'it expired on 2026-12-14 at 07:34 (UTC)'],
           ['Long over', 'it expired on 2026-12-11 at 10:00'],
-          ['Unreadable clock', 'its expirydate “2026-12-20T99:99” is not a date, such as 2024-03-01']
+          ['Unreadable clock', 'its expirydate “2026-12-20T99:99” is not a date, such as 2024-03-01'],
+          ['Over east', 'it expired on 2026-12-14 at 09:00 (UTC+02:00)'],
+          ['Doubled T', 'its expirydate “2026-12-14TT21:00:00Z” is not a date, such as 2024-03-01']
         ]);
       }
       // The warning names the moment to withdraw it by; a date alone is still a day of this computer's calendar.
@@ -6953,7 +6958,9 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
         }),
         {}
       );
-      expect(later.posts[0]!.notes.join(' ')).toContain('Its expirydate (2026-12-14 at 21:00 (UTC+02:00)) is still to come');
+      expect(later.posts[0]!.notes.join(' ')).toContain(
+        'Its expirydate (2026-12-14 at 21:00 (UTC+02:00)) is still to come, and a post can’t withdraw itself at a set time, so it is not kept: the post stays published after then until it is unpublished by hand.'
+      );
       expect(later.posts[1]!.draftReason).toBe('it expired on 2026-12-13');
       // Without an offset it may be UTC or local time: over in one and not the other, it is held, not called expired.
       process.env.TZ = 'Africa/Johannesburg';
