@@ -487,10 +487,10 @@ export interface PostImportPlan {
   archiveRedirectsLost: Array<{ from: string; to: string; reason: string }>;
   /**
    * The old archive addresses of a site in a folder that the website has no redirect for, though the collection has the
-   * archive: lost, or `matched` by the archive's own address (#5961). planOperations sets aside those another folder
-   * would change. `keys` are the posts and pages that bring each.
+   * archive: lost, or the archive's own address already (#5961). planOperations sets aside those another folder would
+   * change. `keys` are the posts and pages that bring each.
    */
-  archiveAsides?: Array<{ from: string; to: string; keys: string[]; matched?: true }>;
+  archiveAsides?: Array<{ from: string; to: string; keys: string[] }>;
   /** A site in a folder imported before any Public URL says which folder the website is published in. */
   unplaced?: true;
   /**
@@ -2627,7 +2627,7 @@ export function planPostImport(
       if (to === from) {
         const skipping = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
         const updating = tax ? liveUpdating(tax, term.id) : author ? authorLiveUpdating(author) : true;
-        if (home) archiveAsides.push({ from: address, to, keys: term.keys, matched: true });
+        if (home) archiveAsides.push({ from: address, to, keys: term.keys });
         see('matched', undefined, { ...(skipping ? {} : { pending: true }), ...(updating ? {} : { updatePending: true }) });
         return null;
       }
@@ -4725,14 +4725,18 @@ export function planOperations(
     return inFolder && reads(url) ? { oldUrl: url } : {};
   };
   /**
-   * An old address the website has no address for only because of the folder it is published in now, if any: kept set
-   * aside (SiteRedirect.oldUrl), so it works once the website is published where it can. One already the address of what it leads to
-   * (`matched`) is kept too while no Public URL says which folder that is, as the address moves with the folder.
+   * An old address that only the folder the website is published in now, if any, keeps it from: kept set aside
+   * (SiteRedirect.oldUrl), so it works once the website is published where it can. While no Public URL says which folder
+   * that is, so is one the website has something at, or that is already the address of what it leads to, as the
+   * website's own addresses move with the folder. One that two of them had goes to neither, as no old address does.
    */
   const asides: EditOperation[] = [];
   type AsideTarget = { pageId: string } | { entryId: string } | { to: string; archiveOf?: string };
-  const aside = (path: string | undefined, target: AsideTarget, matched = false) => {
-    if (!inFolder || !path || (matched && !plan.unplaced)) return;
+  const claims = new Map<string, number>();
+  for (const p of [...plan.pages, ...plan.posts.filter((p) => !p.existing)])
+    if (p.oldPath) claims.set(lower(p.oldPath), (claims.get(lower(p.oldPath)) ?? 0) + 1);
+  const aside = (path: string | undefined, target: AsideTarget) => {
+    if (!inFolder || !path || (claims.get(lower(path)) ?? 0) > 1) return;
     const under = lower(path).startsWith(`${lower(home)}/`) ? path.slice(0, home.length) : '';
     const rest = path.slice(under.length);
     const route = normalizeRoute(rest, { oldAddress: true });
@@ -4740,7 +4744,7 @@ export function planOperations(
     const now = onWebsite(plan.mount, path);
     const fits = now !== null && !redirectSourceProblem(now) && lower(normalizeRoute(now, { oldAddress: true })) === lower(now);
     const url = written(`${under}${route}`);
-    if ((fits && !matched) || oldUrlPath(url) === null) return;
+    if ((fits && !plan.unplaced) || oldUrlPath(url) === null) return;
     asides.push({ type: 'redirect.add', from: url, oldUrl: url, ...target } as EditOperation);
   };
   // A link to a file (#3876) downloads it from the library; one the import could not add goes where it went before, to
@@ -5075,9 +5079,8 @@ export function planOperations(
   for (const r of plan.archiveRedirects)
     ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: c.id, ...oldUrl(r.from) } as EditOperation);
   for (const p of [...pages, ...pagesHere]) if (p.lostAddress) aside(p.oldPath, { pageId: p.pageId });
-  for (const p of plan.posts)
-    if (p.lostAddress || (!p.existing && !p.redirectFrom)) aside(p.oldPath, { entryId: p.entryId }, !p.lostAddress);
-  for (const r of plan.archiveAsides ?? []) aside(r.from, { to: r.to, archiveOf: c.id }, r.matched);
+  for (const p of plan.posts) if (p.lostAddress || (!p.existing && !p.redirectFrom)) aside(p.oldPath, { entryId: p.entryId });
+  for (const r of plan.archiveAsides ?? []) aside(r.from, { to: r.to, archiveOf: c.id });
   if (plan.feedRedirect?.lost) aside(plan.feedRedirect.from, { to: RSS_HREF });
   ops.push(...asides);
   // The old site's feed, to the website's: left out of the website until it has its feed (see resolveRedirects).

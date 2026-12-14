@@ -32,20 +32,20 @@ function item(id: number, type: string, link: string, title: string, rest = ''):
   return `<item><title>${title}</title><link>${link}</link><dc:creator>rose</dc:creator><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_type>${type}</wp:post_type><wp:post_date>2025-01-01 00:00:00</wp:post_date><content:encoded><![CDATA[<p>Salt and smoke.</p>]]></content:encoded>${rest}</item>`;
 }
 
-async function source(OLD_SITE = OLD, first = `${OLD_SITE}/2025/01/01/first-supper/`) {
+async function source(OLD_SITE = OLD, first = `${OLD_SITE}/2025/01/01/first-supper/`, second = `${OLD_SITE}/newsletter/second-supper/`) {
   const file = join(scratch, 'export.xml');
   const terms =
     '<category domain="category" nicename="field-notes"><![CDATA[Field Notes]]></category><category domain="post_tag" nicename="salt"><![CDATA[Salt]]></category>';
   writeFileSync(
     file,
-    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', first, 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', `${OLD_SITE}/newsletter/second-supper/`, 'Second supper', terms)}</channel></rss>`
+    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', first, 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', second, 'Second supper', terms)}</channel></rss>`
   );
   return readWordPress(file, {}, () => undefined, undefined, true);
 }
 
 /** The project once the export is imported into `state`, each operation checked as the app checks it. */
-async function imported(state = site(), from = OLD, first?: string): Promise<ProjectState> {
-  const plan = selectPlan(planPostImport(state, await source(from, first), '2026-11-24'), 'skip');
+async function imported(state = site(), from = OLD, first?: string, second?: string): Promise<ProjectState> {
+  const plan = selectPlan(planPostImport(state, await source(from, first, second), '2026-11-24'), 'skip');
   expect(plan.problems).toEqual([]);
   if (from === OLD && !state.site.baseUrl) expect(plan.posts.map((p) => p.lostAddress)).toEqual([undefined, undefined]);
   const operations = planOperations(plan, new Map()).map((op) => {
@@ -212,6 +212,11 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     for (const path of ['first-supper/', 'category/field-notes/', 'tag/salt/', 'author/rose/'])
       expect(rulesOf(s)).toContain(`/blog/${path} /blog/blog/${path} 301`);
     expect(errors(s)).toEqual([]);
+    // Nor is a permalink in a category's folder lost to the archive pages the website has there until then.
+    const filed = `${old}/category/recipes/supper/`;
+    const under = await imported(site(), old, filed);
+    expect(redirectsAt(under, filed)).toMatchObject([{ from: filed }]);
+    expect(rulesOf(publish(under, old))).toContain('/blog/category/recipes/supper/ /blog/blog/first-supper/ 301');
     // With a Public URL that says the website is at the root, the addresses are the website's own: none is needed.
     const rooted = await imported(publish(site(), 'https://harbourkitchen.example'), old, `${old}/first-supper/`);
     expect(redirectsAt(rooted, `${old}/first-supper/`)).toEqual([]);
@@ -235,6 +240,10 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     // One the export spells otherwise than the site's own folder is kept as it spells it.
     const cased = await imported(site(), 'https://harbourkitchen.example/News', 'https://harbourkitchen.example/news/supper/');
     expect(rulesOf(publish(cased, 'https://harbourkitchen.example/news'))).toContain('/news/supper/ /news/blog/first-supper/ 301');
+    // One that two posts had, but for its letters' case, goes to neither.
+    const news = 'https://harbourkitchen.example/News';
+    const both = await imported(publish(site(), news), news, `${news.toLowerCase()}/Supper/`, `${news.toLowerCase()}/supper/`);
+    expect(rulesOf(publish(both, news.toLowerCase())).filter((l) => l.startsWith('/news/supper/'))).toEqual([]);
     // Set aside too, while the Public URL has the site's own spelling.
     const other = await imported(
       publish(site(), 'https://harbourkitchen.example/News'),
