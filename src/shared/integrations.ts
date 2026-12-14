@@ -384,10 +384,30 @@ function requestField(
 const directory = (address: string): string => address.slice(0, address.lastIndexOf('/'));
 
 /**
- * The attribute on <html> that says what a visitor of a site that asks for consent chose ("accept" or "reject"; none
- * while they have not), as the consent script sets it (generator/privacy-consent.ts).
+ * The attribute on <html> that says whether what waits for a visitor's consent may run, as the consent script sets it
+ * (generator/privacy-consent.ts): "accept" once they have agreed to every purpose the site asks about (consentPurposes),
+ * "reject" once they have refused one, and none while any is unanswered. The integrations' tags, and what tells them of
+ * sent forms, clicked links and page changes, go by it.
  */
 export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
+
+/**
+ * What a visitor of a site that asks for consent agrees to, each on its own (#5766): Analytics, for every service that
+ * is not advertising (visit counts and heatmaps, the head code, Cloudflare Turnstile's check and embedded widgets),
+ * and Marketing, for the advertising services (Integration.advertising), asked only on a site that has one.
+ */
+export const CONSENT_PURPOSES = ['analytics', 'marketing'] as const;
+export type ConsentPurpose = (typeof CONSENT_PURPOSES)[number];
+
+/**
+ * The attributes on <html> that say the visitor's answer for each purpose the site asks about, as the consent script
+ * sets them: "accept", "reject", or none while unanswered. What is not advertising and waits on its own (Turnstile's
+ * check, embedded widgets) goes by Analytics's.
+ */
+export const CONSENT_PURPOSE_ATTRS: Readonly<Record<ConsentPurpose, string>> = {
+  analytics: 'data-so-consent-analytics',
+  marketing: 'data-so-consent-marketing'
+};
 
 /** Where Fathom's script is served from. */
 export const FATHOM_SCRIPT = 'https://cdn.usefathom.com/script.js';
@@ -1556,6 +1576,28 @@ export const unknownIntegrations = (site: Pick<SiteDoc, 'integrations'>): string
  */
 export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean =>
   site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
+
+/** Whether one of the integrations the website runs is for advertising (Integration.advertising). */
+export const runsAdvertising = (site: Pick<SiteDoc, 'integrations'>): boolean =>
+  usableIntegrations(site).some(({ integration: i }) => i.advertising);
+
+/**
+ * The purposes a visitor of a site that asks for consent answers (CONSENT_PURPOSES): Analytics always, and Marketing
+ * beside it while the website runs an advertising service.
+ */
+export const consentPurposes = (site: Pick<SiteDoc, 'integrations'>): ConsentPurpose[] =>
+  runsAdvertising(site) ? ['analytics', 'marketing'] : ['analytics'];
+
+/**
+ * The site with only the integrations of one consent purpose: the advertising ones for Marketing, the rest for
+ * Analytics. A key that is no integration goes with neither.
+ */
+export function purposeIntegrations<T extends Pick<SiteDoc, 'integrations'>>(site: T, purpose: ConsentPurpose): T {
+  const kept = Object.entries(ownIntegrations(site)).filter(
+    ([id]) => isIntegrationId(id) && (integration(id).advertising === true) === (purpose === 'marketing')
+  );
+  return { ...site, integrations: Object.fromEntries(kept) as SiteIntegrations };
+}
 
 /**
  * What an added integration with usable settings says (#3616): only what SiteOrigin Studio knows, that its code is in the

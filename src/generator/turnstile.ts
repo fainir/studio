@@ -1,6 +1,6 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { TURNSTILE_PROP, asksTurnstile, isFormDefinition, turnstileOn } from '@shared/form-contract';
-import { CONSENT_CHOICE_ATTR, TURNSTILE_ORIGIN, asksConsent } from '@shared/integrations';
+import { CONSENT_PURPOSE_ATTRS, TURNSTILE_ORIGIN, asksConsent } from '@shared/integrations';
 import { siteShowsCode, type CodeTest } from './checks';
 import { defFile } from '@shared/component-paths';
 import { derived } from './cache';
@@ -9,14 +9,15 @@ import { derived } from './cache';
  * Cloudflare Turnstile's check in a form (#2625), written into a site whose forms can ask for it: a small Svelte helper
  * and the loader it uses, both plain, portable source. A form with a site key shows one, takes its token as it sends
  * and renews it after. Nothing loads from Cloudflare until a form with a key is on the page in a visitor's browser, and
- * on a site that asks for consent not before the visitor accepts (./privacy-consent says which, as CONSENT_CHOICE_ATTR
- * and CONSENT_CHOICE_EVENT). The editor's variant has no loader at all: it says where the check will show.
+ * on a site that asks for consent not before the visitor accepts Analytics (./privacy-consent says which, as
+ * CONSENT_PURPOSE_ATTRS.analytics and CONSENT_CHOICE_EVENT), whatever they answer for Marketing. The editor's variant
+ * has no loader at all: it says where the check will show.
  */
 
 export const TURNSTILE_HELPER_FILE = 'turnstile.js';
 export const TURNSTILE_WIDGET_FILE = 'Turnstile.svelte';
 
-/** The event that says the visitor's choice changed, as the attribute on <html> holds it (CONSENT_CHOICE_ATTR, shared/integrations.ts). */
+/** The event that says the visitor's choice changed, as the attributes on <html> hold it (CONSENT_CHOICE_ATTR and CONSENT_PURPOSE_ATTRS, shared/integrations.ts). */
 export const CONSENT_CHOICE_EVENT = 'so-consent-choice';
 /** The attribute on the helper's box: a form that holds one needs the check, which the editor never loads (runtime/bridge/forms.js). */
 export const TURNSTILE_BOX_ATTR = 'data-so-check';
@@ -38,7 +39,7 @@ const ASKS = ${asksConsent(state.site)};
 
 /** Whether the check may load now. */
 export function allowed() {
-	return !ASKS || document.documentElement.getAttribute('${CONSENT_CHOICE_ATTR}') === 'accept';
+	return !ASKS || document.documentElement.getAttribute('${CONSENT_PURPOSE_ATTRS.analytics}') === 'accept';
 }
 
 /** Calls \`heard\` each time the visitor's choice changes; gives back what stops it. */

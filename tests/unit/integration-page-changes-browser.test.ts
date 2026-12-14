@@ -400,7 +400,7 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
       await held;
       const stayed = tab.waitForEvent('dialog').then((dialog) => dialog.dismiss());
       // As another tab saves it: this document hears no storage event for its own write.
-      await tab.evaluate(`for (const key of Object.keys(localStorage)) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), choice: 'reject' }));
+      await tab.evaluate(`for (const key of Object.keys(localStorage)) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), analytics: false }));
         setTimeout(() => document.dispatchEvent(new Event('visibilitychange')));`);
       await stayed;
       release!();

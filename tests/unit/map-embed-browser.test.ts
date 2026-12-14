@@ -433,7 +433,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         expect(await site.locator('.so-embed__open').count()).toBe(0);
         expect(hosts).toEqual([]);
         await site.evaluate(
-          `document.documentElement.setAttribute('data-so-consent-choice', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`
+          `document.documentElement.setAttribute('data-so-consent-analytics', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`
         );
         if (clickToLoad) {
           const show = site.getByRole('button', { name: /Show content\s*Book a call/ });
@@ -458,7 +458,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     // A visitor who accepted on an earlier page gets the widget at once, with no banner in its place.
     const accepted = await open(
       { kind: 'embed', url: WIDGET, title: 'Book a call', clickToLoad: false },
-      { before: `document.documentElement.setAttribute('data-so-consent-choice', 'accept')` }
+      { before: `document.documentElement.setAttribute('data-so-consent-analytics', 'accept')` }
     );
     try {
       await expect.poll(() => accepted.site.locator('.so-embed__widget .calendly-inline-widget').count()).toBe(1);
@@ -471,7 +471,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     const { page, site, hosts } = await open({ kind: 'embed', variant: 'dev', url: WIDGET, title: 'Book a call', clickToLoad: false });
     try {
       await site.evaluate(
-        `document.documentElement.setAttribute('data-so-consent-choice', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`
+        `document.documentElement.setAttribute('data-so-consent-analytics', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`
       );
       await settle(site);
       expect(await site.getByText('A widget that loads from assets.calendly.com on your published site.', { exact: false }).count()).toBe(
@@ -485,8 +485,10 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
   });
 
   it('frames a booking calendar only once the visitor accepts, once per address, and drops it when they withdraw (#5769)', async () => {
-    const accept = `document.documentElement.setAttribute('data-so-consent-choice', 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`;
-    const reject = `document.documentElement.setAttribute('data-so-consent-choice', 'reject'); document.dispatchEvent(new Event('so-consent-choice'))`;
+    // A yes to Analytics beside a no to Marketing, which the page's other services go by.
+    const accept = `for (const [a, v] of [['data-so-consent-analytics', 'accept'], ['data-so-consent-marketing', 'reject'], ['data-so-consent-choice', 'reject']]) document.documentElement.setAttribute(a, v); document.dispatchEvent(new Event('so-consent-choice'))`;
+    const reject = `document.documentElement.setAttribute('data-so-consent-analytics', 'reject'); document.dispatchEvent(new Event('so-consent-choice'))`;
+    const marketing = `for (const a of ['data-so-consent-marketing', 'data-so-consent-choice']) document.documentElement.setAttribute(a, 'accept'); document.dispatchEvent(new Event('so-consent-choice'))`;
     for (const clickToLoad of [false, true]) {
       const { page, site, hosts } = await open({ kind: 'embed', url: CALENDAR, title: 'Book a call', clickToLoad });
       try {
@@ -497,6 +499,10 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         // The calendar's own page stays a link the visitor can follow themselves.
         expect(await site.getByRole('link', { name: 'Open on booking.example' }).getAttribute('href')).toBe(CALENDAR);
         expect(hosts).toEqual([]);
+        // A yes to Marketing alone, or one the page's other services go by, loads nothing: it waits for Analytics.
+        await site.evaluate(marketing);
+        await settle(site);
+        expect([await frames(site), hosts]).toEqual([0, []]);
         await site.evaluate(accept);
         if (clickToLoad) {
           const show = site.getByRole('button', { name: /Show content\s*Book a call\s*Loads from booking\.example/ });
@@ -547,7 +553,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     // A visitor who accepted on an earlier page gets the calendar as the placement says, with no consent note.
     const accepted = await open(
       { kind: 'embed', url: CALENDAR, title: 'Book a call', clickToLoad: false },
-      { before: `document.documentElement.setAttribute('data-so-consent-choice', 'accept')` }
+      { before: `document.documentElement.setAttribute('data-so-consent-analytics', 'accept')` }
     );
     try {
       await expect.poll(() => frames(accepted.site)).toBe(1);

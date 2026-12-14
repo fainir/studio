@@ -10,7 +10,7 @@ import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { NEWSLETTER_FORM_FILE } from '@shared/form-contract';
-import { CONSENT_CHOICE_ATTR } from '@shared/integrations';
+import { CONSENT_CHOICE_ATTR, CONSENT_PURPOSE_ATTRS } from '@shared/integrations';
 import { builtInVisitorText } from '@shared/visitor-text';
 import { newsletterFormSvelte } from '@generator/newsletter';
 import { CONSENT_CHOICE_EVENT } from '@generator/turnstile';
@@ -92,12 +92,16 @@ describe.skipIf(!browserInstalled)('a newsletter provider’s embedded form on t
   }
 
   const show = () => tab.getByRole('button', { name: /Show content/ });
-  /** The visitor's choice, as the consent script keeps it on <html> and announces it. */
+  /**
+   * The visitor's Analytics answer, as the consent script keeps it on <html> and announces it, beside a no to Marketing:
+   * the form goes by Analytics alone.
+   */
   const choose = (choice: 'accept' | 'reject' | null) =>
     tab.evaluate(`(() => {
       const root = document.documentElement;
       const choice = ${JSON.stringify(choice)};
-      choice ? root.setAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}, choice) : root.removeAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)});
+      for (const [name, value] of [[${JSON.stringify(CONSENT_PURPOSE_ATTRS.analytics)}, choice], [${JSON.stringify(CONSENT_CHOICE_ATTR)}, choice && 'reject']])
+        value ? root.setAttribute(name, value) : root.removeAttribute(name);
       document.dispatchEvent(new Event(${JSON.stringify(CONSENT_CHOICE_EVENT)}));
     })()`);
   const settle = () => tab.waitForTimeout(200);

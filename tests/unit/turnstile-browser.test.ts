@@ -419,11 +419,11 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await pass('contact', 'token-c1');
     // Woken with an old token and the choice withdrawn by then, the page asks Cloudflare for no other.
     await tab.evaluate(
-      `(() => { window.slept = Date.now; Date.now = () => window.slept() + 300000; document.dispatchEvent(new Event('visibilitychange')); document.documentElement.removeAttribute('data-so-consent-choice'); })()`
+      `(() => { window.slept = Date.now; Date.now = () => window.slept() + 300000; document.dispatchEvent(new Event('visibilitychange')); document.documentElement.removeAttribute('data-so-consent-analytics'); })()`
     );
     await settle();
     expect(await resets('contact')).toBe(0);
-    await tab.evaluate(`Date.now = window.slept; document.documentElement.setAttribute('data-so-consent-choice', 'accept');`);
+    await tab.evaluate(`Date.now = window.slept; document.documentElement.setAttribute('data-so-consent-analytics', 'accept');`);
     // Remembered on the next page, and withdrawn there: the page reloads without it and asks nothing of Cloudflare.
     await tab.reload({ waitUntil: 'load' });
     await expect.poll(widgets).toEqual(['contact', 'signup']);

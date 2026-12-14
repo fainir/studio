@@ -500,7 +500,7 @@ describe('a newsletter provider’s own form on the page', () => {
 
   it('loads the frame only once the visitor presses Show, after their yes on a site that asks, and forgets it when they withdraw', () => {
     const source = newsletterFormSvelte(false);
-    expect(source).toContain("consented = document.documentElement.getAttribute('data-so-consent-choice') === 'accept'");
+    expect(source).toContain("consented = document.documentElement.getAttribute('data-so-consent-analytics') === 'accept'");
     expect(source).toMatch(/if \(!consented\) shown = '';/);
     expect(source).toContain("document.removeEventListener('so-consent-choice', heard)");
     expect(source).toContain('const loads = $derived(mounted && consented && !!form && (!clickToLoad || shown === form.url));');

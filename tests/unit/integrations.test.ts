@@ -1387,7 +1387,7 @@ describe('asking visitors for consent', () => {
     // Nothing outside the template loads a tracker before the choice.
     expect(head.slice(0, head.indexOf('<template')).match(/<script/g)).toBeNull();
     // What waits is fingerprinted: a new service asks again, a verification tag does not.
-    const policy = (state: ProjectState) => /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1];
+    const policy = (state: ProjectState) => /POLICY = \{"analytics":"([0-9a-f]+)"/.exec(publishedHead(state))![1];
     expect(policy(run(s, { type: 'site.update', headCode: GTM }))).toBe(policy(s));
     expect(policy(run(s, integrations({ umami: { websiteId: UUID } })))).not.toBe(policy(s));
     expect(policy(run(s, integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EG' } })))).not.toBe(policy(s));
@@ -1582,7 +1582,7 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
     const head = publishedHead(s);
     expect(head.startsWith(`<template id="${CONSENT_TEMPLATE_ID}">\n${listener('fathom', TELL, true)}\n`)).toBe(true);
     expect(head.slice(0, head.indexOf('<template')).match(/<script/g)).toBeNull();
-    const policy = () => /POLICY = "([0-9a-f]+)"/.exec(publishedHead(s))![1];
+    const policy = () => /POLICY = \{"analytics":"([0-9a-f]+)"/.exec(publishedHead(s))![1];
     const before = policy();
     code = '(view) => window.views.push(view.url)';
     expect(policy()).not.toBe(before);

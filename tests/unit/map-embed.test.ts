@@ -370,11 +370,11 @@ describe('the map and embed helpers', () => {
 
   it('keep editor code out of the visitors’ copies', () => {
     // The embed's two references to the published consent banner, which a widget waits on (#5511), are the visitors'
-    // own: its button that opens the banner, and the attribute on <html> that holds their choice.
+    // own: its button that opens the banner, and the attribute on <html> that holds their Analytics answer.
     const embed = embedFrameSvelte(false);
     expect(embed).toContain('data-so-consent="open"');
-    expect(embed).toContain("getAttribute('data-so-consent-choice')");
-    const visitors = embed.replace('data-so-consent="open"', '').replace("getAttribute('data-so-consent-choice')", '');
+    expect(embed).toContain("getAttribute('data-so-consent-analytics')");
+    const visitors = embed.replace('data-so-consent="open"', '').replace("getAttribute('data-so-consent-analytics')", '');
     for (const clean of [mapFrameSvelte(false), visitors])
       expect(clean).not.toMatch(/data-so-|__siteoriginBridge|MutationObserver|siteorigin|editor/i);
     const map = mapFrameSvelte(true);

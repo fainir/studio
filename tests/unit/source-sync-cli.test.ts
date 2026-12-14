@@ -1182,8 +1182,9 @@ describe('an exported project with sources', () => {
     // (The generator's record of the committed releases' digests is in it, as in the app, but no release's text is.)
     expect(cli).not.toContain(shipped.description!);
     expect(cli).not.toContain(shipped.components.find((c) => c.componentId === 'shell.header')!.description!);
-    // The script is the size of its code, with no theme's text in it.
-    expect(cli.length).toBeLessThan(4_000_000);
+    // The script is the size of its code (about 4 MB, the visitor text of every language included), with no theme's text
+    // in it, which would put it near 6 MB.
+    expect(cli.length).toBeLessThan(4_500_000);
     const dest = temp('so-sync-shipped-');
     copyFileSync(join(process.cwd(), 'templates/sveltekit-brochure/files/package.json'), join(dest, 'package.json'));
     await writeSyncScript(dest, { sources: { crew: {} }, site: { themeId: 'foundation' } } as unknown as ProjectState, cli);

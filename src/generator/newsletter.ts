@@ -9,7 +9,7 @@ import {
   type NewsletterDestination,
   type NewsletterRegistry
 } from '@shared/form-contract';
-import { CONSENT_CHOICE_ATTR, asksConsent } from '@shared/integrations';
+import { CONSENT_PURPOSE_ATTRS, asksConsent } from '@shared/integrations';
 import { EMBED_SANDBOX } from '@shared/embed';
 import { allTrees } from '@engine/tree';
 import { walkRendered } from './checks';
@@ -288,7 +288,7 @@ const STYLE = `<style>
  * with the form's own button words and classes (`label`, `class`); an embedded form is framed, as tall as
  * `--so-newsletter-height` (20rem unless set), named `title`. The frame loads from the provider's site only once the
  * visitor presses Show (`clickToLoad`, on unless turned off), and on a site that asks for consent not before they
- * accept; a withdrawn yes takes it away again. Until the page runs, and without scripts, it is a link to the form.
+ * accept Analytics; a withdrawn yes takes it away again. Until the page runs, and without scripts, it is a link to the form.
  */
 export function newsletterFormSvelte(instrument = false): string {
   if (instrument)
@@ -348,7 +348,7 @@ ${STYLE}
 		mounted = true;
 		if (!NEWSLETTER_ASKS) return;
 		const heard = () => {
-			consented = document.documentElement.getAttribute('${CONSENT_CHOICE_ATTR}') === 'accept';
+			consented = document.documentElement.getAttribute('${CONSENT_PURPOSE_ATTRS.analytics}') === 'accept';
 			// A withdrawn yes forgets the press, so a later yes never loads the form unasked.
 			if (!consented) shown = '';
 		};

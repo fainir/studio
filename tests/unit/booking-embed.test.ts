@@ -225,7 +225,9 @@ describe('a booking calendar on a site that asks for consent', () => {
     const layout = files.get('src/routes/+layout.svelte') ?? '';
     expect(layout).toContain('so-consent');
     // Fingerprinted by the calendar's site, so a choice made before it was added is asked again.
-    expect(publishedHead(state)).toContain(`POLICY = "${consentPolicy('', false, [], ['booking.example'])}"`);
+    // As what Analytics answers for: it waits for that alone, like a widget.
+    expect(publishedHead(state)).toContain(`POLICY = {"analytics":"${consentPolicy('', false, [], ['booking.example'])}"}`);
+    expect(publishedHead(state)).toContain('const ALONE = true;');
     // And the words it says while it waits.
     expect(files.get(`${RUNTIME_DIR}/visitor-text.js`)).toContain('embedConsent');
   });

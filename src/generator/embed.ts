@@ -9,7 +9,7 @@ import {
   type EmbedSource
 } from '@shared/embed';
 import { BOOKING_PRESETS, type BookingPreset } from '@shared/booking-presets';
-import { CONSENT_CHOICE_ATTR, asksConsent } from '@shared/integrations';
+import { CONSENT_PURPOSE_ATTRS, asksConsent } from '@shared/integrations';
 import { siteWidgets } from '@engine/widgets';
 import { allTrees } from '@engine/tree';
 import { defFile } from '@shared/component-paths';
@@ -297,13 +297,13 @@ export function embedFrameSvelte(instrument = false): string {
 	// The frame is added in the browser, where the page's own site is known: content from it gets no origin of its own.
 	let mounted = $state(false);
 	// Whether a widget's scripts or a booking calendar may load: always on a site that doesn't ask, else once the visitor
-	// accepts. One listener for the frame's life, whatever it shows meanwhile.
+	// accepts Analytics. One listener for the frame's life, whatever it shows meanwhile.
 	let consented = $state(!EMBEDS_ASK);
 	onMount(() => {
 		mounted = true;
 		if (!EMBEDS_ASK) return;
 		const heard = () => {
-			consented = document.documentElement.getAttribute('${CONSENT_CHOICE_ATTR}') === 'accept';
+			consented = document.documentElement.getAttribute('${CONSENT_PURPOSE_ATTRS.analytics}') === 'accept';
 			// A withdrawn yes forgets the press on what waits for it, so a later yes never loads it unasked. Other content the
 			// visitor opened stays open: it never waited for their yes.
 			if (!consented && source && (source.widget || source.booking)) shown = '';

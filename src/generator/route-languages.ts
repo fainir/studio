@@ -36,7 +36,7 @@ import { TURNSTILE_KEYS, showsTurnstile } from './turnstile';
 import { STOREFRONT_TEXT_PREFIX } from './storefront';
 import { CART_TEXT_KEYS, sellsOnline } from './shopify-cart';
 import { usesThemeToggle } from './color-scheme';
-import { CONSENT_KEYS, bookingHosts, newsletterHosts, showsConsent, widgetHosts } from './privacy-consent';
+import { CONSENT_KEYS, bookingHosts, consentKeys, newsletterHosts, showsConsent, widgetHosts } from './privacy-consent';
 import { searchPageRoutes } from './structured-data';
 import { js, routeId } from './primitives';
 import { translationVersions, usesLanguageSelector, distinctVersions, publishedVersions } from './translations';
@@ -179,7 +179,8 @@ export function generateVisitorTextJs(state: ProjectState): string {
   // And the cart's and the storefront's, to a site that sells.
   const dropped = [
     ...(toggle ? [] : ['themeToggle']),
-    ...(showsConsent(state) ? [] : CONSENT_KEYS),
+    // Of the banner's, only those of the banner the site shows: one answer, or a box for each purpose.
+    ...CONSENT_KEYS.filter((k) => !consentKeys(state).includes(k)),
     // And the words an embedded widget, booking calendar or newsletter provider's form says while it waits for the
     // visitor's yes, to a site with one that waits (#5511, #5769, #5775).
     ...(showsConsent(state) && (widgetHosts(state).length || bookingHosts(state).length || newsletterHosts(state).length)
