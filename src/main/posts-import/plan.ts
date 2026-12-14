@@ -1120,7 +1120,7 @@ export function planPostImport(
     const t = taxonomies[tax];
     if (!t) return null;
     // Cut at 80 characters, never at a word: two names that differ before then stay two terms.
-    const label = term.label.trim().slice(0, 80).trim();
+    const label = term.label.trim().normalize('NFC').slice(0, 80).trim();
     const index = byLabel.get(tax)!;
     const found = index.get(termNameKey(label));
     if (found) return found;
@@ -2667,7 +2667,7 @@ export function planPostImport(
         collectionId,
         entryIds,
         pageIds,
-        termId: (tax, label) => byLabel.get(tax)?.get(termNameKey(label.trim().slice(0, 80))),
+        termId: (tax, label) => byLabel.get(tax)?.get(termNameKey(label.trim().normalize('NFC').slice(0, 80))),
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
         pages: readerPages(state),
