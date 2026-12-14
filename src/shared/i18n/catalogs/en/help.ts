@@ -15,5 +15,15 @@ export default {
   'missing.text': 'It may have been moved or removed. Look for it in the list of topics instead.',
   'unavailable.title': 'Help can’t be opened',
   'unavailable.text':
-    'The articles that come with SiteOrigin Studio couldn’t be read. If this keeps happening, install SiteOrigin Studio again.'
+    'The articles that come with SiteOrigin Studio couldn’t be read. If this keeps happening, install SiteOrigin Studio again.',
+  // What a section can take the person to (#5812): each opens a place and stops there.
+  'action.import.wordpress': 'Open WordPress import',
+  'action.welcome.wordpress': 'Show the WordPress import guide',
+  'action.history.versions': 'Open Saved versions',
+  'blocked.host': 'This is done on the computer that hosts this live session.',
+  'blocked.readOnly': 'This project is open read-only, so nothing can be imported into it.',
+  'blocked.viewAs': 'Not while you’re viewing the editor as another role. Go back to your own editor first.',
+  'blocked.busy': 'Another import is under way in this project. Close Help to see it, and try again once it has finished.',
+  'blocked.unsaved': 'The entry you’re writing has a change that couldn’t be saved. Close Help to see the note beside it, then try again.',
+  'blocked.dialog': 'Close the other dialog first, then try again.'
 } as const satisfies Catalog;

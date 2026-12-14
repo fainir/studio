@@ -68,7 +68,7 @@ import {
   useStore
 } from '../store';
 import { dialogOpener, Facts, Field, ignoreHeldKey, Modal, openMenus, openSection, Tabs } from '../components/ui';
-import { Tooltip, untruncated } from '../components/Tooltip';
+import { quietFocus, Tooltip, untruncated } from '../components/Tooltip';
 import {
   BlockedNote,
   BlockedStatus,
@@ -3942,6 +3942,16 @@ const NO_FOCUS: React.RefObject<HTMLElement | null> = { current: null };
  */
 export function HistoryModal() {
   const tab = useStore((s): HistoryTab => (s.modal?.kind === 'history' && s.modal.tab === 'versions' ? 'versions' : 'changes'));
+  // Handed over from Studio Help (#5812): focus goes back to what opened Help, and starts on the tab it opened on.
+  const [{ opener, focusTab }] = useState(() => {
+    const m = getState().modal;
+    return m?.kind === 'history' ? { opener: m.opener, focusTab: m.focus === 'tab' } : { opener: undefined, focusTab: false };
+  });
+  // After the dialog's own first focus, which runs first, as the Modal's effect is its child's.
+  useEffect(() => {
+    const at = focusTab ? document.getElementById(`history-tab-${tab}`) : null;
+    if (at) quietFocus(at);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [foot, setFoot] = useState<HTMLElement | null>(null);
   // A version being saved, renamed, restored or deleted: the dialog waits for it before it can close.
   const [busy, setBusy] = useState(false);
@@ -3954,6 +3964,7 @@ export function HistoryModal() {
       title="History"
       icon={<History />}
       onClose={() => setState({ modal: null })}
+      opener={opener}
       busy={busy}
       footer={<span ref={setFoot} className="history-foot" />}
     >

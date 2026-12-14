@@ -5,7 +5,9 @@
 // installs the first one from a theme file. Installing the first theme and removing the last update every open
 // surface at once, and a project whose theme has gone opens read-only, Site styles saying why, until it is back.
 // Studio Help (#5805) answers throughout: on that first Welcome, with AI off, and with the project open either way. Its
-// reader (#5809) opens from the Help menu over both. Welcome's assistant answers from it too (#5814): a local
+// reader (#5809) opens from the Help menu over both, and a section it reads takes the person to the place it is about
+// (#5812): Welcome's import guide at WordPress, or in the project Import at WordPress and History's Saved versions, each
+// focused, with nothing chosen, imported or restored, and a project open read-only saying why it can't. Welcome's assistant answers from it too (#5814): a local
 // OpenAI-compatible server in this process is the model, scripted reply by reply, and asked how to bring in a
 // WordPress site it reads the manual's section and changes nothing.
 // The launch leaves out the committed releases (SITEORIGIN_SKIP_BUNDLED_PACKS); theme-packs.mjs is the control.
@@ -19,6 +21,8 @@ import {
   createProject,
   desktopCursor,
   desktopEvents,
+  desktopIntents,
+  choosersShown,
   eventually,
   launch,
   openAppSettings,
@@ -67,6 +71,8 @@ const state = () =>
     const snapshot = await window.builder.project.snapshot();
     return {
       project: snapshot && [snapshot.workspaceKey, snapshot.state.revision, !!snapshot.readOnly],
+      // A version saved, renamed or restored changes these without changing the site.
+      versions: snapshot?.versions?.list?.map((v) => [v.id, v.name, !!v.pinned]) ?? null,
       chats: snapshot && (await window.builder.ai.conversations()),
       welcomeChat: await window.builder.ai.startupChatState(),
       panels: [...document.querySelectorAll('[data-rail][aria-pressed="true"]')].map((b) => b.dataset.rail),
@@ -114,6 +120,74 @@ async function readHelp(where, opener) {
   await eventually(async () => assert.ok(await opener.evaluate((o) => o === document.activeElement), `${where}: focus is back`));
   assert.deepEqual(await state(), before, `${where}: reading Help changed nothing`);
 }
+/**
+ * A section of Studio Help taking the person where it is about (#5812): opened at `section` from the Help menu, its
+ * `action`, pressed from the keyboard, opens `place` in Help's place with focus on what `at` names there (the WordPress
+ * row, expanded and in sight, or the Saved versions tab). Escape closes it with focus back on `opener`, and nothing was
+ * chosen, opened outside or changed.
+ */
+async function followHelp(where, opener, section, action, place, at) {
+  await opener.focus();
+  const before = await state();
+  await chooseMenu(app, ['Help', 'Studio Help']);
+  const cursor = await desktopCursor(app);
+  const help = win.getByRole('dialog', { name: 'Studio Help' });
+  await help.getByRole('link', { name: section, exact: true }).click();
+  const heading = help.getByRole('heading', { name: section, exact: true });
+  await eventually(async () => assert.ok(await heading.evaluate((h) => h === document.activeElement), `${where}: Help is at ${section}`));
+  await help
+    .locator('section', { has: win.getByRole('heading', { name: section, exact: true }) })
+    .getByRole('button', { name: action, exact: true })
+    .focus();
+  await win.keyboard.press('Enter');
+  await help.waitFor({ state: 'detached' });
+  const dialog = win.getByRole('dialog', { name: place, exact: true });
+  await dialog.waitFor();
+  await eventually(async () => {
+    const focused = await dialog.evaluate((d) => {
+      const a = document.activeElement;
+      const box = (a.closest('.modal-body') ?? d).getBoundingClientRect();
+      const r = a.getBoundingClientRect();
+      return {
+        inside: d.contains(a),
+        role: a.getAttribute('role'),
+        route: a.closest('[data-route]')?.dataset.route ?? null,
+        expanded: a.getAttribute('aria-expanded'),
+        selected: a.getAttribute('aria-selected'),
+        name: a.textContent.trim().slice(0, 40),
+        seen: r.top >= box.top && r.bottom <= box.bottom
+      };
+    });
+    assert.deepEqual(
+      focused,
+      at === 'wordpress'
+        ? { inside: true, role: null, route: 'wordpress', expanded: 'true', selected: null, name: focused.name, seen: true }
+        : { inside: true, role: 'tab', route: null, expanded: null, selected: 'true', name: 'Saved versions', seen: true },
+      `${where}: ${place} is at ${at}`
+    );
+    if (at === 'wordpress') assert.match(focused.name, /^WordPress/, `${where}: the row is WordPress's`);
+  });
+  await win.screenshot({ path: join(SHOTS, `help-destination-${where.replaceAll(' ', '-')}.png`) });
+  await win.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  await eventually(async () => assert.ok(await opener.evaluate((o) => o === document.activeElement), `${where}: focus is back`));
+  assert.deepEqual(await choosersShown(app, cursor), [], `${where}: no file was asked for`);
+  assert.deepEqual(await desktopIntents(app, cursor), [], `${where}: nothing was opened outside the app`);
+  assert.deepEqual(await state(), before, `${where}: following Help changed nothing`);
+}
+/** In a project that can't follow it, the section says why in place of its action, and Help stays as it was. */
+async function helpSays(where, section, action, note) {
+  await chooseMenu(app, ['Help', 'Studio Help']);
+  const help = win.getByRole('dialog', { name: 'Studio Help' });
+  await help.getByRole('link', { name: section, exact: true }).click();
+  // In that section, under its heading: not somewhere else in the article.
+  const part = help.locator('section', { has: win.getByRole('heading', { name: section, exact: true }) });
+  await part.getByText(note, { exact: true }).waitFor();
+  assert.equal(await part.getByRole('button').count(), 0, `${where}: nothing to press`);
+  assert.equal(await help.getByRole('button', { name: action, exact: true }).count(), 0, `${where}: nor anywhere else`);
+  await win.keyboard.press('Escape');
+  await help.waitFor({ state: 'detached' });
+}
 /** Studio Help (#5805) lists, reads and searches here, as anywhere, and leaves the project, chats and view as they were. */
 async function checkHelp(where) {
   const before = await state();
@@ -150,6 +224,16 @@ await setAi(false);
 
 step('Help > Studio Help reads a section over Welcome with no theme and AI off, and closing returns to it');
 await readHelp('Welcome', win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }));
+
+step('Studio Help › Show the WordPress import guide opens Welcome’s guide at WordPress, focused, and chooses no file');
+await followHelp(
+  'Welcome',
+  win.locator('.welcome-foot').getByRole('button', { name: 'App settings' }),
+  'Start a new project from WordPress',
+  'Show the WordPress import guide',
+  'More ways to import',
+  'wordpress'
+);
 
 step('Help answers on Welcome with AI off, and with it on and no provider');
 await checkHelp('Welcome with AI off');
@@ -341,6 +425,13 @@ await checkHelp('a project open to edit');
 step('Help > Studio Help is the same reader over an open project with AI off, which stays as it was');
 await setAi(false);
 await readHelp('a project', win.locator('.rail:not(.rail-right) [data-rail][aria-pressed="true"]'));
+
+step('Studio Help › Open WordPress import opens Import at WordPress in a project, focused, and chooses no file');
+const rail = win.locator('.rail:not(.rail-right) [data-rail][aria-pressed="true"]');
+await followHelp('Import', rail, 'Import into this project', 'Open WordPress import', 'Import', 'wordpress');
+
+step('Studio Help › Open Saved versions opens History on Saved versions, focused, and saves or restores nothing');
+await followHelp('History', rail, 'Saved versions', 'Open Saved versions', 'History', 'versions');
 await setAi(true);
 
 step('the open project keeps its theme, and opens read-only once that has gone');
@@ -356,6 +447,21 @@ await win.waitForSelector('.editor');
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 assert.match((await snapshot())?.readOnly?.reason ?? '', /is not installed/, 'it is open read-only for want of its theme');
 await checkHelp('a project open read-only');
+step('Studio Help says why a project open read-only can’t be imported into, and still opens its saved versions');
+await helpSays(
+  'a project open read-only',
+  'Import into this project',
+  'Open WordPress import',
+  'This project is open read-only, so nothing can be imported into it.'
+);
+await followHelp(
+  'History read-only',
+  win.locator('.rail:not(.rail-right) [data-rail][aria-pressed="true"]'),
+  'Saved versions',
+  'Open Saved versions',
+  'History',
+  'versions'
+);
 await showRightPanel(win, 'styles');
 await win.locator('#dock-panel-styles').getByText('This site’s theme isn’t installed', { exact: false }).waitFor();
 await showRightPanel(win, 'inspect');

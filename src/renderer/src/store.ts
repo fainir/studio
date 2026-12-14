@@ -336,6 +336,10 @@ export type Modal =
       items?: string[];
       versionId?: string;
       opening?: string;
+      /** What focus goes back to once it closes: what opened the dialog it took the place of (Studio Help, #5812). */
+      opener?: HTMLElement | null;
+      /** Opened on Saved versions from Studio Help (#5812): the tab takes focus, not the version's name. */
+      focus?: 'tab';
     }
   | { kind: 'new-code'; /** The dialog's opener, when Create component hands over to it. */ opener?: HTMLElement | null }
   // Insert's paste target for a section copied in Webflow's Designer (#5385), or for an HTML snippet (`source: 'html'`, #5512).

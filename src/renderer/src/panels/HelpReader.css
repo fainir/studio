@@ -171,4 +171,21 @@
   .help-note p {
     color: var(--text-2);
   }
+
+  /* Where a section can take the person (#5812): its button under the section's words, and a note of what stands in
+     the way, in the quieter colour. The note under the button takes no room until it says something. */
+  .help-action {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .help-action-arrow:dir(rtl) {
+    transform: scaleX(-1);
+  }
+  .help-action-note {
+    color: var(--text-2);
+  }
+  .help-action .help-action-note:not(:empty) {
+    margin-top: 6px;
+  }
 }

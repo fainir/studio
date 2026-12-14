@@ -28,7 +28,7 @@ import { POSTS_COLLECTION_ID, collectionKind, importBlogName, importDestination 
 import { SOURCE_ADAPTERS, freeSourceId, sourceOfCollection } from '@shared/sources';
 import type { ImportPlatform, ImportPlatformId, ImportRoute, RouteWay } from '@shared/import-routes';
 import { importOffer, type ImportFormat } from '@pipeline/content-import';
-import { api, getState, setState, useStore, type ImportTool } from '../store';
+import { api, getState, setState, useStore, type ImportTool, type Modal as StoreModal } from '../store';
 import { Modal, Spinner, dialogOpener } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { ImportRoutes, type RouteAction, type RouteHere } from '../components/ImportRoutes';
@@ -65,10 +65,16 @@ export function openImport(
   opening: string,
   opener: HTMLElement | null = dialogOpener(),
   password?: BackupPasswordAsk,
-  platform?: ImportPlatformId
+  platform?: ImportPlatformId,
+  /**
+   * The dialog Import takes the place of in the same update (Studio Help handing over to it, #5812), which must be the
+   * one open still. Without it, no dialog may be open.
+   */
+  replacing?: StoreModal
 ): boolean {
   const s = getState();
-  if (s.snapshot?.workspaceKey !== opening || s.snapshot.readOnly || s.leaving || s.modal) return false;
+  const inTheWay = replacing ? s.modal !== replacing : !!s.modal;
+  if (s.snapshot?.workspaceKey !== opening || s.snapshot.readOnly || s.leaving || inTheWay) return false;
   setState({
     modal: { kind: 'import', id: ++dialogs, opening, target, opener, ...(password ? { password } : {}), ...(platform ? { platform } : {}) }
   });

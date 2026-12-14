@@ -61,6 +61,7 @@ import { NewProjectModal, SitePickerModal, TrustProjectModal } from './component
 import { compactPath, recentGroups, whereLabels } from './lib/recent-places';
 import { SettingsModal } from './components/AppSettings';
 import { HelpReader } from './components/StudioHelp';
+import type { HelpHere } from './lib/help-destinations';
 import { ltrText, useI18n } from './lib/i18n';
 import { recentStatus } from './lib/recent-status';
 import { AppMark } from './components/AppMark';
@@ -539,9 +540,21 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // Set when a filter is cleared, so the status line can say the whole list is back.
   const [cleared, setCleared] = useState(false);
   const openingRef = useRef(false);
-  // The guide to every other platform's ways in (#5458), and the row that opens it, which focus goes back to.
-  const [guide, setGuide] = useState(false);
+  // The guide to every other platform's ways in (#5458), and the row that opens it, which focus goes back to. Opened
+  // from Studio Help (#5812), it opens at a platform, focus going back to what opened Help.
+  const [guide, setGuide] = useState<false | { opener?: HTMLElement | null; platform?: ImportPlatformId }>(false);
   const guideOpener = useRef<HTMLButtonElement>(null);
+  // Studio Help over Welcome (#5812): a section about starting from WordPress opens the guide at it, in Help's place,
+  // while no project is on its way.
+  const [helpHere] = useState<HelpHere>(() => ({
+    surface: 'welcome',
+    openWelcomeGuide: (platform, opener) => {
+      if (openingRef.current) return false;
+      setState({ modal: null });
+      setGuide({ opener, platform });
+      return true;
+    }
+  }));
   // What started an open: it is disabled meanwhile, so focus comes back to it when nothing else has taken over.
   const returnFocus = useRef<HTMLElement | null>(null);
   // The card to move to once a removed one has gone ('' when none are left: the first-run button).
@@ -1136,9 +1149,10 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
    */
   const guideHere = (r: ImportRoute, p: ImportPlatform): RouteHere => {
     const start = (chooser: typeof WORDPRESS_CHOOSER | typeof WEBSITE_CHOOSER) => () => {
-      // The guide goes first, focus back on the row that opened it, so the chooser gives focus back there too.
+      // The guide goes first, focus back on what opened it, so the chooser gives focus back there too.
+      const back = (guide && guide.opener) || guideOpener.current;
       flushSync(() => setGuide(false));
-      guideOpener.current?.focus();
+      back?.focus();
       void startFrom(chooser);
     };
     if (r.way === 'wordpress-file')
@@ -1402,7 +1416,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 data-testid="welcome-import-more"
                 disabled={!!opening}
                 aria-haspopup="dialog"
-                onClick={() => setGuide(true)}
+                onClick={() => setGuide({})}
               >
                 <Import className="ico" aria-hidden="true" />
                 <span className="label">More ways to import…</span>
@@ -1888,7 +1902,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           />
         </Suspense>
       )}
-      {guide && !covered && <ImportGuide opener={guideOpener.current} onClose={() => setGuide(false)} here={guideHere} />}
+      {guide && !covered && (
+        <ImportGuide
+          opener={guide.opener ?? guideOpener.current}
+          platform={guide.platform}
+          onClose={() => setGuide(false)}
+          here={guideHere}
+        />
+      )}
       {/* Drawn over the window, not inside Welcome: they go with it while the outline covers it, a project having
           arrived from them (or, from a card, before either could have been asked for). */}
       {creating && !covered && (
@@ -1920,7 +1941,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       )}
       {trust && !covered && <TrustProjectModal project={trust} onClose={() => setTrust(null)} />}
       {modal?.kind === 'settings' && !covered && <SettingsModal />}
-      {modal?.kind === 'help' && !covered && <HelpReader start={modal.ref} />}
+      {modal?.kind === 'help' && !covered && <HelpReader start={modal.ref} here={helpHere} />}
     </div>
   );
 }
@@ -2042,10 +2063,13 @@ function initials(name: string) {
  */
 function ImportGuide({
   opener,
+  platform,
   onClose,
   here
 }: {
   opener: HTMLElement | null;
+  /** The platform it opens at, its row brought into view and focused: asked for from Studio Help (#5812). */
+  platform?: ImportPlatformId;
   onClose: () => void;
   here: (route: ImportRoute, platform: ImportPlatform) => RouteHere;
 }) {
@@ -2061,7 +2085,7 @@ function ImportGuide({
         </button>
       }
     >
-      <ImportRoutes title={null} here={here} className="welcome-import-guide" />
+      <ImportRoutes title={null} here={here} open={platform ?? null} focus={!!platform} className="welcome-import-guide" />
     </Modal>
   );
 }

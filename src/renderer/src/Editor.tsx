@@ -101,6 +101,7 @@ import { Chat } from './panels/Chat';
 import { ChatGuide } from './panels/chat/ChatGuide';
 import { SettingsModal } from './components/AppSettings';
 import { HelpReader } from './components/StudioHelp';
+import type { HelpHere } from './lib/help-destinations';
 import { ContributorsDialog, useMovedContributorsNotice } from './panels/ContributorsDialog';
 import { ClientReviewDialog } from './panels/ClientReview';
 import { ReviewInboxDialog } from './panels/ReviewInbox';
@@ -254,6 +255,9 @@ import { registerLinkOpener } from './lib/deep-links';
 import { openProjectSettings } from './lib/site-settings';
 import { usePlatformStart, useWordPressStart } from './lib/wordpress-start';
 import { useEditorDirection } from './lib/i18n';
+
+/** Studio Help in a project (#5812): its sections take the person to Import and Saved versions here. */
+const PROJECT_HELP: HelpHere = { surface: 'project' };
 
 /** The dialogs a View as preview (#5206) holds for Author view: Publish, and History with its saved versions. */
 const PREVIEW_HELD_MODALS: ReadonlySet<string> = new Set(['export', 'history']);
@@ -2194,7 +2198,7 @@ export function Editor() {
       </div>
       <StatusBar />
       {modal?.kind === 'settings' && <SettingsModal />}
-      {modal?.kind === 'help' && <HelpReader start={modal.ref} />}
+      {modal?.kind === 'help' && <HelpReader start={modal.ref} here={PROJECT_HELP} />}
       {modal?.kind === 'export' && <ExportModal />}
       {modal?.kind === 'client-review' && modal.opening === opening && <ClientReviewDialog opening={modal.opening} opener={modal.opener} />}
       {modal?.kind === 'contributors' && modal.opening === opening && (

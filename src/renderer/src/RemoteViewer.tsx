@@ -17,6 +17,10 @@ import { copyText } from './lib/live-host';
 import { takeHandedPaths } from './lib/folder-handoff';
 import { SettingsModal } from './components/AppSettings';
 import { HelpReader } from './components/StudioHelp';
+import type { HelpHere } from './lib/help-destinations';
+
+/** Studio Help in another computer's live session (#5812): a section about the project says it is done on that computer. */
+const VIEWER_HELP: HelpHere = { surface: 'viewer' };
 
 /**
  * A guest's window while it is let into another computer's live session with no editor of the host's project open
@@ -82,7 +86,7 @@ export function RemoteViewer() {
         <ViewerNotes key={`notes-${remote.joinId}`} joinId={remote.joinId} projectName={remote.projectName} path={path} />
       </div>
       {modal?.kind === 'settings' && <SettingsModal />}
-      {modal?.kind === 'help' && <HelpReader start={modal.ref} />}
+      {modal?.kind === 'help' && <HelpReader start={modal.ref} here={VIEWER_HELP} />}
     </div>
   );
 }
