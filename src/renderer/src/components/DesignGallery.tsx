@@ -692,6 +692,8 @@ export function DesignGallery({
   onOpen,
   onBlank,
   onShowcase,
+  blankWith,
+  showcaseWith,
   searchRef,
   sort,
   fresh,
@@ -726,6 +728,9 @@ export function DesignGallery({
   onBlank?: () => void;
   /** The development showcase; only in development runs, with an installed theme. */
   onShowcase?: () => void;
+  /** The theme the blank site or showcase is made from instead of the one chosen, which its button names (#6175). */
+  blankWith?: string;
+  showcaseWith?: string;
   searchRef: RefObject<HTMLInputElement | null>;
   /** The order `found` is in and the orders it can be put in, with a way to choose: absent, the designs aren't sorted here. */
   sort?: { value: DesignSort; options: readonly DesignSort[]; onChange: (sort: DesignSort) => void };
@@ -811,12 +816,12 @@ export function DesignGallery({
       {onBlank && (
         // Outlined, as the Themes view's is: a way to start, not a filter, and plainly a button.
         <button type="button" className="btn" data-gallery-blank onClick={onBlank}>
-          Start from a blank site
+          {blankWith ? `Start from a blank site with ${blankWith}` : 'Start from a blank site'}
         </button>
       )}
       {onShowcase && (
         <button type="button" className="btn btn-ghost" onClick={onShowcase}>
-          Component showcase
+          {showcaseWith ? `Component showcase with ${showcaseWith}` : 'Component showcase'}
         </button>
       )}
     </div>

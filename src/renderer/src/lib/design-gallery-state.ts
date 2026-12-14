@@ -17,6 +17,7 @@ import type { StartupBrief } from '@shared/startup-brief';
 import { api, errorText, toast, useStore } from '../store';
 import {
   blankTheme,
+  showcaseTheme,
   chosenDesignTheme,
   designRelease,
   designThemes,
@@ -298,9 +299,11 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     });
   };
 
-  // The starting points that are no design: a blank site, and in development the showcase of an installed theme.
-  const blankFrom = blankTheme(themes, last, offered?.canDownload);
-  const showcaseFrom = dev ? (themes.find((t) => !t.download && t.showcase) ?? null) : null;
+  // The starting points that are no design: a blank site, and in development the showcase of an installed theme. Each
+  // is made from the theme the designs are narrowed to while it can be; where it can't, its button names the other.
+  const blankFrom = blankTheme(themes, last, offered?.canDownload, theme);
+  const showcaseFrom = dev ? showcaseTheme(themes, theme) : null;
+  const insteadOfChosen = (from: DesignTheme | null) => (theme && from && from.id !== theme ? from.name : undefined);
 
   const [installing, setInstalling] = useState(false);
   const live = useRef(true);
@@ -375,6 +378,10 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
     setVariation,
     blankFrom,
     showcaseFrom,
+    /** The theme a blank site is made from instead of the one the designs are narrowed to, by name. */
+    blankWith: insteadOfChosen(blankFrom),
+    /** The same, for the showcase. */
+    showcaseWith: insteadOfChosen(showcaseFrom),
     installing,
     installFromFile
   };

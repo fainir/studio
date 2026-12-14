@@ -1710,6 +1710,21 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.getByRole('switch', { name: 'Include sample images' }).getAttribute('aria-checked')).toBe('true');
   });
 
+  it('starts a blank site and the showcase from the theme chosen, and names the theme used where that one can’t (#6175)', async () => {
+    await open({ dev: true });
+    await choose(themeFacet(), 'Harbor');
+    await page.getByRole('button', { name: 'Start from a blank site', exact: true }).click();
+    await page.getByRole('heading', { name: 'Blank site' }).waitFor();
+    await details();
+    const themes = page.getByRole('group', { name: 'Theme' });
+    expect(await themes.getByRole('button', { pressed: true }).innerText()).toBe('Harbor');
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    expect(await shown('theme')).toBe('Harbor');
+    // Harbor isn't installed, so it can't make the showcase: the button says which theme does, before it is pressed.
+    await page.getByRole('button', { name: 'Component showcase with Foundation' }).click();
+    await page.getByRole('heading', { name: 'Component showcase' }).waitFor();
+  });
+
   describe('with a catalogue of 150 site kits (#5143)', () => {
     const large = largeCatalogue();
     const asked = async () => (await calls('app.catalogueImage')).map((c) => c[1] as string);

@@ -15,6 +15,7 @@ import { catalogueEntries, type ThemeCatalogueEntry } from '@catalogue/theme-cat
 import { installedCounts, type ProjectThemeChoice } from '@catalogue/theme-choices';
 import {
   blankTheme,
+  showcaseTheme,
   chosenDesignTheme,
   designDownloadsFirst,
   designInstalled,
@@ -440,6 +441,24 @@ describe('New project gallery', () => {
     expect(blankTheme(both, 'foundation', false)?.id).toBe('foundation');
     expect(blankTheme(designThemes([installed]), 'foundation')?.id).toBe('foundation');
     expect(blankTheme([])).toBeNull();
+  });
+
+  it('starts a blank site and the showcase from the theme the designs are narrowed to, while it can make them (#6175)', () => {
+    const both = designThemes([installed, available]);
+    expect(blankTheme(both, undefined, true, 'harbor')?.id).toBe('harbor');
+    // The filter is the author's own choice, over the open site's theme a redesign would otherwise leave for another.
+    expect(blankTheme(both, 'foundation', true, 'foundation')?.id).toBe('foundation');
+    // One that has to be downloaded and can't be, or that the engine refuses, leaves the default.
+    expect(blankTheme(both, undefined, false, 'harbor')?.id).toBe('foundation');
+    const refused = designThemes([installed, available], { refused: new Map([['foundation', new Set(['blank', 'showcase'])]]) });
+    expect(blankTheme(refused, undefined, true, 'foundation')?.id).toBe('harbor');
+    const second = { kind: 'installed' as const, theme: { ...foundation, id: 'second', name: 'Second' } };
+    const two = designThemes([installed, second, available]);
+    expect(showcaseTheme(two)?.id).toBe('foundation');
+    expect(showcaseTheme(two, 'second')?.id).toBe('second');
+    // Only an installed theme makes the showcase.
+    expect(showcaseTheme(two, 'harbor')?.id).toBe('foundation');
+    expect(showcaseTheme(designThemes([available]), 'harbor')).toBeNull();
   });
 
   it('finds a design chosen before New project opened in the release that was shown, or says it is gone (#5141)', () => {
