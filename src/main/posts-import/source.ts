@@ -412,13 +412,19 @@ export interface SourcePostType {
 }
 
 /**
- * The settings of the site a WordPress database names (#3705), which an export leaves out: each absent when it names
- * none. Text is plain, as the site shows it. `icon` and `logo` are pictures among the source's `media`, by key.
+ * The settings of the site a WordPress database names (#3705), or the tagline and language an export's channel gives
+ * (#5966): each absent when it names none. Text is plain, as the site shows it. `icon` and `logo` are pictures among the
+ * source's `media`, by key.
  */
 export interface SourceSettings {
+  /**
+   * An export's (#5966): offered beside its posts and pages, and brought unasked only to a project just made from that
+   * kind of site (planPostImport's `starting`).
+   */
+  offered?: true;
   /** Its name (`blogname`). */
   name?: string;
-  /** Its tagline (`blogdescription`). */
+  /** Its tagline (`blogdescription`); empty when an export says the site has none, as a new WordPress site hasn't. */
   tagline?: string;
   /** Its language (`WPLANG`), as a code (`de-DE`). */
   language?: string;
@@ -465,7 +471,7 @@ export interface ParsedSource {
   /**
    * The folders a WordPress site's category, tag and author archives are in under its installation (#4103), as the
    * site's permalink settings make them (`thema`, `blog/category`): WordPress's own `category`, `tag` and `author` when
-   * left out (an export, which names no settings), and null for a site with plain addresses (`/?cat=3`), whose archives
+   * left out (an export, which doesn't name them), and null for a site with plain addresses (`/?cat=3`), whose archives
    * have no address of their own to keep.
    */
   wordpressFolders?: WordPressFolders | null;
@@ -486,7 +492,7 @@ export interface ParsedSource {
   skipped: string[];
   /** How the source's text was read, when some of its letters may have come out wrong (#5582): the review says it once. */
   readNote?: string;
-  /** The site's own settings, when the source knows them: a database's, never an export's (#3705). */
+  /** The site's own settings, when the source knows them: a database's (#3705), or the two an export of the whole site gives (#5966). */
   settings?: SourceSettings;
   /**
    * A plain website's own files that no page shows (#4562): its stylesheets, kept in Assets in one ZIP file, and the

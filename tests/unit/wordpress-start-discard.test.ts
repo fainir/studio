@@ -6,8 +6,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PostImportPreview } from '@shared/api';
 import { editorView } from './editor-feed';
 import { partOf } from './controller-parts';
+import { bakeryExport } from './fixtures/posts-import/bakery-export';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 
@@ -124,6 +126,14 @@ vi.mock('../../src/main/runtime/manager', async () => {
       async stop() {}
     }
   };
+});
+// The import reader, read here rather than in its own process.
+vi.mock('../../src/main/posts-import/process', async () => {
+  const { readWordPress } = await import('../../src/main/posts-import/wxr');
+  type Read = typeof import('../../src/main/posts-import/process').postReader.read;
+  const read = async (...[, file, pages, known, withPages, postTypes, opts]: Parameters<Read>) =>
+    structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, opts?.keeping));
+  return { postReader: { read, stop: () => undefined }, archivePictures: { stop: () => undefined }, stopPostReads: () => undefined };
 });
 
 const { Controller } = await import('../../src/main/controller');
@@ -307,5 +317,108 @@ describe('Delete project after a WordPress start that can’t be read (#4106)', 
       expect(existsSync(dir), change).toBe(true);
       expect(staged(parent), change).toEqual([]);
     }
+  });
+});
+
+describe('the tagline and language of the export a project was made from (#5966)', () => {
+  const TAGLINE = 'Ateliers de boulangerie artisanale sur le quai du Cap.';
+  /** A project made from the bakery's export. */
+  async function started() {
+    const t = setup();
+    const file = join(t.parent, 'export.xml');
+    writeFileSync(file, bakeryExport());
+    expect((await t.c.create({ ...opts(t.parent), wordpressStart: file })).ok).toBe(true);
+    const key = t.c.snapshot()!.workspaceKey;
+    const review = async (path = file) => {
+      const r = await t.c.reviewContentImport(key, { collectionId: null, pages: true }, { path });
+      if (!r.ok || r.kind !== 'posts') throw new Error(('message' in r && r.message) || 'no review');
+      return r.preview;
+    };
+    const site = () => {
+      const { name, description, language } = t.c.snapshot()!.state.site;
+      return { name, description, language };
+    };
+    return { ...t, file, key, review, site };
+  }
+  const ticked = (p: PostImportPreview) => p.settings?.map((x) => [x.key, x.chosen]);
+
+  it('come with its posts and pages into the new project, which keeps its name, and go again with one undo', async () => {
+    const { c, file, key, review, site } = await started();
+    const before = site();
+    const p = await review();
+    expect(p.settings).toEqual([
+      { key: 'tagline', value: TAGLINE, now: before.description, chosen: true },
+      { key: 'language', value: 'fr-FR', now: before.language ?? '', chosen: true }
+    ]);
+    // Replace Home reads the review again, with what is ticked, from the site kept rather than the export.
+    writeFileSync(file, bakeryExport({ description: 'Autre chose.', language: 'de-DE' }));
+    const again = await c.refreshPostImport(p.id, key, ['post'], undefined, 'replace', [], undefined, {
+      settings: ['tagline', 'language']
+    });
+    if (!again.ok) throw new Error(again.message);
+    const r = await c.commitPostImport(again.preview.id, key, false);
+    expect(r).toMatchObject({ ok: true, imported: 1 });
+    expect(site()).toEqual({ name: 'Meadow Studio', description: TAGLINE, language: 'fr-FR' });
+    expect((await c.stepHistory(r.entryId!, 'undo', { revision: r.revision }, key)).ok).toBe(true);
+    expect(site()).toEqual(before);
+  });
+
+  it('are left unticked once the author has set their own, and for any other export', async () => {
+    const { c, parent, review } = await started();
+    const other = join(parent, 'other.xml');
+    writeFileSync(other, bakeryExport());
+    expect(ticked(await review(other))).toEqual([
+      ['tagline', false],
+      ['language', false]
+    ]);
+    expect((await c.apply({ operations: [{ type: 'site.update', description: 'Pain et café.' }] })).ok).toBe(true);
+    expect(ticked(await review())).toEqual([
+      ['tagline', false],
+      ['language', true]
+    ]);
+  });
+
+  it('are the author’s to keep: one left out stays so, and an import of the same export after it ticks neither', async () => {
+    const { c, key, review, site } = await started();
+    const before = site();
+    const p = await review();
+    const again = await c.refreshPostImport(p.id, key, ['post'], undefined, false, [], undefined, { settings: ['language'] });
+    if (!again.ok) throw new Error(again.message);
+    expect(ticked(again.preview)).toEqual([
+      ['tagline', false],
+      ['language', true]
+    ]);
+    expect((await c.commitPostImport(again.preview.id, key, false)).ok).toBe(true);
+    expect(site()).toEqual({ ...before, language: 'fr-FR' });
+    expect((await review()).settings).toEqual([
+      expect.objectContaining({ key: 'tagline', now: before.description, chosen: false }),
+      expect.objectContaining({ key: 'language', same: true, chosen: false })
+    ]);
+  });
+
+  it('are never carried by a review read again over a value set since it was shown', async () => {
+    const { c, key, review, site } = await started();
+    const p = await review();
+    expect((await c.apply({ operations: [{ type: 'site.update', description: 'Pain et café.' }] })).ok).toBe(true);
+    const again = await c.refreshPostImport(p.id, key, ['post'], undefined, 'replace', [], undefined, {
+      settings: ['tagline', 'language']
+    });
+    if (!again.ok) throw new Error(again.message);
+    expect(again.preview.settings).toEqual([
+      { key: 'tagline', value: TAGLINE, now: 'Pain et café.', chosen: false },
+      expect.objectContaining({ key: 'language', chosen: true })
+    ]);
+    expect((await c.commitPostImport(again.preview.id, key, false)).ok).toBe(true);
+    expect(site()).toMatchObject({ description: 'Pain et café.', language: 'fr-FR' });
+  });
+
+  it('are offered when the author had made the project’s folder, empty', async () => {
+    const t = setup();
+    mkdirSync(t.dir);
+    const file = join(t.parent, 'export.xml');
+    writeFileSync(file, bakeryExport());
+    expect((await t.c.create({ ...opts(t.parent), wordpressStart: file })).ok).toBe(true);
+    const r = await t.c.reviewContentImport(t.c.snapshot()!.workspaceKey, { collectionId: null, pages: true }, { path: file });
+    expect(r).toMatchObject({ ok: true, kind: 'posts', preview: { settings: [{ chosen: true }, { chosen: true }] } });
   });
 });

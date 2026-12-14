@@ -1084,6 +1084,8 @@ export function planPostImport(
     replaceStarter?: readonly string[];
     customFields?: readonly string[];
     settings?: readonly PostImportSettingKey[];
+    /** The settings an export's are brought over without being asked (#5966): a new project's that are still its starter's. */
+    starting?: readonly PostImportSettingKey[];
     content?: boolean;
   } = {}
 ): PostImportPlan {
@@ -1091,6 +1093,9 @@ export function planPostImport(
   // A source that knows its site's settings can bring them alone (#3705): its posts and pages are then left out.
   const content = !source.settings || opts.content !== false;
   if (!content) source = withoutContent(source);
+  // A database's settings can come with nothing else; an export's, only once its posts and pages are left out (#5966):
+  // one that holds none, or whose post types are still to be chosen, says so.
+  const settingsAlone = !!source.settings && (!source.settings.offered || !content);
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const route = existing?.settings.route ?? PRESET_ROUTE;
@@ -1118,7 +1123,7 @@ export function planPostImport(
   // An export of pages alone makes no collection, and needs none (#1847): only posts need one they can go into.
   const withPosts = source.posts.length > 0;
   const pagesIn = source.pages ?? [];
-  if (target && (withPosts || (!pagesIn.length && !source.settings))) problems.push(target);
+  if (target && (withPosts || (!pagesIn.length && !settingsAlone))) problems.push(target);
   if (!existing && !target && withPosts) {
     const holder =
       taken.get(lower(route))?.label ??
@@ -1985,7 +1990,7 @@ export function planPostImport(
     );
   }
   // A source that knows its site's settings can bring those alone (#3705).
-  if (!source.posts.length && !sourcePages.length && !source.settings)
+  if (!source.posts.length && !sourcePages.length && !settingsAlone)
     // The post types it has are there to choose from in the review (#2132).
     problems.push(
       source.postTypes?.some((t) => t.count && !t.chosen)
@@ -2756,7 +2761,7 @@ export function planPostImport(
     if (owner!.post) delete postAddresses[lower(r.from)];
   }
   // The old site's settings (#3705), and the pictures of those chosen.
-  const settings = source.settings ? planSettings(state, source.settings, media, used, missing, opts.settings) : undefined;
+  const settings = source.settings ? planSettings(state, source.settings, media, used, missing, opts.settings, opts.starting) : undefined;
   // The menus' links, to the posts, pages and terms as the import makes them (#3706). A menu's link to a term never adds one.
   let earlier: Record<string, string> | undefined;
   const menus = source.menus?.length
@@ -3064,7 +3069,7 @@ function archiveAddress(
   };
 }
 
-/** WordPress's own folders for a site's archives: an export's, which names no settings. */
+/** WordPress's own folders for a site's archives: an export's, which doesn't name them. */
 const WORDPRESS_FOLDERS: WordPressFolders = { category: 'category', tag: 'tag', author: 'author' };
 
 /**
@@ -3334,9 +3339,19 @@ const SETTING_LABELS: Record<PostImportSettingKey, string> = {
   logo: 'Logo'
 };
 
+/** Why the site can't take `description`, as the engine says it (a footer's tagline that shows it may hold less); null when it can. */
+function descriptionProblem(state: ProjectState, description: string): string | null {
+  try {
+    applyOperations(state, [{ type: 'site.update', description }]);
+    return null;
+  } catch (e) {
+    return (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '');
+  }
+}
+
 /**
  * The old site's settings `settings` beside the project's (#3705), each chosen as `chosen` says (absent: those that
- * change something and can). A picture found is used (`used`); one not found is named in `missing`, which can offer to
+ * change something and can, an export's only where the project's own is still its starter's, `starting`, #5966). A picture found is used (`used`); one not found is named in `missing`, which can offer to
  * download it, and comes once it is there.
  */
 function planSettings(
@@ -3345,7 +3360,8 @@ function planSettings(
   media: Map<string, SourceMedia>,
   used: Set<string>,
   missing: PostImportPlan['missing'],
-  chosen: readonly PostImportSettingKey[] | undefined
+  chosen: readonly PostImportSettingKey[] | undefined,
+  starting: readonly PostImportSettingKey[] = []
 ): PlannedSetting[] {
   const site = state.site;
   const rows: PlannedSetting[] = [];
@@ -3356,7 +3372,7 @@ function planSettings(
       key,
       value,
       now,
-      chosen: !problem && (chosen ? chosen.includes(key) : !same),
+      chosen: !problem && (chosen ? chosen.includes(key) : !same && (!settings.offered || starting.includes(key))),
       ...(same ? { same: true as const } : {}),
       ...(problem ? { problem } : {})
     });
@@ -3365,7 +3381,13 @@ function planSettings(
     text('name', clipAtWord(settings.name, TEXT_LIMITS.siteName).text, site.name);
   }
   if (settings.tagline) {
-    text('tagline', clipAtWord(settings.tagline, TEXT_LIMITS.siteDescription).text, site.description ?? '');
+    const value = clipAtWord(settings.tagline, TEXT_LIMITS.siteDescription).text;
+    const now = site.description ?? '';
+    text('tagline', value, now, value === now ? null : descriptionProblem(state, value));
+  } else if (settings.tagline === '' && site.description && starting.includes('tagline')) {
+    // A site with no tagline (#5966) has nothing to offer an established one, but the starter's sample description is
+    // none of a new project's.
+    text('tagline', '', site.description);
   }
   if (settings.language) {
     // As the project spells it when it is the same: `en-us` is `en-US`.

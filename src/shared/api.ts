@@ -3562,8 +3562,8 @@ export interface PostImportPreview {
    */
   starterPages?: Array<{ key: string; title: string; route: string; starter: string; into: boolean }>;
   /**
-   * The old site's settings the import can bring, when its source knows them (a database, never an export, #3705), each
-   * beside what the project has now. The author chooses with refreshPostImport.
+   * The old site's settings the import can bring, when its source knows them (#3705): all of a database's, or the
+   * tagline and language an export gives (#5966), each beside what the project has now. The author chooses with refreshPostImport.
    */
   settings?: PostImportSetting[];
   /**
@@ -3728,8 +3728,8 @@ export type PostImportExisting = 'skip' | 'update';
 
 /**
  * What a review of a source that knows its site's settings brings (#3705): the settings chosen, and whether its posts and
- * pages come too. Each is read afresh: one left out is its default (every setting that changes something, and the
- * posts and pages too), so a refresh says them all. `menus` are the old site's menus (#3706) the import puts in place
+ * pages come too. Each is read afresh: one left out is its default (every setting that changes something,
+ * an export's only in a project just made from a WordPress site, and the posts and pages too), so a refresh says them all. `menus` are the old site's menus (#3706) the import puts in place
  * of the header's and footer's own links, by the PostImportMenu ID chosen for each: chosen as it is committed, so a
  * refresh leaves them out.
  */

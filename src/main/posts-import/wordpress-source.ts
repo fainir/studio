@@ -298,10 +298,13 @@ export async function wordpressSource(
   const nested = categoryPaths(site.terms);
   const listedSlugs = new Set(categorySlugs.values());
   const language = site.language.slice(0, 40);
-  // The site's own settings (#3705): only a source that keeps its options (a database) knows them.
+  // The site's own settings (#3705): a source that keeps its options (a database) knows them all, an export only the
+  // tagline and language its channel gives (#5966), offered with the whole site and never for one collection.
   const options = site.options;
   const option = (name: string) => options?.get(name)?.trim() ?? '';
-  const tagline = options ? decodeEntities(option('blogdescription').slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim() : '';
+  const tagline = decodeEntities((options ? option('blogdescription') : (site.description ?? '')).slice(0, FIELD_CHARS), true)
+    .replace(/\s+/g, ' ')
+    .trim();
   // WordPress shows a page there only when one is named; otherwise its latest posts.
   const frontId = option('page_on_front');
   const front: SourceSettings['front'] = option('show_on_front') === 'page' && /^[1-9]\d{0,19}$/.test(frontId) ? 'page' : 'posts';
@@ -1050,7 +1053,9 @@ export async function wordpressSource(
   // The site's icon and its theme's logo (#3705), after every post's and page's pictures, so theirs keep their keys.
   const settings: SourceSettings | undefined = options
     ? { ...(siteName ? { name: siteName } : {}), ...(tagline ? { tagline } : {}), ...(language ? { language } : {}), front }
-    : undefined;
+    : withPages && (site.description !== undefined || language)
+      ? { offered: true, ...(site.description !== undefined ? { tagline } : {}), ...(language ? { language } : {}) }
+      : undefined;
   const lostPictures: string[] = [];
   for (const [option, setting, said] of [
     ['site_icon', 'icon', 'The site icon'],
@@ -1187,6 +1192,7 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}),
     name: site.name,
     language: site.language,
+    ...(site.description !== undefined ? { description: site.description } : {}),
     ...(site.readNote ? { readNote: site.readNote } : {}),
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))

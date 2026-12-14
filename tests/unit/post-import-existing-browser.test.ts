@@ -171,7 +171,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       '3 posts are already in the project, so they will be left as they are.'
     );
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
-    // An export knows none of the site's settings (#3705): there is nothing to choose of them.
+    // An export that gives none of the site's settings (#3705, #5966): there is nothing to choose of them.
     expect(await page.getByTestId('post-import-settings').count()).toBe(0);
     // Updating them is the other choice: the action then says so.
     await page.getByTestId('post-import-update').check();
@@ -808,10 +808,22 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 5966: says a blank tagline clears the project’s, and that nothing is chosen when neither settings nor content are', async () => {
+    const review = (chosen: boolean): PostImportPreview =>
+      preview([], { settings: [{ key: 'tagline', value: '', now: 'A calm studio.', chosen }], content: false, update: undefined });
+    await open(review(true), 'post-import-settings');
+    expect(await page.getByRole('checkbox', { name: 'Tagline: none' }).isChecked()).toBe(true);
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import site settings');
+    await open(review(false), 'post-import-settings');
+    expect(await page.getByRole('heading', { name: 'Nothing is chosen to import' }).count()).toBe(1);
+    expect(await page.getByText('Choose a setting, or the posts and pages, to import.').count()).toBe(1);
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+  });
+
   it('issue 3705: lists the old site’s settings beside the project’s, keeps each choice through a read again, and imports them alone', async () => {
     const rows = (tagline: boolean): PostImportSetting[] => [
       { key: 'name', value: 'Riverside & Co', now: 'Test Studio', chosen: true },
-      { key: 'tagline', value: 'Bread and cakes', now: 'A studio', chosen: tagline },
+      { key: 'tagline', value: 'Bread and cakes', now: 'A calm studio.', chosen: tagline },
       { key: 'language', value: 'en', now: 'en', chosen: false, same: true },
       { key: 'icon', value: 'loaf.jpg', now: '', chosen: true }
     ];
@@ -829,6 +841,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // Each says what it would be, and what the project has now; one the project has already can't be chosen.
     expect(await settings.getByRole('checkbox', { name: 'Site name: “Riverside & Co”' }).isChecked()).toBe(true);
     expect(await settings.getByText('Now: “Test Studio”.').count()).toBe(1);
+    // A tagline that ends its own sentence is given no second full stop (#5966).
+    expect(await settings.getByText('Now: “A calm studio.”', { exact: true }).count()).toBe(1);
     expect(await settings.getByRole('checkbox', { name: 'Language: en' }).isDisabled()).toBe(true);
     expect(await settings.getByText('The project has this already.').count()).toBe(1);
     expect(await settings.getByText('It becomes the favicon. Now: none.').count()).toBe(1);
