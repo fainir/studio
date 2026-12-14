@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SeoSubject } from '@shared/seo';
 import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { runSeoAudit } from '@pipeline/seo-audit';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
 import {
@@ -39,15 +40,15 @@ function auditText(s: ProjectState): string[] {
         f.owner!.kind === 'page'
           ? `page:${f.owner!.id}`
           : f.owner!.kind === 'collection'
-            ? `archive:${f.owner!.id}`
+            ? `archive:${f.owner!.id}${f.term ? `:${f.term.taxonomy}:${f.term.id}` : ''}`
             : `entry:posts:${f.owner!.id}`;
       return `${key} ${f.code}`;
     })
     .sort();
 }
 /**
- * The overview's text findings on pages and entries, and whether a collection's index repeats another's description
- * (#4212): the audit judges no other archive words.
+ * The overview's text findings on pages and entries, whether an archive repeats another's title (#5949), and whether a
+ * collection's index repeats another's description (#4212): the audit judges no other archive words.
  */
 function overviewText(s: ProjectState): string[] {
   const code = {
@@ -60,13 +61,11 @@ function overviewText(s: ProjectState): string[] {
     'description-length': 'SEO_DESCRIPTION_LENGTH'
   } as Record<string, string>;
   const archiveCode = new Set(['description-duplicate', 'description-inherited']);
+  const judged = (r: SeoOverviewRow, p: string) =>
+    r.subject.kind !== 'archive' || p === 'title-duplicate' || (!r.subject.term && archiveCode.has(p));
   return seoOverview(s)
     .filter((r) => r.listed)
-    .flatMap((r) =>
-      r.problems
-        .filter((p) => code[p] && (r.subject.kind !== 'archive' || (!r.subject.term && archiveCode.has(p))))
-        .map((p) => `${r.key} ${code[p]}`)
-    )
+    .flatMap((r) => r.problems.filter((p) => code[p] && judged(r, p)).map((p) => `${r.key} ${code[p]}`))
     .sort();
 }
 
@@ -105,6 +104,56 @@ describe('seoOverview', () => {
       fallback: true
     });
     expect(seoOverviewProblems(rows)).toEqual([]);
+  });
+
+  it('warns of a title an archive shares with a post or another archive, as the audit does (#5949)', () => {
+    const { state } = auditSite();
+    const filed = run(
+      state,
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Spring', termId: 'spring' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Spring', termId: 'spring' },
+      {
+        type: 'entry.update',
+        collectionId: 'posts',
+        entryId: 'en_spring',
+        terms: { tags: ['spring'], categories: ['spring'] }
+      } as EditOperation
+    );
+    const TAG = 'archive:posts:tags:spring';
+    const CATEGORY = 'archive:posts:categories:spring';
+    // The default titles tell them apart, and say they are the site's wording.
+    expect(row(seoOverview(filed), TAG).title).toMatchObject({
+      text: 'Posts tagged Spring · Riverside Studio',
+      fallback: true,
+      from: 'name',
+      duplicates: 0
+    });
+    expect(auditText(filed).filter((t) => t.endsWith('TITLE_DUPLICATE'))).toEqual([]);
+    const own = (taxonomyId: string, seoTitle: string): EditOperation => ({
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId, termId: 'spring', seoTitle }
+    });
+    const words = 'spring pottery  CLASSES · Riverside Studio';
+    const shared = run(filed, own('tags', words), own('categories', words));
+    const rows = seoOverview(shared);
+    expect(row(rows, TAG)).toMatchObject({ level: 'warning' });
+    expect(row(rows, TAG).problems).toContain('title-duplicate');
+    expect(row(rows, TAG).title).toMatchObject({ fallback: false, duplicates: 2 });
+    expect(row(rows, SPRING).title.peers).toEqual(['Spring (category in Posts)', 'Spring (tag in Posts)']);
+    expect(row(rows, TAG).title.peers).toEqual(['Spring (category in Posts)', 'Spring pottery classes']);
+    expect(auditText(shared)).toEqual(overviewText(shared));
+    expect(auditText(shared).filter((t) => t.endsWith('TITLE_DUPLICATE'))).toHaveLength(3);
+    // One told apart leaves the pair; an archive search engines can't list is no one's repeat.
+    const fixed = run(shared, own('tags', 'Every spring class we have run'));
+    expect(auditText(fixed).filter((t) => t.endsWith('TITLE_DUPLICATE'))).toHaveLength(2);
+    const hidden = run(fixed, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: { taxonomyId: 'categories', termId: 'spring', noindex: true }
+    });
+    expect(auditText(hidden).filter((t) => t.endsWith('TITLE_DUPLICATE'))).toEqual([]);
+    expect(row(seoOverview(hidden), SPRING).title.duplicates).toBe(0);
   });
 
   it('lists each published index and archive, with what the audit finds about a collection’s index as its warning (#1802)', () => {

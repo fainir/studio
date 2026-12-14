@@ -318,7 +318,34 @@ describe('the request for a finding', () => {
     expect(archiveHandoff(filed, 'posts', { taxonomy: 'categories', id: 'news' })?.text).toBe(
       `Write a meta description of 50 to 160 characters for the “News” category of “${name}”`
     );
-    // A tag has no description of its own, and a collection or category that has gone gets none.
+    // An archive with a post's title asks for one of its own, a tag's too; the post is led to its search title, so the
+    // name its page shows stays (#5949).
+    const alike = applyOperations(s, [
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Spring', termId: 'spring' },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { tags: ['spring'] } },
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        termSearch: { taxonomyId: 'tags', termId: 'spring', seoTitle: `Spring · ${s.site.name}` }
+      }
+    ]).state;
+    const same = runSeoAudit(alike).filter((f) => f.code === 'SEO_TITLE_DUPLICATE');
+    expect(same.map((f) => [f.owner, f.term])).toEqual([
+      [{ kind: 'entry', id: 'en_spring' }, undefined],
+      [
+        { kind: 'collection', id: 'posts' },
+        { taxonomy: 'tags', id: 'spring' }
+      ]
+    ]);
+    expect(same[0].destination).toEqual({ kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'seoTitle' });
+    expect(findingHandoff(alike, same[0])?.text).toBe('Give the post “Spring” a search title of its own that no other page shares');
+    expect(findingHandoff(alike, same[1])).toEqual({
+      mode: 'edit',
+      scope: 'site',
+      hostOnly: true,
+      text: `Give the archive page of the “Spring” tag of “${name}” a search title of its own that no other page shares, keeping its name and address`
+    });
+    // A tag's description isn't offered, and a collection or category that has gone gets none.
     expect(archiveHandoff(s, 'posts', { taxonomy: 'tags', id: 'x' })).toBeNull();
     expect(archiveHandoff(s, 'posts', { taxonomy: 'categories', id: 'gone' })).toBeNull();
     expect(archiveHandoff(s, 'gone', undefined)).toBeNull();

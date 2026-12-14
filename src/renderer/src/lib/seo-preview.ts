@@ -173,11 +173,11 @@ export function previewDocument(state: ProjectState, subject: SeoSubject, route?
 
 /**
  * The previews of a collection's index or a category's or tag's archive, by its first page as the website publishes it
- * (archiveMetadata): its title is its name and the site's, its description its collection's or term's own (`own`) or
- * the one written for it, and its sharing image the site's.
+ * (archiveMetadata): its title and its description are its collection's or term's own (`own`) or the ones written for it,
+ * and its sharing image the site's.
  */
-export function previewArchive(state: ProjectState, archive: ArchivePage, ownDescription: boolean): DocumentPreview {
-  return previewOf(state, archiveMetadata(state, archive), 'page', { title: false, description: ownDescription });
+export function previewArchive(state: ProjectState, archive: ArchivePage, own: DocumentPreview['own']): DocumentPreview {
+  return previewOf(state, archiveMetadata(state, archive), 'page', own);
 }
 
 function previewOf(state: ProjectState, meta: DocumentPreview['meta'], what: string, own: DocumentPreview['own']): DocumentPreview {

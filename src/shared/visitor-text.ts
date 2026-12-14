@@ -138,6 +138,7 @@ export const VISITOR_TEXT_KEYS = [
   'archiveEmpty',
   'archiveReadMore',
   'archiveDescription',
+  'archiveCategoryTitle',
   'archiveCategoryDescription',
   'browseLabel',
   'browseSearch',
@@ -193,8 +194,11 @@ export const VISITOR_TEXT_KEYS = [
   'shopProduct',
   'shopCollection',
   'shopPriceInvalid',
+  'archiveTagTitle',
   'archiveTagDescription',
+  'archiveTermTitle',
   'archiveTermDescription',
+  'archiveAuthorTitle',
   'archiveAuthorDescription',
   'notFoundHeading',
   'notFoundMessage',
@@ -645,10 +649,22 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
         fills: ['collection', 'site']
       },
       {
+        key: 'archiveCategoryTitle',
+        label: 'Category title',
+        hint: 'The title of a category’s archive in browser tabs, search results and link previews, before the site’s name, when it has no search title of its own.',
+        fills: ['collection', 'category']
+      },
+      {
         key: 'archiveCategoryDescription',
         label: 'Category description',
         hint: 'What a category’s archive says of itself to search engines and link previews, when the category has no description.',
         fills: ['collection', 'category', 'site']
+      },
+      {
+        key: 'archiveTagTitle',
+        label: 'Tag title',
+        hint: 'The title of a tag’s archive in browser tabs, search results and link previews, before the site’s name, when it has no search title of its own.',
+        fills: ['collection', 'tag']
       },
       {
         key: 'archiveTagDescription',
@@ -657,10 +673,22 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
         fills: ['collection', 'tag', 'site']
       },
       {
+        key: 'archiveTermTitle',
+        label: 'Term title',
+        hint: 'The title of the archive of a term of another grouping in browser tabs, search results and link previews, before the site’s name, when it has no search title of its own.',
+        fills: ['collection', 'term', 'grouping']
+      },
+      {
         key: 'archiveTermDescription',
         label: 'Term description',
         hint: 'What the archive of a term of another grouping says of itself to search engines and link previews, when the term has no description.',
         fills: ['collection', 'term', 'grouping', 'site']
+      },
+      {
+        key: 'archiveAuthorTitle',
+        label: 'Author title',
+        hint: 'The title of an author’s archive in browser tabs, search results and link previews, before the site’s name.',
+        fills: ['collection', 'author']
       },
       {
         key: 'archiveAuthorDescription',
@@ -1061,6 +1089,7 @@ const EN: VisitorText = {
   archiveEmpty: 'Nothing has been published here yet.',
   archiveReadMore: 'Read more',
   archiveDescription: '{collection} from {site}.',
+  archiveCategoryTitle: '{collection} filed under {category}',
   archiveCategoryDescription: '{collection} filed under {category}, from {site}.',
   browseLabel: 'Browse {collection}',
   browseSearch: 'Search',
@@ -1116,8 +1145,11 @@ const EN: VisitorText = {
   shopProduct: 'Product',
   shopCollection: 'Collection',
   shopPriceInvalid: 'Enter a price as a number.',
+  archiveTagTitle: '{collection} tagged {tag}',
   archiveTagDescription: '{collection} tagged {tag}, from {site}.',
+  archiveTermTitle: '{collection} in {term} ({grouping})',
   archiveTermDescription: '{collection} in {term} ({grouping}), from {site}.',
+  archiveAuthorTitle: '{collection} by {author}',
   archiveAuthorDescription: '{collection} by {author}, from {site}.',
   notFoundHeading: 'Page not found',
   notFoundMessage: 'Sorry, there is no page at this address. It may have moved, or the address may be mistyped.',
@@ -1309,6 +1341,7 @@ const AR: VisitorText = {
   archiveEmpty: 'لم يُنشر شيء هنا بعد.',
   archiveReadMore: 'اقرأ المزيد',
   archiveDescription: '{collection} من {site}.',
+  archiveCategoryTitle: '{collection} في تصنيف {category}',
   archiveCategoryDescription: '{collection} في تصنيف {category}، من {site}.',
   browseLabel: 'تصفّح {collection}',
   browseSearch: 'بحث',
@@ -1364,8 +1397,11 @@ const AR: VisitorText = {
   shopProduct: 'المنتج',
   shopCollection: 'المجموعة',
   shopPriceInvalid: 'أدخل السعر رقمًا.',
+  archiveTagTitle: '{collection} بالوسم {tag}',
   archiveTagDescription: '{collection} بالوسم {tag}، من {site}.',
+  archiveTermTitle: '{collection} في {term} ({grouping})',
   archiveTermDescription: '{collection} في {term} ({grouping})، من {site}.',
+  archiveAuthorTitle: '{collection} بقلم {author}',
   archiveAuthorDescription: '{collection} بقلم {author}، من {site}.',
   notFoundHeading: 'الصفحة غير موجودة',
   notFoundMessage: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
@@ -1555,6 +1591,7 @@ const HE: VisitorText = {
   archiveEmpty: 'עדיין לא פורסם כאן דבר.',
   archiveReadMore: 'להמשך קריאה',
   archiveDescription: '{collection} מאת {site}.',
+  archiveCategoryTitle: '{collection} בקטגוריה {category}',
   archiveCategoryDescription: '{collection} בקטגוריה {category}, מאת {site}.',
   browseLabel: 'עיון ב-{collection}',
   browseSearch: 'חיפוש',
@@ -1610,8 +1647,11 @@ const HE: VisitorText = {
   shopProduct: 'מוצר',
   shopCollection: 'קולקציה',
   shopPriceInvalid: 'יש להזין מחיר כמספר.',
+  archiveTagTitle: '{collection} עם התגית {tag}',
   archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.',
+  archiveTermTitle: '{collection} תחת {term} ({grouping})',
   archiveTermDescription: '{collection} תחת {term} ({grouping}), מאת {site}.',
+  archiveAuthorTitle: '{collection} מאת {author}',
   archiveAuthorDescription: '{collection} מאת {author}, באתר {site}.',
   notFoundHeading: 'הדף לא נמצא',
   notFoundMessage: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',

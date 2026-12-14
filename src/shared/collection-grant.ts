@@ -270,6 +270,8 @@ function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteG
         const kept = now.terms && Object.hasOwn(now.terms, term) ? now.terms[term] : undefined;
         if (!kept) return `The collection tool never removes a term: “${id}” would lose “${term}”.`;
         if (kept.label !== t.label) return `The collection tool never renames a term: “${term}” of “${id}” is “${t.label}”.`;
+        if (kept.seoTitle !== undefined && kept.seoTitle !== (t.seoTitle ?? ''))
+          return `The collection tool never changes a term's search title: “${term}” of “${id}” keeps its own.`;
       }
     }
   }
@@ -375,7 +377,7 @@ function indexLayoutRefusal(
 
 /**
  * What the archive tool sends of one index or archive: for an index, one `collection.update` of the collection's
- * description or name; for a term, one of what its archive tells search engines (termSearch, of that term alone), and
+ * search title, description or name; for a term, one of what its archive tells search engines (termSearch, of that term alone), and
  * its rename, which keeps its ID and so its address. Nothing else of the collection, its other terms or its entries.
  */
 function archiveRefusal(
@@ -388,8 +390,8 @@ function archiveRefusal(
   if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   if (!ops.length) return 'The archive tool sent nothing to change.';
   const term = grant.term;
-  const refused = `The archive tool may change only the one index or archive it was asked to: ${term ? 'its description, whether search engines may list it, and its name' : 'its description and its name'}.`;
-  const allowed = term ? ['termSearch'] : ['description', 'name'];
+  const refused = `The archive tool may change only the one index or archive it was asked to: ${term ? 'its search title, its description, whether search engines may list it, and its name' : 'its search title, its description and its name'}.`;
+  const allowed = term ? ['termSearch'] : ['seoTitle', 'description', 'name'];
   // At most one of each, as the tool sends them.
   if (
     ops.length > 2 ||

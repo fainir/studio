@@ -14,6 +14,7 @@ import { generateProject, generateSitemap } from '@generator/index';
 import { archiveFile } from '@generator/archive';
 import { languageSwitch } from '@generator/language-switcher';
 import { publishedState } from '@engine/published-state';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { normalizeLink } from '@engine/values';
 import { linkToTarget } from '@shared/richtext';
 import { liveRedirects } from '@shared/redirects';
@@ -173,8 +174,27 @@ describe("an author's archive", () => {
     ).toMatchObject({
       heading: 'Ana Ruiz',
       name: 'Ana Ruiz – Page 2 of 2',
+      title: 'Posts by Ana Ruiz – Page 2 of 2 · Riverside Bakery',
       description: 'Posts by Ana Ruiz, from Riverside Bakery.'
     });
+  });
+
+  it('has its title judged beside the pages’ and the other archives’ (#5949)', () => {
+    const titled = run(blog(), { type: 'collection.update', collectionId: 'posts', seoTitle: 'Posts by Ana Ruiz · Riverside Bakery' });
+    const shared = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code === 'SEO_TITLE_DUPLICATE');
+    expect(shared(blog())).toEqual([]);
+    const found = shared(titled);
+    expect(found.map((f) => [f.message, f.aiFixable])).toEqual([
+      ['“Posts” (index) has the same browser title as “Ana Ruiz” (author in Posts): “Posts by Ana Ruiz · Riverside Bakery”.', true],
+      ['“Ana Ruiz” (author in Posts) has the same browser title as “Posts” (index): “Posts by Ana Ruiz · Riverside Bakery”.', false]
+    ]);
+    expect(found[1].explanation).toContain('the name of the author or the collection');
+    // Two authors of one name are each told of, by their addresses.
+    const twins = run(blog(), { type: 'author.update', authorId: 'au_sam1', name: 'Ana Ruiz' } as EditOperation);
+    expect(shared(twins).map((f) => f.message.split(':')[0])).toEqual([
+      '“Ana Ruiz” (author in Posts) at /blog/author/ana/ has the same browser title as “Ana Ruiz” (author in Posts) at /blog/author/sam/',
+      '“Ana Ruiz” (author in Posts) at /blog/author/sam/ has the same browser title as “Ana Ruiz” (author in Posts) at /blog/author/ana/'
+    ]);
   });
 
   it('follows the collection’s own order and leaves out a retired author never, a removed credit always', () => {

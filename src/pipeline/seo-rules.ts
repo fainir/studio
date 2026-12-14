@@ -15,7 +15,7 @@ import { lengthStatus, rangeFor, serpLength } from '@shared/serp';
 import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
-import { archiveNoindex, archivePages, isIndexArchive } from '@shared/archives';
+import { archiveAuthorName, archiveNoindex, archivePages, archiveTerms, groupingName, isIndexArchive } from '@shared/archives';
 import { archiveDatesOf } from '@shared/archive-sort';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
@@ -305,28 +305,66 @@ export function descriptionRepeats(listed: readonly DescriptionCandidate[]): (d:
 }
 
 /**
- * The first page of each collection's index the website publishes and search engines may list: what the index says of
- * itself, as the SEO view lists it, judged on its description beside the pages and entries. Its later pages say the
- * same, and a term's archive never shows the site's description.
+ * The first page of every archive the website publishes and search engines may list (a collection's index, a term's, an
+ * author's), judged on its title beside the pages and entries (titleRepeats). Its later pages say the same, numbered.
+ * `indexes`: the collections' indexes alone, judged on their descriptions too, since no other archive shows the site's.
  */
-export function listedIndexes(state: ProjectState): ArchiveSeo[] {
+export function listedArchives(state: ProjectState, indexes = false): ArchiveSeo[] {
   return archivePages(publishedState(state))
-    .filter((p) => p.page === 1 && isIndexArchive(p))
+    .filter((p) => p.page === 1 && (!indexes || isIndexArchive(p)))
     .map((p) => archiveMetadata(state, p))
     .filter((m) => m.visibility.website && m.visibility.indexable);
 }
 
-/** How the audit tells a page, an entry and a collection's index apart, as the SEO view does (seoSubjectKey). */
+/**
+ * Which of the listed documents have a document's title (#5949), for the audit and the SEO view to judge alike: every
+ * page, entry and archive sharing one repeats the others. Asked of a document search engines can't list (a draft), it
+ * says what that document would repeat once listed.
+ */
+export function titleRepeats<T extends EffectiveSeo | ArchiveSeo>(listed: readonly T[]): (d: EffectiveSeo | ArchiveSeo) => T[] {
+  const groups = new Map<string, T[]>();
+  for (const d of listed) {
+    const key = seoDuplicateKey(d, 'title');
+    const group = groups.get(key);
+    if (group) group.push(d);
+    else if (key) groups.set(key, [d]);
+  }
+  return (d) => {
+    const id = seoDocumentId(d.subject);
+    return (groups.get(seoDuplicateKey(d, 'title')) ?? []).filter((p) => seoDocumentId(p.subject) !== id);
+  };
+}
+
+/** How the audit tells pages, entries and archives apart, as the SEO view does (seoSubjectKey); it lists no author's archive. */
 export const seoDocumentId = (subject: (EffectiveSeo | ArchiveSeo)['subject']): string =>
   subject.kind === 'page'
     ? `page:${subject.pageId}`
     : subject.kind === 'entry'
       ? `entry:${subject.collectionId}:${subject.entryId}`
-      : `archive:${subject.collectionId}${subject.term ? `:${subject.term.taxonomy}:${subject.term.id}` : ''}`;
+      : `archive:${subject.collectionId}${subject.term ? `:${subject.term.taxonomy}:${subject.term.id}` : subject.authorId ? `@${subject.authorId}` : ''}`;
 
-/** A collection's index as a finding names it: “Posts” (index). */
-const namedIndex = (state: ProjectState, collectionId: string) =>
-  `“${seoText(state.collections[collectionId]?.settings.name) || collectionId}” (index)`;
+/**
+ * What an archive is of, and what kind it is, as findings name it: “Posts” (index), “Print” (category in Work), “Ana
+ * Ruiz” (author in Posts).
+ */
+export function archiveNaming(
+  state: ProjectState,
+  { collectionId, term, authorId }: ArchiveSeo['subject']
+): { name: string; kind: string } {
+  const collection = state.collections[collectionId];
+  const of = seoText(collection?.settings.name) || collectionId;
+  if (authorId) return { name: archiveAuthorName(state, authorId), kind: `author in ${of}` };
+  if (!term) return { name: of, kind: 'index' };
+  const name = collection && archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id)?.label;
+  const grouping =
+    term.taxonomy === 'categories' ? 'category' : term.taxonomy === 'tags' ? 'tag' : seoText(groupingName(collection, term.taxonomy));
+  return { name: name ?? term.id, kind: `${grouping} in ${of}` };
+}
+
+function namedArchive(state: ProjectState, subject: ArchiveSeo['subject']): string {
+  const { name, kind } = archiveNaming(state, subject);
+  return `“${name}” (${kind})`;
+}
 
 /** "1 other page", "2 other pages": how many documents show the words a finding quotes, whether written or borrowed. */
 const otherPages = (n: number) => (n === 1 ? '1 other page' : `${n} other pages`);
@@ -340,6 +378,11 @@ const INHERITED_DESCRIPTION =
   'Search engines tell pages apart by their descriptions. A page with none of its own shows the site’s, so it competes with every other page showing the same words, and the wrong one may be shown. Write one of its own.';
 /** Where an index's description is written, said after why it matters: it has no field to lead to from here. */
 const INDEX_DESCRIPTION_AT = ' An index’s description is written in the SEO view: choose the index in its list.';
+/** Where an archive's title is written, likewise; an author's has none of its own to write. */
+const ARCHIVE_TITLE_AT =
+  ' An archive’s search title is written in the SEO view: choose the archive in its list. Its name and address stay as they are.';
+const AUTHOR_TITLE_AT =
+  ' An author’s archive is titled by its collection and its author: change the other page’s search title, or the name of the author or the collection.';
 
 /** Missing, repeated and too short or too long titles or descriptions, on the documents search engines may list. */
 function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
@@ -351,15 +394,11 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
     check({ state, documents }) {
       const out: SeoFinding[] = [];
       const listed = documents.filter((d) => d.visibility.indexable);
-      // Titles: every document sharing one repeats the others.
-      const groups = new Map<string, EffectiveSeo[]>();
-      if (field === 'title')
-        for (const d of listed) {
-          const key = seoDuplicateKey(d, field);
-          if (key) groups.set(key, [...(groups.get(key) ?? []), d]);
-        }
+      // Titles: every document sharing one repeats the others, the archives among them.
+      const archives = field === 'title' ? listedArchives(state) : [];
+      const sameTitle = titleRepeats<EffectiveSeo | ArchiveSeo>(field === 'title' ? [...listed, ...archives] : []);
       // Descriptions: as descriptionRepeats judges them, the collections' indexes among them.
-      const indexes = field === 'description' ? listedIndexes(state) : [];
+      const indexes = field === 'description' ? listedArchives(state, true) : [];
       const weighed = (field === 'description' ? [...listed, ...indexes] : []).map((d) => ({
         d,
         c: descriptionCandidate(state, seoDocumentId(d.subject), d)
@@ -368,7 +407,19 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
       const byId = new Map(weighed.map(({ d, c }) => [c.id, d]));
       const repeats = descriptionRepeats(weighed.map(({ c }) => c));
       const nameOf = (d: EffectiveSeo | ArchiveSeo) =>
-        d.subject.kind === 'archive' ? namedIndex(state, d.subject.collectionId) : named(state, d as EffectiveSeo);
+        d.subject.kind === 'archive' ? namedArchive(state, d.subject) : named(state, d as EffectiveSeo);
+      /** What a document's or an archive's title repeats, said as a finding still to be placed. */
+      const titled = (d: EffectiveSeo | ArchiveSeo, peers: ReadonlyArray<EffectiveSeo | ArchiveSeo>, value: string, at = '') => {
+        // Two that read alike (the same term in two groupings of one name) are told apart by their addresses.
+        const [name, other] = [nameOf(d), nameOf(peers[0])];
+        const of = (x: EffectiveSeo | ArchiveSeo, said: string) => (name === other ? `${said} at ${x.route}` : said);
+        return {
+          severity: 'warning' as const,
+          code: 'SEO_TITLE_DUPLICATE',
+          message: `${of(d, name)} has the same browser title as ${of(peers[0], other)}${peers.length > 1 ? ` and ${peers.length - 1} more` : ''}: ${quotedEnd(value)}`,
+          explanation: `Search engines tell pages apart by their browser titles; pages that share one compete with each other, and the wrong one may be shown.${at}`
+        };
+      };
       /** What a document's or an index's description repeats, said as a finding still to be placed; null when nothing. */
       const repeated = (d: EffectiveSeo | ArchiveSeo, value: string, index: boolean) => {
         const c = candidateOf.get(d)!;
@@ -411,19 +462,14 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
           const f = repeated(d, value, false);
           if (f) out.push(finding('content', { ...f, ...where }));
         } else {
-          const peers = groups.get(seoDuplicateKey(d, field))!;
-          if (peers.length > 1) {
-            const other = peers.find((p) => p !== d)!;
-            out.push(
-              finding('content', {
-                severity: 'warning',
-                code: `${CODE}_DUPLICATE`,
-                message: `${named(state, d)} has the same ${what} as ${named(state, other)}${peers.length > 2 ? ` and ${peers.length - 2} more` : ''}: ${quotedEnd(value)}`,
-                explanation: `Search engines tell pages apart by their ${what}s; pages that share one compete with each other, and the wrong one may be shown.`,
-                ...where
-              })
-            );
-          }
+          const peers = sameTitle(d);
+          // Shared with an archive, an entry is given a search title of its own: its title is the name its page shows.
+          const { destination } = where;
+          const at =
+            destination.kind === 'entry' && peers.some((p) => p.subject.kind === 'archive')
+              ? { ...where, destination: { ...destination, field: 'seoTitle' as const } }
+              : where;
+          if (peers.length) out.push(finding('content', { ...titled(d, peers, value), ...at }));
         }
         const length = serpLength(value);
         const status = lengthStatus(range, length);
@@ -443,8 +489,24 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
           );
         }
       }
-      // A collection's index is judged on whether its description repeats another's, as a page is; its length and its
-      // title are the SEO view's to say.
+      // An archive is judged on whether its title repeats another's, as a page is; its length is the SEO view's to say.
+      for (const archive of archives) {
+        const peers = sameTitle(archive);
+        if (!peers.length) continue;
+        const { collectionId, term, authorId } = archive.subject;
+        out.push(
+          finding('content', {
+            ...titled(archive, peers, seoText(archive.title), authorId ? AUTHOR_TITLE_AT : ARCHIVE_TITLE_AT),
+            owner: { kind: 'collection', id: collectionId },
+            // Each archive of the collection is a place of its own.
+            site: `title|${seoDocumentId(archive.subject)}`,
+            ...(term ? { term } : {}),
+            // The AI writes an archive's search title (update_archive_seo), except a synced collection's.
+            aiFixable: !authorId && !isSyncedCollection(state.collections[collectionId]?.settings)
+          })
+        );
+      }
+      // A collection's index is judged on whether its description repeats another's too.
       for (const index of indexes) {
         const value = seoText(index.description);
         const { collectionId } = index.subject;

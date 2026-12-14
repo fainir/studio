@@ -132,7 +132,7 @@ describe('workspace starters', () => {
       expect(texts(ask)[0]).toBe('What title and description does the site give the “Journal” index in search results?');
     });
 
-    it('offers a category’s archive its description, and a tag’s, which has none of its own, only its name', () => {
+    it('offers a category’s archive its description, and a tag’s its search title, never a new name for the tag', () => {
       const state = biz();
       const term = (taxonomy: string) => ({
         view: 'archive' as const,
@@ -145,10 +145,7 @@ describe('workspace starters', () => {
       );
       const tag = run(state, { empty: true, seo: term('tags') });
       expectWorkspace(state, tag, false);
-      expect(texts(tag)).toEqual([
-        'Suggest a clearer name for the “Kilns” archive in search results, and ask me before renaming it',
-        AUDIT
-      ]);
+      expect(texts(tag)).toEqual(['Write a clearer search title for the “Kilns” archive, keeping the tag’s name', AUDIT]);
     });
 
     it('offers a synced collection’s index, which changes at its source, only the rest of the site', () => {

@@ -99,7 +99,7 @@ import { Tooltip, quietFocus, untruncated } from '../components/Tooltip';
 import { DraftInput, Field, LockedFields, SwitchRow, Tabs, useLockedFields, WorkspaceClose } from '../components/ui';
 import { SeoSitemap } from './SeoSitemap';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
+import { archiveNoindex, archiveWords, defaultArchiveDescription, ownArchiveTitle } from '@shared/archives';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { browseChoices } from '@shared/collection-browse';
@@ -1574,8 +1574,8 @@ function SeoViewDocument({
 
 /**
  * A collection's index, or a term's archive, in the view (#1802): its previews and findings as for any other document,
- * and what it says of itself. Its search title is its name and the site's, and its sharing image the site's; its
- * description is its collection's (an index) or its term's own, else the wording the website writes for it. Search
+ * and what it says of itself. Its search title and its description are its collection's (an index) or its term's own, else
+ * the wording the website writes for it, and its sharing image the site's. Search
  * engines may list an index while the website publishes it; a term's archive can ask them not to.
  */
 function SeoViewArchive({
@@ -1594,13 +1594,24 @@ function SeoViewArchive({
   const headId = useId();
   const seen = useShownValue(state, !shown);
   const archive = seoDocument(seen, subject)?.archive ?? doc.archive;
-  // The description as it is typed, laid over the project for the previews and the meter, as a page's and a post's
-  // are: what it would show is in sight before it is saved. The findings stay the saved project's, a length measured as shown.
-  const [typed, setTyped] = useState<string | null>(null);
-  const onTyped = useCallback((dirty: boolean, text: string) => setTyped(dirty ? text : null), []);
-  const shownState = useMemo(() => (typed === null ? seen : withArchiveDescription(seen, subject, typed)), [seen, subject, typed]);
+  // The title and the description as they are typed, laid over the project for the previews and the meters, as a page's
+  // and a post's are: what they would show is in sight before it is saved. The findings stay the saved
+  // project's, a length measured as shown.
+  const [typed, setTyped] = useState<ArchiveText>({});
+  const onTyped = useMemo(() => {
+    const on = (field: keyof ArchiveText) => (dirty: boolean, text: string) =>
+      setTyped((t) => ({ ...t, [field]: dirty ? text : undefined }));
+    return { seoTitle: on('seoTitle'), description: on('description') };
+  }, []);
+  const shownState = useMemo(() => withArchiveText(seen, subject, typed), [seen, subject, typed]);
   const preview = useMemo(
-    () => (archive ? previewArchive(shownState, archive, !!archiveOwnDescription(shownState, subject)) : null),
+    () =>
+      archive
+        ? previewArchive(shownState, archive, {
+            title: !!ownArchiveTitle(shownState, subject.collectionId, subject.term),
+            description: !!archiveOwnDescription(shownState, subject)
+          })
+        : null,
     [shownState, archive, subject]
   );
   // From the project's SEO report of the project as it shows (#4300), as a page's and a post's are.
@@ -1615,9 +1626,9 @@ function SeoViewArchive({
   // Nor is one on a site hidden from search engines as a whole (Site visibility), whose pages all say noindex.
   const clear = !!row && row.listed && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
-  /** Bring the description into view and put the cursor in it, as a finding's link does. */
-  const goToDescription = () => {
-    const el = settingsRef.current?.querySelector<HTMLElement>('#seo-view-description');
+  /** Bring the search title or the description into view and put the cursor in it, as a finding's link does. */
+  const goTo = (field: 'title' | 'description') => {
+    const el = settingsRef.current?.querySelector<HTMLElement>(`#seo-view-${field}`);
     el?.scrollIntoView({ block: 'center' });
     el?.focus({ preventScroll: true });
   };
@@ -1672,9 +1683,23 @@ function SeoViewArchive({
   // named, so neither the archive's own switch nor its index's Can be listed reads as it being listed.
   const collectionPassword = entryProtected(state, collectionId);
   const termKind = term?.taxonomy === 'tags' ? 'tag' : term?.taxonomy === 'categories' ? 'category' : 'term';
-  const titleFrom = !term
-    ? `The collection’s name, “${name}”, and the site’s. Rename the collection to change it.`
-    : `The ${termKind}’s name, “${termLabel}”, and the site’s. Rename the ${termKind} to change it.`;
+  const ownTitle = ownArchiveTitle(state, collectionId, term);
+  const defaultTitle = archiveWords(withArchiveText(state, subject, { seoTitle: '' }), { collectionId, term, page: 1, pages: 1 }).title;
+  const keepAt = term
+    ? `seo:collection:${collectionId}:${term.taxonomy === 'tags' ? 'tag' : term.taxonomy === 'categories' ? 'category' : `terms:${term.taxonomy}`}:${term.id}`
+    : `seo:collection:${collectionId}`;
+  const commitText = (text: ArchiveText, what: string) =>
+    commitOps(
+      [
+        term
+          ? { type: 'collection.update', collectionId, termSearch: { taxonomyId: term.taxonomy, termId: term.id, ...text } }
+          : { type: 'collection.update', collectionId, ...text }
+      ],
+      term ? `Change the “${termLabel}” archive ${what}` : `Change the ${name} index ${what}`
+    );
+  // What its findings have the AI write: its description, else a title it shares.
+  const aiField =
+    row?.problems.some((p) => p.startsWith('description-')) && archiveHandoff(state, collectionId, term) ? 'description' : 'title';
   const order = collection.settings.entryOrder;
   const ordered =
     Array.isArray(order) &&
@@ -1726,9 +1751,9 @@ function SeoViewArchive({
                         </>
                       )}
                     </span>
-                    {f.field === 'description' && (
-                      <button type="button" className="link-btn seo-finding-go" onClick={goToDescription}>
-                        {locked ? 'Show the description' : 'Edit the description'}
+                    {(f.field === 'title' || f.field === 'description') && (
+                      <button type="button" className="link-btn seo-finding-go" onClick={() => goTo(f.field as 'title' | 'description')}>
+                        {`${locked ? 'Show' : 'Edit'} the ${f.field === 'title' ? 'search title' : 'description'}`}
                       </button>
                     )}
                     {f.field === 'image' && (
@@ -1785,15 +1810,18 @@ function SeoViewArchive({
               </p>
             )}
           </div>
-          {/* Its description is the one of its words the AI writes: its title is its name, and its image the site's. */}
-          {offersAi && !locked && row?.problems.some((p) => p.startsWith('description-')) && archiveHandoff(state, collectionId, term) && (
-            <div className="seo-preview-ai">
-              <AiHandoffButton
-                label="Fix with AI"
-                request={() => archiveHandoff(getState().snapshot?.state ?? state, collectionId, term)}
-              />
-            </div>
-          )}
+          {/* The AI writes its description, and a search title of its own when it shares one; its image is the site's. */}
+          {offersAi &&
+            !locked &&
+            (aiField === 'description' || row?.problems.includes('title-duplicate')) &&
+            archiveHandoff(state, collectionId, term, aiField) && (
+              <div className="seo-preview-ai">
+                <AiHandoffButton
+                  label="Fix with AI"
+                  request={() => archiveHandoff(getState().snapshot?.state ?? state, collectionId, term, aiField)}
+                />
+              </div>
+            )}
         </div>
         <div className="seo-doc-previews">
           <SeoPreview state={seen} subject={subject} overlay={seen} doc={preview} shown={shown} />
@@ -1803,8 +1831,27 @@ function SeoViewArchive({
         <LockedFields value={locked}>
           <div className="seo-settings">
             <SettingsCard id={`${headId}-search`} title={PART_TITLES.search}>
-              <Field label="Search title" hint={<LengthMeter kind="title" doc={preview} />} info={titleFrom}>
-                <p className="seo-archive-value">{preview?.meta.title}</p>
+              <Field
+                label="Search title"
+                hint={<LengthMeter kind="title" doc={preview} />}
+                info={`The title search results, link previews and the browser tab show. The ${term ? termKind : 'collection'}’s name and address stay as they are. ${locked ? 'With none of its own it uses' : 'Leave empty to use'} “${defaultTitle}”.`}
+              >
+                <DraftInput
+                  id="seo-view-title"
+                  prose
+                  wrap
+                  className="input input-wrap"
+                  quietCount
+                  metered
+                  limit={TEXT_LIMITS.seoTitle}
+                  keep={`${keepAt}:seoTitle`}
+                  // As the description's below.
+                  keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
+                  value={ownTitle}
+                  placeholder={defaultTitle}
+                  onDirty={onTyped.seoTitle}
+                  onCommit={(v) => commitText({ seoTitle: v }, 'search title')}
+                />
               </Field>
               <Field
                 label="Description"
@@ -1818,31 +1865,14 @@ function SeoViewArchive({
                   limit={TEXT_LIMITS.pageDescription}
                   // A place of its own: the Pages panel's index settings stay mounted while hidden, and two controls of one
                   // place on screen at once could each put back or drop what the other kept.
-                  keep={
-                    term
-                      ? `seo:collection:${collectionId}:${term.taxonomy === 'tags' ? 'tag' : term.taxonomy === 'categories' ? 'category' : `terms:${term.taxonomy}`}:${term.id}:description`
-                      : `seo:collection:${collectionId}:description`
-                  }
+                  keep={`${keepAt}:description`}
                   // Only while the website still publishes this archive, the one place its draft can be taken up again: once
                   // it goes (its last entry unpublished, its pages turned off), the draft is offered to copy.
                   keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
                   value={description}
                   placeholder={fallback}
-                  onDirty={onTyped}
-                  onCommit={(v) =>
-                    commitOps(
-                      [
-                        term
-                          ? {
-                              type: 'collection.update',
-                              collectionId,
-                              termSearch: { taxonomyId: term.taxonomy, termId: term.id, description: v }
-                            }
-                          : { type: 'collection.update', collectionId, description: v }
-                      ],
-                      term ? `Change the “${termLabel}” archive description` : `Change the ${name} index description`
-                    )
-                  }
+                  onDirty={onTyped.description}
+                  onCommit={(v) => commitText({ description: v }, 'description')}
                 />
               </Field>
             </SettingsCard>
@@ -1903,13 +1933,18 @@ function SeoViewArchive({
 /** The field or place that fixes a finding; `menu`, the header's menu, for an archive nothing links to. */
 type FindingField = 'title' | 'description' | 'image' | 'noindex' | 'structured' | 'canonical' | 'menu';
 
-/** The project with an index's or a term archive's description as typed, for its previews while it is not saved yet. */
-function withArchiveDescription(state: ProjectState, subject: ArchiveViewSubject, text: string): ProjectState {
+/** What an index or a term's archive says of itself that is typed here: its search title and its description. */
+type ArchiveText = { seoTitle?: string; description?: string };
+
+/** The project with an index's or a term archive's words as typed, for its previews while they are not saved yet. */
+function withArchiveText(state: ProjectState, subject: ArchiveViewSubject, typed: ArchiveText): ProjectState {
+  const text = Object.fromEntries(Object.entries(typed).filter(([, v]) => v !== undefined)) as ArchiveText;
+  if (!Object.keys(text).length) return state;
   const collection = Object.hasOwn(state.collections, subject.collectionId) ? state.collections[subject.collectionId] : undefined;
   if (!collection) return state;
   const { settings } = collection;
   let next = settings;
-  if (!subject.term) next = { ...settings, description: text };
+  if (!subject.term) next = { ...settings, ...text };
   else {
     const { taxonomy: taxonomyId, id: termId } = subject.term;
     const taxonomy = settings.taxonomies && Object.hasOwn(settings.taxonomies, taxonomyId) ? settings.taxonomies[taxonomyId] : undefined;
@@ -1919,7 +1954,7 @@ function withArchiveDescription(state: ProjectState, subject: ArchiveViewSubject
       ...settings,
       taxonomies: {
         ...settings.taxonomies,
-        [taxonomyId]: { ...taxonomy, terms: { ...taxonomy.terms, [termId]: { ...term, description: text } } }
+        [taxonomyId]: { ...taxonomy, terms: { ...taxonomy.terms, [termId]: { ...term, ...text } } }
       }
     };
   }

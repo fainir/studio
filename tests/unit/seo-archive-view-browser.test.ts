@@ -141,6 +141,15 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
     ).toBe('seo-view-description');
   });
 
+  it('previews a search title as it is typed, with the website’s wording as its placeholder (#5949)', async () => {
+    const page = await open(withJournal);
+    const field = page.locator('#seo-view-title');
+    expect(await field.inputValue()).toBe('');
+    expect(await field.getAttribute('placeholder')).toMatch(/ tagged .+ · /);
+    await field.fill('Every story from the studio');
+    expect(await page.locator('.seo-doc-previews').innerText()).toContain('Every story from the studio');
+  });
+
   it('notes collection order when entryOrder applies and newest first otherwise (#2835)', async () => {
     const unorderedIndex = await open(withJournal, null, 'archive:journal');
     expect(await unorderedIndex.locator(LISTS).innerText()).toContain('newest first.');
