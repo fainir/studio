@@ -18,7 +18,7 @@ import { recordedEditorContext } from './editor-message';
 import { InvalidStudentCall, wireMessages, wireTools, type WireMessage, type WireTool } from './student-wire';
 import { TEACHER_RECORD_VERSION, toolsDigest, studentModel, type TeacherTarget } from './teacher';
 import { isApprovedEndpoint } from '@shared/teacher-endpoints';
-import { JUDGE_RUBRIC_VERSION, runRequest, trajectoryDigest, type VerdictRecord } from './learning-judge';
+import { codedChecks, combineVerdict, JUDGE_RUBRIC_VERSION, runRequest, trajectoryDigest, type VerdictRecord } from './learning-judge';
 import {
   ASK_LOCATE_NUDGE,
   ASK_REPEAT_NUDGE,
@@ -699,7 +699,12 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
   const untaught = requests.find((l) => {
     if (l.record.call === 'fixer') return false;
     const e = endpointOf(l);
-    return !taught(l) || !isApprovedEndpoint(e) || !firstEndpoint || e.host !== firstEndpoint.host || e.model !== firstEndpoint.model;
+    // The stamp must agree with where the request was sent: the teacher runs through the open-model adapter.
+    const sentTo =
+      l.record.provider === 'local' && l.record.model === e?.model && isObj(l.record.request) && l.record.request.model === e?.model;
+    return (
+      !taught(l) || !isApprovedEndpoint(e) || !sentTo || !firstEndpoint || e.host !== firstEndpoint.host || e.model !== firstEndpoint.model
+    );
   });
   if (untaught)
     runFinding(
@@ -1493,7 +1498,10 @@ export function applyVerdicts(
   result: ExportResult,
   verdicts: readonly VerdictRecord[]
 ): Pick<ExportResult, 'examples' | 'routerExamples' | 'trajectories'> & { summary: VerdictSummary; reruns: RerunRequest[] } {
-  const byRun = new Map(verdicts.map((v) => [v.runId, v]));
+  // A run is its conversation's: the same run ID in two recordings is two runs.
+  const key = (m: { conversationId: string; runId: string }) => `${m.conversationId}\u0000${m.runId}`;
+  const byRun = new Map<string, VerdictRecord[]>();
+  for (const v of verdicts) byRun.set(key(v), [...(byRun.get(key(v)) ?? []), v]);
   const summary: VerdictSummary = { runs: 0, kept: 0, rerun: 0, dropped: 0, unjudged: 0, stale: 0, maskedSteps: 0, withoutTrajectory: 0 };
   const reruns: RerunRequest[] = [];
   const trajectories: TrajectoryExample[] = [];
@@ -1502,36 +1510,41 @@ export function applyVerdicts(
   const masked = new Set<string>();
   for (const t of result.trajectories) {
     summary.runs++;
-    const v = byRun.get(t.meta.runId);
-    if (!v) {
+    const all = byRun.get(key(t.meta));
+    if (!all) {
       summary.unjudged++;
       continue;
     }
-    if (v.v !== JUDGE_RUBRIC_VERSION || v.digest !== trajectoryDigest(t)) {
+    // The latest verdict on this very trajectory, under this rubric.
+    const digest = trajectoryDigest(t);
+    const v = all.findLast((r) => r.v === JUDGE_RUBRIC_VERSION && r.digest === digest);
+    if (!v) {
       summary.stale++;
       continue;
     }
-    if (v.final !== 'keep') {
-      if (v.final === 'rerun') {
+    // Decided again from the judge's answer and the checks made in code, never taken from the file as written.
+    const decided = combineVerdict(t, v.model, codedChecks(t));
+    if (decided.final !== 'keep') {
+      if (decided.final === 'rerun') {
         summary.rerun++;
-        reruns.push({ runId: t.meta.runId, conversationId: t.meta.conversationId, request: runRequest(t), hint: v.hint });
+        reruns.push({ runId: t.meta.runId, conversationId: t.meta.conversationId, request: runRequest(t), hint: decided.hint });
       } else summary.dropped++;
       continue;
     }
     summary.kept++;
-    const mask = new Set(v.mask);
+    const mask = new Set(decided.mask);
     const turns = t.turns.map((s, i) => (mask.has(i + 1) && s.lossWeight === 1 ? { ...s, lossWeight: 0 as const } : s));
     const newlyMasked = turns.filter((s, i) => s.lossWeight !== t.turns[i].lossWeight).length;
     summary.maskedSteps += newlyMasked;
-    if (newlyMasked || t.meta.masked) masked.add(t.meta.runId);
-    trained.set(t.meta.runId, new Set(turns.filter((s) => s.lossWeight === 1).map((s) => s.requestIndex)));
+    if (newlyMasked || t.meta.masked) masked.add(key(t.meta));
+    trained.set(key(t.meta), new Set(turns.filter((s) => s.lossWeight === 1).map((s) => s.requestIndex)));
     trajectories.push({ ...t, turns, meta: { ...t.meta, masked: turns.filter((s) => s.lossWeight === 0).length } });
   }
-  const judged = new Set(result.trajectories.map((t) => t.meta.runId));
-  summary.withoutTrajectory = new Set(result.examples.map((e) => e.meta.runId).filter((id) => !judged.has(id))).size;
+  const judged = new Set(result.trajectories.map((t) => key(t.meta)));
+  summary.withoutTrajectory = new Set(result.examples.map((e) => key(e.meta)).filter((id) => !judged.has(id))).size;
   return {
-    examples: result.examples.filter((e) => trained.get(e.meta.runId)?.has(e.meta.requestIndex)),
-    routerExamples: result.routerExamples.filter((r) => trained.has(r.meta.runId) && !masked.has(r.meta.runId)),
+    examples: result.examples.filter((e) => trained.get(key(e.meta))?.has(e.meta.requestIndex)),
+    routerExamples: result.routerExamples.filter((r) => trained.has(key(r.meta)) && !masked.has(key(r.meta))),
     trajectories,
     summary,
     reruns

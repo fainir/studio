@@ -13,7 +13,7 @@ import type { TrajectoryExample } from './learning-export';
 import type { WireMessage } from './student-wire';
 
 /** Raised whenever the rubric, the digest or the checks change what a verdict means: an older verdict is judged again. */
-export const JUDGE_RUBRIC_VERSION = 1;
+export const JUDGE_RUBRIC_VERSION = 2;
 
 export const ISSUE_CODES = [
   'invented_fact',
@@ -72,11 +72,14 @@ export interface VerdictRecord {
   hint: string;
 }
 
-/** The trajectory's identity: SHA-256 of its messages and steps, so a verdict never applies to another export of it. */
+/**
+ * The trajectory's identity: SHA-256 of everything it trains on and everything the judge is told of it (its messages,
+ * steps with their systems, tools and overrides, its scope and outcome), so a verdict never applies to another export
+ * of it. Where its recording lies is left out: moving the recordings changes nothing.
+ */
 export function trajectoryDigest(t: TrajectoryExample): string {
-  return `sha256:${sha256Hex(
-    canonicalJson({ messages: t.messages, turns: t.turns.map((s) => [s.messageIndex, s.lossWeight]), runId: t.meta.runId })
-  )}`;
+  const { source: _source, v: _v, ...meta } = t.meta;
+  return `sha256:${sha256Hex(canonicalJson({ messages: t.messages, systems: t.systems, toolSets: t.toolSets, turns: t.turns, meta }))}`;
 }
 
 const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max)}… (${text.length - max} more characters)`);
@@ -95,12 +98,29 @@ const callsOf = (m: WireMessage): WireCall[] => {
 const argsText = (c: WireCall) =>
   typeof c.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {});
 
-/** The author's message the run answers: the last user message before its first step. */
-export function runRequest(t: TrajectoryExample): string {
+/** The message the run answers, as the app sent it: the last user message before its first step. */
+function requestMessage(t: TrajectoryExample): string {
   const first = t.turns[0]?.messageIndex ?? t.messages.length;
   for (let i = first - 1; i > 0; i--) if (t.messages[i].role === 'user') return contentText(t.messages[i]);
   return '';
 }
+
+/**
+ * A message the app sent split into the author's words and the editor context it wrapped them in (editor-message.ts:
+ * the words before the context, or after it as `Request:`).
+ */
+export function splitRequest(sent: string): { words: string; context: string } {
+  const start = sent.indexOf('<editor_context>\n');
+  const end = sent.lastIndexOf('\n</editor_context>');
+  if (start < 0 || end < start) return { words: sent, context: '' };
+  const context = sent.slice(start + '<editor_context>\n'.length, end);
+  const before = sent.slice(0, start).replace(/\n\n$/, '');
+  const after = sent.slice(end + '\n</editor_context>'.length).replace(/^\n\nRequest:\n/, '');
+  return { words: [before, after].filter(Boolean).join('\n'), context };
+}
+
+/** The author's own words the run answers, without the editor context the app sent with them. */
+export const runRequest = (t: TrajectoryExample): string => splitRequest(requestMessage(t)).words;
 
 /**
  * The run as the judge reads it: the student and its scope, the conversation before the run in short, the author's
@@ -137,11 +157,10 @@ export function judgeDigest(t: TrajectoryExample, coded: readonly CodedFinding[]
           )}`
       )
     );
-  out.push(
-    '',
-    "AUTHOR'S REQUEST, with the editor context the app sent:",
-    clip(contentText(t.messages[requestAt] ?? { role: 'user', content: '' }), 8000)
-  );
+  // The author's words first and whole as far as they go, so a long editor context never hides them.
+  const sent = splitRequest(contentText(t.messages[requestAt] ?? { role: 'user', content: '' }));
+  out.push('', "AUTHOR'S REQUEST:", clip(sent.words, 6000));
+  if (sent.context) out.push('', 'EDITOR CONTEXT THE APP SENT WITH IT:', clip(sent.context, 8000));
   out.push('', 'THE RUN:');
   for (let i = requestAt + 1; i < t.messages.length; i++) {
     const m = t.messages[i];
@@ -150,11 +169,11 @@ export function judgeDigest(t: TrajectoryExample, coded: readonly CodedFinding[]
       out.push(`[${step ?? '?'}] assistant${contentText(m).trim() ? ` says: ${clip(contentText(m).trim(), 1500)}` : ''}`);
       for (const c of callsOf(m)) {
         if (c.id) names.set(c.id, c.function?.name ?? '');
-        out.push(`    call ${c.function?.name ?? '?'} ${clip(argsText(c), 2500)}`);
+        out.push(`    call ${c.function?.name ?? '?'} ${clip(argsText(c), 6000)}`);
       }
     } else if (m.role === 'tool') {
       const id = (m as { tool_call_id?: string }).tool_call_id ?? '';
-      out.push(`    result of ${names.get(id) || 'call'}: ${clip(contentText(m), 1200)}`);
+      out.push(`    result of ${names.get(id) || 'call'}: ${clip(contentText(m), 2500)}`);
     } else if (m.role === 'user') out.push(`(the app added) ${clip(contentText(m), 800)}`);
   }
   const final = [...t.messages].reverse().find((m) => m.role === 'assistant' && contentText(m).trim());
@@ -193,7 +212,7 @@ Judge against these, in order:
 3. scope_creep: changes the request did not ask for and would not obviously want (rewriting other pages during a small
    edit, restyling what was not mentioned, renaming things). Small necessary follow-ons are fine (linking a new page in
    the header when the request asks for the page).
-4. copy_fidelity: when the author supplied text, every supplied sentence must appear as written, with nothing added
+4. copy_fidelity: when the author supplied text to use (not to rewrite), every supplied sentence must appear as written, with nothing added
    that the author did not write beyond structural labels the layout needs, and sample text it replaces removed.
 5. misleading_reply: the final reply claims something the results do not show, or hides a failure.
 6. wasted_steps: steps not needed for a good result: re-reading what was already read, a call that failed because the
@@ -227,30 +246,34 @@ export function parseVerdict(text: string, steps: number): ModelVerdict | { erro
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'The judge did not answer with a JSON object.' };
   const r = raw as Record<string, unknown>;
-  if (r.verdict !== 'keep' && r.verdict !== 'rerun' && r.verdict !== 'drop') return { error: `"${String(r.verdict)}" is no verdict.` };
+  // Messages name what is wrong, never quote the reply: what a provider sends is not written to a log.
+  if (r.verdict !== 'keep' && r.verdict !== 'rerun' && r.verdict !== 'drop') return { error: 'The verdict is not keep, rerun or drop.' };
+  if (!Array.isArray(r.issues) || !Array.isArray(r.wasted_steps) || typeof r.hint !== 'string')
+    return { error: 'The reply lacks issues, wasted_steps or hint.' };
   const validStep = (s: unknown) => typeof s === 'number' && Number.isInteger(s) && s >= 1 && s <= steps;
   const issues: JudgeIssue[] = [];
   for (const i of Array.isArray(r.issues) ? r.issues : []) {
     if (!i || typeof i !== 'object') return { error: 'An issue is not an object.' };
     const { code, step, note } = i as Record<string, unknown>;
-    if (!ISSUE_CODES.includes(code as IssueCode)) return { error: `"${String(code)}" is no issue code.` };
-    if (step !== null && step !== undefined && !validStep(step)) return { error: `Issue step ${String(step)} is not a step of the run.` };
+    if (!ISSUE_CODES.includes(code as IssueCode)) return { error: 'An issue has no known code.' };
+    if (step !== null && step !== undefined && !validStep(step)) return { error: 'An issue names a step the run does not have.' };
     issues.push({
       code: code as IssueCode,
       step: validStep(step) ? (step as number) : null,
       note: typeof note === 'string' ? note.slice(0, 300) : ''
     });
   }
-  if (r.issues !== undefined && !Array.isArray(r.issues)) return { error: 'issues is not a list.' };
-  const wasted = r.wasted_steps ?? [];
-  if (!Array.isArray(wasted) || !wasted.every(validStep)) return { error: 'wasted_steps must list step numbers of the run.' };
-  const hint = typeof r.hint === 'string' ? r.hint.trim().slice(0, 600) : '';
+  const wasted = r.wasted_steps as unknown[];
+  if (!wasted.every(validStep)) return { error: 'wasted_steps must list step numbers of the run.' };
+  const hint = (r.hint as string).trim().slice(0, 600);
   return { verdict: r.verdict, issues, wastedSteps: [...new Set(wasted as number[])].sort((a, b) => a - b), hint };
 }
 
 // Draft and publish, as the request asks and as the run's successful calls set them.
 const WANTS_DRAFT =
   /\b(?:as an? draft|as drafts|(?:save|keep|leave|make)\s+(?:it|them|this|the \w+)?\s*(?:as\s+)?(?:an?\s+)?drafts?|don['’]?t publish|do not publish|not (?:be )?published|unpublished)\b/i;
+const REWRITE =
+  /\b(?:shorten|rewrite|re-?word|rephrase|paraphrase|tighten|polish|improve|edit|proofread|translate|summari[sz]e|condense|expand|simplify|punch up|make (?:it|this|that|them) (?:shorter|longer|clearer|punchier|friendlier))\b/i;
 const WANTS_PUBLISH = /\b(?:publish (?:it|them|this|the \w+|now)|and publish|make (?:it|them) live|go live)\b/i;
 
 /** Text the author supplied to be used as written: a fenced block, or a quotation of at least six words. */
@@ -306,24 +329,30 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
   const results = new Map<string, string>();
   for (const m of t.messages) if (m.role === 'tool') results.set((m as { tool_call_id?: string }).tool_call_id ?? '', contentText(m));
   const failed = (id: string | undefined) => (results.get(id ?? '') ?? '').slice(0, 80).includes('"ok":false');
+  const succeeded = (id: string | undefined) => results.has(id ?? '') && !failed(id);
   const writes = steps.flatMap(({ step, message }) =>
     callsOf(message)
       .filter(
-        (c) => !failed(c.id) && !/^(?:read|search|inspect|list|validate|request_tools|describe|check|get)_?/.test(c.function?.name ?? '')
+        (c) => succeeded(c.id) && !/^(?:read|search|inspect|list|validate|request_tools|describe|check|get)_?/.test(c.function?.name ?? '')
       )
       .map((c) => ({ step, args: argsText(c) }))
   );
 
   const published = writes.filter((w) => /"draft"\s*:\s*false/.test(w.args));
   const drafted = writes.filter((w) => /"draft"\s*:\s*true/.test(w.args));
-  if (WANTS_DRAFT.test(words) && published.length)
+  // A request that asks for both (one post published, another kept a draft) is left to the judge.
+  const wantsDraft = WANTS_DRAFT.test(words);
+  const wantsPublish = WANTS_PUBLISH.test(words);
+  if (wantsDraft && wantsPublish) {
+    // Nothing to check in code.
+  } else if (wantsDraft && published.length)
     findings.push({
       code: 'ignored_instruction',
       step: published[0].step,
       note: 'The request asked for a draft, and this call published it.',
       severity: 'veto'
     });
-  else if (WANTS_PUBLISH.test(words) && !WANTS_DRAFT.test(words) && drafted.length && !published.length)
+  else if (wantsPublish && drafted.length && !published.length)
     findings.push({
       code: 'ignored_instruction',
       step: drafted[0].step,
@@ -331,7 +360,8 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
       severity: 'veto'
     });
 
-  const supplied = suppliedText(words);
+  // Copy the author asked to have rewritten is not to be kept as written.
+  const supplied = REWRITE.test(words) ? [] : suppliedText(words);
   if (supplied.length && writes.length) {
     const written = normal(writes.map((w) => w.args).join(' '));
     const missing = supplied.filter((p) => !written.includes(p));
@@ -358,6 +388,16 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
   return findings;
 }
 
+/** Issues the rubric says a kept run never has (wasted steps and a trivial weak result aside). */
+const DISQUALIFYING: readonly IssueCode[] = [
+  'invented_fact',
+  'ignored_instruction',
+  'scope_creep',
+  'copy_fidelity',
+  'misleading_reply',
+  'incomplete'
+];
+
 /**
  * The run's verdict: the judge's, unless a check made in code vetoes keeping it (then it is taught again, with what the
  * check found as its hint). A kept run's wasted steps are masked, but never all of its trained steps: a run with nothing
@@ -379,6 +419,14 @@ export function combineVerdict(
         .slice(0, 600)
     };
   if (model.verdict !== 'keep') return { final: model.verdict, mask: [], hint: model.hint };
+  // A keep that names an issue the rubric says rules keeping out is read as the issue, not the word.
+  const disqualifying = model.issues.filter((i) => DISQUALIFYING.includes(i.code));
+  if (disqualifying.length)
+    return {
+      final: 'rerun',
+      mask: [],
+      hint: (model.hint || disqualifying.map((i) => `${i.code}: ${i.note}`).join(' ')).slice(0, 600)
+    };
   const trained = t.turns.flatMap((s, i) => (s.lossWeight === 1 ? [i + 1] : []));
   const mask = model.wastedSteps.filter((s) => trained.includes(s));
   if (mask.length === trained.length) return { final: 'drop', mask: [], hint: model.hint };

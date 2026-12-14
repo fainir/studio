@@ -386,7 +386,14 @@ export class LearningRecorder implements ChatRecorder {
         time: time.toISOString()
       });
     }
-    return redact(line);
+    return this.scrub(line);
+  }
+
+  /** `text` with every API key taken out: those that look like one, and the teacher's own, whatever its shape. */
+  private scrub(text: string): string {
+    const key = this.opts.teacherEndpoint?.key;
+    const out = redact(text);
+    return key && key.length >= 8 ? out.split(key).join('[REDACTED]') : out;
   }
 
   private enqueue(work: () => Promise<void>) {
@@ -477,7 +484,7 @@ export class LearningRecorder implements ChatRecorder {
         ...(this.opts.teacher && this.opts.teacherNote ? { teacherNoted: true } : {}),
         app: { name, version, commit }
       };
-      await this.append(file, redact(JSON.stringify(header)));
+      await this.append(file, this.scrub(JSON.stringify(header)));
     } catch (e) {
       throw Object.assign(e as Error, { learningFile: file });
     }

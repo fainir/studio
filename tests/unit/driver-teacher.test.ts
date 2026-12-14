@@ -85,7 +85,15 @@ describe('launching a session', () => {
 });
 
 describe("a teacher session's open model (#4919)", () => {
-  const keyed = { ...ambient, FIREWORKS_API_KEY: 'fw-secret', SITEORIGIN_TEACHER_MODEL: 'accounts/fireworks/models/kimi-k3p1-pro' };
+  const keyed = {
+    ...ambient,
+    FIREWORKS_API_KEY: 'fw-secret',
+    TOGETHER_API_KEY: 'tg-secret',
+    DEEPSEEK_API_KEY: 'ds-secret',
+    SITEORIGIN_TEACHER_API_KEY: 'own-secret',
+    SITEORIGIN_TEACHER_MODEL: 'accounts/fireworks/models/kimi-k3p1-pro',
+    SITEORIGIN_TEACHER_NOTE: 'An ambient note'
+  };
   const teacher = { dir: '/data/t' };
 
   it('passes the teacher and its key to the app only with the live opt-in, and names the key as a secret', () => {
@@ -93,13 +101,21 @@ describe("a teacher session's open model (#4919)", () => {
     for (const name of TEACHER_ENV_PASSED) expect(off.env[name] || undefined, name).toBeUndefined();
     expect(off.keys).toEqual([]);
     const on = sessionLaunch(paths, { teacher, base: { ...keyed, SITEORIGIN_DRIVER_LIVE: '1' } });
-    expect(on.env).toMatchObject({ FIREWORKS_API_KEY: 'fw-secret', SITEORIGIN_TEACHER_MODEL: 'accounts/fireworks/models/kimi-k3p1-pro' });
-    expect(on.keys).toEqual(['fw-secret']);
+    expect(on.env).toMatchObject({
+      FIREWORKS_API_KEY: 'fw-secret',
+      TOGETHER_API_KEY: 'tg-secret',
+      DEEPSEEK_API_KEY: 'ds-secret',
+      SITEORIGIN_TEACHER_API_KEY: 'own-secret',
+      SITEORIGIN_TEACHER_MODEL: 'accounts/fireworks/models/kimi-k3p1-pro'
+    });
+    expect(on.keys.sort()).toEqual(['ds-secret', 'fw-secret', 'own-secret', 'tg-secret']);
+    // A note is the session's alone, never one the driver's shell exports.
+    expect(on.env.SITEORIGIN_TEACHER_NOTE).toBeUndefined();
   });
 
   it('never passes them to a session that is not a teacher one', () => {
     const { env, keys } = sessionLaunch(paths, { base: { ...keyed, SITEORIGIN_DRIVER_LIVE: '1' } });
-    for (const name of TEACHER_ENV_PASSED) expect(env[name] || undefined, name).toBeUndefined();
+    for (const name of [...TEACHER_ENV_PASSED, 'SITEORIGIN_TEACHER_NOTE']) expect(env[name] || undefined, name).toBeUndefined();
     expect(keys).toEqual([]);
   });
 
@@ -112,6 +128,7 @@ describe("a teacher session's open model (#4919)", () => {
       sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, note: '  ' }), base: ambient }).env.SITEORIGIN_TEACHER_NOTE
     ).toBeUndefined();
     expect(() => parseTeacher({ ...teacher, note: 'x'.repeat(2001) })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    expect(parseTeacher({ ...teacher, note: 'x'.repeat(2000) }).note).toHaveLength(2000);
   });
 });
 

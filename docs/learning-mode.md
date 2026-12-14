@@ -119,7 +119,8 @@ SiteOrigin Studio fits each request to the student's window, then checks the tea
 The teacher sees parameter descriptions and an explanation of each group. The recording saves the student's shorter
 system message and schemas alongside the actual request. A provider's shorter reply budget can limit the teacher.
 `SITEORIGIN_TEACHER_NOTE` gives the teacher a note at launch, added to its system message and never to the student's,
-so it is never in the training data: the hint the judge gives when it sends a run back to be tried again (below).
+so it is never in the training data: the hint the judge gives when it sends a run back to be tried again (below). The
+note goes with every chat of the launch, so give each rerun a launch (or driver session) of its own.
 
 ## What a file holds
 
@@ -266,8 +267,8 @@ undone (and not redone), or left a source patch that does not build. A request k
 resend, a repeated step, a failed tool call, a source patch that did not build or a message the app added has `repaired:
 true`, and `repairReasons` says which, so a training pipeline can include, weight or leave out those turns on purpose.
 
-A request answered by anything but one approved open model, the same for every request of the run, is left out
-(`unapproved_teacher`), and so is its run.
+A request answered by anything but one approved open model, the same for every request of the run and the one its
+`provider` and `model` say it was sent to, is left out (`unapproved_teacher`), and so is its run.
 
 A run is clean, and gets a router example and a trajectory, when none of the reasons above left out the run or any of
 its teacher requests, except a provider error a later request of the same step retried, which left nothing in the
@@ -301,6 +302,11 @@ The judge is Kimi K3.1 Pro on Fireworks unless `SITEORIGIN_JUDGE_BASE_URL`, `SIT
 known failures in trials). Judging again skips every run already judged with the same digest, rubric and judge, so an
 interrupted run picks up where it stopped; a run that still fails after its retries is left pending, and the command
 exits 3. `--concurrency` sets how many runs are judged at once (4 by default).
+
+A teacher launch also refuses a request that names another conversation with `@`, whose answers would come with it,
+and describes no pictures. A `keep` that names an issue the rubric rules out (an invented fact, an ignored instruction,
+scope creep, copy changed, a misleading reply, an unfinished run) counts as `rerun`. The export decides each run again
+from the judge's answer and the checks made in code, rather than trusting the verdict file's decision.
 
 An export with `--verdicts` keeps only the runs judged `keep` whose trajectory is the one judged, masks the steps the
 judge called wasted with `lossWeight` 0, and writes `reruns.jsonl`. Try each rerun again in teacher mode with its hint

@@ -1286,8 +1286,15 @@ export class Orchestrator extends ConversationStore {
     if (teaching) {
       if ('error' in teaching) return { ok: false, message: teaching.error };
       if (delegation) return { ok: false, message: TEACHER_ONLY_AUTHOR };
-      if (earlier.some((m) => m.role === 'assistant' && m.model && !m.model.unanswered && m.model.localServer !== teaching.localServer))
-        return { ok: false, message: TEACHER_OWN_CONVERSATION };
+      // The same model on the same host: another teacher of a later launch is another model.
+      const other = (m: (typeof earlier)[number]) =>
+        m.role === 'assistant' &&
+        m.model &&
+        !m.model.unanswered &&
+        (m.model.localServer !== teaching.localServer || m.model.id !== teaching.model);
+      if (earlier.some(other)) return { ok: false, message: TEACHER_OWN_CONVERSATION };
+      // A conversation the request names is told to the model in digest, with its answers: whoever gave them.
+      if (conversationMentions(mentions).length) return { ok: false, message: TEACHER_NO_CONVERSATIONS };
     }
     const routed = !teaching && !!intended?.routed && !delegation && !!this.deps.routes;
     const named = teaching ?? (!intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended);
@@ -8100,6 +8107,9 @@ const OFFLINE_UNROUTED =
   'This computer is offline, and no AI model on it can take this request, so it was not sent. Send it again once you are back online.';
 /** Teacher mode (#4919): a collaborator's request, which is never taught. */
 const TEACHER_ONLY_AUTHOR = 'This launch records teaching chats, so it takes requests only from the author, not from collaborators.';
+/** Teacher mode (#4919): a request that names another conversation. */
+const TEACHER_NO_CONVERSATIONS =
+  'This launch records teaching chats, and a conversation named with @ would bring another model’s answers into this one. Send the request without naming a conversation.';
 /** Teacher mode (#4919): a request in a conversation another model has answered. */
 const TEACHER_OWN_CONVERSATION =
   'Another AI model answered earlier in this conversation, and this launch records teaching chats only in conversations its teacher has answered alone. Start a new conversation and send it there.';

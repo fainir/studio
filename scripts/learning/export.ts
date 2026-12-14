@@ -173,7 +173,21 @@ export async function readVerdicts(file: string): Promise<VerdictRecord[]> {
       throw new Error(`Line ${i + 1} of ${file} is not JSON: judge the export again, or remove the line.`);
     }
     const r = v as Partial<VerdictRecord>;
-    if (!v || typeof v !== 'object' || typeof r.runId !== 'string' || typeof r.digest !== 'string' || !Array.isArray(r.mask))
+    const m = r.model as Partial<VerdictRecord['model']> | undefined;
+    const steps = (x: unknown) => Array.isArray(x) && x.every((n) => Number.isInteger(n) && (n as number) >= 1);
+    if (
+      !v ||
+      typeof v !== 'object' ||
+      typeof r.runId !== 'string' ||
+      typeof r.conversationId !== 'string' ||
+      typeof r.digest !== 'string' ||
+      typeof r.v !== 'number' ||
+      !m ||
+      !['keep', 'rerun', 'drop'].includes(m.verdict as string) ||
+      !Array.isArray(m.issues) ||
+      !steps(m.wastedSteps) ||
+      typeof m.hint !== 'string'
+    )
       throw new Error(`Line ${i + 1} of ${file} is not a verdict.`);
     out.push(v as VerdictRecord);
   }

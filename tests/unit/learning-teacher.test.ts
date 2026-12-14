@@ -845,12 +845,14 @@ describe('teacher mode at launch (#4919)', () => {
     }
     // Its chats with its teacher are recorded as a teacher's.
     const { recorder } = launch(env, [SWITCH], true);
-    await runOn(createStarterState('business', 'Test', false), 'teacher', FRONTIER, [() => finish('Hello.')], 'Say hello', {
+    // A message that repeats the key, as a pasted error might: the key is taken out of it, whatever its shape.
+    await runOn(createStarterState('business', 'Test', false), 'teacher', FRONTIER, [() => finish('Hello.')], 'Say hello to fw-test-key', {
       learning: recorder
     });
     const records = lines(dir);
     expect(records[0]).toMatchObject({ type: 'header', teacher: 'siteorigin', teacherEndpoint: TEACHER_ID, labels: { run: '1' } });
     expect(records.find((r) => r.type === 'request')).toMatchObject({ teacher: { target: 'siteorigin', endpoint: TEACHER_ID } });
+    expect(records.find((r) => r.type === 'user')?.message?.text).toBe('Say hello to [REDACTED]');
     // The key is the main process's alone: it is in no record.
     expect(
       readdirSync(dir)

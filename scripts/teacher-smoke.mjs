@@ -38,6 +38,8 @@ const { values: opts } = parseArgs({
   }
 });
 const SCRIPTED = opts.scripted;
+// A scripted smoke is free whatever the shell exports: without the live opt-in the session passes no teacher key on.
+if (SCRIPTED) delete process.env.SITEORIGIN_DRIVER_LIVE;
 if (!SCRIPTED && process.env.SITEORIGIN_DRIVER_LIVE !== '1')
   throw new Error('A live teacher smoke costs money: set SITEORIGIN_DRIVER_LIVE=1 and the teacher’s key, or pass --scripted.');
 const TEACHER = readTeacherEndpoint(process.env);

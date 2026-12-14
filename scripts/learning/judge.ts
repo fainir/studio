@@ -6,7 +6,7 @@
  * left for the next.
  */
 import { existsSync } from 'node:fs';
-import { open, rename, writeFile } from 'node:fs/promises';
+import { open, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TrajectoryExample } from '@agent/learning-export';
 import {
@@ -68,18 +68,20 @@ export async function readTrajectories(input: string): Promise<TrajectoryExample
 }
 
 /**
- * The verdicts already in `file`, which is rewritten without a line a stopped run left cut off, so what is appended
- * next starts a line of its own.
+ * The verdicts already in `file`, which is rewritten without a line a stopped run left cut off, and ended with a line
+ * break, so what is appended next starts a line of its own. One judge writes to a file at a time.
  */
 export async function readExistingVerdicts(file: string): Promise<VerdictRecord[]> {
   if (!existsSync(file)) return [];
   const kept: VerdictRecord[] = [];
-  const lines = await readLines(file);
-  let torn = false;
-  for (const line of lines) {
+  const text = await readFile(file, 'utf8');
+  let torn = text.length > 0 && !text.endsWith('\n');
+  for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
-      kept.push(JSON.parse(line) as VerdictRecord);
+      const v = JSON.parse(line) as VerdictRecord;
+      if (typeof v?.runId !== 'string' || typeof v.conversationId !== 'string' || typeof v.digest !== 'string') throw new Error();
+      kept.push(v);
     } catch {
       torn = true;
     }
@@ -116,6 +118,7 @@ export interface JudgeRunSummary {
 
 const wait = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
+    if (signal.aborted) return resolve();
     const timer = setTimeout(resolve, ms);
     signal.addEventListener(
       'abort',
@@ -140,14 +143,18 @@ export async function judgeRuns(
   const send = opts.fetch ?? fetch;
   const sleep = opts.sleep ?? wait;
   const attempts = opts.attempts ?? 4;
-  const had = new Map(existing.map((v) => [v.runId, v]));
+  // The latest verdict on each run of each conversation.
+  const runKey = (m: { conversationId: string; runId: string }) => `${m.conversationId}\u0000${m.runId}`;
+  const had = new Map(existing.map((v) => [runKey(v), v]));
   const summary: JudgeRunSummary = { judged: 0, skipped: 0, pending: 0, keep: 0, rerun: 0, drop: 0 };
   const queue = trajectories.filter((t) => {
-    const skip = current(had.get(t.meta.runId), t, trajectoryDigest(t), opts.endpoint);
+    const skip = current(had.get(runKey(t.meta)), t, trajectoryDigest(t), opts.endpoint);
     if (skip) summary.skipped++;
     return !skip;
   });
   const fields = localModelProfile(opts.endpoint.model).requestFields ?? {};
+  /** Set when the judge refuses the key or does not know the model: no run is asked again. */
+  let fatal = '';
 
   const ask = async (t: TrajectoryExample): Promise<VerdictRecord | string> => {
     const coded = codedChecks(t);
@@ -164,7 +171,7 @@ export async function judgeRuns(
       ...fields
     });
     let problem = '';
-    for (let attempt = 0; attempt < attempts && !opts.signal.aborted; attempt++) {
+    for (let attempt = 0; attempt < attempts && !opts.signal.aborted && !fatal; attempt++) {
       if (attempt) await sleep(Math.min(60_000, 2_000 * 2 ** attempt), opts.signal);
       if (opts.signal.aborted) break;
       let res: Response;
@@ -173,7 +180,8 @@ export async function judgeRuns(
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: `Bearer ${opts.endpoint.key}` },
           body,
-          signal: opts.signal,
+          // A judge that never answers is given up on, as one that fails is.
+          signal: AbortSignal.any([opts.signal, AbortSignal.timeout(10 * 60_000)]),
           redirect: 'error'
         });
       } catch (e) {
@@ -185,8 +193,11 @@ export async function judgeRuns(
         problem = `the judge answered ${res.status}`;
         const after = Number(res.headers.get('retry-after'));
         await res.body?.cancel().catch(() => undefined);
-        if (res.status === 401 || res.status === 403 || res.status === 404) return `${problem}: check the judge's key and model.`;
-        if (after > 0) await sleep(Math.min(120_000, after * 1000), opts.signal);
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          fatal = `${problem}: check the judge's key and model`;
+          return fatal;
+        }
+        if (after > 0 && attempt < attempts - 1) await sleep(Math.min(120_000, after * 1000), opts.signal);
         continue;
       }
       let text = '';
@@ -218,12 +229,12 @@ export async function judgeRuns(
 
   let next = 0;
   const worker = async () => {
-    while (next < queue.length && !opts.signal.aborted) {
+    while (next < queue.length && !opts.signal.aborted && !fatal) {
       const t = queue[next++];
       const got = await ask(t);
       if (typeof got === 'string') {
         summary.pending++;
-        if (got !== 'stopped') opts.log(`${t.meta.runId}: left for the next run, ${got}.`);
+        if (got !== 'stopped' && got !== fatal) opts.log(`${t.meta.runId}: left for the next run, ${got}.`);
         continue;
       }
       await opts.write(got);
@@ -232,6 +243,7 @@ export async function judgeRuns(
     }
   };
   await Promise.all(Array.from({ length: Math.min(opts.concurrency, queue.length) }, worker));
+  if (fatal) opts.log(`Stopped: ${fatal}.`);
   summary.pending += queue.length - Math.min(next, queue.length);
   return summary;
 }

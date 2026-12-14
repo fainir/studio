@@ -11,6 +11,8 @@ import {
   parseVerdict,
   suppliedText,
   trajectoryDigest,
+  runRequest,
+  splitRequest,
   type ModelVerdict,
   type VerdictRecord
 } from '@agent/learning-judge';
@@ -105,8 +107,11 @@ describe('the judge’s view of a run', () => {
       { text: 'Updating it.', calls: [{ name: 'apply_operations', args: { operations: [{ type: 'node.set' }] }, result: ok }] }
     ]);
     const text = judgeDigest(t, [{ code: 'wasted_steps', step: 1, note: 'read_page failed.', severity: 'note' }]);
-    expect(text).toContain('Change the heading to Fresh bread daily.');
-    expect(text).toContain('<editor_context>');
+    // The author's words apart from the editor context, so a long context never hides them.
+    expect(text).toContain(
+      'AUTHOR\'S REQUEST:\nChange the heading to Fresh bread daily.\n\nEDITOR CONTEXT THE APP SENT WITH IT:\n{"page":"Home"}'
+    );
+    expect(text).toContain('result of read_page: {"ok":true,"revision":2}');
     expect(text).toMatch(/\[1\] assistant\n {4}call read_page \{"pageId":"p_home"\}/);
     expect(text).toContain('[2] assistant says: Updating it.');
     expect(text).toContain('FINAL REPLY TO THE AUTHOR:\nDone.');
@@ -115,11 +120,31 @@ describe('the judge’s view of a run', () => {
     expect(text).not.toContain('"parameters"');
   });
 
-  it('names a trajectory by its messages and weights, so a verdict never follows it into another export', () => {
+  it('names a trajectory by all it trains on and all the judge is told, so a verdict never follows it into another export', () => {
     const t = trajectory('Say hi', []);
     expect(trajectoryDigest(t)).toBe(trajectoryDigest(structuredClone(t)));
-    const masked = { ...t, turns: t.turns.map((s) => ({ ...s, lossWeight: 0 as const })) };
-    expect(trajectoryDigest(masked)).not.toBe(trajectoryDigest(t));
+    // Where the recording lies is no part of it.
+    expect(trajectoryDigest({ ...t, meta: { ...t.meta, source: { file: 'moved.jsonl', firstLine: 3, lastLine: 9 } } })).toBe(
+      trajectoryDigest(t)
+    );
+    const changed: TrajectoryExample[] = [
+      { ...t, turns: t.turns.map((s) => ({ ...s, lossWeight: 0 as const })) },
+      { ...t, messages: t.messages.map((m, i) => (i === 1 ? { ...m, content: 'Say hello' } : m)) as WireMessage[] },
+      { ...t, meta: { ...t.meta, toolMode: 'selection' } },
+      { ...t, meta: { ...t.meta, conversationId: 'c_two' } },
+      { ...t, systems: ['Another student.'] },
+      { ...t, turns: t.turns.map((s) => ({ ...s, overrides: [{ index: 1, content: 'Say hi again' }] as never })) }
+    ];
+    for (const c of changed) expect(trajectoryDigest(c)).not.toBe(trajectoryDigest(t));
+  });
+
+  it('gives a rerun the author’s own words, never the editor context they were sent with', () => {
+    expect(runRequest(trajectory('Add a contact page.', []))).toBe('Add a contact page.');
+    expect(splitRequest('<editor_context>\n{"a":1}\n</editor_context>\n\nRequest:\nMake it blue.')).toEqual({
+      words: 'Make it blue.',
+      context: '{"a":1}'
+    });
+    expect(splitRequest('Plain words')).toEqual({ words: 'Plain words', context: '' });
   });
 });
 
@@ -144,6 +169,24 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ type: 'entry.create', draft: false }] }, result: ok }] }
     ]);
     expect(codedChecks(unclear)).toEqual([]);
+    // One post published and another kept a draft: the request asks for both, and the judge weighs it.
+    const both = trajectory('Publish the hours post and save the oven post as a draft.', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ draft: false }, { draft: true }] }, result: ok }] }
+    ]);
+    expect(codedChecks(both)).toEqual([]);
+    // A call with no result, or one that failed, published nothing.
+    const failedPublish = trajectory('Write a post about our new oven and keep it as a draft.', [
+      {
+        calls: [
+          {
+            name: 'apply_operations',
+            args: { operations: [{ draft: false }] },
+            result: { ok: false, error: { code: 'VALIDATION_FAILED' } }
+          }
+        ]
+      }
+    ]);
+    expect(codedChecks(failedPublish).filter((f) => f.severity === 'veto')).toEqual([]);
   });
 
   it('vetoes supplied copy that was not written as given, ignoring how it is stored', () => {
@@ -181,6 +224,16 @@ describe('checks made in code', () => {
       }
     ]);
     expect(codedChecks(rewritten)).toEqual([expect.objectContaining({ code: 'copy_fidelity', severity: 'veto' })]);
+    // Copy the author asked to have rewritten is not held to its words.
+    const shorten = trajectory(`Shorten this for the intro:\n${request.split('\n').slice(1).join('\n')}`, [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'Hand-made before dawn.' }] }, result: ok }] }
+    ]);
+    expect(codedChecks(shorten)).toEqual([]);
+    // Curly quotes are read as typed.
+    const curly = trajectory('Make the intro “We bake every loaf by hand before dawn” word for word.', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake every loaf by hand before dawn' }] }, result: ok }] }
+    ]);
+    expect(codedChecks(curly)).toEqual([]);
   });
 
   it('weighs only text set off as the author’s own, and never a run that wrote nothing', () => {
@@ -231,7 +284,10 @@ describe("the judge's answer", () => {
       hint: ''
     });
     expect(
-      parseVerdict('{"verdict":"rerun","issues":[{"code":"invented_fact","step":1,"note":"made-up price"}],"hint":"Ask for prices."}', 2)
+      parseVerdict(
+        '{"verdict":"rerun","issues":[{"code":"invented_fact","step":1,"note":"made-up price"}],"wasted_steps":[],"hint":"Ask for prices."}',
+        2
+      )
     ).toMatchObject({
       verdict: 'rerun',
       issues: [{ code: 'invented_fact', step: 1 }],
@@ -239,8 +295,16 @@ describe("the judge's answer", () => {
     });
     expect(parseVerdict('', 3)).toHaveProperty('error');
     expect(parseVerdict('{"verdict":"maybe"}', 3)).toHaveProperty('error');
-    expect(parseVerdict('{"verdict":"keep","wasted_steps":[4]}', 3)).toHaveProperty('error');
-    expect(parseVerdict('{"verdict":"keep","issues":[{"code":"rude","step":1}]}', 3)).toHaveProperty('error');
+    expect(parseVerdict('{"verdict":"keep","issues":[],"wasted_steps":[4],"hint":""}', 3)).toHaveProperty('error');
+    expect(parseVerdict('{"verdict":"keep","issues":[{"code":"invented_fact","step":9}],"wasted_steps":[],"hint":""}', 3)).toHaveProperty(
+      'error'
+    );
+    expect(parseVerdict('{"verdict":"keep","issues":[{"code":"rude","step":1}],"wasted_steps":[],"hint":""}', 3)).toHaveProperty('error');
+    // An answer that leaves out what the rubric asks for is no verdict.
+    expect(parseVerdict('{"verdict":"keep"}', 3)).toHaveProperty('error');
+    // What the reply says is never quoted back, so it never reaches a log.
+    const quoted = parseVerdict('{"verdict":"SECRET-sk-123","issues":[],"wasted_steps":[],"hint":""}', 3);
+    expect(JSON.stringify(quoted)).not.toContain('SECRET');
   });
 
   it('is overruled by a veto from the checks, and never leaves a kept run with nothing to train', () => {
@@ -249,6 +313,17 @@ describe("the judge's answer", () => {
     expect(combineVerdict(t, keep, veto)).toEqual({ final: 'rerun', mask: [], hint: 'Copy missing.' });
     expect(combineVerdict(t, { ...keep, wastedSteps: [1] }, [])).toEqual({ final: 'keep', mask: [1], hint: '' });
     expect(combineVerdict(t, { ...keep, wastedSteps: [1, 2] }, [])).toMatchObject({ final: 'drop' });
+    // A keep that names an issue the rubric rules out is no keep.
+    expect(combineVerdict(t, { ...keep, issues: [{ code: 'invented_fact', step: 1, note: 'A made-up price.' }] }, [])).toMatchObject({
+      final: 'rerun',
+      hint: expect.stringContaining('made-up price')
+    });
+    expect(combineVerdict(t, { ...keep, issues: [{ code: 'weak_result', step: null, note: 'Plain.' }] }, [])).toMatchObject({
+      final: 'keep'
+    });
+    // A step already trained with no weight is never masked again, and leaves the rest to train.
+    const recovered = { ...t, turns: t.turns.map((s, i) => (i === 0 ? { ...s, lossWeight: 0 as const } : s)) };
+    expect(combineVerdict(recovered, { ...keep, wastedSteps: [1] }, [])).toEqual({ final: 'keep', mask: [], hint: '' });
     expect(combineVerdict(t, { ...keep, verdict: 'rerun', hint: 'Read first.' }, [])).toEqual({
       final: 'rerun',
       mask: [],
@@ -258,7 +333,8 @@ describe("the judge's answer", () => {
 });
 
 describe('the export, judged', () => {
-  const example = (runId: string, requestIndex: number) => ({ meta: { runId, requestIndex } }) as unknown as StudentExample;
+  const example = (runId: string, requestIndex: number, conversationId = 'c_one') =>
+    ({ meta: { conversationId, runId, requestIndex } }) as unknown as StudentExample;
   const verdict = (t: TrajectoryExample, over: Partial<VerdictRecord> = {}): VerdictRecord => ({
     v: JUDGE_RUBRIC_VERSION,
     runId: t.meta.runId,
@@ -282,22 +358,45 @@ describe('the export, judged', () => {
     const result = {
       trajectories: [kept, again, stale, unjudged],
       examples: ['r_kept', 'r_again', 'r_stale', 'r_unjudged', 'r_alone'].flatMap((id) => [example(id, 1), example(id, 2)]),
-      routerExamples: [{ meta: { runId: 'r_kept' } }, { meta: { runId: 'r_again' } }],
+      routerExamples: [{ meta: { conversationId: 'c_one', runId: 'r_kept' } }, { meta: { conversationId: 'c_one', runId: 'r_again' } }],
       report: {}
     } as unknown as ExportResult;
     const out = applyVerdicts(result, [
-      verdict(kept, { mask: [1] }),
-      verdict(again, { final: 'rerun', hint: 'Ask first.' }),
+      verdict(kept, { model: { ...keep, wastedSteps: [1] }, mask: [1] }),
+      verdict(again, { model: { ...keep, verdict: 'rerun', hint: 'Ask first.' }, final: 'rerun', hint: 'Ask first.' }),
       verdict(stale, { digest: 'sha256:other' })
     ]);
     expect(out.trajectories.map((t) => [t.meta.runId, t.turns.map((s) => s.lossWeight), t.meta.masked])).toEqual([['r_kept', [0, 1], 1]]);
     expect(out.examples.map((e) => `${e.meta.runId}:${e.meta.requestIndex}`)).toEqual(['r_kept:2']);
     // A router example labels the whole run's tools: none for a run with a step left untrained.
     expect(out.routerExamples).toEqual([]);
-    expect(out.reruns).toEqual([
-      { runId: 'r_again', conversationId: 'c_one', request: expect.stringContaining('Two'), hint: 'Ask first.' }
-    ]);
+    expect(out.reruns).toEqual([{ runId: 'r_again', conversationId: 'c_one', request: 'Two', hint: 'Ask first.' }]);
     expect(out.summary).toEqual({ runs: 4, kept: 1, rerun: 1, dropped: 0, unjudged: 1, stale: 1, maskedSteps: 1, withoutTrajectory: 1 });
+  });
+
+  it('holds a verdict to its own conversation, and decides from what the judge said rather than the file’s decision', () => {
+    const steps: Step[] = [{ calls: [{ name: 'read_page', args: {}, result: ok }] }];
+    const mine = trajectory('One', steps, 'Done.', 'r_same');
+    const theirs = { ...trajectory('Other', steps, 'Done.', 'r_same'), meta: { ...mine.meta, conversationId: 'c_two' } };
+    const result = {
+      trajectories: [mine, theirs],
+      examples: [example('r_same', 1), example('r_same', 2), example('r_same', 1, 'c_two'), example('r_same', 2, 'c_two')],
+      routerExamples: [{ meta: { conversationId: 'c_one', runId: 'r_same' } }, { meta: { conversationId: 'c_two', runId: 'r_same' } }],
+      report: {}
+    } as unknown as ExportResult;
+    const out = applyVerdicts(result, [verdict(mine)]);
+    expect(out.trajectories.map((t) => t.meta.conversationId)).toEqual(['c_one']);
+    expect(out.examples.map((e) => e.meta.conversationId)).toEqual(['c_one', 'c_one']);
+    expect(out.routerExamples.map((r) => r.meta.conversationId)).toEqual(['c_one']);
+    // A file that says keep where the judge said rerun keeps nothing.
+    const edited = applyVerdicts(result, [verdict(mine, { model: { ...keep, verdict: 'rerun', hint: 'Ask.' }, final: 'keep' })]);
+    expect(edited.trajectories).toEqual([]);
+    expect(edited.summary.rerun).toBe(1);
+    // The latest verdict on the very trajectory counts.
+    const later = applyVerdicts(result, [verdict(mine), verdict(mine, { model: { ...keep, verdict: 'drop' } })]);
+    expect(later.trajectories).toEqual([]);
+    // A verdict under another rubric is stale.
+    expect(applyVerdicts(result, [verdict(mine, { v: JUDGE_RUBRIC_VERSION - 1 })]).summary.stale).toBe(1);
   });
 });
 
@@ -379,11 +478,39 @@ describe('judging an export', () => {
     expect(calls).toBe(3);
   });
 
-  it('drops a line a stopped run left cut off before adding to the file', async () => {
+  it('drops a line a stopped run left cut off, and ends the file with a line break, before adding to it', async () => {
+    const row = (id: string) => `{"runId":"${id}","conversationId":"c","digest":"d","mask":[]}`;
     const file = join(scratch(), 'verdicts.jsonl');
-    writeFileSync(file, '{"runId":"r_a","digest":"d","mask":[]}\n{"runId":"r_b","dig');
-    expect((await readExistingVerdicts(file)).map((v) => v.runId)).toEqual(['r_a']);
-    expect(readFileSync(file, 'utf8')).toBe('{"runId":"r_a","digest":"d","mask":[]}\n');
+    writeFileSync(file, `${row('r_a')}\n${row('r_b')}\n{"runId":"r_c","dig`);
+    expect((await readExistingVerdicts(file)).map((v) => v.runId)).toEqual(['r_a', 'r_b']);
+    expect(readFileSync(file, 'utf8')).toBe(`${row('r_a')}\n${row('r_b')}\n`);
+    // Stopped after a whole record but before its line break: the next one appended starts a line of its own.
+    writeFileSync(file, `${row('r_a')}\n${row('r_b')}`);
+    expect((await readExistingVerdicts(file)).map((v) => v.runId)).toEqual(['r_a', 'r_b']);
+    expect(readFileSync(file, 'utf8')).toBe(`${row('r_a')}\n${row('r_b')}\n`);
+  });
+
+  it('stops asking about any run once the judge refuses its key or model', async () => {
+    const runs = ['r_a', 'r_b', 'r_c'].map((id) => trajectory('Say hi', [], 'Hi.', id));
+    const logged: string[] = [];
+    let calls = 0;
+    const summary = await judgeRuns(runs, [], {
+      endpoint,
+      concurrency: 1,
+      signal: new AbortController().signal,
+      write: async () => undefined,
+      log: (m) => void logged.push(m),
+      fetch: (async () => {
+        calls++;
+        return reply('{"error":"bad key fw-test-key"}', 401);
+      }) as typeof globalThis.fetch,
+      sleep: async () => undefined
+    });
+    expect(calls).toBe(1);
+    expect(summary).toMatchObject({ judged: 0, pending: 3 });
+    expect(logged.join('\n')).toContain('401');
+    // Neither the key nor what the host answered is logged.
+    expect(logged.join('\n')).not.toContain('fw-test-key');
   });
 
   it('reads its command line', () => {
@@ -391,5 +518,6 @@ describe('judging an export', () => {
     expect(parseJudgeArgs(['--out=v.jsonl', '--concurrency', '8', 'export'])).toEqual({ input: 'export', out: 'v.jsonl', concurrency: 8 });
     expect(parseJudgeArgs(['export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '0', 'export'])).toHaveProperty('error');
+    expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '33', 'export'])).toHaveProperty('error');
   });
 });

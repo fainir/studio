@@ -587,6 +587,27 @@ describe('hosted teacher export (#4922)', () => {
     expect(r.report.rejectedBy).toMatchObject({ unapproved_teacher: 3 });
   });
 
+  it('keeps no run whose teacher stamp names an open model the request was not sent to', () => {
+    const rec = new Recording('c_stamp');
+    const run = rec.run('run_stamp', 'Say hello.');
+    run.turn({ step: 1, items: [{ kind: 'user', text: 'Say hello.' }], reply: { text: 'Hello.' } });
+    run.end();
+    expect(exportTeacher([{ file: 'stamp.jsonl', jsonl: rec.jsonl }]).examples).toHaveLength(1);
+    for (const sent of [{ provider: 'openai' }, { model: 'gpt-6.2-sol' }, { requestModel: 'gpt-6.2-sol' }]) {
+      const lines = rec.lines.map((l) => {
+        const r = JSON.parse(l);
+        if (r.type !== 'request') return l;
+        if (sent.provider) r.provider = sent.provider;
+        if (sent.model) r.model = sent.model;
+        if (sent.requestModel) r.request.model = sent.requestModel;
+        return JSON.stringify(r);
+      });
+      const r = exportTeacher([{ file: 'stamp.jsonl', jsonl: lines.join('\n') }]);
+      expect(r.examples, JSON.stringify(sent)).toEqual([]);
+      expect(r.report.rejectedBy).toMatchObject({ unapproved_teacher: 1 });
+    }
+  });
+
   it('rejects a source patch that applied but did not build, and marks the turns that repaired it', () => {
     const rec = new Recording('c_compile');
     compileRun(rec, true);

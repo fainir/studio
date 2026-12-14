@@ -1533,7 +1533,7 @@ async function describerFacts() {
   const endpoint = s.routing === 'fixed' && s.provider === 'local' ? await localEndpoint(s) : null;
   return {
     facts: {
-      on: aiFeaturesOn && s.enabled,
+      on: aiFeaturesOn && s.enabled && !teacherRecipient(),
       routing: s.routing,
       provider: s.provider,
       frontier: s.frontier,
@@ -1582,7 +1582,8 @@ const disclosedTries = new Map<string, { tries: Describer[]; server: string | nu
  * chosen from one reading of Settings, as chat would reach it, and only a small copy of the picture is sent.
  */
 const imageDescriber = createImageDescriber({
-  aiOn: () => aiFeaturesOn,
+  // A teacher launch describes no picture: only its teacher may answer anything in it, and the students take no pictures.
+  aiOn: () => aiFeaturesOn && !teacherRecipient(),
   facts: describerFacts,
   device: () => onDeviceModels.describer(),
   key: async (provider) => (await getKey(provider))?.key ?? null,
@@ -1608,7 +1609,7 @@ const imageDescriber = createImageDescriber({
  * features are on, and only for the project open now.
  */
 const autoAlt = createAutoAlt({
-  route: () => (aiFeaturesOn ? savedAutoAlt() : null),
+  route: () => (aiFeaturesOn && !teacherRecipient() ? savedAutoAlt() : null),
   choose: () => imageDescriber.choose(),
   describe: (target, route, signal, current) =>
     imageDescriber.describe(target, { route, signal, current: () => !controller.quitting && current() })
