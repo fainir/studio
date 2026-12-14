@@ -23,7 +23,7 @@ import {
 } from '@shared/html-reader';
 import {
   MAX_LAYOUT_WIDGETS,
-  pageBuilderParts,
+  pageBuilderLayout,
   unsupportedWidgets,
   widgetHtml,
   widgetName,
@@ -33,6 +33,7 @@ import {
   type SoPicture
 } from './siteorigin';
 import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName } from './elementor';
+import { layoutCopyDiffers } from './layout-copy';
 import { BLOCK_EDITOR, gutenbergParts, gutenbergSections, postListCount, withoutListMessages } from './gutenberg';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
@@ -1316,6 +1317,8 @@ export async function wordpressSource(
         notes: string[];
         /** Its layout hides on every screen size what its content's plain copy shows (#6166): its teaser is never read. */
         hides?: true;
+        /** Why it is held back as a draft: its text and its layout differ, and the source can't say which shows (#6319). */
+        draftReason?: string;
       }
     | { failed: string } => {
     const report = emptyReport();
@@ -1383,12 +1386,25 @@ export async function wordpressSource(
     let hides = false;
     // Its lists of the site's posts that came as Posts sections.
     let listed = 0;
+    // A layout a page builder keeps apart from its text shows in the text's place only while the site runs the builder
+    // (#6319), as its database says. Never once its text holds a layout of its own written since: Beaver Builder's, or,
+    // when the source doesn't say what the site runs, the block editor's, which neither builder writes its copy in.
+    const ownLayout = /<!--\s*wp:fl-builder\/layout\b/i.test(content);
+    const shown = (b: keyof NonNullable<WordPressSite['pageBuilders']>) =>
+      !ownLayout && (site.pageBuilders ? site.pageBuilders[b] : !blocks);
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
-    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage);
+    const elementor = shown('elementor')
+      ? elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage)
+      : null;
     let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
+    /** Where its layout says what its text doesn't, when the source can't say which of them WordPress shows. */
+    let differs: ReturnType<typeof layoutCopyDiffers> = null;
     try {
-      const pageBuilder = elementor === null ? pageBuilderParts(content, meta('panels_data')) : null;
+      const fromPanels = elementor === null ? pageBuilderLayout(content, shown('pageBuilder') ? meta('panels_data') : undefined) : null;
+      const pageBuilder = fromPanels?.parts ?? null;
+      const apart = Array.isArray(elementor) ? elementor : fromPanels?.apart ? fromPanels.parts : null;
+      if (apart && !site.pageBuilders) differs = layoutCopyDiffers(apart, content);
       // A page's block-editor layouts (#3874): around a Page Builder layout in it, in the text Page Builder leaves.
       // Never on one with footnotes, which its text shows once, under the text that numbers them: read whole, as before.
       const blockEditor =
@@ -1403,6 +1419,7 @@ export async function wordpressSource(
         links.add(href, 'was dropped with its Elementor container: nothing in it can hold the link.');
       // A layout that shows nothing, its dropped links now named, reads its content as an empty one does.
       if (parts?.every((p) => 'widgets' in p && !p.widgets.length && !p.hidden && p.unkeptLinks)) parts = null;
+      if (!parts) differs = null;
       if (!parts) {
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {
@@ -1596,9 +1613,16 @@ export async function wordpressSource(
               : `a Posts section can’t list the posts ${unlisted === 1 ? 'it' : 'they'} chose.`
         }`
       );
+    // A layout its text says something else than, where the source can't say which of them the old site shows (#6319):
+    // the layout is brought, held back for its author to compare the two and choose.
+    if (differs)
+      layoutNotes.push(
+        `Its text and its ${builder} layout differ, and the ${readFrom === 'dump' ? 'database' : readFrom === 'backup' ? 'backup' : 'export'} doesn’t say whether the site still runs ${builder}, which shows the layout in place of the text. The layout was brought: check which one the old site shows before publishing. The layout has “${differs.layout}”, where its text has “${differs.text}”.`
+      );
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
     return {
       body,
+      ...(differs ? { draftReason: `its text and its ${builder} layout differ` } : {}),
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
       shortcodes: [...report.shortcodes],
@@ -1744,8 +1768,16 @@ export async function wordpressSource(
       date,
       ...postTypeOf(item),
       ...(postIn ? { language: postIn } : {}),
-      draft: status.draft || !date,
-      ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
+      draft: status.draft || !date || !!read.draftReason,
+      ...(status.reason
+        ? { draftReason: status.reason }
+        : status.draft
+          ? {}
+          : !date
+            ? { draftReason: 'it has no publication date' }
+            : read.draftReason
+              ? { draftReason: read.draftReason }
+              : {}),
       ...(status.live ? { wasLive: true as const } : {}),
       ...credit(login),
       ...(() => {
@@ -1825,14 +1857,18 @@ export async function wordpressSource(
       title,
       slug: decodeSlug(item.slug.slice(0, 400)),
       // Text that could not be read is never published empty, nor a page of the shop: the author checks the page first.
-      draft: status.draft || failed || !!store,
+      draft: status.draft || failed || !!store || !!read.draftReason,
       ...(status.reason
         ? { draftReason: status.reason }
         : failed
           ? { draftReason: 'its text could not be read' }
-          : store && !status.draft
-            ? { draftReason: storeDraftReason(store) }
-            : {}),
+          : status.draft
+            ? {}
+            : store
+              ? { draftReason: storeDraftReason(store) }
+              : read.draftReason
+                ? { draftReason: read.draftReason }
+                : {}),
       ...(store ? { store: { page: store, ...(storeUrl ? { url: storeUrl } : {}) } } : {}),
       body: failed ? [] : read.body,
       ...(!failed && read.widgets ? { widgets: read.widgets, ...(read.builder ? { builder: read.builder } : {}) } : {}),
@@ -2118,6 +2154,7 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
       return sizes !== undefined ? { elementorDevices: sizes } : {};
     })(),
     ...(site.seoPlugin ? { seoPlugin: site.seoPlugin } : {}),
+    ...(site.pageBuilders ? { pageBuilders: { ...site.pageBuilders } } : {}),
     ...(site.aioseoUnread ? { aioseoUnread: true as const } : {}),
     terms: site.terms
       .filter(

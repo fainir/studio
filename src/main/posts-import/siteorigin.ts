@@ -707,16 +707,25 @@ export function shortcodeParts(content: string): SoPart[] | null {
  * `[siteorigin_widget]` shortcodes are.
  */
 export function pageBuilderParts(content: string, panelsMeta: string | undefined): SoPart[] | null {
+  return pageBuilderLayout(content, panelsMeta)?.parts ?? null;
+}
+
+/**
+ * pageBuilderParts, and whether they are the layout its `panels_data` keeps apart from its text (`apart`), which the
+ * text is only the copy Page Builder wrote of (#6319).
+ */
+export function pageBuilderLayout(content: string, panelsMeta: string | undefined): { parts: SoPart[]; apart: boolean } | null {
   const blocks = layoutBlockParts(content);
   // A block-editor post may hold a widget's shortcode between its blocks too.
-  if (blocks) return blocks.flatMap((p) => ('html' in p ? (shortcodeParts(p.html) ?? [p]) : [p]));
+  if (blocks) return { parts: blocks.flatMap((p) => ('html' in p ? (shortcodeParts(p.html) ?? [p]) : [p])), apart: false };
   const meta = panelsMeta ? panelsMetaLayout(panelsMeta) : null;
   // A layout with nothing it can bring (all of it past the most a layout brings) leaves the text Page Builder wrote.
-  if (Array.isArray(meta) && meta.some((w) => w.kind !== 'more')) return [{ widgets: meta }];
+  if (Array.isArray(meta) && meta.some((w) => w.kind !== 'more')) return { parts: [{ widgets: meta }], apart: true };
   const shortcodes = shortcodeParts(content);
   // A layout that can't be read leaves the text Page Builder wrote from it, said to be incomplete.
-  if (meta === 'damaged') return [...(shortcodes ?? (content.trim() ? [{ html: content }] : [])), { widgets: [], damaged: true }];
-  return shortcodes;
+  if (meta === 'damaged')
+    return { parts: [...(shortcodes ?? (content.trim() ? [{ html: content }] : [])), { widgets: [], damaged: true }], apart: false };
+  return shortcodes ? { parts: shortcodes, apart: false } : null;
 }
 
 // ---------------------------------------------------------------------------

@@ -844,11 +844,14 @@ function assemble(
       )
     ].join();
   const activeSeo = [...new Set(SEO_PLUGIN_FOLDERS.filter(([folder]) => runs(folder)).map(([, id]) => id))];
+  // A list that can't be read whole says nothing of what the site runs.
+  const listUnread =
+    (!!option('active_plugins') && !(listed && typeof listed === 'object')) ||
+    (!!listed && typeof listed === 'object' && fromDump.length !== Object.keys(listed).length);
   const seoUnsure =
     networked ||
     (runs('wordpress-seo-premium/') && !runs('wordpress-seo/')) ||
-    (!!option('active_plugins') && !(listed && typeof listed === 'object')) ||
-    (!!listed && typeof listed === 'object' && fromDump.length !== Object.keys(listed).length) ||
+    listUnread ||
     (!left && active.plugins !== undefined && seoOf(active.plugins) !== seoOf(fromDump));
   const seoPlugin = !seoUnsure && activeSeo.length === 1 ? activeSeo[0] : undefined;
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network, addresses.uploads);
@@ -999,6 +1002,12 @@ function assemble(
   // Each by its plugin's own file, whatever folder it was installed in (`acf-pro/acf.php`).
   const running = (file: string) =>
     [...activePlugins, ...(kept.networkPlugins.get(siteNetwork) ?? [])].some((p) => p.trim().split('/').pop() === file);
+  // Whether it runs the page builders whose layouts show in place of an item's text (#6319): only from a list that names
+  // what it runs, and for a network's site its network's list too. A list left empty may be one a backup blanked.
+  const pageBuilders =
+    activePlugins.length && !listUnread && (!networked || kept.networkPlugins.has(siteNetwork))
+      ? { elementor: running('elementor.php'), pageBuilder: running('siteorigin-panels.php') }
+      : undefined;
   const registered = registeredTaxonomies(
     running('acf.php') ? items : [],
     running('custom-post-type-ui.php') ? option('cptui_taxonomies') : undefined
@@ -1038,7 +1047,8 @@ function assemble(
       folders: uploads.folders,
       ...(network ? { network: { id: network.id, main: network.main } } : {})
     },
-    ...(seoPlugin ? { seoPlugin } : {})
+    ...(seoPlugin ? { seoPlugin } : {}),
+    ...(pageBuilders ? { pageBuilders } : {})
   };
 }
 

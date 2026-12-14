@@ -220,6 +220,12 @@ export interface WordPressSite {
    * shows, whatever another plugin left behind in the posts' meta. Absent when the source doesn't say, or names none or several.
    */
   seoPlugin?: WordpressSeoPlugin;
+  /**
+   * Whether the site runs Elementor and SiteOrigin Page Builder, when its database says (#6319). Each keeps an item's
+   * layout apart from its text and shows it in the text's place only while it runs: one turned off leaves its layouts
+   * behind, and WordPress shows the text. Absent when the source doesn't say.
+   */
+  pageBuilders?: { elementor: boolean; pageBuilder: boolean };
 }
 
 /**
