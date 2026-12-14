@@ -81,12 +81,16 @@ export interface NumberSpan {
   contact: Contact | null;
 }
 
+/** A date written with digits ("2026-12-14", "14.12.2026", "14/12/26"), which reads as a run of digits but is no number. */
+const DATE = /^(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}[-./]\d{1,2}[-./](?:\d{4}|\d{2}))$/;
+
 /**
- * The numbers words show among other words ("Call +49 30/1234567 today"): each run of at least seven digits, without
- * the spaces, stops and unmatched brackets around it, and two numbers around a slash as two. A run with more digits
- * than a number has is still listed, with no contact, so words that show it never count as showing one number.
+ * The numbers words show among other words ("Call +49 30/1234567 today"): each run of at least `minDigits` digits (seven,
+ * unless a shorter number is looked for), without the spaces, stops and brackets around it, and two numbers around a
+ * slash as two. A date is words. A run with more digits than a number has is still listed, with no contact, so words
+ * that show it never count as showing one number.
  */
-export function numbersInText(text: unknown): NumberSpan[] {
+export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan[] {
   if (typeof text !== 'string') return [];
   const out: NumberSpan[] = [];
   const add = (start: number, raw: string) => {
@@ -101,10 +105,14 @@ export function numbersInText(text: unknown): NumberSpan[] {
       const close = (run.match(/\)/g) ?? []).length;
       if (close > open && raw[b - 1] === ')') b--;
       else if (open > close && raw[a] === '(') a++;
-      else break;
+      // Brackets around the whole number ("(+49 30/1234567)") are the words', not the number's.
+      else if (raw[a] === '(' && raw[b - 1] === ')' && open === 1 && close === 1) {
+        a++;
+        b--;
+      } else break;
     }
     const t = raw.slice(a, b);
-    if (digitCount(t) < MIN_DIGITS) return;
+    if (digitCount(t) < minDigits || DATE.test(t)) return;
     out.push({ start: start + a, end: start + b, text: t, contact: phone(t) });
   };
   for (const m of text.matchAll(NUMBER_RUN)) {
@@ -247,12 +255,9 @@ export function contactMismatch(
   // A call button's words around a number ("Call +27 21 555 0150"): a mismatch when no number they show is the one the
   // link dials. Only words showing one number say which the link should dial instead.
   if (opens.kind !== 'tel') return null;
-  const numbers = numbersInText(text).filter((n): n is NumberSpan & { contact: Contact } => !!n.contact);
-  if (!numbers.length || numbers.some((n) => sameContact(n.contact, opens) || extendsLink(n.contact, opens))) return null;
-  return {
-    kind: 'tel',
-    shown: String(text).trim(),
-    opens: opened,
-    repair: numbers.length === 1 ? linkTo(numbers[0].contact, link as LinkValue) : null
-  };
+  const numbers = numbersInText(text);
+  if (!numbers.length || numbers.some((n) => n.contact && (sameContact(n.contact, opens) || extendsLink(n.contact, opens)))) return null;
+  // A run too long to be one number ("021 555 0142 082 555 0199") is still numbers the link doesn't dial.
+  const only = numbers.length === 1 ? numbers[0].contact : null;
+  return { kind: 'tel', shown: String(text).trim(), opens: opened, repair: only ? linkTo(only, link as LinkValue) : null };
 }

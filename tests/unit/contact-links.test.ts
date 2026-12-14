@@ -244,8 +244,21 @@ describe('numbers among a button’s words (#6075)', () => {
     ]);
     // Too many digits for one number: still a number-like run, which no link can be matched to.
     expect(shown('Call 021 555 0142 082 555 0199')).toEqual([['021 555 0142 082 555 0199', null]]);
-    // Short codes, rooms and times are words.
-    for (const t of ['Call reception', 'Call room 12', 'Open 9 – 5', 'Dial 911', 'Booking ref A1234567']) expect(shown(t), t).toEqual([]);
+    // A bracket the number never closes stays with the words.
+    expect(shown('Call (021 555 0142, any time')).toEqual([['021 555 0142', '0215550142']]);
+    // Short codes, rooms, times and dates are words.
+    for (const t of [
+      'Call reception',
+      'Call room 12',
+      'Open 9 – 5',
+      'Dial 911',
+      'Booking ref A1234567',
+      'Open from 2026-12-14',
+      'Since 14.12.2026'
+    ])
+      expect(shown(t), t).toEqual([]);
+    // A shorter number is found when it is looked for.
+    expect(numbersInText('Call 116117', 6).map((n) => n.text)).toEqual(['116117']);
   });
 
   it('flags a call button whose words show a number it does not dial, with a repair only for one number', () => {
@@ -256,8 +269,13 @@ describe('numbers among a button’s words (#6075)', () => {
       repair: tel('+49301234567')
     });
     expect(contactMismatch('Call +49 30/12345678 or +49 30/1234567', tel('+27215550150'))).toMatchObject({ repair: null });
+    // A run too long to be one number is numbers the link doesn't dial, and none of them can be chosen.
+    expect(contactMismatch('Call 021 555 0142 082 555 0199', tel('+27215550150'))).toMatchObject({ repair: null });
+    expect(contactMismatch('Call 021 555 0142 082 555 0199 or 021 555 0100', tel('+27215550150'))).toMatchObject({ repair: null });
     for (const [text, link] of [
       ['Call +27 21 555 0150', tel('+27215550150')],
+      ['Call +49 30/1234567 or +49 30/12345678', tel('+49301234567')],
+      ['Call reception after 2026-12-14', tel('+27215550150')],
       ['Call 021 555 0150 today', tel('+27215550150')],
       ['Call +49 30/12345678 or +49 30/1234567', tel('+49301234567')],
       ['Call room 12', tel('+27215550150')],
@@ -370,6 +388,15 @@ describe('contact details keep their link with the visible address or number', (
       ])
     );
     expect(propLinkPairs(managed)).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    // One text shown with two destinations belongs to neither, unless every pair is asked for.
+    const twice = managedDesign(shipped, (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.link('one', prop('actionLink'), prop('actionLabel'), 'primary', { name: 'One' }),
+        b.link('two', prop('actionLink'), prop('heading'), 'primary', { name: 'Two' })
+      ])
+    );
+    expect(propLinkPairs(twice)).toEqual([]);
+    expect(propLinkPairs(twice, { every: true })).toHaveLength(2);
     expect(propLinkPairs(fresh().components[details(s).definitionId])).toEqual([]);
     const code = (source: string) => ({ ...shipped, source }) as ComponentDefinition;
     const marked = `<SoLink link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`;
@@ -378,6 +405,8 @@ describe('contact details keep their link with the visible address or number', (
     for (const source of [
       `<SoLink link={actionLink} data-so-text={so_text?.('heading')}>{actionLabel}</SoLink>`,
       `{@const actionLabel = 'Call'}${marked}`,
+      `{@const actionLink = { type: 'tel', target: '1' }}${marked}`,
+      `{#snippet button(actionLabel)}${marked}{/snippet}`,
       `<SoLink href="/x" link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
     ])
       expect(propLinkPairs(code(source)), source).toEqual([]);

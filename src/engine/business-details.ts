@@ -143,8 +143,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  */
 function numberIn(text: unknown, link: unknown, value: string): { start: number; end: number } | null {
   if (typeof text !== 'string' || !isLink(link) || !opens('telephone', link, value)) return null;
-  const numbers = numbersInText(text);
-  return numbers.length === 1 && numbers[0].contact && dials(numbers[0].text) === dials(value) ? numbers[0] : null;
+  // A short number the site may have (116117) is looked for at its own length; shorter runs than three digits are words.
+  const numbers = numbersInText(text, Math.max(3, Math.min(7, dials(value).replace(/\D/g, '').length)));
+  return numbers.length === 1 && dials(numbers[0].text) === dials(value) ? numbers[0] : null;
 }
 
 /** Whether `value`, a text or a link, shows `detail` as `as`; a text with a link beside it may show a number among its words. */
@@ -195,8 +196,9 @@ interface Spot {
   field?: string;
   kind: 'text' | 'link';
   value: unknown;
-  /** For a text a link shows as its words (a call button's label), the link's value. */
+  /** For a text a link shows as its words (a call button's label), the link's value, and where the link is. */
   link?: unknown;
+  linkAt?: { key: string; prop: string; itemId?: string; field?: string };
   /** The most characters it holds. */
   max: number;
   label: string;
@@ -459,6 +461,9 @@ function visitNode(
   const map = isMap(def);
   // A button's words and its destination, each a property of the design's own or two fields of a list's item.
   const linkOf = new Map(propLinkPairs(def).map((p) => [p.text, p.link]));
+  /** The pairs' text to link, leaving out a text shown with two links, which belongs to neither. */
+  const linksOf = (pairs: Array<{ text: string; link: string }>) =>
+    new Map(pairs.filter((p) => pairs.filter((q) => q.text === p.text).length === 1).map((p) => [p.text, p.link]));
   const shownAt = (prop: string) => {
     const schema = def.properties[prop];
     return Object.hasOwn(node.props, prop) && node.props[prop] !== undefined ? node.props[prop] : schema?.default;
@@ -473,7 +478,7 @@ function visitNode(
         prop,
         kind: kindOf(schema),
         value: own === undefined ? schema.default : own,
-        ...(paired !== undefined && !toForm(paired) ? { link: shownAt(paired) } : {}),
+        ...(paired !== undefined && !toForm(paired) ? { link: shownAt(paired), linkAt: { key: paired, prop: paired } } : {}),
         max: maxOf(schema),
         label: schema.label
       });
@@ -484,16 +489,20 @@ function visitNode(
       // An object handed in from the design around it is that design's to change.
       if (!isRecord(value) || isBinding(value)) continue;
       const base = isRecord(schema.default) ? schema.default : {};
+      const fieldLinkOf = linksOf(propLinkPairs(def, { object: prop }));
+      const shownField = (field: string) =>
+        Object.hasOwn(value, field) ? value[field] : Object.hasOwn(base, field) ? base[field] : schema.fields[field]?.default;
       let copy: Record<string, unknown> | null = null;
       for (const [field, f] of Object.entries(schema.fields)) {
         if (!textOrLink(f)) continue;
-        const shown = Object.hasOwn(value, field) ? value[field] : Object.hasOwn(base, field) ? base[field] : f.default;
+        const paired = fieldLinkOf.get(field);
         const next = visit({
           key: `${prop}.${field}`,
           prop,
           field,
           kind: kindOf(f),
-          value: shown,
+          value: shownField(field),
+          ...(paired !== undefined ? { link: shownField(paired), linkAt: { key: `${prop}.${paired}`, prop, field: paired } } : {}),
           max: maxOf(f),
           label: `${schema.label} → ${f.label}`
         });
@@ -509,7 +518,7 @@ function visitNode(
           ? (schema.default as ListItem[])
           : null;
       if (!items) continue;
-      const itemLinkOf = new Map(itemLinkPairs(def, prop).map((p) => [p.text, p.link]));
+      const itemLinkOf = linksOf(itemLinkPairs(def, prop));
       let copy: ListItem[] | null = null;
       items.forEach((item, i) => {
         if (!isRecord(item)) return;
@@ -524,7 +533,10 @@ function visitNode(
             kind: kindOf(f),
             value: Object.hasOwn(item, field) ? item[field] : f.default,
             ...(paired !== undefined
-              ? { link: Object.hasOwn(item, paired) ? item[paired] : (schema.fields[paired]?.default as unknown) }
+              ? {
+                  link: Object.hasOwn(item, paired) ? item[paired] : (schema.fields[paired]?.default as unknown),
+                  linkAt: { key: itemPath(prop, item.id, paired), prop, itemId: item.id, field: paired }
+                }
               : {}),
             max: maxOf(f),
             label: `${schema.label} → ${f.label}`
@@ -628,12 +640,15 @@ function planSwaps(
       continue;
     }
     const refused: { problem?: string } = {};
+    // A link kept as the author's holds the words beside it: they follow the site's number only with their link.
+    const keptLinks = new Set(kept);
     const writes = visitNode(
       state,
       owner,
       node,
-      (spot) => {
+      (found) => {
         if (refused.problem) return undefined;
+        const spot = found.linkAt && keptLinks.has(keepKey('telephone', found.linkAt.key)) ? { ...found, link: undefined } : found;
         for (const s of swaps) {
           if (spot.kind === 'link' && !linkable(s.detail)) continue;
           const k = keepKey(s.detail, spot.key);
@@ -773,7 +788,7 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
     keepOwn: false
   }));
   if (!all.length) return;
-  const own = (spot: Spot) => {
+  const own = (spot: Pick<Spot, 'prop' | 'itemId' | 'field'>) => {
     if (!Object.hasOwn(given, spot.prop)) return false;
     const v = given[spot.prop];
     return spot.itemId !== undefined || spot.field === undefined || !isRecord(v) || Object.hasOwn(v, spot.field);
@@ -785,8 +800,10 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
       state,
       owner,
       node,
-      (spot) => {
-        if (own(spot)) return undefined;
+      (found) => {
+        if (own(found)) return undefined;
+        // Words beside a link the insert gives keep their number, as the link keeps its own.
+        const spot = found.linkAt && own(found.linkAt) ? { ...found, link: undefined } : found;
         for (const s of swaps) {
           if (spot.kind === 'link' && !linkable(s.detail)) continue;
           if (!s.from.some((f) => shows(s.detail, spot.kind, spot.value, f, spot.link))) continue;

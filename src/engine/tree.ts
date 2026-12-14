@@ -189,28 +189,38 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string, every 
 
 /**
  * The links a design draws whose visible text and destination are two of its own properties (a call button's
- * `actionLabel` and `actionLink`): `{ text, link }` property names, read as itemLinkPairs reads a list's. A destination
- * shared by two texts belongs to neither.
+ * `actionLabel` and `actionLink`), or, given `object`, two fields of that object property (`action.label` and
+ * `action.link`): `{ text, link }` names, read as itemLinkPairs reads a list's. A destination shared by two texts, or a
+ * text shown with two destinations, belongs to no one pair, so both are left out unless `every` pair is asked for.
  */
-export function propLinkPairs(def: ComponentDefinition): Array<{ text: string; link: string }> {
+export function propLinkPairs(
+  def: ComponentDefinition,
+  { object, every = false }: { object?: string; every?: boolean } = {}
+): Array<{ text: string; link: string }> {
   const shown: Array<{ text: string; link: string }> = [];
-  const own = (b: unknown): string | undefined =>
-    isBinding(b) && '$prop' in b && typeof b.$prop === 'string' && b.field === undefined ? b.$prop : undefined;
+  const own = (b: unknown): string | undefined => {
+    if (!isBinding(b) || !('$prop' in b) || typeof b.$prop !== 'string') return undefined;
+    if (object === undefined) return b.field === undefined ? b.$prop : undefined;
+    return b.$prop === object && typeof b.field === 'string' && !b.field.includes('.') ? b.field : undefined;
+  };
   if (def.tree) {
     for (const n of Object.values(def.tree.nodes)) {
       const words = n.kind === 'link' ? own(n.label) : n.kind === 'text' && !n.rich ? own(n.text) : undefined;
       const to = n.kind === 'link' || n.kind === 'text' ? own(n.link) : undefined;
       if (words && to) shown.push({ text: words, link: to });
     }
-  } else if (def.kind === 'code') shown.push(...codeItemLinks(def.source ?? '', PROPS));
+  } else if (def.kind === 'code' && object === undefined) shown.push(...codeItemLinks(def.source ?? '', PROPS));
+  const holder = object === undefined ? undefined : Object.hasOwn(def.properties, object) ? def.properties[object] : undefined;
+  if (object !== undefined && holder?.type !== 'object') return [];
+  const fields = holder?.type === 'object' ? holder.fields : def.properties;
   const found = new Map<string, { text: string; link: string }>();
   for (const { text, link } of shown) {
-    const t = Object.hasOwn(def.properties, text) ? def.properties[text] : undefined;
-    const l = Object.hasOwn(def.properties, link) ? def.properties[link] : undefined;
+    const t = Object.hasOwn(fields, text) ? fields[text] : undefined;
+    const l = Object.hasOwn(fields, link) ? fields[link] : undefined;
     if (t?.type === 'string' && l?.type === 'link') found.set(`${text}\u0000${link}`, { text, link });
   }
   const pairs = [...found.values()];
-  return pairs.filter((p) => pairs.filter((q) => q.link === p.link).length === 1);
+  return every ? pairs : pairs.filter((p) => pairs.filter((q) => q.link === p.link || q.text === p.text).length === 1);
 }
 
 /** `name.field` alone: an item's field, as a link's destination or its only content. */
@@ -304,7 +314,9 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     const dest = to && PROP_NAME.exec(to);
     if (word && prop && dest && prop[2] === word[1]) {
       const made = (name: string) =>
-        new RegExp(`\\{(?:@const\\s+|#each\\b[^}]*\\bas\\s+[^}]*\\b)${name.replace(/\$/g, '\\$')}\\b`).test(source);
+        new RegExp(
+          `\\{(?:@const\\s+|#each\\b[^}]*\\bas\\s+[^}]*\\b|#snippet\\s+[\\w$]+\\s*\\([^)]*\\b)${name.replace(/\$/g, '\\$')}\\b`
+        ).test(source);
       if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
       continue;
     }
