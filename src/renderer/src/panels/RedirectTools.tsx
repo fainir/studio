@@ -368,7 +368,8 @@ function sectionText(t: CheckedTrace): ReactNode {
   ) : (
     <>
       {' '}
-      Whether {title} has a section with the ID “{s.id}” is only checked when the website is built.
+      Whether {title} has a section with the ID “{s.id}”{' '}
+      {s.stops ? 'is only checked when the website is built.' : 'can’t be checked here, so visitors may land at the top of the page.'}
     </>
   );
 }

@@ -53,9 +53,11 @@ const LAYOUT_IDS = ['main', 'top'];
 const LITERAL_ID = /\sid\s*=\s*(?:"([^"{}\s]+)"|'([^'{}\s]+)')/g;
 /**
  * An `id` attribute whose value markup works out (`id={anchor}`, `id="part-{i}"`), or attributes spread onto an
- * element (`{...rest}`), which can carry one: IDs the editor cannot read.
+ * element (`{...rest}`), which can carry one: IDs the editor cannot read. Read in the markup alone (markupOf).
  */
 const COMPUTED_ID = /\sid\s*=\s*(?:\{|"[^"]*\{|'[^']*\{)|\{\s*\.\.\./;
+/** A component's markup: its source without its scripts and styles, where `{...` is an object's spread, not an element's. */
+const markupOf = (source: string) => source.replace(/<script[\s\S]*?<\/script\s*>/gi, '').replace(/<style[\s\S]*?<\/style\s*>/gi, '');
 
 /**
  * The IDs a page's HTML holds, as far as the editor can tell: `known`, its own elements' and its layout's, and those
@@ -77,7 +79,7 @@ function pageIdKnowledge(state: ProjectState, page: PageDoc): { known: Set<strin
       if (def.owner === 'theme') for (const id of literal) known.add(id);
       else {
         for (const id of literal) maybe.add(id);
-        if (COMPUTED_ID.test(source)) computes = true;
+        if (COMPUTED_ID.test(markupOf(source))) computes = true;
       }
     }
   };
@@ -144,9 +146,10 @@ export function missingRedirectSections(state: ProjectState): MissingRedirectSec
  * section named nearer the end wins (see shared/redirects.ts). Each redirect's answer is kept, so every way through a
  * long chain is walked once in all.
  */
-export function sectionNamer(state: Pick<ProjectState, 'pages'>, list: readonly SiteRedirect[]): (rule: SiteRedirect) => string {
-  // A page holds its own address, so a redirect kept there leads nowhere: the way ends at the page.
-  const pageAt = new Set(Object.values(state.pages).map((p) => p.route.toLowerCase()));
+export function sectionNamer(state: ProjectState, list: readonly SiteRedirect[]): (rule: SiteRedirect) => string {
+  // A page holds its own address, so a redirect kept there leads nowhere: the way ends at the page. A draft holds none
+  // on the website, which follows the redirect kept at its address.
+  const pageAt = new Set(Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [] : [p.route.toLowerCase()])));
   const rules = new Map<string, SiteRedirect>();
   for (const r of list) if (!pageAt.has(r.from.toLowerCase()) && !rules.has(r.from.toLowerCase())) rules.set(r.from.toLowerCase(), r);
   const names = (r: SiteRedirect) => r.to !== undefined && splitRedirectTarget(r.to).hash.length > 1;

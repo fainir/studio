@@ -1240,7 +1240,13 @@ export function RedirectsFields({
                   if (!r) return;
                   // The form takes the place of the test, with the whole list shown so the redirect's row is there.
                   setTesting(false);
-                  if (narrowed) narrow({ query: '', flaggedOnly: false });
+                  // Cleared without narrow's scroll to the list's head, so the form stays where it opens.
+                  if (narrowed) {
+                    setHeld(new Set());
+                    ranks.current.clear();
+                    setQuery('');
+                    setFlaggedOnly(false);
+                  }
                   open(r);
                 }
           }

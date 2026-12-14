@@ -88,6 +88,21 @@ describe('missing sections redirects lead to', () => {
     expect(createRedirectTracer(s)('/a/')!.section).toMatchObject({ status: 'missing', by: '/b/' });
   });
 
+  it('follows a redirect kept at a draft’s address, as the website does', () => {
+    const s = structuredClone(
+      run(
+        site(),
+        { type: 'page.create', pageId: 'pg_summer001', title: 'Summer', route: '/summer/' },
+        { type: 'page.update', pageId: 'pg_summer001', draft: true }
+      )
+    );
+    s.site.redirects = [
+      { from: '/summer/', to: '/about/#team', custom: true },
+      { from: '/campaign/', to: '/summer/', custom: true }
+    ];
+    expect(missingRedirectSections(s).find((m) => m.from === '/campaign/')?.by).toBe('/summer/');
+  });
+
   it('holds #top to its spelling, as the build does', () => {
     expect(findings(run(site(), { type: 'redirect.add', from: '/summer/', to: '/about/#TOP' }))).toHaveLength(1);
   });
@@ -185,6 +200,30 @@ describe('IDs the project’s own code may leave out', () => {
     expect(createRedirectTracer(s)('/summer/')!.section).toMatchObject({ status: 'unknown', id: 'team' });
     // Nor is another ID it never writes taken for unchecked: that code has no ID it works out.
     s.site.redirects = [{ from: '/summer/', to: '/about/#crew', custom: true }];
+    expect(findings(s)).toHaveLength(1);
+  });
+});
+
+describe('a spread in a component’s script', () => {
+  it('is no ID the markup writes, so a missing section is still found', () => {
+    const s = structuredClone(
+      run(
+        site(),
+        {
+          type: 'component.createCode',
+          name: 'Logo',
+          source:
+            '<script>\n  const picture = { ...{ src: "/logo.svg" }, alt: "Logo" };\n</script>\n\n<img src={picture.src} alt={picture.alt} />\n',
+          properties: {}
+        },
+        { type: 'redirect.add', from: '/summer/', to: '/about/#team' }
+      )
+    );
+    const def = Object.values(s.components).find((d) => d.owner === 'project')!;
+    const about = s.pages[aboutId(s)];
+    const node = makeInstance(def, {});
+    about.nodes[node.id] = node;
+    about.rootIds.push(node.id);
     expect(findings(s)).toHaveLength(1);
   });
 });

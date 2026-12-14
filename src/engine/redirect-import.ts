@@ -8,7 +8,7 @@ import type { ProjectState, SiteRedirect } from '@shared/types';
 import { validateOperation, type Op } from '@shared/ops';
 import type { ImportLine } from '@shared/redirect-import';
 import { isDraftEntry, isScheduledEntry, siteEntries } from '@shared/collections';
-import { oldAddressPath, pastedDestination, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
+import { oldAddressPath, pastedDestination, redirectRecords, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { buildFollowsRedirect, createSectionCheck, sectionNamer } from '@generator/redirect-sections';
 import { redirectAdd } from './apply-redirects';
@@ -131,7 +131,7 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     // The section each one that arrives sends visitors to, against the IDs its page will have (#5729): the build stops on
     // a redirect to a section its page does not have, so one is never taken for found.
     const check = createSectionCheck(working);
-    const namer = sectionNamer(working, working.site.redirects ?? []);
+    const namer = sectionNamer(working, redirectRecords(working));
     const sections = new Map<string, ImportSection>();
     for (const r of live) {
       const key = r.from.toLowerCase();
@@ -151,7 +151,9 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
       } else if (found?.status === 'unknown')
         sections.set(key, {
           missing: false,
-          text: `Whether ${r.title} has a section with the ID “${found.id}” is only checked when the website is built.`
+          text: buildFollowsRedirect(working, r.from)
+            ? `Whether ${r.title} has a section with the ID “${found.id}” is only checked when the website is built.`
+            : `Whether ${r.title} has a section with the ID “${found.id}” can’t be checked here, so visitors may land at the top of the page.`
         });
     }
     for (const r of rows) {
