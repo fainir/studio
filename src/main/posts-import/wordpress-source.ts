@@ -228,7 +228,7 @@ const KINDS: Record<string, [string, string]> = {
   page: ['page', 'pages'],
   nav_menu_item: ['menu item', 'menu items'],
   revision: ['revision', 'revisions'],
-  wp_block: ['reusable block', 'reusable blocks'],
+  wp_block: ['pattern', 'patterns'],
   'acf-field': ['ACF field', 'ACF fields'],
   'acf-field-group': ['ACF field group', 'ACF field groups'],
   'acf-post-type': ['ACF post type', 'ACF post types'],
@@ -263,12 +263,166 @@ const KINDS: Record<string, [string, string]> = {
 
 /**
  * Kinds WordPress or a plugin keeps for its own workings, not content to rebuild by hand (#6125): the report lists them
- * after the content left out, and says so. Any other type starting `wp_` is WordPress's own too, a reusable block aside.
+ * after the content left out, and says so. Any other type starting `wp_` is WordPress's own too, a synced pattern aside.
  */
 const SITE_DATA_KINDS: ReadonlySet<string> = new Set(
   [...INTERNAL_TYPES].filter((t) => !['post', 'page', 'attachment', 'revision', 'nav_menu_item'].includes(t))
 );
 const isSiteData = (kind: string) => SITE_DATA_KINDS.has(kind) || (kind.startsWith('wp_') && kind !== 'wp_block');
+/** A synced pattern a post or page uses (#6160): its text, its title, and whether WordPress shows it (published, no password). */
+interface Pattern {
+  content: string;
+  title: string;
+  shown: boolean;
+}
+/** How deep patterns used inside patterns are brought, as no site nests them past a few. */
+const PATTERN_DEPTH = 10;
+/** The most patterns one post or page brings in place, and the most text they bring, so one using many many times never fills memory. */
+const MAX_PATTERN_USES = 200;
+const MAX_PATTERN_CHARS = 200_000;
+/** Where a block that shows a synced pattern starts (`<!-- wp:block {"ref":99} /-->`), its attributes next. */
+const PATTERN_START = /<!--\s+wp:(?:core\/)?block\s+(?=\{)/g;
+/** The rest of the comment, to its end: its attributes, then the end of a block alone, as WordPress saves one. */
+const PATTERN_REST = /^(\{[\s\S]*\})\s+\/$/;
+const ITEM_ID = /^[1-9]\d{0,19}$/;
+
+/**
+ * `content` with each synced pattern it uses (#6160) in its place, as WordPress shows it: the pattern's own blocks, and
+ * those it uses in turn in their place too, so its words come in as the page's own. One WordPress shows nothing of (not
+ * published, or used inside itself) is left out as WordPress leaves it, and so is one `patterns` doesn't hold, or one past
+ * the most a page brings; `notes` says which, so the page is never short of it unsaid, and says when a use gave a pattern
+ * words of its own (overrides), which come in as the pattern's. One left out stays as an empty block, so the page never
+ * reads as empty. `readFrom` is what the site was read from, which a pattern missing is said to be missing from. `used`
+ * is told the IDs of those brought.
+ */
+export function withPatterns(
+  content: string,
+  patterns: ReadonlyMap<string, Pattern>,
+  readFrom: WordPressSourceOptions['readFrom'],
+  used?: Set<string>
+): { content: string; notes: string[] } {
+  if (!/<!--\s+wp:(?:core\/)?block\s/.test(content)) return { content, notes: [] };
+  const missing = new Set<string>();
+  const hidden = new Set<string>();
+  const inside = new Set<string>();
+  const deep = new Set<string>();
+  const overridden = new Set<string>();
+  let damaged = 0;
+  let past = 0;
+  let uses = 0;
+  let chars = 0;
+  // One left out stays as an empty block, without the attributes WordPress would have read no words from.
+  const left = '<!-- wp:block /-->';
+  const named = (id: string) => `“${htmlToPlain(patterns.get(id)!.title.slice(0, FIELD_CHARS)) || 'Untitled pattern'}”`;
+  // A comment runs from its `<!--` to the first `-->` after it, as WordPress reads it: a block's start inside another's
+  // comment (in its attributes) is none of its own. Each comment's text is read once, so the text reads in one pass.
+  const expand = (text: string, seen: readonly string[]): string => {
+    let out = '';
+    let at = 0;
+    // Where the last block's comment read ends.
+    let after = 0;
+    for (const m of text.matchAll(PATTERN_START)) {
+      if (m.index < after) continue;
+      const from = m.index + m[0].length;
+      const end = text.indexOf('-->', from);
+      if (end < 0) break;
+      after = end + 3;
+      const rest = PATTERN_REST.exec(text.slice(from, end));
+      if (!rest) continue;
+      out += text.slice(at, m.index) + shown(rest[1], seen);
+      at = end + 3;
+    }
+    return out + text.slice(at);
+  };
+  const shown = (json: string, seen: readonly string[]): string => {
+    let attrs: unknown;
+    try {
+      attrs = JSON.parse(json);
+    } catch {
+      attrs = null;
+    }
+    const ref = attrs && typeof attrs === 'object' ? (attrs as { ref?: unknown }).ref : undefined;
+    const id = typeof ref === 'number' || typeof ref === 'string' ? String(ref).trim() : '';
+    if (!ITEM_ID.test(id)) {
+      damaged++;
+      return left;
+    }
+    const pattern = patterns.get(id);
+    if (!pattern) {
+      missing.add(id);
+      return left;
+    }
+    if (!pattern.shown) {
+      hidden.add(id);
+      return left;
+    }
+    // WordPress shows nothing of a pattern used inside itself.
+    if (seen.includes(id)) {
+      inside.add(id);
+      return left;
+    }
+    if (seen.length >= PATTERN_DEPTH) {
+      deep.add(id);
+      return left;
+    }
+    if (uses >= MAX_PATTERN_USES || chars + pattern.content.length > MAX_PATTERN_CHARS) {
+      past++;
+      return left;
+    }
+    uses++;
+    chars += pattern.content.length;
+    // The words this use gave the pattern's blocks (`content` in WordPress, `overrides` in an earlier Gutenberg).
+    const a = attrs as { content?: unknown; overrides?: unknown };
+    const over = a.content ?? a.overrides;
+    if (over && typeof over === 'object' && Object.keys(over).length) overridden.add(id);
+    used?.add(id);
+    return `\n${expand(pattern.content, [...seen, id])}\n`;
+  };
+  const out = expand(content, []);
+  const notes: string[] = [];
+  // At most ten named, so a page using thousands never makes a note of them all.
+  const list = (ids: ReadonlySet<string>) =>
+    `${[...ids].slice(0, 10).map(named).join(', ')}${ids.size > 10 ? ` and ${ids.size - 10} more` : ''}`;
+  const one = (n: number, a: string, b: string) => (n === 1 ? a : b);
+  if (missing.size) {
+    const n = missing.size;
+    notes.push(
+      `${one(n, 'A synced pattern', `${n} synced patterns`)} it uses (ID ${[...missing].slice(0, 10).join(', ')}${n > 10 ? ` and ${n - 10} more` : ''}) ${one(n, 'was', 'were')} left out where ${one(n, 'it was', 'they were')} shown: ${
+        readFrom === 'dump'
+          ? 'the database does not hold'
+          : readFrom === 'backup'
+            ? 'the backup’s database does not hold'
+            : 'the export does not include'
+      } ${one(n, 'it', 'them')}.${readFrom === 'export' ? ' Export All content to bring synced patterns along.' : ''}`
+    );
+  }
+  if (hidden.size)
+    notes.push(
+      `The synced ${one(hidden.size, 'pattern', 'patterns')} ${list(hidden)} it uses ${one(hidden.size, 'was', 'were')} left out: WordPress shows only a published pattern without a password.`
+    );
+  if (inside.size)
+    notes.push(
+      `The synced ${one(inside.size, 'pattern', 'patterns')} ${list(inside)} ${one(inside.size, 'was', 'were')} left out where used inside ${one(inside.size, 'itself', 'themselves')}, as WordPress leaves ${one(inside.size, 'it', 'them')} out.`
+    );
+  if (deep.size)
+    notes.push(
+      `The synced ${one(deep.size, 'pattern', 'patterns')} ${list(deep)} ${one(deep.size, 'was', 'were')} left out where used more than ${PATTERN_DEPTH} patterns deep.`
+    );
+  if (past)
+    notes.push(
+      `${one(past, 'A use', `${past} uses`)} of synced patterns past the most a page or post brings (${MAX_PATTERN_USES}, or ${MAX_PATTERN_CHARS.toLocaleString('en-US')} characters of them) ${one(past, 'was', 'were')} left out.`
+    );
+  if (overridden.size)
+    notes.push(
+      `The words it gave the synced ${one(overridden.size, 'pattern', 'patterns')} ${list(overridden)} were left out: ${one(overridden.size, 'the pattern’s', 'the patterns’')} own words came in. Check them before publishing.`
+    );
+  if (damaged)
+    notes.push(
+      `${one(damaged, 'A synced pattern', `${damaged} synced patterns`)} it uses ${one(damaged, 'was', 'were')} left out: the block that shows ${one(damaged, 'it', 'them')} is damaged.`
+    );
+  return { content: out, notes };
+}
+
 /** ACF's own records of the fields (#6125): the values posts hold in them are read with each post all the same. */
 const ACF_DEFINITIONS: ReadonlySet<string> = new Set(['acf-field', 'acf-field-group']);
 
@@ -499,8 +653,24 @@ export async function wordpressSource(
   const noteAioseo = (meta: PostMeta) => {
     if (readFrom === 'export' && AIOSEO_META.some((k) => meta.has(k))) aioseoInExport = true;
   };
+  // The site's synced patterns (#6160), by ID: each comes in where a post or page uses it, never as a page of its own.
+  const patterns = new Map<string, Pattern>();
+  /** Each post or page read with the patterns it uses in place: what that left out, and the patterns it brought. */
+  const patternNotes = new WeakMap<WordPressItem, string[]>();
+  const patternUses = new WeakMap<WordPressItem, Set<string>>();
+  const withItsPatterns = (item: WordPressItem): WordPressItem => {
+    const used = new Set<string>();
+    const read = withPatterns(item.content, patterns, readFrom, used);
+    if (read.content === item.content && !read.notes.length) return item;
+    const copy = { ...item, content: read.content };
+    if (read.notes.length) patternNotes.set(copy, read.notes);
+    if (used.size) patternUses.set(copy, used);
+    return copy;
+  };
   for (const item of site.items) {
     const { type } = item;
+    if (type === 'wp_block' && ITEM_ID.test(item.id))
+      patterns.set(item.id, { content: item.content, title: item.title, shown: item.status === 'publish' && !item.password });
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
     const venue = item.id && statusDraft(item.status, item.password) ? venueName(type, item.title) : '';
     if (venue) venues.set(item.id, venue);
@@ -570,6 +740,8 @@ export async function wordpressSource(
     } else if (type === 'nav_menu_item') menuItems.push(item);
     else if (chosen.has(type)) items.push(item);
     else if (type === 'page' && withPages) pageItems.push(item);
+    // A pattern is named as left out only once every post and page is read, and none brought uses it.
+    else if (type === 'wp_block' && ITEM_ID.test(item.id)) continue;
     // A type not chosen is named with the items choosing it would bring: one in the trash never comes.
     else if (available.has(type) && !statusDraft(item.status, item.password)) continue;
     else {
@@ -699,7 +871,8 @@ export async function wordpressSource(
       continue;
     }
     keys.add(key);
-    const post = { item, key, status };
+    // Its synced patterns in place only now, so none past the limits is ever read (#6160).
+    const post = { item: withItsPatterns(item), key, status };
     accepted.push(post);
     const { url } = ownUrl(item);
     if (id) byId.set(id, { kind: 'post', key });
@@ -810,7 +983,7 @@ export async function wordpressSource(
       continue;
     }
     keys.add(key);
-    acceptedPages.push({ item, key, status });
+    acceptedPages.push({ item: withItsPatterns(item), key, status });
     const { url } = ownUrl(item);
     const target: LinkTarget = { kind: 'page', key };
     if (id && !byId.has(id)) byId.set(id, target);
@@ -819,6 +992,14 @@ export async function wordpressSource(
     if (path && path !== sitePath(`${home}/`) && !byPath.has(path.toLowerCase())) byPath.set(path.toLowerCase(), target);
   }
   pageItems.length = 0;
+  // A pattern no post or page brought uses is named as left out: one only a page past the limits, or the posts page, uses too.
+  const usedPatterns = new Set([...accepted, ...acceptedPages].flatMap(({ item }) => [...(patternUses.get(item) ?? [])]));
+  for (const [id, pattern] of patterns) {
+    if (usedPatterns.has(id)) continue;
+    const titles = skipped.get('wp_block') ?? [];
+    titles.push(pattern.title.trim());
+    skipped.set('wp_block', titles);
+  }
   // The project's pages by address, which a link to one goes to before a numbered page of a post.
   const pageRoutes = new Set(Object.values(pages).map((p) => addressKey(p.route)));
   /**
@@ -1151,7 +1332,8 @@ export async function wordpressSource(
     let body: RichText;
     let widgets: SourceWidget[] = [];
     const galleryHeadings: NonNullable<SourcePage['galleryHeadings']> = [];
-    const layoutNotes: string[] = [];
+    // The synced patterns it uses that could not be brought where it shows them (#6160).
+    const layoutNotes: string[] = [...(patternNotes.get(item) ?? [])];
     let hides = false;
     // Its lists of the site's posts that came as Posts sections.
     let listed = 0;
@@ -1474,7 +1656,16 @@ export async function wordpressSource(
         ...migrationOf(search, shared, [], item, oldPath),
         ...sharedAddress,
         ...ownParts(key),
-        notes: [...failed.notes, ...(event?.notes ?? []), ...(job?.notes ?? []), ...unsureNotes, ...search.notes, ...shared.notes, ...(sharedNotes.get(key) ?? [])]
+        notes: [
+          ...failed.notes,
+          ...(patternNotes.get(item) ?? []),
+          ...(event?.notes ?? []),
+          ...(job?.notes ?? []),
+          ...unsureNotes,
+          ...search.notes,
+          ...shared.notes,
+          ...(sharedNotes.get(key) ?? [])
+        ]
       });
       continue;
     }
@@ -1606,7 +1797,7 @@ export async function wordpressSource(
         ...(store
           ? [storeNote(store, guessed && store === 'shop', !failed && (read.body.length > 0 || !!read.widgets?.length))]
           : wooBlocksNote(item.content)),
-        ...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes),
+        ...(failed ? [`Its text could not be read: ${read.failed}`, ...(patternNotes.get(item) ?? [])] : read.notes),
         ...search.notes,
         ...shared.notes
       ]
@@ -1698,9 +1889,11 @@ export async function wordpressSource(
         ? `${n === 1 ? 'it is' : 'they are'} in no menu the import can bring`
         : type === 'page'
           ? PAGES_LEFT_OUT
-          : withPages
-            ? 'only posts and pages are imported'
-            : 'only posts are imported';
+          : type === 'wp_block'
+            ? 'a pattern comes in only as part of a post or page brought that uses it'
+            : withPages
+              ? 'only posts and pages are imported'
+              : 'only posts are imported';
     out.push(`${said}: ${leftOut}.`);
   }
   if (unpublished.length)
@@ -2025,6 +2218,16 @@ export function keptItem(item: WordPressItem, acf: ReadonlyMap<string, AcfField>
       parent: item.parent,
       title: item.title,
       content: acfSettingsKept(item.content)
+    };
+  // A synced pattern (#6160): whether WordPress shows it, and if it does its text, which comes in where a post or page uses it.
+  if (type === 'wp_block')
+    return {
+      ...bare,
+      id: item.id,
+      status: item.status,
+      password: item.password,
+      title: item.title,
+      content: item.status === 'publish' && !item.password ? item.content : ''
     };
   // Counted, and named by its title unless it is one of the many a site holds (revisions, menu items).
   return {
