@@ -2,7 +2,8 @@
  * A WordPress post's search settings as its SEO plugin kept them in the post's meta (#1514): Yoast SEO's first, then
  * Rank Math's, then SEOPress's, field by field. A value written with the plugin's placeholders (`%%title%% %%sep%%
  * %%sitename%%`) is filled in as the plugin filled it, from what the export holds about the item; the plugin's stock
- * title is left out, since the post's page shows its title and the site's name without one.
+ * title is left out, since the post's page shows its title and the site's name without one. When the site's backup
+ * names the one plugin it runs (#6161), only that plugin's are read: the others' are what the site left behind.
  */
 import { checkCanonicalUrl, seoText } from '@shared/seo';
 import type { PostMeta } from './wordpress-meta';
@@ -349,12 +350,18 @@ function agreed(said: boolean[]): { value?: boolean; conflict?: true } {
   return { value: said[0] };
 }
 
+/** The plugins read: only `only`, the one the site runs, when the backup says (#6161). */
+const pluginsRead = (only: WordpressSeoPlugin | undefined) => (only ? PLUGINS.filter((p) => p.id === only) : PLUGINS);
+
 /**
- * What the post's robots settings say: `noindex` true asks search engines not to list it and false to list it, `nofollow`
- * true not to follow its links and false to follow them (#6158), each undefined when it is left to the site; and the
- * directives no page here can say, which are left out.
+ * What the post's robots settings say, from every plugin or only `only` (#6161): `noindex` true asks search engines not
+ * to list it and false to list it, `nofollow` true not to follow its links and false to follow them (#6158), each
+ * undefined when it is left to the site; and the directives no page here can say, which are left out.
  */
-function robots(meta: PostMeta): {
+function robots(
+  meta: PostMeta,
+  only: WordpressSeoPlugin | undefined
+): {
   noindex?: boolean;
   indexConflict?: true;
   nofollow?: boolean;
@@ -364,19 +371,21 @@ function robots(meta: PostMeta): {
   const index: boolean[] = [];
   const follow: boolean[] = [];
   const unkept = new Set<string>();
-  const yoast = metaText(meta, '_yoast_wpseo_meta-robots-noindex');
+  /** A plugin's meta, or none for a plugin the site doesn't run. */
+  const text = (id: WordpressSeoPlugin, key: string) => (!only || only === id ? metaText(meta, key) : '');
+  const yoast = text('yoast', '_yoast_wpseo_meta-robots-noindex');
   if (yoast === '1') index.push(true);
   else if (yoast === '2') index.push(false);
   // Yoast keeps following as its own switch: 1 not to follow, 0 to follow (its default, often not saved at all).
-  const yoastFollow = metaText(meta, '_yoast_wpseo_meta-robots-nofollow');
+  const yoastFollow = text('yoast', '_yoast_wpseo_meta-robots-nofollow');
   if (yoastFollow === '1') follow.push(true);
   else if (yoastFollow === '0') follow.push(false);
   // And its advanced directives as a list of words (`noimageindex,nosnippet`), or `none` or `-` for none.
-  for (const word of metaText(meta, '_yoast_wpseo_meta-robots-adv').slice(0, META_CHARS).toLowerCase().split(',')) unkept.add(word.trim());
+  for (const word of text('yoast', '_yoast_wpseo_meta-robots-adv').slice(0, META_CHARS).toLowerCase().split(',')) unkept.add(word.trim());
   // Rank Math keeps its directives as a PHP-serialized list of words: `a:2:{i:0;s:7:"noindex";i:1;s:8:"nofollow";}`, read
   // as PHP reads it: past the NUL bytes and spaces a database dump can leave at its end, its words whatever their keys
   // and whatever else the list holds. One PHP can't read (cut short, its lengths wrong) says nothing.
-  const rankText = metaText(meta, 'rank_math_robots')
+  const rankText = text('rank-math', 'rank_math_robots')
     .slice(0, META_CHARS)
     .replace(/[\s\0]+$/, '');
   const rankList = rankText ? phpUnserialize(rankText) : undefined;
@@ -390,7 +399,7 @@ function robots(meta: PostMeta): {
   if (rank.includes('nofollow')) follow.push(true);
   else if (rank.length) follow.push(false);
   for (const word of rank) unkept.add(word);
-  const seopress = (key: string) => metaText(meta, key).toLowerCase() === 'yes';
+  const seopress = (key: string) => text('seopress', key).toLowerCase() === 'yes';
   if (seopress('_seopress_robots_index')) index.push(true);
   if (seopress('_seopress_robots_follow')) follow.push(true);
   if (seopress('_seopress_robots_imageindex')) unkept.add('noimageindex');
@@ -420,14 +429,17 @@ function unkeptNote(directives: readonly string[]): string {
  * The search settings an item's SEO plugin gave it in its `meta`, the plugin each of those set came from (`sources`, for
  * the migration record, #5770; a canonical naming the item's own address sets none), and notes on what was left out. `about` is what the export says of
  * the item, which fills the plugins' placeholders, and `ownLink` the post's address on the old site, which a canonical address naming it leaves to
- * the new site (each page tells search engines its own).
+ * the new site (each page tells search engines its own). `only` is the one plugin the site runs, when its backup says
+ * (#6161): only its settings are read, and the others never disagree with it.
  */
 export function wordpressSeo(
   meta: PostMeta,
   about: SeoItem,
   ownLink: string,
-  siteOrigin: string | undefined
+  siteOrigin: string | undefined,
+  only?: WordpressSeoPlugin
 ): { seo?: SourceSeo; sources?: WordpressSeoSources; notes: string[] } {
+  const plugins = pluginsRead(only);
   const seo: SourceSeo = {};
   const sources: WordpressSeoSources = {};
   const notes: string[] = [];
@@ -437,7 +449,7 @@ export function wordpressSeo(
     /** Sharing words that couldn't be filled in, as written, for when another plugin's stand instead. */
     let lost: { plugin: string; words: string } | undefined;
     let kept: (typeof PLUGINS)[number] | undefined;
-    for (const plugin of PLUGINS) {
+    for (const plugin of plugins) {
       const raw = metaText(meta, plugin[field]);
       if (!raw) continue;
       const f = fill(raw, plugin, meta, about, field === 'title');
@@ -467,7 +479,7 @@ export function wordpressSeo(
     }
     if (refused) notes.push(refused);
   }
-  notes.push(...xWords(meta, about, seo));
+  notes.push(...xWords(meta, about, seo, plugins));
   let own: URL | undefined;
   try {
     own = ownLink ? new URL(ownLink, siteOrigin ? `${siteOrigin}/` : undefined) : undefined;
@@ -476,7 +488,7 @@ export function wordpressSeo(
   }
   let canonicalRefused: string | undefined;
   let canonicalKept: { plugin: (typeof PLUGINS)[number]; url: URL } | undefined;
-  for (const plugin of PLUGINS) {
+  for (const plugin of plugins) {
     const raw = metaText(meta, plugin.canonical);
     if (!raw) continue;
     const check = checkCanonicalUrl(raw);
@@ -514,7 +526,7 @@ export function wordpressSeo(
       );
   }
   if (canonicalRefused) notes.push(canonicalRefused);
-  const r = robots(meta);
+  const r = robots(meta, only);
   // Listing it said outright too, so an update clears a noindex the post or page has (#2276); and following its links.
   if (r.noindex !== undefined) seo.noindex = r.noindex;
   if (r.nofollow !== undefined) seo.nofollow = r.nofollow;
@@ -542,7 +554,7 @@ const TEXT_FIELDS = [
  * Notes on the words a plugin gave an item for X alone, where they differ from what every network is given here, each
  * with the words so the author can recover them. Rank Math's are its own only with its “use Facebook data” switch off.
  */
-function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo): string[] {
+function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo, plugins: typeof PLUGINS): string[] {
   const notes: string[] = [];
   // With no words carried, the page's are written by the new site, which the plugin's words for X never match.
   const shared = [
@@ -550,7 +562,7 @@ function xWords(meta: PostMeta, about: SeoItem, seo: SourceSeo): string[] {
     ['xDescription', 'description', seo.socialDescription ?? seo.description]
   ] as const;
   for (const [key, what, used] of shared) {
-    for (const plugin of PLUGINS) {
+    for (const plugin of plugins) {
       if (plugin.id === 'rank-math' && metaText(meta, 'rank_math_twitter_use_facebook') !== 'off') continue;
       const raw = metaText(meta, plugin[key]);
       if (!raw) continue;
@@ -592,10 +604,15 @@ export const SEO_META_KEYS: ReadonlySet<string> = new Set([
 /**
  * The picture each SEO plugin shares an item with, by its `meta`, on social media (#2230), in the order its search settings are read
  * (Yoast SEO, Rank Math, SEOPress): each as the attachment ID the plugin keeps and the address it keeps beside it,
- * either of which may be empty, and the plugin (#5770). A plugin that names neither is left out.
+ * either of which may be empty, and the plugin (#5770). A plugin that names neither is left out, and so is every plugin
+ * but `only`, the one the site runs, when its backup says (#6161).
  */
-export function wordpressSocialImages(meta: PostMeta): Array<{ id: string; url: string; plugin: WordpressSeoPlugin }> {
+export function wordpressSocialImages(
+  meta: PostMeta,
+  only?: WordpressSeoPlugin
+): Array<{ id: string; url: string; plugin: WordpressSeoPlugin }> {
   return SOCIAL_FIELDS.flatMap(([idKey, urlKey, plugin]) => {
+    if (only && plugin !== only) return [];
     const id = metaText(meta, idKey);
     const url = metaText(meta, urlKey);
     return /^[1-9]\d*$/.test(id) || url ? [{ id: /^[1-9]\d*$/.test(id) ? id : '', url, plugin }] : [];

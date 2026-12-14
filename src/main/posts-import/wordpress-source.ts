@@ -677,7 +677,7 @@ export async function wordpressSource(
         postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
         postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
         // The index has no sharing words of its own, so the ones the old page had are told, to be written again (#6162).
-        const { seo, notes } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin);
+        const { seo, notes } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin, site.seoPlugin);
         postsPageWords.push(...notes.filter((n) => /sharing|for X/.test(n)));
         if (seo?.socialTitle) postsPageWords.push(`Its sharing title read: “${seo.socialTitle}”`);
         if (seo?.socialDescription) postsPageWords.push(`Its sharing description read: “${seo.socialDescription}”`);
@@ -1164,9 +1164,9 @@ export async function wordpressSource(
     const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled post';
     const about = seoItem(item, title);
     const { meta } = item;
-    const search = wordpressSeo(meta, about, ownLink, siteOrigin);
+    const search = wordpressSeo(meta, about, ownLink, siteOrigin, site.seoPlugin);
     // Its SEO plugin's picture alone (#3645): without one, a post is shared with its featured picture as it is.
-    const shared = sharing(wordpressSocialImages(meta));
+    const shared = sharing(wordpressSocialImages(meta, site.seoPlugin));
     const read = readText(item, meta);
     // Its own custom fields (#3879), which the author may choose to bring.
     const customFields = withFieldLinks(customFieldsOf(meta, acf));
@@ -1241,12 +1241,15 @@ export async function wordpressSource(
     const frontPage = options ? front === 'page' && item.id === frontId : exportFront(item);
     const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
     const { meta } = item;
-    const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin);
+    const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin, site.seoPlugin);
     const read = readText(item, meta, true);
     const failed = 'failed' in read;
     // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
-    const shared = sharing([...wordpressSocialImages(meta), ...(/^[1-9]\d*$/.test(thumbId) ? [{ id: thumbId, url: '' }] : [])]);
+    const shared = sharing([
+      ...wordpressSocialImages(meta, site.seoPlugin),
+      ...(/^[1-9]\d*$/.test(thumbId) ? [{ id: thumbId, url: '' }] : [])
+    ]);
     const { parent, menuOrder } = item;
     sourcePages.push({
       key,
@@ -1470,6 +1473,7 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
       const sizes = site.elementorDevices ?? siteElementorDevices(site);
       return sizes !== undefined ? { elementorDevices: sizes } : {};
     })(),
+    ...(site.seoPlugin ? { seoPlugin: site.seoPlugin } : {}),
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
       .map(({ id, taxonomy, slug, name, parent }) => ({ id, taxonomy, slug, name, ...(parent ? { parent } : {}) })),
