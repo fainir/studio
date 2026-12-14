@@ -147,6 +147,7 @@ describe.skipIf(!browserInstalled)('a newsletter provider’s embedded form on t
     await choose('reject');
     await settle();
     expect(await frames()).toBe(0);
+    expect(asked).toEqual([]);
     // A yes loads a form that asks for no press.
     await choose('accept');
     expect((await framed()).src).toBe(`${PROVIDER}/f/1`);
@@ -170,5 +171,8 @@ describe.skipIf(!browserInstalled)('a newsletter provider’s embedded form on t
     await settle();
     expect(await frames()).toBe(0);
     expect(asked).toEqual([`${PROVIDER}/f/1`]);
+    // A second press loads it again.
+    await show().click();
+    await expect.poll(() => asked.length).toBe(2);
   });
 });

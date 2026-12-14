@@ -292,9 +292,14 @@ describe('the website’s newsletter runtime', () => {
     expect(r.newsletterReports(fetched, undefined)).toBe(false);
     expect(r.newsletterReports(null, ok)).toBe(false);
     // Nor one whose provider's answer never says it took the sign-up, however it reads.
-    expect(r.newsletterReports(r.newsletterDestination('parcel', { parcelList: 'acme' }), ok)).toBe(false);
+    const parcel = r.newsletterDestination('parcel', { parcelList: 'acme' });
+    expect(parcel).toMatchObject({ mode: 'fetch', confirmsDelivery: false });
+    expect(r.newsletterReports(parcel, ok)).toBe(false);
     // Only what the page sent itself counts, whatever a destination claims.
-    expect(r.newsletterReports({ ...posted!, confirmsDelivery: true }, ok)).toBe(false);
+    expect(r.newsletterReports({ ...posted!, confirmsDelivery: true } as never, ok)).toBe(false);
+    // A provider's own form is neither posted nor sent field by field.
+    expect(r.newsletterPost(hosted)).toBeNull();
+    expect(r.newsletterNames(hosted, ['name', 'email'], ['text', 'email'])).toEqual(['name', 'email']);
   });
 
   it('never posts to a provider from the editor’s preview, and says what the published site would do instead', async () => {
