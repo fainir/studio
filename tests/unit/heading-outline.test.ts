@@ -1300,6 +1300,27 @@ describe('headings as the generated site renders them', () => {
     expect(slotWarning.code).toBe('HEADING_MULTIPLE_H1');
     expect(slotWarning.message).toContain('Check in Preview which heading titles the page on phone');
     expect(slotWarning.message).not.toMatch(/\bhide\b/i);
+
+    // A placed design's own heading shown through the page's slot content, and a page heading whose container-width
+    // styles may hide it, are not certain either.
+    const managed = projectDef(s, 'p_slot_title', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'Managed' }]);
+    const inHolder = { ...makeInstance(managed, {}), id: 'n_managed' };
+    s.pages[home].nodes.n_managed = inHolder;
+    (s.pages[home].nodes[holder.id] as InstanceNode).slots = { content: ['n_managed'] };
+    delete s.pages[home].nodes.n_in;
+    expect(own(s, home).map((h) => [h.text, h.sizesUnsure ?? false])).toEqual([
+      ['Managed', true],
+      ['Q', false]
+    ]);
+    withHeadings(s, home, [
+      { id: 'n_cq', tag: 'h1', text: 'Narrow', styles: { 'cq-narrow': { customCss: 'display: none;' } } as never },
+      { id: 'n_r', tag: 'h1', text: 'R', styles: { base: { hidden: true }, phone: { hidden: false } } }
+    ]);
+    const cq = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(cq.map((r) => [r.heading.text, r.heading.sizesUnsure ?? false, r.fix ?? null])).toEqual([
+      ['Narrow', true, null],
+      ['R', false, null]
+    ]);
   });
 
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {

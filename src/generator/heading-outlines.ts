@@ -6,7 +6,7 @@ import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import { ownVisibility } from '@shared/layers';
 import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding } from '@shared/types';
+import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
@@ -210,6 +210,12 @@ const mayHide = (styles: unknown) =>
         /display\s*:\s*none/i.test(String((st as Record<string, unknown>).customCss ?? '')))
   );
 
+/** Whether styles for a width range of the query container around an element may hide it. */
+const containerMayHide = (styles: unknown) =>
+  !!styles &&
+  typeof styles === 'object' &&
+  Object.entries(styles).some(([scope, st]) => isContainerScope(scope.split(':')[0]) && mayHide({ [scope]: st }));
+
 /**
  * Whether nothing in a design between its root and a node (that node included) hides it at some sizes by itself or
  * through an option: the sizes its placement's parts show at are then the node's own.
@@ -276,6 +282,10 @@ function headingsIn(
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
+  // The page placements around the node being walked (slot content is walked inside the placement showing it), and
+  // the page nodes around it whose container-width styles may hide it: either may hide a heading where the page's
+  // screen sizes cannot tell.
+  let around: Array<{ placement?: string; container: boolean }> = [];
   let walking: NodeTree | undefined;
   const add = (h: OutlineHeading, scope: Scope, sizeParts?: string[], known = false) => {
     let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
@@ -299,7 +309,8 @@ function headingsIn(
     }
     if (sizes.length < SIZES.length) h.sizes = [...sizes];
     // Shown through a design's slot: the design around the slot may hide it at sizes the page cannot read.
-    if (listed || !known || scope.slots?.length || scope.shownIn) h.sizesUnsure = true;
+    const inSlot = around.some((a) => a.placement && a.placement !== h.nodeId);
+    if (listed || !known || inSlot || around.some((a) => a.container) || scope.slots?.length || scope.shownIn) h.sizesUnsure = true;
     // Slot content a design shows inside a list renders once per item; a code component's is taken as shown once.
     if (scope.multiple && !scope.codeSlot) h.repeated = true;
     for (const slot of scope.slots ?? []) {
@@ -320,6 +331,7 @@ function headingsIn(
     // The sizes the page node being walked shows at, with every page node around it: a section hidden on phones
     // hides its headings there, whatever their own styles say.
     showing = [[...SIZES]];
+    around = [];
     walking = tree;
     walkRendered(state, tree, {
       // Foundation's sections, through the designs that stand for their markup (as the Markdown copies read them).
@@ -339,12 +351,17 @@ function headingsIn(
         const off = ownVisibility(state, n).hiddenAt;
         const sizes = showing[showing.length - 1].filter((z) => !off.includes(z));
         showing.push(sizes);
+        around.push({
+          ...(n.kind === 'instance' ? { placement: n.id } : {}),
+          container: containerMayHide(n.styles) || (n.kind === 'instance' && Object.values(n.overrides ?? {}).some(containerMayHide))
+        });
         const hides = !sizes.length || hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
         hiding.push(hides);
         if (hides) hidden++;
       },
       leave: () => {
         showing.pop();
+        around.pop();
         if (hiding.pop()) hidden--;
       },
       again: (slot) => {
