@@ -180,13 +180,16 @@ function derivePalette(
     return out;
   };
   // The made colours laid over `from`, as the dark palette's are over the light one: readable, and for a light palette
-  // with a page that is light. A link kept from a dark design can leave the page dark (a background that follows a
-  // dark section's colour), and then the palette is made again without links.
+  // with a page that is light, and every pair that could be checked in the dark design still checked. A link kept from
+  // a dark design can leave the page dark (a background that follows a dark section's colour), or follow a colour
+  // that cannot be checked; then the palette is made again without links.
+  const checked =
+    target === 'light' ? new Set(evaluatePairs([...from], pairs).flatMap((r) => (r.status === 'unknown' ? [] : [r.pair.id]))) : null;
   const readable = (made: Record<string, DarkColorValue>) => {
     const laid = withDarkPalette([...from], made);
     const L = target === 'light' ? backgroundLightness(laid) : null;
     if (L !== null && L < 0.5) return false;
-    return !evaluatePairs(laid, pairs).some((r) => r.status === 'fail');
+    return !evaluatePairs(laid, pairs).some((r) => r.status === 'fail' || (r.status === 'unknown' && !!checked?.has(r.pair.id)));
   };
   const tries = [attempt(true, MAX_CHROMA[target]), attempt(false, MAX_CHROMA[target]), attempt(false, 0)];
   return tries.find(readable) ?? tries[tries.length - 1];

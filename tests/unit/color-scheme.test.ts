@@ -256,6 +256,24 @@ describe('a light palette made from a dark one (#5771)', () => {
     expect(failing(made, 'light')).toEqual([]);
   });
 
+  it('keeps every pair it could check in the dark design checkable in the light one', () => {
+    // The brand follows a color that can't be checked: kept, the brand's own pairs could no longer be read.
+    const s = run(
+      night(),
+      { type: 'token.set', tokenId: 'color.button-secondary', value: 'color-mix(in srgb, white, white)' },
+      { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.button-secondary' } }
+    );
+    const made = lightFromDark(s);
+    expect(typeof made.tokens.overrides['color.brand']).toBe('string');
+    const unread = (st: ProjectState, scheme: 'light' | 'dark') =>
+      evaluatePairs(effectiveTokens(st, scheme), pairsOf(st))
+        .filter((r) => r.status === 'unknown')
+        .map((r) => r.pair.id);
+    const before = new Set(unread(s, 'light'));
+    expect(unread(made, 'light').filter((id) => !before.has(id))).toEqual([]);
+    expect(failing(made, 'light').filter((r) => r.status === 'fail')).toEqual([]);
+  });
+
   it('refuses a site whose colors are light, the palettes off, or with a remake, through the checked operation too', () => {
     expect(paletteReadsDark(effectiveTokens(fresh()))).toBe(false);
     expect(() => lightFromDark(fresh())).toThrow(/light already/);
