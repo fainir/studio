@@ -110,22 +110,19 @@ export function shownVariation(theme: DesignTheme, kit: DesignKit | null, chosen
 /**
  * The covers a catalogue kit is pictured by in style `variation` (none: its own), and, when it has none in that style,
  * those in another, with that style: its own first, then each of its theme's others. `fell` says the picture is not in
- * the style asked for, which its tag and its card's description both say, from this one decision; `style` is the one
- * it is in ('' its own), which opening the card keeps.
+ * the style asked for, which its tag and its card's description both say, from this one decision.
  */
 export function coversToShow(
   theme: DesignTheme,
   kit: DesignKit,
   variation: string | undefined
-): { covers: KitCoverPage[]; named?: ShownVariation; fell: boolean; style: string } {
+): { covers: KitCoverPage[]; named?: ShownVariation; fell: boolean } {
   const covers = kit.coversIn(variation);
-  if (hasCovers(covers)) return { covers, fell: false, style: variation ?? '' };
+  if (hasCovers(covers)) return { covers, fell: false };
   const own = variation !== undefined && variation !== kit.variation ? kit.coversIn(undefined) : [];
-  if (hasCovers(own)) return { covers: own, named: shownVariation(theme, kit, ''), fell: true, style: '' };
+  if (hasCovers(own)) return { covers: own, named: shownVariation(theme, kit, ''), fell: true };
   const other = theme.variations.find((v) => v.id !== (variation ?? kit.variation) && hasCovers(kit.coversIn(v.id)));
-  return other
-    ? { covers: kit.coversIn(other.id), named: shownVariation(theme, kit, other.id), fell: true, style: other.id }
-    : { covers, fell: false, style: variation ?? '' };
+  return other ? { covers: kit.coversIn(other.id), named: shownVariation(theme, kit, other.id), fell: true } : { covers, fell: false };
 }
 
 /**
@@ -1524,10 +1521,10 @@ export function DesignPreview({
                 .filter(Boolean)
                 .join(' ')}
               onClick={() => {
-                // Opened in the style it was pictured in: one pictured in another for want of pages in the style on show
-                // opens in that one ('' its own); otherwise the design's own style, named, when that was on show.
-                if (shown?.fell) onVariation(shown.style);
-                else if (!variation && lookIn) onVariation(lookIn);
+                // A style someone chose stays chosen as they move between the theme's designs, pictured or not (#5150).
+                // With none chosen, the design opens in the style it was pictured in: this design's own, named, when it
+                // has pages in it, else its own.
+                if (!variation && lookIn && !fallback) onVariation(lookIn);
                 onStarter(o.id);
               }}
             >

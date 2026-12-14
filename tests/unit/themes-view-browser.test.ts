@@ -590,7 +590,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(await page.getByRole('button', { name: 'Design details' }).count()).toBe(0);
     expect(await aside.getByRole('radiogroup', { name: 'Style' }).getByRole('radio').count()).toBe(2);
     expect(await aside.locator('.np-preview-facts').first().innerText()).toBe('1 page: Home');
-    expect(await aside.getByText('Not installed yet: it downloads (2 KB) when you create your site.').count()).toBe(1);
+    expect(await aside.getByText('The 2 KB theme downloads when you create your site.').count()).toBe(1);
     await page.getByRole('button', { name: 'Back to themes' }).click();
     await expect.poll(focused).toBe('harbor\ngallery');
     // Escape steps back from a preview, and leaves the view open.
@@ -1072,11 +1072,11 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       await page.keyboard.up('Enter');
       expect(await page.getByRole('dialog', { name: 'New project' }).count()).toBe(0);
       await harborInstall().waitFor();
-      // An installed theme's preview offers no install: its section says it is on this computer.
+      // An installed theme's preview offers no install: its section's title says it is on this computer.
       await page.getByRole('button', { name: 'Back to themes' }).click();
       await card(kitNames[0]).click();
       await page.getByRole('button', { name: `Start with ${kitNames[0]}` }).waitFor();
-      expect(await offer().getByText('Installed on this computer', { exact: true }).count()).toBe(1);
+      expect(await offer().locator('.np-aside-title').textContent()).toMatch(/ theme, Installed$/);
       expect(
         await page
           .locator('.themes-stage')
