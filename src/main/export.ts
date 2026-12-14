@@ -3235,10 +3235,10 @@ Some images in the asset library were cropped or rotated in SiteOrigin Studio, w
 
 `;
 
-/** The same for draft collection entries, whose documents live with their collections. */
-const DRAFT_ENTRIES_SECTION = `## Draft entries
+/** The same for draft collection entries, and those scheduled for later (#5839), whose documents live with their collections. */
+const DRAFT_ENTRIES_SECTION = `## Draft and scheduled entries
 
-This project has draft collection entries. Their documents are in \`siteorigin/collections/\`, but this export has no page files for them, so \`npm run build\` leaves them out. Pictures and documents from the asset library that only drafts use are kept in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so the build leaves those out too. Opening the project in SiteOrigin Studio writes their files back for editing and previewing, with those pictures and documents back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Studio to publish without drafts.
+This project has collection entries the website leaves out for now: drafts, or entries scheduled for a later time. Their documents are in \`siteorigin/collections/\`, but this export has no page files for them, so \`npm run build\` leaves them out, a scheduled entry even once its time has come. Pictures and documents from the asset library that only these entries use are kept in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so the build leaves those out too. Opening the project in SiteOrigin Studio writes their files back for editing and previewing, with those pictures and documents back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Studio to publish without drafts, and with each scheduled entry once its time has come.
 
 `;
 

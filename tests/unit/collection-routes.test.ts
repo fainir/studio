@@ -1082,7 +1082,8 @@ describe('after the focused review', () => {
       'A published entry links to Secret plans, which is a draft and is left out of the website. Change the link or publish the entry, then export again.'
     );
     const readme = projectReadme('Riverside Studio', false, undefined, true);
-    expect(readme).toContain('## Draft entries');
+    expect(readme).toContain('## Draft and scheduled entries');
+    expect(readme).toContain('drafts, or entries scheduled for a later time');
     expect(isGeneratedReadme(readme)).toBe(true);
     expect(isGeneratedReadme(projectReadme('Riverside Studio', true, undefined, true))).toBe(true);
   });
