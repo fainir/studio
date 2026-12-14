@@ -1329,6 +1329,24 @@ describe('headings as the generated site renders them', () => {
     s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: 'details', children: ['n_cq'] } as GraphNode;
     s.pages[home].rootIds[0] = 'n_details';
     expect(own(s, home)[0]).toMatchObject({ text: 'Narrow', sizesUnsure: true });
+    // A placed section's heading its design shows on a UI state, which a visitor's choice may turn off; a condition on
+    // the placement's own property is read as it stands.
+    const shown = projectDef(
+      s,
+      'p_when',
+      { show: P.bool('Show', true) },
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['title', 'fixed'] },
+        { id: 'title', kind: 'text', tag: 'h1', text: 'When', when: { $state: 'open' } },
+        { id: 'fixed', kind: 'text', tag: 'h1', text: 'Prop', when: { $prop: 'show' } }
+      ],
+      { state: { open: { type: 'boolean', label: 'Open', initial: true } } }
+    );
+    const shownInst = makeInstance(shown, {});
+    s.pages[home].nodes[shownInst.id] = shownInst;
+    s.pages[home].rootIds.push(shownInst.id);
+    expect(own(s, home).find((h) => h.text === 'When')?.sizesUnsure).toBe(true);
+    expect(own(s, home).find((h) => h.text === 'Prop')?.sizesUnsure).toBeUndefined();
     // An element whose tag a binding chooses could be a disclosure.
     s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: { $prop: 'tag' }, children: ['n_cq'] } as never;
     expect(own(s, home)[0].sizesUnsure).toBe(true);
@@ -1417,6 +1435,16 @@ describe('headings as the generated site renders them', () => {
     expect(headingWarnings(s)).toEqual([]);
     (s.pages[home].nodes[code.id] as InstanceNode).overrides = { root: { phone: { hidden: true } } };
     expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+    // With the code's title the only one, a heading shown at every size is not offered for the phone's: the code's
+    // Heading 1 would then show twice from tablets up.
+    s.pages[home].nodes.n_intro = { id: 'n_intro', kind: 'text', tag: 'h2', text: 'Intro' } as GraphNode;
+    s.pages[home].rootIds = ['n_intro', code.id];
+    outline = pageOutline(s, home);
+    expect(outline.review).toMatchObject({ missingTitle: true, titleGaps: ['phone'] });
+    expect(outline.titleFix).toBeUndefined();
+    // With no code and no Heading 1 anywhere, the first heading is offered, as before.
+    s.pages[home].rootIds = ['n_intro'];
+    expect(pageOutline(s, home).titleFix?.heading.text).toBe('Intro');
   });
 
   it('names only the Heading 1s that show together, and reads a heading inside sections hidden at different sizes (#5711)', () => {

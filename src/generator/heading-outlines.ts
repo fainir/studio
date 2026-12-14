@@ -6,7 +6,7 @@ import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import { ownVisibility } from '@shared/layers';
 import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding } from '@shared/types';
+import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { pageShell } from '@engine/tree';
@@ -241,6 +241,9 @@ const unreadHide = (styles: unknown) =>
 
 /** Whether a node may hide what is inside it in a way its styles at each screen size do not say: a disclosure or dialog shut until opened, or styles read above. */
 const hidesUnread = (n: GraphNode): boolean =>
+  // A condition on UI state, which a visitor's choice (a disclosure's, say) may turn off after the page opens.
+  isStateRef(conditionRef(n.when)) ||
+  isStateRef(conditionRef(n.unless)) ||
   // A tag a binding chooses could be a disclosure too.
   (n.kind === 'element' && (typeof n.tag !== 'string' || n.tag === 'details' || !!n.overlay)) ||
   unreadHide(n.styles) ||

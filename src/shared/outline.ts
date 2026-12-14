@@ -177,7 +177,10 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
   // title the page there is the author's to check, so nothing is offered: a heading this outline reads as shown only
   // there may show elsewhere too (as the stylesheet or the site's own CSS decides), and become a second title.
   const firstOwn = rows.find((r) => r.heading.owner.kind !== 'shell');
-  const titleFix = review.missingTitle && !review.titles.length && firstOwn && fixable(firstOwn.heading, 1) ? firstOwn : undefined;
+  const titleFix =
+    review.missingTitle && !review.titles.length && review.titleGaps.length === SIZES.length && firstOwn && fixable(firstOwn.heading, 1)
+      ? firstOwn
+      : undefined;
   return { rows, review, uninspected, ...(titleFix ? { titleFix } : {}) };
 }
 
