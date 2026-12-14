@@ -113,7 +113,7 @@
         "pictures": 0,
         "missingPictures": 164,
         "skipped": [
-          "1 other item (“Navigation”): only posts and pages are imported."
+          "1 block theme navigation menu (“Navigation”): it is WordPress’s or a plugin’s own data, not a post or page."
         ]
       }
     },
@@ -141,9 +141,9 @@
         "pictures": 2,
         "missingPictures": 419,
         "skipped": [
-          "5 other items (“Social menu”, “Footer navigation”, “Footer navigation 2”, “Primary” and “Primary”): only posts and pages are imported.",
-          "2 other items (“Custom Styles” and “Custom Styles”): only posts and pages are imported.",
-          "2 other items (“Footer” and “Header”): only posts and pages are imported."
+          "5 block theme navigation menus (“Social menu”, “Footer navigation”, “Footer navigation 2”, “Primary” and “Primary”): they are WordPress’s or a plugin’s own data, not posts or pages.",
+          "2 sets of global styles (“Custom Styles” and “Custom Styles”): they are WordPress’s or a plugin’s own data, not posts or pages.",
+          "2 block theme template parts (“Footer” and “Header”): they are WordPress’s or a plugin’s own data, not posts or pages."
         ]
       }
     },
@@ -283,7 +283,7 @@
         "pictures": 0,
         "missingPictures": 13,
         "skipped": [
-          "1 other item (“Main”): only posts and pages are imported."
+          "1 block theme navigation menu (“Main”): it is WordPress’s or a plugin’s own data, not a post or page."
         ]
       }
     },
@@ -296,7 +296,7 @@
         "pictures": 0,
         "missingPictures": 13,
         "skipped": [
-          "1 other item (“Main”): only posts and pages are imported."
+          "1 block theme navigation menu (“Main”): it is WordPress’s or a plugin’s own data, not a post or page."
         ]
       }
     },
@@ -309,7 +309,7 @@
         "pictures": 7,
         "missingPictures": 3,
         "skipped": [
-          "1 other item (“Main”): only posts and pages are imported."
+          "1 block theme navigation menu (“Main”): it is WordPress’s or a plugin’s own data, not a post or page."
         ]
       }
     },

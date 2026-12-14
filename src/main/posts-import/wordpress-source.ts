@@ -400,6 +400,8 @@ export async function wordpressSource(
   // inside another (a repeater's) has that one as its parent.
   const acfIds = new Set<string>();
   const acf = new Map<string, AcfField>();
+  /** Whether a post read has a value in one of those fields, which the review then offers to bring (#6125). */
+  let acfValues = false;
   for (const item of site.items) {
     const { type } = item;
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
@@ -454,7 +456,8 @@ export async function wordpressSource(
     // A type not chosen is named with the items choosing it would bring: one in the trash never comes.
     else if (available.has(type) && !statusDraft(item.status, item.password)) continue;
     else {
-      const kind = type || 'other';
+      // An item with no type is kept apart from any type a site names: none can be empty.
+      const kind = type;
       const titles = skipped.get(kind) ?? [];
       titles.push(UNNAMED_KINDS.has(kind) ? '' : item.title.trim());
       skipped.set(kind, titles);
@@ -991,6 +994,7 @@ export async function wordpressSource(
     const read = readText(item, meta);
     // Its own custom fields (#3879), which the author may choose to bring.
     const customFields = customFieldsOf(meta, acf);
+    if (customFields && Object.values(customFields).some((f) => f.acf)) acfValues = true;
     const custom = customFields ? { customFields } : {};
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
@@ -1128,10 +1132,14 @@ export async function wordpressSource(
       continue;
     }
     // Each kind is named, so two left out are never two alike lines once the review drops their titles (#6125).
-    const [one, many] =
-      KINDS[type] ?? (type === 'other' ? ['item with no type', 'items with no type'] : [`“${type}” item`, `“${type}” items`]);
+    const [one, many] = Object.hasOwn(KINDS, type)
+      ? KINDS[type]
+      : type
+        ? [`“${type}” item`, `“${type}” items`]
+        : ['item with no type', 'items with no type'];
     const said = `${n} ${n === 1 ? one : many}${namesOf(titles)}`;
-    if (ACF_DEFINITIONS.has(type)) {
+    // Said only when a post read has values in the export's ACF fields: a database dump keeps none (#6125).
+    if (ACF_DEFINITIONS.has(type) && acfValues) {
       const what =
         type === 'acf-field'
           ? n === 1
@@ -1146,7 +1154,9 @@ export async function wordpressSource(
       continue;
     }
     if (isSiteData(type)) {
-      siteData.push(`${said}: ${n === 1 ? 'it is' : 'they are'} WordPress’s or a plugin’s own data, not a post or page.`);
+      siteData.push(
+        `${said}: ${n === 1 ? 'it is' : 'they are'} WordPress’s or a plugin’s own data, not ${n === 1 ? 'a post or page' : 'posts or pages'}.`
+      );
       continue;
     }
     // Pages come in only with posts going into the project's blog (#4200): an import into another collection brings posts

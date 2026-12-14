@@ -83,7 +83,8 @@ describe('custom post types in a WordPress export (#2132)', () => {
       '1 menu item: it is in no menu the import can bring.',
       // WordPress's and plugins' own data comes last, each kind named (#6125).
       '1 set of Additional CSS (“theme”): it is WordPress’s or a plugin’s own data, not a post or page.',
-      '1 ACF field group (“Fields”): the group’s ACF settings are not imported, but the values posts hold in its fields come with the posts when ticked under Custom fields.'
+      // No post has a value in its fields, so nothing is said of them.
+      '1 ACF field group (“Fields”): it is WordPress’s or a plugin’s own data, not a post or page.'
     ]);
     expect(['portfolio', 'jetpack-portfolio', 'tribe_events', 'case_study'].every(isCustomPostType)).toBe(true);
     expect(
@@ -109,7 +110,7 @@ describe('custom post types in a WordPress export (#2132)', () => {
     expect((await readWordPress(wxr(EXPORT), {}, undefined, undefined, false, [])).posts).toEqual([]);
   });
 
-  it('names each kind left out, so no two lines read alike once their titles are dropped, and says the ACF values come (#6125)', async () => {
+  it('names each kind left out, so no two lines read alike once their titles are dropped (#6125)', async () => {
     const source = await readWordPress(
       wxr([
         entry(1, 'post', 'Studio news', 'studio-news', 'https://old.example/2021/05/studio-news/'),
@@ -117,10 +118,14 @@ describe('custom post types in a WordPress export (#2132)', () => {
         entry(30, 'acf-field-group', 'Venue', 'group_1', ''),
         entry(31, 'wp_template', 'Single', 'single', ''),
         entry(32, 'wp_global_styles', 'Custom Styles', 'wp-global-styles', ''),
-        entry(33, 'wp_navigation', 'Header navigation', 'header-navigation', ''),
-        entry(34, 'wpcf7_contact_form', 'Contact form 1', 'contact-form-1', ''),
-        entry(35, 'elementor_library', 'Default Kit', 'default-kit', ''),
-        entry(36, 'Not A Key', 'Odd one', 'odd-one', '')
+        entry(33, 'wp_global_styles', 'Custom Styles', 'wp-global-styles-2', ''),
+        entry(34, 'wp_navigation', 'Single', 'header-navigation', ''),
+        entry(35, 'wpcf7_contact_form', 'Single', 'contact-form-1', ''),
+        entry(36, 'elementor_library', 'Single', 'default-kit', ''),
+        entry(37, 'Not A Key', 'Single', 'odd-one', ''),
+        entry(38, 'other', 'Single', 'other-one', ''),
+        entry(39, '', 'Single', 'no-type', ''),
+        entry(40, 'toString', 'Single', 'to-string', '')
       ]),
       {},
       undefined,
@@ -128,16 +133,21 @@ describe('custom post types in a WordPress export (#2132)', () => {
       true
     );
     expect(source.skipped).toEqual([
-      '1 “Not A Key” item (“Odd one”): only posts and pages are imported.',
-      '3 ACF fields (“Zip code”, “Temperature” and “Opt in”): the fields’ ACF settings are not imported, but the values posts hold in them come with the posts when ticked under Custom fields.',
-      '1 ACF field group (“Venue”): the group’s ACF settings are not imported, but the values posts hold in its fields come with the posts when ticked under Custom fields.',
+      '1 “Not A Key” item (“Single”): only posts and pages are imported.',
+      '1 “other” item (“Single”): its type is not chosen for this import.',
+      '1 item with no type (“Single”): only posts and pages are imported.',
+      '1 “toString” item (“Single”): only posts and pages are imported.',
+      // No post here has a value in the ACF fields, so their lines say only what they are (the values' line is in
+      // posts-import-custom-fields.test.ts).
+      '3 ACF fields (“Zip code”, “Temperature” and “Opt in”): they are WordPress’s or a plugin’s own data, not posts or pages.',
+      '1 ACF field group (“Venue”): it is WordPress’s or a plugin’s own data, not a post or page.',
       '1 block theme template (“Single”): it is WordPress’s or a plugin’s own data, not a post or page.',
-      '1 set of global styles (“Custom Styles”): it is WordPress’s or a plugin’s own data, not a post or page.',
-      '1 block theme navigation menu (“Header navigation”): it is WordPress’s or a plugin’s own data, not a post or page.',
-      '1 Contact Form 7 form (“Contact form 1”): it is WordPress’s or a plugin’s own data, not a post or page.',
-      '1 Elementor template (“Default Kit”): it is WordPress’s or a plugin’s own data, not a post or page.'
+      '2 sets of global styles (“Custom Styles” and “Custom Styles”): they are WordPress’s or a plugin’s own data, not posts or pages.',
+      '1 block theme navigation menu (“Single”): it is WordPress’s or a plugin’s own data, not a post or page.',
+      '1 Contact Form 7 form (“Single”): it is WordPress’s or a plugin’s own data, not a post or page.',
+      '1 Elementor template (“Single”): it is WordPress’s or a plugin’s own data, not a post or page.'
     ]);
-    // The review drops the titles from a long list's summary: each line still says what it was.
+    // The review drops the titles from a long list's summary: each line still says what it was, though every one is titled alike.
     const NAMES = / \((?:“[^”]*”|\d+ untitled)(?:,? (?:and )?(?:“[^”]*”|\d+ untitled))*\)/;
     const short = source.skipped.map((s) => s.replace(NAMES, ''));
     expect(new Set(short).size).toBe(short.length);
