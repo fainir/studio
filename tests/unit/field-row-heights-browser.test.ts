@@ -1,6 +1,6 @@
 /**
  * A button beside a field is as tall as the field, and a row's buttons share one height (#2986, #3389), in rows no
- * other browser test draws: a collection's groupings, a component's choices, options, properties and UI states, and a
+ * other browser test draws: a collection's groupings and comments, a component's choices, options, properties and UI states, and a
  * saved version. The real panels and the app's own styles, in a real browser.
  */
 import { existsSync } from 'node:fs';
@@ -170,6 +170,30 @@ describe.skipIf(!browserInstalled)('rows of fields and buttons share one height 
   it('draws a grouping’s Remove as tall as its name', async () => {
     await open('schema');
     expect(await controlHeights(page.locator('.cs-group').first())).toEqual([30, 30]);
+  });
+
+  it('draws a comment provider’s settings at one height, a closed list of values as a menu that starts at the first (#5802)', async () => {
+    await open('schema');
+    const part = page.locator('[data-comments]');
+    await part.getByRole('switch', { name: /^Comments under each entry/ }).click();
+    await part.getByLabel('Provider').selectOption('cusdis');
+    const [appId, host, theme] = ['App ID', 'Server address', 'Theme'].map((label) => part.getByLabel(label, { exact: true }));
+    const height = async (l: typeof theme) => Math.round((await l.boundingBox())!.height);
+    expect(await Promise.all([part.getByLabel('Provider'), appId, host, theme].map(height))).toEqual([30, 30, 30, 30]);
+    expect(await theme.inputValue()).toBe('auto');
+    expect(await theme.locator('option').allInnerTexts()).toEqual(['Match the page', 'Light', 'Dark']);
+    await theme.selectOption('dark');
+    expect(await theme.inputValue()).toBe('dark');
+    // The rest is kept, and each problem is said at its own control.
+    await appId.fill('my-blog');
+    expect(await appId.getAttribute('aria-invalid')).toBe('true');
+    await appId.fill('0f2b9a4e-5c1d-4e8a-9b37-6d1f2a3c4b5e');
+    expect(await appId.getAttribute('aria-invalid')).toBeNull();
+    await host.fill('http://cusdis.example.org');
+    expect(await host.getAttribute('aria-invalid')).toBe('true');
+    await host.fill('https://cusdis.example.org');
+    expect(await host.getAttribute('aria-invalid')).toBeNull();
+    expect(await theme.inputValue()).toBe('dark');
   });
 
   it('draws a component’s property, choice, option and state buttons as tall as the names beside them', async () => {

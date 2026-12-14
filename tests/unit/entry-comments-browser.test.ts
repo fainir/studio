@@ -376,6 +376,23 @@ describe.skipIf(!browserInstalled)('an entry’s comment region on the published
     expect(await records()).toEqual([]);
   });
 
+  it('takes comments that fail after they mounted away and offers Load comments again, and hears nothing from ones that have gone', async () => {
+    await open('free');
+    await load().click();
+    await expect.poll(async () => (await records()).length).toBe(1);
+    await tab.evaluate(`window.fixtureFails[0](new Error('The service never came'))`);
+    await expect.poll(() => region().getByRole('alert').innerText()).toBe(words.actionFailed);
+    expect((await records()).map((r) => r.disposed)).toEqual([1]);
+    expect(await tab.evaluate('document.activeElement?.textContent')).toBe(words.commentsLoad);
+    await load().click();
+    await expect.poll(async () => (await records()).length).toBe(2);
+    // The first comments' failure, told late, is not the second's.
+    await tab.evaluate(`window.fixtureFails[0](new Error('Late'))`);
+    await settle();
+    expect((await records()).map((r) => r.disposed)).toEqual([1, 0]);
+    expect(await load().count()).toBe(0);
+  });
+
   it('loads at once without click-to-load, and what a provider started for an entry that has gone adds nothing', async () => {
     await open('free', { props: { clickToLoad: false }, hold: true });
     const [first, second] = sites.free.props;

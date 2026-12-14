@@ -464,8 +464,8 @@ describe('Collection settings', () => {
 
   it('turns comments on with the first provider, loading on a click, and refuses to save settings that can’t be used', () => {
     const posts = blog().collections.posts;
-    expect(draftNewComments()).toEqual({ provider: 'fixture-comments', enabled: true, clickToLoad: true, settings: {} });
-    const draft = { ...schemaDraftOf(posts), comments: draftNewComments() };
+    expect(draftNewComments()).toEqual({ provider: comments.commentAdapters()[0].id, enabled: true, clickToLoad: true, settings: {} });
+    const draft = { ...schemaDraftOf(posts), comments: { ...draftNewComments()!, provider: 'fixture-comments' } };
     expect(draftCommentsProblem(posts, draft)).toEqual({ message: 'Fixture Comments needs its Server address.', field: 'settings.host' });
     expect(settleDraft(posts, draft)).toBe('Comments: Fixture Comments needs its Server address.');
     const typed = { ...draft, comments: { ...draft.comments!, settings: { host: 'http://comments.example.com', siteId: 'blog' } } };

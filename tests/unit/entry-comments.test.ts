@@ -3,7 +3,7 @@
  * pages after their layout, with the thread (the collection's ID and the entry's own), the canonical address, title,
  * language and palette its provider is told of; the scripts those pages keep for it; the consent it waits for on a site
  * that asks (the banner, its fingerprint, the visitor text and the assistant's review); the editor's preview, which loads
- * no provider; and the handover README. The provider is a fixture: SiteOrigin Studio ships none yet. How the region
+ * no provider; and the handover README. The provider is a fixture; each shipped provider has tests of its own. How the region
  * mounts and takes the comments away in a browser is entry-comments-browser.test.ts.
  */
 import { compile } from 'svelte/compiler';
