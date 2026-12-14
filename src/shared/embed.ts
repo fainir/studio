@@ -733,7 +733,7 @@ function calcomAddress(u: URL): string | null | undefined {
  * and reading never backtracks.
  */
 export const CALCOM_CODE =
-  /^(?:<!--(?!-?>)(?:(?!--!?>)[\s\S])*-->\s*)*<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>\s*(?:<!--(?!-?>)(?:(?!--!?>)[\s\S])*-->\s*)*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)<\/script\s*>\s*(?:<!--(?!-?>)(?:(?!--!?>)[\s\S])*-->\s*)*$/i;
+  /^(?:<!--(?:-?>|(?!-?>)(?:(?!--!?>)[\s\S])*-->)\s*)*<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>\s*(?:<!--(?:-?>|(?!-?>)(?:(?!--!?>)[\s\S])*-->)\s*)*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)<\/script\s*>\s*(?:<!--(?:-?>|(?!-?>)(?:(?!--!?>)[\s\S])*-->)\s*)*$/i;
 /** A script in code, with its attributes and what is written inside it. */
 export const CALCOM_SCRIPTS = /<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi;
 /** What makes a script Cal.com's: a call to its embed, or its embed script's address. */

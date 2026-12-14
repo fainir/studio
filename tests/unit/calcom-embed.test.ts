@@ -111,6 +111,9 @@ const READ: Array<[paste: string, src: string]> = [
   ['https://app.cal.com/harbour/embed/embed?embed=embed&embedType=inline', 'https://app.cal.com/harbour/embed'],
   [code({ ns: 'embed', calLink: 'harbour/embed' }), 'https://app.cal.com/harbour/embed?layout=month_view'],
   ['https://cal.com/team/embed', 'https://app.cal.com/team/embed'],
+  ['https://app.cal.com/harbour/embed?embedType=inline', 'https://app.cal.com/harbour'],
+  // A browser reads "<!-->" and "<!--->" as empty comments.
+  [`<!--><!--->${code()}`, `${LINK}?layout=month_view`],
   // The frame Cal.com's embed makes is the booking page it shows, its embed's own settings dropped.
   ['https://app.cal.com/harbour/intro/embed?embed=30min&embedType=inline&layout=week_view', `${LINK}?layout=week_view`],
   [`<iframe src="${LINK}/embed?embed=&amp;theme=dark" width="100%"></iframe>`, `${LINK}?theme=dark`],
@@ -182,6 +185,7 @@ const HOSTILE = [
   `<!-- x --><script>alert(1)</script><!-- y -->${code()}`,
   `<!-- x --!><script>alert(1)</script><!-- y -->${code()}`,
   `<!--><script>alert(1)</script><!-- y -->${code()}`,
+  `<!---><script>alert(1)</script><!-- y -->${code()}`,
   code({ loader: LOADER().replace('let p', 'letp') }),
   code().replace('"month_view"}', '"month_view","x":"</script><img src=x onerror=alert(1)>"}')
 ];
@@ -304,7 +308,10 @@ describe('Cal.com in both embed readers', () => {
     // An event called "embed" is framed as one.
     expect(at('https://app.cal.com/harbour/embed')).toBe('https://app.cal.com/harbour/embed/embed?embed=so-embed&embedType=inline');
     // The frame's address, read again, is the link it frames.
-    for (const [, src] of READ) expect(parseEmbedUrl(at(src))?.src).toBe(src);
+    for (const [, src] of READ) {
+      expect(parseEmbedUrl(at(src))?.src).toBe(src);
+      expect((site.parseEmbedUrl(at(src)) as { src?: string } | null)?.src).toBe(src);
+    }
     expect(site.calcomUi(LINK)).toEqual({});
     expect(site.calcomUi(`${LINK}?theme=auto&layout=column_view&hideEventTypeDetails=true`)).toEqual({
       theme: 'auto',
