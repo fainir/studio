@@ -95,12 +95,12 @@ describe('an address that is a map link (#4678)', () => {
   });
 });
 
-const BOOKING = 'https://cal.com/harbour-studio/consultation';
+const BOOKING = 'https://media.example/harbour-studio/consultation';
 /** Pastes both readers read as the same content: addresses, and embed code with one <iframe>. */
 const EMBEDS: [string, string][] = [
   [BOOKING, BOOKING],
-  ['cal.com/harbour-studio/consultation', BOOKING],
-  ['//cal.com/harbour-studio/consultation', BOOKING],
+  ['media.example/harbour-studio/consultation', BOOKING],
+  ['//media.example/harbour-studio/consultation', BOOKING],
   [
     '<iframe style="border-radius:12px" src="https://open.spotify.com/embed/show/abc?utm_source=generator&amp;theme=0" width="100%" height="352" frameBorder="0" allowfullscreen="" allow="autoplay; clipboard-write" loading="lazy"></iframe>',
     'https://open.spotify.com/embed/show/abc?utm_source=generator&theme=0'
@@ -159,16 +159,16 @@ const NOT_EMBEDS = [
   'https://open.spotify.com/intl-de/embed/track/abc',
   'spotify:track:4uLU6hMCjMI75M1A2tKUQC',
   '   ',
-  'http://cal.com/harbour-studio',
+  'http://media.example/harbour-studio',
   'javascript:alert(1)',
   'data:text/html,<script>alert(1)</script>',
-  'https://user:pass@cal.com/x',
-  'https://cal.com:8443/x',
+  'https://user:pass@media.example/x',
+  'https://media.example:8443/x',
   'https://localhost/x',
   'https://127.0.0.1/x',
   'https://[::1]/x',
-  'https://cal.com/x y',
-  'https://cal.com\\x',
+  'https://media.example/x y',
+  'https://media.example\\x',
   '<iframe srcdoc="<script>alert(1)</script>"></iframe>',
   '<iframe src="https://a.example/1" src="https://b.example/2"></iframe>',
   '<iframe src="https://a.example/1"></iframe><iframe src="https://b.example/2"></iframe>',
@@ -182,7 +182,7 @@ const NOT_EMBEDS = [
   '<iframe-widget src="https://calendar.example/book"></iframe-widget>',
   'https://-calendar.example/book',
   'https://calendar.example./book',
-  `https://cal.com/${'x'.repeat(4096)}`
+  `https://media.example/${'x'.repeat(4096)}`
 ];
 
 describe('the site’s copies of the map and embed readers', () => {
@@ -399,7 +399,7 @@ describe('the map and embed helpers', () => {
   it('frames embedded content sandboxed, on a press unless the placement says otherwise, and never in the editor', () => {
     const clean = embedFrameSvelte(false);
     expect(clean).toMatch(/const loads = \$derived\(mounted && !waits && \(!clickToLoad \|\| \(!!shown && shown === showing\)\)\)/);
-    expect(clean).toMatch(/\{#if loads && !source\.widget\}\s*<iframe/);
+    expect(clean).toMatch(/\{#if loads && !source\.widget\}\s*\{#key address\}\s*<iframe/);
     expect(clean).toMatch(/src=\{address\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
     // The frame asks for the content's own address, with what Calendly needs of the page that frames it.
     expect(clean).toContain(
@@ -525,7 +525,7 @@ describe('the Map and Embed components', () => {
     expect(emptySections(google.s, contact(google.s)).find((e) => e.nodeId === google.nodeId)?.fix).toBe(
       'Enter the address of the place, or paste a link to it from Google Maps'
     );
-    const embed = placed('media.embed', { url: 'http://cal.com/x' });
+    const embed = placed('media.embed', { url: 'http://media.example/x' });
     expect(emptySections(embed.s, contact(embed.s)).find((e) => e.nodeId === embed.nodeId)?.what).toBe('embedded content');
     for (const [id, props] of [
       ['media.map', OSM],
@@ -546,7 +546,7 @@ describe('the Map and Embed components', () => {
     const untitled = placed('media.embed', { url: BOOKING });
     expect(validateState(untitled.s).find((d) => d.code === 'EMBED_TITLE_MISSING')).toMatchObject({
       nodeId: untitled.nodeId,
-      message: expect.stringMatching(/has no title\..*“Content from cal\.com”/)
+      message: expect.stringMatching(/has no title\..*“Content from media\.example”/)
     });
     const unusable = placed('block.embed', { url: '<script src="https://x.example/w.js"></script>', title: 'Book' });
     expect(codes(unusable.s)).toEqual([['EMBED_URL_UNSUPPORTED', unusable.nodeId]]);
@@ -593,7 +593,7 @@ describe('the Map and Embed components', () => {
       'static/contact/index.html.md'
     )!;
     expect(embedMd).toContain('## Book a consultation');
-    expect(embedMd).not.toContain('cal.com');
+    expect(embedMd).not.toContain('media.example');
   });
 
   it('writes a compact map’s place before its caption, with the directions link in the page’s language', () => {
@@ -612,7 +612,7 @@ describe('the Map and Embed components', () => {
     for (const [id, props] of [
       ['block.map', {}],
       ['block.embed', {}],
-      ['block.embed', { url: 'http://cal.com/harbour-studio/consultation' }]
+      ['block.embed', { url: 'http://media.example/harbour-studio/consultation' }]
     ] as const) {
       const block = placed(id, { ...props, caption: 'Hidden words' });
       const md = generateProject(applyOperations(block.s, [{ type: 'site.update', markdownMirrors: true }]).state).get(
@@ -687,13 +687,13 @@ describe('what the inspector says at a map’s and an embed’s fields', () => {
   });
 
   it('says why a paste can’t be shown, where content loads from, and asks for a title', () => {
-    expect(embedFieldNotes({ url: 'http://cal.com/x' }).url?.error).toMatch(/secure connection.*Visitors see nothing here until then/);
+    expect(embedFieldNotes({ url: 'http://media.example/x' }).url?.error).toMatch(/secure connection.*Visitors see nothing here until then/);
     expect(checkEmbedUrl('<iframe srcdoc="x"></iframe>')).toMatchObject({
       status: 'unsupported',
       message: expect.stringMatching(/Paste the address of the content instead/)
     });
     const notes = embedFieldNotes({ url: BOOKING, title: '' });
-    expect(notes.url?.hint).toMatch(/from cal\.com only when they press Show\. The editor never loads it/);
+    expect(notes.url?.hint).toMatch(/from media\.example only when they press Show\. The editor never loads it/);
     expect(notes.title?.error).toMatch(/Add a title/);
     expect(embedFieldNotes({ url: BOOKING, title: 'Book', clickToLoad: false }).url?.hint).toMatch(/as the page opens/);
     // A Spotify page that has no embed says what to paste instead.

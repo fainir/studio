@@ -439,7 +439,7 @@ export function calcomUi(src) {
 export function embedFrameAddress(source, domain) {
 	if (source.host === 'app.cal.com') {
 		const u = new URL(source.src);
-		return CALCOM_FRAME_ORIGIN + u.pathname + '/embed?embed=siteorigin' + (u.search ? '&' + u.search.slice(1) : '') + '&embedType=inline';
+		return CALCOM_FRAME_ORIGIN + u.pathname + '/embed?embed=so-embed' + (u.search ? '&' + u.search.slice(1) : '') + '&embedType=inline';
 	}
 	if (source.host !== 'calendly.com') return source.src;
 	return source.src + (source.src.includes('?') ? '&' : '?') + 'embed_domain=' + encodeURIComponent(domain) + '&embed_type=Inline';
@@ -559,14 +559,13 @@ export function embedFrameSvelte(instrument = false): string {
     : `
 			<!-- Until the page's script runs (or without it) nothing can be framed: the content's name, over the link to it. -->
 			{#if loads && !source.widget}
-				<!-- A new address is a new frame, so nothing the last page said is taken for this one's. -->
 				{#key address}
 					<iframe
 						bind:this={frame}
 						src={address}
 						title={name}
-						name={calcom ? 'cal-embed=siteorigin' : undefined}
 						{sandbox}
+						name={calcom ? 'cal-embed=so-embed' : undefined}
 						allow={calcom ? EMBED_ALLOW + '; payment' : EMBED_ALLOW}
 						loading="lazy"
 						referrerpolicy="strict-origin-when-cross-origin"
@@ -626,7 +625,11 @@ export function embedFrameSvelte(instrument = false): string {
 	// Read in the browser, where the page's own site is known.
 	const address = $derived(mounted && source && !source.widget ? embedFrameAddress(source, window.location.host) : '');
 	const sandbox = $derived(address && new URL(address).origin === window.location.origin ? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX);
-	/** Whether the frame is Cal.com's booking page, which shows itself only once this page answers it (#5782). */
+	/**
+	 * Whether the frame is Cal.com's booking page, which shows itself only once this page answers it (#5782). Its frame is
+	 * made anew for each address, so nothing the last page said is taken for this one's, and named for the namespace
+	 * this site's frames share, which no Cal.com code of the page's own uses.
+	 */
 	const calcom = $derived(!!source && !source.widget && source.host === 'app.cal.com');
 	// Cal.com's page stays hidden until the page around it answers its "ready", as Cal.com's own embed script does: this is
 	// that script's fixed reply, with the settings its Cal("ui", …) would send, and nothing else of it. Only this frame's

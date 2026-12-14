@@ -232,11 +232,11 @@ describe('Cal.com in both embed readers', () => {
 
   it('frame the booking page as Cal.com’s embed does, its settings in the frame’s address and its ui reply', () => {
     const at = (src: string) => site.embedFrameAddress({ src, host: 'app.cal.com', booking: 'calcom' }, 'harbour.example');
-    expect(at(LINK)).toBe(`${LINK}/embed?embed=siteorigin&embedType=inline`);
+    expect(at(LINK)).toBe(`${LINK}/embed?embed=so-embed&embedType=inline`);
     expect(at(`${LINK}?theme=dark&layout=week_view&hideEventTypeDetails=true`)).toBe(
-      `${LINK}/embed?embed=siteorigin&theme=dark&layout=week_view&hideEventTypeDetails=true&embedType=inline`
+      `${LINK}/embed?embed=so-embed&theme=dark&layout=week_view&hideEventTypeDetails=true&embedType=inline`
     );
-    expect(at('https://app.cal.com/team/harbour')).toBe('https://app.cal.com/team/harbour/embed?embed=siteorigin&embedType=inline');
+    expect(at('https://app.cal.com/team/harbour')).toBe('https://app.cal.com/team/harbour/embed?embed=so-embed&embedType=inline');
     expect(site.calcomUi(LINK)).toEqual({});
     expect(site.calcomUi(`${LINK}?theme=auto&layout=column_view&hideEventTypeDetails=true`)).toEqual({
       theme: 'auto',
@@ -253,7 +253,7 @@ describe('Cal.com in both embed readers', () => {
     const frame = embedFrameSvelte(false);
     expect(() => compile(frame, { generate: 'client', filename: EMBED_FRAME_FILE })).not.toThrow();
     expect(frame).toContain('{#key address}');
-    expect(frame).toContain("name={calcom ? 'cal-embed=siteorigin' : undefined}");
+    expect(frame).toContain("name={calcom ? 'cal-embed=so-embed' : undefined}");
     expect(frame).toContain('event.origin !== CALCOM_FRAME_ORIGIN || event.source !== into.contentWindow');
     expect(frame).toContain("data.type !== '__iframeReady'");
     expect(frame).toContain("{ originator: 'CAL', method: 'parentKnowsIframeReady' }, CALCOM_FRAME_ORIGIN");
