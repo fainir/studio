@@ -4,6 +4,12 @@
  * its full height at one CSS pixel per pixel. A page that cannot be pictured faithfully is reported unavailable, with
  * why, rather than photographed blank or half drawn.
  *
+ * The page is pictured at rest, as a visitor who asks for reduced motion sees it (#5825): a still picture shows no
+ * motion, and a generated site's entrances, which hold what is below the first screen unseen until it scrolls into
+ * view, arm nothing for that visitor, so the picture never depends on whether each one came in during the walk down
+ * the page (an image that arrived after the walk had passed it stayed unseen, its empty frame pictured). Should an
+ * entrance still hold something unseen, the page is unavailable at that width.
+ *
  * It speaks to the page through the Chrome DevTools Protocol only (a session on one page), so the app's hidden window
  * (main/review-capture) and a test's headless Chromium run exactly the same steps.
  */
@@ -62,13 +68,16 @@ const STILL_CSS =
 
 /**
  * Run in the page once it has loaded: freezes motion, loads lazy images now, walks down the page a screen at a time
- * so anything waiting to come into view asks for what it needs, comes back to the top, and waits for the fonts.
+ * so anything waiting to come into view asks for what it needs, comes back to the top, and waits for the fonts. Every
+ * image is decoded as it is drawn (#5825): Chromium may draw a frame without an image it decodes on the side (a lazy
+ * one is marked so) until its decode lands, and the picture is a frame drawn once, of the whole page.
  */
 const SETTLE = (fontMs: number) => `(async () => {
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
   const style = document.createElement('style');
   style.textContent = ${JSON.stringify(STILL_CSS)};
   document.head.append(style);
+  for (const img of document.images) img.decoding = 'sync';
   for (const img of document.querySelectorAll('img[loading="lazy"]')) img.loading = 'eager';
   const step = Math.max(200, innerHeight);
   for (let y = 0, i = 0; y < document.documentElement.scrollHeight && i < 200; y += step, i++) {
@@ -81,10 +90,15 @@ const SETTLE = (fontMs: number) => `(async () => {
   return true;
 })()`;
 
+/** What the page is shown as: a visitor who asks for reduced motion, so nothing of a generated site's motion arms. */
+const AT_REST = { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] };
+
 /**
  * Run in the page just before the picture, and again after it: the images it shows that cannot be drawn (a picture
  * element's chosen source, and every background a shown element or its ::before or ::after paints, which never
- * appear among the page's images), the fonts that failed, and whether every font has settled.
+ * appear among the page's images), the fonts that failed, whether every font has settled, and how many laid-out
+ * elements an entrance still holds unseen (a generated site's `data-appear-state="waiting"`, transparent itself where
+ * what holds it shows: one inside a menu that is closed, transparent or hidden, would not be pictured anyway).
  */
 const CHECK = `(async () => {
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -92,7 +106,13 @@ const CHECK = `(async () => {
   const decodes = (img) => img.decode().then(() => true, () => false);
   for (const img of document.images) {
     const src = img.currentSrc;
-    if (!src) continue;
+    // One that asks for a picture and has none yet (a lazy one the page put in after the walk down it, which only
+    // the picture's own layout reaches) would be pictured empty. One that asks for none, or is not laid out, shows
+    // nothing either way.
+    if (!src) {
+      if ((img.getAttribute('src') || img.getAttribute('srcset')) && img.getClientRects().length && img.checkVisibility()) broken.push(img.src || img.getAttribute('srcset'));
+      continue;
+    }
     // A source changed while it was decoded (a carousel moving on) is decoded again as it is now.
     if (!(await decodes(img)) && (img.currentSrc === src || !(await decodes(img)))) broken.push(img.currentSrc || src);
   }
@@ -122,7 +142,11 @@ const CHECK = `(async () => {
   const fontErrors = [...document.fonts].filter((f) => f.status === 'error').map((f) => f.family);
   await frame();
   await frame();
-  return { broken, fontErrors, fonts: document.fonts.status };
+  const held = [...document.querySelectorAll('[data-appear-state="waiting"]')].filter((el) => {
+    const around = el.parentElement;
+    return el.getClientRects().length && getComputedStyle(el).opacity === '0' && (!around || around.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+  }).length;
+  return { broken, fontErrors, fonts: document.fonts.status, held };
 })()`;
 
 /**
@@ -491,7 +515,7 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
   };
   /** Whether everything the page shows can be drawn and its fonts have settled (CHECK). */
   const shown = async () => {
-    const check = await evaluate<{ broken: string[]; fontErrors: string[]; fonts: string }>(CHECK);
+    const check = await evaluate<{ broken: string[]; fontErrors: string[]; fonts: string; held: number }>(CHECK);
     if (check.broken.length)
       throw new Stop(
         'assets',
@@ -502,6 +526,11 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
       );
     if (check.fontErrors.length) throw new Stop('fonts', `Some fonts failed to load: ${[...new Set(check.fontErrors)].join(', ')}.`);
     if (check.fonts !== 'loaded') throw new Stop('fonts', 'The page’s fonts had not finished loading.');
+    if (check.held)
+      throw new Stop(
+        'failed',
+        `${check.held === 1 ? 'Part of the page was' : `${check.held} parts of the page were`} still waiting to come into view, so the picture would miss ${check.held === 1 ? 'it' : 'them'}.`
+      );
   };
   const assetsOk = () => {
     if (failed.length)
@@ -517,6 +546,7 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     await race(page.send('Network.setCacheDisabled', { cacheDisabled: true }));
     await race(page.send('Emulation.setDeviceMetricsOverride', { width, height: VIEW_HEIGHT, deviceScaleFactor: 1, mobile: false }));
     await race(page.send('Emulation.setScrollbarsHidden', { hidden: true }));
+    await race(page.send('Emulation.setEmulatedMedia', AT_REST));
     const tree = (await race(page.send('Page.getFrameTree'))) as { frameTree: { frame: { id: string } } };
     mainFrame = tree.frameTree.frame.id;
     const nav = (await race(page.send('Page.navigate', { url }))) as { errorText?: string };
