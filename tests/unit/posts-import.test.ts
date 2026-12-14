@@ -6956,7 +6956,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
           'content/posts/c.md': at('Tomorrow', '2026-12-15T06:00:00+02:00'),
           // Its day is yesterday where it was written, and its moment still to come.
           'content/posts/d.md': at('West', '2026-12-13T23:00:00-11:00'),
-          // Its moment has come, though it names a day later than it does in UTC.
+          // Its moment has come, though its time of day is later than it is here.
           'content/posts/e.md': at('East', '2026-12-14T19:00:00+14:00'),
           'content/posts/f.md': at('Now', '2026-12-14T06:03:00Z'),
           'content/posts/g.md': at('Minute', '2026-12-14T06:04:00Z'),
@@ -7029,6 +7029,50 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
           ['2026-12-14', held('“2026-12-14T21h”')],
           ['2026-12-11', 'public']
         ]);
+      // What a time is written with each counts: its offset's minutes, its seconds, its zone's name, the day's end.
+      expect(
+        await reasons('UTC', '2026-12-14T12:00:00Z', [
+          'publishDate: 2026-12-14T17:29:00+05:30',
+          'publishDate: 2026-12-14T17:31:00+05:30',
+          'publishDate: 2026-12-14T12:00:01Z',
+          'publishDate: 14 Dec 2026 7:30 AM EST',
+          'publishDate: 14 Dec 2026  6:30 AM  EST',
+          'publishDate: 2026-12-14T24:00:00+14:00',
+          'publishDate: 2026-12-14T24:00:00+02:00',
+          'publishDate: 2026-12-14T11:00:00Z[Europe/London]',
+          // A zone's name alone gives no offset to read.
+          "publishDate: '2026-12-14T10:00:00[America/Los_Angeles]'",
+          // The day has ended everywhere 36 hours after it starts in UTC, as this one has just now.
+          'publishDate: 2026-12-13T21h',
+          // The first publication setting decides, though the next one dates the post.
+          'publishDate: 2026-12-14T04:00:00Z\npubdate: 2026-12-14T21:00:00Z'
+        ])
+      ).toEqual([
+        ['2026-12-14', 'public'],
+        ['2026-12-14', held('2026-12-14 at 17:31 (UTC+05:30)')],
+        ['2026-12-14', held('2026-12-14 at 12:00:01 (UTC)')],
+        ['2026-12-14', held('2026-12-14 at 07:30 (EST)')],
+        ['2026-12-14', 'public'],
+        ['2026-12-14', 'public'],
+        ['2026-12-14', held('2026-12-14 at 24:00 (UTC+02:00)')],
+        ['2026-12-14', 'public'],
+        ['2026-12-14', held('“2026-12-14T10:00:00[America/Los_Angeles]”')],
+        ['2026-12-13', 'public'],
+        ['2026-12-14', 'public']
+      ]);
+      expect(await reasons('UTC', '2026-12-14T11:59:59Z', ['publishDate: 2026-12-13T21h'])).toEqual([
+        ['2026-12-13', held('“2026-12-13T21h”')]
+      ]);
+      // A date alone is this computer's day: already the 15th in Auckland, still the 14th in UTC.
+      for (const [tz, due] of [
+        ['Pacific/Auckland', 'public'],
+        ['UTC', held('2026-12-15')]
+      ])
+        expect(await reasons(tz, '2026-12-14T12:00:00Z', ['date: 2026-12-15']), tz).toEqual([['2026-12-15', due]]);
+      // 01:30 comes twice in New York as the clocks go back: held until the second.
+      const twice = ['date: 2026-11-01 01:30'];
+      expect(await reasons('America/New_York', '2026-11-01T06:00:00Z', twice)).toEqual([['2026-11-01', held('2026-11-01 at 01:30')]]);
+      expect(await reasons('America/New_York', '2026-11-01T06:30:00Z', twice)).toEqual([['2026-11-01', 'public']]);
       // A time without an offset is UTC to one generator and local to another: held until both have come.
       const local = ['date: 2026-12-14 10:30', 'date: 2026-12-14 12:30', 'date: 2026-12-14'];
       expect(await reasons('America/New_York', '2026-12-14T15:00:00Z', local)).toEqual([
