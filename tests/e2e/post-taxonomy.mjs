@@ -22,7 +22,10 @@ const apply = async (operations, label) => {
 const collectionFile = () => JSON.parse(readFileSync(join(dir, 'siteorigin/collections/posts/collection.json'), 'utf8'));
 const entryFile = (id) => JSON.parse(readFileSync(join(dir, 'siteorigin/collections/posts/entries', `${id}.json`), 'utf8'));
 const categories = () => collectionFile().taxonomies.categories.terms;
+/** The posts the sidebar lists, beside an open post (its navigator). */
 const titles = () => win.locator('.posts-list .post-title').allInnerTexts();
+/** The posts the main list shows while none is open; the sidebar then narrows them rather than listing them (#5910). */
+const listed = () => win.locator('.entry-list .entry-list-row .entry-list-title').allInnerTexts();
 /** Categories and tags, from the Posts options menu. */
 const manager = win.getByRole('dialog', { name: 'Categories and tags' });
 const openTerms = async () => {
@@ -78,7 +81,8 @@ await apply(
   'Start the blog'
 );
 await win.locator('.rail [aria-label="Content"]').click();
-await eventually(async () => assert.deepEqual(await titles(), newestFirst, 'the list shows every post, newest first'));
+await eventually(async () => assert.deepEqual(await listed(), newestFirst, 'the list shows every post, newest first'));
+assert.equal(await win.locator('.posts-panel [data-post]').count(), 0, 'the sidebar does not repeat them');
 
 step('categories and tags added in the manager');
 await openTerms();
@@ -109,7 +113,7 @@ assert.match(
 await manager.getByRole('button', { name: 'Done' }).click();
 
 step('a post filed under a category and two tags in the writer, one tag added as it is typed');
-await win.locator('.post-row[data-post="en_kiln"] ').click({ position: { x: 48, y: 12 } });
+await win.locator('.entry-list [data-entry="en_kiln"] .entry-list-title').click();
 await win.locator('.post-body').waitFor();
 // The post's details are in the Inspector beside the writer (#5309): shown from its rail button if the dock is away.
 if (!(await win.locator('#dock-panel-inspect').isVisible())) await win.locator('.rail-right [data-rail="inspect"]').click();
