@@ -379,11 +379,23 @@ export async function saveConflicts(session: ConflictsHost) {
   await atomicWrite(file, toJson({ conflicts: list }));
 }
 
+/** Why opening stops at a list of conflicts, or a version it holds, that is there but cannot be read just now. */
+const HOLD_UNREAD = (what: string) =>
+  `${what} could not be read, so the project was not opened, to keep the choice between the versions still to be made. Check that you can read the files in its ${LOCAL_DIR} folder, then open it again.`;
+
 export async function loadConflicts(session: ConflictsHost, read?: string | null, strict = false) {
-  const text = read === undefined ? await readIfExists(session.local('conflicts.json')) : read;
+  // One that is there but cannot be read is never taken for none, at an opening either (#6430): the next hold settled
+  // or made would replace the only record of the others.
+  const text =
+    read === undefined
+      ? await readPresent(session.local('conflicts.json')).catch(() => {
+          throw new Error(HOLD_UNREAD(`The list of files in conflict (${LOCAL_DIR}/conflicts.json)`));
+        })
+      : read;
   // In a Retry (`strict`, reloadHolds), a version or file that cannot be read just now stops it: a hold is never let
-  // go of for a passing fault.
-  const disk = (path: string) => (strict ? session.diskPresent(path) : session.diskContent(path));
+  // go of for a passing fault. An opening goes on, but never takes a file it cannot read for one put back (undefined).
+  const disk = (path: string): Promise<string | null | undefined> =>
+    strict ? session.diskPresent(path) : session.diskPresent(path).catch(() => undefined);
   if (!text) return;
   let list: Array<{ path: string; reason: string; builder: string | null; aiRun?: unknown; attempted?: unknown; deletedCode?: unknown }> =
     [];
@@ -395,18 +407,22 @@ export async function loadConflicts(session: ConflictsHost, read?: string | null
   let settled = false;
   for (const c of list) {
     if (typeof c?.path !== 'string' || !isCanonicalPath(c.path)) continue;
+    // A version gone or damaged has nothing left to choose; one there that cannot be read just now stops a Retry, and an
+    // opening, rather than being dropped from the list (#6430).
     const builder =
       c.builder === null
         ? null
-        : await session
-            .getBlob(String(c.builder))
-            .catch((e: NodeJS.ErrnoException) =>
-              strict && typeof e?.code === 'string' && e.code !== 'ENOENT' ? Promise.reject(e) : undefined
-            );
+        : await session.getBlob(String(c.builder)).catch((e: NodeJS.ErrnoException) => {
+            // Missing, or something other than a file where it should be: damaged, as attemptContent takes it.
+            if (typeof e?.code !== 'string' || isMissing(e) || e.code === 'EISDIR') return undefined;
+            if (strict) throw e;
+            throw new Error(HOLD_UNREAD(`SiteOrigin Studio’s version of ${c.path}, kept while that file is in conflict,`));
+          });
     if (builder === undefined) continue;
     const run = c.aiRun === true ? { attempted: attemptAt(c.attempted) } : undefined;
     // A deleted code component's file put back with other code while the project was closed is a changed file (#1540).
-    const deleted = typeof c.deletedCode === 'string' && builder !== null && (await disk(c.path)) === null;
+    // One that cannot be read just now is held as it was recorded.
+    const deleted = typeof c.deletedCode === 'string' && builder !== null && ((await disk(c.path)) ?? null) === null;
     session.holdConflict(
       c.path,
       builder,
@@ -419,8 +435,10 @@ export async function loadConflicts(session: ConflictsHost, read?: string | null
     await session.attemptContent(c.path);
     // Already settled outside the app (the file was put back): nothing to choose. What an AI request attempted is
     // kept first, as when it is settled in Project health; held until it is.
+    const now = await disk(c.path);
     if (
-      settledOnDisk(c.path, await disk(c.path), builder) &&
+      now !== undefined &&
+      settledOnDisk(c.path, now, builder) &&
       (await session.saveAttempt(c.path).then(
         () => true,
         () => false
@@ -1699,8 +1717,10 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
   let restored = 0;
   for (const [path, d] of Object.entries(run.paths ?? {})) {
     if (!isCanonicalPath(path)) continue;
-    const disk = strict ? await session.diskPresent(path) : await session.diskContent(path);
-    const h = disk === null ? null : sha(disk);
+    // An opening never takes a file it cannot read just now for one never written or already removed (#6430): it is
+    // held as one changed outside (undefined matches no version the run recorded).
+    const disk = strict ? await session.diskPresent(path) : await session.diskPresent(path).catch(() => undefined);
+    const h = disk === undefined ? undefined : disk === null ? null : sha(disk);
     // Never written, or already restored. The run is being undone, so a version an interrupted save of
     // the run was holding no longer applies.
     if (h === d.before) {
@@ -1733,7 +1753,10 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
     // Any version the run itself wrote (an earlier batch, if it stopped between batches) is the run's to undo.
     // A hold saved by an earlier session is the user's pending choice: never decided for them here.
     const runWrote =
-      !deletedOutside && !session.loadedHolds.has(path) && (h === d.after || (Array.isArray(d.written) && d.written.includes(h)));
+      !deletedOutside &&
+      !session.loadedHolds.has(path) &&
+      h !== undefined &&
+      (h === d.after || (Array.isArray(d.written) && d.written.includes(h)));
     if (!runWrote || before === undefined) {
       conflicts.push(path);
       // The pre-run version is what the project is restored to, so it is the version held for the user.
