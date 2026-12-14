@@ -43,7 +43,8 @@ import {
   orderedEntries,
   pagesPrefix,
   routeOwners,
-  termIdFor
+  termIdFor,
+  termNameKey
 } from '@shared/collections';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, readablePath, validateSegment } from '@shared/routes';
 import {
@@ -1112,7 +1113,7 @@ export function planRecordImport(
     const named = new Map<string, string>();
     for (const id of ids) {
       const label: unknown = t.terms[id]?.label;
-      if (typeof label === 'string' && !named.has(lower(label.trim()))) named.set(lower(label.trim()), id);
+      if (typeof label === 'string' && !named.has(termNameKey(label))) named.set(termNameKey(label), id);
     }
     l = {
       named,
@@ -1127,7 +1128,7 @@ export function planRecordImport(
   const termOps: PlannedRecord[] = [];
   /** The term of grouping `taxonomyId` a name gives: one by that name, then one this import adds, then one by that ID; else one added. */
   const termFor = (taxonomyId: string, t: CollectionTaxonomy, name: string, row: number): string => {
-    const key = lower(name);
+    const key = termNameKey(name);
     const l = lookupOf(taxonomyId, t);
     const found = l.named.get(key) ?? l.added.get(key) ?? l.byId.get(key) ?? (l.addedIds.has(key) ? key : undefined);
     if (found) return found;
@@ -1281,7 +1282,7 @@ export function planRecordImport(
         : reading(column, () => {
             // Each name once, in its first spelling: lookups ignore case.
             const seen = new Set<string>();
-            const names = termNames(v, taxonomy.label).filter((n) => !seen.has(lower(n)) && !!seen.add(lower(n)));
+            const names = termNames(v, taxonomy.label).filter((n) => !seen.has(termNameKey(n)) && !!seen.add(termNameKey(n)));
             const tooMany = () => refuse(`it names more than ${ENTRY_TERMS_MAX} terms, the most an entry can have in ${taxonomy.label}`);
             // A term may be named twice (by its name and its ID): a cell of many more names than that is refused before any is looked up.
             if (names.length > ENTRY_TERMS_MAX * 2) tooMany();

@@ -64,6 +64,7 @@ import {
   keptPublishedAddresses,
   pagesPrefix,
   routeOwners,
+  termNameKey,
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
@@ -787,8 +788,8 @@ function normalizeTaxonomies(
       const label = term.label.trim();
       if (!label) fail(`${t.label}: every term needs a name.`);
       // Two terms readers cannot tell apart would split the same entries between them.
-      if (seen.has(label.toLowerCase())) fail(`${t.label}: there are two terms called “${label}”.`);
-      seen.add(label.toLowerCase());
+      if (seen.has(termNameKey(label))) fail(`${t.label}: there are two terms called “${label}”.`);
+      seen.add(termNameKey(label));
       const kept =
         Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId)
           ? previous[id].terms[termId]?.description

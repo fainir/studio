@@ -58,7 +58,8 @@ import {
   isSyncedCollection,
   isTermId,
   orderedEntries,
-  termIdFor
+  termIdFor,
+  termNameKey
 } from '@shared/collections';
 import { instantMs } from '@shared/dates';
 import { archivePages } from '@shared/archives';
@@ -1029,7 +1030,7 @@ function termIds(
   const planned: Record<string, unknown> = { ...taxonomy?.terms };
   const ids: string[] = [];
   const create: Array<{ taxonomyId: string; label: string; termId: string }> = [];
-  const fold = (s: string) => s.trim().toLowerCase();
+  const fold = termNameKey;
   for (const [i, raw] of names.entries()) {
     const label = raw.trim();
     // A blank name is never a term: [] is how every term of the grouping is taken off.
