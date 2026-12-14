@@ -1412,14 +1412,14 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * How many documents the project holds with SiteOrigin Studio's version whose files are not in its folder: a backup,
-   * made from the folder, leaves each out (#6376).
+   * The documents the project holds with SiteOrigin Studio's version whose files are not in its folder, by path: a
+   * backup, made from the folder, leaves each out (#6376), and the last one made with it is kept (#6475).
    */
-  missingHeld(): number {
-    let n = 0;
-    for (const [path, builder] of this.pending) if (builder !== null && !existsSync(join(this.dir, path))) n++;
-    for (const path of this.lostDocs.keys()) if (!this.pending.has(path) && !existsSync(join(this.dir, path))) n++;
-    return n;
+  missingHeld(): string[] {
+    const paths: string[] = [];
+    for (const [path, builder] of this.pending) if (builder !== null && !existsSync(join(this.dir, path))) paths.push(path);
+    for (const path of this.lostDocs.keys()) if (!this.pending.has(path) && !existsSync(join(this.dir, path))) paths.push(path);
+    return paths.sort();
   }
 
   /**

@@ -54,8 +54,12 @@ export interface AutomaticBackup {
   pruneProblem: string | null;
   /** How many files the site uses the newest backup was made without (missing or damaged in the project then). */
   lacking: number;
-  /** While the newest backup lacks files, the name of the newest one in the folder that has them all, which is kept too. */
-  lastComplete: string | null;
+  /**
+   * While the newest backup lacks files, the newest in the folder made with each of them, which are kept too (#6475),
+   * newest first, and how many of those files none in the folder was made with.
+   */
+  lastWith: string[];
+  unheld: number;
   /** A backup is being made now. */
   running: boolean;
   /** Why the automatic backup that is due is held, while it is (a file in conflict, a save that failed, the AI at work). */
@@ -115,7 +119,7 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
         auto.waiting && !auto.running ? auto.waiting : null,
         // One made without files the site uses isn't called good: what it lacks, and the one that has them, are said.
         auto.lastAt ? `The last ${auto.lacking ? '' : 'good '}backup was made ${when(auto.lastAt)}.` : null,
-        auto.lacking ? lackingNote(auto.lacking, auto.lastComplete) : null,
+        auto.lacking ? lackingNote(auto.lacking, auto.lastWith, auto.unheld) : null,
         ...places
       ]
         .filter(Boolean)
@@ -175,18 +179,28 @@ function autoLine(auto: AutomaticBackup): string {
     : auto.lastAt !== null
       ? `The last backup was made ${when(auto.lastAt)}. The folder holds ${auto.count} of this project’s backups.`
       : 'No backup has been made yet.';
-  const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastComplete)}` : '';
+  const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastWith, auto.unheld)}` : '';
   return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and the newest ${auto.keep} are kept. ${now}${lacking}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
 }
 
 /**
- * What is said of a backup made without `lacking` files the site uses, and of `complete`, the newest backup recorded
- * that has them all (kept past the number set), if there is one (#6349).
+ * What is said of a backup made without `lacking` files the site uses (#6349), of `lastWith`, the newest backups recorded
+ * that were made with them (kept past the number set, #6475), and of how many of them none was made with (`unheld`).
  */
-export function lackingNote(lacking: number, complete: string | null): string {
-  const files = lacking === 1 ? 'a file the site uses' : `${lacking} files the site uses`;
-  const what = `The newest backup was made without ${files}: ${lacking === 1 ? 'it is' : 'they are'} missing or damaged in the project. Open Project health to put ${lacking === 1 ? 'it' : 'them'} back.`;
-  return complete
-    ? `${what} The last backup that has every file, ${complete}, is kept as well until a backup has them again.`
-    : `${what} No backup this computer made in the folder has every file the site uses.`;
+export function lackingNote(lacking: number, lastWith: readonly string[], unheld: number): string {
+  const one = lacking === 1;
+  const them = one ? 'it' : 'them';
+  const files = one ? 'a file the site uses' : `${lacking} files the site uses`;
+  const what = `The newest backup was made without ${files}: ${one ? 'it is' : 'they are'} missing or damaged in the project. Open Project health to put ${them} back.`;
+  if (!lastWith.length) return `${what} No backup this computer made in the folder has ${them}.`;
+  const several = lastWith.length > 1;
+  const names =
+    lastWith.length <= 3
+      ? several
+        ? `${lastWith.slice(0, -1).join(', ')} and ${lastWith.at(-1)}`
+        : lastWith[0]
+      : `${lastWith.slice(0, 3).join(', ')} and ${lastWith.length - 3} more`;
+  const kept = `The last ${several ? 'backups' : 'backup'} made with ${unheld ? 'some of them' : them}, ${names}, ${several ? 'are' : 'is'} kept as well until a backup has ${them} again.`;
+  if (!unheld) return `${what} ${kept}`;
+  return `${what} ${kept} No backup this computer made in the folder has the ${unheld === 1 ? 'other one' : `other ${unheld}`}.`;
 }

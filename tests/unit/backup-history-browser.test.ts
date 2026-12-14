@@ -96,7 +96,8 @@ const automatic: AutomaticBackup = {
   failure: null,
   pruneProblem: null,
   lacking: 0,
-  lastComplete: null,
+  lastWith: [],
+  unheld: 0,
   running: false
 };
 const version = (over: Partial<SavedVersionInfo>): SavedVersionInfo => ({
