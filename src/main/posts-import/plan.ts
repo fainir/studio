@@ -2387,7 +2387,7 @@ export function planPostImport(
       if (!options || JSON.stringify(options) === JSON.stringify(own.options)) return false;
       try {
         const fields = { ...ownFields, [o.name]: withOptions(options) };
-        const op = { type: 'collection.update', collectionId: existing!.settings.id, fields } as EditOperation;
+        const op = { type: 'collection.update', collectionId: existing!.settings.id, fields } as unknown as EditOperation;
         const after = applyOperations(state, [op]).state;
         return !checked || !introducedDiagnostics((savingBefore ??= savingProblems(state)), savingProblems(after)).length;
       } catch {
