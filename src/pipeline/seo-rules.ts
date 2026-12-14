@@ -50,7 +50,7 @@ import type { SeoAuditContext, SeoAuditRule } from './seo-audit';
 
 /**
  * The browser title lengths, in Latin characters, that read well in search results: shorter says little about the
- * page; longer is cut short in most results. A Chinese, Japanese or Korean character counts as two (serpLength), as it
+ * page; longer is usually cut short, unless its letters are narrow. A Chinese, Japanese or Korean character counts as two (serpLength), as it
  * takes the room of two.
  */
 export const SEO_TITLE_RANGE = { min: 15, max: 60 } as const;
@@ -436,7 +436,7 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
               message: `${named(state, d)} has a ${what} of ${length.chars} characters; ${reads.min} to ${reads.max} reads best.`,
               explanation:
                 status === 'long'
-                  ? `Search results cut a ${what} this long short.`
+                  ? `Search results may cut a ${what} this long short. The search preview in the SEO view estimates whether it fits.`
                   : `A ${what} this short says little about the page in search results.`,
               ...where
             })

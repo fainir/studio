@@ -237,6 +237,44 @@ describe('lengthMeter', () => {
     expect(meter('description', 'i'.repeat(161))).toMatchObject({ tone: 'good', cutOn: [] });
   });
 
+  it('says both measures where a title’s characters and its width disagree (#5702)', () => {
+    const { state } = seoSite();
+    const meter = (title: string) => lengthMeter('title', preview(withTypedSeo(state, PAGE, { title }), PAGE));
+    // Long but narrow: it fits on both screens, past the range What to fix goes by.
+    expect(meter('A little list of brilliant ideas for fitting light into small city living spaces')).toMatchObject({
+      tone: 'good',
+      cutOn: [],
+      label: 'Fits in results, but long (80 characters, aim for 15–60)'
+    });
+    // The range is in the text's own characters.
+    expect(meter('i'.repeat(30) + '陶'.repeat(16))).toMatchObject({
+      tone: 'good',
+      cutOn: [],
+      label: 'Fits in results, but long (46 characters, aim for 12–44)'
+    });
+    // In the range but wide: the count isn't what cuts it, and the device is named.
+    expect(meter('W'.repeat(32))).toMatchObject({
+      tone: 'cut',
+      cutOn: ['desktop'],
+      label: 'May be too wide for computers (32 characters)'
+    });
+    expect(meter('W'.repeat(50))).toMatchObject({
+      tone: 'cut',
+      cutOn: ['desktop', 'mobile'],
+      label: 'Too wide for results (50 characters)'
+    });
+    // A default title says the same of itself.
+    const named = run(state, {
+      type: 'page.update',
+      pageId: PAGE.pageId,
+      title: 'Little light fittings list still in little city',
+      seoTitle: ''
+    });
+    const fallback = lengthMeter('title', preview(named, PAGE));
+    expect(fallback).toMatchObject({ tone: 'good', cutOn: [] });
+    expect(fallback.label).toBe(`Default: fits in results, but long (${fallback.chars} characters, aim for 15–60)`);
+  });
+
   it('counts a date a dated result opens with against its description', () => {
     const { state } = seoSite();
     // Fits a phone's description alone, but not once the date takes its room.

@@ -69,9 +69,12 @@ import { entryNounLower } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
 import { ltrText } from '../lib/i18n';
 import {
+  allClear,
   ALWAYS_WARNINGS,
   auditProblem,
+  lengthFinding,
   seoOverviewProblems,
+  withShownLengths,
   type SeoImageStatus,
   type SeoOverviewLevel,
   type SeoOverviewProblem,
@@ -473,9 +476,14 @@ function textNote(
           : null;
   if (problem && problem.id !== lead) return problem;
   // A length is a note, never amber, and terse: the document's meter has the count.
-  if ((t.status === 'short' || t.status === 'long') && lead !== `${field}-length`) return { tone: 'note', label: `Too ${t.status}` };
+  // One that still fits in results is only long, never too long (#5702).
+  if ((t.status === 'short' || t.status === 'long') && lead !== `${field}-length`)
+    return { tone: 'note', label: longButFits(t) ? 'Long' : `Too ${t.status}` };
   return quiet;
 }
+
+/** Whether words longer than read well still fit in results on every device. */
+const longButFits = (t: SeoOverviewText) => t.status === 'long' && !t.cutOn?.length;
 
 const IMAGE_LABELS: Record<SeoImageStatus, string> = {
   own: 'Its own',
@@ -578,9 +586,12 @@ function rowSummary(r: SeoOverviewRow): {
     return said ? `and ${said}` : '';
   };
   // A length leads with which way it is out, as its cell would have said; a picture's file gone is not one never chosen.
+  const measured = first === 'title-length' ? r.title : r.description;
   const label =
     first === 'title-length' || first === 'description-length'
-      ? `${first === 'title-length' ? 'Search title' : 'Description'} too ${(first === 'title-length' ? r.title : r.description).status === 'short' ? 'short' : 'long'}`
+      ? longButFits(measured)
+        ? `Long ${first === 'title-length' ? 'search title' : 'description'}`
+        : `${first === 'title-length' ? 'Search title' : 'Description'} too ${measured.status === 'short' ? 'short' : 'long'}`
       : first === 'image-missing' && r.image === 'gone'
         ? 'Sharing image file missing'
         : PROBLEM_LABELS[first];
@@ -1352,7 +1363,7 @@ function SeoViewDocument({
   // words in place of the view's check of the facts alone.
   const unnamed = !!row?.findings.some((f) => f.destination?.kind === 'pageSeo' && f.destination.field === 'pageTitle');
   const structured = page && row?.listed && !unnamed ? structuredFinding(seen, page) : [];
-  const findings = [...(row ? docFindings(row, docWords(seen), structured.length > 0) : []), ...structured]
+  const findings = [...(row ? docFindings(withShownLengths(row, preview), docWords(seen), structured.length > 0) : []), ...structured]
     .map((f, i) => ({ f, i }))
     .sort((a, b) => (a.f.tone === b.f.tone ? a.i - b.i : a.f.tone === 'warn' ? -1 : 1))
     .map(({ f }) => f);
@@ -1519,7 +1530,7 @@ function SeoViewDocument({
               {clear && (
                 <p className="seo-clear seo-finding ok">
                   <Check aria-hidden="true" />
-                  <span className="seo-finding-text">Nothing to fix for search or sharing.</span>
+                  <span className="seo-finding-text">{allClear(preview)}</span>
                 </p>
               )}
             </div>
@@ -1584,7 +1595,7 @@ function SeoViewArchive({
   const seen = useShownValue(state, !shown);
   const archive = seoDocument(seen, subject)?.archive ?? doc.archive;
   // The description as it is typed, laid over the project for the previews and the meter, as a page's and a post's
-  // are: what it would show is in sight before it is saved. The findings stay the saved project's.
+  // are: what it would show is in sight before it is saved. The findings stay the saved project's, a length measured as shown.
   const [typed, setTyped] = useState<string | null>(null);
   const onTyped = useCallback((dirty: boolean, text: string) => setTyped(dirty ? text : null), []);
   const shownState = useMemo(() => (typed === null ? seen : withArchiveDescription(seen, subject, typed)), [seen, subject, typed]);
@@ -1598,7 +1609,7 @@ function SeoViewArchive({
     () => (report?.state === seen ? report.report.overview.find((r) => r.key === doc.key) : undefined),
     [report, seen, doc.key]
   );
-  const findings = row ? docFindings(row, docWords(seen)) : [];
+  const findings = row ? docFindings(withShownLengths(row, preview), docWords(seen)) : [];
   const noAddress = !publicUrl(seen.site);
   // As a document: one search engines can't list (a term's archive asked to be left out) isn't "clear", it is left out.
   // Nor is one on a site hidden from search engines as a whole (Site visibility), whose pages all say noindex.
@@ -1770,7 +1781,7 @@ function SeoViewArchive({
             {clear && (
               <p className="seo-clear seo-finding ok">
                 <Check aria-hidden="true" />
-                <span className="seo-finding-text">Nothing to fix for search or sharing.</span>
+                <span className="seo-finding-text">{allClear(preview)}</span>
               </p>
             )}
           </div>
@@ -1977,12 +1988,12 @@ function docFindings(
     'home-hidden': 'Home, the site’s main page, asks search engines to leave it out of their results.',
     'title-missing': 'It has no search title.',
     'title-duplicate': `${others(r.title, true)} the same search title, so results can’t tell them apart.`,
-    'title-length': `Its search title is ${r.title.status === 'short' ? 'short' : 'long'} at ${plural(r.title.chars, 'character')}.`,
+    'title-length': lengthFinding(r.title, 'title'),
     'description-missing': 'It has no description.',
     'description-duplicate': `${others(r.description, true)} the same description${r.description.from === 'excerpt' ? ': this one uses its excerpt, so write one of its own' : ''}.`,
     // Said without naming the others: the site's description is Home's, and this one is what needs words (#4212).
     'description-inherited': `It has no description of its own, so it shows the site’s: the same words as ${otherDocs(r.description.duplicates)}. Write one of its own.`,
-    'description-length': `Its description is ${r.description.status === 'short' ? 'short' : 'long'} at ${plural(r.description.chars, 'character')}.`,
+    'description-length': lengthFinding(r.description, 'description'),
     'image-missing':
       r.image === 'gone' ? 'Its sharing image is missing from Assets.' : 'It has no sharing image, so shared links show no picture.',
     'archive-empty':

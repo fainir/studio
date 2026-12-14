@@ -1984,6 +1984,26 @@ await description.press('Escape');
 await eventually(async () => assert.match(await meter('description').innerText(), /^Default:/, 'Escape puts the fallback back'));
 await win.screenshot({ path: join(SHOTS, 'seo-view-kitchens-search-result.png') });
 
+step('a long title that still fits says so under its field and in What to fix (#5702)');
+const narrowTitle = 'A little list of brilliant ideas for fitting light into small city living spaces';
+await title.fill(narrowTitle);
+await title.press('Tab');
+await eventually(async () => assert.equal((await kitchensSeo()).title, narrowTitle, 'the title is saved'));
+assert.equal(await result('desktop').locator('.serp-title').innerText(), narrowTitle, 'shown whole on a computer');
+assert.equal(await meter('title').innerText(), 'Fits in results, but long (80 characters, aim for 15–60)');
+await eventually(async () =>
+  assert.match(
+    await view.locator('.seo-findings').innerText(),
+    /Its search title is long at 80 characters\. It fits in results, but 15 to 60 reads best\./,
+    'What to fix agrees with the meter'
+  )
+);
+await win.screenshot({ path: join(SHOTS, 'seo-view-long-title-fits.png') });
+await title.fill('');
+await title.press('Tab');
+await eventually(async () => assert.equal((await kitchensSeo()).title, undefined, 'the default title is back'));
+await allSaved();
+
 step('the structured data follows the title and canonical URL as they are typed (#597)');
 await surface('Structured data').click();
 const graphOf = async () => JSON.parse(await graphShown.textContent());

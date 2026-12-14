@@ -243,10 +243,14 @@ export interface LengthMeter {
   cutOn: SerpDevice[];
 }
 
+/** Which devices' results likely cut a title or description short. */
+export const cutDevices = (serp: Record<SerpDevice, SerpResult>, kind: 'title' | 'description'): SerpDevice[] =>
+  (['desktop', 'mobile'] as const).filter((d) => serp[d][kind].cut);
+
 /**
  * How a document's title or description, as it shows (its own, or the fallback while it has none), measures up:
- * whether a computer's or a phone's results will likely cut it short, and whether it is shorter than reads well. It
- * never refuses anything: the field's own limit does that.
+ * whether a computer's or a phone's results will likely cut it short, and whether it is shorter or longer than reads
+ * well. Width decides the first and characters the second, so a label says both where they disagree. It never refuses anything: the field's own limit does that.
  */
 export function lengthMeter(kind: 'title' | 'description', preview: DocumentPreview): LengthMeter {
   const text = seoText(kind === 'title' ? preview.meta.title : preview.meta.description);
@@ -267,18 +271,33 @@ export function lengthMeter(kind: 'title' | 'description', preview: DocumentPrev
       label: kind === 'title' ? 'No title: results show the address' : 'No description: search engines pick words',
       cutOn: []
     };
-  const cutOn = (['desktop', 'mobile'] as const).filter((d) => preview.serp[d][kind].cut);
+  const cutOn = cutDevices(preview.serp, kind);
+  const status = lengthStatus(range, length);
+  // The range in this text's own characters: a Japanese title's is 8–30, as each character takes the room of two.
+  const aim = rangeFor(range, length);
   const count = `${chars} character${chars === 1 ? '' : 's'}`;
   if (cutOn.length) {
-    // Named as the preview's own switch names them (Computer, Phone).
-    const where = cutOn.length === 2 ? 'Too long for results' : cutOn[0] === 'desktop' ? 'May be cut on computers' : 'May be cut on phones';
+    // A title no longer than reads well is past a computer's line only by how wide its characters are, so that is what it
+    // says: the count alone would look fine beside the range (#5702). Devices are named as the preview's own switch
+    // names them (Computer, Phone).
+    const wide = kind === 'title' && status !== 'long' && cutOn.includes('desktop');
+    const where =
+      cutOn.length === 2
+        ? wide
+          ? 'Too wide for results'
+          : 'Too long for results'
+        : cutOn[0] === 'mobile'
+          ? 'May be cut on phones'
+          : wide
+            ? 'May be too wide for computers'
+            : 'May be cut on computers';
     return { chars, fill, tone: 'cut', label: label(`${where} (${count})`), cutOn };
   }
-  if (lengthStatus(range, length) === 'short') {
-    // The range in this text's own characters: a Japanese title's is 8–30, as each character takes the room of two.
-    const aim = rangeFor(range, length);
-    return { chars, fill, tone: 'short', label: label(`Short (${count}, aim for ${aim.min}–${aim.max})`), cutOn };
-  }
+  if (status === 'short') return { chars, fill, tone: 'short', label: label(`Short (${count}, aim for ${aim.min}–${aim.max})`), cutOn };
+  // Narrow letters can fit past the range, which What to fix and the audit go by: both are said, so neither reads as
+  // contradicting the other (#5702).
+  if (status === 'long')
+    return { chars, fill, tone: 'good', label: label(`Fits in results, but long (${count}, aim for ${aim.min}–${aim.max})`), cutOn };
   return { chars, fill, tone: 'good', label: label(`Fits in results (${count})`), cutOn };
 }
 
