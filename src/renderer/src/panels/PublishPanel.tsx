@@ -19,6 +19,8 @@ import {
   type Ref
 } from 'react';
 import { formTestLine } from '../lib/form-tests';
+import { confirmVisitorAction, routeFor, updateVisitor } from '../lib/visitor-route';
+import { visitorLivePage, visitorSetUp } from '@pipeline/visitor-action';
 import { PublishLinks } from './PublishLinks';
 import { dueEntries, dueEntriesNotice } from '../lib/posts';
 import { useScheduleTick } from '../lib/schedule-tick';
@@ -1152,7 +1154,24 @@ function FirstPublishSteps({
   const titleId = useId();
   const qrId = useId();
   const [qr, setQr] = useState(false);
-  const test = formPage?.form === 'signup' ? 'Sign up and check that it reaches you.' : 'Send one and check that it reaches you.';
+  // The goal Get started follows (#5878): its form's page is the one to test from, and the owner's word that it arrived
+  // is kept there, for where it sends now. A list put away, or none, leaves the form the publish chose.
+  const record = useStore((s) => s.firstSteps);
+  const state = useStore((s) => s.snapshot?.state);
+  const provider = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
+  const route = useMemo(
+    () => (record && state && !record.visitor?.dismissed ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url } : null) : null),
+    [record, state, provider, url]
+  );
+  const goal = route?.goal ?? null;
+  const page = goal && formPage?.form !== goal && state ? (visitorLivePage(goal, route!.places, url, state.site) ?? formPage) : formPage;
+  const confirmable = !!route && !!goal && page?.form === goal && visitorSetUp(route.stage);
+  const confirm = () => {
+    const opening = getState().snapshot?.workspaceKey;
+    const done = confirmVisitorAction(opening);
+    if (done) toast('Recorded. A change of where it sends will ask for a fresh test.', 'info', { label: 'Undo', opening, run: () => updateVisitor({ confirmed: done.was }) });
+  };
+  const test = page?.form === 'signup' ? 'Sign up and check that it reaches you.' : 'Send one and check that it reaches you.';
   return (
     <div className="publish-next" data-testid="publish-next">
       <strong id={titleId}>Next steps</strong>
@@ -1170,17 +1189,30 @@ function FirstPublishSteps({
           </span>
         </li>
         {/* Only a form that can send there: one with no service yet, or Netlify's elsewhere, reaches no one (#2657). */}
-        {formPage && (
+        {page && (
           <li data-testid="publish-next-form">
             <span className="publish-next-row">
-              <strong>{formPage.form === 'signup' ? 'Test your signup form' : 'Test your contact form'}</strong>
-              <button data-external-link type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(formPage.url)}>
-                <ExternalLink size={13} aria-hidden /> <span className="label">Open the {formPage.title} page</span>
+              <strong>{page.form === 'signup' ? 'Test your signup form' : 'Test your contact form'}</strong>
+              <button data-external-link type="button" className="btn btn-sm" onClick={() => void api.app.openExternal(page.url)}>
+                <ExternalLink size={13} aria-hidden /> <span className="label">Open the {page.title} page</span>
               </button>
             </span>
             <span className="publish-next-hint">
               {unverified ? `Once the live site answers, ${test[0].toLowerCase()}${test.slice(1)}` : test}
             </span>
+            {/* The owner's word, never a send of the editor's: kept in Get started, against where it sends now (#5878). */}
+            {confirmable &&
+              (route?.stage === 'confirmed' ? (
+                <span className="publish-next-hint" data-testid="publish-next-confirmed">
+                  Recorded: it arrived. A change of where it sends will ask for a fresh test.
+                </span>
+              ) : (
+                <span className="publish-next-row">
+                  <button type="button" className="btn btn-sm" disabled={disabled} onClick={confirm} data-testid="publish-next-arrived">
+                    {page.form === 'signup' ? 'It’s in my list' : 'It reached my inbox'}
+                  </button>
+                </span>
+              ))}
           </li>
         )}
         {revealDomain && (

@@ -91,6 +91,7 @@ import type { KeptFrame } from '@shared/kept-page';
 import { pointerPickOnPage } from '../../lib/inspector-focus';
 import { keyboardLeavesPage } from '../../lib/clip-keys';
 import { formSendOf, formsOf, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../../lib/form-practice';
+import { noteFormPractised } from '../../lib/visitor-route';
 import { isRemoteShell, loadedRevision, shellRole } from '../../lib/remote-session';
 import { canvasPickPanel, clickPickPanel, doubleClickPanel, pickOpensDock, rightSideKey } from '../../lib/right-rail';
 import { forgetPressOnHeading, notePressOnHeading, pressBeginsHeadingEdit } from '../../lib/first-heading';
@@ -1572,6 +1573,11 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           // A live test's reports count only for the test the editor asked for.
           if (!send || (send.kind === 'live' && send.requestId !== liveRequestRef.current)) break;
           if (send.kind === 'live' && sendSettled(send)) setLiveRequest(null);
+          // A practice send answered in the page is Get started's rehearsal of the site's form (#5878): it sent nothing.
+          if (send.kind === 'practice' && sendSettled(send)) {
+            const now = getState();
+            noteFormPractised(now.snapshot?.workspaceKey, now.pageId);
+          }
           setLastSend(send);
           break;
         }

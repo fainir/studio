@@ -275,7 +275,15 @@ const firstStepsRecord = shape({
   online: opt(bool),
   outcome: opt(oneOf('exported', 'pushed', 'live')),
   folded: opt(bool),
-  hidden: opt(bool)
+  hidden: opt(bool),
+  visitor: opt(
+    shape({
+      goal: opt(oneOf('contact', 'signup')),
+      dismissed: opt(bool),
+      rehearsed: opt(str),
+      confirmed: opt(shape({ print: str, at: str }))
+    })
+  )
 });
 /**
  * The editor's state of an opening, as much of it as changed (LocalWorkspaceState): checked in full, since it is merged

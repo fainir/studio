@@ -1,0 +1,131 @@
+/**
+ * The editor's side of Get started's route to the site's form (#5878): a practice send in Preview kept as a rehearsal
+ * for the page it was on, the owner's word that a real one arrived kept against where the form sends, both for the
+ * opening they happened in, and kept in its workspace file. The editor itself sends nothing.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectSnapshot } from '@shared/api';
+import type { FirstStepsRecord } from '@shared/first-steps';
+import type { ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { installComponent, makeInstance } from '@engine/install';
+import { applyOperations } from '@pipeline/apply';
+import { firstStepsStart } from '@shared/first-steps';
+
+const saved: unknown[] = [];
+vi.stubGlobal('window', {
+  builder: {
+    project: {
+      saveLocalState: async (state: unknown) => void saved.push(state),
+      apply: () => new Promise(() => undefined)
+    }
+  },
+  platform: 'darwin',
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined
+});
+vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
+
+interface EditorState {
+  snapshot: ProjectSnapshot | null;
+  firstSteps: FirstStepsRecord | null;
+}
+const load = (path: string) => import(/* @vite-ignore */ path);
+const store = (await load('../../src/renderer/src/store')) as {
+  getState: () => EditorState;
+  setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
+};
+const lib = (await load('../../src/renderer/src/lib/visitor-route')) as typeof import('../../src/renderer/src/lib/visitor-route');
+
+const OPENING = 'opening#1';
+const QUOTES = { provider: 'endpoint', endpoint: 'https://forms.example.com/f/quotes' };
+
+/** A site with a quote form on its Quote page, with `props`. */
+function site(props: Record<string, unknown>): { state: ProjectState; nodeId: string } {
+  const state = applyOperations(createStarterState('blank', 'Harbour Plumbing', false), [
+    { type: 'page.create', pageId: 'pg_quote', title: 'Quote', route: '/quote/' }
+  ]).state;
+  const def = state.components[installComponent(state, 'contact.form')];
+  const node = makeInstance(def, props);
+  state.pages.pg_quote.nodes[node.id] = node;
+  state.pages.pg_quote.rootIds.push(node.id);
+  return { state, nodeId: node.id };
+}
+
+function open(state: ProjectState, publishStatus: ProjectSnapshot['publishStatus'] = null) {
+  store.setState({
+    snapshot: { state, revision: 1, workspaceKey: OPENING, publishStatus } as unknown as ProjectSnapshot,
+    firstSteps: { start: firstStepsStart(state, []) }
+  });
+}
+
+const visitor = () => store.getState().firstSteps?.visitor;
+
+describe('the editor’s record of the form’s route (#5878)', () => {
+  beforeEach(() => {
+    saved.length = 0;
+    store.setState({ snapshot: null, firstSteps: null });
+  });
+
+  it('keeps a practice send as a rehearsal only on a page that shows the form, once it can send', () => {
+    const unset = site({});
+    open(unset.state);
+    lib.noteFormPractised(OPENING, 'pg_quote');
+    expect(visitor()?.rehearsed).toBeUndefined();
+
+    const { state } = site(QUOTES);
+    open(state);
+    lib.noteFormPractised(OPENING, state.site.homePageId);
+    expect(visitor()?.rehearsed).toBeUndefined();
+    // Another opening's practice is none of this one's.
+    lib.noteFormPractised('opening#2', 'pg_quote');
+    expect(visitor()?.rehearsed).toBeUndefined();
+    lib.noteFormPractised(OPENING, 'pg_quote');
+    expect(visitor()?.rehearsed).toBe(lib.currentRoute()!.print);
+    expect(lib.currentRoute()!.stage).toBe('rehearsed');
+    // Kept in the project's workspace file, the only thing the editor sends anywhere.
+    expect(saved.at(-1)).toEqual({ firstSteps: store.getState().firstSteps });
+  });
+
+  it('keeps the owner’s word against where the form sends, and gives back what it replaced for an Undo', () => {
+    const unset = site({});
+    open(unset.state);
+    expect(lib.confirmVisitorAction(OPENING)).toBeNull();
+    expect(visitor()?.confirmed).toBeUndefined();
+
+    const { state, nodeId } = site(QUOTES);
+    open(state, { hostTarget: { provider: 'netlify', url: 'https://harbour-plumbing.example.net/' } } as ProjectSnapshot['publishStatus']);
+    expect(lib.currentRoute()!.stage).toBe('live');
+    expect(lib.confirmVisitorAction('opening#2')).toBeNull();
+    const done = lib.confirmVisitorAction(OPENING);
+    expect(done).toEqual({ was: undefined });
+    expect(visitor()?.confirmed?.print).toBe(lib.currentRoute()!.print);
+    expect(lib.currentRoute()!.stage).toBe('confirmed');
+
+    // Where it sends changed: a fresh test is asked for.
+    const moved = structuredClone(state);
+    const node = moved.pages.pg_quote.nodes[nodeId];
+    if (node.kind !== 'instance') throw new Error('the quote form is a placement');
+    node.props.endpoint = 'https://forms.example.com/f/new-quotes';
+    store.setState({ snapshot: { ...store.getState().snapshot!, state: moved } });
+    expect(lib.currentRoute()!.stage).toBe('changed');
+
+    // Undo puts back what was there: nothing.
+    lib.updateVisitor({ confirmed: done!.was });
+    expect(visitor()).toEqual({});
+    expect('confirmed' in visitor()!).toBe(false);
+  });
+
+  it('reads the host from the publish status, and works the route out once for the same project', () => {
+    expect(lib.visitorHostOf(null)).toBeNull();
+    expect(
+      lib.visitorHostOf({
+        publishStatus: { hostTarget: { provider: 'netlify', url: 'https://x.example.net/', checkFailed: 'HTTP 500' } }
+      } as unknown as ProjectSnapshot)
+    ).toEqual({ provider: 'netlify', url: 'https://x.example.net/', checkFailed: 'HTTP 500' });
+    const { state } = site(QUOTES);
+    const a = lib.routeFor(state, undefined, undefined, { provider: 'netlify' });
+    expect(lib.routeFor(state, undefined, undefined, { provider: 'netlify' })).toBe(a);
+    expect(lib.routeFor(state, undefined, 'live', { provider: 'netlify' })).not.toBe(a);
+  });
+});

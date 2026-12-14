@@ -5,13 +5,17 @@ import { lockedAt } from '@engine/locks';
 import { contentModeChecker } from '@pipeline/content-mode';
 
 /**
- * The steps Get started shows. Content mode protects the site's design (#4957), so there it leaves out what the author
- * cannot do: choosing the brand color, adding a page, and the heading step when the home page has no heading whose
- * words can be rewritten, since no section can be added.
+ * The steps Get started shows. With `visitors`, the website shows a contact or signup form whose step the owner hasn't
+ * put away (#5878): making it work takes the place of adding a page. Content mode protects the site's design (#4957),
+ * so there it leaves out what the author cannot do: choosing the brand color, adding a page, where a form sends (part
+ * of the site's setup), and the heading step when the home page has no heading whose words can be rewritten, since no
+ * section can be added.
  */
-export function shownFirstSteps(state: ProjectState, contentMode: boolean): FirstStepId[] {
-  if (!contentMode) return FIRST_STEPS;
-  return FIRST_STEPS.filter((id) => id !== 'style' && id !== 'page' && (id !== 'heading' || rewritable(state)));
+export function shownFirstSteps(state: ProjectState, contentMode: boolean, visitors = false): FirstStepId[] {
+  if (!contentMode) return FIRST_STEPS.filter((id) => (id === 'page' ? !visitors : id !== 'visitors' || visitors));
+  return FIRST_STEPS.filter(
+    (id) => id !== 'style' && id !== 'page' && id !== 'visitors' && (id !== 'heading' || rewritable(state))
+  );
 }
 
 /**

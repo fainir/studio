@@ -6,10 +6,29 @@ import { richTextToPlain, type RichText } from './richtext';
  * first. Each step is ticked by what the project actually has, measured against the site as the starter made it,
  * never by the author ticking it: a list that can be ticked without doing the thing says nothing.
  */
-export type FirstStepId = 'style' | 'heading' | 'page' | 'preview' | 'publish';
+export type FirstStepId = 'style' | 'heading' | 'page' | 'visitors' | 'preview' | 'publish';
 
-/** The order the list shows them in: a quick win on the page first, then the site, then seeing and shipping it. */
-export const FIRST_STEPS: FirstStepId[] = ['heading', 'style', 'page', 'preview', 'publish'];
+/**
+ * The order the list shows them in: a quick win on the page first, then the site, then seeing and shipping it. A site
+ * that shows a contact or signup form has making it work (`visitors`, #5878) in place of adding a page, which a kit
+ * that came with its pages doesn't need; a site with none, or whose owner put that step away, has the page.
+ */
+export const FIRST_STEPS: FirstStepId[] = ['heading', 'style', 'page', 'visitors', 'preview', 'publish'];
+
+/** What the main visitor action on the site is (#5878): sending the owner a message, or signing up to their list. */
+export type VisitorGoal = 'contact' | 'signup';
+
+/** What a project keeps about making its main visitor action work (#5878). */
+export interface VisitorActionRecord {
+  /** The goal the owner chose, for a site that shows both kinds of form. */
+  goal?: VisitorGoal;
+  /** Put away by the owner: the list offers Add a page in its place. */
+  dismissed?: boolean;
+  /** The goal's destinations (pipeline/visitor-action visitorPrint) when a practice send in Preview last finished. */
+  rehearsed?: string;
+  /** The owner's word that a real one reached them, for the destinations as they were then, and when (ISO 8601). */
+  confirmed?: { print: string; at: string };
+}
 
 /** The site as its starter made it: what each step is measured against. */
 export interface FirstStepsStart {
@@ -38,6 +57,8 @@ export interface FirstStepsRecord {
   folded?: boolean;
   /** Hidden for good: the list never shows in this project again. */
   hidden?: boolean;
+  /** Making the main visitor action work (#5878). */
+  visitor?: VisitorActionRecord;
 }
 
 /**
@@ -166,8 +187,11 @@ export function headingTarget(state: ProjectState): Heading | undefined {
   return homeHeading(state, true);
 }
 
-/** Which steps the project has done. */
-export function firstStepsDone(state: ProjectState, record: FirstStepsRecord): Record<FirstStepId, boolean> {
+/**
+ * Which steps the project has done. `visitors` is whether every place showing the goal's form can send
+ * (pipeline/visitor-action), which only the website's forms can say.
+ */
+export function firstStepsDone(state: ProjectState, record: FirstStepsRecord, visitors = false): Record<FirstStepId, boolean> {
   const { start } = record;
   // Written: the home page's main heading has words, and they are none of the headings the starter wrote.
   const now = homeHeading(state);
@@ -177,6 +201,7 @@ export function firstStepsDone(state: ProjectState, record: FirstStepsRecord): R
     heading,
     style: state.site.themeId !== start.themeId || colorsOf(state.tokens, start.colorIds) !== start.colors,
     page: Object.keys(state.pages).some((id) => !known.has(id)),
+    visitors,
     preview: !!record.previewed,
     publish: !!record.online
   };
@@ -188,14 +213,33 @@ export const FIRST_STEPS_GROWN_BY = 3;
 /**
  * Whether the list shows folded to its heading (#5315): as the author last left it, and until they choose, once the
  * site is past starting out (online, or several pages beyond the starter's), so a growing site's pages keep the room.
- * One page added for the step leaves it open, and removing pages again before going online opens it again.
+ * One page added for the step leaves it open, and removing pages again before going online opens it again. `waiting`
+ * keeps it open while a live test of the site's form waits for the owner (#5878).
  */
-export function firstStepsFolded(state: ProjectState, record: FirstStepsRecord): boolean {
+export function firstStepsFolded(state: ProjectState, record: FirstStepsRecord, waiting = false): boolean {
   if (record.folded !== undefined) return record.folded;
+  // A live test of the site's form still the owner's to send and confirm (#5878): the list stays open for it.
+  if (waiting) return false;
   return !!record.online || Object.keys(state.pages).length >= record.start.pages.length + FIRST_STEPS_GROWN_BY;
 }
 
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : null);
+
+/** The visitor action's record read back, keeping only what is one; undefined when nothing is. */
+function readVisitor(value: unknown): VisitorActionRecord | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const v = value as Record<string, unknown>;
+  const c = v.confirmed as Record<string, unknown> | undefined;
+  const out: VisitorActionRecord = {
+    ...(v.goal === 'contact' || v.goal === 'signup' ? { goal: v.goal } : {}),
+    ...(v.dismissed === true ? { dismissed: true } : {}),
+    ...(typeof v.rehearsed === 'string' ? { rehearsed: v.rehearsed } : {}),
+    ...(c && typeof c === 'object' && typeof c.print === 'string' && typeof c.at === 'string'
+      ? { confirmed: { print: c.print, at: c.at } }
+      : {})
+  };
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** A record read back from the workspace file, or null for anything that is not one. */
 export function readFirstSteps(value: unknown): FirstStepsRecord | null {
@@ -223,6 +267,7 @@ export function readFirstSteps(value: unknown): FirstStepsRecord | null {
     online: v.online === true,
     outcome: OUTCOMES.find((o) => o === v.outcome),
     folded: typeof v.folded === 'boolean' ? v.folded : undefined,
-    hidden: v.hidden === true
+    hidden: v.hidden === true,
+    visitor: readVisitor(v.visitor)
   };
 }
