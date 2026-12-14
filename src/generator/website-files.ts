@@ -1,6 +1,6 @@
 /**
  * The files the generator writes for the website at an address of their own beside its pages (#5727): the crawler rules,
- * the sitemap, the feeds, the files for AI agents, the home-screen icons and the font licences. Worked out from the same
+ * the sitemap, the feeds, the files for AI agents, the home-screen icons and the font licenses. Worked out from the same
  * rules the generator writes them by (./index.ts), without writing any, so Test an address can say a visitor gets one.
  */
 import type { ProjectState } from '@shared/types';
@@ -44,7 +44,7 @@ export function websiteFileAt(state: ProjectState, path: string): WebsiteFile | 
     case DEFAULT_FAVICON:
       return writesDefaultFavicon(state) ? { kind: 'file', title: 'generated favicon' } : null;
     case FONT_LICENSES_FILE.replace(/^static\//, ''):
-      return generateFontLicenses(state) !== null ? { kind: 'file', title: 'font licences' } : null;
+      return generateFontLicenses(state) !== null ? { kind: 'file', title: 'font licenses' } : null;
     case LLMS_TXT_FILE:
       return !siteNoindex(state.site) && agentDiscovery(state.site).llmsTxt
         ? { kind: 'file', title: 'index for AI agents (llms.txt)' }

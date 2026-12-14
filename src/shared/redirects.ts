@@ -549,7 +549,7 @@ export type TraceHop = {
  * feed, another site), at a draft the website leaves out, or nowhere: nothing at the address, a loop of old addresses,
  * an address nothing has (`missing`), one waiting for a published post or the feed (`pending`), or one the site can't
  * have (`invalid`). A file of the library (`file`) is served as it is; so is one the generator writes for the website
- * (the sitemap, robots.txt, a collection's feed), which createRedirectTracer (engine/redirect-trace.ts) answers.
+ * (the sitemap, robots.txt, a collection's feed), which createRedirectTracer (generator/redirect-trace.ts) answers.
  */
 export type TraceEnd =
   | { kind: 'page'; to: string; title: string; page: PageDoc; draft: boolean }

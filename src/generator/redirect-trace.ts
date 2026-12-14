@@ -8,9 +8,9 @@
  */
 import type { ProjectState } from '@shared/types';
 import { traceRedirect, type RedirectTrace } from '@shared/redirects';
-import { publishedState } from './published-state';
-import { websiteFileAt } from '@generator/website-files';
-import { holdingState } from '@generator/holding';
+import { publishedState } from '@engine/published-state';
+import { websiteFileAt } from './website-files';
+import { holdingState } from './holding';
 
 /** A tracer for one project state: its published state is worked out once, the first time an address needs it. */
 export function createRedirectTracer(state: ProjectState): (input: string) => RedirectTrace | null {

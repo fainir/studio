@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { liveRedirects, traceRedirect } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
-import { createRedirectTracer } from '@engine/redirect-trace';
+import { createRedirectTracer } from '@generator/redirect-trace';
 import { generateProject } from '@generator/index';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;

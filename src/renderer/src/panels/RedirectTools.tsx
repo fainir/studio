@@ -4,7 +4,7 @@ import type { ProjectState } from '@shared/types';
 import { parseRedirectImport } from '@shared/redirect-import';
 import type { RedirectTrace, TraceEnd } from '@shared/redirects';
 import { redirectImportSteps, type RedirectImportPlan } from '@engine/redirect-import';
-import { createRedirectTracer } from '@engine/redirect-trace';
+import { createRedirectTracer } from '@generator/redirect-trace';
 import { isScheduledEntry } from '@shared/collections';
 import { Field, Modal } from '../components/ui';
 import { scheduledMoment } from '../lib/posts';
