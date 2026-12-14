@@ -572,7 +572,8 @@ function nextValue(s: DetailSwap, spot: Spot): unknown {
     const text = String(spot.value);
     // A number among a button's words: the words around it stay.
     const at = s.from.some((f) => says(s.detail, text, f)) ? null : s.from.map((f) => numberIn(text, spot.link, f)).find(Boolean);
-    if (at) return text.slice(at.start, at.end) === oneLine(s.to) ? undefined : text.slice(0, at.start) + oneLine(s.to) + text.slice(at.end);
+    if (at)
+      return text.slice(at.start, at.end) === oneLine(s.to) ? undefined : text.slice(0, at.start) + oneLine(s.to) + text.slice(at.end);
     return oneLine(text) === oneLine(s.to) ? undefined : s.to;
   }
   const link = spot.value as LinkValue;

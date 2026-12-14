@@ -123,7 +123,9 @@ describe('the site’s business details on its pages', () => {
     first = apply(first, identity({ telephone: '+49 30/1234567' }));
     expect(action(first)).toEqual(['Call +49 30/1234567 today', { type: 'tel', target: '+49301234567' }]);
     // The label shows the site's number, and nothing is left for Project health to flag.
-    expect(detailPlaces(first).filter((p) => p.prop === 'actionLabel')).toMatchObject([{ detail: 'telephone', kind: 'text', shows: 'site' }]);
+    expect(detailPlaces(first).filter((p) => p.prop === 'actionLabel')).toMatchObject([
+      { detail: 'telephone', kind: 'text', shows: 'site' }
+    ]);
     expect(contactLinkDiagnostics(s)).toEqual([]);
     expect(contactLinkDiagnostics(first)).toEqual([]);
   });
