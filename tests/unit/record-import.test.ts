@@ -1920,18 +1920,22 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
   it('never stops an import for its pictures’ links: past their own limit, a picture takes a shorter address or keeps its words (#6272)', () => {
     const s = courses();
     const long = (i: number) => `https://cdn.example.com/${String(i).padStart(2, '0')}/${'a'.repeat(4000)}.jpg`;
-    const html = Array.from(
-      { length: 30 },
-      (_, i) => `<p><img src='https://cdn.example.com/${i}.jpg' data-src='${long(i)}' alt='Plate ${i}'></p>`
-    ).join('');
+    const html =
+      Array.from(
+        { length: 30 },
+        (_, i) => `<p><img src='https://cdn.example.com/${i}.jpg' data-src='${long(i)}' alt='Plate ${i}'></p>`
+      ).join('') +
+      // The text's own link counts apart: with the pictures', the cell's links go past what the text's may add up to.
+      `<p><a href='https://example.com/${'b'.repeat(9000)}'>Notes</a></p>`;
     const p = plan(s, [header, ['Plates', 'plates', html, '']]);
     expect(p.problems).toEqual([]);
     const targets = (summaryOf(s, p, 'plates') as Array<{ spans: Array<{ link?: { target: string } }> }>).map(
       (b) => b.spans[0].link?.target
     );
     // The long addresses while they fit, then each picture's short one.
-    expect(targets.filter((t) => t?.length && t.length > 4000)).toHaveLength(24);
-    expect(targets.slice(24)).toEqual(Array.from({ length: 6 }, (_, i) => `https://cdn.example.com/${i + 24}.jpg`));
+    expect(targets.slice(0, 30).filter((t) => t?.length && t.length > 4000)).toHaveLength(24);
+    expect(targets.slice(24, 30)).toEqual(Array.from({ length: 6 }, (_, i) => `https://cdn.example.com/${i + 24}.jpg`));
+    expect(targets[30]).toBe(`https://example.com/${'b'.repeat(9000)}`);
     expect(p.pictureLinks).toEqual([{ row: 0, column: 2, pictures: 30 }]);
   });
 
