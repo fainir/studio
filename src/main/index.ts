@@ -2122,17 +2122,19 @@ controller.onSessionClosing = () => {
 const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
 /**
  * A posts review's choices of the old site's settings (#3705): only the settings an import can bring, each once; and
- * the menus it puts in the header and footer (#3706), each by a menu's ID, kept only as far as it is one.
+ * the menus it puts in the header and footer (#3706), each by a menu's ID, kept only as far as it is one. The custom
+ * fields changed to the kind the export says (#6144) are meta keys, each once: none at all when one isn't one.
  */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content, menus, brandTokens, keepPosts, postsPage } = v as {
+  const { settings, content, menus, brandTokens, keepPosts, postsPage, convertFields } = v as {
     settings?: unknown;
     content?: unknown;
     menus?: unknown;
     brandTokens?: unknown;
     keepPosts?: unknown;
     postsPage?: unknown;
+    convertFields?: unknown;
   };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
@@ -2146,7 +2148,15 @@ function postImportChoices(v: unknown): PostImportChoices {
     // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),
     ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {}),
-    ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {})
+    ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {}),
+    ...(Array.isArray(convertFields)
+      ? {
+          convertFields:
+            convertFields.length <= 1000 && convertFields.every((k) => typeof k === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(k))
+              ? [...new Set(convertFields as string[])]
+              : []
+        }
+      : {})
   };
 }
 

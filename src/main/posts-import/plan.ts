@@ -100,7 +100,14 @@ import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { newPageIds, pageIds } from '@generator/checks';
 import { linkNotes, settledSection, type LinkNotes } from './notes';
 import { sameTitle, saysSiteName, withoutSiteName } from '../site-title';
-import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
+import {
+  customFieldSchema,
+  customFieldValue,
+  fieldConversion,
+  offerCustomFields,
+  type CustomFieldOffer,
+  type FieldChange
+} from './custom-fields';
 import { fieldValue } from '@engine/collections';
 import { parentFirstOrder } from '@shared/page-tree';
 import { extname } from 'node:path';
@@ -429,7 +436,12 @@ export interface PostImportPlan {
    * The custom fields of a WordPress export's posts (#3879), as the review offers them, the ticked ones `chosen`; and
    * the fields the collection has already, which a field the import adds goes beside.
    */
-  customFields?: { offers: CustomFieldOffer[]; existing: Record<string, unknown> };
+  customFields?: {
+    offers: CustomFieldOffer[];
+    existing: Record<string, unknown>;
+    /** The fields an earlier import made that the author chose to change to the kind this export says (#6144). */
+    changes?: FieldChange[];
+  };
   /** Every category's and tag's name by ID, as they will be: what the review shows. */
   termLabels: Record<TaxonomyId, Record<string, string>>;
   newTerms: Record<TaxonomyId, string[]>;
@@ -1312,6 +1324,8 @@ export function planPostImport(
     frontPage?: 'home' | 'replace';
     replaceStarter?: readonly string[];
     customFields?: readonly string[];
+    /** The ticked custom fields, by meta key, whose field an earlier import made is changed to the kind the export says (#6144). */
+    convertFields?: readonly string[];
     settings?: readonly PostImportSettingKey[];
     /** The settings an export's are brought over without being asked (#5966): a new project's that are still its starter's. */
     starting?: readonly PostImportSettingKey[];
@@ -2026,9 +2040,24 @@ export function planPostImport(
         )
       : [];
   const chosenFields = fieldOffers.filter((o) => o.chosen);
+  // A ticked field an earlier import made of another kind than this export says (#6144): kept as it is, or changed to the
+  // export's kind when the author chose that and everything the collection has in it can be.
+  const fieldChanges: FieldChange[] = [];
+  for (const o of chosenFields) {
+    if (!o.conflict || !existing) continue;
+    const { conversion, change } = fieldConversion(state, existing, o, !!opts.convertFields?.includes(o.key));
+    o.conflict.conversion = conversion;
+    if (!change) continue;
+    fieldChanges.push(change);
+    o.type = o.conflict.kind;
+  }
+  const changed = new Map(fieldChanges.map((c) => [c.name, c.schema]));
   // Each value is checked as the field it goes in keeps it: the collection's own field, with its limits, or the new one.
   const fieldSchemas = new Map(
-    chosenFields.map((o) => [o.name, (o.existing ? ownFields[o.name] : customFieldSchema(o)) as CollectionFieldSchema])
+    chosenFields.map((o) => [
+      o.name,
+      (changed.get(o.name) ?? (o.existing ? ownFields[o.name] : customFieldSchema(o))) as CollectionFieldSchema
+    ])
   );
   const posts: PlannedPost[] = source.posts.map((p, i) => {
     const notes = [...p.notes];
@@ -3172,7 +3201,13 @@ export function planPostImport(
     collection: { id: collectionId, name, route, create: !existing && withPosts },
     taxonomies: taxChanged ? taxonomies : null,
     ...(fieldOffers.length
-      ? { customFields: { offers: fieldOffers, existing: structuredClone(ownFields) as Record<string, unknown> } }
+      ? {
+          customFields: {
+            offers: fieldOffers,
+            existing: structuredClone(ownFields) as Record<string, unknown>,
+            ...(fieldChanges.length ? { changes: fieldChanges } : {})
+          }
+        }
       : {}),
     termLabels: Object.fromEntries(
       Object.keys(TAXONOMIES).map((tax) => [
@@ -5164,9 +5199,25 @@ export function planOperations(
   const added = (plan.customFields?.offers ?? []).filter(
     (o) => o.chosen && !o.existing && plan.posts.some((p) => p.values && Object.hasOwn(p.values, o.name))
   );
-  const fields = added.length
-    ? { fields: { ...plan.customFields!.existing, ...Object.fromEntries(added.map((o) => [o.name, customFieldSchema(o)])) } }
-    : {};
+  // The fields changed to the kind the export says (#6144): each entry's value taken out first, as the field's new kind
+  // can't hold it, and put back as the same value of that kind once it is changed; the posts updated after bring theirs.
+  const changes = plan.customFields?.changes ?? [];
+  const changedValues = (value: (c: FieldChange, entryId: string) => unknown) => {
+    const byEntry = new Map<string, Record<string, unknown>>();
+    for (const ch of changes)
+      for (const entryId of Object.keys(ch.values)) byEntry.set(entryId, { ...byEntry.get(entryId), [ch.name]: value(ch, entryId) });
+    return [...byEntry].map(([entryId, values]) => ({ type: 'entry.update', collectionId: plan.collection.id, entryId, values }) as EditOperation);
+  };
+  const fields =
+    added.length || changes.length
+      ? {
+          fields: {
+            ...plan.customFields!.existing,
+            ...Object.fromEntries(changes.map((ch) => [ch.name, ch.schema])),
+            ...Object.fromEntries(added.map((o) => [o.name, customFieldSchema(o)]))
+          }
+        }
+      : {};
   if (c.create)
     ops.push({
       type: 'collection.create',
@@ -5175,13 +5226,16 @@ export function planOperations(
       ...fields,
       ...(addToNavigation ? { addToNavigation } : {})
     } as EditOperation);
-  else if (plan.taxonomies || added.length)
+  else if (plan.taxonomies || added.length || changes.length) {
+    ops.push(...changedValues(() => null));
     ops.push({
       type: 'collection.update',
       collectionId: c.id,
       ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}),
       ...fields
     } as EditOperation);
+    ops.push(...changedValues((ch, entryId) => ch.values[entryId]));
+  }
   // The author profiles the import makes (#4339), before any post credited to one.
   for (const a of plan.authors ?? [])
     if (a.create)

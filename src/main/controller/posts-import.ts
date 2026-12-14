@@ -187,6 +187,8 @@ interface PostReviewRead {
    */
   customFields: string[];
   chosenFields: string[];
+  /** The ticked fields it changes to the kind the export says (#6144), kept through a read that doesn't choose again. */
+  convertFields: string[];
 }
 
 /** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
@@ -941,6 +943,9 @@ export class PostsImport {
     // A tick this review can't show (its post types aren't chosen now) stays as it was.
     const shown = new Set(pending.read.customFields);
     const fields = customFields ? [...customFields, ...pending.read.chosenFields.filter((k) => !shown.has(k))] : pending.read.chosenFields;
+    // The fields changed to the export's kind (#6144), among those offered; left out, those this review changes.
+    if (choices.convertFields?.some((k) => !fieldsOffered.has(k))) return { ok: false, message: 'Those custom fields can’t be changed.' };
+    const convertFields = choices.convertFields ?? pending.read.convertFields;
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
@@ -969,7 +974,7 @@ export class PostsImport {
       replaceStarter,
       id,
       fields,
-      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null },
+      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, convertFields },
       pending.password
     );
     pending.reading = planned;
@@ -1315,6 +1320,7 @@ export class PostsImport {
         ...(intoHome ? { frontPage: intoHome === 'replace' ? ('replace' as const) : ('home' as const) } : {}),
         ...(replaceStarter.length ? { replaceStarter } : {}),
         ...(customFields.length ? { customFields } : {}),
+        ...(choices.convertFields?.length ? { convertFields: choices.convertFields } : {}),
         ...(choices.settings ? { settings: choices.settings } : {}),
         starting: this.peers.lifecycle.starterSettings(file),
         ...(choices.content === false ? { content: false } : {})
@@ -1401,7 +1407,8 @@ export class PostsImport {
               }
             : {}),
           customFields: (preview.customFields ?? []).map((f) => f.key),
-          chosenFields: customFields
+          chosenFields: customFields,
+          convertFields: (preview.customFields ?? []).filter((f) => f.conflict?.conversion?.chosen).map((f) => f.key)
         },
         own,
         site,

@@ -549,6 +549,18 @@
     line-height: 1.45;
     color: var(--text-2);
   }
+  /* The fields whose kind an export and the project disagree on (#6144), each said and then chosen. */
+  .post-import-field-kinds {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 6px;
+  }
+  .post-import-field-kind {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
   .post-import-types label {
     display: inline-flex;
     align-items: center;

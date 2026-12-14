@@ -2081,6 +2081,83 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     ]);
   });
 
+  it('changes a field an earlier import made to the kind a later export says only when chosen, and keeps the choice (#6144)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const original = readFileSync(file, 'utf8');
+    const meta = (k: string, v: string) =>
+      `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
+    const withTiers = (values: string[]) => {
+      let n = 0;
+      writeFileSync(
+        file,
+        original.replace(/<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g, (m) => `${meta('tiers', values[n++])}${m}`)
+      );
+    };
+    const review = async () => {
+      const r = await c.reviewPostImport('wordpress', key(), 'work', file);
+      if (!r.ok) throw new Error(r.message);
+      const types = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
+      if (!types.ok) throw new Error(types.message);
+      const ticked = await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['tiers']);
+      if (!ticked.ok) throw new Error(ticked.message);
+      return ticked.preview;
+    };
+    withTiers(['2', '3']);
+    expect(await c.commitPostImport((await review()).id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+    // Exported again with words for the tiers: the number field they filled is the one the review offers, kept a number.
+    withTiers(['Two', 'Three']);
+    const again = await review();
+    expect(again.customFields).toEqual([
+      {
+        key: 'tiers',
+        name: 'tiers',
+        label: 'Tiers',
+        type: 'number',
+        count: 2,
+        chosen: true,
+        existing: true,
+        conflict: {
+          kind: 'string',
+          own: 'number',
+          field: 'Tiers',
+          conversion: { chosen: false, values: 2, example: { from: '2', to: '2' }, unset: 0 }
+        }
+      }
+    ]);
+    // Only a field the review offers can be changed; the review stays.
+    expect(await c.refreshPostImport(again.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['flavour'] })).toEqual({
+      ok: false,
+      message: 'Those custom fields can’t be changed.'
+    });
+    const changed = await c.refreshPostImport(again.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['tiers'] });
+    if (!changed.ok) throw new Error(changed.message);
+    expect(changed.preview.customFields?.[0]).toMatchObject({ type: 'string', conflict: { conversion: { chosen: true } } });
+    // Read again for something else, the field is still changed; an empty choice keeps it a number.
+    const kept = await c.refreshPostImport(changed.preview.id, key(), ['portfolio']);
+    if (!kept.ok) throw new Error(kept.message);
+    expect(kept.preview.customFields?.[0].conflict?.conversion?.chosen).toBe(true);
+    const back = await c.refreshPostImport(kept.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: [] });
+    if (!back.ok) throw new Error(back.message);
+    expect(back.preview.customFields?.[0]).toMatchObject({ type: 'number', conflict: { conversion: { chosen: false } } });
+    const chosen = await c.refreshPostImport(back.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['tiers'] });
+    if (!chosen.ok) throw new Error(chosen.message);
+    expect(await c.commitPostImport(chosen.preview.id, key(), false, 'update')).toMatchObject({ ok: true });
+    const work = c.snapshot()!.state.collections.work;
+    expect(Object.keys(work.settings.fields ?? {})).toEqual(['tiers']);
+    expect(work.settings.fields?.tiers).toMatchObject({ type: 'string', label: 'Tiers' });
+    expect(
+      Object.values(work.entries)
+        .map((e) => [e.title, e.values])
+        .sort()
+    ).toEqual([
+      ['Birthday cake', { tiers: 'Three' }],
+      ['Wedding cake', { tiers: 'Two' }]
+    ]);
+  });
+
   it('leaves the review as it was when it is canceled, or another begins, while it is read again', async () => {
     const c = await open();
     await portfolioCollection(c);

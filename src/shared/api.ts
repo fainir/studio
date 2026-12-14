@@ -3585,11 +3585,38 @@ export interface PostImportCustomField {
   key: string;
   name: string;
   label: string;
-  type: 'string' | 'number' | 'boolean' | 'date' | 'link';
+  /** The kind of field it fills: the collection's own field's kind, when it has the field already. */
+  type: PostImportFieldKind;
   count: number;
   chosen: boolean;
   existing?: true;
+  /**
+   * The field an earlier import made for this key is another kind than this export says it is (#6144): ACF says so
+   * (`acf`), or some of its values aren't of the field's kind. `kind` is the export's; `own` the field's kind and `field`
+   * its label, as the project has them. While
+   * the field is ticked, `conversion` says what changing it to the export's kind does: chosen with
+   * PostImportChoices.convertFields, and `chosen` here once it is, when nothing `blocked` it. Not chosen, the field keeps
+   * its kind and the values that aren't of it are left out.
+   */
+  conflict?: {
+    kind: PostImportFieldKind;
+    own: PostImportFieldKind;
+    acf?: true;
+    field: string;
+    conversion?: {
+      chosen: boolean;
+      blocked?: string;
+      /** How many entries have a value in it, each changed to the same value of the new kind; the first, as it changes. */
+      values: number;
+      example?: { from: string; to: string };
+      /** How many entries with no value in it would show another default. */
+      unset: number;
+    };
+  };
 }
+
+/** The kinds of field a WordPress import's custom fields become (#3879). */
+export type PostImportFieldKind = 'string' | 'number' | 'boolean' | 'date' | 'link';
 
 export interface PostImportPreview {
   /** Names this review: only it can be imported, and only once. */
@@ -3835,6 +3862,11 @@ export interface PostImportChoices {
    * (PostImportPreview.postsPage), or null for none: a review read again without it keeps the one named before.
    */
   postsPage?: string | null;
+  /**
+   * The ticked custom fields, by meta key, whose field an earlier import made becomes the kind the export says
+   * (PostImportCustomField.conflict, #6144); every other keeps its kind. Left out, those the review changes; [] for none.
+   */
+  convertFields?: string[];
 }
 
 /**

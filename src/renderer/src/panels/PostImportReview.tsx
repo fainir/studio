@@ -51,6 +51,17 @@ const FIELD_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]
   date: 'Date',
   link: 'Link'
 };
+/** What a value of each kind of custom field is, as the review says a field is one (#6144). */
+const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
+  string: 'text',
+  number: 'a number',
+  boolean: 'yes or no',
+  date: 'a date',
+  link: 'a web address'
+};
+/** The custom fields a review changes to the kind the export says (#6144), by meta key. */
+const convertedFields = (p: PostImportPreview) =>
+  (p.customFields ?? []).filter((f) => f.conflict?.conversion?.chosen).map((f) => f.key);
 /** A post type as the review names it: WordPress's own posts by their name, a custom type by its key read as words. */
 const typeLabel = (type: string) => (type === 'post' ? 'Posts' : type.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 
@@ -714,8 +725,12 @@ export function PostImportReviewModal({
   const startersRef = useRef<HTMLDivElement>(null);
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
   // it. A starter page's choice is named by its page's key (#3097).
-  const refocus = useRef<'types' | 'front' | 'postsPage' | 'download' | `starter:${string}` | `settings:${string}` | null>(null);
+  const refocus = useRef<
+    'types' | 'front' | 'postsPage' | 'download' | `starter:${string}` | `settings:${string}` | `convert:${string}` | null
+  >(null);
   const postsPageRef = useRef<HTMLSelectElement>(null);
+  // The fields whose kind the export and the project disagree on (#6144), each with its choice.
+  const kindsRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLSpanElement>(null);
   const typesApplyRef = useRef<HTMLButtonElement>(null);
   // Update review was for the custom fields alone: focus goes back to them, not the post types.
@@ -750,9 +765,11 @@ export function PostImportReviewModal({
             ? startersRef.current
             : was.startsWith('settings:')
               ? settingsRef.current
-              : was === 'download'
-                ? downloadRef.current
-                : typesRef.current;
+              : was.startsWith('convert:')
+                ? kindsRef.current
+                : was === 'download'
+                  ? downloadRef.current
+                  : typesRef.current;
     if (
       at &&
       at !== document.body &&
@@ -776,6 +793,12 @@ export function PostImportReviewModal({
           (b) => b.dataset.setting === key && !b.disabled
         ) ?? boxes?.querySelector<HTMLInputElement>('input:enabled')
       )?.focus();
+    }
+    // A field's choice of kind, by its meta key (#6144), or the first choice left.
+    if (was.startsWith('convert:')) {
+      const key = was.slice('convert:'.length);
+      const group = [...(kindsRef.current?.querySelectorAll<HTMLElement>('[data-field-key]') ?? [])].find((g) => g.dataset.fieldKey === key);
+      return (group ?? kindsRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
     }
     if (was.startsWith('starter:')) {
       const key = was.slice('starter:'.length);
@@ -1111,6 +1134,7 @@ export function PostImportReviewModal({
     settings = settingRows.filter((x) => x.chosen).map((x) => x.key),
     content = preview.content !== false,
     postsPage,
+    convertFields,
     from = 'types'
   }: {
     download?: PostImportExisting;
@@ -1120,7 +1144,9 @@ export function PostImportReviewModal({
     content?: boolean;
     /** The page named as the old posts page (#6127), or null for none: sent only when that choice changes. */
     postsPage?: string | null;
-    from?: 'types' | 'front' | 'postsPage' | `starter:${string}` | `settings:${string}`;
+    /** The ticked fields to change to the kind the export says (#6144): left out, the review's own stay. */
+    convertFields?: string[];
+    from?: 'types' | 'front' | 'postsPage' | `starter:${string}` | `settings:${string}` | `convert:${string}`;
   } = {}) => {
     follow(preview.id);
     setReading(true);
@@ -1139,12 +1165,14 @@ export function PostImportReviewModal({
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
       const replacing = replaceStarter.length > 0;
       // A review of the old site's settings (#3705) says every choice, those of its settings too. The old posts page
-      // (#6127) is said only when it is the choice made: any other read again keeps the one named.
+      // (#6127) and the fields to change (#6144) are said only when they are the choice made: any other read again keeps
+      // the ones named.
       r =
-        postsPage !== undefined
+        postsPage !== undefined || convertFields
           ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, undefined, {
               ...(preview.settings ? { settings, content } : {}),
-              postsPage
+              ...(postsPage !== undefined ? { postsPage } : {}),
+              ...(convertFields ? { convertFields } : {})
             })
           : preview.settings
             ? await api.project.refreshPostImport(
@@ -2383,6 +2411,74 @@ export function PostImportReviewModal({
           ))}
         </span>
         <span className="post-import-types-where">{`Each ticked field becomes a field of ${preview.collection.name}, filled in from each post that has it.`}</span>
+        {preview.customFields.some((f) => f.conflict) && (
+          // A field an earlier import made of another kind than this export says (#6144): kept as it is, or changed.
+          <div className="post-import-field-kinds" ref={kindsRef} data-testid="post-import-field-kinds">
+            {preview.customFields.map((f) => {
+              if (!f.conflict) return null;
+              const { kind, own, acf, field, conversion } = f.conflict;
+              const id = `post-import-kind-${preview.id}-${f.key}`;
+              const converted = convertedFields(preview);
+              const choose = (change: boolean) =>
+                void reread({
+                  convertFields: change ? [...converted, f.key] : converted.filter((k) => k !== f.key),
+                  from: `convert:${f.key}`
+                });
+              return (
+                <div key={f.key} className="post-import-field-kind" data-field-key={f.key}>
+                  <p className="post-import-choice-note" id={`${id}-why`}>
+                    {acf
+                      ? `This export says ${f.label} is ${FIELD_VALUES[kind]}, but ${field}, the field it filled before, is ${FIELD_VALUES[own]}.`
+                      : `${f.label} has values in this export that aren’t ${FIELD_VALUES[own]}, which ${field}, the field it filled before, is.`}
+                  </p>
+                  {f.chosen && conversion && (
+                    <span className="post-import-options" role="radiogroup" aria-labelledby={`${id}-why`}>
+                      {option(
+                        <input
+                          type="radio"
+                          name={id}
+                          checked={!conversion.chosen}
+                          disabled={busy || reading}
+                          onChange={() => choose(false)}
+                          onKeyDown={enterChooses(() => conversion.chosen && choose(false))}
+                          aria-describedby={`${id}-keep`}
+                        />,
+                        `Keep ${field} as ${FIELD_VALUES[own]}`,
+                        `Each post’s value goes in it where it is ${FIELD_VALUES[own]}, and anything that shows ${field} stays as it is.`,
+                        `${id}-keep`
+                      )}
+                      {option(
+                        <input
+                          type="radio"
+                          name={id}
+                          checked={conversion.chosen}
+                          disabled={busy || reading || !!conversion.blocked}
+                          onChange={() => choose(true)}
+                          onKeyDown={enterChooses(() => !conversion.chosen && choose(true))}
+                          aria-describedby={`${id}-change`}
+                        />,
+                        `Change ${field} to ${FIELD_VALUES[kind]}`,
+                        conversion.blocked
+                          ? `It can’t be changed now. ${conversion.blocked}`
+                          : `${
+                              conversion.values && conversion.example
+                                ? `${conversion.values === 1 ? 'The value an entry has' : `The values ${plural(conversion.values, 'entry has', 'entries have')}`} in it ${conversion.values === 1 ? 'becomes' : 'become'} ${FIELD_VALUES[kind]} (“${conversion.example.from}” → “${conversion.example.to}”)`
+                                : 'No entry has a value in it yet'
+                            }, and anything that shows ${field} shows ${FIELD_VALUES[kind]} from then on.${
+                              conversion.unset
+                                ? ` ${plural(conversion.unset, 'entry', 'entries')} without a value in it ${conversion.unset === 1 ? 'shows' : 'show'} the new kind’s default instead.`
+                                : ''
+                            }`,
+                        `${id}-change`,
+                        conversion.chosen
+                      )}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     ),
     !blocked && preview.frontPage?.posts && (
