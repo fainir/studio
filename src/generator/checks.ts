@@ -2811,6 +2811,8 @@ export function renderedContent(state: ProjectState, tree: NodeTree, opts: Rende
 export interface RenderedOptions {
   /** `'all'`: every image with a picture chosen, decorative or without words too (the alt text list, #4143). */
   alts?: boolean | 'all';
+  /** A page's list of entries with no rows given is read once, its row values blank (Visit.loopsOnce). */
+  loopsOnce?: boolean;
 }
 
 /** An image value whose alternative text a visitor's screen reader reads: words of its own, and not decorative. */
@@ -2853,7 +2855,7 @@ export function fromRow(b: unknown, scope: Scope): boolean {
 export function renderedContentKnown(
   state: ProjectState,
   tree: NodeTree,
-  { alts = false }: RenderedOptions = {}
+  { alts = false, loopsOnce = false }: RenderedOptions = {}
 ): { content: RenderedContent[]; known: Set<RenderedContent> } {
   const out: RenderedContent[] = [];
   // The images listed: those that say something, or with `all`, every one with a picture (#4143).
@@ -2913,6 +2915,7 @@ export function renderedContentKnown(
   const inherited = (placementId: string, f: PlacementField | undefined, image: ImageValue): boolean =>
     !!image.assetId && !!f && followsPageField(state, tree, placementId, f) && followsPage(placedValue(state, tree, placementId, f));
   walkRendered(state, tree, {
+    loopsOnce,
     text: (n, scope, reportId, inDef) => {
       const value = evaluate(n.text, scope);
       push({

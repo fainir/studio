@@ -211,7 +211,7 @@ export function contentText(n: GraphNode): string | null {
 const codePartText = new WeakMap<ComponentDefinition, { source: string; byPart: Map<string, string[]> }>();
 
 /** A value as words: plain text, rich text flattened, nothing for anything else (a binding the placement keeps). */
-function wordsOf(v: unknown): string {
+export function wordsOf(v: unknown): string {
   if (typeof v === 'string' || typeof v === 'number') return squash(String(v));
   return Array.isArray(v) ? squash(richTextToPlain(toRichText(v))) : '';
 }
