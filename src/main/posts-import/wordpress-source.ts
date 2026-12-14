@@ -56,7 +56,7 @@ import {
   type SourceWidget
 } from './source';
 import { entryLink, importedPageLink, linkNotes, lostFrom, pageLink, postLink, reportNotes, type LinkNotes } from './notes';
-import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
+import { AIOSEO_META, SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
 import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField, type SourceFields } from './wordpress-fields';
 import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
@@ -432,6 +432,7 @@ export async function wordpressSource(
   const seoItem = (item: WordPressItem, title: string): SeoItem => ({
     title,
     site: siteName,
+    tagline,
     excerpt: excerptOf(item),
     protected: item.password,
     // Every category the item is in, as the plugins name them: Uncategorized, and two of one name, included.
@@ -474,6 +475,14 @@ export async function wordpressSource(
   const venues = new Map<string, string>();
   // The base each custom type's items are addressed under when the site gave no evidence of it (#6154): the author confirms it.
   const unsure = new Map<string, { base: string; confirmed: boolean }>();
+  /**
+   * Whether an export carries All in One SEO's settings for a post or page read (#6156): it leaves out the plugin's own
+   * table, which alone holds whether search engines may list each one and its canonical address, set for an item or not.
+   */
+  let aioseoInExport = false;
+  const noteAioseo = (meta: PostMeta) => {
+    if (readFrom === 'export' && AIOSEO_META.some((k) => meta.has(k))) aioseoInExport = true;
+  };
   for (const item of site.items) {
     const { type } = item;
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
@@ -687,6 +696,7 @@ export async function wordpressSource(
         postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
         // The index has no sharing words of its own, so the ones the old page had are told, to be written again (#6162).
         const { seo, notes } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin, site.seoPlugin);
+        noteAioseo(item.meta);
         postsPageWords.push(...notes.filter((n) => /sharing|for X/.test(n)));
         if (seo?.socialTitle) postsPageWords.push(`Its sharing title read: “${seo.socialTitle}”`);
         if (seo?.socialDescription) postsPageWords.push(`Its sharing description read: “${seo.socialDescription}”`);
@@ -1251,6 +1261,7 @@ export async function wordpressSource(
     const about = seoItem(item, title);
     const { meta } = item;
     const search = wordpressSeo(meta, about, ownLink, siteOrigin, site.seoPlugin);
+    noteAioseo(meta);
     // Its SEO plugin's picture alone (#3645): without one, a post is shared with its featured picture as it is.
     const shared = sharing(wordpressSocialImages(meta, site.seoPlugin));
     const read = readText(item, meta);
@@ -1290,7 +1301,14 @@ export async function wordpressSource(
     const thumbAlt = thumbPicture?.alt.replace(/\s+/g, ' ').trim();
     const login = item.author;
     const { date } = about;
-    const notes = [...(event?.notes ?? []), ...read.notes, ...wooBlocksNote(item.content), ...unsureNotes, ...search.notes, ...shared.notes];
+    const notes = [
+      ...(event?.notes ?? []),
+      ...read.notes,
+      ...wooBlocksNote(item.content),
+      ...unsureNotes,
+      ...search.notes,
+      ...shared.notes
+    ];
     if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
     const postIn = polylang(item).language;
     add({
@@ -1340,6 +1358,7 @@ export async function wordpressSource(
     const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
     const { meta } = item;
     const search = wordpressSeo(meta, seoItem(item, title), ownLink, siteOrigin, site.seoPlugin);
+    noteAioseo(meta);
     const read = readText(item, meta, true);
     const failed = 'failed' in read;
     // A page of a WooCommerce shop (#6177), which only the shop can show: the database names them; an export's are
@@ -1500,6 +1519,14 @@ export async function wordpressSource(
   if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
   if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
+  if (aioseoInExport)
+    out.push(
+      'All in One SEO’s settings for whether search engines may list each post and page, and their canonical addresses: the plugin keeps them in a table of its own, which a WordPress export leaves out, so they were not brought. Import a database backup of the site to bring them, or check Search & sharing before launch.'
+    );
+  if (site.aioseoUnread)
+    out.push(
+      'All in One SEO’s table of search settings: some of its rows could not be read from the database, so none of it was imported, and whether search engines may list each post and page and their canonical addresses were not brought. Check them in Search & sharing before launch.'
+    );
   out.push(...siteData);
   // The site's own taxonomies the posts are filed under, and each the site says where it served from: a link to one of
   // its terms reaches the term an earlier import of the site brought, though no post here is filed under it (#6153).
@@ -1617,6 +1644,7 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
       return sizes !== undefined ? { elementorDevices: sizes } : {};
     })(),
     ...(site.seoPlugin ? { seoPlugin: site.seoPlugin } : {}),
+    ...(site.aioseoUnread ? { aioseoUnread: true as const } : {}),
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || nesting.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
       .map(({ id, taxonomy, slug, name, parent, description }) => ({

@@ -65,6 +65,18 @@ export interface DumpReadOptions {
    * case). Nothing else is decoded, so a value such as `user_pass` never exists outside the dump's bytes.
    */
   tables: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Tables of `tables` that a read can do without (a plugin's, #6156): rows of one that come in a way the reader can't
+   * read (without their columns, with a version comment in their opening, or as INSERT … SET or … SELECT) are passed
+   * over rather than failing the read, and DumpSummary.unread names it. A row that is itself damaged still fails it.
+   */
+  optional?: readonly string[];
+  /**
+   * The database an earlier read of the same dump found the site's tables in, for a read given the prefix but not the
+   * database: an optional table elsewhere is passed over, and one met before the site's own tables never decides which
+   * database they are in.
+   */
+  optionalSchema?: string | null;
   /** The table prefix (`wp_`). Left out, it is found from the dump's WordPress tables (WORDPRESS_TABLES). */
   prefix?: string;
   /**
@@ -100,6 +112,8 @@ export interface DumpSummary {
   networkTables: Array<{ name: string; schema: string | null }>;
   /** Rows read, by table asked for. */
   rows: Record<string, number>;
+  /** The optional tables (DumpReadOptions.optional), as asked for, some of whose rows were passed over unread. */
+  unread: string[];
   /** Every stream read ended with the marker a finished dump ends with (mysqldump's "Dump completed", Duplicator's end marker). */
   completed: boolean;
   /**
@@ -253,6 +267,8 @@ interface Asked {
   name: string;
   /** Lower-cased column name -> the name it was asked for by. */
   columns: Map<string, string>;
+  /** Its rows may be passed over when they can't be read (DumpReadOptions.optional). */
+  optional: boolean;
 }
 
 /** The tables read: their prefix, and their database once a row or a WordPress table shows it (null: none named). */
@@ -285,6 +301,8 @@ export class DumpReader {
   private site: Site | null = null;
   private readonly givenPrefix: boolean;
   private readonly givenSchema: string | null | undefined;
+  /** DumpReadOptions.optionalSchema. */
+  private readonly optionalSchema: string | null | undefined;
   /** Lower-cased full table name -> what was asked of it, once the prefix is known. */
   private wanted = new Map<string, Asked>();
   /** Lower-cased full table name -> the name a row of it first came under: another differing only in case is another table. */
@@ -313,6 +331,8 @@ export class DumpReader {
   /** DumpSummary.networkTables, by identity. */
   private readonly networkNames = new Map<string, { name: string; schema: string | null }>();
   private readonly rows: Record<string, number> = {};
+  /** The optional tables asked for, by the name asked for, some of whose rows were passed over unread. */
+  private readonly unread = new Set<string>();
   private allCompleted = true;
   private reads = 0;
   private peakHeld = 0;
@@ -396,8 +416,13 @@ export class DumpReader {
     this.onRow = options.onRow;
     this.signal = options.signal;
     const asked = new Map<string, Asked>();
+    const optional = new Set((options.optional ?? []).map((name) => name.toLowerCase()));
     for (const [name, cols] of Object.entries(options.tables)) {
-      asked.set(name.toLowerCase(), { name, columns: new Map(cols.map((c) => [c.toLowerCase(), c])) });
+      asked.set(name.toLowerCase(), {
+        name,
+        columns: new Map(cols.map((c) => [c.toLowerCase(), c])),
+        optional: optional.has(name.toLowerCase())
+      });
       this.rows[name] = 0;
     }
     this.asked = asked;
@@ -410,6 +435,7 @@ export class DumpReader {
     }
     this.givenPrefix = options.prefix !== undefined;
     this.givenSchema = options.schema;
+    this.optionalSchema = options.optionalSchema;
     if (options.prefix !== undefined) this.settle(options.schema, options.prefix);
   }
 
@@ -450,6 +476,7 @@ export class DumpReader {
       tables: [...this.tableNames],
       networkTables: [...this.networkNames.values()].map((t) => ({ ...t })),
       rows: { ...this.rows },
+      unread: [...this.unread],
       completed: this.reads > 0 && this.allCompleted,
       peakHeldBytes: this.peakHeld
     };
@@ -590,9 +617,18 @@ export class DumpReader {
     const asked = this.wanted.get(lower);
     if (!asked) return null;
     const schema = this.schemaOf(ref);
+    // A table the read can do without, in another database than the site's tables: another site's, passed over, never a
+    // reason to stop. Nor does it decide which database the site's are in.
+    if (asked.optional) {
+      const site = this.site.schemaKnown ? this.site.schema : this.optionalSchema;
+      if (site !== undefined && site !== schema) return null;
+    }
     if (!this.site.schemaKnown) {
-      this.site.schema = schema;
-      this.site.schemaKnown = true;
+      // The site's own tables say which database is the site's; an optional one in the database it was found in waits.
+      if (!asked.optional || this.optionalSchema === undefined) {
+        this.site.schema = schema;
+        this.site.schemaKnown = true;
+      }
     } else if (this.site.schema !== schema) {
       const both = [this.site, { prefix: this.site.prefix, schema }];
       throw new DumpPrefixError(
@@ -1300,8 +1336,11 @@ export class DumpReader {
       if (!ref) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
       if (ref) {
         this.stmtTable = ref.name;
-        if (this.wantedFor(ref)) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
-        this.passOver(ref);
+        const target = this.wantedFor(ref);
+        // A table the read can do without is passed over, and said so.
+        if (target?.optional) this.unread.add(target.name);
+        else if (target) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
+        else this.passOver(ref);
       }
     } else if (
       this.kind === Kind.Create &&
@@ -1361,8 +1400,11 @@ export class DumpReader {
       if (!ref) this.fail(`${this.statementName()} could not be read`, this.lineOf(buf, at));
       this.stmtTable = ref.name;
       this.noteTable(ref);
-      if (this.wantedFor(ref)) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
-      this.passOver(ref);
+      const target = this.wantedFor(ref);
+      // A table the read can do without is passed over, and said so.
+      if (target?.optional) this.unread.add(target.name);
+      else if (target) this.fail(`${this.statementName()} is not written in a way the reader can read`, this.stmtLine);
+      else this.passOver(ref);
     }
   }
 
@@ -1497,6 +1539,14 @@ export class DumpReader {
     const known = listed ?? this.columnsOf.get(id);
     this.notice(ref, known, !listed);
     const target = this.wantedFor(ref);
+    // A table the read can do without, whose rows can't be read: passed over, and said so.
+    if (target?.optional && (this.headGated || !known)) {
+      this.unread.add(target.name);
+      this.held();
+      this.headLen = 0;
+      this.mode = Mode.Skip;
+      return;
+    }
     // A version comment in the opening may name the columns or not, by the server's version: which cannot be told.
     if (target && this.headGated)
       this.fail(`${this.statementName()} has a version comment in its opening, which only some servers read`, this.lineOf(buf, i));
@@ -1550,6 +1600,8 @@ export class DumpReader {
         if (j >= len && !final) return len;
         const end = this.endUnquoted(buf, j, len, final);
         if (end < 0) return more(j);
+        // An optional table's value it can't read: the rest of the statement is passed over (unreadValue).
+        if (this.mode !== Mode.Rows) return end;
         i = end;
         continue;
       }
@@ -1614,7 +1666,7 @@ export class DumpReader {
             i++;
             continue;
           }
-          if (!isValueByte(b)) this.fail(`${this.statementName()} has a value that is not one a dump writes`, this.lineOf(buf, i));
+          if (!isValueByte(b)) return this.unreadValue(buf, i);
           this.startValue(Literal.Text);
           this.r = R.Unquoted;
           continue;
@@ -1728,6 +1780,26 @@ export class DumpReader {
   }
 
   /**
+   * A value no dump writes, at `at`, outside any quote (`DEFAULT`, a function's call): an optional table's rows are passed
+   * over from there to the statement's end and the table named unread (its rows already given are let go of by whoever
+   * asked); any other table's fail. Returns where reading goes on.
+   */
+  private unreadValue(buf: Uint8Array, at: number, lineComment = false): number {
+    const target = this.target;
+    if (!target?.optional) this.fail(`${this.statementName()} has a value that is not one a dump writes`, this.lineOf(buf, at));
+    // Its `--` read already: what follows to the line's end is the comment.
+    if (lineComment) this.openComment(buf, at, 2);
+    this.unread.add(target.name);
+    this.target = null;
+    this.outLen = 0;
+    this.cut = 0;
+    this.introduced = false;
+    this.quote = 0;
+    this.mode = Mode.Skip;
+    return at;
+  }
+
+  /**
    * After an unquoted value's bytes, at `j`: a `_charset` introducer, the X, B or N before a quoted literal, or a value
    * (NULL, TRUE, FALSE, a number, `0x…`, `0b…`). Returns where reading goes on, or -1 for more bytes.
    */
@@ -1739,7 +1811,7 @@ export class DumpReader {
       // A value too long to hold, not kept: a literal of digits through to its end.
       const whole = this.cut === 1 && unquotedValue(text, false) === '';
       this.cut = 0;
-      if (!whole) this.fail(`${this.statementName()} has a value that is not one a dump writes`, this.lineOf(buf, j));
+      if (!whole) return this.unreadValue(buf, j);
       this.outLen = 0;
       this.store(null, 0);
       return j;
@@ -1763,7 +1835,8 @@ export class DumpReader {
     }
     this.introduced = false;
     const value = unquotedValue(text, this.keep);
-    if (value === undefined) this.fail(`${this.statementName()} has a value that is not one a dump writes`, this.lineOf(buf, j));
+    // A word that ends in `--` before a space ends where a comment opens (`DEFAULT-- note`): its rest is the comment's.
+    if (value === undefined) return this.unreadValue(buf, j, text.endsWith('--') && (next < 0 || next <= 0x20));
     const bytes = this.outLen;
     this.outLen = 0;
     this.store(value, bytes);

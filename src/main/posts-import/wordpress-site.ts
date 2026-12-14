@@ -182,6 +182,11 @@ export interface WordPressSite {
   description?: string;
   /** What the review says of how the export's text was read, when some of its letters may have come out wrong (#5582). */
   readNote?: string;
+  /**
+   * A database whose All in One SEO table could not be read in full (#6156): none of it was taken, so whether search
+   * engines may list each item and its canonical address are not known.
+   */
+  aioseoUnread?: true;
   /** Every item, in the site's order. A conversion may consume them (wordpressSource's `consume`). */
   items: WordPressItem[];
   terms: WordPressTerm[];

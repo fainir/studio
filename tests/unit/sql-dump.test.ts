@@ -696,6 +696,92 @@ describe('reading a database dump', () => {
     expect(later.message).toMatch(/`sjis` character set.*\(line 3\)/);
   });
 
+  it('passes over the rows of an optional table it can’t read, naming it, and still fails on any other (#6156)', async () => {
+    const create = 'CREATE TABLE `wp_options` (`option_id` int, `option_name` text, `option_value` text, `autoload` text);\n';
+    const insert = "INSERT INTO `wp_options` VALUES (1,'a','b','c');\n";
+    // Its rows hold what ends a row and a statement, quoted, so skipping them must read them as a dump is read.
+    const plugin = "INSERT INTO `wp_aioseo_posts` VALUES (1,2,'t);'),(2,3,'u\\'),(');\n";
+    const made = 'CREATE TABLE `wp_aioseo_posts` (`id` int, `post_id` int, `title` text);\n';
+    const tables = { options: ['option_name'], aioseo_posts: ['post_id', 'title'] };
+    for (const unreadable of [
+      plugin,
+      made + 'ALTER TABLE `wp_aioseo_posts` MODIFY `title` text AFTER `id`;\n' + plugin,
+      // Its columns known: only the version comment in its opening stops it.
+      made + "INSERT /*!40000 IGNORE */ INTO `wp_aioseo_posts` VALUES (1,2,'t;');\n",
+      made + "INSERT INTO `wp_aioseo_posts` SET `id` = 1, `post_id` = 2, `title` = 't';\n",
+      // A value no dump of rows writes, but a statement written by hand may: the rest of its statement is passed over.
+      made + "INSERT INTO `wp_aioseo_posts` VALUES (1,DEFAULT,'t);'),(2,3,'u');\n",
+      made + "INSERT INTO `wp_aioseo_posts` VALUES (1,2,CONCAT('t',');')),(2,3,'u');\n",
+      // A comment straight after it, with a quote in it: the comment's, never a string's.
+      made + "INSERT INTO `wp_aioseo_posts` VALUES (1,DEFAULT-- the author's note\n,'t'),(2,3,'u');\n",
+      // A value too long to hold, not kept, that is no number.
+      made + `INSERT INTO \`wp_aioseo_posts\` VALUES (${'A'.repeat(400)},2,'t;'),(2,3,'u');\n`
+    ]) {
+      // Whole, and a byte at a time.
+      for (const sizes of [undefined, [1]]) {
+        const { rows, summary } = await read(
+          dump(unreadable, create, insert),
+          { tables, optional: ['aioseo_posts'], prefix: 'wp_' },
+          sizes
+        );
+        expect(rows.map((r) => r.table)).toEqual(['options']);
+        expect([summary.unread, summary.rows]).toEqual([['aioseo_posts'], { options: 1, aioseo_posts: 0 }]);
+      }
+      expect((await failure(dump(unreadable, create, insert), { tables, prefix: 'wp_' })).message).toMatch(/wp_aioseo_posts/);
+    }
+    // Rows it can read are read, and nothing is said.
+    const readable = await read(dump(made, plugin, create, insert), { tables, optional: ['aioseo_posts'], prefix: 'wp_' });
+    expect(readable.summary.unread).toEqual([]);
+    expect(plain(readable.rows)).toEqual([
+      { table: 'aioseo_posts', values: { post_id: '2', title: 't);' } },
+      { table: 'aioseo_posts', values: { post_id: '3', title: "u'),(" } },
+      { table: 'options', values: { option_name: 'a' } }
+    ]);
+    // Nor does an opening too long to read stop it.
+    const long = await read(dump(made, `INSERT INTO \`wp_aioseo_posts\` SET \`title\` = '${'x'.repeat(200)}';\n`, create, insert), {
+      tables,
+      optional: ['aioseo_posts'],
+      prefix: 'wp_',
+      limits: { maxHeadBytes: 120 }
+    });
+    expect([long.summary.unread, long.rows.map((r) => r.table)]).toEqual([['aioseo_posts'], ['options']]);
+    // One in another database is another site's: passed over, never a reason to stop.
+    const elsewhere = await read(
+      dump(
+        create,
+        insert,
+        made.replace('`wp_aioseo_posts`', '`archive`.`wp_aioseo_posts`'),
+        plugin.replace('`wp_aioseo_posts`', '`archive`.`wp_aioseo_posts`')
+      ),
+      {
+        tables,
+        optional: ['aioseo_posts'],
+        prefix: 'wp_'
+      }
+    );
+    expect([elsewhere.summary.unread, elsewhere.rows.map((r) => r.table)]).toEqual([[], ['options']]);
+    // Met before the site's own tables, it never decides which database they are in, once an earlier read has found it.
+    const archived = (s: string) => s.replace('`wp_aioseo_posts`', '`archive`.`wp_aioseo_posts`');
+    const first = await read(dump(archived(made), archived(plugin), create, insert), {
+      tables,
+      optional: ['aioseo_posts'],
+      prefix: 'wp_',
+      optionalSchema: null
+    });
+    expect([first.summary.unread, first.rows.map((r) => r.table)]).toEqual([[], ['options']]);
+    // And the site's own, met first, is read.
+    const own = await read(dump(made, plugin, create, insert), { tables, optional: ['aioseo_posts'], prefix: 'wp_', optionalSchema: null });
+    expect([own.summary.unread, own.rows.map((r) => r.table)]).toEqual([[], ['aioseo_posts', 'aioseo_posts', 'options']]);
+    expect(
+      (await failure(dump(create, insert, "INSERT INTO `archive`.`wp_options` VALUES (2,'x','y','z');\n"), { tables, prefix: 'wp_' }))
+        .message
+    ).toMatch(/more than one database/);
+    // A core table is never passed over.
+    expect((await failure(dump(insert), { tables, optional: ['aioseo_posts'], prefix: 'wp_' })).message).toMatch(
+      /rows of `wp_options` come without their columns/
+    );
+  });
+
   it('forgets the columns of a table an ALTER, DROP or RENAME changes', async () => {
     const create = 'CREATE TABLE `wp_options` (`option_id` int, `option_name` text, `option_value` text, `autoload` text);\n';
     const insert = "INSERT INTO `wp_options` VALUES (1,'a','b','c');\n";

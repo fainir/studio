@@ -25,7 +25,7 @@ export const isWordpressMigrationOp = (op: { type: string }): boolean =>
   (WORDPRESS_MIGRATION_OPERATIONS as readonly string[]).includes(op.type);
 
 /** The SEO plugins whose settings an import reads (posts-import/wordpress-seo.ts), as the inventory names them. */
-export const WORDPRESS_SEO_PLUGINS = ['yoast', 'rank-math', 'seopress'] as const;
+export const WORDPRESS_SEO_PLUGINS = ['yoast', 'rank-math', 'seopress', 'aioseo'] as const;
 export type WordpressSeoPlugin = (typeof WORDPRESS_SEO_PLUGINS)[number];
 
 /** The search settings an inventory says the source of, each by the plugin it came from. */
