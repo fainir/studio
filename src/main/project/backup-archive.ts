@@ -622,7 +622,8 @@ export class BackupStore {
         // Counted in this app run whether or not it is written: what was read is kept as changed (no file read as none).
         this.cache ??= Promise.resolve(read);
       }
-      await this.write(read, after, next ? [] : [key]);
+      // Dropped only when a record is removed: a change that leaves none as there was none keeps one that can't be used.
+      await this.write(read, after, next || !was ? [] : [key]);
       if (opts.asked) take();
       return next;
     });

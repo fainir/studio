@@ -935,6 +935,12 @@ describe('the records of every project’s backups', () => {
 
   it('puts back records forgotten for a folder, each only where none has been kept since (#6472)', async () => {
     const file = join(temp('store'), 'project-backups.json');
+    // Records this app can't use (a newer one's): one for the folder, one for another.
+    const odd = backupKey('p777', '/sites/storefront');
+    const unrelated = backupKey('p888', '/sites/unrelated');
+    const newer = { made: 'by a newer app' };
+    writeFileSync(file, JSON.stringify({ projects: { [odd]: newer, [unrelated]: newer } }));
+    const kept = () => JSON.parse(readFileSync(file, 'utf8')).projects;
     const store = new BackupStore(() => file);
     const record = {
       folder: '/backups',
@@ -949,13 +955,15 @@ describe('the records of every project’s backups', () => {
     const here = [backupKey('p123', '/sites/storefront'), backupKey('p999', '/sites/storefront')];
     for (const k of here) await store.update(k, () => record);
     const removed = await store.forgetFolder('/sites/storefront');
-    expect(removed).toEqual({ records: Object.fromEntries(here.map((k) => [k, record])), others: {} });
+    expect(removed).toEqual({ records: Object.fromEntries(here.map((k) => [k, record])), others: { [odd]: newer } });
+    expect(kept()[odd]).toBeUndefined();
     // One kept as its key since: it stays as it is.
     const since = { ...record, keep: 9 };
     await store.update(here[1]!, () => since);
     await store.restore(removed);
     expect(await new BackupStore(() => file).get(here[0]!)).toEqual(record);
     expect(await new BackupStore(() => file).get(here[1]!)).toEqual(since);
+    expect(kept()[odd]).toEqual(newer);
     // None to forget: nothing to put back.
     expect(await store.forgetFolder('/sites/elsewhere')).toEqual({ records: {}, others: {} });
     // A put-back the disk refuses is still taken, and written with the next change.
@@ -968,8 +976,11 @@ describe('the records of every project’s backups', () => {
         chmodSync(dirname(file), 0o755);
       }
       expect(await store.get(here[0]!)).toEqual(record);
-      await store.update(backupKey('p555', '/sites/other'), () => record);
+      // Written with the next write, even one that changes nothing, and never losing a record that can't be used.
+      await store.update(unrelated, (r) => r);
       expect(await new BackupStore(() => file).get(here[0]!)).toEqual(record);
+      expect(kept()[odd]).toEqual(newer);
+      expect(kept()[unrelated]).toEqual(newer);
     }
   });
 });

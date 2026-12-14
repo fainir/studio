@@ -596,7 +596,10 @@ export async function unpackProject(
   // space it took freed, should a full disk be why): the project may come back to it (#6472).
   const undos: Array<() => Promise<void>> = [];
   const undo = async () => {
-    for (const u of undos.splice(0)) await u().catch(() => undefined);
+    for (const u of undos.splice(0))
+      await Promise.resolve()
+        .then(u)
+        .catch(() => undefined);
   };
   try {
     await extractEntries(file, project.entries, project.root, tmp, signal, onProgress && ((done) => onProgress(done, total)));
