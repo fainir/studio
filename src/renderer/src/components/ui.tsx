@@ -4137,6 +4137,8 @@ export function Toasts() {
   const cameFrom = useRef<HTMLElement | null>(null);
   // The dismiss button Enter went down on.
   const pressed = useRef<EventTarget | null>(null);
+  // Whether the key last pressed on a notice's action was Enter.
+  const entered = useRef(false);
   const dismiss = (t: ToastItem, button: HTMLButtonElement) => {
     const buttons = () => [...stack.current!.querySelectorAll<HTMLButtonElement>('.toast-dismiss')];
     const at = buttons().indexOf(button);
@@ -4185,28 +4187,26 @@ export function Toasts() {
       {actionable(t) && !t.action!.copies && (
         <button
           className="btn btn-sm btn-ghost"
-          // Enter acts as it is let go, as Dismiss's does: focus moves on, and a held key's repeats would press what took it.
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            if (!e.repeat) pressed.current = e.currentTarget;
-          }}
-          onKeyUp={(e) => {
-            if (e.key !== 'Enter' || pressed.current !== e.currentTarget) return;
-            pressed.current = null;
-            e.currentTarget.click();
-          }}
+          onKeyDown={(e) => (entered.current = e.key === 'Enter')}
           onClick={(e) => {
             const at = [...stack.current!.querySelectorAll('.toast')].indexOf(e.currentTarget.closest('.toast')!);
             const keyed = e.detail === 0 && document.activeElement === e.currentTarget;
+            const held = entered.current;
+            entered.current = false;
             flushSync(() => {
               times.forget(t);
               t.action!.run();
               dismissToast(t.id);
             });
+            if (!keyed) return;
             // From the keyboard, focus goes on as it does from Dismiss, unless the action put it somewhere (a dialog, say):
-            // on the page, the next Delete would remove what is selected there.
-            if (keyed && (!document.activeElement || document.activeElement === document.body)) focusOn(at);
+            // on the page, the next Delete would remove what is selected there. Enter presses as it goes down, so focus
+            // waits until it is let go: its repeats would press what took focus.
+            const handOff = () => {
+              if (!document.activeElement || document.activeElement === document.body) focusOn(at);
+            };
+            if (held) addEventListener('keyup', handOff, { once: true, capture: true });
+            else handOff();
           }}
         >
           {t.action!.label}

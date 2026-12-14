@@ -272,13 +272,20 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await page.locator('#behind').focus();
     await say('Removed Hero', 'info', 'Undo');
     await notice('Removed Hero').getByRole('button', { name: 'Undo' }).focus();
-    // A held key presses it once, as it is let go.
+    // Enter acts at once (a Stop AI can't wait), and while it is held its repeats press nothing that takes focus next.
+    await page.evaluate("document.querySelector('#behind').addEventListener('click', () => window.ran.push('behind'))");
     await page.keyboard.down('Enter');
+    expect(await page.evaluate('window.ran')).toEqual(['Undo']);
     await page.keyboard.down('Enter');
-    expect(await page.evaluate('window.ran')).toEqual([]);
     await page.keyboard.up('Enter');
     expect(await shown()).toEqual([]);
     expect(await page.evaluate('window.ran')).toEqual(['Undo']);
+    expect(await focus()).toBe('behind');
+    // Space presses as it is let go, so focus goes on at once.
+    await say('Removed Hero', 'info', 'Undo');
+    await notice('Removed Hero').getByRole('button', { name: 'Undo' }).focus();
+    await page.keyboard.press('Space');
+    expect(await page.evaluate('window.ran')).toEqual(['Undo', 'Undo']);
     expect(await focus()).toBe('behind');
 
     // Pressed with the pointer beside another notice, focus goes into none: it would hold that one there.

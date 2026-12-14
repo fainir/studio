@@ -65,6 +65,7 @@ describe('removing a component from the personal library', () => {
     expect(await removeAndUndo()).toMatchObject({ kind: 'info', text: expect.stringMatching(/saved to your library again/) });
     project.restoreSavedComponent.mockReset().mockResolvedValue('gone');
     expect(await removeAndUndo()).toMatchObject({ kind: 'error', text: 'Museum invitation couldn’t be put back in your library.' });
+    expect(last().action).toBeUndefined();
     project.restoreSavedComponent.mockReset().mockRejectedValue(new Error('disk full'));
     expect(await removeAndUndo()).toMatchObject({
       kind: 'error',

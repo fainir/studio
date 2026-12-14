@@ -158,6 +158,13 @@ async function cardOf(root: string, id: string): Promise<Card | null> {
   return buf ? readCard(buf.toString('utf8'), id) : null;
 }
 
+/** What is at `path`, or null only when nothing is: a disk that can't say throws, so it is never taken for a removal. */
+const entryAt = (path: string) =>
+  fs.lstat(path).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  });
+
 /** Whether the package a card names is there, as a plain file. */
 const hasPackage = async (root: string, card: Card) => !!(await fs.lstat(savedPackagePath(root, card)).catch(() => null))?.isFile();
 
@@ -380,7 +387,7 @@ export function removeSaved(root: string, id: string, digest?: string): Promise<
       await removeDurable(cardPath(root, id));
     } catch (e) {
       // Gone, though the folder couldn't be flushed: a power loss could only bring it back. One still there wasn't removed.
-      if (await fs.lstat(cardPath(root, id)).catch(() => null)) throw e;
+      if (await entryAt(cardPath(root, id))) throw e;
     }
     removed.set(removedKey(root, id), card);
     return 'removed';
@@ -395,9 +402,9 @@ export function removeSaved(root: string, id: string, digest?: string): Promise<
 export function restoreSaved(root: string, id: string, digest: string): Promise<'restored' | 'changed' | 'gone'> {
   return serial(async () => {
     if (!isSavedId(id)) return 'gone';
-    if (await fs.lstat(cardPath(root, id)).catch(() => null)) return (await cardOf(root, id))?.digest === digest ? 'restored' : 'changed';
+    if (await entryAt(cardPath(root, id))) return (await cardOf(root, id))?.digest === digest ? 'restored' : 'changed';
     const card = removed.get(removedKey(root, id));
-    if (card?.digest !== digest || !(await hasPackage(root, card))) return 'gone';
+    if (card?.digest !== digest || !(await entryAt(savedPackagePath(root, card)))?.isFile()) return 'gone';
     // In place but not flushed is back: only a write that put nothing there leaves it to try again.
     await atomicWrite(cardPath(root, id), `${JSON.stringify(card, null, 2)}\n`).catch((e: unknown) => {
       if (!(e instanceof WriteNotDurable)) throw e;

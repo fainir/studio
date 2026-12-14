@@ -441,6 +441,17 @@ describe('the personal library on disk', () => {
       }) as typeof fsp.rm);
     const refused = failing(false);
     await expect(store.removeSaved(root, card.id, card.digest)).rejects.toThrow('EIO');
+    // A disk that can't say whether the card is there hasn't removed it.
+    const lstatFile = fsp.lstat.bind(fsp);
+    /** The disk can't say what is at `path`. */
+    const unreadable = (path: string) =>
+      vi.spyOn(fsp, 'lstat').mockImplementation((async (at: Parameters<typeof fsp.lstat>[0]) => {
+        if (String(at) === path) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+        return lstatFile(at);
+      }) as typeof fsp.lstat);
+    const hidden = unreadable(file);
+    await expect(store.removeSaved(root, card.id, card.digest)).rejects.toThrow('EACCES');
+    hidden.mockRestore();
     refused.mockRestore();
     expect((await store.listSaved(root)).map((c) => c.id)).toEqual([card.id]);
     const unflushed = failing(true);
@@ -450,6 +461,10 @@ describe('the personal library on disk', () => {
     const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(new Error('ENOSPC'));
     await expect(store.restoreSaved(root, card.id, card.digest)).rejects.toThrow('ENOSPC');
     rename.mockRestore();
+    // Nor is a package the disk can't look at for a moment taken for one that has gone.
+    const away = unreadable(store.savedPackagePath(root, card));
+    await expect(store.restoreSaved(root, card.id, card.digest)).rejects.toThrow('EACCES');
+    away.mockRestore();
     expect(await store.listSaved(root)).toEqual([]);
     expect(await store.restoreSaved(root, card.id, card.digest)).toBe('restored');
     expect((await store.listSaved(root)).map((c) => c.id)).toEqual([card.id]);
