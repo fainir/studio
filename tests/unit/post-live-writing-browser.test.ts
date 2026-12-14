@@ -681,7 +681,7 @@ describe.skipIf(!browserInstalled)('Live writing in the post’s own layout (#55
       await page.getByRole('button', { name: 'Show Details' }).click();
       await expect.poll(() => head.getAttribute('aria-expanded')).toBe('true');
       await expect
-        .poll(() => page.evaluate(() => document.activeElement?.closest('[data-entry-field]')?.getAttribute('data-entry-field')))
+        .poll(() => page.evaluate(`document.activeElement?.closest('[data-entry-field]')?.getAttribute('data-entry-field')`))
         .toBe('excerpt');
       expect(await so('dock')).toBe(true);
       await head.click();

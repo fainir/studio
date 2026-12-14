@@ -2862,15 +2862,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const showMissingDetails = () =>
     showInInspector(
       (meta) => {
+        // The control to focus, else (a field locked or read-only) its place, so its group still opens and is brought into view.
         for (const f of detailsMissing) {
+          const field = `[data-entry-field="${f}"]`;
           const control = meta.querySelector<HTMLElement>(
-            f === 'excerpt'
-              ? '[data-entry-field="excerpt"] textarea:not([disabled]), [data-entry-field="excerpt"] input:not([disabled])'
-              : '[data-entry-field="featuredImage"] button:not([disabled])'
+            f === 'excerpt' ? `${field} textarea:enabled, ${field} input:enabled` : `${field} button:enabled`
           );
           if (control) return control;
         }
-        return meta.querySelector<HTMLElement>('[data-section="post-details"] .section-head, [data-section="post-details"]');
+        return detailsMissing.map((f) => meta.querySelector<HTMLElement>(`[data-entry-field="${f}"]`)).find((el) => !!el) ?? null;
       },
       revealHeld
     );
