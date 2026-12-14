@@ -3876,14 +3876,16 @@ export interface PostImportPreview {
  * What a project just made from a WordPress site still has of its starter's sample content that the import can take
  * away with it (#6130): the starter's `pages` nobody has touched since it made them, the shared header's and footer's
  * `buttons` that lead to them (by their words, and the address of the page each leads to), the catalogue's sample
- * `contact` details the header and footer list, and the footer's `tagline` while it still says the starter's
- * description once the import has cleared that. The starter's untouched pages that stay are `kept`, each with why.
+ * `contact` details the header and footer list, the footer's `tagline` while it still says the starter's
+ * description once the import has cleared that, or the kit's own tagline, and its `copyright` line's sample words. The starter's untouched pages that stay are `kept`, each with why.
  */
 export interface PostImportStarterContent {
   pages: Array<{ title: string; route: string }>;
   buttons: Array<{ label: string; route: string }>;
   contact: string[];
   tagline?: string;
+  /** The footer's copyright line, as the site shows it, while it adds the kit's sample words to the holder, and the plain line it becomes (#6243). */
+  copyright?: { line: string; plain: string };
   kept: Array<{ title: string; route: string; reason: string }>;
 }
 

@@ -2869,6 +2869,9 @@ export function PostImportReviewModal({
             <li key={`contact:${i}`}>{`The sample contact detail “${c}”`}</li>
           ))}
           {samples.tagline && <li key="tagline">{`The footer’s sample tagline “${samples.tagline}”`}</li>}
+          {samples.copyright && (
+            <li key="copyright">{`The sample words in the footer’s copyright line “${samples.copyright.line}”, which becomes “${samples.copyright.plain}”`}</li>
+          )}
         </ul>
         <span className="post-import-options" role="radiogroup" aria-labelledby={`post-import-samples-title-${preview.id}`}>
           {[false, true].map((keep) => (

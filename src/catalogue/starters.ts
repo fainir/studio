@@ -111,6 +111,8 @@ export interface StarterCopy {
   placed: Array<{ componentId: string; props: Record<string, unknown> }>;
   /** The site's description and its pages' search descriptions. */
   descriptions: string[];
+  /** The site's description alone, which the footer's tagline may say and follow. */
+  siteDescription: string;
 }
 
 /**
@@ -123,7 +125,11 @@ export function kitStarterCopy(themeId: string, kitId: string, siteName: string)
     (componentId, props) => void placed.push({ componentId, props }),
     () => createStarterState(kitId, siteName, false, themeId)
   );
-  return { placed, descriptions: [s.site.description, ...Object.values(s.pages).map((p) => p.seo.description ?? '')].filter((d) => !!d) };
+  return {
+    placed,
+    descriptions: [s.site.description, ...Object.values(s.pages).map((p) => p.seo.description ?? '')].filter((d) => !!d),
+    siteDescription: s.site.description
+  };
 }
 
 function tree(node: InstanceNode): NodeTree {
