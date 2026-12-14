@@ -123,6 +123,9 @@ describe('ownStylesIntro (#5903)', () => {
     expect(mixed).not.toMatch(/These keep their values/);
     expect(ownStylesIntro([r('token'), r('prop')])).toBe('A chosen site style follows changes to that style. Open an element to reset it.');
     expect(ownStylesIntro([r('custom')])).toBe('A custom value stays fixed when site styles change. Open an element to reset it.');
+    expect(ownStylesIntro([r('removed'), r('prop'), r('custom')])).toBe(
+      'A chosen site style follows changes to that style. A custom value stays fixed when site styles change. A starting style taken away stays off. Open an element to reset it.'
+    );
     expect(ownStylesIntro([r('removed')])).toBe('A starting style taken away stays off. Open an element to reset it.');
   });
 });
