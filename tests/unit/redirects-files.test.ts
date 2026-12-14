@@ -135,6 +135,10 @@ describe('a file as an old address', () => {
       { from: '/About.html', custom: true, to: '/contact/' }
     ]);
     expect(run(kept, { type: 'redirect.remove', from: '/About.html' }).site.redirects).toBeUndefined();
+    for (const type of ['redirect.update', 'redirect.remove'] as const)
+      expect(
+        refusal(kept, { type, from: '/About.html/', ...(type === 'redirect.update' ? { to: '/contact/' } : {}) } as EditOperation)
+      ).toMatch(/is not an old address/);
     // Named another way than it is kept: encoded.
     expect(run(kept, { type: 'redirect.update', from: '/%41bout.html', to: '/contact/' }).site.redirects![0]).toMatchObject({
       from: '/About.html',

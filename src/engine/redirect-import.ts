@@ -51,9 +51,10 @@ const LONGEST = 2000;
  * `lines` in the order they go in: the paste's, but one that goes on through an old address later lines add, which no
  * page could have ("/été/"), comes after them, since its address is only kept as that one once it is there
  * (destinationPath). Lines for one old address, in any capitals, stay in the paste's order, so the first that can be
- * added has it. One that would wait for a line that waits for it comes back round to itself (`loop`).
+ * added has it. One that names the old address of a line waiting for it says so (`round`): the two come back round to
+ * each other, once that address can be added.
  */
-function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{ l: ImportLine; loop: boolean }> {
+function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{ l: ImportLine; round: string | null }> {
   const fromOf = lines.map((l) => (l.problem === undefined ? normalizeOldAddress(oldAddressPath(state.site, l.from)) : null));
   const linesAt = new Map<string, number[]>();
   fromOf.forEach((from, i) => {
@@ -66,7 +67,7 @@ function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{
   const named = lines.map((l) =>
     l.problem === undefined ? oldAddressNamed(splitRedirectTarget(pastedDestination(state.site, l.to)).path) : null
   );
-  const order: Array<{ l: ImportLine; loop: boolean }> = [];
+  const order: Array<{ l: ImportLine; round: string | null }> = [];
   const waiting = new Set<number>();
   const placed = new Set<number>();
   // Walked with a list of its own rather than by calling itself: a paste can hold thousands of lines, each on from the last.
@@ -90,10 +91,23 @@ function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{
       open.pop();
       waiting.delete(at);
       placed.add(at);
-      order.push({ l: lines[at], loop: there.some((j) => waiting.has(j) && fromOf[j] === old) });
+      order.push({ l: lines[at], round: there.some((j) => waiting.has(j) && fromOf[j] === old) ? old : null });
     }
   }
   return order;
+}
+
+/** Whether the old address `from` can still be added to `state`: nothing refuses it, and none is kept there. */
+function canAdd(state: ProjectState, from: string): boolean {
+  try {
+    redirectAdd(
+      { ...state, site: { ...state.site, redirects: [...(state.site.redirects ?? [])] } },
+      { type: 'redirect.add', from, to: '/' }
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -114,14 +128,14 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
   );
   const rows: ImportRow[] = [];
   const ops: Op<'redirect.add'>[] = [];
-  for (const { l, loop } of importOrder(state, lines)) {
+  for (const { l, round } of importOrder(state, lines)) {
     const at = { line: l.line, text: l.text };
     if (l.problem !== undefined) {
       rows.push({ ...at, problem: l.problem });
       yield;
       continue;
     }
-    if (loop) {
+    if (round !== null && canAdd(working, round)) {
       const from = normalizeOldAddress(oldAddressPath(state.site, l.from));
       rows.push({
         ...at,

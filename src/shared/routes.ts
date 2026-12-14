@@ -322,7 +322,7 @@ export function oldPageAddressProblem(address: string): string | null {
   return (
     reservedProblem(segments) ??
     (!isFolderAddress(address) && utf8Bytes(routeUrl(address)) > RULE_ADDRESS_BYTES
-      ? 'This old address is too long: your host’s redirect rules would leave it out.'
+      ? 'This old address is too long: a host’s redirect rules can leave out one this long.'
       : null)
   );
 }

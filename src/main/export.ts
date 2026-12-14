@@ -2403,7 +2403,8 @@ export function withheldStaticFiles(
     for (const file of files) out.push({ file, route, draft });
     // A Markdown copy of the page there (left from before it was a draft, say) publishes its words for AI agents.
     const copy = `static${markdownMirrorRoute(route)}`;
-    if (isPlainFile(join(dir, copy))) out.push({ file: copy, route: markdownMirrorRoute(route), draft, markdown: true });
+    if (isPlainFile(join(dir, copy)) && (isFolderAddress(route) || spelledExactly(dir, join(dir, copy))))
+      out.push({ file: copy, route: markdownMirrorRoute(route), draft, markdown: true });
   }
   return out;
 }

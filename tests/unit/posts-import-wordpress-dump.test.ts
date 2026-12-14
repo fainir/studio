@@ -1698,6 +1698,27 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
       ['/blog/spring-menu/', '/cafe/spring-menu/']
     ]);
     expect(plan.archiveRedirects).toContainEqual({ from: '/cafe/journal/', to: '/blog/' });
+    // One that was a file's (a site whose pages end in .html) is kept without the slash the import reads addresses with.
+    const asFile = { ...structuredClone(source), postsPage: { id: '23', oldPath: '/cafe/journal.html/' } };
+    expect(planPostImport(blank, asFile, '2026-12-07').archiveRedirects).toContainEqual({ from: '/cafe/journal.html', to: '/blog/' });
+    // Kept already only when the website itself goes on from it to the index: an old address in other capitals is another (#5965).
+    const through = (bridge: string) =>
+      planPostImport(
+        {
+          ...blank,
+          site: {
+            ...blank.site,
+            redirects: [
+              { from: '/cafe/journal/', to: '/bridge/' },
+              { from: bridge, to: '/blog/' }
+            ]
+          }
+        },
+        structuredClone(source),
+        '2026-12-07'
+      ).archiveRedirectsLost.filter((l) => l.from === '/cafe/journal/');
+    expect(through('/bridge/')).toEqual([]);
+    expect(through('/Bridge/')).toMatchObject([{ to: '/blog/' }]);
     expect(postImportPreview('r', plan).site).toBe('https://example.com/cafe');
     expect(postImportPreview('r', plan).pageAddresses).toMatchObject({ kept: 3, lost: 0 });
 

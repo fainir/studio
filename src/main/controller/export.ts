@@ -2918,7 +2918,8 @@ export class ExportCoordinator {
             warnings: warnings()
           };
         // The website never writes a Markdown copy at such an address (an archive page has none): one there is a file of the draft's.
-        if (isPlainFile(join(root, markdownMirrorRoute(route))))
+        const copy = join(root, markdownMirrorRoute(route));
+        if (isPlainFile(copy) && (isFolderAddress(route) || spelledExactly(root, copy)))
           return {
             ok: false,
             message: `The website has a Markdown copy of the draft ${draft} at ${markdownMirrorRoute(route)}. Remove the file that puts it there, then export again.`,

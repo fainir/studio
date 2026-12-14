@@ -452,9 +452,8 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     const kept = applyOperations(before, [...many, { type: 'redirect.add', from: '/café/', pageId: about }]).state;
     await show({ ...kept, site: { ...kept.site, baseUrl: 'https://example.test/studio/' } });
     await page.getByRole('searchbox', { name: /Find/ }).fill('https://example.test/studio/caf%C3%A9/');
-    await expect
-      .poll(() => page.locator('[data-from]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-from'))))
-      .toEqual(['/café/']);
+    await expect.poll(() => page.locator('[data-from]').count()).toBe(1);
+    expect(await page.locator('[data-from]').getAttribute('data-from')).toBe('/café/');
     await page.getByRole('button', { name: 'Add redirect' }).click();
     const from = page.getByRole('form', { name: 'New redirect' }).getByRole('textbox', { name: 'Old address' });
     await from.fill('https://example.test/studio/%C3%A9t%C3%A9/');

@@ -253,6 +253,7 @@ describe('an old address a disk could take for another', () => {
     try {
       mkdirSync(join(dir, 'static/été'), { recursive: true });
       writeFileSync(join(dir, 'static/été/index.html'), 'page');
+      writeFileSync(join(dir, 'static/été/index.html.md'), 'page');
       expect(withheldStaticFiles(dir, state)).toEqual([]);
       rmSync(join(dir, 'static/été'), { recursive: true });
       mkdirSync(join(dir, 'static', APART), { recursive: true });
@@ -291,7 +292,7 @@ describe('an old address the website can’t hold', () => {
     expect(add('/old.html/')).toMatch(/^\/old.html\/: "old.html" can’t be part of a page’s old address, .* leave out the “\/” after it/);
     // Only a host's rule sends on one with capitals, and a rule can be only so long. One with a page can be longer.
     const long = `/${Array(4).fill('界'.repeat(39)).join('/')}/`;
-    expect(add(long.replace('界', 'A'))).toMatch(/too long: your host’s redirect rules would leave it out/);
+    expect(add(long.replace('界', 'A'))).toMatch(/too long: a host’s redirect rules can leave out one this long/);
     expect(froms(run(site(), { type: 'redirect.add', from: long, pageId: 'pg_port00001' }))).toEqual([long]);
     expect(add('/été%2Fport/')).toMatch(/cannot hold a backslash, or a “\/” written as an escape/);
     expect(add('/COM1/')).toMatch(/Windows keeps the name for a device/);
@@ -415,8 +416,7 @@ describe('an import of old addresses', () => {
   });
 
   /** Each line's old address, or why it is left out, with the project the operations make. */
-  const imported = (text: string) => {
-    const s = site();
+  const imported = (text: string, s = site()) => {
     const plan = planRedirectImport(s, parseRedirectImport(text));
     return { rows: plan.rows.map((r) => r.from ?? r.problem), redirects: run(s, ...plan.ops).site.redirects };
   };
@@ -442,6 +442,14 @@ describe('an import of old addresses', () => {
     expect(imported('/été/ /île/\n/île/ /été/').rows).toEqual(['/été/', expect.stringMatching(loop)]);
     expect(imported('/été/ /île/\n/île/ /œuvre/\n/œuvre/ /été/').rows).toEqual(['/été/', '/île/', expect.stringMatching(loop)]);
     expect(imported('/été/ /été/').rows).toEqual([expect.stringMatching(/cannot send visitors to itself/)]);
+    // No loop: the line that would close it can't be added, as the address is kept already, or is a page's.
+    const kept = run(site(), { type: 'redirect.add', from: '/été/', pageId: 'pg_port00001' });
+    const on = imported('/été/ /île/\n/île/ /été/', kept);
+    expect(on.rows).toEqual([expect.stringMatching(/^\/été\/ already sends visitors on/), '/île/']);
+    expect(on.redirects![1]).toEqual({ from: '/île/', custom: true, to: '/été/' });
+    const taken = imported('/Au-Port/ /île/\n/île/ /Au-Port/');
+    expect(taken.rows).toEqual([expect.stringMatching(/^\/au-port\/ is the address of the page/), '/île/']);
+    expect(taken.redirects).toEqual([{ from: '/île/', custom: true, pageId: 'pg_port00001' }]);
     // A long run of lines each on from the next is put in order, not walked by calls within calls.
     const name = (i: number) => `/é${i}/`;
     const long = Array.from({ length: 900 }, (_, i) => `${name(i)} ${i === 899 ? '/au-port/' : name(i + 1)}`).join('\n');

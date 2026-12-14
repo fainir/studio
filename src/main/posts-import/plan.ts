@@ -32,7 +32,8 @@ import type {
   PropSchema,
   RichBlock,
   RichSpan,
-  RichText
+  RichText,
+  SiteRedirect
 } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 export { postImportTargetProblem } from '@shared/collections';
@@ -119,7 +120,7 @@ import {
   type SourceTerm,
   type SourceWidget
 } from './source';
-import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
+import { redirectRecords, redirectSourceProblem, redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
@@ -593,11 +594,12 @@ export function pageAddress(at: string | null): string | null {
 
 /**
  * The old address on the website an old site's is kept at, spelled as its visitors ask for it (#5965), or null for one
- * outside `mount`. `path` is decoded already: a "%" still in it is one of the address's own.
+ * outside `mount`. `path` is decoded already: a "%" still in it is one of the address's own. WordPress's are read with a
+ * slash at their end whatever they had (wordpress-source.ts, sitePath), which a file's has not (`/journal.html`).
  */
 function keptAddress(mount: string, path: string): string | null {
-  const at = onWebsite(mount, path);
-  return at === null || at.endsWith('/') || isFileAddress(at) ? at : `${at}/`;
+  const at = onWebsite(mount, path)?.replace(/\/$/, '');
+  return at === undefined ? null : isFileAddress(at) ? at : `${at}/`;
 }
 
 /** Why an old address outside the folder the website is published in can't keep working. */
@@ -2435,6 +2437,17 @@ export function planPostImport(
         typeof r?.from === 'string' ? [[lower(r.from), r] as const] : []
       )
     );
+    // Where a redirect ends, through any other old addresses it leads on through, as the website follows them: each only
+    // at the very address it is kept at.
+    const endOf = (r: SiteRedirect): SiteRedirect => {
+      let end = r;
+      for (let hops = 0; hops < 20 && typeof end.to === 'string'; hops++) {
+        const next = kept.get(redirectTargetKey(end.to));
+        if (next?.from !== splitRedirectTarget(end.to).path) break;
+        end = next;
+      }
+      return end;
+    };
     // Each old address once, by where it sends visitors (null: it can't be kept, or needs nothing).
     const sent = new Map<string, string | null>();
     // `address` is the old site's, as it spelled it from its host's root.
@@ -2493,10 +2506,7 @@ export function planPostImport(
       const was = kept.get(k);
       if (was && was.from !== from) return lose(`some hosts read it and ${was.from}, which has a redirect already, as one address`);
       if (was) {
-        // Followed through any other old addresses it leads on through, as the website follows them.
-        let end = was;
-        for (let hops = 0; typeof end.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++)
-          end = kept.get(redirectTargetKey(end.to))!;
+        const end = endOf(was);
         if (typeof end.to === 'string' && redirectTargetKey(end.to) === lower(to)) {
           see('existing');
           return null;
@@ -2716,10 +2726,7 @@ export function planPostImport(
       const from = keptAddress(mount, address);
       const k = from === null ? '' : lower(from);
       const was = from === null ? undefined : kept.get(k);
-      // Followed through any other old addresses it leads on through, as the website follows them.
-      let end = was;
-      for (let hops = 0; typeof end?.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++)
-        end = kept.get(redirectTargetKey(end.to))!;
+      const end = was && endOf(was);
       const holder = from === null ? undefined : (taken.get(k) ?? archiveRouteOwner(state, from, collectionId));
       // A post's old address the import keeps: a new post's always, one already here only when it is updated.
       const claims = (p: PlannedPost) =>
@@ -2735,7 +2742,7 @@ export function planPostImport(
                 : archiveRedirects.some((r) => lower(r.from) === k)
                   ? 'it is the old address of a category’s or tag’s archive the import keeps'
                   : was
-                    ? typeof end?.to === 'string' && redirectTargetKey(end.to) === RSS_HREF
+                    ? was.from === from && typeof end?.to === 'string' && redirectTargetKey(end.to) === RSS_HREF
                       ? null
                       : 'it already sends visitors somewhere else'
                     : holder
