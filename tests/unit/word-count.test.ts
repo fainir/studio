@@ -1,12 +1,15 @@
 /**
  * The article writer's length readout (#3029): words counted and minutes rounded as the site's reading time is, and no
- * reading time for text with no words.
+ * reading time for text with no words. Chinese and Japanese, written without spaces, are counted by character (#5703).
  */
 import { describe, expect, it } from 'vitest';
 import type { RichText } from '@shared/types';
-import { minutesForWords, readingMinutes, wordCount } from '@shared/entry-fields';
+import { minutesToRead, readingMinutes, textLength } from '@shared/entry-fields';
 import { wordCountLabel } from '../../src/renderer/src/lib/word-count';
 
+const para = (text: string): RichText => [{ type: 'p', spans: [{ text }] }];
+const wordCount = (body: RichText) => textLength(body).words;
+const minutesForWords = (words: number) => minutesToRead({ words, characters: 0 });
 const words = (n: number): RichText => [{ type: 'p', spans: [{ text: Array.from({ length: n }, () => 'word').join(' ') }] }];
 
 describe('the writer’s word count and reading time', () => {
@@ -14,21 +17,21 @@ describe('the writer’s word count and reading time', () => {
     expect(wordCount([])).toBe(0);
     expect(wordCount([{ type: 'p', spans: [{ text: '  — … ' }] }])).toBe(0);
     expect(minutesForWords(0)).toBe(0);
-    expect(wordCountLabel(0)).toBe('0 words');
+    expect(wordCountLabel({ words: 0, characters: 0 })).toBe('0 words');
   });
 
   it('reads a single word as one word and a minute', () => {
     expect(wordCount(words(1))).toBe(1);
-    expect(wordCountLabel(1)).toBe('1 word, 1 min read');
+    expect(wordCountLabel({ words: 1, characters: 0 })).toBe('1 word, 1 min read');
   });
 
   it('rounds up at 200 words a minute, as the site does', () => {
     expect(readingMinutes(words(200))).toBe(1);
     expect(readingMinutes(words(201))).toBe(2);
-    expect(wordCountLabel(200)).toBe('200 words, 1 min read');
-    expect(wordCountLabel(201)).toBe('201 words, 2 min read');
-    expect(wordCountLabel(400)).toBe('400 words, 2 min read');
-    expect(wordCountLabel(1201)).toBe('1,201 words, 7 min read');
+    expect(wordCountLabel({ words: 200, characters: 0 })).toBe('200 words, 1 min read');
+    expect(wordCountLabel({ words: 201, characters: 0 })).toBe('201 words, 2 min read');
+    expect(wordCountLabel({ words: 400, characters: 0 })).toBe('400 words, 2 min read');
+    expect(wordCountLabel({ words: 1201, characters: 0 })).toBe('1,201 words, 7 min read');
     for (const n of [0, 1, 199, 200, 201, 400, 401, 1000]) expect(minutesForWords(wordCount(words(n)))).toBe(readingMinutes(words(n)));
   });
 
@@ -47,5 +50,59 @@ describe('the writer’s word count and reading time', () => {
     // 2 + 3 + 2 + 3 (`=` is no word) + 4 + 3.
     expect(wordCount(body)).toBe(17);
     expect(readingMinutes(body)).toBe(1);
+  });
+
+  it('counts Japanese written without spaces by character, so a long article reads for minutes (#5703)', () => {
+    const sentence = '住宅の設計では、光と風の通り道を考えます。週末の家には小さな庭があります。';
+    // 34 characters a sentence, its three marks of punctuation aside.
+    expect(textLength(para(sentence))).toEqual({ words: 0, characters: 34 });
+    const article = para(sentence.repeat(48));
+    expect(textLength(article)).toEqual({ words: 0, characters: 34 * 48 });
+    expect(readingMinutes(article)).toBe(6);
+    expect(wordCountLabel(textLength(article))).toBe('1,632 characters, 6 min read');
+    // Twice the prose is twice the time, where it used to stay a minute.
+    expect(readingMinutes(para(sentence.repeat(96)))).toBe(11);
+    // The long vowel mark and the repetition mark are part of their words.
+    expect(textLength(para('コーヒー々'))).toEqual({ words: 0, characters: 5 });
+    // Half-width kana count as their full-width letters, a voicing mark joined to the letter it voices.
+    expect(textLength(para('ﾊﾟｰﾃｨｰ'))).toEqual(textLength(para('パーティー')));
+    expect(textLength(para('ﾊﾟｰﾃｨｰ'))).toEqual({ words: 0, characters: 5 });
+    expect(textLength(para('ﾞ ﾟ'))).toEqual({ words: 0, characters: 0 });
+  });
+
+  it('counts Chinese by character, traditional and simplified alike', () => {
+    // A Bopomofo syllable is one character, whichever side its tone mark sits.
+    expect(textLength(para('ㄇㄚˊ ˙ㄇㄚ'))).toEqual({ words: 0, characters: 4 });
+    expect(textLength(para('〇𠮷'))).toEqual({ words: 0, characters: 2 });
+    expect(textLength(para('我们今天去公园散步，天气很好。'))).toEqual({ words: 0, characters: 13 });
+    expect(textLength(para('我們今天去公園散步。'))).toEqual({ words: 0, characters: 9 });
+    expect(readingMinutes(para('中'.repeat(300)))).toBe(1);
+    expect(readingMinutes(para('中'.repeat(301)))).toBe(2);
+    expect(wordCountLabel({ words: 0, characters: 1 })).toBe('1 character, 1 min read');
+  });
+
+  it('counts mixed text as words and characters, each at its own pace', () => {
+    // 東京タワーは, です and 漢字: 10 characters; Tokyo, Tower, 333m, and abc and def either side of 漢字: 5 words.
+    expect(textLength(para('Tokyo Tower 東京タワーは333mです。abc漢字def'))).toEqual({ words: 5, characters: 10 });
+    expect(wordCountLabel({ words: 12, characters: 340 })).toBe('12 words, 340 characters, 2 min read');
+    // 100 words (half a minute) and 150 characters (half a minute) are one minute; one more of either is two.
+    expect(minutesToRead({ words: 100, characters: 150 })).toBe(1);
+    expect(minutesToRead({ words: 101, characters: 150 })).toBe(2);
+    expect(minutesToRead({ words: 100, characters: 151 })).toBe(2);
+  });
+
+  it('counts punctuation alone, in any script, as nothing', () => {
+    for (const text of ['、。「」！？…・', '  — … ', '（）【】〜', '，。；：！？']) {
+      expect(textLength(para(text))).toEqual({ words: 0, characters: 0 });
+      expect(readingMinutes(para(text))).toBe(0);
+    }
+    expect(wordCountLabel(textLength(para('、。')))).toBe('0 words');
+  });
+
+  it('leaves spaced writing counted by word: Korean, Cyrillic and accented Latin', () => {
+    // Nothing but half-width kana is folded: Latin marks and symbols count as they always have.
+    expect(textLength(para('a¨b ™ Ⓐ aˇb'))).toEqual({ words: 2, characters: 0 });
+    expect(textLength(para('한국어 문장은 띄어 씁니다'))).toEqual({ words: 4, characters: 0 });
+    expect(textLength(para('Привет мир, café crème'))).toEqual({ words: 4, characters: 0 });
   });
 });

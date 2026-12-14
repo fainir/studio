@@ -231,7 +231,7 @@ import {
 import { boundSite, carriedByRun, liveUpdateTarget, sayWebsiteChange } from '../lib/publish-changes';
 import { useNewEntryFormShown } from '../lib/new-entry';
 import { PostTermFields, TermsManager, postTaxonomies, termsManagerTitle } from './PostTerms';
-import { cardPicture, entryTermLabels } from '@shared/entry-fields';
+import { cardPicture, entryTermLabels, type TextLength } from '@shared/entry-fields';
 import type { EditOperation } from '@shared/ops';
 import {
   claimWriterPane,
@@ -1296,11 +1296,14 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // after a change (typing, a paste, a picture, an undo, the saved text shown). Not for text the writer cannot show, nor
   // while it is put away. Placed after the effects that show the text, so the first count reads it.
   const countWords = collectionHasBody(collection.settings) && !unreadable;
-  const [words, setWords] = useState<number | null>(null);
+  const [words, setWords] = useState<TextLength | null>(null);
   useEffect(() => {
     const el = root.current;
     if (!el || !countWords || hidden) return;
-    return watchWordCount(el, () => articleWords(el, getState().snapshot?.state ?? state), setWords);
+    // The same length again keeps the shown one, so text that rests unchanged draws nothing anew.
+    const show = (next: TextLength) =>
+      setWords((prev) => (prev && prev.words === next.words && prev.characters === next.characters ? prev : next));
+    return watchWordCount(el, () => articleWords(el, getState().snapshot?.state ?? state), show);
   }, [bodyOn, countWords, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   // Gone from the project: unsaved text stays, with a way to copy it or let it go; with nothing unsaved, the writer lets
   // go of the post. Back again (an Undo of its removal): its text is saved as usual.
