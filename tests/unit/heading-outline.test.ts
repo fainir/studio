@@ -970,6 +970,65 @@ describe('headings as the generated site renders them', () => {
     expect(headingWarnings(withHero)).toEqual([]);
   });
 
+  it('reads Heading 1s shown at complementary sizes as one title at each size, and offers no fix that leaves a size without one (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A desktop hero hidden on phones, and a phone hero hidden at All sizes and shown again on phones.
+    withHeadings(s, home, [
+      { id: 'n_desk', tag: 'h1', text: 'Desktop hero', styles: { phone: { hidden: true } } },
+      { id: 'n_mob', tag: 'h1', text: 'Phone hero', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_more', tag: 'h2', text: 'Services' }
+    ]);
+    expect(own(s, home).map((h) => [h.text, h.sizes ?? null])).toEqual([
+      ['Desktop hero', ['tablet', 'desktop', 'wide']],
+      ['Phone hero', ['phone']],
+      ['Services', null]
+    ]);
+    expect(headingWarnings(s)).toEqual([]);
+    let outline = pageOutline(s, home);
+    expect(outline.review).toMatchObject({ extraTitles: false, missingTitle: false });
+    // Each is its size's title: neither is a second one, and neither offers Heading 2, which would leave its size without a title.
+    expect(outline.rows.slice(0, 2).map((r) => [r.title ?? false, r.extraTitle ?? false, r.fix ?? null])).toEqual([
+      [true, false, null],
+      [true, false, null]
+    ]);
+
+    // The same through hidden ancestors: each hero's heading inside a section that is hidden at the other sizes.
+    withHeadings(s, home, [
+      { id: 'h_desk', tag: 'h1', text: 'Desktop hero' },
+      { id: 'h_mob', tag: 'h1', text: 'Phone hero' }
+    ]);
+    const box = (id: string, child: string, styles: object): GraphNode =>
+      ({ id, kind: 'element', tag: 'section', children: [child], styles }) as GraphNode;
+    s.pages[home].nodes.s_desk = box('s_desk', 'h_desk', { phone: { hidden: true } });
+    s.pages[home].nodes.s_mob = box('s_mob', 'h_mob', { base: { hidden: true }, phone: { hidden: false } });
+    s.pages[home].rootIds = ['s_desk', 's_mob'];
+    expect(own(s, home).map((h) => h.sizes)).toEqual([['tablet', 'desktop', 'wide'], ['phone']]);
+    expect(headingWarnings(s)).toEqual([]);
+    outline = pageOutline(s, home);
+    expect(outline.rows.map((r) => r.fix ?? null)).toEqual([null, null]);
+
+    // Overlapping on tablets, they are two titles there, and only the later one is flagged.
+    (s.pages[home].nodes.s_mob as GraphNode & { styles: object }).styles = {
+      base: { hidden: true },
+      phone: { hidden: false },
+      tablet: { hidden: false }
+    };
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
+    outline = pageOutline(s, home);
+    expect(outline.review.extraTitles).toBe(true);
+    expect(outline.rows.map((r) => [r.title ?? false, r.extraTitle ?? false])).toEqual([
+      [true, false],
+      [false, true]
+    ]);
+
+    // A size with no Heading 1 at all, when the others have one, is a missing title there.
+    (s.pages[home].nodes.s_mob as GraphNode & { styles: object }).styles = { base: { hidden: true } };
+    outline = pageOutline(s, home);
+    expect(outline.review).toMatchObject({ missingTitle: true, extraTitles: false });
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+  });
+
   it('cannot say a page with custom code has no title, since the code’s headings are unknown', () => {
     const s = fresh();
     const home = s.site.homePageId;

@@ -15,7 +15,9 @@ import {
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { layoutOutline, pageHeadings, type HeadingReview, type OutlineHeading } from '@generator/checks';
+import { SIZES, headingSizes, titleWeight } from '@generator/heading-outlines';
 import { shippedOutline } from '@generator/shipped-outlines';
+import type { ScreenSize } from '@shared/responsive-scopes';
 import { isCodePart, partIdFor, treeFor } from '@shared/model';
 
 /** One row of the outline. */
@@ -25,8 +27,15 @@ export interface OutlineRow {
   key: string;
   /** The page's one Heading 1. */
   title?: boolean;
-  /** A Heading 1 after the page's first: a second title, unless it is meant to be one. */
+  /** A Heading 1 shown where an earlier one is: a second title, unless it is meant to be one. */
   extraTitle?: boolean;
+  /** For such a heading, the sizes it is another title at, where that is not every size it shows at. */
+  extraAt?: ScreenSize[];
+  /**
+   * For such a heading, the sizes it is the only Heading 1 at: making it Heading 2 would leave those without a title,
+   * so its level is not the fix.
+   */
+  onlyTitleAt?: ScreenSize[];
   /** Skips a level: the level before it, and the one that would follow on. */
   skip?: { after: number; suggest: number };
   /** The level that settles what this row is flagged for, when its level can be changed from here. */
@@ -98,20 +107,45 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
     const others = [...new Set(rows.filter((o) => o !== r && sourceKey(o.heading) === k).map((o) => headingWords(o.heading)))];
     if (others.length) r.sharedWith = others;
   });
-  // The first Heading 1 is taken as the page's title, and each later one as a second title. A title shown more than
-  // once is its own second title, which no other level settles while it stays the page's only one.
-  // An index's pages have their Heading 1 from the website, above the layout: each one in the layout is another.
-  review.titles.forEach((i, k) => {
-    if (k === 0 && !outline[i].repeated && !review.titled) rows[i].title = true;
-    else rows[i].extraTitle = true;
-    if ((k > 0 || review.titled) && fixable(outline[i], 2)) rows[i].fix = 2;
-  });
+  // At each size, the first Heading 1 shown there is the page's title, and each later one there a second title. A
+  // title shown more than once is its own second title, which no other level settles while it stays the page's only
+  // one. An index's pages have their Heading 1 from the website, above the layout: each one in the layout is another.
+  const extra = new Set(review.extra);
+  const titlesAt = new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0]));
+  for (const i of review.titles) for (const z of headingSizes(outline[i])) titlesAt.set(z, titlesAt.get(z)! + titleWeight(outline[i]));
+  const before = new Map<ScreenSize, number>(SIZES.map((z) => [z, review.titled ? 1 : 0]));
+  for (const i of review.titles) {
+    const h = outline[i];
+    const sizes = headingSizes(h);
+    if (!extra.has(i)) rows[i].title = true;
+    else {
+      rows[i].extraTitle = true;
+      const at = h.repeated ? [...sizes] : sizes.filter((z) => before.get(z)! > 0);
+      if (at.length < sizes.length) rows[i].extraAt = at;
+      // Making it Heading 2 takes it from every size it shows at: offered only where each keeps another Heading 1,
+      // counting the ones already offered, so making them all Heading 2 together leaves no size without one.
+      const only = sizes.filter((z) => titlesAt.get(z)! - titleWeight(h) < 1);
+      if (only.length && !h.repeated) rows[i].onlyTitleAt = only;
+      if (!only.length && fixable(h, 2)) {
+        rows[i].fix = 2;
+        for (const z of sizes) titlesAt.set(z, titlesAt.get(z)! - titleWeight(h));
+      }
+    }
+    for (const z of sizes) before.set(z, before.get(z)! + titleWeight(h));
+  }
   for (const s of review.skips) {
     rows[s.index].skip = { after: s.after, suggest: s.suggest };
     if (fixable(outline[s.index], s.suggest)) rows[s.index].fix = s.suggest;
   }
-  const firstOwn = rows.find((r) => r.heading.owner.kind !== 'shell');
-  const titleFix = review.missingTitle && firstOwn && fixable(firstOwn.heading, 1) ? firstOwn : undefined;
+  // The first of the page's own headings shown where a title is missing, made Heading 1 when that fills every such
+  // size and adds a second title at none.
+  const gaps = review.titleGaps;
+  const firstOwn = rows.find((r) => r.heading.owner.kind !== 'shell' && headingSizes(r.heading).some((z) => gaps.includes(z)));
+  const fills = (h: OutlineHeading) => {
+    const sizes = headingSizes(h);
+    return !h.repeated && gaps.every((z) => sizes.includes(z)) && sizes.every((z) => gaps.includes(z));
+  };
+  const titleFix = review.missingTitle && firstOwn && fills(firstOwn.heading) && fixable(firstOwn.heading, 1) ? firstOwn : undefined;
   return { rows, review, uninspected, ...(titleFix ? { titleFix } : {}) };
 }
 

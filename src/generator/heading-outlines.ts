@@ -2,7 +2,8 @@
  * The heading outline: the headings a page, a shared header or footer, or a collection layout renders, in the order a
  * screen reader reads them, with the review of that outline.
  */
-import { SCREEN_SIZES } from '@shared/responsive-scopes';
+import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
+import { ownVisibility } from '@shared/layers';
 import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
 import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isEntryBinding } from '@shared/types';
@@ -80,6 +81,11 @@ export interface OutlineHeading {
   levelFromSection?: boolean;
   /** In a collection's layout, a heading that shows a field of each entry (its title, say): the field, by its label. */
   field?: string;
+  /**
+   * The screen sizes it shows at, in size order, where the page hides it (or a section around it) at the others.
+   * Absent when it shows at every size.
+   */
+  sizes?: ScreenSize[];
 }
 
 const levelOf = (tag: unknown) => (typeof tag === 'string' && HEADING.test(tag) ? Number(tag[1]) : 0);
@@ -223,7 +229,10 @@ function headingsIn(
   const breaks: number[] = [];
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
+  let showing: ScreenSize[][] = [];
   const add = (h: OutlineHeading, scope: Scope) => {
+    const sizes = showing[showing.length - 1];
+    if (sizes && sizes.length < SIZES.length) h.sizes = [...sizes];
     // Slot content a design shows inside a list renders once per item; a code component's is taken as shown once.
     if (scope.multiple && !scope.codeSlot) h.repeated = true;
     for (const slot of scope.slots ?? []) {
@@ -241,6 +250,9 @@ function headingsIn(
     // Page nodes hidden at every size, from the outermost one in: nothing inside them renders for anyone.
     const hiding: boolean[] = [];
     let hidden = 0;
+    // The sizes the page node being walked shows at, with every page node around it: a section hidden on phones
+    // hides its headings there, whatever their own styles say.
+    showing = [[...SIZES]];
     walkRendered(state, tree, {
       // Foundation's sections, through the designs that stand for their markup (as the Markdown copies read them).
       outline: (def) => shippedOutline(state, def),
@@ -256,11 +268,15 @@ function headingsIn(
       enter: (n) => {
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
         if (n.kind === 'repeat' && mayShowHeadings(tree, n)) breaks.push(out.length);
-        const hides = hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
+        const off = ownVisibility(state, n).hiddenAt;
+        const sizes = showing[showing.length - 1].filter((z) => !off.includes(z));
+        showing.push(sizes);
+        const hides = !sizes.length || hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
         hiding.push(hides);
         if (hides) hidden++;
       },
       leave: () => {
+        showing.pop();
         if (hiding.pop()) hidden--;
       },
       again: (slot) => {
@@ -497,20 +513,36 @@ export function headingOutline(state: ProjectState, pageId: string): OutlineHead
 export interface HeadingReview {
   /** The page's own Heading 1s: its title, or more than one where only one is meant. */
   titles: number[];
-  /** More Heading 1s than one: a heading rendered more than once counts each time. */
+  /**
+   * The Heading 1s that are another title at some size: shown where an earlier one (or the website's own) is, or
+   * shown more than once. A subset of `titles`.
+   */
+  extra: number[];
+  /** More Heading 1s than one at some size: a heading rendered more than once counts each time. */
   extraTitles: boolean;
-  /** The page has content but none of its headings is a Heading 1. */
+  /** The sizes that have more than one Heading 1, in size order. */
+  overlaps: ScreenSize[];
+  /** The page has content but no Heading 1 at some size. */
   missingTitle: boolean;
+  /** The sizes no Heading 1 shows at, in size order: every size when the page has none. */
+  titleGaps: ScreenSize[];
   /** Headings more than one level below the heading before them, and the level that would follow on from it. */
   skips: Array<{ index: number; after: number; suggest: number }>;
   /** The website gives these headings' page its Heading 1 above them (a collection's index): every one listed is another. */
   titled?: boolean;
 }
 
+/** The sizes a heading of the outline shows at. */
+export const headingSizes = (h: OutlineHeading): readonly ScreenSize[] => h.sizes ?? SIZES;
+
+/** How many titles each heading counts as: a heading rendered more than once counts twice, as any second title does. */
+export const titleWeight = (h: OutlineHeading) => (h.repeated ? 2 : 1);
+
 /**
- * Review a page's outline the way a screen reader's heading list presents it: one Heading 1 as the page's title,
- * and each heading at most one level below the one before it. Only the page's own headings count: the shared header
- * and footer are the same on every page, so they neither give a page its title nor leave a gap in its outline.
+ * Review a page's outline the way a screen reader's heading list presents it, at each screen size: one Heading 1 as
+ * the page's title, and each heading at most one level below the one before it. A page that shows one hero on phones
+ * and another elsewhere has one title at every size. Only the page's own headings count: the shared header and footer
+ * are the same on every page, so they neither give a page its title nor leave a gap in its outline.
  */
 export function reviewHeadings(
   outline: OutlineHeading[],
@@ -520,7 +552,17 @@ export function reviewHeadings(
 ): HeadingReview {
   const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind !== 'shell');
   const titles = own.filter(({ h }) => h.level === 1).map(({ index }) => index);
-  const shown = titles.reduce((n, i) => n + (outline[i].repeated ? 2 : 1), opts.titled ? 1 : 0);
+  // The titles each size shows so far, the website's own first.
+  const count = new Map<ScreenSize, number>(SIZES.map((z) => [z, opts.titled ? 1 : 0]));
+  const extra: number[] = [];
+  for (const i of titles) {
+    const h = outline[i];
+    const sizes = headingSizes(h);
+    if (h.repeated || sizes.some((z) => count.get(z)! > 0)) extra.push(i);
+    for (const z of sizes) count.set(z, count.get(z)! + titleWeight(h));
+  }
+  const overlaps = SIZES.filter((z) => count.get(z)! > 1);
+  const titleGaps = SIZES.filter((z) => count.get(z) === 0);
   const skips: HeadingReview['skips'] = [];
   // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
   let after = opts.titled ? 1 : 0;
@@ -532,10 +574,14 @@ export function reviewHeadings(
     at = index;
   }
   // Code whose headings cannot be read may hold the title.
+  const missingTitle = hasContent && titleGaps.length > 0 && !uninspected && !opts.titled;
   return {
     titles,
-    extraTitles: shown > 1,
-    missingTitle: hasContent && !titles.length && !uninspected && !opts.titled,
+    extra,
+    extraTitles: overlaps.length > 0,
+    overlaps,
+    missingTitle,
+    titleGaps: missingTitle ? titleGaps : [],
     skips,
     ...(opts.titled ? { titled: true } : {})
   };
