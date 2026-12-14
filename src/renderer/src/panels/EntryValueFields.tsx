@@ -416,7 +416,7 @@ function ListValue({
  * read as clearing the saved one: that is refused and said at the field, and the saved value stays, until it is finished
  * or cleared. Said from the field itself, so it goes as soon as the value is finished, cleared or put back.
  */
-function usePartialInput(remount: unknown) {
+export function usePartialInput(remount: unknown) {
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [partial, setPartial] = useState(false);
   const unfinished = useCallback(() => !!(input.current as HTMLInputElement | null)?.validity?.badInput, []);
