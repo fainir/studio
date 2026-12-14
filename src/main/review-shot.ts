@@ -106,7 +106,13 @@ const CHECK = `(async () => {
   const decodes = (img) => img.decode().then(() => true, () => false);
   for (const img of document.images) {
     const src = img.currentSrc;
-    if (!src) continue;
+    // One that asks for a picture and has none yet (a lazy one the page put in after the walk down it, which only
+    // the picture's own layout reaches) would be pictured empty. One that asks for none, or is not laid out, shows
+    // nothing either way.
+    if (!src) {
+      if ((img.getAttribute('src') || img.getAttribute('srcset')) && img.getClientRects().length && img.checkVisibility()) broken.push(img.src || img.getAttribute('srcset'));
+      continue;
+    }
     // A source changed while it was decoded (a carousel moving on) is decoded again as it is now.
     if (!(await decodes(img)) && (img.currentSrc === src || !(await decodes(img)))) broken.push(img.currentSrc || src);
   }

@@ -202,6 +202,16 @@ beforeAll(async () => {
       `<div style="height:1200px">Top</div><video src="/client/green.webm" muted loop playsinline preload="metadata"></video><div style="height:600px"></div><script>const v = document.querySelector('video'); if (matchMedia('(prefers-reduced-motion: reduce)').matches) v.pause(); else v.play().catch(() => {});</script>`
     )
   );
+  // A lazy picture far down the page that the page puts in only once the walk down it is over, so it has not started
+  // loading when the picture is taken (#5825).
+  put(
+    'late-lazy/index.html',
+    page(
+      'Late lazy',
+      '',
+      `<div style="height:5000px">Top</div><script>let deep = false; addEventListener('scroll', () => { if (scrollY > 2000) deep = true; else if (deep && scrollY === 0 && !document.getElementById('late')) { const i = new Image(40, 40); i.id = 'late'; i.loading = 'lazy'; i.src = '/client/blue.png'; i.style.display = 'block'; document.body.append(i); } });</script>`
+    )
+  );
   server = await previews.serve(root, '/client');
   if (browserInstalled) browser = await chromium.launch();
 });
@@ -407,6 +417,14 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     expect(r).toBeLessThan(16);
     expect(g).toBeGreaterThan(240);
     expect(b).toBeLessThan(16);
+  });
+
+  it('marks a page whose picture had not started loading when it was pictured unavailable rather than pictured empty (#5825)', async () => {
+    expect(await shoot('late-lazy/', 800)).toMatchObject({
+      ok: false,
+      reason: 'assets',
+      detail: expect.stringContaining('/client/blue.png')
+    });
   });
 
   it('marks a page whose font failed to load unavailable', async () => {
