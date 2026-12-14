@@ -489,7 +489,7 @@ export function LinkEditor({
                   <div className="field-hint" id={missingId} data-design-section>
                     {`Each placement goes to the section with the ID “${target}” on its own page.`}
                     {sectionlessPlaces.length > 0 &&
-                      ` ${listed(sectionlessPlaces)} ${sectionlessPlaces.length > 1 ? 'have' : 'has'} no such section, so links to it from this design do nothing there.`}
+                      ` ${listed(sectionlessPlaces)} ${sectionlessPlaces.length > 1 || sectionlessPlaces[0].startsWith('collection ') ? 'have' : 'has'} no such section, so links to it from this design do nothing there.`}
                     {' Give a section that ID where it’s missing, or choose Page to link to one page’s section.'}
                   </div>
                 </>

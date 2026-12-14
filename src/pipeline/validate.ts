@@ -1975,15 +1975,9 @@ function designSectionLinkFix(state: ProjectState, i: SectionLinkIssue, placed: 
   const id = `a section with the ID “${i.fragment}”`;
   const pages = i.pageId ? [state.pages[i.pageId].title] : (i.pages ?? []).map((p) => state.pages[p].title);
   const give = pages.length ? `Give ${listed(pages)}${pages.length > 1 ? ' each' : ''} ${id}` : '';
-  // A code component's own default for the field, which no design or Edit everywhere changes: its code does, when it is
-  // the project's to edit.
-  if (def?.kind === 'code') {
-    const set = `The link is the “${name}” component’s own default for it, so this placement has no setting for it.`;
-    const code = def.owner === 'project' ? 'change the default in the component’s code' : '';
-    return [set, give && code ? `${give}, or ${code}.` : give ? `${give}.` : code ? `${code.charAt(0).toUpperCase()}${code.slice(1)}.` : '']
-      .filter(Boolean)
-      .join(' ');
-  }
+  // A code component's own default for the field, which no design or Edit everywhere changes: the page's section meets it.
+  if (def?.kind === 'code')
+    return `The link is the “${name}” component’s own default for that field, so this placement has no setting for it.${give ? ` ${give}.` : ''}`;
   const shared = placed > 1 ? `, the same in all ${placed} of its placements` : '';
   const set = `The link is set in the “${name}” component’s design${shared}, so this placement has no setting for it.`;
   const change = i.pageId
