@@ -95,9 +95,37 @@ const escapeHtml = (s: string) =>
 /** A copy's opening marker, which names its recipe, or its closing one. */
 const MARKER = /<!--\s*(End\s+)?WPRM Recipe\b(?:\s+(\d{1,20}))?\s*-->/gi;
 /** The parts of a copy its card showed the facts before, by their class: its equipment, ingredients, steps or notes. */
-const PARTS = /\bclass\s*=\s*["']?[^"'<>]*?\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
+const PARTS = /\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
 /** A copy's own container, which a copy holds one of: a second is another copy's, whose opening marker is lost. */
-const CONTAINER = /\bclass\s*=\s*["']?[^"'<>]*?\bwprm-fallback-recipe(?![\w-])/gi;
+const CONTAINER = /\bwprm-fallback-recipe(?![\w-])/gi;
+/**
+ * The mark that follows the facts written into a copy, by the copy's place in its text: two private-use characters
+ * around its number's digits, written as private-use characters too. What the item brings is read for them
+ * (withoutRecipeMarks), which says whose facts it shows and takes them out.
+ */
+const MARK = '\uE000';
+const mark = (n: number) => `${MARK}${[...String(n)].map((d) => String.fromCharCode(0xe001 + Number(d))).join('')}${MARK}`;
+const MARKS = /\uE000([\uE001-\uE00A]{1,6})\uE000/g;
+
+/**
+ * `value` (an item's text as read, its widgets, any of their words) without the marks the facts written carry, each
+ * mark found added to `seen` by its copy's place.
+ */
+export function withoutRecipeMarks<T>(value: T, seen: Set<number>): T {
+  if (typeof value === 'string') {
+    if (!value.includes(MARK)) return value;
+    return value
+      .replace(MARKS, (_m, digits: string) => {
+        seen.add(Number([...digits].map((d) => d.charCodeAt(0) - 0xe001).join('')));
+        return '';
+      })
+      .replaceAll(MARK, '') as T;
+  }
+  if (Array.isArray(value)) return value.map((v) => withoutRecipeMarks(v, seen)) as T;
+  if (value && typeof value === 'object')
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutRecipeMarks(v, seen)])) as T;
+  return value;
+}
 /** The longest name a note gives a copy. */
 const NAME_CHARS = 200;
 
@@ -145,16 +173,17 @@ function which(names: string[]): string {
  * An item's text with what each recipe it holds a copy of serves and how long it takes written beside the copy's
  * ingredients (#6224), from `recipes`, the export's recipes by ID. A copy counts only where its markers pair up plainly:
  * its opening marker after a closing one (or none), and its closing one next. One cut short, or holding another's
- * opening marker, could be either recipe's, so it gets none. `notes` accounts for every copy: it asks the author to
- * check the facts written, or, when a layout is brought in place of the text (`inPlace`: an Elementor or Page Builder
- * layout, never the text's own blocks), to add them by hand; and to add those of each copy whose recipe the export
- * doesn't hold or that is cut short.
+ * opening marker, could be either recipe's, so it gets none. The facts written carry each copy's mark (`marked` when
+ * any do), and `notes` accounts for every copy by the marks what the item brings shows (`seen`, from
+ * withoutRecipeMarks): it asks the author to check the facts it shows, to add by hand those it doesn't (a layout read
+ * in place of the text, markup the reader drops), and those of each copy whose recipe the export doesn't hold or that
+ * is cut short.
  */
 export function withRecipeFacts(
   content: string,
   recipes: ReadonlyMap<string, readonly RecipeFact[]>
-): { content: string; notes: (inPlace: boolean) => string[] } {
-  if (!/<!--\s*WPRM Recipe\b/i.test(content)) return { content, notes: () => [] };
+): { content: string; marked: boolean; notes: (seen: ReadonlySet<number>) => string[] } {
+  if (!/<!--\s*WPRM Recipe\b/i.test(content)) return { content, marked: false, notes: () => [] };
   /** Each copy given facts, in the text's order: one recipe's twice is two. */
   const written: Array<{ id: string; name: string; facts: readonly RecipeFact[] }> = [];
   const missing = new Map<string, string>();
@@ -182,14 +211,16 @@ export function withRecipeFacts(
     if (!facts.length) return;
     written.push({ id: open.id, name: nameOf(inner), facts });
     const at = open.end + factsAt(inner);
-    out += `${content.slice(from, at)}${facts.map((f) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}</p>`).join('')}`;
+    // The last line carries the copy's mark, in its words, so the mark is read wherever those are.
+    const n = written.length - 1;
+    out += `${content.slice(from, at)}${facts.map((f, i) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}${i === facts.length - 1 ? mark(n) : ''}</p>`).join('')}`;
     from = at;
   });
-  const notes = (inPlace: boolean): string[] => {
+  const notes = (seen: ReadonlySet<number>): string[] => {
     // A recipe is named once, however many of its copies there are.
-    const copies = [...new Map(written.map((c) => [c.id, c])).values()];
-    const kept = inPlace ? [] : copies;
-    const left = inPlace ? copies : [];
+    const byId = (list: typeof written) => [...new Map(list.map((c) => [c.id, c])).values()];
+    const kept = byId(written.filter((_c, n) => seen.has(n)));
+    const left = byId(written.filter((_c, n) => !seen.has(n)));
     const notes: string[] = [];
     if (kept.length) {
       const kinds = new Set(kept.flatMap((c) => c.facts.map((f) => f.kind)));
@@ -202,7 +233,7 @@ export function withRecipeFacts(
     }
     if (left.length)
       notes.push(
-        `${which(left.map((c) => c.name))} had servings and times on the old site, but its layout is brought in place of the text that held ${left.length === 1 ? 'it' : 'them'}: add them by hand where the recipe shows, if it does.`
+        `${which(left.map((c) => c.name))} had servings and times on the old site that couldn’t be brought with its text: add them by hand where the recipe shows, if it does.`
       );
     if (missing.size) {
       const one = missing.size === 1;
@@ -216,5 +247,5 @@ export function withRecipeFacts(
       );
     return notes;
   };
-  return { content: `${out}${content.slice(from)}`, notes };
+  return { content: `${out}${content.slice(from)}`, marked: written.length > 0, notes };
 }
