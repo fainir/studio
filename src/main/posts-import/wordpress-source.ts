@@ -189,13 +189,54 @@ const INTERNAL_TAXONOMIES = new Set([
 /** Kinds left out that are counted only, never named: a site can hold thousands, and none is content the author would look for. */
 const UNNAMED_KINDS: ReadonlySet<string> = new Set(['revision', 'nav_menu_item']);
 
-/** The plural, for counts in the report. */
+/** What each kind is called in the report, one and many. A kind not listed is named by its key (“acme_thing” items). */
 const KINDS: Record<string, [string, string]> = {
   page: ['page', 'pages'],
   nav_menu_item: ['menu item', 'menu items'],
   revision: ['revision', 'revisions'],
-  wp_block: ['reusable block', 'reusable blocks']
+  wp_block: ['reusable block', 'reusable blocks'],
+  'acf-field': ['ACF field', 'ACF fields'],
+  'acf-field-group': ['ACF field group', 'ACF field groups'],
+  'acf-post-type': ['ACF post type', 'ACF post types'],
+  'acf-taxonomy': ['ACF taxonomy', 'ACF taxonomies'],
+  'acf-ui-options-page': ['ACF options page', 'ACF options pages'],
+  custom_css: ['set of Additional CSS', 'sets of Additional CSS'],
+  customize_changeset: ['saved Customizer change', 'saved Customizer changes'],
+  oembed_cache: ['cached embed', 'cached embeds'],
+  user_request: ['privacy request', 'privacy requests'],
+  wp_template: ['block theme template', 'block theme templates'],
+  wp_template_part: ['block theme template part', 'block theme template parts'],
+  wp_global_styles: ['set of global styles', 'sets of global styles'],
+  wp_navigation: ['block theme navigation menu', 'block theme navigation menus'],
+  wp_font_family: ['font family', 'font families'],
+  wp_font_face: ['font face', 'font faces'],
+  wpcf7_contact_form: ['Contact Form 7 form', 'Contact Form 7 forms'],
+  shop_order: ['WooCommerce order', 'WooCommerce orders'],
+  shop_order_refund: ['WooCommerce refund', 'WooCommerce refunds'],
+  shop_order_placehold: ['WooCommerce order placeholder', 'WooCommerce order placeholders'],
+  shop_coupon: ['WooCommerce coupon', 'WooCommerce coupons'],
+  shop_webhook: ['WooCommerce webhook', 'WooCommerce webhooks'],
+  product_variation: ['WooCommerce product variation', 'WooCommerce product variations'],
+  'scheduled-action': ['scheduled task', 'scheduled tasks'],
+  elementor_library: ['Elementor template', 'Elementor templates'],
+  'elementor-hf': ['Elementor header or footer', 'Elementor headers and footers'],
+  elementor_font: ['Elementor custom font', 'Elementor custom fonts'],
+  elementor_icons: ['Elementor icon set', 'Elementor icon sets'],
+  elementor_snippet: ['Elementor code snippet', 'Elementor code snippets'],
+  jp_mem_plan: ['Jetpack membership plan', 'Jetpack membership plans'],
+  feedback: ['Jetpack form response', 'Jetpack form responses']
 };
+
+/**
+ * Kinds WordPress or a plugin keeps for its own workings, not content to rebuild by hand (#6125): the report lists them
+ * after the content left out, and says so. Any other type starting `wp_` is WordPress's own too, a reusable block aside.
+ */
+const SITE_DATA_KINDS: ReadonlySet<string> = new Set(
+  [...INTERNAL_TYPES].filter((t) => !['post', 'page', 'attachment', 'revision', 'nav_menu_item'].includes(t))
+);
+const isSiteData = (kind: string) => SITE_DATA_KINDS.has(kind) || (kind.startsWith('wp_') && kind !== 'wp_block');
+/** ACF's own records of the fields (#6125): the values posts hold in them are read with each post all the same. */
+const ACF_DEFINITIONS: ReadonlySet<string> = new Set(['acf-field', 'acf-field-group']);
 
 /**
  * Why a site's pages are left out of an import into a collection other than the project's blog, and where they come in
@@ -359,6 +400,8 @@ export async function wordpressSource(
   // inside another (a repeater's) has that one as its parent.
   const acfIds = new Set<string>();
   const acf = new Map<string, AcfField>();
+  /** Whether a post read has a value in one of those fields, which the review then offers to bring (#6125). */
+  let acfValues = false;
   for (const item of site.items) {
     const { type } = item;
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
@@ -413,7 +456,8 @@ export async function wordpressSource(
     // A type not chosen is named with the items choosing it would bring: one in the trash never comes.
     else if (available.has(type) && !statusDraft(item.status, item.password)) continue;
     else {
-      const kind = type || 'other';
+      // An item with no type is kept apart from any type a site names: none can be empty.
+      const kind = type;
       const titles = skipped.get(kind) ?? [];
       titles.push(UNNAMED_KINDS.has(kind) ? '' : item.title.trim());
       skipped.set(kind, titles);
@@ -950,6 +994,7 @@ export async function wordpressSource(
     const read = readText(item, meta);
     // Its own custom fields (#3879), which the author may choose to bring.
     const customFields = customFieldsOf(meta, acf);
+    if (customFields && Object.values(customFields).some((f) => f.acf)) acfValues = true;
     const custom = customFields ? { customFields } : {};
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
@@ -1073,6 +1118,8 @@ export async function wordpressSource(
   const out: string[] = [...lostPictures];
   if (withPages && postsPageTitle !== undefined)
     out.push(`The page “${postsPageTitle}”: it listed the site’s latest posts, which the collection’s index lists here.`);
+  // WordPress's and plugins' own data comes after the content left out, which is what may need rebuilding (#6125).
+  const siteData: string[] = [];
   for (const [type, titles] of skipped) {
     const n = titles.length;
     // A type the author can choose in the review is named by its key, which is all the export says of it.
@@ -1084,7 +1131,34 @@ export async function wordpressSource(
       );
       continue;
     }
-    const [one, many] = KINDS[type] ?? ['other item', 'other items'];
+    // Each kind is named, so two left out are never two alike lines once the review drops their titles (#6125).
+    const [one, many] = Object.hasOwn(KINDS, type)
+      ? KINDS[type]
+      : type
+        ? [`“${type}” item`, `“${type}” items`]
+        : ['item with no type', 'items with no type'];
+    const said = `${n} ${n === 1 ? one : many}${namesOf(titles)}`;
+    // Said only when a post read has values in the export's ACF fields: a database dump keeps none (#6125).
+    if (ACF_DEFINITIONS.has(type) && acfValues) {
+      const what =
+        type === 'acf-field'
+          ? n === 1
+            ? ['field’s', 'it']
+            : ['fields’', 'them']
+          : n === 1
+            ? ['group’s', 'its fields']
+            : ['groups’', 'their fields'];
+      siteData.push(
+        `${said}: the ${what[0]} ACF settings are not imported, but the values posts hold in ${what[1]} come with the posts when ticked under Custom fields.`
+      );
+      continue;
+    }
+    if (isSiteData(type)) {
+      siteData.push(
+        `${said}: ${n === 1 ? 'it is' : 'they are'} WordPress’s or a plugin’s own data, not ${n === 1 ? 'a post or page' : 'posts or pages'}.`
+      );
+      continue;
+    }
     // Pages come in only with posts going into the project's blog (#4200): an import into another collection brings posts
     // alone. A menu's items come as its links (#3706): those left are in no menu, or past the most one takes.
     const leftOut =
@@ -1095,7 +1169,7 @@ export async function wordpressSource(
           : withPages
             ? 'only posts and pages are imported'
             : 'only posts are imported';
-    out.push(`${n} ${n === 1 ? one : many}${namesOf(titles)}: ${leftOut}.`);
+    out.push(`${said}: ${leftOut}.`);
   }
   if (unpublished.length)
     out.push(`${unpublished.length} ${unpublished.length === 1 ? 'post' : 'posts'}${namesOf(unpublished)} in the trash or never started.`);
@@ -1109,6 +1183,7 @@ export async function wordpressSource(
   if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
   if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
+  out.push(...siteData);
   return {
     kind: 'wordpress',
     label,

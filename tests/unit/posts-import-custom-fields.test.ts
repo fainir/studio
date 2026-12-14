@@ -142,9 +142,9 @@ describe('custom fields of a WordPress export (#3879)', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    // The ACF field definitions themselves are still left out as before.
+    // The ACF field definitions themselves are left out, named as such, saying their values come all the same (#6125).
     expect(source.skipped).toContain(
-      '8 other items (“Event date”, “Free entry”, “Ticket code”, “Venue website”, “Poster”, “Speakers”, “Name” and “Host”): only posts are imported.'
+      '8 ACF fields (“Event date”, “Free entry”, “Ticket code”, “Venue website”, “Poster”, “Speakers”, “Name” and “Host”): the fields’ ACF settings are not imported, but the values posts hold in them come with the posts when ticked under Custom fields.'
     );
   });
 
