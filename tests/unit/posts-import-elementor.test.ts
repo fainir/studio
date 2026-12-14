@@ -1573,4 +1573,19 @@ describe('a layout a page builder left behind when the page moved to another edi
     expect(hire.words).toContain('Studio hire');
     expect(hire.words).not.toContain('Copy Elementor keeps');
   });
+
+  it('keeps a layout whose own widget of HTML put the block editor’s markup into its copy', async () => {
+    const hours = [
+      container(
+        {},
+        widget('heading', { title: 'Hours' }),
+        widget('html', { html: '<!-- wp:paragraph --><p>Nine to five.</p><!-- /wp:paragraph -->' })
+      )
+    ];
+    const source = await read(wxr([entry('page', 35, 'Hours', 'hours', copyOf(hours), elementor(hours))]), site());
+    const { page, words } = shown(source, 'Hours');
+    expect(page).toMatchObject({ draft: false, notes: [] });
+    expect(words).toContain('Nine to five.');
+    expect(words).not.toContain('Copy Elementor keeps');
+  });
 });

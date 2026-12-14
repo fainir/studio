@@ -3020,7 +3020,9 @@ describe('a page builder the site has turned off, from a compressed database dum
       'Library',
       '<!-- wp:paragraph --><p>Library £39 at 09:30.</p><!-- /wp:paragraph -->',
       panels('Library', '£12 at 06:00.')
-    )
+    ),
+    // Another block of Beaver Builder's, never its layout: blocks, which say nothing past a builder the site runs.
+    room(905, 'preview', 'Preview', '<!-- wp:fl-builder/layout-preview /--><p>Preview £10.</p>', elementorLayout('Preview', '£20.'))
   ];
   const NOW: Array<[string, string, string]> = [
     ['Portrait studio', '£135', '£45'],
@@ -3055,7 +3057,8 @@ describe('a page builder the site has turned off, from a compressed database dum
       ['Kitchen', '£34'],
       ['Library', '£12'],
       ['Portrait studio', '£135'],
-      ['Supper', '£156']
+      ['Supper', '£156'],
+      ['Preview', '£20']
     ]) {
       const { page, words } = roomIn(running, title);
       expect([title, words.includes(shown), page.draft]).toEqual([title, true, false]);
@@ -3068,7 +3071,8 @@ describe('a page builder the site has turned off, from a compressed database dum
     expect(kitchen.page.notes).toContain(
       'Its text and its Elementor layout differ, and the database doesn’t say whether the site still runs Elementor, which shows the layout in place of the text. The layout was brought: check which one the old site shows before publishing. The layout has “Kitchen £34 a head”, where its text has “Kitchen £96 a head”.'
     );
-    for (const title of ['Portrait studio', 'Supper', 'Library']) expect(roomIn(unread, title).page.draft).toBe(false);
+    for (const title of ['Portrait studio', 'Supper', 'Library', 'Preview']) expect(roomIn(unread, title).page.draft).toBe(false);
+    expect(roomIn(unread, 'Preview').words).toContain('£10');
   });
 
   it('reads which builders the site runs only from a list that names what it runs, and keeps it for the review', async () => {
@@ -3092,6 +3096,30 @@ describe('a page builder the site has turned off, from a compressed database dum
     expect(
       await builders(ser(['elementor/elementor.php']), { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } })
     ).toBeUndefined();
+    // A network's list says what it runs for all its sites, an empty list of the site's own beside it; one that can't be
+    // read says nothing.
+    const network = async (local: string, sitewide: string) =>
+      (
+        await readDumpSite(
+          chunks(
+            Buffer.from(
+              mysqldump('wp_', [
+                ...database(SITES[4], [['active_plugins', local]]),
+                {
+                  name: 'sitemeta',
+                  columns: cols('#meta_id #site_id meta_key meta_value'),
+                  rows: [[1, 1, 'active_sitewide_plugins', sitewide]]
+                }
+              ]),
+              'utf8'
+            )
+          ),
+          { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } }
+        )
+      ).pageBuilders;
+    expect(await network(ser([]), ser({ 'elementor/elementor.php': 1700000000 }))).toEqual({ elementor: true, pageBuilder: false });
+    expect(await network(ser(['akismet/akismet.php']), ser({}))).toEqual({ elementor: false, pageBuilder: false });
+    expect(await network(ser(['akismet/akismet.php']), ser(['elementor/elementor.php']))).toBeUndefined();
     const site = await readDumpSite(
       chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(['siteorigin-panels/siteorigin-panels.php'])]]))
     );

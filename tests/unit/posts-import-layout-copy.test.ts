@@ -13,7 +13,7 @@ describe('a page builder’s layout beside the copy of it in an item’s text (#
     // Elementor takes a layout's `<div>`s and `<span>`s out of its copy, running words together; another copy splits one.
     expect(wordsDiffer(layout, 'PORTRAIT STUDIO book from £45 &mdash; enter by the old mill! Don&#8217;t be late & bring ID.')).toBeNull();
     expect(
-      wordsDiffer(layout, '<h2>Portrait</h2>studio <p>Book from £45, enter by the oldmill. Don’t be late and bring ID.</p>')
+      wordsDiffer(layout, '<h2>Portrait</h2>studio <p>Book from £45, enter by the oldmill. Don’t be late &amp; bring ID.</p>')
     ).toBeNull();
     expect(wordsDiffer('<p>Wheelchair access</p>', '<p>Wheel<span>chair</span> access</p>')).toBeNull();
     // More in the copy than the layout brings (a widget the import can't read, a hidden one) is still its copy.
@@ -25,6 +25,32 @@ describe('a page builder’s layout beside the copy of it in an item’s text (#
         layout
       )
     ).toBeNull();
+  });
+
+  it('finds a copy whose blocks come in another order, or that shows a button’s own label in the site’s language', () => {
+    // Elementor's tabs write every label, then each label again above its panel.
+    expect(
+      wordsDiffer('<h3>Bread</h3><p>Sourdough.</p><h3>Cakes</h3><p>On Fridays.</p>', 'Bread Cakes Bread Sourdough. Cakes On Fridays.')
+    ).toBeNull();
+    // The label the import gives a button Elementor leaves at its default, which a German site shows in German.
+    expect(
+      wordsDiffer('<p>Kitchen</p><p><a href="/book/">Click here</a></p>', '<p>Kitchen</p><a href="#" role="button">Hier klicken</a>')
+    ).toBeNull();
+  });
+
+  it('finds text that says the layout’s words in another order within a line, or another currency, or shows only a picture', () => {
+    expect(wordsDiffer('<p>Adults £45, children £15.</p>', '<p>Adults £15, children £45.</p>')).toEqual({
+      layout: 'Adults £45, children £15',
+      text: 'Adults £15, children £45'
+    });
+    expect(wordsDiffer('<p>Supper £45 a head.</p>', '<p>Supper $45 a head.</p>')).toEqual({
+      layout: 'Supper £45 a head',
+      text: 'Supper $45 a head'
+    });
+    expect(wordsDiffer('<p>Supper £45 a head.</p>', '<p><img src="prices.png" alt="Supper £45 a head"></p>')).toEqual({
+      layout: 'Supper £45 a head',
+      text: ''
+    });
   });
 
   it('says nothing of text left empty, or a layout with no words, as neither is a copy to differ from', () => {
@@ -39,14 +65,47 @@ describe('a page builder’s layout beside the copy of it in an item’s text (#
     const text =
       '<h2>Portrait studio</h2><p>Our light-filled room for families and pets. Book from £135 a session and enter by the garden entrance on Water Lane.</p>';
     expect(wordsDiffer(layout, text)).toEqual({
-      layout: '…filled room for families and pets. Book from £45 a session and enter by the old mill…',
-      text: '…filled room for families and pets. Book from £135 a session and enter by the garden entrance…'
+      layout: '…room for families and pets. Book from £45 a session and enter by the old mill…',
+      text: '…room for families and pets. Book from £135 a session and enter by the garden entrance…'
     });
     // Nothing of it in the text: the text from its start.
     expect(wordsDiffer('<p>Supper £81, bring crockery.</p>', '<p>Library £39 at 09:30.</p>')).toEqual({
       layout: 'Supper £81, bring crockery',
       text: 'Library £39 at 09:30'
     });
+  });
+
+  it('quotes the word the text lacks however long the words before it are', () => {
+    const long = Array.from({ length: 12 }, (_, i) => `extraordinarilylongwordnumber${i}`).join(' ');
+    const said = wordsDiffer(`<p>${long} £45 a head.</p>`, `<p>${long} £96 a head.</p>`)!;
+    expect(said.layout).toMatch(/^….*£45 a head$/);
+    expect(said.text).toMatch(/^….*£96 a head$/);
+    expect(said.layout.length).toBeLessThanOrEqual(202);
+  });
+
+  it('never takes the words the import gives a picture in its place for words the layout shows', () => {
+    const layout: SoPart[] = [
+      { widgets: [{ kind: 'text', title: '', html: '<p>Welcome</p>', autop: false }] },
+      {
+        widgets: [
+          {
+            kind: 'gallery',
+            heading: '',
+            pictures: [
+              {
+                kind: 'image',
+                title: '',
+                picture: { id: '', url: 'team.jpg', alt: 'Our team' },
+                href: '',
+                newTab: false,
+                words: 'Our team'
+              }
+            ]
+          }
+        ]
+      }
+    ];
+    expect(layoutCopyDiffers(layout, '<p>Welcome</p><img src="team.jpg" alt="Our team">')).toBeNull();
   });
 
   it('reads Page Builder widgets in the text from the settings Page Builder writes into its copy', () => {
