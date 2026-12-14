@@ -83,8 +83,11 @@ describe('a kit’s sheets', () => {
         signup: { id: 'signup', kind: 'instance', componentId: 'block.signup', props: {} },
         hidden: { id: 'hidden', kind: 'text', tag: 'h2', text: 'Hidden', styles: { base: { hidden: true } } },
         // Shown where something is missing that nothing here shows otherwise: drawn. And a list left without its source.
-        lone: { id: 'lone', kind: 'element', tag: 'div', unless: { $item: 'x' }, children: ['odd'] },
-        odd: { id: 'odd', kind: 'repeat', children: [] },
+        lone: { id: 'lone', kind: 'element', tag: 'div', unless: { $item: 'x' }, children: ['odd', 'shot', 'ninth'] },
+        odd: { id: 'odd', kind: 'repeat' },
+        shot: { id: 'shot', kind: 'image' },
+        // One more than a sketch shows.
+        ninth: { id: 'ninth', kind: 'link' },
         banner: { id: 'banner', kind: 'instance', componentId: 'cta.banner', props: {} },
         spacer: { id: 'spacer', kind: 'element', tag: 'div', children: [] }
       }
@@ -100,7 +103,7 @@ describe('a kit’s sheets', () => {
           { kind: 'cards', picture: true },
           { kind: 'button' },
           { kind: 'component' },
-          { kind: 'cards', picture: false }
+          { kind: 'picture' }
         ]
       },
       { componentId: 'cta.banner' }
@@ -111,6 +114,39 @@ describe('a kit’s sheets', () => {
     // A sketch asks no thumbnail of the release, nor does a component inside it.
     const kit = { ...pack.siteKits![0], pages: [{ key: 'home', title: 'Home', tree }] } as unknown as SiteKit;
     expect(kitSheetCases({ ...pack, siteKits: [kit] })).toEqual([{ componentId: 'cta.banner' }]);
+  });
+
+  it('show one of two parts that take each other’s place, the one that shows', () => {
+    const pack = foundation();
+    const x = { $item: 'photo' };
+    const marks = (nodes: Record<string, object>) => {
+      const children = Object.keys(nodes);
+      const all = Object.fromEntries(Object.entries(nodes).map(([id, n]) => [id, { id, ...n }]));
+      return sheetSections(pack, {
+        rootIds: ['root'],
+        nodes: { root: { id: 'root', kind: 'element', tag: 'section', children }, ...all }
+      } as unknown as PackTree);
+    };
+    const photo = { kind: 'image', when: x };
+    const words = { kind: 'text', tag: 'h2', text: 'Words', unless: x };
+    expect(marks({ photo, words })).toEqual([{ marks: [{ kind: 'picture' }] }]);
+    expect(marks({ photo: { ...photo, when: { $item: 'other' } }, words })).toEqual([
+      { marks: [{ kind: 'picture' }, { kind: 'heading', text: 'Words' }] }
+    ]);
+    expect(marks({ photo: { ...photo, styles: { base: { hidden: true } } }, words })).toEqual([
+      { marks: [{ kind: 'heading', text: 'Words' }] }
+    ]);
+    // What a node holds is as loose as the theme wrote it.
+    expect(marks({ odd: { kind: 'text', tag: { toString: 1 } }, cut: { kind: 'element' } })).toEqual([{ marks: [{ kind: 'text' }] }]);
+  });
+
+  it('start with Home wherever the kit lists it, then the pages in order', () => {
+    const pack = foundation();
+    const kit = pack.siteKits!.find((k) => k.pages.length > KIT_SHEET_PAGES)!;
+    const [home, ...rest] = kit.pages;
+    const pages = kitSheetPages(pack, { ...kit, pages: [...rest, home] });
+    expect(home.route).toBe('/');
+    expect(pages.map((p) => p.name)).toEqual([home, ...rest].slice(0, KIT_SHEET_PAGES).map((p) => p.title));
   });
 
   it('are drawn once per look in each style variation, and a release missing one is missing a thumbnail', () => {

@@ -106,7 +106,8 @@ function SectionShot({
   useEffect(() => {
     if (url) setHeld({ url, extent });
   }, [url, extent]);
-  if (preview.state === 'missing') return <SectionSketch marks={UNPICTURED} />;
+  // None to show, or one so near the page's colour that nothing in it can be seen.
+  if (preview.state === 'missing' || (url && extent <= 0)) return <SectionSketch marks={UNPICTURED} />;
   const shown = url ? { url, extent } : held;
   if (!shown || shown.extent <= 0) return null;
   return (
@@ -211,7 +212,8 @@ function StarterArt({
   const all = starter === 'showcase' ? starterPages(starter, themeId).slice(0, 3) : starterPages(starter, themeId);
   const single = homeOnly && starter !== 'blank' && starter !== 'showcase';
   // Only the pages drawn are waited for.
-  const pages = single ? all.slice(0, 1) : all;
+  // A card has one picture: where a kit leaves its Home empty, a page it fills says more of it (#5895).
+  const pages = single ? [all.find((p) => p.sections.length) ?? all[0]] : all;
   const keys = () => pages.flatMap((p, at) => p.sections.flatMap((s, i) => (isSketch(s) ? [] : [`${at}:${i}:${s.componentId}`])));
   const [waiting, setWaiting] = useState<Set<string>>(() => new Set(keys()));
   const onReady = useRef((key: string, ready: boolean) =>

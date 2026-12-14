@@ -6,7 +6,7 @@
  * section built from basic elements has no thumbnail: it is a sketch of what it holds (#5895).
  */
 import type { ComponentPreviews, ThemePack } from './pack';
-import type { PackNode, PackTree, SiteKit } from './content';
+import type { KitPage, PackNode, PackTree, SiteKit } from './content';
 
 /** A dictionary's own entry: a style or option named like an Object property (`constructor`) is never one. */
 export const own = <T>(dict: Record<string, T> | undefined, key: string): T | undefined =>
@@ -50,21 +50,23 @@ const SKETCH_MARKS = 8;
 function sketchOf(tree: PackTree, rootId: string): SheetSketch {
   const marks: SketchMark[] = [];
   const children = (n: PackNode): PackNode[] =>
-    ('children' in n && Array.isArray(n.children) ? n.children : []).flatMap((id) => own(tree.nodes, id) ?? []);
+    ((n.kind === 'element' || n.kind === 'repeat') && Array.isArray(n.children) ? n.children : []).flatMap(
+      (id) => own(tree.nodes, id) ?? []
+    );
   const hidden = (n: PackNode) => n.styles?.base?.hidden === true;
   const pictured = (n: PackNode): boolean => !hidden(n) && (n.kind === 'image' || children(n).some(pictured));
   const walkAll = (nodes: PackNode[]): void => {
+    const shown = new Set(nodes.flatMap((n) => (n.when && !hidden(n) ? JSON.stringify(n.when) : [])));
     for (const n of nodes) {
       if (marks.length >= SKETCH_MARKS) return;
       // Of two that take each other's place (a drawing, or the photo where there is none), one is shown.
-      const otherwise = n.unless && JSON.stringify(n.unless);
-      if (!otherwise || !nodes.some((o) => o.when && JSON.stringify(o.when) === otherwise)) walk(n);
+      if (!n.unless || !shown.has(JSON.stringify(n.unless))) walk(n);
     }
   };
   const walk = (n: PackNode): void => {
     if (hidden(n)) return;
     if (n.kind === 'text') {
-      if (/^h[1-6]$/.test(String(n.tag))) {
+      if (typeof n.tag === 'string' && /^h[1-6]$/.test(n.tag)) {
         const text = typeof n.text === 'string' ? n.text.trim() : '';
         marks.push(text ? { kind: 'heading', text } : { kind: 'heading' });
       }
@@ -77,7 +79,7 @@ function sketchOf(tree: PackTree, rootId: string): SheetSketch {
       // A list that shows one thing (the newest post) is that thing; any other is a row of cards.
       const list = n.list as { $query?: { limit?: unknown } } | undefined;
       if (list?.$query?.limit === 1) walkAll(children(n));
-      else marks.push({ kind: 'cards', picture: children(n).some(pictured) });
+      else if (children(n).length) marks.push({ kind: 'cards', picture: children(n).some(pictured) });
     } else walkAll(children(n));
   };
   const root = own(tree.nodes, rootId);
@@ -108,9 +110,11 @@ export function sheetSections(pack: Pick<ThemePack, 'components'>, tree: PackTre
   return drawn.length ? drawn : parts.slice(0, 1);
 }
 
-/** A kit's pages as New project draws them. */
+/** A kit's pages as New project draws them: Home, wherever the kit lists it, then the others in order. */
 export function kitSheetPages(pack: Pick<ThemePack, 'components' | 'pageLayouts'>, kit: SiteKit): SheetPage[] {
-  return kit.pages.slice(0, KIT_SHEET_PAGES).map((p) => ({
+  const isHome = (p: KitPage) => Number(p.route === '/');
+  const pages = [...kit.pages].sort((a, b) => isHome(b) - isHome(a));
+  return pages.slice(0, KIT_SHEET_PAGES).map((p) => ({
     name: p.title,
     sections: sheetSections(pack, p.layout ? pack.pageLayouts?.find((l) => l.id === p.layout)?.tree : p.tree)
   }));

@@ -7,7 +7,7 @@ import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { PackTree, SiteKit } from '@catalogue/content';
 import type { ThemePack } from '@catalogue/pack';
-import { getTheme, registerPacks } from '@catalogue/index';
+import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const PICTURE_PATH = '../../src/renderer/src/components/StarterPicture';
@@ -15,12 +15,13 @@ const EMPTY = 'Your first section';
 type Props = { starter: string; siteName: string; themeId: string; covers: readonly unknown[]; homeOnly?: boolean };
 let StarterPicture: FunctionComponent<Props>;
 let original: ThemePack;
+let before: ThemePack[];
 
 /** Foundation with a Journal kit whose Home is `tree`, as a release that carries no covers has it. */
-const install = (tree: PackTree | undefined, extra: Partial<ThemePack> = {}) => {
+const install = (tree: PackTree, extra: Partial<ThemePack> = {}, others: object[] = []) => {
   const journal = original.siteKits!.find((k) => k.id === 'journal')!;
-  const kit = { ...journal, covers: undefined, pages: [{ key: 'home', title: 'Home', tree }, ...journal.pages.slice(1)] } as SiteKit;
-  registerPacks([{ ...original, ...extra, siteKits: [kit] }]);
+  const kit = { ...journal, covers: undefined, pages: [{ key: 'home', title: 'Home', route: '/', tree }, ...others] } as SiteKit;
+  registerPacks([{ ...original, ...extra, siteKits: [kit] }, ...before.slice(1)]);
 };
 const draw = (starter: string, homeOnly = true) =>
   renderToStaticMarkup(createElement(StarterPicture, { starter, siteName: 'Harbour $& Co', themeId: 'foundation', covers: [], homeOnly }));
@@ -35,9 +36,10 @@ const elements = {
 
 beforeAll(async () => {
   original = getTheme('foundation');
+  before = [original, ...listThemes().filter((t) => t.id !== original.id)];
   ({ StarterPicture } = (await import(/* @vite-ignore */ PICTURE_PATH)) as { StarterPicture: typeof StarterPicture });
 });
-afterAll(() => registerPacks([original]));
+afterAll(() => registerPacks(before));
 
 describe('a kit without covers', () => {
   it('whose Home is built from basic elements shows what it holds, on a card and as its pages', () => {
@@ -72,5 +74,11 @@ describe('a kit without covers', () => {
     install({ rootIds: [], nodes: {} });
     expect(draw('journal')).toContain(EMPTY);
     expect(draw('blank')).toContain(EMPTY);
+    // A card's one picture is then of a page the kit fills; the pages drawn together still show Home as it is.
+    install({ rootIds: [], nodes: {} }, {}, [{ key: 'about', title: 'About', route: '/about/', tree: elements }]);
+    expect(draw('journal')).not.toContain(EMPTY);
+    expect(draw('journal')).toContain('Notes from');
+    expect(draw('journal', false)).toContain(EMPTY);
+    expect(draw('journal', false)).toContain('Notes from');
   });
 });
