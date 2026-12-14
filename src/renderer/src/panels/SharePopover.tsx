@@ -503,6 +503,7 @@ function LiveStart({
   const carried = open || kept;
   const carriedNotes = `${open ? 'open' : 'resolved'} note${carried === 1 ? '' : 's'}`;
   useEffect(() => refreshNotes(), []);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   // A session started now ends then: read again as each minute turns, so it is never an earlier minute's answer.
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -541,8 +542,9 @@ function LiveStart({
             <strong>
               {carried} {carriedNotes} {carried === 1 ? 'carries' : 'carry'} into this session.
             </strong>{' '}
-            Everyone you admit can read the project’s notes, resolved ones too, and see who wrote them. Delete a note to keep it from them.
-            Once the session starts, you can turn off Allow guest notes to stop guests adding new ones.
+            Everyone you admit can read the project’s notes, resolved ones too, and see who wrote them.{' '}
+            {readOnly ? 'This project is open read-only, so none can be deleted here.' : 'Delete a note to keep it from them.'} Once the
+            session starts, you can turn off Allow guest notes to stop guests adding new ones.
           </p>
           <button type="button" className="btn btn-sm" disabled={starting} onClick={reviewNotes}>
             <StickyNote aria-hidden="true" /> Review notes

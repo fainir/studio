@@ -24,19 +24,24 @@ const ENTRY = [
   `import { ShareControl } from ${renderer('panels/SharePopover')};`,
   `import { NotesControl } from ${renderer('panels/NotesPopover')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { followNotes } from ${renderer('lib/notes-feed')};`,
   'window.__store = useStore;',
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, live: { phase: 'idle', lastError: null }, liveClock: null, shareOpen: true, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(NotesControl), h(ShareControl))));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h(NotesControl), h(ShareControl))));",
+  'followNotes();'
 ].join('\n');
 
-/** The preload bridge: every call answers nothing. */
+/** The preload bridge: every call answers nothing, but a read of the notes, which answers what the test has kept. */
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  window.builder = any('');
+  window.__notes = null;
+  const base = any('');
+  const notes = { list: () => Promise.resolve(window.__notes) };
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'notes' ? notes : key === 'platform' ? 'darwin' : base[key]) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -114,14 +119,16 @@ describe.skipIf(!browserInstalled)('the notes a new live session starts with (#5
     await p.locator('.share-popover').waitFor();
     return p;
   };
+  // A page other than the one in view: the whole project's notes go into a session, wherever they are.
+  const elsewhere = Object.keys(project.pages).find((id) => id !== project.site.homePageId)!;
   const note = (n: number, resolved = false) => ({
     id: `n${n}`,
-    pageId: project.site.homePageId,
+    pageId: elsewhere,
     target: null,
     text: `Note ${n}`,
     authorName: 'Robin',
     authorRole: 'viewer',
-    createdAt: '2026-12-01T10:00:00.000Z',
+    createdAt: Date.parse('2026-12-01T10:00:00.000Z'),
     resolved
   });
   const setNotes = (p: Page, notes: unknown[], opening = 'w1') =>
@@ -139,25 +146,50 @@ describe.skipIf(!browserInstalled)('the notes a new live session starts with (#5
     await setNotes(p, [note(1)], 'w0');
     expect(await block(p).count()).toBe(0);
     expect(await start(p).getAttribute('aria-describedby')).toBeNull();
+    // Nothing at all between the session's length and Start, a count of zero included.
+    expect(await p.evaluate(`document.querySelector('.share-popover .share-start').previousElementSibling.className`)).toBe('share-field');
   });
 
-  it('counts the open notes above Start, and describes Start with them', async () => {
+  const described = async (p: Page) => p.locator(`[id="${await start(p).getAttribute('aria-describedby')}"]`).innerText();
+  const WHO = 'Everyone you admit can read the project’s notes, resolved ones too, and see who wrote them.';
+  const LATER = 'Once the session starts, you can turn off Allow guest notes to stop guests adding new ones.';
+
+  it('counts the open notes above Start, and describes Start with what guests get', async () => {
     const p = await open();
     await setNotes(p, [note(1)]);
     await expect.poll(() => block(p).locator('strong').innerText()).toBe('1 open note carries into this session.');
     await setNotes(p, [note(1), note(2), note(3, true)]);
     await expect.poll(() => block(p).locator('strong').innerText()).toBe('2 open notes carry into this session.');
-    const described = await start(p).getAttribute('aria-describedby');
-    expect(await p.locator(`[id="${described}"]`).innerText()).toContain('Everyone you admit can read');
+    expect(await described(p)).toBe(`2 open notes carry into this session. ${WHO} Delete a note to keep it from them. ${LATER}`);
     expect(await p.locator('.share-popover .share-notes ~ .share-start').count()).toBe(1);
   });
 
-  it('still says so once every note is resolved, as guests read those too', async () => {
+  it('still says so once the last open note is resolved, as guests read those too', async () => {
     const p = await open();
+    await setNotes(p, [note(1), note(2, true)]);
+    await expect.poll(() => block(p).locator('strong').innerText()).toBe('1 open note carries into this session.');
     await setNotes(p, [note(1, true), note(2, true)]);
     await expect.poll(() => block(p).locator('strong').innerText()).toBe('2 resolved notes carry into this session.');
+    expect(await described(p)).toContain(WHO);
+    expect(await p.getByRole('button', { name: 'Review notes' }).isVisible()).toBe(true);
     await setNotes(p, [note(1, true)]);
     await expect.poll(() => block(p).locator('strong').innerText()).toBe('1 resolved note carries into this session.');
+  });
+
+  it('offers no deleting in a project open read-only', async () => {
+    const p = await open();
+    await setNotes(p, [note(1)]);
+    await p.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: { reason: 'Open elsewhere.' } } }))`);
+    await expect.poll(() => described(p)).toContain('This project is open read-only, so none can be deleted here.');
+    expect(await described(p)).not.toContain('Delete a note');
+  });
+
+  it('reads the notes again as Share opens, so a read that answered nothing is not the last word', async () => {
+    const p = await open();
+    await p.evaluate(`window.__store.setState({ shareOpen: false })`);
+    await p.locator('.share-popover').waitFor({ state: 'detached' });
+    await p.evaluate(`window.__notes = ${json({ notes: [note(1)], guestNotes: true })}; window.__store.setState({ shareOpen: true })`);
+    await expect.poll(() => block(p).locator('strong').innerText()).toBe('1 open note carries into this session.');
   });
 
   it('opens Notes at the notes from Review notes, in place of Share', async () => {
