@@ -640,7 +640,7 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     const absent = () => page.locator('.size-compare-absent').allInnerTexts();
     // Nothing selected: nothing to show, and nothing is asked of the pages.
     expect(await button.getAttribute('aria-disabled')).toBe('true');
-    await button.click();
+    await button.click({ force: true });
     const desc = { ctx: 'page', node: 'approach' };
     const tracked = ['mode:preview', `track:${JSON.stringify(desc)}`];
     const shown = `scrollTo:${JSON.stringify({ desc, show: true })}`;
