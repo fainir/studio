@@ -455,6 +455,9 @@ describe('contact details keep their link with the visible address or number', (
     // However the other link lays the words out.
     const spanned = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={whatsapp}><span>{item.value}</span></SoLink>`;
     expect(list(`{#each items as item}${call}${spanned}{/each}`)).toEqual(new Set(['value']));
+    // Also on a link to another of the item's own fields.
+    const other = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={item.chat}><span>{item.value}</span></SoLink>`;
+    expect(list(`{#each items as item}${call}${other}{/each}`)).toEqual(new Set(['value']));
     // The call pair itself is still the editor's to follow.
     expect(itemLinkPairs({ ...shipped, source: `{#each items as item}${call}${chat}{/each}` } as ComponentDefinition, 'items')).toEqual([
       { text: 'value', link: 'link' }

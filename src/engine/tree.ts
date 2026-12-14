@@ -373,7 +373,11 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       out.push({ list: hook[2], text: hook[3], link: `${OTHER}${at}`, blocked: true });
       continue;
     }
-    if (!shown) continue;
+    // Content laid out in a way not read here (`<span>{item.value}</span>`) still shows the marked words.
+    if (!shown) {
+      out.push({ list: hook[2], text: hook[3], link: `${OTHER}${at}`, blocked: true });
+      continue;
+    }
     const [, item, text] = shown;
     // An item made in the markup (`{@const item = …}`) is not the stored one, whatever its ID.
     if (new RegExp(`\\{@const\\s+${item.replace(/\$/g, '\\$')}\\b`).test(source)) continue;
