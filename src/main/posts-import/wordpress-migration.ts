@@ -13,6 +13,7 @@ import {
   MAX_MIGRATION_ITEMS,
   MAX_MIGRATION_MISSING,
   MAX_MIGRATION_REASON,
+  MAX_MIGRATION_TITLE,
   MAX_MIGRATION_SHORTCODES,
   MAX_MIGRATION_URLS,
   WORDPRESS_MIGRATION_BATCH,
@@ -98,21 +99,25 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   ) => {
     const from = p.oldPath ?? p.migration?.queryAddress;
     if (!from) return;
-    const lost = (reason?: string) => url({ kind, from, status: 'unmapped', target, ...(reason ? { reason } : {}) });
+    // Its title as it came, clipped as a reason is: what names it once the project no longer has it (#6100).
+    const title = (p.title ?? '').trim();
+    const named = title ? { title: title.length > MAX_MIGRATION_TITLE ? `${title.slice(0, MAX_MIGRATION_TITLE - 1)}…` : title } : {};
+    const keep = (row: WordpressMigrationUrl) => url({ ...row, ...named });
+    const lost = (reason?: string) => keep({ kind, from, status: 'unmapped', target, ...(reason ? { reason } : {}) });
     if (!p.oldPath) return lost(QUERY_REASON);
     if (p.lostAddress) return lost(p.lostReason);
     if (p.redirectFrom) {
       if (skipped) return lost(SKIPPED_REASON);
-      return url({ kind, from, status: 'redirect', target, to: p.route, ...(pending(p.redirectFrom) ? { pending: true } : {}) });
+      return keep({ kind, from, status: 'redirect', target, to: p.route, ...(pending(p.redirectFrom) ? { pending: true } : {}) });
     }
     const at = onWebsite(plan.mount, p.oldPath);
     if (at === null) return lost(outside(plan.mount));
     if (lower(at) === lower(p.route))
-      return url({ kind, from, status: 'matched', target, to: p.route, ...(pending(at) ? { pending: true } : {}) });
+      return keep({ kind, from, status: 'matched', target, to: p.route, ...(pending(at) ? { pending: true } : {}) });
     const was = redirects.get(lower(at));
-    if (was) return url({ kind, from, status: 'existing', target, to: typeof was.to === 'string' ? was.to : p.route });
+    if (was) return keep({ kind, from, status: 'existing', target, to: typeof was.to === 'string' ? was.to : p.route });
     if (kind === 'page' && 'pageId' in p && left.has(`${lower(at)}\n${p.pageId}`))
-      return url({ kind, from, status: 'existing', target, to: p.route });
+      return keep({ kind, from, status: 'existing', target, to: p.route });
     // WordPress's static front page, imported as a page of its own: its address stays with the Home page.
     if (at === '/') return lost(FRONT_REASON);
     // Let go of by the author, or by nothing the import could tell.

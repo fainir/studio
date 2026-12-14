@@ -42,6 +42,8 @@ export const MAX_MIGRATION_SHORTCODES = 20;
 export const MAX_MIGRATION_MISSING = 2000;
 /** The longest reason an address row gives for not being kept. */
 export const MAX_MIGRATION_REASON = 500;
+/** The longest title an address row keeps of the item it was found for. */
+export const MAX_MIGRATION_TITLE = 500;
 
 /** What an imported post or page became: an entry of a collection, or a page of the site. */
 export type MigrationItemTarget = { kind: 'entry'; collectionId: string; entryId: string } | { kind: 'page'; pageId: string };
@@ -104,6 +106,11 @@ export interface WordpressMigrationUrl {
   pending?: true;
   /** Why it can't be kept, in the review's words. */
   reason?: string;
+  /**
+   * The title of the post or page it was found for, as the import brought it: what names that item once the project no
+   * longer has it (#6100).
+   */
+  title?: string;
 }
 
 /** One import's evidence. */
@@ -196,7 +203,8 @@ export const WORDPRESS_MIGRATION_URL = z
     target: URL_TARGET.optional(),
     to: z.string().min(1).max(4096).optional(),
     pending: z.literal(true).optional(),
-    reason: z.string().min(1).max(MAX_MIGRATION_REASON).optional()
+    reason: z.string().min(1).max(MAX_MIGRATION_REASON).optional(),
+    title: z.string().min(1).max(MAX_MIGRATION_TITLE).optional()
   })
   .strict()
   .refine((u) => u.status !== 'unmapped' || !u.pending, 'An address that is not kept waits for nothing.')

@@ -228,7 +228,15 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
           id: 'wm_test0003',
           importedAt: '2026-12-01T10:00:00.000Z',
           items: [],
-          urls: [{ kind: 'page', from: '/inscriptions/', status: 'matched', target: { kind: 'page', pageId: 'pg_inscript1' } }]
+          urls: [
+            {
+              kind: 'page',
+              from: '/inscriptions/',
+              status: 'matched',
+              target: { kind: 'page', pageId: 'pg_inscript1' },
+              title: 'Inscriptions'
+            }
+          ]
         }
       } as EditOperation
     );
@@ -244,6 +252,12 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     expect(row).toContain('Pricing is at this address now.');
     expect(row).toContain('It was imported for Inscriptions, now at /places/.');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-replaced.png` });
+
+    // Deleted, it is still named by the title its import recorded.
+    await page.evaluate(`window.__edit(${json(run(taken, { type: 'page.remove', pageId: 'pg_inscript1' }))}, 2)`);
+    await expect
+      .poll(() => card().locator('.health-row').textContent())
+      .toContain('It was imported for Inscriptions, a page that is no longer in the project.');
   });
 
   it('is dismissed in one change, with its Undo in the footer, and its link in Redirects goes with it', async () => {

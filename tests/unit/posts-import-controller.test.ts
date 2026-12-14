@@ -1703,17 +1703,26 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
         from: '/2019/03/winter-workshop/',
         status: 'redirect',
         target: entry('Winter workshop & tasting'),
-        to: '/blog/winter-workshop/'
+        to: '/blog/winter-workshop/',
+        title: 'Winter workshop & tasting'
       },
-      { kind: 'post', from: '/2019/04/spring-menu/', status: 'redirect', target: entry('Spring menu'), to: '/blog/spring-menu/' },
+      {
+        kind: 'post',
+        from: '/2019/04/spring-menu/',
+        status: 'redirect',
+        target: entry('Spring menu'),
+        to: '/blog/spring-menu/',
+        title: 'Spring menu'
+      },
       {
         kind: 'post',
         from: '/?p=14',
         status: 'unmapped',
         target: entry('Summer plans'),
-        reason: 'an address with a query can’t be an address of the website'
+        reason: 'an address with a query can’t be an address of the website',
+        title: 'Summer plans'
       },
-      { kind: 'page', from: '/about/', status: 'matched', target: about, to: '/about/' },
+      { kind: 'page', from: '/about/', status: 'matched', target: about, to: '/about/', title: 'About us' },
       ...[
         ['category', '/category/news/', 'categories', 'news'],
         ['category', '/category/workshops/', 'categories', 'workshops'],
@@ -1785,7 +1794,8 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
       from: '/workshops/winter/',
       status: 'unmapped',
       target: { kind: 'entry', collectionId: 'posts', entryId: winter },
-      reason: 'the post or page already here was left as it is, so its address at the source now is not kept'
+      reason: 'the post or page already here was left as it is, so its address at the source now is not kept',
+      title: 'Winter workshop & tasting'
     });
     // Updating them instead sends that address on, and names every post it updated.
     expect(await c.commitPostImport((await review(c, join(dir, 'later.xml'))).id, key(), false, 'update')).toMatchObject({
@@ -1802,7 +1812,8 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
       from: '/workshops/winter/',
       status: 'redirect',
       target: { kind: 'entry', collectionId: 'posts', entryId: winter },
-      to: '/blog/winter-workshop/'
+      to: '/blog/winter-workshop/',
+      title: 'Winter workshop & tasting'
     });
     // Its ID is its own: no two batches share one.
     expect(new Set(doc.batches.map((b) => b.id)).size).toBe(3);

@@ -114,7 +114,14 @@ describe('migrationParity', () => {
       } as EditOperation);
     const inscriptions = (s: ProjectState) =>
       forItem(run(s, { type: 'page.create', pageId: 'pg_inscript1', title: 'Inscriptions', route: '/inscriptions/' }), [
-        { kind: 'page', from: '/inscriptions/', status: 'matched', target: { kind: 'page', pageId: 'pg_inscript1' }, to: '/inscriptions/' }
+        {
+          kind: 'page',
+          from: '/inscriptions/',
+          status: 'matched',
+          target: { kind: 'page', pageId: 'pg_inscript1' },
+          to: '/inscriptions/',
+          title: 'Inscriptions'
+        }
       ]);
 
     it('stays clean for the item itself, renamed with its redirect or retitled', () => {
@@ -146,14 +153,18 @@ describe('migrationParity', () => {
       });
       const parity = migrationParity(taken)!;
       expect([parity.counts.matched, parity.counts.unmapped, parity.replaced]).toEqual([1, 0, 1]);
-      // Deleted, nothing says where it went.
+      // Deleted, it is named by the title the import recorded, which outlasts it; a record without one names its kind.
       const gone = run(taken, { type: 'page.remove', pageId: 'pg_inscript1' });
       expect(rowOf(gone, '/inscriptions/')).toEqual({
         outcome: 'matched',
         to: '/inscriptions/',
         title: 'Pricing',
-        expected: { item: 'page', gone: true }
+        expected: { item: 'page', gone: true, title: 'Inscriptions' }
       });
+      const untitled = forItem(run(site(), { type: 'page.update', pageId: 'pg_pricing01', route: '/old-about/' }), [
+        { kind: 'page', from: '/old-about/', status: 'matched', target: { kind: 'page', pageId: 'pg_removed01' }, to: '/old-about/' }
+      ]);
+      expect(rowOf(untitled, '/old-about/')?.expected).toEqual({ item: 'page', gone: true });
     });
 
     it('flags a query sent to the home page in place of the draft post it named, and publishes nothing', () => {
