@@ -582,9 +582,15 @@ describe('a mode for the dark palette', () => {
     // A color with no Dark value keeps its light one there, and says why.
     expect(idOf(r, 'color/no-dark')).toBe('color.custom-no-dark');
     expect(r.styles.darkOverrides?.['color.custom-no-dark']).toBeUndefined();
-    expect(reason(r, 'color/no-dark (Dark)')).toBe('It has no value in the Dark mode.');
+    // Said by the variable's name, the mode it lacks and the style it came in as, so a review shows the gap in place.
+    expect(r.skipped.find((x) => x.path === 'color/no-dark')).toEqual({
+      path: 'color/no-dark',
+      mode: 'Dark',
+      id: 'color.custom-no-dark',
+      reason: 'It has no value in the Dark mode.'
+    });
     // Only colors have dark values, and only they are read in the dark mode: sizes and fonts say nothing there.
-    expect(r.skipped.filter((x) => x.path.endsWith('(Dark)')).map((x) => x.path)).toEqual(['color/no-dark (Dark)']);
+    expect(r.skipped.filter((x) => x.mode).map((x) => x.path)).toEqual(['color/no-dark']);
     expect(Object.keys(r.styles.darkOverrides ?? {}).every((id) => id.startsWith('color.'))).toBe(true);
     // The whole passes the saved-styles reader as it is.
     expect(readPresetStyles(r.styles)).toEqual(r.styles);
@@ -643,7 +649,9 @@ describe('a mode for the dark palette', () => {
     const r = read(file, { collectionId: THEME, darkModeId: DARK });
     expect(r.styles.colorSchemeMode).toBeUndefined();
     expect(r.styles.darkOverrides).toBeUndefined();
-    expect(reason(r, 'color/brand (Dark)')).toMatch(/Figma library that this export doesn’t include/);
+    expect(r.skipped.find((x) => x.path === 'color/brand' && x.mode === 'Dark')?.reason).toMatch(
+      /Figma library that this export doesn’t include/
+    );
   });
 });
 

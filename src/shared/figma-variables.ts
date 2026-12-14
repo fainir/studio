@@ -625,15 +625,16 @@ export function importFigmaVariables(
   for (const m of out.mapped) {
     if (m.group !== 'color') continue;
     const v = model.variables.get(m.sourceId)!;
-    const path = `${v.name} (${dark.name})`;
+    // Its light value came in: only the dark one is left out, said of the style it came in as.
+    const at = { path: v.name, mode: dark.name, id: m.id };
     const e = entryOf(v, model, resolveDark);
     const value = 'reason' in e ? { ok: false as const, reason: e.reason } : dtcgColor(e.value);
     if (!value.ok) {
-      out.skipped.push({ path, reason: value.reason });
+      out.skipped.push({ ...at, reason: value.reason });
       continue;
     }
     if (++n > MAX_DARK) {
-      out.skipped.push({ path, reason: `A dark palette takes at most ${MAX_DARK} colors from one import.` });
+      out.skipped.push({ ...at, reason: `A dark palette takes at most ${MAX_DARK} colors from one import.` });
       continue;
     }
     darkOverrides[m.id] = value.value;

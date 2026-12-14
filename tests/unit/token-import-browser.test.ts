@@ -135,7 +135,7 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
 
   const dialog = () => page.getByTestId('token-import');
   const collection = () => page.getByRole('combobox', { name: 'Collection', exact: true });
-  const mode = () => page.getByRole('combobox', { name: 'Mode', exact: true });
+  const mode = () => page.getByRole('combobox', { name: 'Main palette', exact: true });
   const dark = () => page.getByRole('combobox', { name: 'Dark palette', exact: true });
   const apply = () => page.locator('[data-token-import-apply]');
   const open = async () => {
@@ -168,17 +168,21 @@ describe.skipIf(!browserInstalled)('Importing Figma variables from Site styles (
     await page.locator('[data-preset-change="dark:color.brand"]').waitFor();
     expect(await page.locator('[data-preset-change="light:color.brand"]').innerText()).toContain('#0066cc');
     expect(await page.locator('[data-preset-change="dark:color.brand"]').innerText()).toContain('#6699ff');
-    expect(await page.locator('[data-preset-setting="scheme"]').innerText()).toContain('A dark palette that follows the device');
-    // What it left out, by the variable's name, the library variable the export lacks said plainly.
-    expect(await page.locator('[data-token-import-skipped="color/library-ink"]').innerText()).toContain(
+    // The review opens on what the import comes to, the new palette included, and the color with no dark value.
+    expect(await page.locator('[data-preset-headline]').innerText()).toContain('the site gains a dark palette that follows the device');
+    expect(await page.locator('[data-preset-missing-dark]').innerText()).toContain('No dark uses its main color in the dark palette.');
+    // Each color once, its dark value beside its main one, the gap marked in its row.
+    expect(await page.locator('[data-preset-color="color.custom-no-dark"]').innerText()).toContain('No dark value');
+    // What it left out, by the variable's name, the library variable the export lacks said plainly; counted so the
+    // file line and the fold add up (11 brought in, 9 left out, of 20), the missing dark value said apart.
+    expect(await page.locator('[data-left-out="color/library-ink"]').textContent()).toContain(
       'It follows a variable from a Figma library that this export doesn’t include'
     );
-    expect(await page.locator('[data-token-import-skipped="color/no-dark (Dark)"]').innerText()).toContain(
-      'It has no value in the Dark mode.'
+    expect(await page.locator('[data-left-out="color/no-dark (Dark)"]').textContent()).toContain('It has no value in the Dark mode.');
+    expect(await page.getByTestId('token-import-review-left-out').locator('summary').innerText()).toMatch(
+      /Left out\s*9\s*plus 1 color without a dark value/
     );
-    expect(await page.locator('[data-token-import-summary]').textContent()).toBe(
-      'variables.json: 20 variables read, 11 of them for Site styles.'
-    );
+    expect(await page.locator('[data-token-import-summary]').textContent()).toBe('variables.json, 20 variables read, 11 brought in');
 
     await apply().click();
     await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);

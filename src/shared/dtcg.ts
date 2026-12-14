@@ -34,6 +34,12 @@ const TOKEN_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/;
 export interface DtcgSkip {
   path: string;
   reason: string;
+  /**
+   * Set when only its value in one mode was left out (a Figma variable with no value in the mode picked for the dark
+   * palette): that mode's name, and the style the rest of it came in as.
+   */
+  mode?: string;
+  id?: string;
 }
 
 /** A token of the file that comes in: the style it sets or adds. */
@@ -863,7 +869,7 @@ function readDark(dark: { text: string; mode: 'system' | 'toggle' }, mapped: rea
     }
     const to = light.get(c.token.path);
     if (!to) {
-      skipped.push({ path: c.token.path, reason: 'The light file has no color at this path to give a dark color to.' });
+      skipped.push({ path: c.token.path, reason: 'The light file has no color at this path.' });
       continue;
     }
     if (seen.has(to.id) || !storable(to.id, 'color', c.value, to.theme)) {
