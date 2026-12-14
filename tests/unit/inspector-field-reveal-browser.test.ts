@@ -28,7 +28,10 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('dock-panel-inspect')).render(h(Inspector)));",
   'window.__go = (dest) => openEditorDestination(dest);',
   'window.__page = () => useStore.getState().pageId;',
-  'window.__asked = () => !!useStore.getState().inspectorFocus;'
+  'window.__asked = () => !!useStore.getState().inspectorFocus;',
+  "document.addEventListener('focusin', (e) => (window.__landedAt = e.target.closest('.panel-body')?.scrollTop));",
+  // A list item picked on the page, which the Inspector opens its list on (store revealedItem).
+  'window.__hold = (ref, list, itemId) => useStore.setState({ revealedItem: { ref, list, itemId } });'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -101,6 +104,13 @@ describe.skipIf(!browserInstalled)('Go to field, in the Inspector (#5884)', { ti
     ...more
   });
 
+  /** The ids of a placement's list rows: its own, else those its design starts with. */
+  const itemsOf = (at: ReturnType<typeof placed>, prop: string) => {
+    const schema = state.components[at.node.definitionId].properties[prop];
+    const items = at.node.props[prop] ?? (schema.type === 'list' ? schema.default : []);
+    return (items as Array<{ id: string }>).map((it) => it.id);
+  };
+
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
   }, 180_000);
@@ -129,7 +139,20 @@ describe.skipIf(!browserInstalled)('Go to field, in the Inspector (#5884)', { ti
     await page.locator('#dock-panel-inspect .panel-body').waitFor();
   };
 
-  type Landing = { label: string; labelShown: boolean; lineShown: boolean; scrolled: number; ringed: boolean };
+  type Landing = {
+    label: string;
+    labelShown: boolean;
+    lineShown: boolean;
+    scrolled: number;
+    /** How far the Inspector was scrolled as the field took focus. */
+    landedAt: number;
+    ringed: boolean;
+    /** The control with focus, by its tag and class, and the list row it is in. */
+    control: string;
+    row: string | null;
+    /** Whether the field is taller than what shows of the Inspector. */
+    tall: boolean;
+  };
   /** Once the Inspector is at rest: what shows of the field with focus, clear of the header and row head stuck over it. */
   const look = () =>
     page.evaluate<Landing>(`(async () => {
@@ -146,6 +169,7 @@ describe.skipIf(!browserInstalled)('Go to field, in the Inspector (#5884)', { ti
       const from = Math.max(body.querySelector('.insp-head').getBoundingClientRect().bottom, row?.getBoundingClientRect().bottom ?? 0);
       const to = body.getBoundingClientRect().bottom;
       const shows = (a, b) => a >= from && b <= to;
+      const field = document.querySelector('.field-located')?.getBoundingClientRect();
       const l = label?.getBoundingClientRect();
       const c = control.getBoundingClientRect();
       return {
@@ -153,7 +177,11 @@ describe.skipIf(!browserInstalled)('Go to field, in the Inspector (#5884)', { ti
         labelShown: !!l && shows(l.top, l.bottom),
         lineShown: shows(c.top, Math.min(c.bottom, c.top + 30)),
         scrolled: body.scrollTop,
-        ringed
+        landedAt: window.__landedAt,
+        ringed,
+        control: control.tagName + '.' + control.className,
+        row: control.closest('.list-editor-body')?.id ?? null,
+        tall: !!field && field.height > to - from
       };
     })()`);
   /** Go to a field, and wait for it to take focus. Nothing is typed, clicked or scrolled. */
@@ -166,12 +194,13 @@ describe.skipIf(!browserInstalled)('Go to field, in the Inspector (#5884)', { ti
     return look();
   };
 
+  const shown = { labelShown: true, lineShown: true, ringed: true };
+
   for (const height of [776, 420])
     it(`shows the field with its label, then another page's, in an Inspector ${height}px tall`, async () => {
       await open(height);
       const hero = placed('hero.split', true);
       const media = placed('content.media', false);
-      const shown = { labelShown: true, lineShown: true, ringed: true };
       expect(await page.evaluate('window.__page()')).toBe(hero.owner.id);
       // The lowest text field of a placement on another page.
       const away = await go(field(media, 'linkLabel'));
@@ -183,26 +212,53 @@ describe.skipIf(!browserInstalled)('Go to field, in the Inspector (#5884)', { ti
       expect(await page.evaluate('window.__page()')).toBe(hero.owner.id);
       expect(back).toMatchObject(shown);
       expect(back.scrolled).toBeGreaterThan(0);
-      // On the element already: up to a field above, and to one taller than a short Inspector has room for, whose label
-      // and first control show.
+      // On the element already: up to a field above, and down again.
       expect(await go(field(hero, 'eyebrow'))).toMatchObject(shown);
-      expect(await go(field(hero, 'image'))).toMatchObject(shown);
       expect(await go(field(hero, 'secondaryLabel'))).toMatchObject(shown);
-      // A list row's field, clear of the row's own head as well; and an image's description, at the foot of its block.
-      const points = state.components[media.node.definitionId].properties.points;
-      const items = (media.node.props.points ?? (points.type === 'list' ? points.default : [])) as Array<{ id: string }>;
-      const item = field(media, 'points', { itemId: items.at(-1)!.id, field: 'text' });
-      expect(await go(item)).toMatchObject(shown);
-      expect(await go(field(hero, 'image', { control: 'alt' }))).toMatchObject({ lineShown: true, ringed: true });
+      // A list row's field, clear of the row's own head as well; and formatted text, in its words.
+      const point = itemsOf(media, 'points').at(-1)!;
+      expect(await go(field(media, 'points', { itemId: point, field: 'text' }))).toMatchObject({ ...shown, row: `list-item-${point}` });
+      expect(await go(field(media, 'body', { control: 'text' }))).toMatchObject({
+        lineShown: true,
+        ringed: true,
+        control: expect.stringContaining('TEXTAREA')
+      });
     });
 
-  it('has the field in place before the first key is typed into it', async () => {
+  it('shows a field taller than the Inspector from its label down', async () => {
+    await open(280);
+    const hero = placed('hero.split', true);
+    await go(field(placed('content.media', false), 'heading'));
+    // The picture's block: its title and picker, then its description, which a finding about the description goes to.
+    expect(await go(field(hero, 'image'))).toMatchObject({ ...shown, tall: true, control: expect.stringContaining('BUTTON') });
+    expect(await go(field(hero, 'image', { control: 'alt' }))).toMatchObject({
+      ...shown,
+      tall: true,
+      control: expect.stringContaining('insp-alt')
+    });
+  });
+
+  it('stays on the field of a list row the page was holding open', async () => {
+    await open(330);
+    const team = placed('team.grid', false);
+    const person = itemsOf(team, 'people').at(-1)!;
+    const ref = { owner: team.owner, instancePath: [], nodeId: team.nodeId };
+    await page.evaluate(`window.__hold(${json(ref)}, 'people', ${json(person)})`);
+    const landed = await go(field(team, 'people', { itemId: person, field: 'bio' }));
+    expect(landed).toMatchObject({ ...shown, row: `list-item-${person}` });
+    // The row's own scroll, for an item picked on the page, does not move the Inspector again after it.
+    expect(landed.landedAt).toBe(landed.scrolled);
+  });
+
+  it('has the field in place as it takes focus, before the first key is typed into it', async () => {
     await open(776);
     const hero = placed('hero.split', true);
     await go(field(placed('content.media', false), 'heading'));
-    await ask(field(hero, 'secondaryLabel'));
-    await page.keyboard.type('ROOMY ', { delay: 30 });
-    await expect.poll(() => look()).toMatchObject({ labelShown: true, lineShown: true });
+    const landed = await go(field(hero, 'secondaryLabel'));
+    expect(landed).toMatchObject(shown);
+    expect(landed.landedAt).toBe(landed.scrolled);
+    await page.keyboard.type('ROOMY ');
+    expect(await look()).toMatchObject({ labelShown: true, lineShown: true, scrolled: landed.scrolled });
     expect(await page.evaluate('document.activeElement.value')).toContain('ROOMY');
   });
 });

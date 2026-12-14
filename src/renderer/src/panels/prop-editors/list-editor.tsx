@@ -194,8 +194,9 @@ export function ListEditor({
   const labelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   // The row opened on is brought into view (#4045): the author clicked that item on the page, or one of its parts,
-  // and it may sit far below the section's own fields.
-  const openedOn = useRef(open);
+  // and it may sit far below the section's own fields. Not when shown for a jump to a field of it ("Go to field"): that
+  // brings the field itself into view, which the row's own scroll would move again after it.
+  const openedOn = useRef(openItem ? null : open);
   useEffect(() => {
     const id = openedOn.current;
     if (!id) return;
