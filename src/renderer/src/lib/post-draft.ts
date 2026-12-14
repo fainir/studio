@@ -409,12 +409,51 @@ let writerTyping: (() => boolean) | null = null;
 export function setWriterHistory(run: (action: 'undo' | 'redo', repeat?: boolean) => void, typing?: () => boolean): () => void {
   writerHistory = run;
   writerTyping = typing ?? null;
+  // A writer starts with nothing of its own to take back.
+  setWriterShownStep(null);
   return () => {
     if (writerHistory === run) {
       writerHistory = null;
       writerTyping = null;
+      setWriterShownStep(null);
     }
   };
+}
+
+/**
+ * The writer's own step of what its text shows but the post does not keep (#6301): a table with nothing typed in it
+ * yet is no change of the post's text, so no step of the project's History, and the writer's Undo takes it back first
+ * while it `stands`, that is while no step of the project's has been taken since it was. Named as Undo names it.
+ */
+export interface WriterShownStep {
+  label: string;
+  stands: () => boolean;
+}
+let shownStep: WriterShownStep | null = null;
+const shownWatchers = new Set<() => void>();
+
+/** The writer in front says what its Undo takes back before the project's; null while there is none. */
+export function setWriterShownStep(step: WriterShownStep | null): void {
+  if (shownStep === step) return;
+  shownStep = step;
+  for (const w of shownWatchers) w();
+}
+
+/** The writer's step its Undo takes before the project's (useSyncExternalStore's snapshot): ask it whether it stands. */
+export const writerShownStep = (): WriterShownStep | null => shownStep;
+
+/** Hear when the writer's step its Undo takes first changes; returns the stop. */
+export function watchWriterShownStep(watch: () => void): () => void {
+  shownWatchers.add(watch);
+  return () => void shownWatchers.delete(watch);
+}
+
+/**
+ * Undo from anywhere in the editor (a key pressed on the writer's toolbar, the Edit menu): the writer's while its step
+ * of what its text shows stands, being newer than anything of the project's. False when it has none.
+ */
+export function runWriterShownUndo(repeat = false): boolean {
+  return !!shownStep?.stands() && runWriterHistory('undo', repeat);
 }
 
 /** Whether the open writer's text has typing its Undo would save first (so Undo has something to undo). */

@@ -1,5 +1,5 @@
 import './Toolbar.css';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   BookmarkPlus,
   Check,
@@ -103,7 +103,7 @@ import { useToolbarChrome } from '../lib/window-chrome';
 import { closeProject, goToRefused } from '../lib/leave';
 import { runPhase, saveFailureNotice, settledState } from '../lib/savestate';
 import { listedCollection, postShown } from '../lib/posts';
-import { runWriterHistory, writerHasTyping } from '../lib/post-draft';
+import { runWriterHistory, watchWriterShownStep, writerHasTyping, writerShownStep } from '../lib/post-draft';
 import { hasDraft, PAGE_ADD_DRAFT } from '../lib/pending';
 import { historyKeyRepeat } from '../lib/history';
 import { entryNoun, isArticleCollection } from '@shared/content';
@@ -242,6 +242,8 @@ export function Toolbar() {
   const drafting = useStore((s) => s.drafting > 0);
   // Read each time the drafts change (the counts above): whether the writer's text has typing not saved yet.
   const writerTyped = useStore((s) => s.drafting) > 0 && writerHasTyping();
+  // What the writer's text shows and its post does not keep (an empty table), which its Undo and Redo take first (#6301).
+  const writerShown = useSyncExternalStore(watchWriterShownStep, writerShownStep, writerShownStep);
   // The only draft is a titled Add page form, which clicking away keeps open rather than creates (PagesPanel): the
   // status says so instead of promising that clicking away saves it.
   const pageAddPending = useStore((s) => s.drafting) === 1 && hasDraft(PAGE_ADD_DRAFT);
@@ -689,9 +691,18 @@ export function Toolbar() {
     (writing && runWriterHistory(action, repeat)) || projectHistory(action, repeat);
   // Typing not saved yet is what Undo takes back first, and saving it ends what Redo could bring back.
   const typed = writing && writerTyped;
-  const canUndo = snap.history.canUndo || typed;
+  // A step of what the writer's text shows (an empty table), while it is newer than anything of the project's: its Undo
+  // goes first.
+  const shownUndo = writing && !typed && writerShown?.stands() ? writerShown.label : null;
+  const canUndo = snap.history.canUndo || typed || !!shownUndo;
   const canRedo = snap.history.canRedo && !typed;
-  const undoName = typed ? 'Undo typing' : snap.history.undoLabel ? `Undo ${snap.history.undoLabel}` : 'Undo';
+  const undoName = typed
+    ? 'Undo typing'
+    : shownUndo
+      ? `Undo ${shownUndo}`
+      : snap.history.undoLabel
+        ? `Undo ${snap.history.undoLabel}`
+        : 'Undo';
   const redoName = snap.history.redoLabel ? `Redo ${snap.history.redoLabel}` : 'Redo';
   const shown =
     workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, post, postPreviewAt, listed, contentIndex) : null;

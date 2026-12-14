@@ -1,8 +1,9 @@
 /**
  * Undo pressed in the post writer, and Undo presses waiting their turn while the writer saves (#4058). The writer's
  * own save of the typing an Undo takes back first never drops that Undo; a save the author starts some other way
- * (Replace saved text) is a change started, and drops the presses made before it. The real writer and store run in a
- * real browser, over a stand-in for the preload bridge whose Undo waits for the test.
+ * (Replace saved text) is a change started, and drops the presses made before it. A table with nothing typed in it is
+ * no change of the post's text, and Undo takes it away before reaching anything of the project's (#6301). The real
+ * writer and store run in a real browser, over a stand-in for the preload bridge whose Undo waits for the test.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -24,7 +25,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore, projectHistory, noteInput } from ${src('renderer/src/store')};`,
-  `import { runWriterHistory } from ${src('renderer/src/lib/post-draft')};`,
+  `import { runWriterHistory, writerShownStep } from ${src('renderer/src/lib/post-draft')};`,
   `import { hasDraft } from ${src('renderer/src/lib/pending')};`,
   `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
@@ -59,6 +60,9 @@ const ENTRY = [
   '  else await new Promise((r) => setTimeout(r, 30));',
   '  const s = useStore.getState().snapshot;',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== s.revision) return { ok: false, revision: s.revision, error: { code: 'STALE_REVISION', message: 'Stale' } };",
+  // An edit that changes nothing is no step of History, as main has it.
+  '  const same = applyOperations(s.state, batch.operations);',
+  '  if (JSON.stringify(same.state) === JSON.stringify(s.state)) return { ok: true, revision: s.revision, results: same.results };',
   '  const { revision, results } = land(batch.operations);',
   "  return { ok: true, revision, results, entryId: 'h' + revision };",
   '};',
@@ -67,9 +71,15 @@ const ENTRY = [
   '  snapshot: () => useStore.getState().snapshot,',
   "  body: () => (useStore.getState().snapshot.state.collections.posts.entries.en_one.body ?? []).map((b) => (b.spans ?? []).map((x) => x.text).join('')).join('\\n'),",
   "  drafted: () => hasDraft('post-text:en_one'),",
+  // The post's blocks by type, a table's words after it.
+  "  blocks: () => (useStore.getState().snapshot.state.collections.posts.entries.en_one.body ?? []).map((b) => b.type === 'table' ? 'table(' + b.rows.flat().map((c) => c.map((x) => x.text).join('')).join('|') + ')' : b.type).join(','),",
+  // What the app's Undo takes back first, while it stands.
+  '  shown: () => { const s = writerShownStep(); return s && s.stands() ? s.label : null; },',
   '  press: (action) => runWriterHistory(action),',
   '  storePress: (action) => projectHistory(action),',
   '  undos: () => window.undos.length,',
+  // The site's settings changed elsewhere in the editor: a step of the project's own.
+  "  changeSite: () => land([{ type: 'site.update', baseUrl: 'https://haven.example.test' }]),",
   '  edits: () => window.edits,',
   '  sent: () => window.sent,',
   '  hold: (on) => (window.held = on),',
@@ -243,6 +253,93 @@ describe.skipIf(!browserInstalled)('Undo pressed while the post writer saves (#4
     await expect.poll(() => so('body')).toBe('The first post. More.');
     await page.waitForTimeout(150);
     expect(await undos()).toBe(0);
+  });
+
+  /** Post 1 open, with an empty table put in after its line from the toolbar, the caret in its first cell. */
+  async function tabled() {
+    await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), start as unknown);
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('End');
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await expect.poll(() => page.locator('#writer .post-body table').count()).toBe(1);
+    // Its save changes nothing of the post: no step of History.
+    await expect.poll(() => so<boolean>('drafted')).toBe(false);
+  }
+  const tables = () => page.locator('#writer .post-body table').count();
+
+  it('takes an empty table away with Undo, before anything of the project’s (#6301)', async () => {
+    await tabled();
+    expect(await so('shown')).toBe('Insert table');
+    const edits = await so<number>('edits');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(tables).toBe(0);
+    await page.waitForTimeout(150);
+    expect(await undos()).toBe(0);
+    expect(await so('blocks')).toBe('p');
+    expect(await so<number>('edits')).toBe(edits);
+    expect(await so('shown')).toBe(null);
+    // Nothing of the writer's left to take back: the next Undo is the project's.
+    await so('press', 'undo');
+    await expect.poll(undos).toBe(1);
+  });
+
+  it('puts the caret back where the table was put in once Undo takes it away (#6301)', async () => {
+    await page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), start as unknown);
+    await page.locator('#writer .post-body p').first().click();
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await expect.poll(tables).toBe(1);
+    await expect.poll(() => so<boolean>('drafted')).toBe(false);
+    // The header's Undo runs as the keys do.
+    await so('press', 'undo');
+    await expect.poll(tables).toBe(0);
+    await page.keyboard.type('X');
+    await expect.poll(() => so('body')).toBe('The fXirst post.');
+  });
+
+  it('takes a change saved after the table first, then the table (#6301)', async () => {
+    await tabled();
+    await so('changeSite');
+    expect(await so('shown')).toBe(null);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(undos).toBe(1);
+    expect(await tables()).toBe(1);
+    // That Undo shows: the table is the newest change again, and the next Undo takes it.
+    await so('step');
+    await expect.poll(() => so('shown')).toBe('Insert table');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(tables).toBe(0);
+    await page.waitForTimeout(150);
+    expect(await undos()).toBe(1);
+  });
+
+  it('keeps the table next once Undo has gone back past where it was put in (#6301)', async () => {
+    await tabled();
+    await so('changeSite');
+    // Two Undos of the project's, as presses queued while the first was on its way are sent: the site, then the step
+    // before the table.
+    await so('storePress', 'undo');
+    await so('step');
+    await so('storePress', 'undo');
+    await expect.poll(undos).toBe(2);
+    await so('step');
+    await expect.poll(() => so('shown')).toBe('Insert table');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(tables).toBe(0);
+    await page.waitForTimeout(150);
+    expect(await undos()).toBe(2);
+  });
+
+  it('saves words typed in a new table as a step, which Undo takes back from the project (#6301)', async () => {
+    await tabled();
+    await page.keyboard.type('Price');
+    expect(await so('shown')).toBe(null);
+    await expect.poll(() => so('blocks')).toBe('p,table(Price||)');
+    await expect.poll(() => so<boolean>('drafted')).toBe(false);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(undos).toBe(1);
+    expect(await tables()).toBe(1);
   });
 
   it('drops the Undo waiting its turn once Replace saved text starts the author’s save', async () => {

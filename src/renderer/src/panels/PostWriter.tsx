@@ -186,7 +186,15 @@ import { libraryAlt } from '@shared/asset-alt';
 import { isImeComposing } from '../lib/ime';
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, registerUnsent, trackApply, type ApplyOutcome } from '../lib/pending';
-import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
+import {
+  PostDraft,
+  setOpenWriter,
+  setWriterHistory,
+  setWriterShownStep,
+  type DraftProblem,
+  type WriterShownStep,
+  type DraftSaveOutcome
+} from '../lib/post-draft';
 import { perfOn, perfWork } from '../lib/perf';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
@@ -1039,6 +1047,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const unreadable = articleProblem(entry.body);
   /** The text the writer and the project last agreed on: what it showed from the project, or what it saved. */
   const agreed = useRef<RichText>(Array.isArray(entry.body) ? entry.body : []);
+  /** The revision the writer's latest save of its text landed at. */
+  const savedAt = useRef<number | null>(null);
   /** The writer's own text saves, each a change started (it drops Undo and Redo presses waiting): an Undo pressed here
    *  saves the typing first, and that save is no reason to drop the press itself (#4058). */
   const ownSaves = useRef(0);
@@ -1223,8 +1233,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             )
           );
           const o = await outcome;
-          await committed.catch(() => undefined);
+          const landed = (await committed.catch(() => undefined)) as { ok?: boolean; revision?: number } | null | undefined;
           if (o.kind === 'applied') agreed.current = body;
+          // Where the project's History is once this save shows (see shownStep).
+          if (landed?.ok && typeof landed.revision === 'number') savedAt.current = landed.revision;
           return draftOutcome(o);
         },
         // Every key tells the draft is unsaved: only a change of what it says draws the writer again.
@@ -1350,6 +1362,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const stopMarkingBlank = watchBlankArticle(el);
     return () => {
       stopMarkingBlank();
+      shownStepRef.current.end();
       el.removeEventListener('beforeinput', onBeforeInput);
     };
   }, [bodyOn]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1360,6 +1373,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const focused = el.contains(document.activeElement) || document.activeElement === el;
     const caret = caretAfterHistory.current ?? (focused ? caretIn(el) : null);
     caretAfterHistory.current = null;
+    endShown();
     renderArticle(el, entry.body, state, devUrl);
     agreed.current = entry.body;
     if (focused) placeCaret(el, caret);
@@ -1448,6 +1462,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // away (and perhaps shown again) never starts after it (#700).
   const putAway = useRef(0);
   useEffect(() => {
+    // Put away, its step of what its text shows is not what the app's Undo takes; shown again, it is once more.
+    shownStepRef.current.publish();
     if (!hidden) return;
     putAway.current++;
     void handBackLive().then(() => draft.flush());
@@ -1642,6 +1658,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // being left) is never what the press takes back (#4058).
     if (draft.changes !== typed || elsewhere() !== before) return;
     draft.newStep();
+    // What the text shows and the post does not keep (an empty table, #6301) is taken back here while it is the newest
+    // change, before anything of the project's.
+    if (action === 'undo' && shownStepRef.current.take()) return void (caretAfterHistory.current = null);
     projectHistory(action, repeat);
   }
 
@@ -1649,7 +1668,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * Run a formatting command where the caret is: one undo step of its own, between the typing before it and the typing
    * after it.
    */
-  const command = (run: () => void) => {
+  const command = (run: () => void, label = 'Change formatting') => {
     const el = root.current;
     // A deleted entry's text is only kept to copy, and read-only text (synced, held, a guest's published entry) is only
     // read: nothing changes it.
@@ -1663,6 +1682,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     )
       return;
     if (!el.contains(document.getSelection()?.anchorNode ?? null)) el.focus();
+    const was = { html: el.innerHTML, caret: caretIn(el), text: keptText(el) };
     // The typing before it is saved with the command's own step, in one save (#2222).
     draft.checkpoint(false, false);
     endRetype();
@@ -1674,8 +1694,123 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       settleListStarts(el);
       draft.checkpoint(true);
     }
+    noteShown(el, was, label);
   };
   commandRef.current = command;
+
+  /**
+   * Formatting that changed what the text shows but not what the post keeps (#6301): a table with nothing typed in it,
+   * or an empty row Tab added to one, changes no word of the post, so its save is no step of the project's History, and
+   * an Undo that reached the project would take back some earlier change (the site's settings) and leave the table.
+   * Such a step is the writer's own: Undo takes it back first by showing the post's saved text again, which holds
+   * everything the writer shows that the post keeps, with the caret where it was before the first such command.
+   *
+   * It goes in History's order: it is the newest change only while the project's newest step is the one that was
+   * newest once the command's save settled (`after`), so a change saved since (the post's title, a field in Live) is
+   * undone first, and the table's step is next once it has been. Only while the text the writer shows still reads as
+   * the saved text, else the press is the project's and nothing shown is drawn over. Typing, a redraw of the text, or
+   * a change of the text that the post keeps ends it.
+   */
+  const shownStep = useRef<{
+    label: string;
+    caret: ArticleCaret | null;
+    /** The project's newest step once the command's save shows; until then, the revision that save landed at. */
+    after?: string;
+    at?: number;
+    published: WriterShownStep;
+  } | null>(null);
+  const hiddenNow = useRef(hidden);
+  hiddenNow.current = hidden;
+  /** The project's newest step in History: its entry's ID, '' with none. */
+  const newestStep = () => getState().snapshot?.history?.entries?.findLast((x) => x.applied)?.id ?? '';
+  /** Whether the step of what the text shows is the newest change: no project step has been taken since it was. */
+  const shownNewest = () => {
+    const step = shownStep.current;
+    if (!step) return false;
+    // The mark is taken once the project shows the command's save (which holds the typing before it).
+    if (step.after === undefined && step.at !== undefined && (getState().snapshot?.revision ?? -1) >= step.at) step.after = newestStep();
+    if (step.after === undefined) return true;
+    // No step of the project's taken since: one joined to that step, or steps undone back past it, leave it the newest.
+    const entries = getState().snapshot?.history?.entries ?? [];
+    return !entries.slice(entries.findIndex((x) => x.id === step.after) + 1).some((x) => x.applied);
+  };
+  /** Say what Undo takes first to the app's Undo, while the writer is in front. */
+  const publishShown = () => setWriterShownStep(hiddenNow.current ? null : (shownStep.current?.published ?? null));
+  const endShown = () => {
+    if (!shownStep.current) return;
+    shownStep.current = null;
+    publishShown();
+  };
+  /** The text as the post keeps it, read from what the writer shows: null when the post would not take it as it is. */
+  const keptText = (el: HTMLElement): RichText | null => {
+    const now = getState().snapshot?.state ?? state;
+    const held = postAt(now, post)?.body as RichText | undefined;
+    try {
+      return normalizeRichText(withoutUnheldLinks(readArticle(el, now), now, held), now, 'The post’s text', undefined, {
+        article: true,
+        held
+      });
+    } catch {
+      return null;
+    }
+  };
+  /** A command ran: a step of what the text shows when it changed only that, else the end of one before it. */
+  const noteShown = (el: HTMLElement, was: { html: string; caret: ArticleCaret | null; text: RichText | null }, label: string) => {
+    if (el.innerHTML === was.html) return;
+    const text = keptText(el);
+    if (!was.text || !text || !sameRichText(was.text, text)) return endShown();
+    // A step standing still goes on, from where its first command left the caret.
+    const step = {
+      label,
+      caret: shownNewest() ? (shownStep.current?.caret ?? was.caret) : was.caret,
+      after: undefined as string | undefined,
+      at: undefined as number | undefined,
+      published: { label, stands: () => shownNewest() }
+    };
+    shownStep.current = step;
+    publishShown();
+    // The typing before the command is saved with it, a step of the project's: the mark is taken once that shows. A
+    // save that changed nothing landed nowhere, and the project as it is now is the mark.
+    const saves = savedAt.current;
+    void draft.flush().then(() => {
+      if (shownStep.current !== step || draft.dirty) return;
+      if (savedAt.current !== saves) step.at = savedAt.current ?? undefined;
+      else step.after = newestStep();
+      shownNewest();
+    });
+  };
+  /** The post's saved text, when the step of what the text shows is the newest change and the text reads as it. */
+  const shownOver = () => {
+    const el = root.current;
+    const now = getState().snapshot?.state;
+    const body = now ? postAt(now, post)?.body : undefined;
+    if (!shownNewest() || !el || !now) return null;
+    const kept = Array.isArray(body) && !articleProblem(body) ? keptText(el) : null;
+    if (kept && sameRichText(kept, body as RichText)) return { el, now, body: body as RichText };
+    // The text shows something else than what is saved: drawing the saved text would lose it.
+    endShown();
+    return null;
+  };
+  /** Undo the step of what the text shows: the saved text shown again, the caret back. False when it isn't newest. */
+  const takeShown = (): boolean => {
+    const caret = shownStep.current?.caret ?? null;
+    const over = shownOver();
+    if (!over) return false;
+    endShown();
+    const { el, now, body } = over;
+    const focused = el.contains(document.activeElement) || document.activeElement === el;
+    renderArticle(el, body, now, devUrl);
+    agreed.current = body;
+    if (focused) placeCaret(el, caret);
+    return true;
+  };
+  // Read by history, which the app's Undo and Redo reach as it was first drawn.
+  const shownStepRef = useRef<{ take: () => boolean; end: () => void; publish: () => void }>({
+    take: () => false,
+    end: () => {},
+    publish: () => {}
+  });
+  shownStepRef.current = { take: takeShown, end: endShown, publish: publishShown };
   /**
    * The text changed under the author's hands. A character that completes Markdown within a line (`**bold**`, a link)
    * formats it, as a step of its own after the typing, so one Undo brings the characters back.
@@ -1683,6 +1818,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const onTyped = (e: InputEvent) => {
     const el = root.current;
     if (el) settleListStarts(el);
+    endShown();
     draft.input();
     if (!el || commanding.current || draft.isComposing) return;
     const shortcut = inlineShortcut(el, e, getState().snapshot?.state ?? state);
@@ -2367,7 +2503,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const where = blockAtCaret(el)?.tagName;
     if (e.key === 'Tab' && (where === 'TABLE' || where === 'UL' || where === 'OL')) {
       let done = false;
-      command(() => void (done = e.shiftKey ? tableTab(el, true) || outdentItem(el) : tableTab(el, false) || indentItem(el)));
+      command(
+        () => void (done = e.shiftKey ? tableTab(el, true) || outdentItem(el) : tableTab(el, false) || indentItem(el)),
+        // Tab in a table's last cell adds a row: the only change it makes there.
+        where === 'TABLE' && !e.shiftKey ? 'Add table row' : undefined
+      );
       if (done) e.preventDefault();
     }
   };
@@ -2660,6 +2800,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // Text the writer cannot show is never put in its place: the author keeps theirs.
     const problem = articleProblem(e.body);
     if (problem) return toast(problem, 'error');
+    endShown();
     renderArticle(el, e.body, now.state, devUrl);
     agreed.current = e.body;
     draft.reset();
@@ -2875,6 +3016,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       }
       // Words alone (too long to copy whole) or typed back to as it was: the article keeps what it had last.
       if (value === null) return;
+      endShown();
       renderArticle(el, value as RichText, getState().snapshot?.state ?? state, devUrl);
       draft.input();
     },
@@ -2916,6 +3058,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         if (held) liveWriting.ended('body');
         return false;
       }
+      endShown();
       renderArticle(el, value as RichText, getState().snapshot?.state ?? state, devUrl);
       // Checked against the text the edit began on: text saved somewhere else meanwhile is asked about, never written over.
       agreed.current = before;
@@ -2940,6 +3083,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         return;
       }
       // Nothing to save (Escape, or typed back to as it was): the article shows the saved text again, as the page does.
+      endShown();
       if (el) renderArticle(el, agreed.current, getState().snapshot?.state ?? state, devUrl);
       releaseLive();
       draft.reset();
@@ -3568,7 +3712,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     { id: 'link', label: 'Link', keys: '⌘K', icon: <Link />, on: pressed.held, run: openLink, gap: true },
     { id: 'unlink', label: 'Remove link', icon: <Unlink />, off: !pressed.link, run: () => command(() => unlinkSelection(root.current!)) },
     { id: 'image', label: 'Picture', icon: <ImagePlus />, run: () => openImage(null), gap: true, more: true },
-    { id: 'table', label: 'Table', icon: <Table />, run: () => command(() => void insertTable(root.current!)), more: true },
+    { id: 'table', label: 'Table', icon: <Table />, run: () => command(() => void insertTable(root.current!), 'Insert table'), more: true },
     {
       id: 'hr',
       label: 'Horizontal rule',

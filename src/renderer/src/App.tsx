@@ -51,7 +51,7 @@ import {
   menuHistoryOwner,
   type HistoryContext
 } from './lib/history';
-import { runWriterHistory } from './lib/post-draft';
+import { runWriterHistory, runWriterShownUndo } from './lib/post-draft';
 import { liveEditOpen } from './lib/post-live';
 import { pasteAndMatchStyle } from './lib/plain-paste';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
@@ -387,7 +387,8 @@ export function App() {
         // The Posts writer's text is the project's: its Undo saves what was typed, then undoes the project.
         if (owner === 'text' && document.activeElement?.closest('.post-body') && runWriterHistory(action)) return;
         if (owner === 'text') void (action === 'redo' ? api.edit.redo() : api.edit.undo());
-        else if (owner === 'project') projectHistory(action);
+        // The writer's own step of what its text shows (an empty table, #6301) is newer than anything of the project's.
+        else if (owner === 'project' && !(action === 'undo' && runWriterShownUndo())) projectHistory(action);
       }),
       // While the preview frame has focus, the editor's own keydown handler cannot see keys; the main
       // process forwards the real key presses instead. In Preview the page is the visitor's.

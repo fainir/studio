@@ -64,7 +64,7 @@ import {
   sizeOnCanvas
 } from './lib/size-compare';
 import { entryRoute } from '@shared/collections';
-import { saveOpenPost } from './lib/post-draft';
+import { runWriterShownUndo, saveOpenPost } from './lib/post-draft';
 import { activeWorkspace, canvasCovered, entryTableTakesSidebar, viewChoice, workspaceFor } from './lib/workspace';
 import { focusWritingShown } from './lib/focus-writing';
 import { chosenLeftTab } from './lib/preview-panels';
@@ -348,8 +348,9 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     if (!s.modal && !openDialogs.length && !openMenus.count) cyclePane(shift ? -1 : 1);
     return true;
   }
+  // The writer's own step of what its text shows (an empty table, #6301) is newer than anything of the project's.
   if (mod && key.toLowerCase() === 'z') {
-    projectHistory(shift ? 'redo' : 'undo', repeat);
+    if (shift || !runWriterShownUndo(repeat)) projectHistory(shift ? 'redo' : 'undo', repeat);
     return true;
   }
   if (mod && key.toLowerCase() === 'y') {
