@@ -2938,7 +2938,8 @@ export function PostImportReviewModal({
               <input
                 type="checkbox"
                 checked={types.includes(t.type)}
-                disabled={busy || reading || !t.count}
+                // A collection made for one custom type (#6142) takes that type alone: Where they go chooses another.
+                disabled={busy || reading || !t.count || !!forType}
                 onChange={(e) => setTypes(ordered(preview, e.target.checked ? [...types, t.type] : types.filter((x) => x !== t.type)))}
                 onKeyDown={(e) =>
                   enterToggles(e, () =>

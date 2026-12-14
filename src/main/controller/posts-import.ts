@@ -1043,7 +1043,11 @@ export class PostsImport {
     // A custom post type of this export going into a collection of records made for it (#6142), or none; left out, as
     // this review has it.
     const into = choices.into === undefined ? pending.read.into : (choices.into ?? undefined);
-    if (into !== undefined && (pending.read.kind !== 'wordpress' || into === 'post' || !offered.has(into)))
+    // It takes the posts of that type alone, whatever else is ticked.
+    if (
+      into !== undefined &&
+      (pending.read.kind !== 'wordpress' || into === 'post' || !offered.has(into) || postTypes.length !== 1 || postTypes[0] !== into)
+    )
       return { ok: false, message: 'Those posts can’t be imported into a collection of their own.' };
     // Into a collection made for one custom post type (#6142), the one the review was opened for takes nothing.
     const target = into ? null : postImportTargetProblem(s.state, pending.read.collectionId, pending.read.kind === 'wordpress');

@@ -5367,8 +5367,6 @@ const MAX_REASONS_NOTED = 3;
 /** An image block of a post's or page's text, with the link around it where the import read one. */
 type ImageBlock = LinkedImageBlock;
 
-/** The row for the picture `id` that post or page `item` goes without, `m` what was read of it. */
-/** Source `source` with its posts and pages left out, said in what it skips: only its site's settings come (#3705). */
 /**
  * `source` with its posts alone (#6142), for an import into a collection made for one of its custom post types: the
  * site's pages, menus, settings, posts page, stylesheets and colors are left to the import that brings the site.
@@ -5387,6 +5385,8 @@ function postsAlone(source: ParsedSource): ParsedSource {
   return rest;
 }
 
+/** The row for the picture `id` that post or page `item` goes without, `m` what was read of it. */
+/** Source `source` with its posts and pages left out, said in what it skips: only its site's settings come (#3705). */
 function withoutContent(source: ParsedSource): ParsedSource {
   const posts = source.posts.length;
   const pages = source.pages?.length ?? 0;

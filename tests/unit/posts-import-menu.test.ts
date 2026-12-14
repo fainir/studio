@@ -420,10 +420,11 @@ describe('Import tells what it is given from what it holds (#3695)', () => {
     expect(await c.reviewContentImport(opening, { collectionId: null, pages: true }, { path: join(dir, 'courses.csv') })).toEqual(
       elsewhere
     );
-    // A WordPress export into a collection of records: why posts can't go there.
+    // A WordPress export into a collection of records whose entries have no text: why posts can't go there. One whose
+    // entries have text takes a WordPress site's posts as its records (#6142).
     expect(await c.reviewContentImport(opening, { collectionId: 'courses' }, { path: join(dir, 'backup.txt') })).toMatchObject({
       ok: false,
-      message: expect.stringContaining('holds records rather than articles')
+      message: expect.stringContaining('have no text of their own')
     });
     expect(await c.reviewContentImport(opening, { collectionId: null }, { path: join(dir, 'menu.pdf') })).toEqual({
       ok: false,
