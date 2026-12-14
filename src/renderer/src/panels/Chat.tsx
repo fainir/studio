@@ -369,6 +369,17 @@ const watchNetwork = (changed: () => void) => {
 };
 const ignoreNetwork = () => () => {};
 
+/** The notice of a refused Try variations for screenshots or pins (#5746), taken away once they are removed or variations are tried. */
+let variationsRefusal: number | null = null;
+function clearVariationsRefusal() {
+  if (variationsRefusal !== null) dismissToast(variationsRefusal);
+  variationsRefusal = null;
+}
+function refuseVariationsForAttachments(text: string) {
+  clearVariationsRefusal();
+  variationsRefusal = toastWithId(text, 'error');
+}
+
 export function Chat() {
   const conversation = useStore((s) => s.conversation);
   // The request running in this thread: what the panel shows, stops and answers. A request in another thread holds
@@ -3241,6 +3252,11 @@ export function Chat() {
     }
   };
   const sendLock = useRef(false);
+  const hasShots = shots.length > 0;
+  useEffect(() => {
+    if (!hasShots) clearVariationsRefusal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasShots]);
   /** `started` hears the request main started for it, with the conversation it was filed in. */
   type SendOpts = {
     keepFocus?: boolean;
@@ -3293,6 +3309,16 @@ export function Chat() {
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
     const ctx: ChatContext = context ?? draftContext(named);
+    // Screenshots and comment pins stay with the message that carries them, so no variation could read them (#5746): said
+    // here, before anything is sent, whichever way the variations were asked for, and the screenshots are read as they
+    // are now (one captured while the menu was open is not in this render's context).
+    if (
+      opts?.variations &&
+      (ctx.screenshots?.length || ctx.pins?.length || (!context && screenshotsFor(getState().chatScreenshots, conversationId).length))
+    ) {
+      refuseVariationsForAttachments('Variations can’t be tried with screenshots or comment pins attached. Remove them, then try again.');
+      return false;
+    }
     // Keep focus in the composer: the Send button is about to be disabled. A queued message sent by itself leaves focus
     // where the author has it.
     if (!opts?.keepFocus) taRef.current?.focus();
@@ -3375,8 +3401,22 @@ export function Chat() {
         const here = now.conversation?.id === r.conversation.id && now.snapshot?.workspaceKey === opening;
         setState({ conversationsEdited: now.conversationsEdited + 1, ...(here ? { conversation: r.conversation } : {}) });
       }
+      if (opts?.variations) {
+        // Refused by main for screenshots that have been removed since: nothing is left to say.
+        if (
+          r.message?.includes('screenshots') &&
+          ctx.screenshots?.length &&
+          !screenshotsFor(getState().chatScreenshots, conversationId).length &&
+          !ctx.pins?.length
+        )
+          return false;
+        if (r.message?.includes('screenshots')) refuseVariationsForAttachments(r.message);
+        else toast(r.message ?? 'Could not start the request.', 'error');
+        return false;
+      }
       return (toast(r.message ?? 'Could not start the request.', 'error'), false);
     }
+    if (opts?.variations) clearVariationsRefusal();
     if (r.runId) opts?.started?.({ runId: r.runId, conversationId });
     if (opts?.variations) {
       // The request and the reply saying where its variations are join this conversation; each variation is a new one,
@@ -6270,14 +6310,25 @@ export function Chat() {
                         ...(canFanOut
                           ? [
                               { info: true, label: 'Each variation sends a separate AI request in its own branch.' },
+                              ...(hasShots
+                                ? [
+                                    {
+                                      info: true,
+                                      label:
+                                        'Variations can’t be tried with screenshots attached. Remove them to try variations, or send as one request.'
+                                    }
+                                  ]
+                                : []),
                               {
                                 label: 'Try 2 variations',
                                 icon: <Shuffle />,
+                                disabled: hasShots,
                                 onSelect: () => void send(undefined, undefined, { variations: 2 })
                               },
                               {
                                 label: 'Try 3 variations',
                                 icon: <Shuffle />,
+                                disabled: hasShots,
                                 onSelect: () => void send(undefined, undefined, { variations: 3 })
                               }
                             ]
