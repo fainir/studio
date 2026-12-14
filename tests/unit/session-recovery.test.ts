@@ -445,6 +445,234 @@ describe('a held version that cannot be read just now (#6430)', () => {
   });
 });
 
+describe('an interrupted AI change whose checkpoint cannot be read as the project opens (#6442)', () => {
+  const MARKER = '.siteorigin/sessions/active-run.json';
+  /** An ordinary edit, then an AI request that renamed the site and stopped with the app (its marker still there). */
+  async function crashedRun() {
+    const { dir, s } = await make();
+    const home = s.state.site.homePageId;
+    expect((await s.apply({ operations: [{ type: 'page.update', pageId: home, description: 'Mine' }] }, { label: 'Describe' })).ok).toBe(
+      true
+    );
+    await s.beginRun('run_unread');
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'Draft name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_unread', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const before = read(dir, MARKER).paths[SITE].before as string;
+    await s.releaseLock();
+    return { dir, home, blob: join(dir, '.siteorigin', 'history', 'blobs', `${before}.json`) };
+  }
+
+  it('is never taken for finished: the save is unfinished until Retry rolls it back', async () => {
+    const { dir, home, blob } = await crashedRun();
+    const readable = denyAccess(blob, 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      // Left as it is, and still recorded as interrupted: never offered as a conflict that is not there.
+      expect(existsSync(join(dir, MARKER))).toBe(true);
+      expect(read(dir, SITE).name).toBe('Draft name');
+      expect(again.conflicts).toEqual([]);
+      expect(again.saveUnfinished).toBe(true);
+      expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+      expect(again.recoveryNotes.join(' ')).not.toMatch(/changed outside/);
+      // Nothing is decided for the owner meanwhile: no Undo of the earlier edit, no new change.
+      expect((await again.undo()).ok).toBe(false);
+      expect(again.state.pages[home].seo.description).toBe('Mine');
+      expect((await again.apply({ operations: [{ type: 'site.update', name: 'Other' }] }, { label: 'x' })).ok).toBe(false);
+      // A Retry while it still cannot be read says so, and leaves the run to roll back.
+      const retried = await again.retrySave();
+      expect(retried.ok).toBe(false);
+      expect(retried.ok === false && retried.message).toMatch(/could not be read/);
+      expect(retried.ok === false && retried.message).not.toMatch(/written to/);
+      expect(existsSync(join(dir, MARKER))).toBe(true);
+      expect(read(dir, SITE).name).toBe('Draft name');
+    } finally {
+      readable();
+    }
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(again.saveUnfinished).toBe(false);
+    expect(again.state.site.name).toBe('Persist');
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+    expect(again.state.pages[home].seo.description).toBe('Mine');
+  });
+
+  it('rolls it back on a later reopen once it can be read', async () => {
+    const { dir, blob } = await crashedRun();
+    const readable = denyAccess(blob, 'read');
+    try {
+      const again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      await again.close();
+    } finally {
+      readable();
+    }
+    expect(existsSync(join(dir, MARKER))).toBe(true);
+    const later = await reopen(dir);
+    expect(later.saveUnfinished).toBe(false);
+    expect(later.state.site.name).toBe('Persist');
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+  });
+
+  it('keeps a run whose record cannot be read as unfinished too', async () => {
+    const { dir } = await crashedRun();
+    const readable = denyAccess(join(dir, MARKER), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(again.recoveryNotes.join(' ')).toMatch(/could not be read/);
+      expect(read(dir, SITE).name).toBe('Draft name');
+    } finally {
+      readable();
+    }
+    expect(existsSync(join(dir, MARKER))).toBe(true);
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(read(dir, SITE).name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+  });
+
+  it('changes none of its files until every one can be rolled back, so its documents stay in step', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_page');
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'page.create', title: 'AI page' }] },
+          { label: 'AI', source: 'ai', runId: 'run_page', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const marker = read(dir, MARKER);
+    const page = Object.keys(marker.paths).find((p) => p.startsWith('siteorigin/pages/') && marker.paths[p].before === null)!;
+    await s.releaseLock();
+    // The page order the run wrote names the page it added: removing the page alone would leave it naming none.
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${marker.paths[SITE].before}.json`), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(existsSync(join(dir, page))).toBe(true);
+    } finally {
+      readable();
+    }
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(existsSync(join(dir, page))).toBe(false);
+    expect(Object.values(again.state.pages).some((p) => p.title === 'AI page')).toBe(false);
+  });
+
+  it('puts back a project file the run changed with Retry, and tells the preview', async () => {
+    const { dir, s } = await make();
+    const quote = 'src/routes/api/quote/+server.js';
+    mkdirSync(join(dir, 'src/routes/api/quote'), { recursive: true });
+    writeFileSync(join(dir, quote), 'v1');
+    await s.beginRun('run_quote');
+    expect(await s.writeRunFiles('run_quote', [{ path: quote, expected: 'v1', next: 'v2' }])).toEqual({ ok: true });
+    const before = read(dir, MARKER).files[quote].before as string;
+    await s.releaseLock();
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${before}.json`), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(readFileSync(join(dir, quote), 'utf8')).toBe('v2');
+    } finally {
+      readable();
+    }
+    const told: string[][] = [];
+    again.on('run-files', (paths: string[]) => told.push(paths));
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(readFileSync(join(dir, quote), 'utf8')).toBe('v1');
+    expect(told.flat()).toContain(quote);
+  });
+
+  it('never waits on a version it does not need: one of a file already back as it was', async () => {
+    const { dir, s } = await make();
+    const quote = 'src/routes/api/quote/+server.js';
+    mkdirSync(join(dir, 'src/routes/api/quote'), { recursive: true });
+    writeFileSync(join(dir, quote), 'v1');
+    await s.beginRun('run_back');
+    expect(await s.writeRunFiles('run_back', [{ path: quote, expected: 'v1', next: 'v2' }])).toEqual({ ok: true });
+    expect(await s.writeRunFiles('run_back', [{ path: quote, expected: 'v2', next: 'v1' }])).toEqual({ ok: true });
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'Draft name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_back', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const blob = join(dir, '.siteorigin/history/blobs', `${read(dir, MARKER).files[quote].before}.json`);
+    await s.releaseLock();
+    const readable = denyAccess(blob, 'read');
+    try {
+      const again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(false);
+      expect(again.state.site.name).toBe('Persist');
+    } finally {
+      // Named by nothing once the run is rolled back, it may be collected.
+      if (existsSync(blob)) readable();
+    }
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+    expect(readFileSync(join(dir, quote), 'utf8')).toBe('v1');
+  });
+
+  it('never holds a page it removed as missing: Retry puts it back', async () => {
+    const { dir, s } = await make();
+    expect((await s.apply({ operations: [{ type: 'page.create', title: 'Team', route: '/team/' }] }, { label: 'Add page' })).ok).toBe(true);
+    const team = Object.values(s.state.pages).find((p) => p.title === 'Team')!.id;
+    await s.close();
+    // Recorded as saved by the sweep of an opening.
+    const s2 = await reopen(dir);
+    await s2.beginRun('run_page_gone');
+    const ops = [
+      { type: 'page.remove' as const, pageId: team },
+      { type: 'site.update' as const, name: 'Draft name' }
+    ];
+    expect((await s2.apply({ operations: ops }, { label: 'AI', source: 'ai', runId: 'run_page_gone', history: false })).ok).toBe(true);
+    const before = read(dir, MARKER).paths[SITE].before as string;
+    await s2.releaseLock();
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${before}.json`), 'read');
+    let again: ProjectSession;
+    try {
+      again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(true);
+      expect(again.conflicts).toEqual([]);
+    } finally {
+      readable();
+    }
+    expect((await again.retrySave()).ok).toBe(true);
+    expect(again.conflicts).toEqual([]);
+    expect(existsSync(join(dir, `siteorigin/pages/${team}.json`))).toBe(true);
+    expect(again.state.pages[team]?.title).toBe('Team');
+    expect(again.state.site.name).toBe('Persist');
+  });
+
+  it('takes a folder in the place of its record as damaged, and opens as before', async () => {
+    const { dir, s } = await make();
+    await s.close();
+    mkdirSync(join(dir, MARKER));
+    const again = await reopen(dir);
+    expect(again.saveUnfinished).toBe(false);
+    expect(again.state.site.name).toBe('Persist');
+  });
+
+  it('rolls back as before when it can be read', async () => {
+    const { dir } = await crashedRun();
+    const again = await reopen(dir);
+    expect(again.saveUnfinished).toBe(false);
+    expect(again.state.site.name).toBe('Persist');
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+  });
+});
+
 describe('generated files edited outside the app', () => {
   it('drops the editor variant so the preview shows the external version', async () => {
     const { dir, s } = await make();

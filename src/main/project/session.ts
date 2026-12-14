@@ -1226,7 +1226,9 @@ export class ProjectSession extends EventEmitter {
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     // Both recoveries run before the documents are first read: a file a crash left broken may be one they restore.
     if ((await s.recoverJournal()) === 'finished') s.finishedSaveOnOpen = true;
-    await s.recoverInterruptedRun();
+    // An AI request it could not roll back yet is never taken for finished: the save is unfinished, so nothing more is
+    // written (no Undo, backup or sweep) until Retry or a later open rolls it back (#6442).
+    if ((await s.recoverInterruptedRun()) === 'unfinished') s.unsettled = true;
     recovering();
     // The update the author asked for, recorded before anything reads the lock: a lock changed since it was shown is
     // left as it is, and the project opens read-only again, saying why.
@@ -1834,8 +1836,8 @@ export class ProjectSession extends EventEmitter {
   private markerFit(m: unknown, markerText: string): Promise<'fits' | 'other' | 'unfit'> {
     return canonicalConflicts.markerFit(this.host, m, markerText);
   }
-  private recoverInterruptedRun(strict = false): Promise<void> {
-    return canonicalConflicts.recoverInterruptedRun(this.host, strict);
+  private recoverInterruptedRun(strict = false, putBack?: Set<string>): Promise<'unfinished' | undefined> {
+    return canonicalConflicts.recoverInterruptedRun(this.host, strict, putBack);
   }
   private syncFoldersOf(paths: string[]): Promise<void> {
     return canonicalConflicts.syncFoldersOf(this.host, paths);
@@ -2024,6 +2026,8 @@ export class ProjectSession extends EventEmitter {
         const replayed = new Set<string>();
         try {
           if ((await this.recoverJournal(replayed)) === 'finished') this.retryFinished = true;
+          // And the project files the rollback of an AI request puts back (#6442), as a reopen's preview takes them.
+          await this.recoverInterruptedRun(true, replayed);
         } finally {
           // Also those of a replay that stopped part way: what it wrote is on disk, and the preview shows it.
           for (const f of replayed) {
@@ -2031,7 +2035,6 @@ export class ProjectSession extends EventEmitter {
             this.landing?.add(f);
           }
         }
-        await this.recoverInterruptedRun(true);
         // As opening reads it: files still in conflict as SiteOrigin Studio's version, found sound before anything is
         // generated from it. Its History, revision and generated manifest are read as they are, or not at all: one
         // that cannot be read now is never taken for none.
