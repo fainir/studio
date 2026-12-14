@@ -885,7 +885,8 @@ export async function readStaticSite(
       if (!path) return importedPageLink(f.key, t, query, section, newTab, links);
       // A file the library takes (a PDF menu, a recording): it comes into Assets, and the link downloads it there.
       const segs = within(dir, path);
-      if (file && leftOut.has(file)) return lost(t, keepNot(file));
+      // One only nearly named so may be none of this link's: the file or page it does name still comes first.
+      if (own && leftOut.has(file!)) return lost(t, keepNot(file!));
       // By the name the address decodes to, so one that escapes its dot or a \`#\` is told by its ending all the same.
       if (segs?.length && !FOLDER_ADDRESS.test(path) && formatOfExtension(extname(segs[segs.length - 1]))) {
         // Escaped again where the name would else be read as an address's query, section or escape.
@@ -1055,7 +1056,8 @@ async function readSiteFiles(
     const size = segs ? await lookup.oversize?.(segs, max) : null;
     if (size) tooLarge.push(`${rel}: ${(size / MB).toFixed(1)} MB`);
     // One not extracted from a ZIP file is named as that already.
-    else if (!segs || !wasLeftOut(segs)) gone.push(rel);
+    // By the name as it stands: `rel` is decoded already.
+    else if (!wasLeftOut(rel.split('/'))) gone.push(rel);
     return null;
   };
   while (queue.length) {

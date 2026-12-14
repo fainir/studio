@@ -377,6 +377,28 @@ describe('reading a plain static website (#4562)', () => {
     expect(source.skipped.join('\n')).not.toContain('css/gone.css');
   });
 
+  it('lets no skipped file that is only nearly named override a link or hide a missing stylesheet (#5979)', async () => {
+    const root = mkdtempSync(join(scratch, 'nearly-'));
+    write(
+      root,
+      'index.html',
+      '<link rel="stylesheet" href="theme%2520main.css"><h1>Home</h1><p><a href="/license">license</a> <a href="/menu.pdf">menu</a></p>'
+    );
+    write(root, 'public/menu.pdf', '%PDF-1.4');
+    const source = await readStaticSite(root, { p_license: { id: 'p_license', route: '/license/' } }, undefined, {
+      key: 'zip:nearly',
+      label: 'nearly',
+      name: 'nearly.zip',
+      left: ['LICENSE', 'MENU.PDF', 'theme main.css']
+    });
+    expect(linksOf(source.pages![0].body).map(([text, link]) => [text, (link as { type: string }).type])).toEqual([
+      ['license', 'page'],
+      ['menu', 'document']
+    ]);
+    expect(source.media.find((m) => m.file)?.path).toBe(join(root, 'public', 'menu.pdf'));
+    expect(source.skipped.join('\n')).toContain('isn’t in the ZIP file (theme%20main.css)');
+  });
+
   it.skipIf(caseless)('takes the file spelled as the link is, and guesses between none that differ in capitals (#5979)', async () => {
     const root = mkdtempSync(join(scratch, 'capitals-'));
     write(root, 'index.html', '<h1>Cards</h1><p><a href="card.jpg">one</a> <a href="CARD.jpg">neither</a></p>');
