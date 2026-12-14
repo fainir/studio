@@ -24,6 +24,11 @@ export function installedFonts(state: Pick<ProjectState, 'site'> & Partial<Pick<
   return siteTheme(state).fonts;
 }
 
+/** The theme release a project is on, as the editor and the main process name it to each other (#5906). */
+export function themeReleaseKey(state: Pick<ProjectState, 'site'> & Partial<Pick<ProjectState, 'themeLock'>>): string {
+  return `${state.site.themeId}\n${state.themeLock?.theme?.digest ?? ''}`;
+}
+
 /** Does a face's weight (`400`, or a variable range such as `100 900`) draw the normal weight? */
 function drawsNormal(weight: string): boolean {
   const [low, high = low] = weight.trim().split(/\s+/).map(Number);

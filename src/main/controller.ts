@@ -2068,8 +2068,8 @@ export class Controller {
     return this.assets.fontFile(assetId, opening);
   }
 
-  themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null> {
-    return this.assets.themeFontFace(family, opening);
+  themeFontFace(family: string, opening: string, release: string): Promise<{ bytes: Uint8Array; weight: string } | 'moved' | null> {
+    return this.assets.themeFontFace(family, opening, release);
   }
 
   fontTypography(family: string, opening: string): Promise<FamilyTypography | null> {

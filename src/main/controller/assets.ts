@@ -58,7 +58,7 @@ import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from '../
 import { safeJoin } from '../project/fsutil';
 import { fontCoverage, fontTypography } from '../project/media';
 import type { FaceTypography, FamilyTypography, FontTypography } from '@shared/font-features';
-import { familyKey, installedFonts } from '@catalogue/fonts';
+import { familyKey, installedFonts, themeReleaseKey } from '@catalogue/fonts';
 import { createHash } from 'node:crypto';
 import { readAtMost } from '../regular-file';
 import { FONT_FAMILY_RE, isValidFontAsset } from '@shared/fonts';
@@ -808,14 +808,16 @@ export class AssetCoordinator {
   /**
    * One face of a font of the open project's theme, by its CSS family (any case), for Site styles to draw it in itself
    * (#4528). Only a file the theme's pack ships and was checked when it loaded is read. Null when the project has moved
-   * on (`opening`), the theme has no such font, or its file can't be read.
+   * on (`opening`), the theme has no such font, or its file can't be read. `moved` when the site is on another theme or
+   * release than the one asked for (`themeReleaseKey`), whose file the editor must not keep as that one's (#5906).
    */
-  async themeFontFace(family: string, opening: string): Promise<{ bytes: Uint8Array; weight: string } | null> {
+  async themeFontFace(family: string, opening: string, release: string): Promise<{ bytes: Uint8Array; weight: string } | 'moved' | null> {
     const s = this.context.session;
     if (!s || opening !== this.peers.lifecycle.workspaceKey) return null;
+    if (themeReleaseKey(s.state) !== release) return 'moved';
     const theme = siteTheme(s.state);
-    const key = family.trim().toLowerCase();
-    const font = theme.fonts.find((f) => f.family.toLowerCase() === key);
+    const key = familyKey(family);
+    const font = theme.fonts.find((f) => familyKey(f.family) === key);
     const face = font && themeFontSampleFace(font);
     if (!face) return null;
     try {

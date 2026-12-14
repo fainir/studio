@@ -62,6 +62,8 @@ const { inlineMedia } = await import('./inline-media-worker');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createStarterState } = await import('@catalogue/starters');
+const { siteTheme } = await import('@catalogue/index');
+const { themeReleaseKey } = await import('@catalogue/fonts');
 const { fontFaceCss, fontLicenseNotice, FONT_LICENSES_FILE, unicodeRangeHas } = await import('@shared/fonts');
 const { generateProject } = await import('@generator/index');
 const { applyOperations } = await import('@pipeline/apply');
@@ -985,6 +987,18 @@ async function openProject() {
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   return { c, dir, key: c.snapshot()!.workspaceKey as string };
 }
+
+describe('a theme font’s face for the editor’s samples (#5906)', () => {
+  it('is read for the release the site is on, and refused as moved for any other', async () => {
+    const { c, key } = await openProject();
+    const state = c.session!.state;
+    const family = siteTheme(state).fonts[0].family;
+    const face = await c.themeFontFace(family.toUpperCase(), key, themeReleaseKey(state));
+    expect(face).toMatchObject({ weight: expect.any(String) });
+    expect(await c.themeFontFace(family, key, 'another-theme\n')).toBe('moved');
+    expect(await c.themeFontFace(family, 'closed', themeReleaseKey(state))).toBeNull();
+  });
+});
 
 describe('adding a family from the font library to a project', () => {
   it('reads every file in the media worker before any is written, and changes nothing when the worker fails (#4282)', async () => {

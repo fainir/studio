@@ -10,10 +10,11 @@
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { FontCoverage } from '@shared/font-scripts';
-import { FAMILY_KEYWORDS, fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
-import { installedFonts } from '@catalogue/fonts';
+import { fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
+import { installedFonts, themeReleaseKey } from '@catalogue/fonts';
 import type { AssetRecord } from '@shared/types';
 import { api, useStore } from '../store';
+import { familyKey, previewStack } from './preview-stack';
 
 export interface EditorFontFile {
   status: 'loading' | 'ready' | 'failed';
@@ -42,8 +43,6 @@ const changed = () => {
   listeners.forEach((l) => l());
 };
 
-/** A family as CSS matches it: case folded, a run of spaces as one. */
-const familyKey = (family: string) => family.trim().replace(/\s+/g, ' ').toLowerCase();
 /**
  * The private name a family is drawn under in the editor: a plain CSS identifier, so FontFace and a style read it
  * alike whatever the family is called ("1984 Display" is not an identifier).
@@ -214,16 +213,15 @@ const subscribe = (l: () => void) => {
 const themeFaces = new Map<string, { alias: string; status: 'loading' | 'ready' | 'failed'; face?: FontFace }>();
 let themeAliases = 0;
 
-async function loadThemeFace(key: string, at: string, family: string) {
-  const data = await api.project.themeFontFace(family, at).catch(() => null);
+async function loadThemeFace(key: string, at: string, family: string, release: string) {
+  const data = await api.project.themeFontFace(family, at, release).catch(() => null);
   const e = themeFaces.get(key);
   if (!e || opening !== at) return;
-  // Main reads the theme it has when asked: a reply that lands after the site moved to another theme or release may be
-  // that one's file, so it is not kept, and the face is asked for again when this one is back.
-  const s = useStore.getState().snapshot?.state;
-  if (!key.startsWith(`${at}\n${s?.site.themeId}\n${s?.themeLock?.theme?.digest ?? ''}\n`)) {
+  // Main has the site on another theme or release than the one asked for: nothing is kept, and the face is asked for
+  // again when this one is back.
+  if (data === 'moved') {
     themeFaces.delete(key);
-    return changed();
+    return;
   }
   if (!data) {
     e.status = 'failed';
@@ -253,52 +251,25 @@ export function useThemeFontAliases(families: readonly string[]): (family: strin
   useSyncExternalStore(subscribe, () => version);
   const at = useStore((s) => s.snapshot?.workspaceKey ?? null);
   // The release too (#5351): a project that takes a newer release of its theme draws that release's faces.
-  const release = useStore((s) => s.snapshot?.state.themeLock?.theme?.digest ?? '');
-  const themeId = useStore((s) => s.snapshot?.state.site.themeId ?? null);
-  const keyOfFamily = (family: string) => `${at}\n${themeId}\n${release}\n${familyKey(family)}`;
+  const release = useStore((s) => (s.snapshot ? themeReleaseKey(s.snapshot.state) : null));
+  const keyOfFamily = (family: string) => `${at}\n${release}\n${familyKey(family)}`;
   const wanted = families.map(familyKey).sort().join('\n');
   useEffect(() => {
-    if (!at || !themeId || at !== opening || typeof document === 'undefined' || !document.fonts) return;
+    if (!at || !release || at !== opening || typeof document === 'undefined' || !document.fonts) return;
     let added = false;
     for (const family of wanted ? wanted.split('\n') : []) {
-      const key = `${at}\n${themeId}\n${release}\n${family}`;
+      const key = `${at}\n${release}\n${family}`;
       if (themeFaces.has(key)) continue;
       themeFaces.set(key, { alias: `__so-theme-${++themeAliases}`, status: 'loading' });
       added = true;
-      void loadThemeFace(key, at, family);
+      void loadThemeFace(key, at, family, release);
     }
     if (added) changed();
-  }, [at, themeId, release, wanted]);
+  }, [at, release, wanted]);
   return (family: string) => {
     const e = themeFaces.get(keyOfFamily(family));
     return e?.status === 'ready' ? e.alias : null;
   };
-}
-
-/** A family's quoted name may hold a comma of its own. */
-const COMMA_OUTSIDE_QUOTES = /,(?=(?:[^'"]|'[^']*'|"[^"]*")*$)/;
-
-/**
- * A font stack as the editor draws it: every family the project imports, and every theme font `themeAlias` has a face
- * for, is swapped for its private name, so the sample shows those files whatever the machine has installed. An imported
- * family wins over a theme font of the same name, as on the site. Everything else (installed and system fonts, generic
- * keywords) stays as it is. `imported` holds the imported families as `familyKey` gives them.
- */
-export function previewStack(
-  stack: string,
-  imported: ReadonlySet<string>,
-  themeAlias: (family: string) => string | null = () => null
-): string {
-  return stack
-    .split(COMMA_OUTSIDE_QUOTES)
-    .map((part) => {
-      const bare = !/^\s*['"]/.test(part);
-      const name = familyKey(part.trim().replace(/^['"]|['"]$/g, ''));
-      if (bare && FAMILY_KEYWORDS.has(name)) return part;
-      const alias = imported.has(name) ? familyAlias(name) : themeAlias(name);
-      return alias ? `${part.startsWith(' ') ? ' ' : ''}${alias}` : part;
-    })
-    .join(',');
 }
 
 /** previewStack for the open project's imported families and its theme's fonts (#5906). */
@@ -311,5 +282,5 @@ export function usePreviewStack(): (stack: string) => string {
     [assets]
   );
   const themeAlias = useThemeFontAliases(site ? installedFonts({ site, themeLock }).map((f) => f.family) : []);
-  return (stack: string) => previewStack(stack, imported, themeAlias);
+  return (stack: string) => previewStack(stack, (name) => (imported.has(name) ? familyAlias(name) : null), themeAlias);
 }

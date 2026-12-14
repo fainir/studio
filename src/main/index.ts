@@ -3118,8 +3118,10 @@ function registerIpc() {
   // Records whose pictures are downloaded as they land (#5394), checked against the contract's shape before they arrive.
   handle('project:importRecords', (request: unknown) => controller.importRecords(request as RecordImportRequest));
   handle('project:cancelRecordImport', (requestId: unknown) => controller.cancelRecordImport(String(requestId ?? '')));
-  handle('project:themeFontFace', (family: unknown, opening: unknown) =>
-    typeof family === 'string' && typeof opening === 'string' ? controller.themeFontFace(family.slice(0, 200), opening) : null
+  handle('project:themeFontFace', (family: unknown, opening: unknown, release: unknown) =>
+    typeof family === 'string' && typeof opening === 'string' && typeof release === 'string'
+      ? controller.themeFontFace(family.slice(0, 200), opening, release)
+      : null
   );
   handle('project:fontFile', (assetId: unknown, opening: unknown) =>
     typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null

@@ -12,6 +12,7 @@ import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { themeFontSampleFace } from '@catalogue/fonts';
 import { availablePairings } from '@shared/type-scale';
+import { themeReleaseKey } from '@catalogue/fonts';
 import { createStarterState } from '@catalogue/starters';
 import { PANEL_DEFAULTS } from '../../src/renderer/src/lib/layout';
 // The panel reaches the page through the bundle alone: imported here too, so a change to it runs this file.
@@ -48,9 +49,10 @@ const BRIDGE = `
       if (path === 'project.themeFontFace') {
         window.__asked.push(args[0]);
         const face = window.__faces[args[0]];
-        const reply = face ? { bytes: Uint8Array.from(atob(face.bytes), (c) => c.charCodeAt(0)), weight: face.weight } : null;
-        // A held reply waits for the test to let it go.
-        return window.__hold ? new Promise((done) => window.__held.push(() => done(reply))) : Promise.resolve(reply);
+        // Main may be on a release the editor has not been told of yet.
+        const reply = window.__mainRelease && args[2] !== window.__mainRelease ? 'moved'
+          : face ? { bytes: Uint8Array.from(atob(face.bytes), (c) => c.charCodeAt(0)), weight: face.weight } : null;
+        return Promise.resolve(reply);
       }
       return Promise.resolve(undefined);
     }
@@ -138,7 +140,7 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs}; window.__faces = ${JSON.stringify(faces)}; window.__asked = []; window.__held = [];</script><script src="/app.js"></script></body>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs}; window.__faces = ${JSON.stringify(faces)}; window.__asked = []; window.__mainRelease = '';</script><script src="/app.js"></script></body>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -169,10 +171,14 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
   /** A family as its file names itself, without the "Variable" the theme's CSS name ends in. */
   const named = (stack: string) => new RegExp(`^${stack.split(',')[0].replace(/['"]| Variable/g, '')}`);
   const expectPainted = async (selector: string, stacks: string[]) => {
+    // One face alone: a mix with the system's is reported as it is.
+    const one = (got: string, stack: string) => (named(stack).test(got) && !got.includes(' and ') ? stack : got);
     await expect
-      .poll(async () => (await painted(selector)).map((got, i) => (named(stacks[i] ?? 'none').test(got) ? stacks[i] : got)))
+      .poll(async () => (await painted(selector)).map((got, i) => one(got, stacks[i] ?? 'none')), { timeout: 10_000 })
       .toEqual(stacks);
   };
+  /** The theme faces the editor's document holds. */
+  const themeFaceCount = () => page.evaluate<number>("[...document.fonts].filter((f) => f.family.startsWith('__so-theme-')).length");
 
   const basics = async (i: number) => {
     const { displayStack, bodyStack } = pairings[i];
@@ -200,28 +206,38 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
     await basics(1);
     await text(1);
 
+    await page.getByRole('tab', { name: /^Text$/ }).click();
+    await page.getByTestId('ss-scale-fold').locator('summary').click();
+    const samples = await painted('.ss-type-sample');
+    expect(samples.length).toBeGreaterThan(0);
+    expect(samples.filter((f) => f === 'system')).toEqual([]);
+    await tab(/^Basics$/);
+
     // Another project drops the first one's faces and loads its own.
+    await expect.poll(themeFaceCount).toBe(theme.fonts.length);
     await show(paired(1), 'w2');
     await basics(1);
     await text(1);
+    await expect.poll(themeFaceCount).toBe(theme.fonts.length);
   });
 
-  it('asks again for a face whose reply landed after the site moved to another release', async () => {
+  it('keeps nothing of a face asked for after main moved to another release, and asks again when its release is back', async () => {
     const on = (digest: string): ProjectState => {
       const s = paired(0);
       s.themeLock = { ...s.themeLock, theme: { ...s.themeLock?.theme, id: s.site.themeId, digest } } as ProjectState['themeLock'];
       return s;
     };
     const asked = () => page.evaluate<number>('window.__asked.length');
-    await page.evaluate('window.__hold = true');
+    // Main is on release b before the editor hears of it.
+    await page.evaluate(`window.__mainRelease = ${JSON.stringify(themeReleaseKey(on('b')))}`);
     await show(on('a'), 'w1');
     await page.evaluate('window.mount()');
     await expect.poll(asked).toBe(theme.fonts.length);
+    expect(await themeFaceCount()).toBe(0);
     await show(on('b'), 'w1');
-    await expect.poll(asked).toBe(theme.fonts.length * 2);
-    await page.evaluate('window.__hold = false; window.__held.splice(0).forEach((go) => go())');
     await basics(0);
-    // Back on the first release, its dropped replies are asked for anew.
+    // Back on the first release, its refused faces are asked for anew.
+    await page.evaluate(`window.__mainRelease = ${JSON.stringify(themeReleaseKey(on('a')))}`);
     await show(on('a'), 'w1');
     await expect.poll(asked).toBe(theme.fonts.length * 3);
     await basics(0);
