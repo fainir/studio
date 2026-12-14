@@ -238,21 +238,22 @@ describe('a light palette made from a dark one (#5771)', () => {
     expect(paletteReadsDark(withDarkPalette(effectiveTokens(s), light))).toBe(false);
   });
 
-  it('keeps a link between theme colors in the dark palette, and gives the light one colors of its own', () => {
+  it('keeps a link between theme colors in both palettes where it reads well', () => {
     const s = run(night(), { type: 'token.set', tokenId: 'color.brand-strong', value: { token: 'color.brand' } });
     const made = lightFromDark(s);
     expect(made.tokens.darkOverrides?.['color.brand-strong']).toEqual({ token: 'color.brand' });
+    expect(made.tokens.overrides['color.brand-strong']).toEqual({ token: 'color.brand' });
     expect(shown(made, 'dark', 'color.brand-strong')).toBe(shown(made, 'dark', 'color.brand'));
-    // A link kept from the dark design could follow a color made for dark grounds, or one that can't be checked.
-    const theme = new Set(
-      getTheme(s.site.themeId)
-        .tokens.filter((t) => t.group === 'color')
-        .map((t) => t.id)
-    );
-    const links = Object.entries(made.tokens.overrides).filter(([id, v]) => theme.has(id) && typeof v === 'object');
-    expect(links).toEqual([]);
-    // Hovered buttons still go a step darker than the brand.
-    expect(L(shown(made, 'light', 'color.brand-strong'))).toBeLessThan(L(shown(made, 'light', 'color.brand')));
+    expect(failing(made, 'light')).toEqual([]);
+  });
+
+  it('makes a color that followed a dark section’s ink its own where the link no longer reads', () => {
+    // Secondary buttons drawn in the dark sections' light ink: on a light page that would be pale on pale.
+    const s = run(night(), { type: 'token.set', tokenId: 'color.button-secondary', value: { token: 'color.on-inverse' } });
+    const made = lightFromDark(s);
+    expect(made.tokens.darkOverrides?.['color.button-secondary']).toEqual({ token: 'color.on-inverse' });
+    expect(typeof made.tokens.overrides['color.button-secondary']).toBe('string');
+    expect(failing(made, 'light')).toEqual([]);
   });
 
   it('refuses a site whose colors are light, the palettes off, or with a remake, through the checked operation too', () => {
@@ -284,26 +285,18 @@ describe('a light palette made from a dark one (#5771)', () => {
     expect(L(String(light['color.paper']))).toBeGreaterThan(0.85);
     expect(L(String(light['color.ink']))).toBeLessThan(0.3);
     expect(evaluatePairs(withDarkPalette(theme, light), pairs).every((r) => r.status === 'pass')).toBe(true);
-    // A color of no known role that followed a dark section's ink matches the light palette's ink there, which stays
-    // dark: a plain color of its own, not a mirror of its light value.
+    // A color of no known role that follows a dark section's ink keeps following it: the section stays dark.
     const sections: TokenDef[] = [
       ...theme,
       { id: 'color.inverse', label: 'Inverse', group: 'color', value: '#060908' },
       { id: 'color.on-inverse', label: 'On inverse', group: 'color', value: '#f1eee6' },
-      { id: 'color.badge-ink', label: 'Badge ink', group: 'color', value: { token: 'color.on-inverse' } },
-      { id: 'color.tag-ink', label: 'Tag ink', group: 'color', value: { token: 'color.badge-ink' } }
+      { id: 'color.badge-ink', label: 'Badge ink', group: 'color', value: { token: 'color.on-inverse' } }
     ];
-    const onSections: ContrastPair[] = ['badge-ink', 'tag-ink'].map((id) => ({
-      id,
-      use: id,
-      fg: `color.${id}`,
-      bg: 'color.inverse',
-      state: 'rest' as const,
-      group: id
-    }));
+    const onSections: ContrastPair[] = [
+      { id: 'badge', use: 'Badges', fg: 'color.badge-ink', bg: 'color.inverse', state: 'rest', group: 'badge' }
+    ];
     const lit = deriveLightPalette(sections, sections, onSections);
-    expect(lit['color.badge-ink']).toBe(lit['color.on-inverse']);
-    expect(lit['color.tag-ink']).toBe(lit['color.on-inverse']);
+    expect(lit).not.toHaveProperty('color.badge-ink');
     expect(evaluatePairs(withDarkPalette(sections, lit), onSections).filter((r) => r.status !== 'pass')).toEqual([]);
     // A blue stays a blue, mirrored darker, with its color kept.
     const [Ls, a, b] = rgbToOklab(parseColor(String(light['color.sea']))!);

@@ -137,11 +137,9 @@ const mirrored = (L: number) => Math.min(0.96, Math.max(0.12, 1.1 - L));
 /**
  * A palette of the other kind made from `from`: each common colour role at the target's lightness, keeping the hue of
  * the colour it has now (the theme's, when the site's own cannot be read). Any other colour of the theme is mirrored
- * in lightness. In a dark palette, a colour that follows another keeps following it, where that still reads well; a
- * light palette is made of colours of its own, since a link kept from a dark design can leave the page dark or follow
- * a colour that cannot be checked. Colours of the site's own keep their value. The result is checked against the
- * theme's contrast pairs: when a kept link or a strong hue spoils one, the palette is made again without links, then
- * without hue; what still fails shows in Site styles. Pure
+ * in lightness. A colour that follows another keeps following it, where that still reads well. Colours of the site's
+ * own keep their value. The result is checked against the theme's contrast pairs: when a kept link or a strong hue
+ * spoils one, the palette is made again without links, then without hue; what still fails shows in Site styles. Pure
  * and deterministic, so the same palette always makes the same counterpart.
  */
 function derivePalette(
@@ -153,7 +151,6 @@ function derivePalette(
   const roles = target === 'dark' ? DARK_ROLE_LIGHTNESS : LIGHT_ROLE_LIGHTNESS;
   const themeIds = new Set(themeDefaults.filter((t) => t.group === 'color').map((t) => t.id));
   const colors = from.filter((t) => t.group === 'color' && themeIds.has(t.id));
-  const byId = new Map(colors.map((t) => [t.id, t]));
   /**
    * The lightness a theme colour gets: its role's, or its own (the theme's, when the site's cannot be read) mirrored.
    * None for one that cannot be read, or a translucent one (a scrim, an overlay), which keeps its value.
@@ -180,27 +177,18 @@ function derivePalette(
       if (keepLinks && ref && themeIds.has(ref)) continue;
       out[t.id] = madeColor(L, hueOf(resolvedCss(from, t.id)) ?? hueOf(resolvedCss(themeDefaults, t.id)), chroma);
     }
-    // A light palette keeps no links, but a colour of no known role that followed another (a badge's ink following a
-    // dark section's) still matches it: it takes the colour made for the one at the end of its links, as a plain
-    // colour. A common role keeps its own lightness, so the page never follows a dark section's colour.
-    if (!keepLinks && target === 'light')
-      for (const t of colors) {
-        if (Object.hasOwn(roles, t.id) || !refOf(t.value)) continue;
-        const seen = new Set<string>([t.id]);
-        let at: string | null = refOf(t.value);
-        while (at && themeIds.has(at) && !seen.has(at) && !Object.hasOwn(roles, at) && refOf(byId.get(at)?.value)) {
-          seen.add(at);
-          at = refOf(byId.get(at)?.value);
-        }
-        if (at && themeIds.has(at) && Object.hasOwn(out, at)) out[t.id] = out[at];
-      }
     return out;
   };
-  // The made colours laid over `from`, as the dark palette's are over the light one.
-  const readable = (made: Record<string, DarkColorValue>) =>
-    !evaluatePairs(withDarkPalette([...from], made), pairs).some((r) => r.status === 'fail');
-  const chroma = MAX_CHROMA[target];
-  const tries = [...(target === 'dark' ? [attempt(true, chroma)] : []), attempt(false, chroma), attempt(false, 0)];
+  // The made colours laid over `from`, as the dark palette's are over the light one: readable, and for a light palette
+  // with a page that is light. A link kept from a dark design can leave the page dark (a background that follows a
+  // dark section's colour), and then the palette is made again without links.
+  const readable = (made: Record<string, DarkColorValue>) => {
+    const laid = withDarkPalette([...from], made);
+    const L = target === 'light' ? backgroundLightness(laid) : null;
+    if (L !== null && L < 0.5) return false;
+    return !evaluatePairs(laid, pairs).some((r) => r.status === 'fail');
+  };
+  const tries = [attempt(true, MAX_CHROMA[target]), attempt(false, MAX_CHROMA[target]), attempt(false, 0)];
   return tries.find(readable) ?? tries[tries.length - 1];
 }
 
