@@ -145,18 +145,18 @@ export function entryLink(target: string, href: string, query: string, section: 
 }
 
 /**
- * The query a link to a page keeps: none in text, where only a link to an imported post keeps one; in a link field
- * (`field`, #6136), the query as an entry link keeps it, within the most one holds. What it can't keep is named.
+ * The query a link to a page keeps (#6136, #6257): as an entry link keeps it, within the most one holds, wherever the link
+ * is. A link to a collection's index (`keeps` false) keeps none. What it can't keep is named.
  */
-function pageQuery(href: string, query: string, field: boolean, notes: LinkNotes): { query?: string } {
+function pageQuery(href: string, query: string, keeps: boolean, notes: LinkNotes): { query?: string } {
   if (!query) return {};
-  const kept = field ? linkQuery(query) : '';
+  const kept = keeps ? linkQuery(query) : '';
   if (kept && kept.length <= MAX_LINK_QUERY) return { query: kept };
   notes.add(
     href,
-    field
+    keeps
       ? 'goes to its page without its query, which is too long to keep.'
-      : `goes to its page without “${shownHref(query)}”: only a link to an imported post keeps a query.`
+      : `goes to its listing without “${shownHref(query)}”: a link to a listing keeps no query.`
   );
   return {};
 }
@@ -188,7 +188,7 @@ export function settledSection(link: LinkValue, sections: ReadonlySet<string> | 
 }
 
 /**
- * A link to the imported page `page` (#1847): only a link field's keeps a query (see pageQuery). Its sections are not
+ * A link to the imported page `page` (#1847), its query kept (see pageQuery). Its sections are not
  * known until the page is planned: with `later`, one named by an ID is kept for then (see SectionLink), and otherwise
  * the link opens the page at the top. What it can't carry is named.
  */
@@ -199,10 +199,9 @@ export function importedPageLink(
   section: string,
   newTab: boolean,
   notes: LinkNotes,
-  later = false,
-  field = false
+  later = false
 ): LinkValue {
-  const kept = pageQuery(href, query, field, notes);
+  const kept = pageQuery(href, query, true, notes);
   const link: LinkValue = { type: 'page', target: `${PAGE_LINK_PREFIX}${page}`, ...kept, ...(newTab ? { newTab: true } : {}) };
   // As a browser reads it: `#%70laces` goes to `places`.
   let id = section.slice(1);
@@ -217,8 +216,8 @@ export function importedPageLink(
 }
 
 /**
- * A link to the project's page at `path`, or null when none has that address. It keeps a section ID, and a link
- * field's its query (see pageQuery); what it can't carry is named.
+ * A link to the project's page at `path`, or null when none has that address. It keeps a section ID and its query
+ * (see pageQuery); what it can't carry is named.
  */
 export function pageLink(
   path: string,
@@ -227,13 +226,12 @@ export function pageLink(
   section: string,
   pages: RichPages,
   newTab: boolean,
-  notes: LinkNotes,
-  field = false
+  notes: LinkNotes
 ): LinkValue | null {
   const whole = linkFromTarget(`${path}${section}`, pages, newTab);
   const page = whole ?? (section ? linkFromTarget(path, pages, newTab) : null);
   if (!page) return null;
-  const kept = pageQuery(href, query, field && page.type === 'page', notes);
+  const kept = pageQuery(href, query, page.type === 'page', notes);
   if (section && !whole) notes.add(href, `opens its page at the top: “${shownHref(section)}” is not a section ID.`);
   return { ...page, ...kept };
 }
