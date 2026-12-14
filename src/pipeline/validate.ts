@@ -190,6 +190,9 @@ import { verificationProblems } from '@shared/site-verification';
 import {
   formConnectionProblem,
   type FormSite,
+  NEWSLETTER_PROVIDERS,
+  type NewsletterRegistry,
+  newsletterProvidersOf,
   formNoun,
   isFormDefinition,
   readsFormServices,
@@ -2264,33 +2267,36 @@ export function formConnectionDiagnostic(
   owner: OwnerRef,
   label: string,
   node: GraphNode,
-  site: FormSite = state.site
+  site: FormSite = state.site,
+  newsletters: NewsletterRegistry = NEWSLETTER_PROVIDERS
 ): Diagnostic | undefined {
   if (owner.kind === 'component' || node.kind !== 'instance') return undefined;
   const def = state.components[node.definitionId];
   if (!def || !readsFormServices(def)) return undefined;
-  const what = formNoun(def);
+  // A binding outside a component has nothing to bind to and is exported empty, so the default decides. One to an entry
+  // is refused (COLLECTION_SOURCE) and keeps the site from being exported, so the form is judged without it.
+  const props = Object.fromEntries(Object.entries(node.props).filter(([, v]) => !isBinding(v)));
+  // A Signup form's newsletter provider is named, and what it can't do is a sign-up.
+  const provider = newsletters.get(props.provider ?? def.properties.provider?.default);
+  const newsletter = provider && newsletterProvidersOf(def, newsletters).includes(provider) ? provider : undefined;
   const found = (problem: string | undefined): Diagnostic | undefined =>
     problem
       ? {
           severity: 'warning',
           code: 'FORM_UNCONNECTED',
-          message: `${label}: the ${what} is not connected to a form service, so visitors cannot send it. ${problem}`,
+          message: newsletter
+            ? `${label}: the ${formNoun(def)} is not connected to ${newsletter.label}, so visitors cannot sign up. ${problem}`
+            : `${label}: the ${formNoun(def)} is not connected to a form service, so visitors cannot send it. ${problem}`,
           owner,
           nodeId: node.id
         }
       : undefined;
   // A setting written by hand that cannot be read as text is not this check's to report, and must not stop the others.
-  const problemOf = (props: () => Record<string, unknown>) => {
-    try {
-      return formConnectionProblem(def, props(), site);
-    } catch {
-      return undefined;
-    }
-  };
-  // A binding outside a component has nothing to bind to and is exported empty, so the default decides. One to an entry
-  // is refused (COLLECTION_SOURCE) and keeps the site from being exported, so the form is judged without it.
-  return found(problemOf(() => Object.fromEntries(Object.entries(node.props).filter(([, v]) => !isBinding(v)))));
+  try {
+    return found(formConnectionProblem(def, props, site, newsletters));
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -2320,13 +2326,16 @@ export function websiteTrees(live: ProjectState): Array<{ owner: OwnerRef; tree:
  * The contact forms the website publishes that visitors cannot send, each as Project health reports it, in the order
  * of websiteTrees. Drafts are left out, as the website leaves them out.
  */
-export function websiteFormProblems(state: ProjectState, { pagesForms = false }: { pagesForms?: boolean } = {}): Diagnostic[] {
+export function websiteFormProblems(
+  state: ProjectState,
+  { pagesForms = false, newsletters = NEWSLETTER_PROVIDERS }: { pagesForms?: boolean; newsletters?: NewsletterRegistry } = {}
+): Diagnostic[] {
   const live = publishedState(state);
   // Going to Cloudflare Pages, a static website's built-in forms send to the handler it runs there (#5509).
   const site: FormSite = pagesForms ? { ...live.site, pagesForms: true } : live.site;
   return websiteTrees(live).flatMap(({ owner, tree, label }) =>
     Object.values(tree?.nodes ?? {}).flatMap((n) =>
-      [formConnectionDiagnostic(live, owner, label, n, site), turnstileKeyDiagnostic(live, owner, label, n)].filter((d) => !!d)
+      [formConnectionDiagnostic(live, owner, label, n, site, newsletters), turnstileKeyDiagnostic(live, owner, label, n)].filter((d) => !!d)
     )
   );
 }

@@ -7,7 +7,7 @@ import type { ComponentDefinition, ListItem, ListProp, ObjectProp, PropSchema, S
 import { isImageBlock, mapRuns, spanRuns, toRichText, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
 import { MAX_RICH_BLOCKS, MAX_RICH_CHARS } from '@engine/values';
 import { tableSamples } from '@engine/table-fixtures';
-import { FORM_SERVICES, TURNSTILE_PROP, namesFormFields, readsFormServices } from '@shared/form-contract';
+import { FORM_SERVICES, NEWSLETTER_PROVIDERS, TURNSTILE_PROP, namesFormFields, readsFormServices } from '@shared/form-contract';
 
 /** What the studio fills the component with: its starting content, long copy, nothing in the fields that can be empty, or a table to try. */
 export type StudioSample = 'defaults' | 'long' | 'empty' | 'rtl' | 'largest';
@@ -218,9 +218,11 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
   const out: Record<string, unknown> = tableSamples(def, {}, sample);
   // A form's fields are sent under their names: those stay, so no two fields share one.
   const formKey = namesFormFields(def) ? 'name' : undefined;
-  // Settings read as data however they are written: what a form service needs (a Netlify form name, an access key),
-  // and the collection, category, tag and pinned entry an entry feed lists.
-  const dataProps = new Set<string>(readsFormServices(def) ? [...Object.values(FORM_SERVICES).map((s) => s.prop), TURNSTILE_PROP] : []);
+  // Settings read as data however they are written: what a form service or newsletter provider needs (a Netlify form
+  // name, an access key, a list's address), and the collection, category, tag and pinned entry an entry feed lists.
+  const dataProps = new Set<string>(
+    readsFormServices(def) ? [...Object.values(FORM_SERVICES).map((s) => s.prop), ...NEWSLETTER_PROVIDERS.props, TURNSTILE_PROP] : []
+  );
   if (Object.values(def.properties).some((s) => s.type === 'list' && s.feed === 'entries'))
     for (const p of ['collection', 'category', 'tag', 'entry']) dataProps.add(p);
   for (const [name, schema] of Object.entries(def.properties) as Array<[string, PropSchema]>) {

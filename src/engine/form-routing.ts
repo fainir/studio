@@ -8,7 +8,14 @@
 import type { FormRoutingPrompt } from '@shared/api';
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
-import { FORM_DESTINATIONS, FORM_PROVIDERS, FORM_SERVICES, sendsFormMessages } from '@shared/form-contract';
+import {
+  FORM_DESTINATIONS,
+  FORM_PROVIDERS,
+  FORM_SERVICES,
+  NEWSLETTER_PROVIDERS,
+  newsletterProvidersOf,
+  sendsFormMessages
+} from '@shared/form-contract';
 import { EMPTY_ROUTING, formBearing, formDestinationProps, propDefault, routingText } from './form-destinations';
 import { allTrees, childLists } from './tree';
 import { HEAD_CODE_TEXT, type HeadCodeChange } from './head-code-review';
@@ -356,12 +363,28 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       // A service read from somewhere else (a setting of the design around it) is shown as that.
       if (typeof provider !== 'string') return [{ service: display(provider) }];
       const options = (d.properties.provider as { options?: Array<{ value: string; label: string }> }).options ?? [];
-      const service = FORM_PROVIDERS.find(([v]) => v === provider)?.[1] ?? options.find((o) => o.value === provider)?.label ?? provider;
+      const newsletter = NEWSLETTER_PROVIDERS.get(provider);
+      const service =
+        newsletter?.label ??
+        FORM_PROVIDERS.find(([v]) => v === provider)?.[1] ??
+        options.find((o) => o.value === provider)?.label ??
+        provider;
+      const labelOf = (prop: string) => {
+        const label = (d.properties[prop] as { label?: unknown } | undefined)?.label;
+        return typeof label === 'string' && label ? label : prop;
+      };
+      // A Signup form's newsletter provider sends to where its settings, together, say.
+      if (newsletter && newsletterProvidersOf(d).includes(newsletter))
+        return newsletter.settings.map((s) => ({
+          service,
+          ...(depth ? {} : { prop: s.prop }),
+          setting: labelOf(s.prop),
+          value: value(s.prop)
+        }));
       const prop = Object.hasOwn(FORM_SERVICES, provider) ? FORM_SERVICES[provider].prop : undefined;
       // A service the form has no way to send with: it sends nothing.
       if (!prop) return [{ service, unknown: 'Nowhere' }];
-      const label = (d.properties[prop] as { label?: unknown } | undefined)?.label;
-      return [{ service, ...(depth ? {} : { prop }), setting: typeof label === 'string' && label ? label : prop, value: value(prop) }];
+      return [{ service, ...(depth ? {} : { prop }), setting: labelOf(prop), value: value(prop) }];
     }
     if (d.kind === 'code') return [{ service: 'Decided by its code', unknown: 'Decided by its code' }];
     // A design's own setting (or one field of it), bound inside it, reads the placement's value for it.

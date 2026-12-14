@@ -33,7 +33,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries, findTheme, listThemes } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
-import { FORM_SERVICES, PLACEHOLDER_NAME, TURNSTILE_PROP, readsFormServices } from '@shared/form-contract';
+import { FORM_SERVICES, NEWSLETTER_PROVIDERS, PLACEHOLDER_NAME, TURNSTILE_PROP, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@pipeline/apply';
 import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
@@ -1988,10 +1988,15 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
   // A project's own copy may read them some other way: only the theme's form is described.
   if (def.owner !== 'theme' || !readsFormServices(def)) return props;
   const properties = { ...(props.properties as Record<string, JsonSchema>) };
-  for (const [provider, service] of Object.entries(FORM_SERVICES)) {
-    if (!Object.hasOwn(properties, service.prop)) continue;
-    properties[service.prop] = {
-      ...properties[service.prop],
+  const settings = [
+    ...Object.entries(FORM_SERVICES).map(([provider, service]) => [provider, service.prop]),
+    // A Signup form's newsletter providers: each of their settings, read only when it is chosen.
+    ...NEWSLETTER_PROVIDERS.providers.flatMap((p) => p.settings.map((s) => [p.id, s.prop]))
+  ];
+  for (const [provider, prop] of settings) {
+    if (!Object.hasOwn(properties, prop)) continue;
+    properties[prop] = {
+      ...properties[prop],
       description: `Set only when provider is "${provider}"; leave it out otherwise.`
     };
   }
