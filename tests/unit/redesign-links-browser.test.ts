@@ -210,7 +210,7 @@ describe.skipIf(!browserInstalled)('a link a redesign left with no page', { time
       )
     ).toMatchObject([{ spans: [{}, { text: 'advance order', link: { type: 'page', target: Object.keys(s.manifest.formerPages!)[0] } }] }]);
     // Pointed at a page in the writer, it is a link like any other.
-    await a.evaluate((el) => el.setAttribute('href', '/orders/'));
+    await a.evaluate((el: HTMLElement) => el.setAttribute('href', '/orders/'));
     expect((await read())[0]).toMatchObject({
       spans: [{}, { link: { target: Object.values(s.pages).find((p) => p.route === '/orders/')!.id, type: 'page' } }, {}]
     });
