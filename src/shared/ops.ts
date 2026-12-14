@@ -994,7 +994,7 @@ const COLLECTION_SETTINGS = {
     )
     .optional()
     .describe(
-      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has, as its archive\'s search title (seoTitle) does, and without noindex keeps whether its archive may be listed (true asks search engines not to list a term\'s archive).'
+      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one, or without seoTitle (its archive\'s search title), keeps the one it has, and without noindex keeps whether its archive may be listed (true asks search engines not to list a term\'s archive).'
     ),
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
@@ -1047,7 +1047,7 @@ const COLLECTION_SETTINGS = {
   seoTitle: limited(TEXT_LIMITS.seoTitle)
     .optional()
     .describe(
-      'The browser title and link-preview title of the collection\'s index, used as written. "" goes back to the collection\'s name and the site name.'
+      'The search title of the collection\'s index, used as written. "" restores the default.'
     ),
   description: limited(TEXT_LIMITS.pageDescription)
     .optional()
@@ -3265,7 +3265,7 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe(
-        'What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `seoTitle`, its browser title and link-preview title, used as written ("" removes it: the archive then uses wording naming the collection and the term), `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'
+        'What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `seoTitle`, used as written ("" restores the default), `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'
       ),
     sourceId: z
       .null()

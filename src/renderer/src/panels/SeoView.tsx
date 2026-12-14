@@ -1671,6 +1671,8 @@ function SeoViewArchive({
   };
   const offersAi = useStore(aiHandoffOffered);
   const content = useStore((s) => contentMode(s.snapshot));
+  // Content mode refuses every collection setting, its search text among them.
+  const textLocked = locked || content;
   const collection = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   if (!collection) return null;
   const name = collection.settings.name || collectionId;
@@ -1696,9 +1698,9 @@ function SeoViewArchive({
       ],
       term ? `Change the “${termLabel}” archive ${what}` : `Change the ${name} index ${what}`
     );
-  // What its findings have the AI write: its description, else a title it shares.
+  // What its findings have the AI write: a title it shares, which results can't tell apart, else its description.
   const aiField =
-    row?.problems.some((p) => p.startsWith('description-')) && archiveHandoff(state, collectionId, term) ? 'description' : 'title';
+    !row?.problems.includes('title-duplicate') && row?.problems.some((p) => p.startsWith('description-')) ? 'description' : 'title';
   const order = collection.settings.entryOrder;
   const ordered =
     Array.isArray(order) &&
@@ -1752,7 +1754,7 @@ function SeoViewArchive({
                     </span>
                     {(f.field === 'title' || f.field === 'description') && (
                       <button type="button" className="link-btn seo-finding-go" onClick={() => goTo(f.field as 'title' | 'description')}>
-                        {`${locked ? 'Show' : 'Edit'} the ${f.field === 'title' ? 'search title' : 'description'}`}
+                        {`${textLocked ? 'Show' : 'Edit'} the ${f.field === 'title' ? 'search title' : 'description'}`}
                       </button>
                     )}
                     {f.field === 'image' && (
@@ -1811,7 +1813,7 @@ function SeoViewArchive({
           </div>
           {/* The AI writes its description, and a search title of its own when it shares one; its image is the site's. */}
           {offersAi &&
-            !locked &&
+            !textLocked &&
             (aiField === 'description' || row?.problems.includes('title-duplicate')) &&
             archiveHandoff(state, collectionId, term, aiField) && (
               <div className="seo-preview-ai">
@@ -1830,50 +1832,55 @@ function SeoViewArchive({
         <LockedFields value={locked}>
           <div className="seo-settings">
             <SettingsCard id={`${headId}-search`} title={PART_TITLES.search}>
-              <Field
-                label="Search title"
-                hint={<LengthMeter kind="title" doc={preview} />}
-                info={`The title search results, link previews and the browser tab show. The ${term ? termKind : 'collection'}’s name and address stay as they are. ${locked ? 'With none of its own it uses' : 'Leave empty to use'} “${defaultTitle}”.`}
-              >
-                <DraftInput
-                  id="seo-view-title"
-                  prose
-                  wrap
-                  className="input input-wrap"
-                  quietCount
-                  metered
-                  limit={TEXT_LIMITS.seoTitle}
-                  keep={`${keepAt}:seoTitle`}
-                  // As the description's below.
-                  keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
-                  value={ownTitle}
-                  placeholder={defaultTitle}
-                  onDirty={onTyped.seoTitle}
-                  onCommit={(v) => commitText({ seoTitle: v }, 'search title')}
-                />
-              </Field>
-              <Field
-                label="Description"
-                hint={<LengthMeter kind="description" doc={preview} />}
-                info={`For search results and link previews of ${doc.address}. Left empty, they get the wording shown.`}
-              >
-                <DraftInput
-                  id="seo-view-description"
-                  multiline
-                  quietCount
-                  limit={TEXT_LIMITS.pageDescription}
-                  // A place of its own: the Pages panel's index settings stay mounted while hidden, and two controls of one
-                  // place on screen at once could each put back or drop what the other kept.
-                  keep={`${keepAt}:description`}
-                  // Only while the website still publishes this archive, the one place its draft can be taken up again: once
-                  // it goes (its last entry unpublished, its pages turned off), the draft is offered to copy.
-                  keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
-                  value={description}
-                  placeholder={fallback}
-                  onDirty={onTyped.description}
-                  onCommit={(v) => commitText({ description: v }, 'description')}
-                />
-              </Field>
+              <LockedFields value={textLocked}>
+                <Field
+                  label="Search title"
+                  hint={<LengthMeter kind="title" doc={preview} />}
+                  info={`The title search results, link previews and the browser tab show. The ${term ? termKind : 'collection'}’s name and address stay as they are. ${textLocked ? 'With none of its own it uses' : 'Leave empty to use'} “${defaultTitle}”.`}
+                >
+                  <DraftInput
+                    id="seo-view-title"
+                    prose
+                    wrap
+                    className="input input-wrap"
+                    quietCount
+                    metered
+                    limit={TEXT_LIMITS.seoTitle}
+                    keep={`${keepAt}:seoTitle`}
+                    // As the description's below.
+                    keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
+                    value={ownTitle}
+                    placeholder={defaultTitle}
+                    onDirty={onTyped.seoTitle}
+                    onCommit={(v) => commitText({ seoTitle: v }, 'search title')}
+                  />
+                </Field>
+                <Field
+                  label="Description"
+                  hint={<LengthMeter kind="description" doc={preview} />}
+                  info={`For search results and link previews of ${doc.address}. Left empty, they get the wording shown.`}
+                >
+                  <DraftInput
+                    id="seo-view-description"
+                    multiline
+                    quietCount
+                    limit={TEXT_LIMITS.pageDescription}
+                    // A place of its own: the Pages panel's index settings stay mounted while hidden, and two controls of one
+                    // place on screen at once could each put back or drop what the other kept.
+                    keep={`${keepAt}:description`}
+                    // Only while the website still publishes this archive, the one place its draft can be taken up again: once
+                    // it goes (its last entry unpublished, its pages turned off), the draft is offered to copy.
+                    keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
+                    value={description}
+                    placeholder={fallback}
+                    onDirty={onTyped.description}
+                    onCommit={(v) => commitText({ description: v }, 'description')}
+                  />
+                </Field>
+              </LockedFields>
+              {content && !locked && (
+                <p className="field-hint">A collection’s settings are part of how the site is arranged. {CONTENT_MODE_UNLOCK}</p>
+              )}
             </SettingsCard>
             <SettingsCard id={`${headId}-sharing`} title={PART_TITLES.sharing}>
               <Field label="Sharing image" info="Every collection index and term archive is shared with the site’s sharing image.">

@@ -12,7 +12,7 @@
  */
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
-import { groupingName, type ArchiveTerm } from '@shared/archives';
+import { archiveRoute, groupingName, type ArchiveTerm } from '@shared/archives';
 import type { SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
 import { hasArchivePages } from '@shared/collections';
@@ -423,9 +423,11 @@ export function archiveHandoff(
         ? 'tag'
         : `${groupingName(collection, term?.taxonomy ?? '')} term`;
   const what = found ? `the ${quoted(found.label)} ${kind} of ${name}` : `the ${name} index`;
+  // By its address too: two archives can have one name.
+  const at = archiveRoute(seoText(collection.settings.route), term, 1);
   if (field === 'title')
     return siteSettings(
-      `Give the archive page of ${found ? what : `${name} (its index)`} a search title of its own that no other page shares, keeping its name and address`
+      `Give the archive page of ${found ? what : name} at ${at} a search title of its own that no other page shares, keeping its name and address`
     );
   return siteSettings(`Write a meta description of ${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters for ${what}`);
 }

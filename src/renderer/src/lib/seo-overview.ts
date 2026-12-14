@@ -402,16 +402,24 @@ export function seoOverview(project: ProjectState, audit: SeoAuditResult = audit
       describedLike.set(row, new Set(like.map((p) => p.id)));
     }
   const place = new Map(rows.map((r, i) => [r.key, i]));
+  // Each document that shares a title is placed and named once, however many share it.
+  const peerOf = new Map<EffectiveSeo | ArchiveSeo, { at: number; name: string }>();
+  const placed = (d: EffectiveSeo | ArchiveSeo) => {
+    let peer = peerOf.get(d);
+    if (!peer) {
+      // An author's archive, which the view doesn't list, comes last.
+      const at = place.get(seoDocumentId(d.subject)) ?? rows.length;
+      const archive = d.subject.kind === 'archive' ? archiveNaming(state, d.subject) : null;
+      peer = { at, name: archive ? `${archive.name} (${archive.kind})` : (rows[at]?.name ?? d.route) };
+      peerOf.set(d, peer);
+    }
+    return peer;
+  };
   for (const row of rows) {
-    // In the view's order; an author's archive, which it doesn't list, comes last.
     row.title.peers = (titledLike.get(row) ?? [])
-      .map((d) => ({ d, at: place.get(seoDocumentId(d.subject)) ?? rows.length }))
+      .map(placed)
       .sort((a, b) => a.at - b.at)
-      .map(({ d, at }) => {
-        if (d.subject.kind !== 'archive') return rows[at]?.name ?? d.route;
-        const { name, kind } = archiveNaming(state, d.subject);
-        return `${name} (${kind})`;
-      });
+      .map((p) => p.name);
     const like = describedLike.get(row);
     if (row.description.duplicates > 0 && like) row.description.peers = rows.filter((o) => o !== row && like.has(o.key)).map((o) => o.name);
   }

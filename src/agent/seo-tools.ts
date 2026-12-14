@@ -334,7 +334,8 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
 /**
  * A collection's index, or one term's archive (a category's, a tag's, or a term of another grouping: #1962, #1874), as
  * the SEO view shows it: the words search results and link previews give it come from its collection or term, so these
- * are what change. Its search title and its description are its own, else the wording the website writes. A term's archive can also be left out of search engines (`noindex`).
+ * are what change. Its search title and its description are its own, else the wording the website writes. A term's
+ * archive can also be left out of search engines (`noindex`).
  */
 export const ARCHIVE_SEO_ARGS = z
   .object({
@@ -346,7 +347,7 @@ export const ARCHIVE_SEO_ARGS = z
       .optional()
       .describe("With termId: its grouping's ID, needed when two share the term ID. Leave both out for the index."),
     termId: z.string().min(1).max(60).optional(),
-    seoTitle: text(TEXT_LIMITS.seoTitle).describe('Its whole search title, used as written. "" restores the wording the website writes.'),
+    seoTitle: text(TEXT_LIMITS.seoTitle).describe('Its whole search title. "" restores the wording the website writes.'),
     description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes.'),
     noindex: z
       .boolean()
@@ -354,20 +355,13 @@ export const ARCHIVE_SEO_ARGS = z
       .describe(
         "A term's archive only: true asks search engines not to list the archive (visitors still reach it, and the sitemap leaves it out); false allows listing."
       ),
-    name: z
-      .string()
-      .min(1)
-      .max(80)
-      .optional()
-      .describe(
-        "The collection's or term's name, which its heading and every list show: only when the author asks to rename it. The address stays."
-      )
+    name: z.string().min(1).max(80).optional().describe('Renames the collection or term itself: only when asked to. The address stays.')
   })
   .strict();
 export type ArchiveSeoArgs = z.infer<typeof ARCHIVE_SEO_ARGS>;
 
 export const ARCHIVE_SEO_DESCRIPTION =
-  "Set what a collection's index, or one term's archive, says in search results and link previews: its search title and its description (\"\" restores the wording the website writes) and, for a term's archive, whether search engines may list it (noindex). An archive with the same title as another page gets a seoTitle of its own, never a new name; name renames the collection or term itself (its address stays). Leave taxonomy and termId out for the index. Send only what changes.";
+  "Set what a collection's index, or one term's archive, says in search results and link previews: its search title and its description (\"\" restores the wording the website writes) and, for a term's archive, whether search engines may list it (noindex). An archive that shares another page's title gets a seoTitle of its own, never a new name: name renames the collection or term itself. Leave taxonomy and termId out for the index. Send only what changes.";
 export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written title or description. A term may also set noindex.';
 
 export function archiveSeoToolSchema(): JsonSchema {

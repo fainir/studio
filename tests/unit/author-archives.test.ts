@@ -189,12 +189,24 @@ describe("an author's archive", () => {
       ['“Ana Ruiz” (author in Posts) has the same browser title as “Posts” (index): “Posts by Ana Ruiz · Riverside Bakery”.', false]
     ]);
     expect(found[1].explanation).toContain('the name of the author or the collection');
-    // Two authors of one name are each told of, by their addresses.
+    // A page with the author's title is told of it, as the author's archive is.
+    const site = blog();
+    const page = run(site, {
+      type: 'page.update',
+      pageId: site.site.homePageId,
+      seo: { title: 'Posts by Ana Ruiz · Riverside Bakery' }
+    } as EditOperation);
+    expect(shared(page).map((f) => f.owner)).toEqual([
+      { kind: 'page', id: page.site.homePageId },
+      { kind: 'collection', id: 'posts' }
+    ]);
+    // Two authors of one name are each told of, by their addresses, and only a new name for one tells them apart.
     const twins = run(blog(), { type: 'author.update', authorId: 'au_sam1', name: 'Ana Ruiz' } as EditOperation);
     expect(shared(twins).map((f) => f.message.split(':')[0])).toEqual([
       '“Ana Ruiz” (author in Posts) at /blog/author/ana/ has the same browser title as “Ana Ruiz” (author in Posts) at /blog/author/sam/',
       '“Ana Ruiz” (author in Posts) at /blog/author/sam/ has the same browser title as “Ana Ruiz” (author in Posts) at /blog/author/ana/'
     ]);
+    for (const f of shared(twins)) expect(f.explanation).toMatch(/change the name of one of them\.$/);
   });
 
   it('follows the collection’s own order and leaves out a retired author never, a removed credit always', () => {

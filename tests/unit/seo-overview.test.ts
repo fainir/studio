@@ -155,6 +155,11 @@ describe('seoOverview', () => {
     });
     expect(auditText(hidden).filter((t) => t.endsWith('TITLE_DUPLICATE'))).toEqual([]);
     expect(row(seoOverview(hidden), SPRING).title.duplicates).toBe(0);
+    // Its own row says what it would repeat once listed, as a draft's does.
+    expect(row(seoOverview(hidden), CATEGORY)).toMatchObject({
+      listed: false,
+      title: { text: 'spring pottery CLASSES · Riverside Studio', duplicates: 1 }
+    });
   });
 
   it('lists each published index and archive, with what the audit finds about a collection’s index as its warning (#1802)', () => {

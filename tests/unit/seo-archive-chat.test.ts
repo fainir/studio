@@ -137,6 +137,8 @@ describe('update_archive_seo', () => {
     const name = settings().name;
     expect(await tool(h, { collectionId: 'journal', seoTitle: 'Notes on clay' })).toMatchObject({ ok: true });
     expect(settings()).toMatchObject({ seoTitle: 'Notes on clay', name });
+    expect(await tool(h, { collectionId: 'journal', seoTitle: '' })).toMatchObject({ ok: true });
+    expect(settings()).not.toHaveProperty('seoTitle');
     expect(await tool(h, { collectionId: 'journal', termId: 'clay', seoTitle: 'Articles about clay' })).toMatchObject({ ok: true });
     expect(settings().taxonomies.tags.terms.clay).toEqual({ label: 'Clay', seoTitle: 'Articles about clay' });
     const { seoViewGlance } = await import('@agent/seo-view-context');
@@ -459,7 +461,7 @@ describe('a request sent from the SEO view with no page or post chosen', () => {
     ).toBe(true);
     const ctx = editorContext(env.adapter.requests[0]);
     expect(ctx.seoView).toMatchObject({ open: 'archive', taxonomy: 'tags', termId: 'clay', description: null });
-    expect(ctx.seoView).toMatchObject({ noindex: false });
+    expect(ctx.seoView).toMatchObject({ noindex: false, ownSearchTitle: null, searchTitle: expect.stringContaining(' tagged Clay · ') });
     expect(ctx.seoView.note).toMatch(/changes its search title, its description, whether search engines may list it, and its name/);
   });
 

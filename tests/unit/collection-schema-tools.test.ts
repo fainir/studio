@@ -457,6 +457,11 @@ describe('define_collection', () => {
         s.collections
       )
     ).toMatch(/removes no choice of “level” but those it was asked to/);
+    // What its index and archives are titled in search results is the archive tool's (#5949).
+    const titled = { departments: { label: 'Departments', terms: { studio: { label: 'Studio', seoTitle: 'Mine' } } } };
+    expect(collectionGrantRefusal(update({ taxonomies: titled }), grant, s.collections)).toMatch(/never changes a term's search title/);
+    for (const extra of [{ seoTitle: 'Mine' }, { termSearch: { taxonomyId: 'departments', termId: 'studio', seoTitle: 'Mine' } }])
+      expect(collectionGrantRefusal(update(extra), grant, s.collections)).toMatch(/never sets what an index or archive tells/);
     expect(
       collectionGrantRefusal(update({ taxonomies: { departments: { label: 'Departments', terms: {} } } }), grant, s.collections)
     ).toMatch(/never removes a term: “departments” would lose “studio”/);

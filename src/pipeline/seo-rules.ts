@@ -322,16 +322,18 @@ export function listedArchives(state: ProjectState, indexes = false): ArchiveSeo
  * says what that document would repeat once listed.
  */
 export function titleRepeats<T extends EffectiveSeo | ArchiveSeo>(listed: readonly T[]): (d: EffectiveSeo | ArchiveSeo) => T[] {
-  const groups = new Map<string, T[]>();
+  const groups = new Map<string, Array<{ id: string; d: T }>>();
   for (const d of listed) {
     const key = seoDuplicateKey(d, 'title');
+    if (!key) continue;
+    const one = { id: seoDocumentId(d.subject), d };
     const group = groups.get(key);
-    if (group) group.push(d);
-    else if (key) groups.set(key, [d]);
+    if (group) group.push(one);
+    else groups.set(key, [one]);
   }
   return (d) => {
     const id = seoDocumentId(d.subject);
-    return (groups.get(seoDuplicateKey(d, 'title')) ?? []).filter((p) => seoDocumentId(p.subject) !== id);
+    return (groups.get(seoDuplicateKey(d, 'title')) ?? []).filter((p) => p.id !== id).map((p) => p.d);
   };
 }
 
@@ -378,11 +380,17 @@ const INHERITED_DESCRIPTION =
   'Search engines tell pages apart by their descriptions. A page with none of its own shows the site’s, so it competes with every other page showing the same words, and the wrong one may be shown. Write one of its own.';
 /** Where an index's description is written, said after why it matters: it has no field to lead to from here. */
 const INDEX_DESCRIPTION_AT = ' An index’s description is written in the SEO view: choose the index in its list.';
-/** Where an archive's title is written, likewise; an author's has none of its own to write. */
-const ARCHIVE_TITLE_AT =
-  ' An archive’s search title is written in the SEO view: choose the archive in its list. Its name and address stay as they are.';
-const AUTHOR_TITLE_AT =
-  ' An author’s archive is titled by its collection and its author: change the other page’s search title, or the name of the author or the collection.';
+/**
+ * Where an archive's title is written, likewise, by its address: two archives can have one name. An author's has none of
+ * its own to write, and two authors of one name in a collection are told apart only by their names.
+ */
+function archiveTitleAt({ subject, route }: ArchiveSeo, peers: ReadonlyArray<EffectiveSeo | ArchiveSeo>): string {
+  if (!subject.authorId)
+    return ` An archive’s search title is written in the SEO view: choose the archive at ${route} in its list. Its name and address stay as they are.`;
+  return peers.some(({ subject: p }) => p.kind === 'archive' && p.authorId && p.collectionId === subject.collectionId)
+    ? ' An author’s archive is titled by its collection and its author, and two authors of this collection have one name: change the name of one of them.'
+    : ' An author’s archive is titled by its collection and its author: change the other page’s search title, or the name of the author or the collection.';
+}
 
 /** Missing, repeated and too short or too long titles or descriptions, on the documents search engines may list. */
 function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
@@ -496,7 +504,7 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
         const { collectionId, term, authorId } = archive.subject;
         out.push(
           finding('content', {
-            ...titled(archive, peers, seoText(archive.title), authorId ? AUTHOR_TITLE_AT : ARCHIVE_TITLE_AT),
+            ...titled(archive, peers, seoText(archive.title), archiveTitleAt(archive, peers)),
             owner: { kind: 'collection', id: collectionId },
             // Each archive of the collection is a place of its own.
             site: `title|${seoDocumentId(archive.subject)}`,

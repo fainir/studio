@@ -745,6 +745,50 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await page.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
     const archive = await open(category, content);
     expect(await toggle(archive).isDisabled()).toBe(true);
+    // Its search text is the collection's settings too.
+    for (const field of ['title', 'description'])
+      expect(await archive.locator(`#seo-view-${field}`).getAttribute('readonly')).not.toBeNull();
+    expect(await archive.locator('.seo-settings').innerText()).toContain('A collection’s settings are part of how the site is arranged.');
+  });
+
+  it('saves an archive’s search title as typed, and has the AI write one it shares before its description (#5949)', async () => {
+    const page = await open(category);
+    await page.locator('#seo-view-title').fill('News from the kiln');
+    await page.locator('#seo-view-title').press('Enter');
+    await page.waitForFunction(() => (globalThis as unknown as Win).applied.length === 1);
+    expect(await applied(page)).toEqual([
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        termSearch: { taxonomyId: 'categories', termId: 'news', seoTitle: 'News from the kiln' }
+      }
+    ]);
+    const index = await open({ kind: 'archive', collectionId: 'posts' });
+    await index.locator('#seo-view-title').fill('Notes');
+    await index.locator('#seo-view-title').press('Enter');
+    await index.waitForFunction(() => (globalThis as unknown as Win).applied.length === 1);
+    expect(await applied(index)).toEqual([{ type: 'collection.update', collectionId: 'posts', seoTitle: 'Notes' }]);
+    const shared = run(state, {
+      type: 'collection.update',
+      collectionId: 'posts',
+      termSearch: {
+        taxonomyId: 'categories',
+        termId: 'news',
+        seoTitle: `Spring pottery classes · ${state.site.name}`,
+        description: 'Short.'
+      }
+    } as EditOperation);
+    const both = await open(category, shared);
+    await both.evaluate((patch) => (globalThis as unknown as Win).set(patch), {
+      conversation: { id: 'c_1' },
+      chatDrafts: {},
+      chatImages: {},
+      chatTextFiles: {},
+      runStatus: null
+    });
+    await both.getByRole('button', { name: 'Fix with AI' }).click();
+    await both.waitForFunction(() => !!(globalThis as unknown as { editor(): Editor }).editor().drafts.c_1);
+    expect((await editor(both)).drafts.c_1).toContain('at /blog/category/news/ a search title of its own');
   });
 
   it('keeps a copy editor to search text: no page address, post slug or archive switch to change', async () => {

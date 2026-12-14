@@ -343,8 +343,17 @@ describe('the request for a finding', () => {
       mode: 'edit',
       scope: 'site',
       hostOnly: true,
-      text: `Give the archive page of the “Spring” tag of “${name}” a search title of its own that no other page shares, keeping its name and address`
+      text: `Give the archive page of the “Spring” tag of “${name}” at /blog/tag/spring/ a search title of its own that no other page shares, keeping its name and address`
     });
+    // Two archives that read alike are each asked for by their own address, an index by its own.
+    expect(archiveHandoff(alike, 'posts', undefined, 'title')?.text).toContain(`the archive page of “${name}” at /blog/ a search title`);
+    const grouping = (id: string) => ({ [id]: { label: 'Topics', terms: { glaze: { label: 'Glaze' } } } });
+    const twinned = applyOperations(s, [
+      { type: 'collection.update', collectionId: 'posts', taxonomies: { ...grouping('topics'), ...grouping('subjects') } }
+    ]).state;
+    const asked = ['topics', 'subjects'].map((taxonomy) => archiveHandoff(twinned, 'posts', { taxonomy, id: 'glaze' }, 'title')?.text);
+    expect(asked[0]).toContain(' at /blog/topics/glaze/ ');
+    expect(asked[1]).toContain(' at /blog/subjects/glaze/ ');
     // A tag's description isn't offered, and a collection or category that has gone gets none.
     expect(archiveHandoff(s, 'posts', { taxonomy: 'tags', id: 'x' })).toBeNull();
     expect(archiveHandoff(s, 'posts', { taxonomy: 'categories', id: 'gone' })).toBeNull();

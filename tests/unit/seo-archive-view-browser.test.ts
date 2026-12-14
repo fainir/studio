@@ -145,7 +145,7 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
     const page = await open(withJournal);
     const field = page.locator('#seo-view-title');
     expect(await field.inputValue()).toBe('');
-    expect(await field.getAttribute('placeholder')).toMatch(/ tagged .+ · /);
+    expect(await field.getAttribute('placeholder')).toBe('Journal tagged Newsy · Riverside Studio');
     await field.fill('Every story from the studio');
     expect(await page.locator('.seo-doc-previews').innerText()).toContain('Every story from the studio');
   });

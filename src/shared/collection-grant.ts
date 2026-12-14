@@ -292,6 +292,9 @@ function schemaRefusal(
     const c = collectionIn(collections, op.collectionId);
     return c && isSyncedCollection(c.settings) ? syncedRefusal(c.settings.name) : null;
   }
+  // What an index or archive is titled in search results is the archive tool's to write.
+  if ((op as { seoTitle?: unknown }).seoTitle !== undefined || (op as { termSearch?: unknown }).termSearch !== undefined)
+    return 'The collection tool never sets what an index or archive tells search engines.';
   if (NEVER_SET.some((k) => k in op && (op as Record<string, unknown>)[k] !== undefined))
     return 'The collection tool never detaches a collection from its source, nor sets its index layout.';
   // Who new posts are credited to is the author's to choose from their directory (#4327).

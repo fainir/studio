@@ -2468,7 +2468,7 @@ export const KO: VisitorText = {
   archiveTagDescription: '{site}의 {tag} 태그가 붙은 {collection}.',
   archiveTermTitle: '{collection}, {grouping} “{term}”',
   archiveTermDescription: '{site}의 {collection} · {grouping} “{term}”',
-  archiveAuthorTitle: '{collection}, {author}',
+  archiveAuthorTitle: '{author}의 {collection}',
   archiveAuthorDescription: '{site}의 {collection} · {author}',
   notFoundHeading: '페이지를 찾을 수 없습니다',
   notFoundMessage: '죄송합니다. 이 주소에는 페이지가 없습니다. 페이지가 이동되었거나 주소가 잘못 입력되었을 수 있습니다.',

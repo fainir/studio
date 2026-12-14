@@ -344,6 +344,7 @@ describe('a collection’s archive pages when found or shared', () => {
     expect(title('/blog/tag/ada-renner/')).toBe('Posts tagged Ada Renner · Riverside Studio');
     expect(title('/blog/category/news/')).toBe('Posts filed under News · Riverside Studio');
     expect(title('/work/category/news/')).toBe('Work filed under News · Riverside Studio');
+    expect(title('/blog/category/craft/')).toBe('Posts filed under Craft · Riverside Studio');
     expect(title('/blog/')).toBe('Posts · Riverside Studio');
     // Link previews say the same; the page itself is headed with the tag's name alone.
     const tag = out.get(route('/blog/tag/ada-renner/'))!;
@@ -353,6 +354,28 @@ describe('a collection’s archive pages when found or shared', () => {
       heading: 'Ada Renner',
       name: 'Ada Renner'
     });
+  });
+
+  it('title a term of the collection’s own grouping by it, in the collection’s language and the site’s own wording (#5949)', () => {
+    const s = run(blog(), {
+      type: 'collection.update',
+      collectionId: 'posts',
+      taxonomies: {
+        categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' } } },
+        topics: { label: 'Topics', terms: { glaze: { label: 'Glaze {tag} $&' } } }
+      }
+    } as EditOperation);
+    const glaze = { collectionId: 'posts', term: { taxonomy: 'topics', id: 'glaze' }, page: 1, pages: 1 };
+    expect(archiveWords(s, glaze).title).toBe('Posts in Glaze {tag} $& (Topics) · Riverside Studio');
+    const french = structuredClone(s);
+    french.site.language = 'fr';
+    expect(archiveWords(french, glaze).title).not.toBe(archiveWords(s, glaze).title);
+    expect(archiveWords(french, glaze).title).toContain('Glaze {tag} $&');
+    const worded = run(s, {
+      type: 'site.update',
+      visitorText: { language: 'en-GB', text: { archiveTermTitle: '{grouping}: {term}, all {collection}' } }
+    } as EditOperation);
+    expect(archiveWords(worded, glaze).title).toBe('Topics: Glaze {tag} $&, all Posts · Riverside Studio');
   });
 
   it('take a search title of their own, whole, through a rename and a change to the groupings (#5949)', () => {
@@ -382,6 +405,11 @@ describe('a collection’s archive pages when found or shared', () => {
       visitorText: { language: 'en-GB', text: { archivePageOf: 'More' } }
     } as EditOperation);
     expect(files(unnumbered).get(route('/blog/page/2/'))).toContain('<title>{"Notes from the studio – Page 2 of 3"}</title>');
+    const numbered = run(s, {
+      type: 'site.update',
+      visitorText: { language: 'en-GB', text: { archivePageOf: 'Sheet {page}' } }
+    } as EditOperation);
+    expect(files(numbered).get(route('/blog/page/2/'))).toContain('<title>{"Notes from the studio – Sheet 2"}</title>');
     s = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' });
     const taxonomies = {
       categories: { label: 'Categories', terms: { 'studio-news': { label: 'Studio news' }, craft: { label: 'Craft' } } }
@@ -399,10 +427,18 @@ describe('a collection’s archive pages when found or shared', () => {
     );
     expect(s.collections.posts.settings).not.toHaveProperty('seoTitle');
     expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news' });
-    // One too long to have been saved here is a damaged file.
-    const long = structuredClone(s);
-    long.collections.posts.settings.taxonomies.categories.terms.craft.seoTitle = 'x'.repeat(121);
-    expect(validateState(long).some((d) => d.message.includes('the search title of the “Craft” archive'))).toBe(true);
+    // One too long to have been saved here, or not words, is a damaged file.
+    const said = (title: unknown, index: boolean) => {
+      const damaged = structuredClone(s);
+      const { settings } = damaged.collections.posts;
+      (index ? settings : settings.taxonomies.categories.terms.craft).seoTitle = title as string;
+      return validateState(damaged).filter((d) => d.message.includes('search title')).length;
+    };
+    for (const index of [true, false]) {
+      expect(said('x'.repeat(120), index)).toBe(0);
+      expect(said('x'.repeat(121), index)).toBe(1);
+      expect(said(7, index)).toBe(1);
+    }
   });
 
   it('hold a search title typed while the AI ran apart from a description (#5949)', () => {
@@ -421,6 +457,7 @@ describe('a collection’s archive pages when found or shared', () => {
     expect(checkHeld(run(s, search({ seoTitle: 'Theirs' })), [typed], base).kind).toBe('changed');
     const index: EditOperation = { type: 'collection.update', collectionId: 'posts', seoTitle: 'New title' };
     expect(readFields(s, [index])).toEqual([{ found: true, value: { seoTitle: '' } }]);
+    expect(readFields(run(s, index), [index])).toEqual([{ found: true, value: { seoTitle: 'New title' } }]);
     expect(shownField(index, { seoTitle: 'Was' })).toBe('Was');
   });
 
