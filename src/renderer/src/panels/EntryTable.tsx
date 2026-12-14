@@ -831,15 +831,7 @@ export function EntryTable({
       return (
         <>
           <Marked text={r.title} words={words} />
-          {/* Synced without a picture that would not load (#6238), as the lists mark it. */}
-          {r.missingPicture && (
-            <>
-              {' '}
-              <span className="badge amber" data-testid="entry-missing-picture">
-                {MISSING_PICTURE}
-              </span>
-            </>
-          )}
+          {r.missingPicture && <span className="badge amber entry-cell-flag">{MISSING_PICTURE}</span>}
         </>
       );
     if (c.kind === 'status')
