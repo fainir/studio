@@ -27,15 +27,23 @@ describe('a page builder’s layout beside the copy of it in an item’s text (#
     ).toBeNull();
   });
 
-  it('finds a copy whose blocks come in another order, or that shows a button’s own label in the site’s language', () => {
+  it('finds a copy whose blocks come in another order, and a button’s label the text no longer gives', () => {
     // Elementor's tabs write every label, then each label again above its panel.
     expect(
       wordsDiffer('<h3>Bread</h3><p>Sourdough.</p><h3>Cakes</h3><p>On Fridays.</p>', 'Bread Cakes Bread Sourdough. Cakes On Fridays.')
     ).toBeNull();
-    // The label the import gives a button Elementor leaves at its default, which a German site shows in German.
+    // A button's label is words like any other: a booking link written over says what the layout no longer does. A
+    // button Elementor leaves at its default, which a German site shows in German, is asked about too.
+    expect(
+      wordsDiffer('<h2>Kitchen</h2><p><a href="/book/">Click here</a></p>', '<h2>Kitchen</h2><p><a href="/book/">Sold out</a></p>')
+    ).toEqual({
+      layout: 'Kitchen Click here',
+      text: 'Kitchen Sold out'
+    });
     expect(
       wordsDiffer('<p>Kitchen</p><p><a href="/book/">Click here</a></p>', '<p>Kitchen</p><a href="#" role="button">Hier klicken</a>')
-    ).toBeNull();
+    ).not.toBeNull();
+    expect(wordsDiffer('<p>Kitchen</p><p><a href="/book/">Click here</a></p>', '<p>Kitchen</p><a href="#">Click here</a>')).toBeNull();
   });
 
   it('finds text that says the layout’s words in another order within a line, or another currency, or shows only a picture', () => {
@@ -70,6 +78,13 @@ describe('a page builder’s layout beside the copy of it in an item’s text (#
     expect(wordsDiffer('<h3>2024</h3><p>£45</p><h3>2025</h3><p>£50</p>', '<p>2024 2025</p><p>2024 £45</p><p>2025 £50</p>')).toBeNull();
     // A shortcode Elementor's copy keeps as written, which the import leaves out of the layout.
     expect(wordsDiffer('<p>Book today</p>', '<p>Book [availability days="7"] today</p>')).toBeNull();
+  });
+
+  it('reads a link whose address is only spaces in time however many spaces follow it', () => {
+    const html = `<p>Kitchen</p><a href=" ">${' '.repeat(100_000)}x</a>`;
+    const started = performance.now();
+    expect(wordsDiffer(html, html)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it('says nothing of text left empty, or a layout with no words, as neither is a copy to differ from', () => {
