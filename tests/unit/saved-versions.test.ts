@@ -14,6 +14,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  promises as fsp,
   readdirSync,
   readFileSync,
   renameSync,
@@ -1115,6 +1116,50 @@ describe('saved versions, guarded further', () => {
     await describe1(again, 'Later', 'Later');
     await ok(again.restoreVersion(second.id!, again.revision));
     expect((await again.reviewVersion(first.id!)).review!.problem).toBeUndefined();
+  });
+
+  it('stores an object again when its bytes were damaged in place after this opening checked them, size and all', async () => {
+    const { dir, s } = await make();
+    const first = await ok(s.saveVersion('First'));
+    // A second version reuses every object the first wrote, checking it as it does.
+    await ok(s.saveVersion('Second'));
+    const index = JSON.parse(readFileSync(join(dir, '.siteorigin/versions/versions.json'), 'utf8'));
+    const site = join(dir, '.siteorigin/versions/objects', index.versions[0].docs['siteorigin/site.json']);
+    const good = readFileSync(site);
+    // A sync client or a storage error changes one byte later on, with the project still open (#6378).
+    await new Promise((r) => setTimeout(r, 50));
+    writeFileSync(site, good.toString('utf8').replace('Portfolio', 'Portfolia'));
+    expect(readFileSync(site).length).toBe(good.length);
+    const third = await ok(s.saveVersion('Third'));
+    expect(readFileSync(site).equals(good)).toBe(true);
+    expect((await s.reviewVersion(third.id!)).review!.problem).toBeUndefined();
+    expect((await s.reviewVersion(first.id!)).review!.problem).toBeUndefined();
+    await describe1(s, 'Later', 'Later');
+    await ok(s.restoreVersion(third.id!, s.revision));
+  });
+
+  it('writes a damaged object again when the same bytes are stored after it was checked', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'so-versions-store-'));
+    dirs.push(root);
+    const store = new VersionStore(join(root, '.siteorigin', 'versions'), root, () => 0);
+    const bytes = Buffer.alloc(4096, 7);
+    const h = await store.putBuffer(bytes);
+    const object = join(root, '.siteorigin', 'versions', 'objects', h);
+    const opened = vi.spyOn(fsp, 'open');
+    const objectReads = () => opened.mock.calls.filter(([p]) => p === object).length;
+    await new Promise((r) => setTimeout(r, 20));
+    // Its own write is read once more, and the stat it was checked under, settled by then, is kept.
+    expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(1);
+    // Left alone, it is reused unread.
+    expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(1);
+    await new Promise((r) => setTimeout(r, 50));
+    writeFileSync(object, Buffer.alloc(4096, 8));
+    expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(2);
+    expect(readFileSync(object).equals(bytes)).toBe(true);
+    expect((await store.read(h)).equals(bytes)).toBe(true);
   });
 });
 
