@@ -102,7 +102,7 @@ const EXPORT = `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:d
   // A copy of a recipe the export leaves out.
   item(12, 'post', 'Lost loaf', 'lost-loaf', copy(299, 'Barley bread', ['400 g barley flour'], ['Bake.'])),
   item(13, 'post', 'Plain post', 'plain-post', P('No recipe here.')),
-  // A copy cut off before its end, then a whole one: the first recipe's facts never go into the second.
+  // A copy cut off before its end, then a whole one: which recipe the whole one is can't be told.
   item(
     14,
     'post',
@@ -116,6 +116,23 @@ const EXPORT = `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:d
   item(16, 'post', 'Laid out', 'laid-out', RYE, meta('panels_data', layout('<p>Our breads, laid out.</p>'))),
   // A unit that reads as a shortcode is words.
   item(17, 'post', 'Plaits', 'plaits', copy(204, 'Plaits', ['200 g flour'], ['Plait.'])),
+  // A copy in a Page Builder widget, which is what is read.
+  item(
+    18,
+    'post',
+    'Widget loaf',
+    'widget-loaf',
+    '<p>Page Builder’s copy.</p>',
+    meta('panels_data', layout(copy(201, 'Rye loaf', ['500 g rye flour'], ['Bake.'], false)))
+  ),
+  // A stray opening marker inside a whole copy: it could be either recipe's.
+  item(
+    19,
+    'post',
+    'Stray marker',
+    'stray-marker',
+    RYE.replace('<div class="wprm-fallback-recipe-notes">', '<!--WPRM Recipe 202--><div class="wprm-fallback-recipe-notes">')
+  ),
   // The recipes come after the posts that hold their copies, and their type is not chosen. One is a draft.
   recipe(201, 'Rye loaf', '8', 'slices', '15', '40', '55'),
   recipe(202, 'Seeded rolls', '12', 'rolls', '20', '25', '45', '', 'draft'),
@@ -156,7 +173,9 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       'Cut short',
       'Rye twice',
       'Laid out',
-      'Plaits'
+      'Plaits',
+      'Widget loaf',
+      'Stray marker'
     ]);
     const two = lines(byTitle(src, 'Two breads'));
     const at = (line: string) => two.indexOf(line);
@@ -222,11 +241,19 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
 
   it('never writes one recipe’s facts into another’s copy, counts a recipe shown twice once, and keeps a unit’s brackets', async () => {
     const src = await read(readWxr(EXPORT, 'export.xml'));
-    const cut = lines(byTitle(src, 'Cut short'));
-    expect(cut.filter((l) => l.startsWith('**Servings'))).toEqual(['**Servings:** 12 rolls']);
-    expect(byTitle(src, 'Cut short').notes).toContain(
-      'Its recipe’s servings and times are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.'
-    );
+    const cutShort =
+      'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.';
+    for (const title of ['Cut short', 'Stray marker']) {
+      const post = byTitle(src, title);
+      expect(
+        lines(post).some((l) => /^\*\*(Servings|Prep time|Total time)/.test(l)),
+        title
+      ).toBe(false);
+      expect(post.notes, title).toContain(cutShort);
+      expect(post.notes.join(' '), title).not.toMatch(/are written beside/);
+    }
+    // Its copy is still read.
+    expect(lines(byTitle(src, 'Cut short'))).toContain('ul: Baking tray | 300 g flour | 2 tbsp seeds');
     const twice = byTitle(src, 'Rye twice');
     expect(lines(twice).filter((l) => l === '**Servings:** 8 slices')).toHaveLength(2);
     expect(twice.notes).toContain(
@@ -240,7 +267,16 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
   it('says nothing of a copy its Page Builder layout is read in place of', async () => {
     const laidOut = byTitle(await read(readWxr(EXPORT, 'export.xml')), 'Laid out');
     expect(lines(laidOut)).toEqual(['Our breads, laid out.']);
-    expect(laidOut.notes.join(' ')).not.toMatch(/recipe/i);
+    expect(laidOut.notes.join(' ')).not.toMatch(/written beside/);
+  });
+
+  it('writes the facts into a copy a Page Builder widget holds', async () => {
+    const widget = byTitle(await read(readWxr(EXPORT, 'export.xml')), 'Widget loaf');
+    expect(lines(widget)).toContain('**Servings:** 8 slices');
+    expect(lines(widget)).not.toContain('Page Builder’s copy.');
+    expect(widget.notes).toContain(
+      'Its recipe’s servings and times are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.'
+    );
   });
 
   it('reads the same recipes from what a review keeps of the export', async () => {
@@ -261,7 +297,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
   });
 
   it('writes a time the plugin keeps in minutes in words', () => {
-    expect(['', '0', '1', '60', '90', '1440', '1501', '2.6', '2.4', 'soon', '-5'].map(recipeTime)).toEqual([
+    expect(['', '0', '1', '60', '90', '1440', '1501', '2.6', '2.4', '2.5', 'soon', '-5'].map(recipeTime)).toEqual([
       '',
       '',
       '1 minute',
@@ -271,6 +307,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       '1 day 1 hour 1 minute',
       '3 minutes',
       '2 minutes',
+      '3 minutes',
       '',
       ''
     ]);

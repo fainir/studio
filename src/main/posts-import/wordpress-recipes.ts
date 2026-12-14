@@ -92,13 +92,8 @@ export function recipeFacts(type: string, meta: PostMeta): RecipeFact[] | null {
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
 
-/** A copy's opening marker, which names its recipe. */
-const OPEN = /<!--\s*WPRM Recipe\s+(\d{1,20})\s*-->/gi;
-/**
- * A copy of a recipe in its post's text, from its opening marker to its closing one, never across another copy's opening
- * marker: one left unclosed is no copy, so the facts of its recipe are never written into the next.
- */
-const COPY = /(<!--\s*WPRM Recipe\s+(\d{1,20})\s*-->)((?:(?!<!--\s*WPRM Recipe\s)[\s\S])*?)(<!--\s*End WPRM Recipe\s*-->)/gi;
+/** A copy's opening marker, which names its recipe, or its closing one. */
+const MARKER = /<!--\s*(End\s+)?WPRM Recipe\b(?:\s+(\d{1,20}))?\s*-->/gi;
 /** Where in a copy its card showed the facts: before its equipment, ingredients, steps or notes, whichever comes first. */
 const PARTS = /<div\b[^>]*\bclass\s*=\s*["'][^"']*\bwprm-fallback-recipe-(?:equipment|ingredients|instructions|notes)\b/i;
 /** A copy's name. */
@@ -109,69 +104,100 @@ const NAME_CHARS = 200;
 /** Facts joined in words: `a`, `a and b`, `a, b and c`. */
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
-/** What became of each recipe a text holds a copy of, by its ID: its facts written, of these kinds, or its recipe missing. */
-type Copy = { kinds: ReadonlySet<RecipeFact['kind']> } | { missing: string };
+/** A fact as its line reads once written: `Servings: 8 slices`. */
+const factLine = (f: RecipeFact) => `${f.label}: ${f.text}`;
 
 /**
- * A post's text with what each recipe it holds a copy of serves and how long it takes written beside its ingredients,
- * from `recipes`, the export's recipes by ID. Its `notes` are for the text read of it, `read` (all of it, or the parts a
- * layout keeps): they ask the author to check what was written into each copy read, and name each copy read whose recipe
- * the export doesn't hold. A text with no copy comes back as it is, with no notes.
+ * The reader of the recipes an item's text holds copies of (#6224), from `recipes`, the export's recipes by ID. `rewrite`
+ * writes what each recipe serves and how long it takes beside its copy's ingredients, in the item's text or a widget of
+ * its layout. A copy counts only where its markers pair up plainly: its opening marker after a closing one (or none),
+ * and its closing one next. One cut short, or holding another's opening marker, could be either recipe's, so it gets
+ * none. `notes` asks the author to check the facts written that its text as read (`lines`, each block's words) shows,
+ * names each copy whose recipe the export doesn't hold, and says when a copy could not be read.
  */
-export function withRecipeFacts(
-  content: string,
-  recipes: ReadonlyMap<string, readonly RecipeFact[]>
-): { content: string; notes: (read: string) => string[] } {
-  if (!/<!--\s*WPRM Recipe\s/i.test(content)) return { content, notes: () => [] };
-  const copies = new Map<string, Copy>();
-  const out = content.replace(COPY, (whole, open: string, id: string, inner: string, close: string) => {
-    const facts = recipes.get(id);
-    if (!facts) {
-      if (!copies.has(id)) {
-        const name = NAME.exec(inner);
-        const words = name
-          ? [
-              ...htmlToPlain(name[1].slice(0, NAME_CHARS * 8))
-                .replace(/\s+/g, ' ')
-                .trim()
-            ]
-          : [];
-        copies.set(id, { missing: words.slice(0, NAME_CHARS).join('').trim() });
+export function recipeReader(recipes: ReadonlyMap<string, readonly RecipeFact[]>): {
+  rewrite: (html: string) => string;
+  notes: (lines: readonly string[]) => string[];
+} {
+  const written = new Map<string, readonly RecipeFact[]>();
+  const missing = new Map<string, string>();
+  let broken = false;
+  const rewrite = (html: string): string => {
+    if (!/<!--\s*WPRM Recipe\b/i.test(html)) return html;
+    const marks = [...html.matchAll(MARKER)].map((m) => ({ at: m.index, end: m.index + m[0].length, close: !!m[1], id: m[2] ?? '' }));
+    let out = '';
+    let from = 0;
+    marks.forEach((open, i) => {
+      if (open.close) return;
+      const close = marks[i + 1];
+      const after = i === 0 || marks[i - 1].close;
+      if (!open.id || !close?.close || !after) {
+        broken = true;
+        return;
       }
-      return whole;
-    }
-    if (!facts.length) return whole;
-    if (!copies.has(id)) copies.set(id, { kinds: new Set(facts.map((f) => f.kind)) });
-    const html = facts.map((f) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}</p>`).join('');
-    const at = PARTS.exec(inner);
-    const placed = at ? `${inner.slice(0, at.index)}${html}${inner.slice(at.index)}` : `${inner}${html}`;
-    return `${open}${placed}${close}`;
-  });
-  const notes = (read: string): string[] => {
-    const ids = new Set([...read.matchAll(OPEN)].map((m) => m[1]));
-    const written = [...copies].filter(([id, c]) => ids.has(id) && 'kinds' in c).map(([, c]) => c as Exclude<Copy, { missing: string }>);
-    const missing = [...copies].filter(([id, c]) => ids.has(id) && 'missing' in c).map(([, c]) => (c as { missing: string }).missing);
+      const inner = html.slice(open.end, close.at);
+      const facts = recipes.get(open.id);
+      if (!facts) {
+        if (!missing.has(open.id)) {
+          const name = NAME.exec(inner);
+          const words = name
+            ? [
+                ...htmlToPlain(name[1].slice(0, NAME_CHARS * 8))
+                  .replace(/\s+/g, ' ')
+                  .trim()
+              ]
+            : [];
+          missing.set(
+            open.id,
+            words.length > NAME_CHARS
+              ? `${words
+                  .slice(0, NAME_CHARS - 1)
+                  .join('')
+                  .trimEnd()}…`
+              : words.join('')
+          );
+        }
+        return;
+      }
+      if (!facts.length) return;
+      if (!written.has(open.id)) written.set(open.id, facts);
+      const lines = facts.map((f) => `<p><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.text)}</p>`).join('');
+      const part = PARTS.exec(inner);
+      const at = open.end + (part ? part.index : inner.length);
+      out += `${html.slice(from, at)}${lines}`;
+      from = at;
+    });
+    return `${out}${html.slice(from)}`;
+  };
+  const notes = (lines: readonly string[]): string[] => {
+    const shown = new Set(lines.map((l) => l.replace(/\s+/g, ' ').trim()));
+    const kept = [...written.values()].filter((facts) => facts.every((f) => shown.has(factLine(f))));
     const out: string[] = [];
-    if (written.length) {
-      const kinds = new Set(written.flatMap((c) => [...c.kinds]));
+    if (kept.length) {
+      const kinds = new Set(kept.flatMap((facts) => facts.map((f) => f.kind)));
       const what = listed([...(kinds.has('servings') ? ['servings'] : []), ...(kinds.has('time') ? ['times'] : [])]);
       out.push(
-        written.length === 1
+        kept.length === 1
           ? `Its recipe’s ${what} are written beside its ingredients, as the old site’s recipe card showed them: check them before the site goes live.`
-          : `Its ${written.length} recipes’ ${what} are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.`
+          : `Its ${kept.length} recipes’ ${what} are written beside each one’s ingredients, as the old site’s recipe cards showed them: check them before the site goes live.`
       );
     }
-    if (missing.length) {
-      const named = missing.filter(Boolean).map((n) => `“${n}”`);
-      const one = missing.length === 1;
+    if (missing.size) {
+      const names = [...missing.values()];
+      const named = names.filter(Boolean).map((n) => `“${n}”`);
+      const one = names.length === 1;
       const which = one
         ? `Its recipe${named.length ? ` ${named[0]}` : ''}`
-        : `${missing.length} of its recipes${named.length ? ` (${listed(named)})` : ''}`;
+        : `${names.length} of its recipes${named.length ? ` (${listed(named)})` : ''}`;
       out.push(
         `${which} came from WP Recipe Maker, which kept what ${one ? 'it serves and how long it takes' : 'they serve and how long they take'} apart from the text, and the export doesn’t hold ${one ? 'that recipe' : 'those recipes'} (or only in the trash): add the servings and times by hand if the old site showed them.`
       );
     }
+    if (broken)
+      out.push(
+        'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.'
+      );
     return out;
   };
-  return { content: out, notes };
+  return { rewrite, notes };
 }

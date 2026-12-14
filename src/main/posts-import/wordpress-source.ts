@@ -83,7 +83,7 @@ import {
 import { polylangItems } from './polylang';
 import { MENU_ITEM_META, blockMenuTerms, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
-import { RECIPE_META_KEYS, recipeFacts, withRecipeFacts, type RecipeFact } from './wordpress-recipes';
+import { RECIPE_META_KEYS, recipeFacts, recipeReader, type RecipeFact } from './wordpress-recipes';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 import { isOwnTaxonomy, taxonomyLabel, termPaths } from './wordpress-taxonomies';
 import { JOB_META_KEYS, jobDetails, jobHeldReason } from './wordpress-jobs';
@@ -1308,10 +1308,8 @@ export async function wordpressSource(
     // A Query Loop's message for no results is WordPress's to show while it finds none, never the page's words (#6159).
     const listMessages = withoutListMessages(item.content);
     // What each recipe it holds a copy of serves and how long it takes (#6224), beside the copy's ingredients.
-    const recipe = withRecipeFacts(listMessages.text, recipes);
-    const { content } = recipe;
-    /** What of its text is read (all of it, or the parts its layout keeps), which its recipes' notes are for. */
-    let textRead = '';
+    const recipe = recipeReader(recipes);
+    const content = recipe.rewrite(listMessages.text);
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
@@ -1369,7 +1367,6 @@ export async function wordpressSource(
       // A layout that shows nothing, its dropped links now named, reads its content as an empty one does.
       if (parts?.every((p) => 'widgets' in p && !p.widgets.length && !p.hidden && p.unkeptLinks)) parts = null;
       if (!parts) {
-        textRead = content;
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {
           // Nothing read at all is never brought as an empty page or post.
@@ -1390,10 +1387,7 @@ export async function wordpressSource(
             : null;
         };
         const budget = { left: MAX_POST_GALLERY_PICTURES };
-        const html = (part: string) => {
-          textRead += part;
-          return wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
-        };
+        const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
         // Its footnotes' shortcodes are read as its text's are. An Elementor layout's widgets are read one by one (#2491),
         // so nothing one leaves open (a comment, a quote) takes the widgets after it; its footnotes are the block editor's,
         // which it has none of.
@@ -1571,7 +1565,15 @@ export async function wordpressSource(
       ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}),
       ...(galleryHeadings.length ? { galleryHeadings } : {}),
       shortcodes: [...report.shortcodes],
-      notes: [...reportNotes(report), ...links.list(), ...layoutNotes, ...recipe.notes(textRead)],
+      notes: [
+        ...reportNotes(report),
+        ...links.list(),
+        ...layoutNotes,
+        // Its recipes' facts are named only where what it brings shows them: a layout may be read in place of its text.
+        ...recipe.notes(
+          [...body, ...widgets.flatMap((w) => w.fallback)].flatMap((b) => ('spans' in b ? [b.spans.map((x) => x.text).join('')] : []))
+        )
+      ],
       ...(hides ? { hides: true as const } : {})
     };
   };
