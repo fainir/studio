@@ -38,7 +38,7 @@ async function source(OLD_SITE = OLD, first = `${OLD_SITE}/2025/01/01/first-supp
     '<category domain="category" nicename="field-notes"><![CDATA[Field Notes]]></category><category domain="post_tag" nicename="salt"><![CDATA[Salt]]></category>';
   writeFileSync(
     file,
-    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', first, 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', second, 'Second supper', terms)}</channel></rss>`
+    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', first, first.endsWith('/assets/') ? 'Assets' : 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', second, 'Second supper', terms)}</channel></rss>`
   );
   return readWordPress(file, {}, () => undefined, undefined, true);
 }
@@ -220,11 +220,12 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     expect(rulesOf(publish(renamed, old))).toEqual(
       expect.arrayContaining(['/blog/first-supper/ /blog/blog/dinner/ 301', '/blog/blog/first-supper/ /blog/blog/second-supper/ 301'])
     );
-    // One only the domain's root has room for, as no address of the website is "index" alone, is kept for there.
-    const indexed = await imported(site(), old, `${old}/index/`);
-    const [first] = Object.values(indexed.collections.posts.entries).filter((e) => e.title === 'First supper');
-    const welcome = run(indexed, { type: 'entry.update', collectionId: 'posts', entryId: first.id, slug: 'welcome' });
-    expect(rulesOf(publish(welcome, 'https://harbourkitchen.example'))).toContain('/blog/index/ /blog/welcome/ 301');
+    // One only the domain's root has room for, as the website keeps /assets/ for its own files, is kept for there.
+    const files = await imported(site(), old, `${old}/assets/`);
+    const assets = Object.values(files.collections.posts.entries).find((e) => e.title === 'Assets')!;
+    expect(assets.slug).toBe('assets');
+    const welcome = run(files, { type: 'entry.update', collectionId: 'posts', entryId: assets.id, slug: 'welcome' });
+    expect(rulesOf(publish(welcome, 'https://harbourkitchen.example'))).toContain('/blog/assets/ /blog/welcome/ 301');
     // Nor is a permalink in a category's folder lost to the archive pages the website has there until then.
     const filed = `${old}/category/recipes/supper/`;
     const under = await imported(site(), old, filed);
