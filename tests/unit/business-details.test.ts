@@ -150,6 +150,11 @@ describe('the site’s business details on its pages', () => {
     expect(action(short)).toEqual(['Call 116117', { type: 'tel', target: '116117' }]);
     short = apply(short, identity({ telephone: '+27 21 555 0150' }));
     expect(action(short)).toEqual(['Call +27 21 555 0150', { type: 'tel', target: '+27215550150' }]);
+    // A bracketed area code keeps both its brackets.
+    let us = apply(business(), identity({ telephone: '202-555-0142' }));
+    us = apply(us, ...callAction(us, 'Call (202) 555-0142 for bookings', '2025550142'));
+    us = apply(us, identity({ telephone: '415-555-0199' }));
+    expect(action(us)).toEqual(['Call 415-555-0199 for bookings', { type: 'tel', target: '4155550199' }]);
     // A short number beside another one is ambiguous: only the link follows.
     let codes = apply(business(), identity({ telephone: '116117' }));
     codes = apply(codes, ...callAction(codes, 'Call 116117 or 911', '116117'));

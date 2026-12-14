@@ -165,11 +165,18 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   const digits = value.replace(/\D/g, '');
   if (digits.length < 3) return null;
   const plus = /^\s*\+/.test(value) ? `\\+${GAP}` : '';
-  const re = new RegExp(`(?<![\\p{N}_+])${plus}${[...digits].join(GAP)}(?![\\p{N}_])`, 'gu');
+  // A digit joined on by one separator ("+49 30/1234567-89") makes a longer number, which isn't this one.
+  const joined = '[\\s\\u00a0.\\-/\\u2010\\u2011]?';
+  const re = new RegExp(`(?<![\\p{N}_+]|\\p{N}${joined})${plus}${[...digits].join(GAP)}(?!${joined}\\p{N}|_)`, 'gu');
   const found = [...text.matchAll(re)];
   if (found.length !== 1) return null;
-  const start = found[0].index;
-  const end = start + found[0][0].length;
+  let start = found[0].index;
+  let end = start + found[0][0].length;
+  // A bracket the number closes or opens ("(202) 555-0142") is the number's too.
+  const run = found[0][0];
+  const opened = (run.match(/\(/g) ?? []).length - (run.match(/\)/g) ?? []).length;
+  if (opened < 0 && text[start - 1] === '(') start--;
+  else if (opened > 0 && text[end] === ')') end++;
   return /\d{3,}/.test(text.slice(0, start) + ' ' + text.slice(end)) ? null : { start, end };
 }
 
@@ -288,10 +295,14 @@ export function contactMismatch(
   text: unknown,
   link: unknown
 ): { kind: Contact['kind']; shown: string; opens: string; repair: LinkValue | null } | null {
-  const opens = contactInLink(link);
+  // A short number a link dials (116117) is compared only with words around a number, below.
+  const l = link as Partial<LinkValue> | null | undefined;
+  const short = l?.type === 'tel' && typeof l.target === 'string' && /^\d{3,6}$/.test(dialString(l.target).replace(/^\+/, ''));
+  const opens = contactInLink(link) ?? (short ? ({ kind: 'tel', digits: dialString((l as LinkValue).target) } as Contact) : null);
   if (!opens) return null;
   const opened = opens.kind === 'email' ? `mailto:${opens.address}` : `tel:${opens.digits}`;
   const shown = contactInText(text);
+  if (shown && short) return null;
   if (shown) {
     if (sameContact(shown, opens) || extendsLink(shown, opens)) return null;
     return { kind: shown.kind, shown: String(text).trim(), opens: opened, repair: linkTo(shown, link as LinkValue) };
@@ -301,7 +312,9 @@ export function contactMismatch(
   if (opens.kind !== 'tel') return null;
   // Five digits or more, so a short number the site may have ("116117") counts, and a room or an emergency number doesn't.
   const numbers = numbersInText(text, 5);
-  if (!numbers.length || numbers.some((n) => n.contact && (sameContact(n.contact, opens) || extendsLink(n.contact, opens)))) return null;
+  const dialled = (n: NumberSpan) =>
+    n.contact ? sameContact(n.contact, opens) || extendsLink(n.contact, opens) : dialString(n.text) === opens.digits;
+  if (!numbers.length || numbers.some(dialled)) return null;
   // A run too long to be one number ("021 555 0142 082 555 0199") is still numbers the link doesn't dial.
   return { kind: 'tel', shown: String(text).trim(), opens: opened, repair: null };
 }
