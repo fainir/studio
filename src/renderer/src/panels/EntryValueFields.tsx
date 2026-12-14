@@ -105,14 +105,14 @@ export function EntryValueFields({
     return e ? (e.values && Object.hasOwn(e.values, name) ? e.values[name] : []) : undefined;
   };
   return (
-    <DraftStopsAt state={state} place={{ collectionId: collection.settings.id, entryId: entry.id }}>
-      <fieldset className="entry-values" disabled={readOnly} data-testid="entry-values">
-        {fields.map(([name, schema]) => {
-          const locked = !!readOnly || (!!writable && !writable(schema));
-          return (
-            <div key={name} data-entry-value={name} className="entry-value" data-short={half.has(name) || undefined}>
-              <fieldset disabled={locked} style={{ display: 'contents' }}>
-                <LockedFields value={locked}>
+    <fieldset className="entry-values" disabled={readOnly} data-testid="entry-values">
+      {fields.map(([name, schema]) => {
+        const locked = !!readOnly || (!!writable && !writable(schema));
+        return (
+          <div key={name} data-entry-value={name} className="entry-value" data-short={half.has(name) || undefined}>
+            <fieldset disabled={locked} style={{ display: 'contents' }}>
+              <LockedFields value={locked}>
+                <DraftStopsAt state={state} place={{ collectionId: collection.settings.id, entryId: entry.id, field: name }}>
                   <EntryValueField
                     state={state}
                     name={name}
@@ -125,13 +125,13 @@ export function EntryValueFields({
                     refuse={refuse}
                     readValue={readValue}
                   />
-                </LockedFields>
-              </fieldset>
-            </div>
-          );
-        })}
-      </fieldset>
-    </DraftStopsAt>
+                </DraftStopsAt>
+              </LockedFields>
+            </fieldset>
+          </div>
+        );
+      })}
+    </fieldset>
   );
 }
 

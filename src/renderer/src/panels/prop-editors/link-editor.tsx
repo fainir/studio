@@ -219,7 +219,7 @@ export function LinkEditor({
     !!savedSection &&
     !sectionOptions(state, v.type === 'anchor' ? currentPageId : v.target, v.type === 'anchor' ? shared : undefined).ids.has(savedSection);
   const onPage = type === 'page' && state.pages[v.target] ? state.pages[v.target].title : null;
-  const stops = type === 'page' && !pending && !!onPage && stopsAt(v.target);
+  const stops = type === 'page' && !pending && !!onPage && isDraftPage(state, state.pages[v.target]) && stopsAt(v.target);
   const stopsId = `${pendingId}-draft`;
   const missingText =
     !missing || typingSection

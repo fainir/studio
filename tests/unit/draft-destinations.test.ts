@@ -75,21 +75,59 @@ describe('draftStopsAt', () => {
     expect(draftStopsAt(state, { ...design, owner: { kind: 'component', id: 'c_missing1' } })(DRAFT)).toBe(false);
   });
 
-  it('flags an entry’s fields only while the entry is published and a link of its collection stops the export', () => {
+  it('flags the shared header’s link, and nothing while the site is under maintenance', () => {
+    const { state } = site();
+    const header = state.site.shell.header;
+    header.nodes.n_winter04 = { id: 'n_winter04', kind: 'link', label: 'Winter', appearance: 'primary', link };
+    header.rootIds.push('n_winter04');
+    const place = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: 'n_winter04' };
+    expect(draftStopsAt(state, place)(DRAFT)).toBe(true);
+    state.site.visibility = 'maintenance';
+    expect(draftStopsAt(state, place)(DRAFT)).toBe(false);
+  });
+});
+
+describe('draftStopsAt in an entry’s fields', () => {
+  /** The journal starter with a draft page and two entries whose link fields go to it, shown by the layout’s button. */
+  function journal() {
     const state = applyOperations(createStarterState('journal', 'Studio', false), [
       { type: 'page.create', pageId: DRAFT, title: 'Winter preview' },
       { type: 'page.update', pageId: DRAFT, draft: true }
     ]).state;
-    const collection = Object.values(state.collections).find((c) => c.settings.template && Object.keys(c.entries).length)!;
-    const entry = Object.values(collection.entries)[0];
+    const collection = Object.values(state.collections).find((c) => c.settings.template && Object.keys(c.entries).length > 1)!;
+    collection.settings.fields.more = { type: 'link', label: 'Read more' } as never;
+    collection.settings.fields.spare = { type: 'link', label: 'Reference' } as never;
+    const [first, second] = Object.values(collection.entries);
+    for (const e of [first, second]) {
+      e.draft = false;
+      e.values = { ...e.values, more: link, spare: link };
+    }
     const template = collection.settings.template!;
-    const place = { collectionId: collection.settings.id, entryId: entry.id };
-    expect(draftStopsAt(state, place)(DRAFT)).toBe(false);
+    const button = { id: 'n_more0001', kind: 'link', label: 'More', appearance: 'primary', link: { $entry: 'field.more' } };
+    template.nodes.n_more0001 = button as never;
+    template.rootIds.push('n_more0001');
+    const place = (entryId: string, field: string) => ({ collectionId: collection.settings.id, entryId, field });
+    return { state, template, first, second, place };
+  }
+
+  it('flags the field a layout shows, in each entry that fills it, and no field the website never shows', () => {
+    const { state, first, second, place } = journal();
+    expect(draftStopsAt(state, place(first.id, 'more'))(DRAFT)).toBe(true);
+    expect(draftStopsAt(state, place(second.id, 'more'))(DRAFT)).toBe(true);
+    expect(draftStopsAt(state, place(first.id, 'spare'))(DRAFT)).toBe(false);
+  });
+
+  it('leaves an unused field alone while a fixed button of the layout stops the export', () => {
+    const { state, template, first, place } = journal();
     template.nodes.n_winter03 = { id: 'n_winter03', kind: 'link', label: 'Winter', appearance: 'primary', link };
     template.rootIds.push('n_winter03');
-    expect(draftStopsAt(state, place)(DRAFT)).toBe(true);
-    entry.draft = true;
-    expect(draftStopsAt(state, place)(DRAFT)).toBe(false);
+    expect(draftStopsAt(state, place(first.id, 'spare'))(DRAFT)).toBe(false);
+  });
+
+  it('flags nothing in an entry that is itself a draft', () => {
+    const { state, first, place } = journal();
+    first.draft = true;
+    expect(draftStopsAt(state, place(first.id, 'more'))(DRAFT)).toBe(false);
   });
 });
 

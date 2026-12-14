@@ -159,13 +159,15 @@ function InspectorBody() {
                 })
           }
         >
-          {view.kind === 'node' ? (
-            <DefinitionNodeInspector state={st} def={editingDef} node={view.node} tokens={tokens} />
-          ) : view.kind === 'nested-part' ? (
-            <PartInspector state={st} selection={selection!} tokens={tokens} everywhere={editingDef} />
-          ) : (
-            <DefinitionOverview state={st} def={editingDef} />
-          )}
+          <DraftStopsAt state={st} place={{ owner: { kind: 'component', id: editingDef.id }, instancePath: [], nodeId: '' }}>
+            {view.kind === 'node' ? (
+              <DefinitionNodeInspector state={st} def={editingDef} node={view.node} tokens={tokens} />
+            ) : view.kind === 'nested-part' ? (
+              <PartInspector state={st} selection={selection!} tokens={tokens} everywhere={editingDef} />
+            ) : (
+              <DefinitionOverview state={st} def={editingDef} />
+            )}
+          </DraftStopsAt>
         </ImagePlaceContext.Provider>
       </div>
     );
@@ -196,7 +198,9 @@ function InspectorBody() {
         {held ? <EditLockNotice holder={held} /> : lock && <LockNotice state={st} selection={selection} lock={lock} />}
         <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
           <ImagePlaceContext.Provider value={blocked ? null : placeFor(selection)}>
-            <CodePartInspector state={st} selection={selection} tokens={tokens} />
+            <DraftStopsAt state={st} place={selection}>
+              <CodePartInspector state={st} selection={selection} tokens={tokens} />
+            </DraftStopsAt>
           </ImagePlaceContext.Provider>
         </div>
       </div>
