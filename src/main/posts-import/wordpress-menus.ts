@@ -444,6 +444,12 @@ function targetOf(
     const term = site.terms.find((t) => t.taxonomy === object && t.id === link.objectId);
     const fallback = term ? plain(term.name) : undefined;
     if (!taxonomy) return { target: { kind: 'lost', why: 'it links to the archive of a grouping the import doesn’t bring' }, fallback };
+    // One the site kept private (#6209), whose terms the import leaves out rather than give them public pages.
+    if (site.taxonomies?.some((t) => t.key === object && t.public === false))
+      return {
+        target: { kind: 'lost', why: 'it links to a grouping the old site kept private, which the import doesn’t bring' },
+        fallback
+      };
     if (!term)
       return {
         target: {

@@ -48,7 +48,7 @@ import {
 } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 import { LANGUAGE_SLUG, polylangActive, siteLanguages, type Languages } from './wordpress-languages';
-import { ownTaxonomyKeys, registeredLabels, rewriteArchives, siteTaxonomies } from './wordpress-taxonomies';
+import { ownTaxonomyKeys, registeredTaxonomies, rewriteTaxonomies, siteTaxonomies } from './wordpress-taxonomies';
 import { MENU_ITEM_META } from './wordpress-menus';
 import { EVENT_META_KEYS } from './wordpress-events';
 import { STORE_PAGE_OPTIONS } from './store-pages';
@@ -988,12 +988,27 @@ function assemble(
     });
   }
   const language = option('WPLANG');
-  // What the site says of its own taxonomies (#6153): the names they were registered with, and the folders their
-  // archives are served from, as the site's rewrite rules have them.
-  const labels = registeredLabels(items, option('cptui_taxonomies'));
+  // What the site says of its own taxonomies (#6153): the names and visibility they were registered with (#6209), and
+  // the folders their archives are served from, as the site's rewrite rules have them.
+  // ACF's and CPT UI's only while each is active: a deactivated one leaves its records behind and registers nothing.
+  // Each by its plugin's own file, whatever folder it was installed in (`acf-pro/acf.php`).
+  const running = (file: string) =>
+    [...activePlugins, ...(kept.networkPlugins.get(siteNetwork) ?? [])].some((p) => p.trim().split('/').pop() === file);
+  const registered = registeredTaxonomies(
+    running('acf.php') ? items : [],
+    running('custom-post-type-ui.php') ? option('cptui_taxonomies') : undefined
+  );
   // While Polylang is active, its languages are what a `language` taxonomy's terms are (#6172), whoever registered one.
-  if (polylang) labels.delete('language');
-  const taxonomies = siteTaxonomies(terms, items, labels, rewriteArchives(option('rewrite_rules'), ownTaxonomyKeys(terms, items, labels)));
+  if (polylang) registered.delete('language');
+  const rewrites = rewriteTaxonomies(option('rewrite_rules'), ownTaxonomyKeys(terms, items, registered));
+  // Rules a site with plain addresses left behind say nothing of what it asks for.
+  const taxonomies = siteTaxonomies(
+    terms,
+    items,
+    registered,
+    rewrites.archives,
+    option('permalink_structure') ? rewrites.unserved : new Set()
+  );
   return {
     ...(siteUrl ? { url: siteUrl } : {}),
     home,

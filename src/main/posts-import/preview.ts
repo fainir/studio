@@ -116,12 +116,16 @@ const archiveRedirects = (plan: PostImportPlan) => ({
  * The groupings of a WordPress site's own taxonomies whose terms' old archive addresses aren't known (#6153), each with
  * how many of its terms the posts `plan` brings are filed under: one none of them is is left out.
  */
-function unknownArchives(plan: PostImportPlan): Pick<PostImportArchiveRedirects, 'unknown'> {
-  const unknown = (plan.archiveUnknown ?? []).flatMap(({ taxonomy, label, reason }) => {
-    const terms = new Set(plan.posts.flatMap((p) => p.terms[taxonomy] ?? []));
-    return terms.size ? [{ label, terms: terms.size, reason }] : [];
-  });
-  return unknown.length ? { unknown } : {};
+function unknownArchives(plan: PostImportPlan): Pick<PostImportArchiveRedirects, 'unknown' | 'unsure'> {
+  const counted = (list: PostImportPlan['archiveUnknown']) =>
+    (list ?? []).flatMap(({ taxonomy, label, reason }) => {
+      const terms = new Set(plan.posts.flatMap((p) => p.terms[taxonomy] ?? []));
+      return terms.size ? [{ label, terms: terms.size, reason }] : [];
+    });
+  const unknown = counted(plan.archiveUnknown);
+  // And those whose terms' pages here the old site may never have served (#6209).
+  const unsure = counted(plan.visibilityUnknown);
+  return { ...(unknown.length ? { unknown } : {}), ...(unsure.length ? { unsure } : {}) };
 }
 
 /**

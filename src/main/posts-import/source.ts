@@ -62,6 +62,12 @@ export interface SourceTaxonomy {
   paths?: Record<string, string>;
   /** Why `folder` isn't known, in the review's words, when it isn't (`the export doesn’t say where the site served them`). */
   unknown?: string;
+  /**
+   * Why whether the site made its terms public isn't known, in the review's words, when it isn't (#6209): a taxonomy
+   * registered in code (`the export doesn’t say whether the old site made them public`). Its terms get pages of their own
+   * here, which the review says, since the old site may never have served them. A private one is never a SourceTaxonomy.
+   */
+  unsure?: string;
 }
 
 /**

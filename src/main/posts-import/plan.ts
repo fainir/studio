@@ -623,6 +623,12 @@ export interface PostImportPlan {
    * says so of each one a post the import brings is filed under. Absent for none.
    */
   archiveUnknown?: Array<{ taxonomy: TaxonomyId; label: string; reason: string }>;
+  /**
+   * The groupings of a WordPress site's own taxonomies whose terms get pages of their own here though nothing says the
+   * old site made them public (#6209): one registered in code. The review says so of each one a post the import brings
+   * is filed under, while the collection has its terms' pages. Absent for none.
+   */
+  visibilityUnknown?: Array<{ taxonomy: TaxonomyId; label: string; reason: string }>;
   /** The groupings the import files posts under that a WordPress site's own taxonomies fill (#6153), in order, by ID with their names. */
   ownGroupings?: Array<{ id: TaxonomyId; label: string }>;
   /**
@@ -3014,6 +3020,7 @@ export function planPostImport(
   const archiveKept = (from: string) =>
     `it is the old address of ${ownArchives.has(lower(from)) ? 'a term’s' : 'a category’s or tag’s'} archive the import keeps`;
   const archiveUnknown: NonNullable<PostImportPlan['archiveUnknown']> = [];
+  const visibilityUnknown: NonNullable<PostImportPlan['visibilityUnknown']> = [];
   const archiveAsides: NonNullable<PostImportPlan['archiveAsides']> = [];
   const archiveSources: PostImportPlan['archiveSources'] = {};
   const archiveLife: PostImportPlan['archiveLife'] = {};
@@ -3025,6 +3032,11 @@ export function planPostImport(
   // The link a menu's address of an old author's archive becomes (#4339), once the authors are known.
   let menuAuthorLink: ((url: string) => LinkValue | null) | undefined;
   // The old site's own installation: a Markdown folder names none, so it has no archive addresses to keep.
+  // The groupings whose terms get pages of their own here though nothing says the old site made them public (#6209),
+  // whatever the old site's addresses were: the review counts the terms the posts it brings are filed under.
+  if (archived && (!existing || hasTermArchives(existing.settings)) && route !== '/')
+    for (const g of filing)
+      if (g.own?.unsure) visibilityUnknown.push({ taxonomy: g.id, label: taxonomies[g.id].label, reason: g.own.unsure });
   if (home !== null) {
     const termsOn = archived && (!existing || hasTermArchives(existing.settings)) && route !== '/';
     // Each term the posts are filed under (past the most one post keeps, a term is not), by its WordPress ID spelled
@@ -3718,6 +3730,7 @@ export function planPostImport(
     archiveRedirects,
     archiveRedirectsLost,
     ...(archiveUnknown.length ? { archiveUnknown } : {}),
+    ...(visibilityUnknown.length ? { visibilityUnknown } : {}),
     ...(feedRedirect ? { feedRedirect } : {}),
     ...(archiveAsides.length ? { archiveAsides } : {}),
     ...(home && !state.site.baseUrl ? { unplaced: true as const } : {}),

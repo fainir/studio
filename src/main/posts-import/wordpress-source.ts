@@ -77,7 +77,8 @@ import {
   wordpressSiteKey,
   type WordPressItem,
   type WordPressItemTerm,
-  type WordPressSite
+  type WordPressSite,
+  type WordPressTaxonomy
 } from './wordpress-site';
 import { polylangItems } from './polylang';
 import { MENU_ITEM_META, blockMenuTerms, wordpressMenus } from './wordpress-menus';
@@ -390,6 +391,10 @@ export async function wordpressSource(
   // The site's own taxonomies, a `language` among them only when the site registered it itself (#6153).
   const ownKeys = new Set((site.taxonomies ?? []).map((t) => t.key));
   const ownLanguage = ownKeys.has('language');
+  // Those the site kept private (#6209), whose terms the posts are not filed under here, so none of them gets a public
+  // archive the old site never served; the names of each one's terms the posts were filed under, for the review.
+  const privateKeys = new Set((site.taxonomies ?? []).flatMap((t) => (t.public === false ? [t.key] : [])));
+  const leftPrivate = new Map<string, Set<string>>();
   const nested = termPaths(site.terms, 'category');
   const listedSlugs = new Set(categorySlugs.values());
   // The language Polylang files each post and page under, and the versions of it in other languages (#6173).
@@ -1502,7 +1507,7 @@ export async function wordpressSource(
         const shown = about.excerpt || (read.hides ? '' : teaser(withoutListMessages(item.content).text));
         return shown ? { excerpt: shown } : {};
       })(),
-      ...filing(item, ownLanguage),
+      ...filing(item, ownLanguage, privateKeys, leftPrivate),
       body: [...(event?.blocks ?? []), ...(job?.blocks ?? []), ...read.body],
       ...(thumbUrl
         ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) }
@@ -1711,6 +1716,13 @@ export async function wordpressSource(
     out.push(
       'All in One SEO’s table of search settings: some of its rows could not be read from the database, so none of it was imported, and whether search engines may list each post and page and their canonical addresses were not brought. Check them in Search & sharing before launch.'
     );
+  for (const [key, names] of [...leftPrivate].sort(([a], [b]) => a.localeCompare(b))) {
+    const said = site.taxonomies?.find((t) => t.key === key)?.label || taxonomyLabel(key);
+    const n = names.size;
+    out.push(
+      `${n} ${n === 1 ? 'term' : 'terms'} of ${said}${namesOf([...names].sort((a, b) => a.localeCompare(b)))}: the old site kept ${n === 1 ? 'it' : 'them'} private, and here ${n === 1 ? 'it' : 'each'} would get a public page.`
+    );
+  }
   out.push(...siteData);
   // The site's own taxonomies the posts are filed under, and each the site says where it served from: a link to one of
   // its terms reaches the term an earlier import of the site brought, though no post here is filed under it (#6153).
@@ -1845,11 +1857,14 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
       })),
     ...(site.taxonomies
       ? {
-          taxonomies: site.taxonomies.map(({ key, label, folder, hierarchical }) => ({
+          // Whether each was public too (#6209): a review read again from this copy leaves a private one's terms out.
+          taxonomies: site.taxonomies.map(({ key, label, folder, hierarchical, public: shown, unserved }) => ({
             key,
             ...(label !== undefined ? { label } : {}),
             ...(folder !== undefined ? { folder } : {}),
-            ...(hierarchical ? { hierarchical } : {})
+            ...(hierarchical ? { hierarchical } : {}),
+            ...(shown !== undefined ? { public: shown } : {}),
+            ...(unserved ? { unserved } : {})
           }))
         }
       : {}),
@@ -2208,11 +2223,14 @@ function decodeSlug(s: string): string {
 /**
  * An item's categories and tags, and its terms of each of the site's own taxonomies (#2132, #6153): a post's or a
  * custom post type's item's, each taxonomy's apart, so a neighbourhood and an amenity, or two taxonomies' terms of one
- * name, are never one grouping's.
+ * name, are never one grouping's. Those of a taxonomy the site kept private (`hidden`, #6209) are left out, and their
+ * names kept in `left` by taxonomy.
  */
 function filing(
   item: WordPressItem,
-  ownLanguage: boolean
+  ownLanguage: boolean,
+  hidden: ReadonlySet<string>,
+  left: Map<string, Set<string>>
 ): { categories: SourceTerm[]; tags: SourceTerm[]; customTerms?: Record<string, SourceTerm[]> } {
   const categories = terms(item, 'category');
   const tags = terms(item, 'post_tag');
@@ -2220,6 +2238,14 @@ function filing(
   for (const domain of new Set(item.terms.map((t) => t.taxonomy))) {
     if (!isOwnTaxonomy(domain, ownLanguage)) continue;
     const own = terms(item, domain);
+    if (hidden.has(domain)) {
+      if (own.length) {
+        const names = left.get(domain) ?? new Set<string>();
+        for (const t of own) names.add(t.label);
+        left.set(domain, names);
+      }
+      continue;
+    }
     if (own.length) customTerms[domain] = own;
   }
   return { categories, tags, ...(Object.keys(customTerms).length ? { customTerms } : {}) };
@@ -2232,10 +2258,17 @@ function filing(
 function sourceTaxonomies(site: WordPressSite, keys: ReadonlySet<string>, readFrom: WordPressSourceOptions['readFrom']): SourceTaxonomy[] {
   const said = new Map((site.taxonomies ?? []).map((t) => [t.key, t]));
   // An export never says; a database says in its rewrite rules, which may name none for a taxonomy (or none at all).
-  const unknown =
-    readFrom === 'export'
-      ? 'the export doesn’t say where the old site served them'
-      : 'the site’s address settings don’t say where it served them';
+  const export_ = readFrom === 'export';
+  const unknown = export_
+    ? 'the export doesn’t say where the old site served them'
+    : 'the site’s address settings don’t say where it served them';
+  // And for a taxonomy registered in code, nothing says whether the site made its terms public at all (#6209).
+  const unsureOf = (t: WordPressTaxonomy | undefined): string =>
+    t?.unserved
+      ? 'the site’s address settings never name it, so the old site may have kept them private'
+      : export_
+        ? 'the export doesn’t say whether the old site made them public'
+        : 'the database doesn’t say whether the old site made them public';
   return [...keys].sort().map((key) => {
     const t = said.get(key);
     const paths = t?.folder && t.hierarchical ? termPaths(site.terms, key) : {};
@@ -2243,7 +2276,8 @@ function sourceTaxonomies(site: WordPressSite, keys: ReadonlySet<string>, readFr
       key,
       label: t?.label || taxonomyLabel(key),
       ...(t?.folder ? { folder: t.folder, ...(t.hierarchical ? { hierarchical: true as const } : {}) } : { unknown }),
-      ...(Object.keys(paths).length ? { paths } : {})
+      ...(Object.keys(paths).length ? { paths } : {}),
+      ...(t?.public === undefined ? { unsure: unsureOf(t) } : {})
     };
   });
 }
