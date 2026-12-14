@@ -1975,7 +1975,7 @@ function designSectionLinkFix(state: ProjectState, i: SectionLinkIssue, placed: 
   const set = `The link is set in the “${name}” component’s design${shared}, so this placement has no setting for it.`;
   const id = `a section with the ID “${i.fragment}”`;
   if (i.pageId)
-    return `${set} Give ${state.pages[i.pageId].title} ${id}, or use Edit everywhere to choose another of its sections for the link in the design.`;
+    return `${set} Give ${state.pages[i.pageId].title} ${id}, or use Edit everywhere to change where the link goes in the design.`;
   const pages = (i.pages ?? []).map((p) => state.pages[p].title);
   const change = 'use Edit everywhere to change the link in the design to a page and one of its sections';
   if (!pages.length) return `${set} ${change.charAt(0).toUpperCase()}${change.slice(1)}.`;

@@ -2916,7 +2916,7 @@ export function renderedContentKnown(
     !!image.assetId && !!f && followsPageField(state, tree, placementId, f) && followsPage(placedValue(state, tree, placementId, f));
   walkRendered(state, tree, {
     loopsOnce,
-    text: (n, scope, reportId, inDef) => {
+    text: (n, scope, reportId, inDef, def) => {
       const value = evaluate(n.text, scope);
       push({
         nodeId: reportId,
@@ -4770,29 +4770,57 @@ interface RenderedLink {
   inTable?: boolean;
   /** For a link to a section: the sizes it is hidden at, or may be. Absent when it surely shows at every size. */
   hiddenAt?: ReadonlySet<Size>;
-  /** Set in a component's design, the same in every placement: no field of the placement fills it in (#6046). */
-  fixed?: boolean;
+  /**
+   * Set in a component's design, the same in every placement: no field of the placement fills it in (#6046). `in` is
+   * the component whose design writes the value out, when the walk can tell; else the one placed holds it somewhere.
+   */
+  fixed?: { in?: string };
 }
 
 /**
- * Whether a value in a design is the design's own, the same in every placement: one that no field of the placement
- * fills in, through however many designs hand it down, and that no collection's rows or entry gives either.
+ * Whether a value in a design is the design's own, the same in every placement (see RenderedLink.fixed): one that no
+ * field of the placement fills in, through however many designs hand it down, and that no collection's rows or entry
+ * gives either. Null when one of those fills it in. `holder` is the stored design the value is written out in.
  */
-const designGives = (v: unknown, scope: Scope): boolean =>
-  !isBinding(v) || (!placementField(v, scope) && !fromRow(v, scope) && !isEntryBinding(v));
+function designSets(v: unknown, scope: Scope, holder: ComponentDefinition | undefined): RenderedLink['fixed'] | null {
+  if (!isBinding(v)) return holder ? { in: holder.id } : {};
+  return placementField(v, scope) || fromRow(v, scope) || isEntryBinding(v) ? null : {};
+}
+
+/** The definition, when it is the project's stored one rather than a design read for a placement (a shipped section's). */
+const storedDesign = (state: ProjectState, def: ComponentDefinition | undefined) =>
+  def && Object.hasOwn(state.components, def.id) && state.components[def.id] === def ? def : undefined;
 
 /**
  * Whether a code component placed in a design gets the link its key names (`prop`, `prop:field` or
- * `prop:item:field`, see codeLinks) from that design alone: the property's value there, or the object's field or
- * list item's field the design writes out, reads nothing the placement fills in.
+ * `prop:item:field`, see codeLinks) from that design alone (see designSets): the property's value there, or the
+ * object's field or list item's field the design writes out. A list a collection fills is each row's own; a list or
+ * object the placement hands on whole is the placement's, but for a field its own lacks, which shows the section's
+ * default the same everywhere.
  */
-function designGivesCode(n: GraphNode, at: string[], scope: Scope): boolean {
-  const whole = n.kind === 'instance' ? n.props[at[0]] : undefined;
-  if (isBinding(whole) || at.length < 2 || !whole || typeof whole !== 'object') return designGives(whole, scope);
+function designSetsCode(
+  state: ProjectState,
+  tree: NodeTree,
+  reportId: string,
+  n: GraphNode,
+  at: string[],
+  scope: Scope
+): RenderedLink['fixed'] | null {
+  if (n.kind !== 'instance' || Object.hasOwn(n.listSources ?? {}, at[0])) return null;
+  const whole = n.props[at[0]];
+  // The design around the section: the one the instance walked renders.
+  const holder = scope.instance ? storedDesign(state, state.components[scope.instance.definitionId]) : undefined;
+  if (isBinding(whole)) {
+    const f = at.length > 1 ? placementField(whole, scope) : undefined;
+    const schema = f && fieldSchema(state, tree, reportId, f);
+    if ((schema?.type === 'list' || schema?.type === 'object') && !Object.hasOwn(schema.fields, at[at.length - 1])) return {};
+    return designSets(whole, scope, undefined);
+  }
+  if (at.length < 2 || !whole || typeof whole !== 'object') return designSets(whole, scope, holder);
   const part = Array.isArray(whole)
     ? (whole as Array<Record<string, unknown>>).find((x) => !!x && typeof x === 'object' && String(x.id) === at[1])?.[at[2]]
     : (whole as Record<string, unknown>)[at[1]];
-  return designGives(part, scope);
+  return designSets(part, scope, holder);
 }
 
 const isLinkValue = (v: unknown): v is LinkValue =>
@@ -4941,9 +4969,10 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
     again: (slot) => {
       for (const l of bySlot.get(slot) ?? []) l.hiddenAt = ALL_SIZES;
     },
-    link: (n, scope, reportId, inDef) => {
+    link: (n, scope, reportId, inDef, _ownId, def) => {
       const from = out.length;
       const link = evaluate(n.link, scope);
+      const fixed = inDef ? designSets(n.link, scope, storedDesign(state, def)) : null;
       if (isLinkValue(link))
         out.push({
           link,
@@ -4952,7 +4981,7 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
           key: at(n, scope),
           inText: false,
           ...hidden(scope),
-          ...(inDef && designGives(n.link, scope) ? { fixed: true } : {})
+          ...(fixed ? { fixed } : {})
         });
       sized(from, scope);
     },
@@ -4967,16 +4996,9 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
         // unlinked (see the generator's linkedContent), so they lead nowhere.
         const link = evaluate(n.link, scope);
         const label = linkWords(n.text, evaluate(n.text, scope));
+        const fixed = inDef ? designSets(n.link, scope, storedDesign(state, def)) : null;
         if (isLinkValue(link) && label)
-          out.push({
-            link,
-            label,
-            reportId,
-            key: at(n, scope),
-            inText: false,
-            ...hidden(scope),
-            ...(inDef && designGives(n.link, scope) ? { fixed: true } : {})
-          });
+          out.push({ link, label, reportId, key: at(n, scope), inText: false, ...hidden(scope), ...(fixed ? { fixed } : {}) });
       }
       sized(from, scope);
     },
@@ -4987,6 +5009,7 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
       if (n.action !== undefined && n.action !== null && (!actionWraps(n) || evaluate(n.action, scope) !== 'link')) return;
       const from = out.length;
       const link = evaluate(n.link, scope);
+      const fixed = inDef ? designSets(n.link, scope, storedDesign(state, inside)) : null;
       if (isLinkValue(link))
         out.push({
           link,
@@ -4996,7 +5019,7 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
           inText: false,
           unnamed: true,
           ...hidden(scope),
-          ...(inDef && designGives(n.link, scope) ? { fixed: true } : {})
+          ...(fixed ? { fixed } : {})
         });
       sized(from, scope);
     },
@@ -5011,9 +5034,11 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
       if (scope.keptHidden) for (const l of out.slice(from)) l.hidden = true;
       // A link field of a section placed in a design, which that design sets for every placement.
       if (inDef)
-        for (const l of out.slice(from))
-          if (!l.inText && l.key.startsWith(`${placement}:`) && designGivesCode(n, l.key.slice(placement.length + 1).split(':'), scope))
-            l.fixed = true;
+        for (const l of out.slice(from)) {
+          if (l.inText || !l.key.startsWith(`${placement}:`)) continue;
+          const fixed = designSetsCode(state, tree, reportId, n, l.key.slice(placement.length + 1).split(':'), scope);
+          if (fixed) l.fixed = fixed;
+        }
       sized(from, scope, (l) => {
         // Keyed by its property, then its list item (see codeLinks); a table's cell is keyed otherwise.
         const [prop, item] = l.key.startsWith(`${placement}:`) ? l.key.slice(placement.length + 1).split(':') : [];
@@ -5061,8 +5086,9 @@ export interface SectionLinkIssue {
   /** The page it goes to, for a link to a section of another page. */
   pageId?: string;
   /**
-   * For a link a component's design sets, the same in every placement (#6046): that component, placed at `nodeId`.
-   * The placement has no field for it, so it is changed in the design or met by giving a section the ID.
+   * For a link a component's design sets, the same in every placement (#6046): that component, the one placed at
+   * `nodeId` or one inside its design. The placement has no field for it, so it is changed in the design or met by
+   * giving a section the ID.
    */
   design?: string;
   /** Which rendered link it is: stable while the link stays in the same node and item. */
@@ -5431,9 +5457,10 @@ export function sectionLinkIssues(
         }
       }
       let issue: SectionLinkIssue | null = null;
-      // The component whose design sets the link: the one placed where it is reported.
+      // The component whose design sets the link: the one that writes it out, else the one placed where it is reported.
       const placedAt = fixed ? src.tree.nodes[reportId] : undefined;
-      const design = placedAt?.kind === 'instance' ? { design: placedAt.definitionId } : {};
+      const holder = fixed?.in ?? (placedAt?.kind === 'instance' ? placedAt.definitionId : undefined);
+      const design = holder ? { design: holder } : {};
       if (link.type === 'page' && link.anchor && Object.hasOwn(state.pages, link.target)) {
         if (!idsOf(link.target, hidden).has(link.anchor))
           issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment: link.anchor, pageId: link.target, ...design };

@@ -44,6 +44,18 @@ function invitation() {
   return { s, def, node };
 }
 
+/** The placement of `def` on Home. */
+const placedInvitation = (s: ProjectState, def: ComponentDefinition) =>
+  Object.values(s.pages[s.site.homePageId].nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === def.id)!;
+
+/** Gives the design a button of its own going to `#visit`, the hero's button going to the top of Home instead. */
+function withButton(s: ProjectState, def: ComponentDefinition) {
+  const tree = def.tree!;
+  (tree.nodes[tree.rootIds[0]] as InstanceNode).props.primaryLink = { type: 'page', target: s.site.homePageId };
+  tree.nodes.go = { id: 'go', kind: 'link', link: { type: 'anchor', target: 'visit' }, label: 'Plan your visit', appearance: 'link' };
+  tree.rootIds.push('go');
+}
+
 /** Places the component at the end of a page, as inserting it there does. */
 function placeOn(s: ProjectState, pageId: string, def: ComponentDefinition, props: Record<string, unknown> = {}): InstanceNode {
   const node = makeInstance(def, props);
@@ -102,20 +114,39 @@ describe('a link to a missing section that a component’s design sets', () => {
     const about = pageNamed(s, 'About');
     const hero = def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode;
     hero.props.primaryLink = { type: 'page', target: about.id, anchor: 'visit' };
-    expect(missing(s)[0].message).toMatch(
-      /goes to #visit on About, but that page has no section with that ID\. The link is set in the “Invitation” component’s design, so this placement has no setting for it\. Give About a section with the ID “visit”, or use Edit everywhere to choose another of its sections for the link in the design\.$/
+    const found = missing(s);
+    expect(found.map((d) => [d.owner, d.nodeId])).toEqual([[pageOwner(s.site.homePageId), placedInvitation(s, def).id]]);
+    expect(found[0].message).toMatch(
+      /goes to #visit on About, but that page has no section with that ID\. The link is set in the “Invitation” component’s design, so this placement has no setting for it\. Give About a section with the ID “visit”, or use Edit everywhere to change where the link goes in the design\.$/
     );
   });
 
   it('says the same of a button the design itself holds', () => {
     const { s, def } = invitation();
-    def.tree = {
-      rootIds: ['go'],
-      nodes: { go: { id: 'go', kind: 'link', link: { type: 'anchor', target: 'visit' }, label: 'Plan your visit', appearance: 'link' } }
-    };
-    expect(missing(s)[0].message).toContain(
-      'The link is set in the “Invitation” component’s design, so this placement has no setting for it.'
+    withButton(s, def);
+    const found = missing(s);
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('The link is set in the “Invitation” component’s design, so this placement has no setting for it.');
+  });
+
+  it('names the design inside another that writes the link out, counting that design’s placements', () => {
+    const { s, def, node } = invitation();
+    withButton(s, def);
+    // Invitation is made part of a Welcome component, whose own design places it: Home places Welcome.
+    const welcome = run(s, { type: 'component.createFromNode', owner: pageOwner(s.site.homePageId), nodeId: node.id, name: 'Welcome' });
+    const [found, ...more] = missing(welcome);
+    expect(more).toEqual([]);
+    const outer = Object.values(welcome.components).find((d) => d.name === 'Welcome')!;
+    expect(found.nodeId).toBe(placedInvitation(welcome, outer).id);
+    expect(found.message).toContain(
+      'The link is set in the “Invitation” component’s design, so this placement has no setting for it. Give Home a section'
     );
+    // A second Welcome on About: Invitation is still placed once, inside Welcome's design, and About lacks the section too.
+    placeOn(welcome, pageNamed(welcome, 'About').id, outer);
+    expect(missing(welcome).map((d) => d.message)).toEqual([
+      expect.stringMatching(/^Home: .*“Invitation” component’s design, so this placement/),
+      expect.stringMatching(/^About: .*“Invitation” component’s design, so this placement/)
+    ]);
   });
 
   it('keeps the placement’s own advice for a link each placement fills in, its design’s default included', () => {
@@ -194,5 +225,22 @@ describe('the design’s link, in Edit everywhere', () => {
       value: 'visit'
     });
     expect(render(given, def.id)).toContain('About has no such section, so the link does nothing there.');
+    // About gets it too: the hint says what the value means, and names no page.
+    const about2 = pageNamed(given, 'About');
+    const aboutGrid = makeInstance(given.components[grid.definitionId], {});
+    aboutGrid.anchor = 'visit';
+    given.pages[about2.id].nodes[aboutGrid.id] = aboutGrid;
+    given.pages[about2.id].rootIds.push(aboutGrid.id);
+    expect(render(given, def.id)).toContain(
+      '>Each placement goes to the section with the ID “visit” on its own page. Give a section that ID where it’s missing'
+    );
+  });
+
+  it('names the pages a design reaches through another design', () => {
+    const { s, def, node } = invitation();
+    const welcome = run(s, { type: 'component.createFromNode', owner: pageOwner(s.site.homePageId), nodeId: node.id, name: 'Welcome' });
+    const outer = Object.values(welcome.components).find((d) => d.name === 'Welcome')!;
+    placeOn(welcome, pageNamed(welcome, 'About').id, outer);
+    expect(render(welcome, def.id)).toContain('Home and About have no such section, so the link does nothing there.');
   });
 });

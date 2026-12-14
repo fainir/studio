@@ -12,9 +12,8 @@ import { LINK_REL_LABELS, LinkRelControls } from '../../components/LinkRelContro
 import { withRels, canonicalRels } from '@shared/link-rel';
 import { withCount, countable } from '@shared/link-count';
 import { LinkCountControls } from '../../components/LinkCountControls';
-import { sharedPageIds, pageIds } from '@generator/checks';
+import { missingSectionLinks, sharedPageIds, pageIds } from '@generator/checks';
 import { isDraftPage } from '@engine/published-state';
-import { instancesOf } from '@engine/tree';
 import { sectionOptions } from '../../lib/sections';
 import { hasDetailPages, findEntry } from '@shared/collections';
 import { listedInFeed, RSS_HREF } from '@shared/rss-files';
@@ -170,13 +169,26 @@ export function LinkEditor({
   // a feed link still waits for before it goes anywhere.
   const anyFeed = useMemo(() => Object.values(state.collections ?? {}).some((c) => listedInFeed(c?.settings)), [state.collections]);
   const feedGap = useMemo(() => (type === 'feed' && !pending ? siteFeedGap(state) : null), [state, type, pending]);
-  // A design's section "on this page" (#6046): which of the pages placing the design have no section with its ID.
+  // A design's section "on this page" (#6046): where the design's links to it find no section, as Project health
+  // reads them (pages placing it through other designs, the header and footer, and layouts included), in words.
   const designId = useStore((s) => s.definitionMode?.definitionId);
   const designSection = everywhere && type === 'anchor' && !pending ? v.target : '';
-  const sectionlessPages = useMemo(() => {
+  const sectionlessPlaces = useMemo(() => {
     if (!designSection || !designId) return [];
-    const ids = new Set(instancesOf(state, designId).flatMap((p) => (p.owner.kind === 'page' ? [p.owner.id] : [])));
-    return [...ids].filter((id) => state.pages[id] && !pageIds(state, id).has(designSection)).map((id) => state.pages[id].title);
+    const pages = new Set<string>();
+    const entries = new Set<string>();
+    const archives = new Set<string>();
+    for (const i of missingSectionLinks(state))
+      if (i.design === designId && i.fragment === designSection && !i.pageId && !i.inText) {
+        i.pages?.forEach((p) => pages.add(p));
+        i.entries?.forEach((e) => entries.add(e));
+        i.archives?.forEach((a) => archives.add(a));
+      }
+    return [
+      ...[...pages].filter((id) => state.pages[id]).map((id) => state.pages[id].title),
+      ...(entries.size ? [entries.size === 1 ? 'one collection entry' : `${entries.size} collection entries`] : []),
+      ...(archives.size ? [archives.size === 1 ? 'one collection index page' : `${archives.size} collection index pages`] : [])
+    ];
   }, [state, designId, designSection]);
   // A scheduled entry is marked until its time (#6021), and no longer once that has come.
   useScheduleTick();
@@ -474,8 +486,8 @@ export function LinkEditor({
                   </span>
                   <div className="field-hint" id={missingId} data-design-section>
                     {`Each placement goes to the section with the ID “${target}” on its own page.`}
-                    {sectionlessPages.length > 0 &&
-                      ` ${listed(sectionlessPages)} ${sectionlessPages.length > 1 ? 'have' : 'has'} no such section, so the link does nothing there.`}
+                    {sectionlessPlaces.length > 0 &&
+                      ` ${listed(sectionlessPlaces)} ${sectionlessPlaces.length > 1 ? 'have' : 'has'} no such section, so the link does nothing there.`}
                     {' Give a section that ID where it’s missing, or choose Page to link to one page’s section.'}
                   </div>
                 </>
