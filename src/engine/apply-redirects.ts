@@ -3,7 +3,7 @@ import type { Collection, ProjectState, SiteRedirect } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { normalizeOldAddress } from '@shared/routes';
 import { publicUrl } from '@shared/public-url';
-import { siteEntries, findEntry, collectionRouteOwner, archiveFolders, archiveRouteOwner } from '@shared/collections';
+import { siteEntries, findEntry, isEntryPath, collectionRouteOwner, archiveFolders, archiveRouteOwner } from '@shared/collections';
 import {
   isExternalRedirect,
   externalRedirectProblem,
@@ -79,7 +79,9 @@ function redirectTarget(
     return { pageId: op.pageId };
   }
   if (op.entryId !== undefined) {
-    if (!siteEntries(state).some((e) => e.entry.id === op.entryId))
+    // An import adds one for each of its posts, at addresses it made sure are theirs: no walk of every entry for each.
+    const found = 'oldUrl' in op && op.oldUrl !== undefined ? findEntry(state, op.entryId) : undefined;
+    if (!(found && isEntryPath(found.collection, found.entry)) && !siteEntries(state).some((e) => e.entry.id === op.entryId))
       fail(
         findEntry(state, op.entryId)
           ? 'That post has no page on the website, so nothing can be sent to it.'

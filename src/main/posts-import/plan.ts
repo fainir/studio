@@ -121,7 +121,15 @@ import {
   type SourceTerm,
   type SourceWidget
 } from './source';
-import { oldEntryAddressProblem, redirectRecords, redirectSourceProblem, redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
+import {
+  oldEntryAddressProblem,
+  oldUrlPath,
+  oldUrlUnder,
+  redirectRecords,
+  redirectSourceProblem,
+  redirectTargetKey,
+  splitRedirectTarget
+} from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
@@ -477,8 +485,14 @@ export interface PostImportPlan {
   archiveRedirects: Array<{ from: string; to: string; pending?: true }>;
   /** The old site's category and tag archive addresses that can't keep working, each with the archive it would have gone to and why. */
   archiveRedirectsLost: Array<{ from: string; to: string; reason: string }>;
-  /** Which of those lead to an archive the collection does have: what a site in a folder keeps set aside (#5961). */
-  archivesThere?: string[];
+  /**
+   * The old archive addresses of a site in a folder that the website has no redirect for, though the collection has the
+   * archive: lost, or `matched` by the archive's own address (#5961). planOperations sets aside those another folder
+   * would change. `keys` are the posts and pages that bring each.
+   */
+  archiveAsides?: Array<{ from: string; to: string; keys: string[]; matched?: true }>;
+  /** A site in a folder imported before any Public URL says which folder the website is published in. */
+  unplaced?: true;
   /**
    * The old WordPress site's feed (`/feed/` under its installation, #3660), kept working by sending it to the website's
    * (RSS_HREF), which the website does while it has its feed: `from` as the website's route, or with `lost` as the old
@@ -1030,6 +1044,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     return [{ from: r.from, to: r.to, ...(pending ? { pending: true as const } : {}) }];
   });
   const archiveRedirectsLost = plan.archiveRedirectsLost.filter((r) => (plan.archiveLostSources[lower(r.from)] ?? []).some(bringing));
+  const archiveAsides = plan.archiveAsides?.filter((r) => r.keys.some(bringing));
   // The archive addresses the migration record names (#5770): those a post or page imported brings, as for the redirects.
   const archiveSeen = plan.archiveSeen
     ?.filter((a) => a.keys.some(bringing) && !(a.authorId && unmade.has(a.authorId)))
@@ -1082,6 +1097,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     oldSiteLinks,
     archiveRedirects,
     archiveRedirectsLost,
+    ...(archiveAsides ? { archiveAsides } : {}),
     ...(archiveSeen ? { archiveSeen } : {}),
     // The feed lists the posts: an import that brings none keeps no feed address for them.
     feedRedirect: !posts.length
@@ -2419,7 +2435,7 @@ export function planPostImport(
     : [];
   const archiveRedirects: PostImportPlan['archiveRedirects'] = [];
   const archiveRedirectsLost: PostImportPlan['archiveRedirectsLost'] = [];
-  const archivesThere: string[] = [];
+  const archiveAsides: NonNullable<PostImportPlan['archiveAsides']> = [];
   const archiveSources: PostImportPlan['archiveSources'] = {};
   const archiveLostSources: PostImportPlan['archiveLostSources'] = {};
   const archiveTermsLive: PostImportPlan['archiveTermsLive'] = { skip: [], update: [] };
@@ -2562,7 +2578,7 @@ export function planPostImport(
       // The review names it as the old site spelled it.
       const lose = (reason: string) => {
         archiveRedirectsLost.push({ from: address, to, reason });
-        if (home && (tax ? termsOn : indexed)) archivesThere.push(address);
+        if (home && (tax ? termsOn : indexed)) archiveAsides.push({ from: address, to, keys: term.keys });
         archiveLostSources[lower(address)] = term.keys;
         see('unmapped', reason);
         return null;
@@ -2611,6 +2627,7 @@ export function planPostImport(
       if (to === from) {
         const skipping = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
         const updating = tax ? liveUpdating(tax, term.id) : author ? authorLiveUpdating(author) : true;
+        if (home) archiveAsides.push({ from: address, to, keys: term.keys, matched: true });
         see('matched', undefined, { ...(skipping ? {} : { pending: true }), ...(updating ? {} : { updatePending: true }) });
         return null;
       }
@@ -2946,7 +2963,8 @@ export function planPostImport(
     archiveRedirects,
     archiveRedirectsLost,
     ...(feedRedirect ? { feedRedirect } : {}),
-    ...(archivesThere.length ? { archivesThere } : {}),
+    ...(archiveAsides.length ? { archiveAsides } : {}),
+    ...(home && !state.site.baseUrl ? { unplaced: true as const } : {}),
     ...(feedKept ? { feedKept } : {}),
     ...(archiveSeen.length ? { archiveSeen } : {}),
     archiveSources,
@@ -4694,23 +4712,33 @@ export function planOperations(
   const siteKey = plan.source.kind === 'wordpress' ? plan.source.siteKey : undefined;
   const home = (siteKey && homeOf(siteKey)) || '';
   const inFolder = !!home;
-  // Spelled in the old site's own folder as that site spelled it.
-  const spelled = (path: string) => (lower(path).startsWith(`${lower(home)}/`) ? `${home}${path.slice(home.length)}` : path);
-  const whole = (path: string) => `${new URL(siteKey!).origin}${spelled(path)}`;
-  const oldUrl = (from: string) => (inFolder ? { oldUrl: whole(`${plan.mount}${from}`) } : {});
+  const origin = inFolder ? new URL(siteKey!).origin : '';
+  const written = (path: string) => `${origin}${path.replace(/%/g, '%25')}`;
+  // With no folder to add, spelled in the old site's own as that site spelled it. Left off should it not read back as
+  // `from`, which is kept without it as any other old address is.
+  const oldUrl = (from: string) => {
+    const under = lower(from).startsWith(`${lower(home)}/`);
+    const url = written(!plan.mount && under ? `${home}${from.slice(home.length)}` : `${plan.mount}${from}`);
+    return inFolder && lower(oldUrlUnder(plan.mount, url) ?? '') === lower(from) ? { oldUrl: url } : {};
+  };
   /**
    * An old address the website has no address for only because of the folder it is published in now, if any: kept set
    * aside (SiteRedirect.oldUrl), so it works once the website is published where it can. Not while the website is in
-   * the old site's own folder, where what is lost is lost for good.
+   * the old site's own folder, where what is lost is lost for good. One already the address of what it leads to
+   * (`matched`) is kept too while no Public URL says which folder that is, as the address moves with the folder.
    */
   const asides: EditOperation[] = [];
-  const aside = (path: string | undefined, target: { pageId: string } | { entryId: string } | { to: string; archiveOf?: string }) => {
-    if (!inFolder || !path || plan.mount === home || !lower(path).startsWith(`${lower(home)}/`)) return;
-    const route = normalizeRoute(path.slice(home.length), { oldAddress: true });
-    if (redirectSourceProblem(route) || lower(route) !== lower(path.slice(home.length))) return;
+  type AsideTarget = { pageId: string } | { entryId: string } | { to: string; archiveOf?: string };
+  const aside = (path: string | undefined, target: AsideTarget, matched = false) => {
+    if (!inFolder || !path || plan.mount === home || (matched && !plan.unplaced)) return;
+    const under = lower(path).startsWith(`${lower(home)}/`) ? home : '';
+    const rest = path.slice(under.length);
+    const route = normalizeRoute(rest, { oldAddress: true });
+    if (redirectSourceProblem(route) || lower(route) !== lower(rest)) return;
     const now = onWebsite(plan.mount, path);
-    if (now !== null && !redirectSourceProblem(now) && lower(normalizeRoute(now, { oldAddress: true })) === lower(now)) return;
-    const url = whole(`${home}${route}`);
+    const fits = now !== null && !redirectSourceProblem(now) && lower(normalizeRoute(now, { oldAddress: true })) === lower(now);
+    const url = written(`${under}${route}`);
+    if ((fits && !matched) || oldUrlPath(url) === null) return;
     asides.push({ type: 'redirect.add', from: url, oldUrl: url, ...target } as EditOperation);
   };
   // A link to a file (#3876) downloads it from the library; one the import could not add goes where it went before, to
@@ -5045,8 +5073,9 @@ export function planOperations(
   for (const r of plan.archiveRedirects)
     ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: c.id, ...oldUrl(r.from) } as EditOperation);
   for (const p of [...pages, ...pagesHere]) if (p.lostAddress) aside(p.oldPath, { pageId: p.pageId });
-  for (const p of plan.posts) if (p.lostAddress) aside(p.oldPath, { entryId: p.entryId });
-  for (const r of plan.archiveRedirectsLost) if (plan.archivesThere?.includes(r.from)) aside(r.from, { to: r.to, archiveOf: c.id });
+  for (const p of plan.posts)
+    if (p.lostAddress || (!p.existing && !p.redirectFrom)) aside(p.oldPath, { entryId: p.entryId }, !p.lostAddress);
+  for (const r of plan.archiveAsides ?? []) aside(r.from, { to: r.to, archiveOf: c.id }, r.matched);
   if (plan.feedRedirect?.lost) aside(plan.feedRedirect.from, { to: RSS_HREF });
   ops.push(...asides);
   // The old site's feed, to the website's: left out of the website until it has its feed (see resolveRedirects).

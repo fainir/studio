@@ -13,6 +13,7 @@ import type { ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
 import { archivePages } from '@shared/archives';
 import { archiveRouteOwner, collectionRoutes, entryRoute, findEntry, keptPublishedAddresses } from '@shared/collections';
 import { siteMount } from '@shared/public-url';
+import { isFileAddress, readablePath } from '@shared/routes';
 import {
   isExternalRedirect,
   isParkedRedirect,
@@ -61,7 +62,10 @@ function pathOf(site: Pick<SiteDoc, 'baseUrl'>, r: SiteRedirect): string | undef
   if (typeof r.to !== 'string') return undefined;
   // A whole address of the website's own, written before the Public URL made it one.
   const to = pastedDestination(site, r.to);
-  return isExternalRedirect(to) ? undefined : redirectTargetKey(to);
+  if (isExternalRedirect(to)) return undefined;
+  // Read as the website answers it: percent-encoded or not, with or without its final "/".
+  const key = lower(readablePath(redirectTargetKey(to)));
+  return key.endsWith('/') || isFileAddress(key) ? key : `${key}/`;
 }
 
 /**
@@ -69,9 +73,10 @@ function pathOf(site: Pick<SiteDoc, 'baseUrl'>, r: SiteRedirect): string | undef
  * edits, since a page that moves away leaves an address free, and as a project is read. One already where it belongs
  * stays, whatever was made there since: what takes an address over sets it aside itself (claimRoute). No other redirect
  * is touched, and one kept at an address goes before an imported one that would come to it. None comes back to an
- * address its own redirect leads round to, as redirect.add refuses one.
+ * address its own redirect leads round to, as redirect.add refuses one. As a project is read (`read`), those already in
+ * place are looked at again: a merge or a hand edit may have made something there.
  */
-export function settleOldUrls(state: ProjectState): void {
+export function settleOldUrls(state: ProjectState, { read = false }: { read?: boolean } = {}): void {
   const list: unknown = state.site.redirects;
   if (!Array.isArray(list) || !list.some((r) => r?.oldUrl !== undefined)) return;
   const mount = siteMount(state.site);
@@ -79,7 +84,7 @@ export function settleOldUrls(state: ProjectState): void {
     const r = redirectRecord(item);
     if (typeof r?.oldUrl !== 'string') return undefined;
     const at = oldUrlUnder(mount, r.oldUrl);
-    return (at === null ? isParkedRedirect(r) : lower(r.from) === lower(at)) ? undefined : { r, at };
+    return (at === null ? isParkedRedirect(r) : !read && lower(r.from) === lower(at)) ? undefined : { r, at };
   });
   if (!wanted.some((w) => w)) return;
   // Every address a redirect is kept at, and the address that one leads to.
@@ -107,7 +112,8 @@ export function settleOldUrls(state: ProjectState): void {
   const next = list.map((item, i) => {
     const w = wanted[i];
     if (!w) return item;
-    const from = w.at !== null && free(w.r, w.at) ? w.at : w.r.oldUrl!;
+    const here = w.at !== null && free(w.r, w.at);
+    const from = !here ? w.r.oldUrl! : lower(w.r.from) === lower(w.at!) ? w.r.from : w.at!;
     if (from !== w.r.oldUrl) kept.set(lower(from), pathOf(state.site, w.r));
     if (from === w.r.from) return item;
     changed = true;

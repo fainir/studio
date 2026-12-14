@@ -2621,8 +2621,9 @@ export function entryRemove(
     if (heir) for (const from of delivered) rest.push({ from, ...heir });
     if (reclaimed && heir) {
       // One an imported old site had there comes back to it by itself (#5961).
-      if (!rest.some((r) => r?.oldUrl !== undefined && oldUrlOnSite(state.site, r.oldUrl)?.toLowerCase() === current!.toLowerCase()))
-        rest.push({ from: current!, ...heir });
+      const imported = (r: SiteRedirect) =>
+        r?.entryId === entry.id && r.oldUrl !== undefined && oldUrlOnSite(state.site, r.oldUrl)?.toLowerCase() === current!.toLowerCase();
+      if (!kept.some(imported)) rest.push({ from: current!, ...heir });
       handed.push(current!);
     }
     setKeptAddresses(state, rest);

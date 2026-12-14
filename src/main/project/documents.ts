@@ -505,7 +505,7 @@ export async function readProject(dir: string, opts: ReadOptions = {}): Promise<
     const cloudCopies: CloudCopy[] = [];
     const state = await readStoredState(dir, opts, raw, cloudCopies, pass);
     // A Public URL changed on disk (by hand, or by a merge) moves the imported old addresses as one changed here does.
-    if (!opts.only) settleOldUrls(state);
+    if (!opts.only) settleOldUrls(state, { read: true });
     return { state, raw, cloudCopies };
   };
   // The folders on the way to the documents are checked once for the whole read, each document's own file every time.

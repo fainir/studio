@@ -32,20 +32,20 @@ function item(id: number, type: string, link: string, title: string, rest = ''):
   return `<item><title>${title}</title><link>${link}</link><dc:creator>rose</dc:creator><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_type>${type}</wp:post_type><wp:post_date>2025-01-01 00:00:00</wp:post_date><content:encoded><![CDATA[<p>Salt and smoke.</p>]]></content:encoded>${rest}</item>`;
 }
 
-async function source(OLD_SITE = OLD) {
+async function source(OLD_SITE = OLD, first = `${OLD_SITE}/2025/01/01/first-supper/`) {
   const file = join(scratch, 'export.xml');
   const terms =
     '<category domain="category" nicename="field-notes"><![CDATA[Field Notes]]></category><category domain="post_tag" nicename="salt"><![CDATA[Salt]]></category>';
   writeFileSync(
     file,
-    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', `${OLD_SITE}/2025/01/01/first-supper/`, 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', `${OLD_SITE}/newsletter/second-supper/`, 'Second supper', terms)}</channel></rss>`
+    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', first, 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', `${OLD_SITE}/newsletter/second-supper/`, 'Second supper', terms)}</channel></rss>`
   );
   return readWordPress(file, {}, () => undefined, undefined, true);
 }
 
 /** The project once the export is imported into `state`, each operation checked as the app checks it. */
-async function imported(state = site(), from = OLD): Promise<ProjectState> {
-  const plan = selectPlan(planPostImport(state, await source(from), '2026-11-24'), 'skip');
+async function imported(state = site(), from = OLD, first?: string): Promise<ProjectState> {
+  const plan = selectPlan(planPostImport(state, await source(from, first), '2026-11-24'), 'skip');
   expect(plan.problems).toEqual([]);
   if (from === OLD && !state.site.baseUrl) expect(plan.posts.map((p) => p.lostAddress)).toEqual([undefined, undefined]);
   const operations = planOperations(plan, new Map()).map((op) => {
@@ -67,6 +67,7 @@ const BOOKMARKS: Array<[path: string, to: string]> = [
 ];
 const rulesOf = (s: ProjectState) => (generateHostRedirects(publishedState(s)) ?? '').split('\n');
 const errors = (s: ProjectState) => validateState(s).filter((d) => d.severity === 'error' || d.code.startsWith('REDIRECT_'));
+const redirectsAt = (s: ProjectState, oldUrl: string) => (s.site.redirects ?? []).filter((r) => r.oldUrl === oldUrl);
 const redirectFrom = (s: ProjectState, oldPath: string) =>
   s.site.redirects!.find((r) => r.oldUrl === `https://harbourkitchen.example${oldPath}`)!;
 
@@ -203,6 +204,34 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     expect(errors(s)).toEqual([]);
   });
 
+  it('keeps the bookmarks of a blog that had the very addresses it has here, which move with the folder', async () => {
+    const old = 'https://harbourkitchen.example/blog';
+    const before = await imported(site(), old, `${old}/first-supper/`);
+    expect(redirectsAt(before, `${old}/first-supper/`)).toMatchObject([{ from: `${old}/first-supper/` }]);
+    const s = publish(before, old);
+    for (const path of ['first-supper/', 'category/field-notes/', 'tag/salt/', 'author/rose/'])
+      expect(rulesOf(s)).toContain(`/blog/${path} /blog/blog/${path} 301`);
+    expect(errors(s)).toEqual([]);
+    // With a Public URL that says the website is at the root, the addresses are the website's own: none is needed.
+    const rooted = await imported(publish(site(), 'https://harbourkitchen.example'), old, `${old}/first-supper/`);
+    expect(redirectsAt(rooted, `${old}/first-supper/`)).toEqual([]);
+    expect(redirectsAt(rooted, `${old}/tag/salt/`)).toEqual([]);
+  });
+
+  it('keeps one outside the old site’s folder, and never stops an import for a folder it can’t spell', async () => {
+    const stories = 'https://harbourkitchen.example/stories/supper/';
+    const s = await imported(publish(site(), 'https://harbourkitchen.example/library'), OLD, stories);
+    expect(rulesOf(publish(s, 'https://harbourkitchen.example'))).toContain('/stories/supper/ /blog/first-supper/ 301');
+    for (const [home, mount, post] of [
+      ['/100%25', '', '/100%25/supper/'],
+      ['/News', '/news', '/news/supper/']
+    ]) {
+      const host = 'https://harbourkitchen.example';
+      const state = mount ? publish(site(), host + mount) : site();
+      expect(Object.values((await imported(state, host + home, host + post)).collections.posts.entries)).toHaveLength(2);
+    }
+  });
+
   it('works at a draft page’s address until it is published, whichever came first', async () => {
     const draft: EditOperation = { type: 'page.create', pageId: 'pg_salt0001', title: 'Salt', route: '/tag/salt/', draft: true };
     const url: EditOperation = { type: 'site.update', baseUrl: OLD };
@@ -272,6 +301,19 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     );
     expect(at(once).filter((r) => r.from === '/blog/supper/')).toEqual([]);
     expect(redirectFrom(once, '/newsletter/blog/supper/')).toMatchObject({ from: '/blog/supper/', pageId: about.id });
+    // One set aside there for another post is no reason to lose it.
+    const second = Object.values(s.collections.posts.entries).find((e) => e.title === 'Second supper')!;
+    const both = run(
+      s,
+      { type: 'redirect.add', from: '/blog/supper/', entryId: first.id },
+      { type: 'redirect.add', from: `${OLD}/blog/supper/`, entryId: second.id, oldUrl: `${OLD}/blog/supper/` }
+    );
+    const other = run(
+      both,
+      { type: 'entry.update', collectionId: 'posts', entryId: first.id, slug: 'supper' },
+      { type: 'entry.remove', collectionId: 'posts', entryId: first.id, replacementPageId: about.id }
+    );
+    expect(at(other)).toContainEqual({ from: '/blog/supper/', pageId: about.id });
   });
 
   it('goes with the published project while what it leads to does', async () => {
@@ -288,6 +330,10 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     const first = Object.values(s.collections.posts.entries).find((e) => e.title === 'First supper')!;
     const held = publishedState(run(s, { type: 'entry.update', collectionId: 'posts', entryId: first.id, draft: true }));
     expect(held.site.redirects!.some((r) => r.entryId === first.id)).toBe(false);
+    // Nor one that names a draft's address.
+    const { from } = redirectFrom(s, '/newsletter/tag/salt/');
+    const told = publishedState(run(s, { type: 'redirect.update', from, to: '/draft/' }));
+    expect(JSON.stringify(told.site.redirects)).not.toContain('/draft/');
     // And, working, through a published project worked out without its drafts.
     const working = publishedState(publish(s, OLD));
     expect(redirectFrom(working, '/newsletter/tag/salt/').from).toBe('/tag/salt/');
@@ -295,21 +341,36 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
 
   it('is put right as a project whose Public URL was changed on disk is read', async () => {
     const dir = mkdtempSync(join(scratch, 'project-'));
-    const before = await imported();
+    const before = run(await imported(), { type: 'page.create', pageId: 'pg_salt0001', title: 'Salt', route: '/salt/' });
     for (const [path, text] of stateToDocs(before)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), text);
     }
-    const file = join(dir, 'siteorigin/site.json');
-    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), baseUrl: OLD }));
-    expect(rulesOf((await readProject(dir)).state)).toContain('/newsletter/feed/ /newsletter/rss.xml 301');
+    const edit = (path: string, change: Record<string, unknown>) => {
+      const file = join(dir, 'siteorigin', path);
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...change }));
+    };
+    const read = async () => (await readProject(dir)).state;
+    edit('site.json', { baseUrl: OLD });
+    expect(rulesOf(await read())).toContain('/newsletter/feed/ /newsletter/rss.xml 301');
+    // A merge that brings a page to an address one is already at: the page has it.
+    edit('site.json', { redirects: publish(before, OLD).site.redirects });
+    edit('pages/pg_salt0001.json', { route: '/tag/salt/' });
+    const merged = await read();
+    expect(isParkedRedirect(redirectFrom(merged, '/newsletter/tag/salt/'))).toBe(true);
+    expect(errors(merged)).toEqual([]);
+    // A page with no address is still read, for the author to be told of it.
+    edit('pages/pg_salt0001.json', { route: null });
+    expect((await read()).pages.pg_salt0001.route).toBeNull();
   });
 
   it('never comes back to lead to its own whole address', async () => {
     const aside = publish(await imported(), 'https://harbourkitchen.example/library');
     const { from } = redirectFrom(aside, '/newsletter/tag/salt/');
-    const s = run(aside, { type: 'redirect.update', from, to: `${OLD}/tag/salt/` }, { type: 'site.update', baseUrl: OLD });
-    expect(rulesOf(s).filter((l) => l.startsWith('/newsletter/tag/salt/ '))).toEqual([]);
+    for (const to of [`${OLD}/tag/salt/`, `${OLD}/tag/salt`, `${OLD}/tag/s%61lt/?from=old`]) {
+      const s = run(aside, { type: 'redirect.update', from, to }, { type: 'site.update', baseUrl: OLD });
+      expect(rulesOf(s).filter((l) => l.startsWith('/newsletter/tag/salt'))).toEqual([]);
+    }
   });
 
   it('reads a whole address as an address, or not at all', () => {
