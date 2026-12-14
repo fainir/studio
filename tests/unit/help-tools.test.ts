@@ -21,7 +21,7 @@ import {
   type HelpLibrary,
   type HelpTopics
 } from '@agent/help-tools';
-import { serializeResult, type ToolOutcome } from '@agent/result';
+import { serializeResult, stamp, type ToolOutcome } from '@agent/result';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { HELP_SOURCE_REF_MAX, helpSource, type HelpSource } from '@shared/help-docs/ref';
 import { readHelpSection } from '@shared/help-docs/reader';
@@ -96,10 +96,9 @@ const failure = (o: ToolOutcome) => {
   if (o.ok) throw new Error('It worked.');
   return o.content.error;
 };
-const sourceOf = (o: ToolOutcome) => (o.ok ? o.helpSource : undefined);
+const sourceOf = (o: ToolOutcome) => (o as { helpSource?: HelpSource }).helpSource;
 /** What a model is sent of it, with the revision an editor's result has. */
-const wire = (o: ToolOutcome) =>
-  serializeResult(o.ok ? { ok: true, revision: 123456, ...o.content } : { ok: false, revision: 1, error: o.content.error });
+const wire = (o: ToolOutcome) => serializeResult(stamp(o, 123456).content);
 
 const state = createStarterState('business', 'Test', false);
 const TOPICS = builderHelpTopics(() => state);
@@ -133,6 +132,7 @@ describe('searching and reading Help', () => {
     }
     // Two sections of one article are two sources.
     expect(sources).toEqual(expect.arrayContaining([{ ref: NEW }, { ref: EXISTING }]));
+    expect(help.read.mock.calls.every(([, locale]) => locale === 'ar')).toBe(true);
     expect(JSON.stringify(results.map((r) => r.content))).not.toMatch(
       /help:|https?:|#existing-project|import\.wordpress|welcome\.wordpress/
     );
@@ -151,7 +151,15 @@ describe('searching and reading Help', () => {
     expect(new Set([...first, ...second, ...third].map((r) => r.section)).size).toBe(
       new Set([...first, ...second, ...third].map((r) => `${r.title}/${r.heading}`)).size
     );
-    expect(await read({ section: first[0].section })).toMatchObject({ ok: true });
+    for (const row of [...first, ...second, ...third])
+      expect((await read({ section: row.section })).content).toMatchObject({ title: row.title });
+  });
+
+  it('offers each section once, and ten at most', async () => {
+    const help = library(Array.from({ length: 12 }, () => ({})));
+    const all = await help.search();
+    help.search.mockResolvedValueOnce([all[0], all[0], ...all.slice(1)]);
+    expect(rows(await lookupOf(help).search('guide')).map((r) => r.heading)).toEqual(all.slice(0, 10).map((h) => h.heading));
   });
 
   it('names nothing with an ID of another run, a guessed ID, a reference or an address', async () => {
@@ -177,6 +185,10 @@ describe('searching and reading Help', () => {
     const first = await search('Import  posts');
     expect(await search('import posts')).toEqual(first);
     expect(help.search).toHaveBeenCalledTimes(1);
+    // Asked twice at once, in two spellings, it is still one search.
+    const [a, b] = await Promise.all([search('Two  words'), search('two words')]);
+    expect(b).toEqual(a);
+    expect(help.search).toHaveBeenCalledTimes(2);
     const id = rows(first)[2].section;
     const once = await read({ section: id });
     const again = await read({ section: id });
@@ -187,6 +199,10 @@ describe('searching and reading Help', () => {
   it('stops searching after the run’s share, and still reads what was offered', async () => {
     const help = ten();
     const { search, read } = lookupOf(help);
+    // One that fails takes none of the share.
+    help.search.mockRejectedValueOnce(new HelpServiceError('queue-full', 'Full.'));
+    expect(await search('failed')).toMatchObject({ ok: false });
+    help.search.mockClear();
     const first = await search('words 1');
     for (let i = 2; i <= HELP_RUN_SEARCHES; i++) expect(await search(`words ${i}`)).toMatchObject({ ok: true });
     expect(failure(await search('one more'))).toMatchObject({ code: 'BUSY', recoverable: false });
@@ -276,11 +292,15 @@ describe('searching and reading Help', () => {
     const { search, read } = lookupOf(help, { signal: ctl.signal });
     const section = rows(await search('guide'))[0].section;
     const answer = await help.read('guide.page#part-1');
-    help.read.mockImplementationOnce(async () => {
-      queueMicrotask(() => ctl.abort());
-      return answer;
-    });
-    expect(failure(await read({ section }))).toMatchObject({ code: 'CANCELLED' });
+    let settle!: (r: HelpReadResult) => void;
+    const reading = new Promise<HelpReadResult>((resolve) => (settle = resolve));
+    help.read.mockReturnValueOnce(reading);
+    const out = read({ section });
+    // Heard after the lookup has taken the answer, and before it has gone on with it.
+    void reading.then(() => ctl.abort());
+    settle(answer);
+    expect(failure(await out)).toMatchObject({ code: 'CANCELLED' });
+    expect(sourceOf(await out)).toBeUndefined();
   });
 });
 
@@ -292,6 +312,13 @@ describe('the sources an answer cites', () => {
     expect(read.reduce<HelpSource[]>(citeHelp, [])).toEqual([{ ref: 'a.b' }, { ref: 'a.b#d' }, { ref: 'a.b#e' }]);
   });
 
+  it('go beside the result a model is sent, never in it', async () => {
+    const { search, read } = lookupOf(ten());
+    const out = stamp(await read({ section: rows(await search('guide'))[9].section }), 7);
+    expect(out.helpSource).toEqual({ ref: 'guide.page#part-10' });
+    expect(serializeResult(out.content, READ_HELP)).not.toContain('guide.page');
+  });
+
   it('never come from a search, a topic or a failure', async () => {
     const { search, read } = lookupOf(ten(), { topics: TOPICS });
     const outcomes = [await search('guide'), await read({ topic: 'blog' }), await read({ section: 'made-up' })];
@@ -300,6 +327,7 @@ describe('the sources an answer cites', () => {
 
   it('are references, and short enough to keep', () => {
     expect(helpSource(EXISTING)).toEqual({ ref: EXISTING });
+    expect(helpSource('a'.repeat(HELP_SOURCE_REF_MAX))).not.toBeNull();
     for (const bad of ['', 'https://example.com', `help:${EXISTING}`, 'a'.repeat(HELP_SOURCE_REF_MAX + 1)])
       expect(helpSource(bad)).toBeNull();
   });
@@ -329,8 +357,8 @@ describe('the Help tools’ arguments', () => {
       await editor.read({ topic: 'blog', part: 2 }),
       await editor.read({ topic: 'nonsense' }),
       await editor.read({ section, url: 'https://example.com' }),
+      await editor.read({ section, url: null }),
       await editor.read({ section, part: 0 }),
-      await editor.read({ section, part: 2 }),
       await editor.read({ section: ['x'] }),
       await editor.lookup.run(READ_HELP, '{'),
       await editor.lookup.run('apply_operations', '{}'),
@@ -342,15 +370,28 @@ describe('the Help tools’ arguments', () => {
     ];
     for (const out of bad) expect(failure(out)).toMatchObject({ code: 'INVALID_ARGUMENT', recoverable: true });
     expect(help.search).toHaveBeenCalledTimes(1);
+    expect(help.read).not.toHaveBeenCalled();
+    expect(failure(await editor.read({ section, part: 2 }))).toMatchObject({ code: 'INVALID_ARGUMENT', recoverable: true });
     // An optional field sent empty is one left out.
     expect(await editor.read({ section, topic: null, part: null })).toMatchObject({ ok: true });
     expect(await editor.read({ section: '', topic: 'blog' })).toMatchObject({ ok: true });
   });
 
-  it('keep every project topic, answered from the project as it is', async () => {
-    const { read } = lookupOf(ten(), { topics: TOPICS });
+  it('keep every project topic, answered from the project as it is then, whatever Help finds', async () => {
+    let now = state;
+    const { search, read } = lookupOf({ ...ten(), search: async () => [] }, { topics: builderHelpTopics(() => now) });
+    expect(rows(await search('blog'))).toEqual([]);
     for (const topic of BUILDER_TOPICS)
       expect(await read({ topic })).toEqual({ ok: true, content: { topic, answer: builderHelp(state, topic) } });
+    // Without its header notice, the project has nothing to say of one.
+    expect(builderHelp(state, 'header_notice')).toContain('End date');
+    now = structuredClone(state);
+    now.site.shell.header.rootIds = [];
+    expect(await read({ topic: 'header_notice' })).toEqual({
+      ok: true,
+      content: { topic: 'header_notice', answer: builderHelp(now, 'header_notice') }
+    });
+    expect(builderHelp(now, 'header_notice')).not.toContain('End date');
   });
 
   it('hold a constrained model to the same calls', async () => {
@@ -368,7 +409,8 @@ describe('the Help tools’ arguments', () => {
       }
       for (const args of [{ section, url: 'x' }, { topic: 'nonsense' }, { section, part: 'two' }])
         expect(valid(reply(READ_HELP, args))).toBe(false);
-      expect(valid(reply(SEARCH_HELP, {}))).toBe(false);
+      for (const args of [{}, { query: 'x'.repeat(121) }, { query: 'a', limit: 50 }]) expect(valid(reply(SEARCH_HELP, args))).toBe(false);
+      expect(valid(reply(SEARCH_HELP, { query: 'x'.repeat(120) }))).toBe(true);
     }
   });
 });
@@ -392,7 +434,10 @@ describe('the size of a Help result', () => {
       const found = await search('guide');
       expect(rows(found)).toHaveLength(10);
       expect(rows(found).every((r) => r.title.length > 0)).toBe(true);
-      expect(helpCost(JSON.stringify(found.content))).toBeLessThanOrEqual(HELP_SEARCH_TOKENS);
+      expect(rows(found).every((r) => r.excerpt)).toBe(true);
+      expect(helpCost(wire(found))).toBeLessThanOrEqual(HELP_SEARCH_TOKENS);
+      // Counted here too, whatever helpCost makes of it.
+      expect(Buffer.byteLength(wire(found))).toBeLessThanOrEqual(HELP_SEARCH_TOKENS * 4);
       expect((JSON.parse(wire(found)) as { sections: Row[] }).sections[9].section).toBe(rows(found)[9].section);
 
       const section = rows(found)[9].section;
@@ -401,7 +446,8 @@ describe('the size of a Help result', () => {
       for (let reads = 0; reads < 50; reads++) {
         const out = await read({ section, ...(part ? { part } : {}) });
         const content = out.content as { text: string; nextPart?: number };
-        expect(helpCost(JSON.stringify(content))).toBeLessThanOrEqual(HELP_READ_TOKENS);
+        expect(helpCost(wire(out))).toBeLessThanOrEqual(HELP_READ_TOKENS);
+        expect(Buffer.byteLength(wire(out))).toBeLessThanOrEqual(HELP_READ_TOKENS * 4);
         expect(content.text).not.toMatch(/\p{Cs}/u);
         expect(sourceOf(out)).toEqual({ ref: 'guide.page#part-10' });
         whole += content.text;
@@ -412,6 +458,35 @@ describe('the size of a Help result', () => {
       const bare = (s: string) => s.replace(/[\p{Cc}\p{Cs}\s]/gu, '');
       expect(bare(whole)).toBe(bare(`${text}The last step.`));
     });
+
+  it('still tells apart ten sections whose long names start alike', async () => {
+    const help = library(
+      Array.from({ length: 10 }, (_, i) => ({ title: LONG.Chinese, heading: `${LONG.Chinese}${i}`, excerpt: `第${i}步。${LONG.Chinese}` }))
+    );
+    const found = rows(await lookupOf(help).search('guide'));
+    expect(new Set(found.map(({ section: _section, ...shown }) => JSON.stringify(shown))).size).toBe(10);
+  });
+
+  it('cuts at a word, and between lines where it can', async () => {
+    const line = 'Choose the file to import and check it. '.repeat(40).trim();
+    const { search, read } = lookupOf(library([{ text: [line, line, line].join('\n') }, { text: 'word '.repeat(2000) }]));
+    const [lines, words] = rows(await search('guide'));
+    expect((await read({ section: lines.section })).content).toMatchObject({ text: line, parts: 3, nextPart: 2 });
+    expect(((await read({ section: words.section })).content as { text: string }).text).toMatch(/^(word )+word$/);
+  });
+
+  it('reads the last of very many parts of one long line without holding up the app', async () => {
+    const { search, read } = lookupOf(library([{ text: `${'文'.repeat(700_000)}完` }]));
+    const { section } = rows(await search('guide'))[0];
+    const started = performance.now();
+    const { parts } = (await read({ section })).content as { parts: number };
+    expect(parts).toBeGreaterThan(1000);
+    const last = (await read({ section, part: parts })).content as { text: string; nextPart?: number };
+    expect(last.text.endsWith('完')).toBe(true);
+    expect(last.nextPart).toBeUndefined();
+    // Minutes when each part measures all that is left of the line.
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
 
   it('fits a small on-device window, whole', async () => {
     const help = library(
@@ -441,12 +516,19 @@ describe('what a constrained model hears after a Help result', () => {
   });
 
   it('is to read a section once some are offered, then to answer', async () => {
-    const { search, read } = lookupOf(ten());
+    const { search, read, lookup } = lookupOf(ten());
     const found = await search('guide');
-    expect(finishHint(result(SEARCH_HELP, found))).toContain(`"tool":"${READ_HELP}"`);
-    expect(finishHint(result(READ_HELP, await read({ section: rows(found)[9].section })))).toContain('"tool":"finish"');
-    expect(finishHint(result(SEARCH_HELP, await lookupOf({ ...ten(), search: async () => [] }).search('x')))).toBe('');
-    expect(finishHint(result(READ_HELP, await read({ section: 'made-up' })))).toBe('');
+    const tools = helpToolDefinitions();
+    const hint = finishHint(result(SEARCH_HELP, found), tools);
+    const example = parseEnvelope(/\{.*\}/.exec(hint)![0].replace('<section>', rows(found)[9].section));
+    if (!example.ok) throw new Error(example.problem);
+    const tenth = await lookup.run(example.tool, example.args);
+    expect(sourceOf(tenth)).toEqual({ ref: 'guide.page#part-10' });
+    expect(finishHint(result(READ_HELP, tenth), tools)).toContain('"tool":"finish"');
+    // A last step that offers no tool asks for none.
+    expect(finishHint(result(SEARCH_HELP, found), [])).toBe('');
+    expect(finishHint(result(SEARCH_HELP, await lookupOf({ ...ten(), search: async () => [] }).search('x')), tools)).toBe('');
+    expect(finishHint(result(READ_HELP, await read({ section: 'made-up' })), tools)).toBe('');
   });
 });
 

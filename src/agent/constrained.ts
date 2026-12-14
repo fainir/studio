@@ -13,13 +13,20 @@ export { signature } from './signature';
 export const FINISH_ACTION = 'finish';
 /**
  * The grammar makes every reply look like another tool call. Show the way out right after a successful
- * selection edit or product answer, or the read a Help search leads to, when a small model otherwise copies the previous call. Never append it to a failure.
+ * selection edit or product answer, or the read a Help search leads to, when a small model otherwise copies the
+ * previous call. Never append it to a failure, nor send it to a tool the request (`tools`) does not offer.
  */
-export function finishHint(item: CanonicalItem | undefined): string {
+export function finishHint(item: CanonicalItem | undefined, tools: readonly Pick<ToolDefinition, 'name'>[] = []): string {
   if (item?.kind === 'tool_result' && !item.isError && item.name === 'read_builder_help')
     return `\nAnswer from these facts now: {"brief_status":"Answering","action":{"tool":"${FINISH_ACTION}","args":{"message":"<answer>"}}}. Only read more if needed.`;
   // A Help search (#5806, help-tools.ts) only offers sections: what one says has to be read before it can be answered from.
-  if (item?.kind === 'tool_result' && !item.isError && item.name === 'search_builder_help' && offersSections(item.content))
+  if (
+    item?.kind === 'tool_result' &&
+    !item.isError &&
+    item.name === 'search_builder_help' &&
+    offersSections(item.content) &&
+    tools.some((t) => t.name === 'read_builder_help')
+  )
     return `\nRead the section that fits now, by its ID in any row: {"brief_status":"Reading","action":{"tool":"read_builder_help","args":{"section":"<section>"}}}.`;
   return item?.kind === 'tool_result' &&
     !item.isError &&

@@ -64,15 +64,18 @@ export const HELP_SOURCES_MAX = 3;
 const QUERY_MAX = 120;
 /** The longest title or heading, in characters. */
 const LABEL_MAX = 80;
-/** The longest label and excerpt of a search's rows, from the first pair that fits: words of the text go before names. */
+/**
+ * The longest label and excerpt of a search's rows, from the first pair that fits. The last always does, at no more than
+ * a token a character, and still has some of the text, which tells sections apart whose long names start alike.
+ */
 const ROW_SIZES = [
   [LABEL_MAX, 200],
   [LABEL_MAX, 140],
   [LABEL_MAX, 90],
   [60, 60],
   [40, 40],
-  [24, 24],
-  [14, 0]
+  [28, 28],
+  [20, 20]
 ] as const;
 
 /**
@@ -97,7 +100,7 @@ const SEARCH_ARGS = z.strictObject({
   query: z.string().trim().min(1).max(QUERY_MAX).describe('A few key words of the task, such as "import wordpress".')
 });
 const SECTION = z.string().trim().min(1).max(24).describe(`A section's ID, exactly as ${SEARCH_HELP} gave it in this request.`);
-const PART = z.number().int().min(1).max(999).optional().describe('A long section’s next part: the nextPart its last read gave.');
+const PART = z.number().int().min(1).optional().describe('A long section’s next part: the nextPart its last read gave.');
 const SECTION_ARGS = z.strictObject({ section: SECTION, part: PART });
 
 /**
@@ -144,7 +147,7 @@ export function helpToolDefinitions(topics?: HelpTopics): ToolDefinition[] {
 
 /** On one line, without control characters or halves of characters, which JSON writes out six characters long. */
 const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Cs}\s]+/gu, ' ').trim();
-const clip = (text: string, max: number) => (max ? cutAtWord(oneLine(text), max) : '');
+const clip = (text: string, max: number) => cutAtWord(oneLine(text), max);
 
 /** A section's names as a result shows them: an article's opening is headed by its title, so is named once. */
 function labels(s: { articleTitle: string; heading: string }, max: number): { title: string; heading?: string } {
@@ -164,14 +167,16 @@ function searchResult(hits: { id: string; hit: HelpSearchHit }[]): Record<string
       }),
       note: `Read the section that fits with ${READ_HELP} before answering.`
     };
-    if (helpCost(JSON.stringify(content)) <= HELP_SEARCH_TOKENS) break;
+    // With the fields every result is sent with (result.ts stamp).
+    if (helpCost(JSON.stringify({ ok: true, revision: 1e9, ...content })) <= HELP_SEARCH_TOKENS) break;
   }
   return content;
 }
 
 /** A section's text in parts of at most PART_TOKENS, cut between its lines, or between words of a line longer than that. */
 function partsOf(text: string): string[] {
-  const fits = (s: string) => helpCost(JSON.stringify(s)) <= PART_TOKENS;
+  // Too long to fit at four characters to a token, so not worth measuring: a long text is measured a part at a time.
+  const fits = (s: string) => s.length <= PART_TOKENS * 4 && helpCost(JSON.stringify(s)) <= PART_TOKENS;
   const parts: string[] = [];
   let part = '';
   for (const raw of text.split('\n')) {
@@ -208,7 +213,7 @@ function partsOf(text: string): string[] {
 
 /** No vowels, so no words, and none of the letters easily taken for another. */
 const LETTERS = 'bcdfghjkmnpqrstvwxz';
-const randomLetters = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
+const randomLetters = () => Array.from({ length: 6 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
 
 const cancelled = () => toolError('CANCELLED', 'The request was stopped.');
 
@@ -222,19 +227,19 @@ function orAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/** The arguments without the optional fields a model sent empty, which are fields left out. */
+/** read_builder_help's arguments without the fields a model sent empty, which are fields left out. */
 function withoutBlanks(args: unknown): unknown {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
-  return Object.fromEntries(Object.entries(args).filter(([, v]) => v !== null && !(typeof v === 'string' && !v.trim())));
+  const blank = (v: unknown) => v === null || (typeof v === 'string' && !v.trim());
+  return Object.fromEntries(Object.entries(args).filter(([k, v]) => !(['section', 'part', 'topic'].includes(k) && blank(v))));
 }
 
 export function createHelpLookup({ help, locale, signal, topics }: HelpLookupOptions): HelpLookup {
   /** Every section offered in this run, by its ID, and each one's ID, by its reference. */
   const offered = new Map<string, string>();
   const ids = new Map<string, string>();
-  /** Each search answered, so asking again costs no search and gives the same result. */
-  const answered = new Map<string, HelpSearchHit[]>();
-  const searches = new Set<string>();
+  /** Each search asked and not failed, so the same one again, even while it runs, is one search with one result. */
+  const searches = new Map<string, Promise<HelpSearchHit[]>>();
   const READ = readArgs(topics);
 
   /** What is left to answer from when Help has nothing, or nothing it can show, as `why` says. */
@@ -265,9 +270,9 @@ export function createHelpLookup({ help, locale, signal, topics }: HelpLookupOpt
 
   async function search({ query }: z.infer<typeof SEARCH_ARGS>): Promise<ToolOutcome> {
     const key = query.replace(/\s+/g, ' ').toLowerCase();
-    let hits = answered.get(key);
-    if (!hits) {
-      if (!searches.has(key) && searches.size >= HELP_RUN_SEARCHES)
+    let asked = searches.get(key);
+    if (!asked) {
+      if (searches.size >= HELP_RUN_SEARCHES)
         return toolError(
           'BUSY',
           'No more searches of Help in this request. Read a section already offered, or answer with what you have.',
@@ -275,18 +280,20 @@ export function createHelpLookup({ help, locale, signal, topics }: HelpLookupOpt
             recoverable: false
           }
         );
-      searches.add(key);
-      try {
-        hits = await orAborted(help.search({ text: query, locale }, { signal }), signal);
-      } catch (e) {
-        // Not answered, so not one of the run's searches.
-        searches.delete(key);
-        return failed(e);
-      }
-      if (signal.aborted) return cancelled();
-      hits = hits.filter((h, i, all) => all.findIndex((o) => o.ref === h.ref) === i).slice(0, HELP_SEARCH_LIMIT);
-      answered.set(key, hits);
+      // Through an async call, so a failure before its first wait is one like any other.
+      asked = orAborted((async () => help.search({ text: query, locale }, { signal }))(), signal);
+      searches.set(key, asked);
     }
+    let hits: HelpSearchHit[];
+    try {
+      hits = await asked;
+    } catch (e) {
+      // Not answered, so not one of the run's searches.
+      if (searches.get(key) === asked) searches.delete(key);
+      return failed(e);
+    }
+    if (signal.aborted) return cancelled();
+    hits = hits.filter((h, i, all) => all.findIndex((o) => o.ref === h.ref) === i).slice(0, HELP_SEARCH_LIMIT);
     if (!hits.length)
       return {
         ok: true,
