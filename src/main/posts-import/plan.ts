@@ -4677,6 +4677,8 @@ function planPageText(
   // Said as a picture's own loss below, never as words left plain.
   const relinkPicture = pageRelinker(pageIds, []);
   const filesGone = new Map<string, string>();
+  /** Where the pictures not shown at all went. */
+  const unshown: LinkValue[] = [];
   /** The heading over the pictures being taken, until the first of them kept starts a run of its own under it. */
   let held: RichBlock | null = null;
   const take = (b: RichBlock) => {
@@ -4684,8 +4686,11 @@ function planPageText(
     if (isImageBlock(b)) {
       if (!pictures) unplaced++;
       const kept = pictures?.keep(b);
-      if (!kept) return;
       const link = pictureLink(b);
+      if (!kept) {
+        if (link && !updating) unshown.push(link);
+        return;
+      }
       if (link !== undefined && !updating) {
         const file = link?.type === 'document' ? gallery!.media.get(link.target) : undefined;
         // A file that can't come in, with no address of the old site's to go to instead.
@@ -4989,7 +4994,9 @@ function planPageText(
   // Each destination a picture can't take there is named, whatever else on the page still goes to it (#6167).
   const staying = new Set(pictureLinks(sections.flat()));
   const gone = linkNotes();
-  for (const [now, read] of asRead) if (!staying.has(now)) gone.add(gallery!.linkName(read), 'was dropped from its picture.');
+  const dropped = [...unshown, ...[...asRead].flatMap(([now, read]) => (staying.has(now) ? [] : [read]))];
+  // With no gallery at all, a page is named by its key.
+  for (const l of dropped) gone.add(gallery?.linkName(l) ?? l.target, 'was dropped from its picture.');
   notes.push(...gone.list());
   if (gallery?.links && lost)
     for (const [ref, problem] of [...filesGone].slice(0, MAX_REASONS_NOTED))
