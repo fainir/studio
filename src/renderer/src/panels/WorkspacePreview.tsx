@@ -333,9 +333,11 @@ export function WorkspacePreview({
     ? where
     : savedOnly
       ? `${component.name}, on its own, with its saved defaults`
-      : shown?.defaults
-        ? `${component.name}, on its own, with unsaved defaults`
-        : `${component.name}, on its own`;
+      : `${component.name}, on its own`;
+  // Which version of the component the frame runs, said in the chip, where it is never cut short: the saved code, with
+  // the defaults of properties not saved yet when they differ (#5954).
+  const drafted = !!component && !savedOnly && !!shown?.defaults;
+  const version = drafted ? (stale ? 'Saved code, draft defaults' : 'Draft defaults') : stale;
   return (
     <section className="cw-preview" aria-label={tools ? 'Preview and endpoint tools' : 'Preview'}>
       {tools ? tools.node : null}
@@ -376,7 +378,21 @@ export function WorkspacePreview({
             </form>
           )}
           {/* The edits on screen are not in the preview until they are saved. */}
-          {stale && <span className="code-chip readonly cw-preview-stale">{stale}</span>}
+          {version && (
+            <Tooltip
+              state={
+                drafted
+                  ? stale
+                    ? 'The preview runs the saved code, with the defaults Properties have in this draft. Save to run your code edits.'
+                    : 'The preview runs the saved code, with the defaults Properties have in this draft.'
+                  : undefined
+              }
+            >
+              <span className="code-chip readonly cw-preview-stale" data-defaults={drafted || undefined} tabIndex={drafted ? 0 : undefined}>
+                {version}
+              </span>
+            </Tooltip>
+          )}
           <Tooltip label="Reload">
             <button
               type="button"

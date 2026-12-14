@@ -4363,6 +4363,17 @@ export interface CodePropsTaken {
    * script and markup declare or read anywhere, which a new prop's name must not repeat.
    */
   pattern?: { at: [number, number]; last?: number; rest?: number; names: string[] };
+  /**
+   * Where the code takes its props, typed or not (#5954): the offset of each name it takes, where it is destructured or
+   * first read from the whole props object, and of the `$props` it calls (once). For showing a line; `pattern` says where props can be written.
+   */
+  where?: { props: Record<string, number>; call?: number };
+  /**
+   * Checked against properties (the editor's draft): each declared prop whose code writes a literal default, with the
+   * property's default it was checked against and whether the two are the same by the test the check's warning uses,
+   * or null when they cannot be compared (a copyright line's year, a draft default the code can't be given).
+   */
+  compared?: Array<{ name: string; against: unknown; same: boolean | null }>;
 }
 
 /** The manifest a code component's source is checked against in the code editor (see BuilderApi.project.validateSource). */

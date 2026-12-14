@@ -3721,7 +3721,10 @@ function registerIpc() {
       codeContractNames(String(source)),
       codePropsTaken(String(source), {
         variantAxes: def?.variantAxes,
-        designFile: !!(state && def && designCalled(state, def))
+        designFile: !!(state && def && designCalled(state, def)),
+        // Its defaults compared with the properties' as the check below compares them, so the editor's review of the
+        // differences and its warnings agree (#5954).
+        ...(properties ? { properties } : {})
       })
     ]);
     if (names) declareCodeNames(contract, names);

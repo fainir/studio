@@ -1240,7 +1240,7 @@ function propsLocals(ast: Node): Map<string, { local: string; defaulted: boolean
  * and whether it also hands the object on (to a helper, a component, an element's attributes, which styles can match)
  * or reads it by a computed name, where any prop may be read.
  */
-function wholePropsReads(ast: Node): { read: Set<string>; handed: boolean } {
+function wholePropsReads(ast: Node): { read: Set<string>; handed: boolean; at: Map<string, Node> } {
   const whole = new Set<string>();
   const rests = new Set<string>();
   walkAst(ast.instance, (n) => {
@@ -1254,8 +1254,9 @@ function wholePropsReads(ast: Node): { read: Set<string>; handed: boolean } {
         if (p.type === 'RestElement' && (p.argument as Node)?.type === 'Identifier') rests.add(String((p.argument as Node).name));
   });
   const read = new Set<string>();
+  const at = new Map<string, Node>();
   let handed = false;
-  if (!whole.size && !rests.size) return { read, handed };
+  if (!whole.size && !rests.size) return { read, handed, at };
   const visit = (n: Node, around: Node[]) => {
     if (n.type !== 'Identifier' || !(whole.has(String(n.name)) || rests.has(String(n.name)))) return;
     const parent = around[around.length - 1];
@@ -1269,15 +1270,19 @@ function wholePropsReads(ast: Node): { read: Set<string>; handed: boolean } {
           : parent.computed && p?.type === 'Literal' && typeof p.value === 'string'
             ? p.value
             : null;
-      if (name !== null) read.add(name);
-      else handed = true;
+      if (name !== null) {
+        read.add(name);
+        // The first read of each, for a link to where the code takes it.
+        const was = at.get(name);
+        if (typeof parent.start === 'number' && (!was || parent.start < (was.start as number))) at.set(name, parent);
+      } else handed = true;
       return;
     }
     handed = true;
   };
   walkAst(ast.instance, visit);
   walkAst(ast.fragment, visit);
-  return { read, handed };
+  return { read, handed, at };
 }
 
 /**
@@ -1522,9 +1527,32 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 const short = (v: unknown) => {
-  const s = JSON.stringify(v) ?? String(v);
+  // Text in the curly quotes the rest of the message uses, so the value and the label read alike.
+  const s = typeof v === 'string' ? `“${v}”` : (JSON.stringify(v) ?? String(v));
   return s.length > 60 ? `${s.slice(0, 57)}…` : s;
 };
+
+/** The default the code writes for a prop: the literal, or the one handed to `$bindable()`. */
+function writtenFallback(right: Node | undefined): Node | undefined {
+  const callee = right?.type === 'CallExpression' ? (right.callee as Node) : undefined;
+  return callee?.type === 'Identifier' && callee.name === '$bindable' ? ((right!.arguments as Node[]) ?? [])[0] : right;
+}
+
+/**
+ * How a literal the code writes compares with its property's default, by the one test both the editor's warning and
+ * the review use: undefined when it cannot be compared (no type yet, a draft that gives none, a copyright line).
+ */
+function compareDefault(name: string, property: unknown, written: { value: unknown }): { expected: unknown; same: boolean } | undefined {
+  if (!isRecord(property) || typeof property.type !== 'string') return undefined;
+  let expected: { value: unknown } | undefined;
+  try {
+    expected = codeDefault(name, property as unknown as PropDef);
+  } catch {
+    // A default the code could not be given (a draft the editor has not finished) is not compared.
+    return undefined;
+  }
+  return expected ? { expected: expected.value, same: sameValue(written.value, expected.value) } : undefined;
+}
 
 /**
  * Where a code component's code and its manifest disagree about its properties: a declared property the code never
@@ -1554,6 +1582,8 @@ function manifestProblems(
   const editors = (name: string) => editorProp(name, source, axisProps);
   // A design's file takes each property by the key the design's file was given it under.
   const keyOf = (name: string) => (manifest.designFile ? propKey({ kind: 'managed', properties } as ComponentDefinition, name) : name);
+  // A property the code never takes is marked where the code takes its props, rather than on the file's first line.
+  const propsAt = propsCallee(ast);
   for (const name of Object.keys(properties)) {
     const key = keyOf(name);
     if (!declared(name) || taken.has(key) || whole.read.has(key) || (!manifest.designFile && axisProps.has(name))) continue;
@@ -1565,7 +1595,8 @@ function manifestProblems(
           }
         : {
             severity,
-            message: `The “${labelOf(name)}” property arrives in ${key}, which the code never takes from $props(): take it (let { ${key} } = $props()), or remove the property, as what placements set there will not show.`
+            message: `The “${labelOf(name)}” property arrives in ${key}, which the code never takes from $props(): take it (let { ${key} } = $props()), or remove the property, as what placements set there will not show.`,
+            ...(propsAt ? { node: propsAt } : {})
           }
     );
   }
@@ -1577,27 +1608,31 @@ function manifestProblems(
       ...(node ? { node } : {})
     });
   for (const [name, { node }] of taken) if (!declared(name) && !editors(name)) undeclared(name, node);
-  for (const name of whole.read) if (!taken.has(name) && !declared(name) && !editors(name)) undeclared(name);
+  for (const name of whole.read) if (!taken.has(name) && !declared(name) && !editors(name)) undeclared(name, whole.at.get(name));
   for (const [name, { right }] of taken) {
     if (!right || !declared(name)) continue;
     // No default, or one the code works out, says nothing against the manifest's; null is a default like any other.
-    const written = literalValue(right);
+    const written = literalValue(writtenFallback(right));
     if (!written) continue;
-    let expected: { value: unknown } | undefined;
-    try {
-      expected = codeDefault(name, properties[name]);
-    } catch {
-      // A default the code could not be given (a draft the editor has not finished) is not compared.
-      expected = undefined;
-    }
-    if (!expected || sameValue(written.value, expected.value)) continue;
+    const compared = compareDefault(name, properties[name], written);
+    if (!compared || compared.same) continue;
     out.push({
       severity,
-      message: `The code's default for ${name} (${short(written.value)}) is not the “${labelOf(name)}” property's default (${short(expected.value)}): write the manifest's default, or none.`,
+      message: `“${labelOf(name)}” has different defaults in the code and Properties: ${short(written.value)} in the code, ${short(compared.expected)} in Properties. Use one in both, or write none in the code.`,
       node: right
     });
   }
   return out;
+}
+
+/** The `$props` of the one `$props()` call in the component's script, when there is one. */
+function propsCallee(ast: Node): Node | undefined {
+  const found: Node[] = [];
+  walkAst(ast.instance, (n) => {
+    if (n.type === 'CallExpression' && (n.callee as Node)?.type === 'Identifier' && (n.callee as Node).name === '$props')
+      found.push(n.callee as Node);
+  });
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /**
@@ -1609,7 +1644,7 @@ function manifestProblems(
  */
 export async function codePropsTaken(
   source: string,
-  manifest: Pick<CodeManifest, 'variantAxes' | 'designFile'> = {}
+  manifest: Partial<Pick<CodeManifest, 'variantAxes' | 'designFile' | 'properties'>> = {}
 ): Promise<CodePropsTaken | null> {
   if (manifest.designFile) return null;
   const { parse } = svelteCompiler();
@@ -1624,23 +1659,44 @@ export async function codePropsTaken(
   const whole = wholePropsReads(ast);
   const props: CodePropsTaken['props'] = [];
   const seen = new Set<string>();
-  for (const [name, { right }] of propsTaken(ast)) {
+  const at: Record<string, number> = {};
+  const compared: NonNullable<CodePropsTaken['compared']> = [];
+  const properties = isRecord(manifest.properties) ? (manifest.properties as ComponentDefinition['properties']) : null;
+  for (const [name, { node, right }] of propsTaken(ast)) {
     if (editors(name)) continue;
     seen.add(name);
+    if (typeof node.start === 'number') at[name] = node.start;
     // A bindable prop's default is the one handed to $bindable().
-    const callee = right?.type === 'CallExpression' ? (right.callee as Node) : undefined;
-    const fallback = callee?.type === 'Identifier' && callee.name === '$bindable' ? ((right!.arguments as Node[]) ?? [])[0] : right;
+    const fallback = writtenFallback(right);
     const written = literalValue(fallback);
     // Where a default written as one plain value stands in the source, for writing a property's default there (#3152).
-    const at =
+    const where =
       written && fallback && primitiveLiteral(fallback) && typeof fallback.start === 'number' && typeof fallback.end === 'number'
         ? { at: [fallback.start, fallback.end] as [number, number] }
         : {};
-    props.push({ name, ...(written ? { default: { ...written, ...at } } : fallback ? { computed: true } : {}) });
+    props.push({ name, ...(written ? { default: { ...written, ...where } } : fallback ? { computed: true } : {}) });
+    // Each default compared by the same test as manifestProblems' warning, against the property's default it was
+    // given; one that cannot be compared says so, and the review says nothing of it either.
+    const property = properties && Object.hasOwn(properties, name) && isRecord(properties[name]) ? properties[name] : null;
+    if (written && property)
+      compared.push({ name, against: property.default, same: compareDefault(name, property, written)?.same ?? null });
   }
-  for (const name of whole.read) if (!seen.has(name) && !editors(name)) props.push({ name });
+  for (const name of whole.read)
+    if (!seen.has(name) && !editors(name)) {
+      props.push({ name });
+      const first = whole.at.get(name)?.start;
+      if (typeof first === 'number') at[name] = first;
+    }
   const pattern = propsPattern(ast);
-  return { props, handed: whole.handed, axes: [...axisProps], ...(pattern ? { pattern } : {}) };
+  const call = propsCallee(ast)?.start;
+  return {
+    props,
+    handed: whole.handed,
+    axes: [...axisProps],
+    ...(pattern ? { pattern } : {}),
+    where: { props: at, ...(typeof call === 'number' ? { call } : {}) },
+    ...(properties ? { compared } : {})
+  };
 }
 
 /**

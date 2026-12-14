@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
+  ArrowLeftRight,
   AudioLines,
   ArrowUp,
   Braces,
@@ -120,6 +121,8 @@ const RulesContext = createContext<{
   def: Pick<ComponentDefinition, 'properties' | 'variantAxes'>;
   problems: Map<string, string[]>;
 } | null>(null);
+/** Where each property and the code disagree, by code name (a code component's editor, #5954): marked on its line. */
+const MarksContext = createContext<Record<string, string> | undefined>(undefined);
 /** Each type's glyph, from the icons Layers already uses for the same kinds of content where there is one. */
 const TYPE_ICONS: Record<string, ReactNode> = {
   string: <Type />,
@@ -440,6 +443,9 @@ function RowEditor({
   const typing = useContext(TypingContext);
   const rows = useContext(RowsContext);
   const ruled = useContext(RulesContext);
+  // How the code disagrees with this property, said on its line (never an item field's).
+  const mark = useContext(MarksContext)?.[row.name.trim()];
+  const differs = !list && mark ? mark : null;
   const state = useStore((x) => x.snapshot?.state);
   const tokens = state ? declaredTokens(state) : NO_TOKENS;
   const groupTokens = type === 'token' ? tokens.filter((t) => isGroupValue(t, String(s.tokenGroup))) : NO_TOKENS;
@@ -596,7 +602,7 @@ function RowEditor({
             className="schema-row-toggle"
             aria-expanded={expanded}
             aria-controls={bodyId}
-            aria-label={`${title}, ${typeWord}: ${summaryWords}, code name ${row.name || 'not set'}`}
+            aria-label={`${title}, ${typeWord}: ${summaryWords}, code name ${row.name || 'not set'}${differs ? `, ${differs}` : ''}`}
             onClick={onToggle}
           >
             <DisclosureMark />
@@ -610,6 +616,12 @@ function RowEditor({
                       {typeWord}
                     </span>
                     {firstProblem && <CircleAlert className="schema-toggle-alert" aria-hidden="true" />}
+                    {differs && (
+                      <span className="badge amber schema-differs">
+                        <ArrowLeftRight aria-hidden="true" />
+                        {differs}
+                      </span>
+                    )}
                   </>
                 }
                 parts={summary}
@@ -832,7 +844,8 @@ function RowEditor({
             )}
             {type === 'boolean' && (
               <label className="schema-check">
-                <input type="checkbox" checked={!!s.default} onChange={(e) => set({ default: e.target.checked })} /> On by default
+                <input type="checkbox" data-default checked={!!s.default} onChange={(e) => set({ default: e.target.checked })} /> On by
+                default
               </label>
             )}
             {type === 'icon' && (
@@ -972,7 +985,11 @@ function RowEditor({
           </div>
         )}
         <div className="schema-row-foot">
-          <span className="field-hint grow">{placementNote}</span>
+          <span className="field-hint grow" id={`${uid}-placed`}>
+            {placementNote}
+            {/* A saved property may hold what placements set in it: removing it says so where it is done (#5954). */}
+            {!list && row.orig !== undefined && <>{placementNote ? ' ' : ''}Removing it clears what placements set in it.</>}
+          </span>
           {!readOnly && (
             // A list's only field stays: the button says so rather than going missing.
             <Tooltip label={list ? 'Remove field' : 'Remove property'} state={onRemove ? undefined : 'A list needs at least one field'}>
@@ -982,6 +999,7 @@ function RowEditor({
                 aria-disabled={!onRemove || undefined}
                 onClick={(e) => onRemove?.(e.detail === 0)}
                 aria-label={list ? `Remove field ${title} from ${listTitle ?? list}` : `Remove property ${title}`}
+                aria-describedby={!list && row.orig !== undefined ? `${uid}-placed` : undefined}
               >
                 <Trash2 aria-hidden="true" /> {list ? 'Remove field' : 'Remove property'}
               </button>
@@ -1475,7 +1493,9 @@ export function PropSchemaEditor({
   onChange,
   readOnly,
   onTyping,
-  variantAxes
+  variantAxes,
+  marks,
+  reveal
 }: {
   rows: SchemaRow[];
   onChange: (rows: SchemaRow[]) => void;
@@ -1483,6 +1503,10 @@ export function PropSchemaEditor({
   onTyping?: (typing: boolean) => void;
   /** The component's variant axes, which its properties' rules can test (#4531). */
   variantAxes?: ComponentDefinition['variantAxes'];
+  /** How the code disagrees with each property, by code name: marked on its line (#5954). */
+  marks?: Record<string, string>;
+  /** A property to open and focus, its default or its Remove button, asked for again with each new `at` (#5954). */
+  reveal?: { key: string; focus: 'default' | 'remove'; at: number } | null;
 }) {
   const typing = onTyping ?? ignore;
   // Leaving the tab or closing the editor ends any typing it reported.
@@ -1497,6 +1521,8 @@ export function PropSchemaEditor({
   const autoNamed = useRef(new Set<string>()).current;
   /** Where focus goes when `pendingFocus` finds nothing: the row the problem is in. */
   const fallbackFocus = useRef<string | null>(null);
+  /** The focus asked for is a property shown from outside: its field, not its whole card, is brought into view. */
+  const revealing = useRef(false);
   const lastNamed = useRef<string | null>(null);
   const problemsMenu = useMenu();
   /**
@@ -1535,21 +1561,38 @@ export function PropSchemaEditor({
     const selector = pendingFocus.current;
     if (!selector) return;
     const fallback = fallbackFocus.current;
+    const shown = revealing.current;
     pendingFocus.current = fallbackFocus.current = null;
+    revealing.current = false;
     const el = root.current?.querySelector<HTMLElement>(selector) ?? (fallback ? root.current?.querySelector<HTMLElement>(fallback) : null);
     if (!el) return;
     // A problem is brought into view itself, since an open row can be taller than the list.
     // A setting comes into view with its label and its message; an option, as its own line.
-    const target =
-      el.closest<HTMLElement>('.schema-option') ??
-      (el.matches('[aria-invalid="true"], .schema-list-problem')
-        ? (el.closest<HTMLElement>('.schema-name-field') ?? el.closest<HTMLElement>('.field') ?? el)
-        : (el.closest<HTMLElement>('.schema-row') ?? el));
+    const target = shown
+      ? (el.closest<HTMLElement>('.schema-row-foot, .field, .schema-check') ?? el)
+      : (el.closest<HTMLElement>('.schema-option') ??
+        (el.matches('[aria-invalid="true"], .schema-list-problem')
+          ? (el.closest<HTMLElement>('.schema-name-field') ?? el.closest<HTMLElement>('.field') ?? el)
+          : (el.closest<HTMLElement>('.schema-row') ?? el)));
     target.scrollIntoView({ block: 'nearest' });
     el.focus({ preventScroll: true });
     clearOfHead(target);
     if (el instanceof HTMLInputElement) el.select();
   }, [rows, open]);
+  // A property asked for from outside (the code and Properties' differences): its card opens on what was asked for,
+  // or on its line when that field is not there (a list's default).
+  useEffect(() => {
+    if (!reveal || !rows.some((r) => r.key === reveal.key)) return;
+    // Its own default and its own Remove property, never a collection's item field's.
+    const at = `[data-row-key="${reveal.key}"] > .schema-row-body`;
+    pendingFocus.current =
+      reveal.focus === 'remove'
+        ? `${at} > .schema-row-foot .schema-remove`
+        : `${at} > .schema-body-grid :is([aria-label$=" default" i], [aria-label$=" default icon" i], [data-default])`;
+    fallbackFocus.current = `[data-row-key="${reveal.key}"] > .schema-row-head .schema-row-toggle`;
+    revealing.current = true;
+    setOpen((o) => new Set(o).add(reveal.key));
+  }, [reveal?.at]); // eslint-disable-line react-hooks/exhaustive-deps
   const problems = nameProblems(rows, lastNamed.current);
   // What the properties' rules can test, and what is wrong with them, as the rows stand (#4531).
   const ruleDef = ruleDefinition(rows, variantAxes);
@@ -1626,7 +1669,9 @@ export function PropSchemaEditor({
       : neighbour
         ? `[data-row-key="${neighbour.key}"] .schema-row-toggle`
         : '.schema-add';
-    setUndo({ message: `Removed “${String(row.schema.label || row.name)}”.`, before: rows, after, key: row.key });
+    // A saved one's placements lose what they set in it once this is saved, which Undo still prevents.
+    const placed = row.orig !== undefined ? ' Saving clears what placements set in it.' : '';
+    setUndo({ message: `Removed “${String(row.schema.label || row.name)}”.${placed}`, before: rows, after, key: row.key });
     onChange(after);
   };
   const retyped = (i: number, next: SchemaRow, lost: boolean) => {
@@ -1674,108 +1719,110 @@ export function PropSchemaEditor({
     <TypingContext.Provider value={typing}>
       <RowsContext.Provider value={rowsApi}>
         <RulesContext.Provider value={rulesOf}>
-          {/* Leaving a field commits it (or, after Escape, abandons it), so its typing is over either way. */}
-          <div
-            className={`schema-editor${readOnly ? '' : ' reorderable'}`}
-            ref={root}
-            onFocus={(e) => (e.target as HTMLElement).closest('.schema-row') && clearOfHead(e.target as HTMLElement)}
-            onBlur={() => typing(false)}
-          >
-            <div className="schema-head">
-              {rows.length > 0 && (
-                <div className="schema-bar">
-                  <p className="schema-intro">The inspector lists them in this order.</p>
-                  {/* The two buttons stay together at the end, whatever the intro takes. */}
-                  <span className="schema-bar-actions">
-                    {problemCount > 0 && (
-                      <Tooltip label="See where they are" state="Saving waits until these are fixed">
-                        <button
-                          type="button"
-                          className="btn btn-sm schema-problems"
-                          {...problemsMenu.triggerProps('problems')}
-                          onClick={(e) => showProblems(e.currentTarget)}
-                        >
-                          <CircleAlert aria-hidden="true" /> {plural(problemCount, 'problem')} to fix
-                          <ChevronDown className="schema-problems-more" aria-hidden="true" />
-                        </button>
-                      </Tooltip>
-                    )}
-                    {addButton}
-                  </span>
-                </div>
-              )}
-              {/* The count is said aloud as it changes; the button itself is not a live region, so it is not read twice. */}
-              <span className="sr-only" role="status">
-                {problemCount > 0 ? `${plural(problemCount, 'problem')} to fix before saving.` : ''}
-              </span>
-              <span className="sr-only" role="status">
-                {said}
-              </span>
-              {/* What was undone is said aloud on its own; the bar shows it beside its button, which names it too. */}
-              <span className="sr-only" role="status">
-                {undoable?.message ?? ''}
-              </span>
-              {undoable && (
-                <div className="schema-undo">
-                  <span className="grow" aria-hidden="true">
-                    {undoable.message}
-                  </span>
-                  <button type="button" className="btn btn-sm" onClick={restore} aria-label={`Undo: ${undoable.message}`}>
-                    <Undo2 aria-hidden="true" /> Undo
-                  </button>
-                </div>
-              )}
-              {rows.length > 0 && (
-                // One head over the rows' columns, as a collection's fields have, instead of the same words on every row.
-                <div className="schema-cols" aria-hidden="true">
-                  <span />
-                  <span>Label</span>
-                  <span>Type</span>
-                  <span>Code name</span>
-                </div>
-              )}
-              {/* Drawn only while the head is stuck over scrolled rows. */}
-              <span className="schema-head-rule" aria-hidden="true" />
-            </div>
-            {rows.length > 0 && (
-              <div className="schema-rows" {...drag.list}>
-                {rows.map((r, i) => (
-                  <RowEditor
-                    key={r.key}
-                    row={r}
-                    open={open.has(r.key)}
-                    problem={problems.get(r.key)}
-                    siblings={rows.filter((x) => x !== r).map((x) => x.name.trim())}
-                    readOnly={readOnly}
-                    index={i}
-                    count={rows.length}
-                    onMove={(step) => move(i, i + step, moveFocus(r.key, i + step, rows.length, step))}
-                    onGripMove={(step) => move(i, i + step, `[data-grip="${r.key}"]`)}
-                    drag={drag}
-                    onDiscard={(next, message) => discard(i, next, message)}
-                    onToggle={() => toggle(r.key)}
-                    onChange={(next) => onChange(withRowRenamed(rows, i, next))}
-                    onRetype={(next, lost) => retyped(i, next, lost)}
-                    onRemove={(byKeyboard) => remove(i, byKeyboard)}
-                  />
-                ))}
-              </div>
-            )}
-            {!rows.length && (
-              <div className="schema-empty">
-                <span className="schema-empty-icon" aria-hidden="true">
-                  <SlidersHorizontal />
+          <MarksContext.Provider value={marks}>
+            {/* Leaving a field commits it (or, after Escape, abandons it), so its typing is over either way. */}
+            <div
+              className={`schema-editor${readOnly ? '' : ' reorderable'}`}
+              ref={root}
+              onFocus={(e) => (e.target as HTMLElement).closest('.schema-row') && clearOfHead(e.target as HTMLElement)}
+              onBlur={() => typing(false)}
+            >
+              <div className="schema-head">
+                {rows.length > 0 && (
+                  <div className="schema-bar">
+                    <p className="schema-intro">The inspector lists them in this order.</p>
+                    {/* The two buttons stay together at the end, whatever the intro takes. */}
+                    <span className="schema-bar-actions">
+                      {problemCount > 0 && (
+                        <Tooltip label="See where they are" state="Saving waits until these are fixed">
+                          <button
+                            type="button"
+                            className="btn btn-sm schema-problems"
+                            {...problemsMenu.triggerProps('problems')}
+                            onClick={(e) => showProblems(e.currentTarget)}
+                          >
+                            <CircleAlert aria-hidden="true" /> {plural(problemCount, 'problem')} to fix
+                            <ChevronDown className="schema-problems-more" aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+                      )}
+                      {addButton}
+                    </span>
+                  </div>
+                )}
+                {/* The count is said aloud as it changes; the button itself is not a live region, so it is not read twice. */}
+                <span className="sr-only" role="status">
+                  {problemCount > 0 ? `${plural(problemCount, 'problem')} to fix before saving.` : ''}
                 </span>
-                <p className="schema-empty-title">No properties yet</p>
-                <p className="schema-empty-text">
-                  Each property gives this component a control in the inspector, such as a heading to type or an image to choose. Your code
-                  reads it by its code name: <code className="schema-code">{'let { name } = $props()'}</code>
-                </p>
-                {addButton}
+                <span className="sr-only" role="status">
+                  {said}
+                </span>
+                {/* What was undone is said aloud on its own; the bar shows it beside its button, which names it too. */}
+                <span className="sr-only" role="status">
+                  {undoable?.message ?? ''}
+                </span>
+                {undoable && (
+                  <div className="schema-undo">
+                    <span className="grow" aria-hidden="true">
+                      {undoable.message}
+                    </span>
+                    <button type="button" className="btn btn-sm" onClick={restore} aria-label={`Undo: ${undoable.message}`}>
+                      <Undo2 aria-hidden="true" /> Undo
+                    </button>
+                  </div>
+                )}
+                {rows.length > 0 && (
+                  // One head over the rows' columns, as a collection's fields have, instead of the same words on every row.
+                  <div className="schema-cols" aria-hidden="true">
+                    <span />
+                    <span>Label</span>
+                    <span>Type</span>
+                    <span>Code name</span>
+                  </div>
+                )}
+                {/* Drawn only while the head is stuck over scrolled rows. */}
+                <span className="schema-head-rule" aria-hidden="true" />
               </div>
-            )}
-          </div>
-          {problemsMenu.node}
+              {rows.length > 0 && (
+                <div className="schema-rows" {...drag.list}>
+                  {rows.map((r, i) => (
+                    <RowEditor
+                      key={r.key}
+                      row={r}
+                      open={open.has(r.key)}
+                      problem={problems.get(r.key)}
+                      siblings={rows.filter((x) => x !== r).map((x) => x.name.trim())}
+                      readOnly={readOnly}
+                      index={i}
+                      count={rows.length}
+                      onMove={(step) => move(i, i + step, moveFocus(r.key, i + step, rows.length, step))}
+                      onGripMove={(step) => move(i, i + step, `[data-grip="${r.key}"]`)}
+                      drag={drag}
+                      onDiscard={(next, message) => discard(i, next, message)}
+                      onToggle={() => toggle(r.key)}
+                      onChange={(next) => onChange(withRowRenamed(rows, i, next))}
+                      onRetype={(next, lost) => retyped(i, next, lost)}
+                      onRemove={(byKeyboard) => remove(i, byKeyboard)}
+                    />
+                  ))}
+                </div>
+              )}
+              {!rows.length && (
+                <div className="schema-empty">
+                  <span className="schema-empty-icon" aria-hidden="true">
+                    <SlidersHorizontal />
+                  </span>
+                  <p className="schema-empty-title">No properties yet</p>
+                  <p className="schema-empty-text">
+                    Each property gives this component a control in the inspector, such as a heading to type or an image to choose. Your
+                    code reads it by its code name: <code className="schema-code">{'let { name } = $props()'}</code>
+                  </p>
+                  {addButton}
+                </div>
+              )}
+            </div>
+            {problemsMenu.node}
+          </MarksContext.Provider>
         </RulesContext.Provider>
       </RowsContext.Provider>
     </TypingContext.Provider>

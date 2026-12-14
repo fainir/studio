@@ -75,7 +75,7 @@ describe('checking a code component against its manifest', () => {
       "error: The code takes title from $props(), which is not one of the component's properties: declare it, or stop reading it, as no placement can set it."
     ]);
     expect(await messages(renamed.replace("= 'Hi'", "= 'Hello'"), TITLE)).toEqual([
-      'error: The code\'s default for title ("Hello") is not the “Title” property\'s default ("Hi"): write the manifest\'s default, or none.'
+      'error: “Title” has different defaults in the code and Properties: “Hello” in the code, “Hi” in Properties. Use one in both, or write none in the code.'
     ]);
   });
 
@@ -124,12 +124,12 @@ describe('checking a code component against its manifest', () => {
     expect(await messages(take(`count = 1 + 2, open = undefined, size, body = [...[]], table`), manifest)).toEqual([]);
     // Null is a default like any other: an unplaced component would show nothing where the manifest says md.
     expect(await messages(take(`count, open, size = null, body, table`), manifest)).toEqual([
-      "error: The code's default for size (null) is not the “Size” property's default (\"md\"): write the manifest's default, or none."
+      'error: “Size” has different defaults in the code and Properties: null in the code, “md” in Properties. Use one in both, or write none in the code.'
     ]);
     const off = await messages(take(`count = -3, open = true, size = 'lg', body = [], table = { columns: [], rows: [] }`), manifest);
-    expect(off.map((m) => /default for (\w+)/.exec(m)?.[1])).toEqual(['count', 'open', 'size', 'body', 'table']);
+    expect(off.map((m) => /^error: “([^”]+)” has different defaults/.exec(m)?.[1])).toEqual(['Count', 'Open', 'Size', 'Body', 'Table']);
     expect(off[0]).toBe(
-      "error: The code's default for count (-3) is not the “Count” property's default (3): write the manifest's default, or none."
+      'error: “Count” has different defaults in the code and Properties: -3 in the code, 3 in Properties. Use one in both, or write none in the code.'
     );
   });
 
@@ -164,7 +164,7 @@ describe('checking a code component against its manifest', () => {
       )
     ).toEqual([]);
     const off = await messages(take(`cta = { label: 'Wrong', note: 'Soon' }, rows = [], links`), manifest);
-    expect(off.map((m) => /default for (\w+)/.exec(m)?.[1])).toEqual(['cta', 'rows']);
+    expect(off.map((m) => /^error: “([^”]+)” has different defaults/.exec(m)?.[1])).toEqual(['Button', 'Rows']);
   });
 
   it('takes null as a Shopify property’s default, and nothing else (#3220)', async () => {
@@ -172,7 +172,7 @@ describe('checking a code component against its manifest', () => {
     const code = (written: string) => `<script>let { product = ${written} } = $props();</script><p>{product?.handle}</p>`;
     expect(await messages(code('null'), manifest)).toEqual([]);
     expect(await messages(code("'candle'"), manifest)).toEqual([
-      expect.stringMatching(/The code's default for product \("candle"\) is not the “Product” property's default \(null\)/)
+      expect.stringMatching(/“Product” has different defaults in the code and Properties: “candle” in the code, null in Properties/)
     ]);
   });
 
@@ -256,13 +256,13 @@ describe('checking a code component against its manifest', () => {
   it('runs in the full check with the manifest given, at the policy’s severity', async () => {
     const source = `<script>\n\tlet { title = 'Hello', extra } = $props();\n</script>\n<p>{title}{extra}</p>\n`;
     const strict = (await checkSvelteSource(source, { strict: true, manifest: TITLE })).filter((p) =>
-      /default for title|takes extra/.test(p.message)
+      /different defaults|takes extra/.test(p.message)
     );
     expect(strict.map((p) => p.severity)).toEqual(['error', 'error']);
-    const lenient = (await checkSvelteSource(source, { manifest: TITLE })).filter((p) => /default for title|takes extra/.test(p.message));
+    const lenient = (await checkSvelteSource(source, { manifest: TITLE })).filter((p) => /different defaults|takes extra/.test(p.message));
     expect(lenient.map((p) => p.severity)).toEqual(['warning', 'warning']);
     // Without a manifest nothing is said about properties.
-    expect((await checkSvelteSource(source, { strict: true })).filter((p) => /default for title|takes extra/.test(p.message))).toEqual([]);
+    expect((await checkSvelteSource(source, { strict: true })).filter((p) => /different defaults|takes extra/.test(p.message))).toEqual([]);
   });
 
   it('passes every code component of every theme release the app ships', async () => {
@@ -368,6 +368,10 @@ describe('declaring a code component’s properties from its code (#1527)', () =
         at: span(PRICING, PRICING.slice(PRICING.indexOf('{ heading'), PRICING.indexOf(' = $props'))),
         last: PRICING.indexOf(' } = $props'),
         names: expect.arrayContaining(['heading', 'monthly', 'discount', 'className', 'so_o'])
+      },
+      where: {
+        props: { heading: PRICING.indexOf('heading ='), monthly: PRICING.indexOf('monthly ='), discount: PRICING.indexOf('discount =') },
+        call: PRICING.indexOf('$props')
       }
     });
   });
@@ -395,7 +399,55 @@ describe('declaring a code component’s properties from its code (#1527)', () =
     const axes = {
       tone: { label: 'Tone', prop: 'tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark' } } }
     } as unknown as ComponentDefinition['variantAxes'];
-    expect(await codePropsTaken(whole, { variantAxes: axes })).toEqual({ props: [{ name: 'title' }], handed: false, axes: ['tone'] });
+    expect(await codePropsTaken(whole, { variantAxes: axes })).toEqual({
+      props: [{ name: 'title' }],
+      handed: false,
+      axes: ['tone'],
+      // A prop read from the whole props object is where it is first read.
+      where: { props: { title: whole.indexOf('props.title') }, call: whole.indexOf('$props') }
+    });
+  });
+
+  it('says where the code takes each prop, typed or not, and compares each default as the warning does (#5954)', async () => {
+    const typed = `<script lang="ts">
+	let { heading = 'Hi', count = $bindable(2), year }: { heading?: string; count?: number; year?: string } = $props();
+</script>
+<p>{heading}{count}{year}</p>
+`;
+    const properties = {
+      heading: { type: 'string', label: 'Heading', default: 'Hi' },
+      count: { type: 'number', label: 'Count', default: 3 },
+      year: { type: 'string', label: 'Year', default: '' }
+    } as unknown as ComponentDefinition['properties'];
+    const taken = (await codePropsTaken(typed, { properties }))!;
+    // A typed destructuring can't be written into, but its lines can still be shown.
+    expect(taken.pattern).toBeUndefined();
+    expect(taken.where).toEqual({
+      props: { heading: typed.indexOf('heading ='), count: typed.indexOf('count ='), year: typed.indexOf('year }') },
+      call: typed.indexOf('$props')
+    });
+    // The bindable default is compared, as the editor's warning compares it, against the default it was given.
+    expect(taken.compared).toEqual([
+      { name: 'heading', against: 'Hi', same: true },
+      { name: 'count', against: 3, same: false }
+    ]);
+    expect(await messages(typed, { properties } as CodeManifest)).toEqual([
+      expect.stringMatching(/^error: “Count” has different defaults in the code and Properties: 2 in the code, 3 in Properties/)
+    ]);
+    // A copyright line that reads the year is never compared, and says so, rather than reading as a match.
+    const copyright = `<script>
+	let { copyright = '© 2026 Shore' } = $props();
+</script>
+<p>{copyright}</p>
+`;
+    const line = {
+      copyright: { type: 'string', label: 'Copyright', default: '© {year} Shore' }
+    } as unknown as ComponentDefinition['properties'];
+    expect((await codePropsTaken(copyright, { properties: line }))!.compared).toEqual([
+      { name: 'copyright', against: '© {year} Shore', same: null }
+    ]);
+    // Without the properties there is nothing to compare with.
+    expect((await codePropsTaken(typed))!.compared).toBeUndefined();
   });
 
   it('leaves out the axes’ props, says when the props are handed on, and says nothing of code it cannot read', async () => {

@@ -1919,23 +1919,23 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     // The preview shows the edited default before it is saved, and says so; nothing is saved.
     await page.waitForFunction(`window.__calls.some((c) => c[0] === 'prepare' && c[2]?.assumedMinutes === 8)`);
     expect((await prepared()).at(-1)).toEqual(['prepare', def.id, { assumedMinutes: 8 }]);
-    await page.locator('.cw-preview-what', { hasText: 'with unsaved defaults' }).waitFor();
-    // The code still writes 5: the note offers both ways to settle it.
+    await page.locator('.cw-preview-stale[data-defaults]', { hasText: 'Draft defaults' }).waitFor();
+    // The code still writes 5: its row offers both ways to settle it, each named by the value it keeps.
     const note = page.locator('.code-props-sync');
-    await note.waitFor();
-    expect(await note.textContent()).toContain('It writes 5 as the default for “Assumed minutes”, which has 8.');
-    await note.getByRole('button', { name: 'Declare from code' }).waitFor();
-    await note.getByRole('button', { name: 'Write default to code' }).click();
-    // The code now writes the property's default, shown in the Source tab, and the note goes.
-    await page.getByRole('tab', { name: /^Svelte source/, selected: true }).waitFor();
+    await note.getByRole('heading', { name: '1 difference between the code and Properties' }).waitFor();
+    const row = note.locator('tbody tr', { hasText: 'Assumed minutes' });
+    expect(await row.textContent()).toContain('5');
+    await row.getByRole('button', { name: /^Use in Properties, / }).waitFor();
+    await row.getByRole('button', { name: 'Use in the code, the property’s default 8 for Assumed minutes' }).click();
+    // The code now writes the property's default, the tab stays on Properties, and the review says they match.
     await page.waitForFunction(`document.querySelector('.cm-content')?.textContent?.includes('assumedMinutes = 8')`);
-    await note.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: /^Properties/, selected: true }).waitFor();
+    await note.getByRole('heading', { name: 'The code and Properties match' }).waitFor();
     expect((await calls()).some((c) => c[0] === 'apply')).toBe(false);
     // Putting the default back shows the saved one again, at once.
-    await page.getByRole('tab', { name: /^Properties/ }).click();
     await field.fill('5');
     await field.press('Enter');
-    await page.locator('.cw-preview-what', { hasText: 'with unsaved defaults' }).waitFor({ state: 'detached' });
+    await page.locator('.cw-preview-stale[data-defaults]').waitFor({ state: 'detached' });
     expect((await prepared()).at(-1)).toEqual(['prepare', def.id]);
   });
 

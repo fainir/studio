@@ -432,6 +432,13 @@
     flex: none;
     color: var(--red);
   }
+  /* Where the code disagrees with the property (#5954): the editor's warning hue, with words, never colour alone. */
+  .schema-differs {
+    flex: none;
+    height: 18px;
+    padding-inline: 6px;
+    font-weight: 500;
+  }
   /* Open, the card's own fields say what the summary said; what is left to fix stays on the line. */
   .schema-row.open > .schema-row-head .schema-summary:not(:has(.error)) .schema-sum-part {
     display: none;
@@ -841,6 +848,9 @@
     .schema-toggle-alert,
     .schema-sum-part.error {
       color: CanvasText;
+    }
+    .schema-differs {
+      border: 1px solid CanvasText;
     }
   }
 }
