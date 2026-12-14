@@ -1377,6 +1377,11 @@ describe('a page’s heading and its browser title (#5977)', () => {
     write(root, 'about.html', page('', '<h1>Who we are</h1><p>Words.</p>'));
     const again = await bring(state, root, undefined, 'update');
     expect(browserTitle(again, '/about/')).toBe('Who we are · Bridge Pottery');
+    // A search title the author gave stays.
+    const own = structuredClone(again);
+    at(own, '/about/').seo.title = 'Who we are';
+    write(root, 'about.html', page('', '<h1>Our people</h1><p>Words.</p>'));
+    expect(browserTitle(await bring(own, root, undefined, 'update'), '/about/')).toBe('Who we are');
     expect(outline(state, at(state, '/shop/').id)).toEqual([site]);
     expect(browserTitle(state, '/shop/')).toBe(site);
   });
@@ -1514,7 +1519,7 @@ describe('a page’s heading and its browser title (#5977)', () => {
       'index.html': page(site, '<p>Hello.</p>'),
       'visit.html': page(
         'Plan a visit',
-        '<h2>Prices</h2><table><caption><h1>Rates</h1></caption><tr><td><h1>Cells</h1></td></tr></table><h1></h1><ul><li><h1>Listed</h1></li></ul><h1>Real</h1><p>After.</p>'
+        '<h2>Prices</h2><table><caption><table><caption>In</caption><tr><td>It</td></tr></table><h1>Rates</h1></caption><tr><td><h1>Cells</h1></td></tr></table><h1></h1><ul><li><h1>Listed</h1></li></ul><h1>Real</h1><p>After.</p>'
       )
     });
     const state = await bring(blank(), root);

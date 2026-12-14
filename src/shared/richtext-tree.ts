@@ -238,9 +238,10 @@ export function blocksFromDom(
       // Its caption reads before it, as words of their own.
       for (const c of n.children)
         if (typeof c !== 'string' && c.tag.toLowerCase() === 'caption') {
+          const was = inCaption;
           inCaption = true;
           walk({ tag: 'p', children: c.children }, {});
-          inCaption = false;
+          inCaption = was;
         }
       flush();
       const rows = tableRows(n);

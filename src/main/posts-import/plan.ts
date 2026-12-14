@@ -790,13 +790,16 @@ function titled(p: SourcePage, siteName: string): TitledPage {
 }
 
 /** Page `p` with its heading taken out of its text. */
-const withoutHeading = (p: TitledPage): TitledPage => ({ ...p, body: p.body.filter((_, i) => !p.heading?.at.includes(i)) });
+function withoutHeading(p: TitledPage): TitledPage {
+  const at = new Set(p.heading?.at);
+  return { ...p, body: p.body.filter((_, i) => !at.has(i)) };
+}
 
 /** Page `p` with its heading a paragraph of its text. */
-const headingAsWords = (p: TitledPage): TitledPage => ({
-  ...p,
-  body: p.body.map((b, i) => (p.heading?.at.includes(i) && 'spans' in b ? { type: 'p', spans: b.spans } : b))
-});
+function headingAsWords(p: TitledPage): TitledPage {
+  const at = new Set(p.heading?.at);
+  return { ...p, body: p.body.map((b, i) => (at.has(i) && 'spans' in b ? { type: 'p', spans: b.spans } : b)) };
+}
 
 /**
  * The search settings of `p`, a website folder's page given `title`, its browser title among them when it says something
@@ -3022,8 +3025,10 @@ function plannedPageHere(
   const title = clipAtWord(p.title || 'Untitled page', PAGE_TITLE_MAX);
   if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
   let given = withBrowserTitle(p, title, state.site.name, pageId === state.site.homePageId);
-  // A source without a browser title leaves the page's search title, unless that was only its title as it was (above).
-  if (p.named && given?.title === undefined && here.seo?.title === here.title) given = { ...given, title: '' };
+  // A source without a browser title leaves the page's search title, unless it is the one withBrowserTitle gives a page
+  // whose title says the site's name.
+  if (p.named && given?.title === undefined && here.seo?.title === here.title && saysSiteName(here.title, state.site.name))
+    given = { ...given, title: '' };
   const seo = given ? plannedSeo(given, notes) : undefined;
   notes.push(...text.notes);
   const draft = p.draft || text.cut;
