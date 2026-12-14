@@ -476,7 +476,7 @@ const sheetCarries = (f: CollectionFieldSchema) => RECORD_FIELD_TYPES.has(f.type
 function hasLinkSettings(v: unknown): boolean {
   if (!v || typeof v !== 'object') return false;
   const link = v as LinkValue;
-  return link.type === 'payment' || !!(link.newTab || link.open || link.rel?.length || link.count || link.price);
+  return link.type === 'payment' || !!(link.newTab || link.rel?.length || link.count || link.price);
 }
 
 /**

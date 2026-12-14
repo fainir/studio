@@ -69,7 +69,7 @@ const ENTRY = [
   '  cancelled: () => window.cancelled,',
   '  answer: (a) => { window.answers = a; },',
   // The dialog open now: its kind, and where it was opened for.
-  '  modal: () => { const m = useStore.getState().modal; return m ? { kind: m.kind, target: m.target, preview: m.preview?.id } : null; },',
+  '  modal: () => { const m = useStore.getState().modal; return m ? { kind: m.kind, target: m.target, preview: m.preview?.id, tab: m.tab } : null; },',
   // Files dropped on Import, each with the path on this computer the bridge gives it (none for one named "nowhere").
   '  drop: (names) => { const dt = new DataTransfer(); for (const n of names) dt.items.add(new File(["x"], n)); const el = document.querySelector("[data-testid=import-drop]"); for (const type of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true })); }',
   '};'
@@ -380,7 +380,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
         'Exported 11 entries to courses.csv. Not in the file, and kept in this project: Portrait (11 pictures) and Body text (in 1 entry). To hand those over too, export the editable project.'
       );
     await so('runToast');
-    expect(await so('modal')).toMatchObject({ kind: 'export' });
+    expect(await so('modal')).toMatchObject({ kind: 'export', tab: 'files' });
   });
 
   it('a synced collection of records exports, but imports nothing, empty or not', async () => {

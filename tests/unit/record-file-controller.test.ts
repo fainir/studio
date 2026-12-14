@@ -234,6 +234,7 @@ describe('exporting a collection as a spreadsheet', () => {
       entries: 1,
       leftOut: [{ label: 'Search settings', unit: 'entry', count: 1 }]
     });
+    expect(readFileSync(out, 'utf8')).toContain('soil,"Soil science, part 1"');
   });
 
   it('counts each field and detail with no column only where an entry has filled it in (#6274)', () => {
@@ -270,7 +271,9 @@ describe('exporting a collection as a spreadsheet', () => {
     ben.translationGroup = 'tg_ben';
     // A recording is named by its web address as much as by a library file; a plain link keeps all it has in its cell.
     cy.values = { clip: { url: 'https://example.com/cy.mp3' }, site: { type: 'url', target: 'https://example.com', newTab: true } };
-    ana.values.site = { type: 'url', target: 'https://example.com' };
+    ana.values.site = { type: 'url', target: 'https://example.com', rel: ['sponsored'] };
+    // A document that opens in the browser says so in its cell, so nothing of it stays behind.
+    ben.values.site = { type: 'document', target: 'as_cv', open: true };
     ben.body = [{ type: 'p', spans: [{ text: ' ' }] }];
     cy.body = [{ type: 'p', spans: [{ text: 'Sets type by hand.' }] }];
     cy.publishAt = '2999-01-01T09:00:00.000Z';
@@ -279,7 +282,7 @@ describe('exporting a collection as a spreadsheet', () => {
       { label: 'Portrait', unit: 'picture', count: 2 },
       { label: 'Shots', unit: 'photo', count: 2 },
       { label: 'Clip', unit: 'recording', count: 1 },
-      { label: 'Website link settings', unit: 'entry', count: 1 },
+      { label: 'Website link settings', unit: 'entry', count: 2 },
       { label: 'Body text', unit: 'entry', count: 1 },
       { label: 'Language links', unit: 'entry', count: 1 },
       { label: 'Search settings', unit: 'entry', count: 1 },
