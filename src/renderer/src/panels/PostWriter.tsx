@@ -86,7 +86,6 @@ import {
   sameRichText
 } from '@shared/richtext';
 import { formerPage, pageAtAddress } from '@shared/former-pages';
-import { isDraftPage } from '@engine/published-state';
 import { isLinkedFile } from '../lib/documents';
 import { linkIndexes } from '../lib/link-indexes';
 import { withScheme } from '../lib/article-links';
