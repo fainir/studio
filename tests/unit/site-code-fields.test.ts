@@ -96,7 +96,10 @@ describe('Integrations', () => {
     const after = render(IntegrationFields, { site: site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }) });
     expect(after).toMatch(/>Remove<span class="sr-only"> Fathom Analytics<\/span>/);
     expect(after).toContain('value="ABCDEFGH"');
-    expect(after).toContain('Set up. Its code is on every page of the published website, never in the editor’s preview.');
+    // Its summary says it is set up, with what, and that it sets no cookies; where its code goes is said once, over the list.
+    expect(after).toMatch(/<span class="badge green">.*Set up<\/span>/);
+    expect(after).toContain('<code class="site-integration-value">ABCDEFGH</code>');
+    expect(after).toContain('Each one set up puts its code on every page of the published website. None runs in the editor’s preview.');
   });
 });
 

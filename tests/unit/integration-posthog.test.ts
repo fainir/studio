@@ -18,6 +18,7 @@ import {
   forgetOwnIntegrations,
   integration,
   integrationCookies,
+  integrationFacts,
   integrationHead,
   integrationProblem,
   integrationSettings,
@@ -84,9 +85,9 @@ describe('PostHog', () => {
         capture_heatmaps: false
       }
     });
-    // Neither cookies nor recordings, and it says so.
+    // Neither cookies nor recordings, and its summary says where it sends and nothing it does not do.
     expect(setsCookies(integration('posthog'), integrationSettings(s.site, 'posthog')!)).toBe(false);
-    expect(integration('posthog').status?.(integrationSettings(s.site, 'posthog')!)).toBe('Sets no cookies, and records no sessions.');
+    expect(integrationFacts(integration('posthog'), integrationSettings(s.site, 'posthog')!)).toEqual([{ text: 'PostHog Cloud US' }]);
   });
 
   it('sends to the EU region, or through the author’s own proxy, and leaves the rest to the project when chosen', () => {
@@ -98,13 +99,16 @@ describe('PostHog', () => {
       persistence: 'localStorage+cookie'
     });
     expect(setsCookies(integration('posthog'), integrationSettings(s.site, 'posthog')!)).toBe(true);
-    expect(integration('posthog').status?.(integrationSettings(s.site, 'posthog')!)).toBe(
-      'Sets cookies, and records sessions where your PostHog project allows.'
-    );
+    expect(integrationFacts(integration('posthog'), integrationSettings(s.site, 'posthog')!)).toEqual([
+      { text: 'PostHog Cloud EU' },
+      { text: 'Session recordings' },
+      { text: 'Autocapture' }
+    ]);
     // A proxy, pasted without its scheme and with a trailing slash, at a path on the site's own host: PostHog's own
     // links still go to the project's region.
     s = run(s, posthog({ host: 'WWW.Example.com/ingest/' }));
     expect(s.site.integrations?.posthog?.host).toBe('https://www.example.com/ingest');
+    expect(integrationFacts(integration('posthog'), integrationSettings(s.site, 'posthog')!)[0]).toEqual({ text: 'Through your proxy' });
     expect(init(s).options).toMatchObject({ api_host: 'https://www.example.com/ingest', ui_host: 'https://eu.posthog.com' });
     expect(run(s, posthog({ host: 'https://ph.example.com/' })).site.integrations?.posthog?.host).toBe('https://ph.example.com');
     // A proxy named for PostHog is still the author's own.

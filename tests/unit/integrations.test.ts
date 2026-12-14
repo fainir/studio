@@ -29,12 +29,14 @@ import {
   integration,
   INTEGRATION_CATEGORIES,
   integrationCookies,
+  integrationFacts,
   INTEGRATIONS,
   integrationHead,
   integrationKeywords,
   integrationMatches,
   integrationProblem,
   integrationSettings,
+  integrationsPlacement,
   integrationStatus,
   PAGE_CHANGE_EVENT,
   quietRequest,
@@ -1070,13 +1072,17 @@ describe('Google Ads (#3623)', () => {
     expect(both).toContain(`'conversion', { send_to: "${AW}/${LABEL}"`);
   });
 
-  it('says in Site settings that it sets cookies for advertising, and tells the AI its settings', () => {
+  it('says in Site settings that it sets cookies for advertising, whether it sends form conversions, and tells the AI its settings', () => {
     const g = integration('googleAds');
     expect(g.summary).toMatch(/Sets cookies for advertising\.$/);
-    expect(g.status!({ conversionId: AW, label: LABEL })).toBe(
-      'Sets cookies for advertising, and records each form the website sends as the conversion.'
-    );
-    expect(g.status!({ conversionId: AW })).toBe('Sets cookies for advertising. Records no conversion until it has a conversion label.');
+    expect(integrationFacts(g, { conversionId: AW, label: LABEL })).toEqual([
+      { value: AW, name: 'Conversion ID' },
+      { text: 'Form conversion', value: LABEL }
+    ]);
+    expect(integrationFacts(g, { conversionId: AW, label: '' })).toEqual([
+      { value: AW, name: 'Conversion ID' },
+      { text: 'Tag only, no form conversions' }
+    ]);
     expect(g.setup).toMatch(/conversion ID and label from its event snippet’s send_to/);
     const s = run(fresh(), ads());
     expect(projectSummary(s, 1).site).toMatchObject({ integrations: { googleAds: { conversionId: AW, label: LABEL } } });
@@ -1615,5 +1621,33 @@ describe('finding a service', () => {
 
   it('gives the Command Menu every service’s name and terms', () => {
     for (const { name, terms } of INTEGRATIONS) for (const word of [name, ...terms]) expect(integrationKeywords()).toContain(word);
+  });
+});
+
+describe('Site settings summaries of added integrations', () => {
+  it('says a service by its first setting, an address by its host, and its own addresses without spelling them out', () => {
+    expect(integrationFacts(integration('clarity'), { projectId: 'sample2026' })).toEqual([{ value: 'sample2026', name: 'Project ID' }]);
+    // A GoatCounter of the author's own: its collector's host, never the whole address.
+    expect(integrationFacts(integration('goatcounter'), { site: 'https://stats.example.com/count' })).toEqual([
+      { value: 'stats.example.com', name: 'Code or collector address' }
+    ]);
+    expect(integrationFacts(integration('goatcounter'), { site: 'mycode' })).toEqual([
+      { value: 'mycode', name: 'Code or collector address' }
+    ]);
+    expect(integrationFacts(integration('plausible'), { site: 'example.com', host: 'https://stats.example.com' })).toEqual([
+      { value: 'example.com', name: 'Domain or script ID' },
+      { text: 'Your own addresses' }
+    ]);
+  });
+
+  it('says where the added ones run only for those set up, with or without consent', () => {
+    expect(integrationsPlacement({})).toBe(
+      'Each one set up puts its code on every page of the published website. None runs in the editor’s preview.'
+    );
+    expect(integrationsPlacement({ privacyConsent: true })).toMatch(/to run once a visitor accepts\. None runs in the editor’s preview\.$/);
+  });
+
+  it('never asks to turn on consent in a category note once it is on', () => {
+    for (const c of INTEGRATION_CATEGORIES) expect(c.asked).not.toMatch(/turn on Ask visitors for consent/);
   });
 });
