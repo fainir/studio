@@ -37,6 +37,8 @@ import { STOREFRONT_TEXT_PREFIX } from './storefront';
 import { CART_TEXT_KEYS, sellsOnline } from './shopify-cart';
 import { usesThemeToggle } from './color-scheme';
 import { CONSENT_KEYS, bookingHosts, consentKeys, newsletterHosts, showsConsent, widgetHosts } from './privacy-consent';
+import { COMMENT_TEXT_KEYS, usesComments } from './comments';
+import { asksConsent } from '@shared/integrations';
 import { searchPageRoutes } from './structured-data';
 import { js, routeId } from './primitives';
 import { translationVersions, usesLanguageSelector, distinctVersions, publishedVersions } from './translations';
@@ -186,6 +188,8 @@ export function generateVisitorTextJs(state: ProjectState): string {
     ...(showsConsent(state) && (widgetHosts(state).length || bookingHosts(state).length || newsletterHosts(state).length)
       ? []
       : ['embedConsent']),
+    // And what an entry's comments say (#5779), to a site whose entry pages show them, waiting for consent where it asks.
+    ...(usesComments(state) ? (asksConsent(state.site) ? [] : ['commentsConsent']) : COMMENT_TEXT_KEYS),
     ...(showsTurnstile(state) ? [] : TURNSTILE_KEYS),
     ...(usesLanguageSelector(state) ? [] : ['languages']),
     ...(sellsOnline(state) ? [] : [...CART_TEXT_KEYS, ...VISITOR_TEXT_KEYS.filter((k) => k.startsWith(STOREFRONT_TEXT_PREFIX))])

@@ -17,6 +17,7 @@ import { CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turn
 import { formEventsScript } from './form-events';
 import { placedWidgets, siteBookingHosts } from './embed';
 import { newsletterEmbedHosts } from './newsletter';
+import { COMMENTS_ATTR, commentConsentHosts, commentServices } from './comments';
 
 /**
  * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The
@@ -57,14 +58,21 @@ export const CONSENT_DAYS = 180;
 
 /**
  * Whether the published website shows the banner: the site asks, and something waits for the visitor's consent, in the
- * head, as a form's Turnstile check (./turnstile), as an embedded widget (#5511) or booking calendar (#5769, ./embed), or
- * as a newsletter provider's own embedded form (#5775, ./newsletter), which read the choice themselves.
+ * head, as a form's Turnstile check (./turnstile), as an embedded widget (#5511) or booking calendar (#5769, ./embed), as
+ * a newsletter provider's own embedded form (#5775, ./newsletter), or as an entry's comments (#5779, ./comments), which
+ * read the choice themselves.
  */
 export const showsConsent = (state: ProjectState): boolean =>
   asksConsent(state.site) && (publishedHeadParts(state.site).waits !== '' || goesByAnalytics(state));
 
 /** The sites the site's newsletter providers' own embedded forms load from (#5775), each once, in a fixed order (./newsletter). */
 export const newsletterHosts = (state: ProjectState): string[] => newsletterEmbedHosts(state);
+
+/**
+ * The comment providers the site's entry pages load (#5779), each by its ID and the addresses it loads from, in a fixed
+ * order (./comments commentConsentHosts).
+ */
+export const commentHosts = (state: ProjectState): string[] => commentConsentHosts(state);
 
 /** The sites the site's booking calendars load from (#5769), each once, in a fixed order (./embed bookingHosts). */
 export const bookingHosts = (state: ProjectState): string[] => siteBookingHosts(state);
@@ -75,10 +83,14 @@ export const widgetHosts = (state: ProjectState): string[] =>
 
 /**
  * Whether anything on the site goes by the visitor's Analytics answer alone: a form's Turnstile check, a widget, a
- * booking calendar, or a newsletter provider's own embedded form.
+ * booking calendar, a newsletter provider's own embedded form, or an entry's comments.
  */
 export const goesByAnalytics = (state: ProjectState): boolean =>
-  showsTurnstile(state) || widgetHosts(state).length > 0 || bookingHosts(state).length > 0 || newsletterHosts(state).length > 0;
+  showsTurnstile(state) ||
+  widgetHosts(state).length > 0 ||
+  bookingHosts(state).length > 0 ||
+  newsletterHosts(state).length > 0 ||
+  commentServices(state).length > 0;
 
 /** The visitor text the banner and its button say on every site that shows them. */
 const CONSENT_SHARED_KEYS = ['consentTitle', 'consentMessage', 'consentSettings', 'consentClose'];
@@ -134,17 +146,19 @@ export function publishedHeadParts(site: SiteDoc): { now: string; waits: string;
  * (`widgets`, widgetHosts): a widget from a new site asks again, another from the same site does not. Booking calendars
  * count the same way, by the sites they load from (`bookings`, bookingHosts), apart from widgets': a calendar from a
  * site a widget already loads from is still a new thing to ask about. So do newsletter providers' own embedded forms
- * (`newsletters`, newsletterHosts), apart from both.
+ * (`newsletters`, newsletterHosts), apart from both. Comments count by provider and the addresses each loads from
+ * (`comments`, commentHosts): another provider, or a provider at another address, asks again.
  */
 export const consentPolicy = (
   waits: string,
   turnstile = false,
   widgets: readonly string[] = [],
   bookings: readonly string[] = [],
-  newsletters: readonly string[] = []
+  newsletters: readonly string[] = [],
+  comments: readonly string[] = []
 ): string =>
   sha256Hex(
-    `${waits}${turnstile ? '\n<!-- Cloudflare Turnstile -->' : ''}${widgets.length ? `\n<!-- Widgets: ${widgets.join(' ')} -->` : ''}${bookings.length ? `\n<!-- Booking calendars: ${bookings.join(' ')} -->` : ''}${newsletters.length ? `\n<!-- Newsletter forms: ${newsletters.join(' ')} -->` : ''}`
+    `${waits}${turnstile ? '\n<!-- Cloudflare Turnstile -->' : ''}${widgets.length ? `\n<!-- Widgets: ${widgets.join(' ')} -->` : ''}${bookings.length ? `\n<!-- Booking calendars: ${bookings.join(' ')} -->` : ''}${newsletters.length ? `\n<!-- Newsletter forms: ${newsletters.join(' ')} -->` : ''}${comments.length ? `\n<!-- Comments: ${comments.join('; ')} -->` : ''}`
   ).slice(0, 16);
 
 /** The fingerprint of what waits for each purpose the site asks about, by purpose (consentPolicies). */
@@ -153,8 +167,8 @@ export type ConsentPolicies = { analytics: string } & Partial<Record<ConsentPurp
 /**
  * The fingerprint of what waits for each purpose the site asks about (consentPurposes), so an answer holds only while
  * what it was given for is unchanged (consentPolicy): for Analytics, what waits as the site would hold it without its
- * advertising services, with Turnstile's check and the sites of its embedded widgets, booking calendars and newsletter
- * providers' forms; for Marketing, the advertising services'
+ * advertising services, with Turnstile's check, the sites of its embedded widgets, booking calendars and newsletter
+ * providers' forms, and its entries' comment providers; for Marketing, the advertising services'
  * tags and what tells them of sent forms (a new conversion label is a new fingerprint). Each from the site with only
  * that purpose's integrations, so the Google tag the two share fingerprints apart: adding Google Ads beside Google
  * Analytics asks about Marketing, and leaves the answer for Analytics alone.
@@ -165,7 +179,8 @@ export function consentPolicies(state: ProjectState): ConsentPolicies {
     showsTurnstile(state),
     widgetHosts(state),
     bookingHosts(state),
-    newsletterHosts(state)
+    newsletterHosts(state),
+    commentHosts(state)
   );
   if (!consentPurposes(state.site).includes('marketing')) return { analytics };
   const ads = purposeIntegrations(state.site, 'marketing');
@@ -350,7 +365,8 @@ export function consentScript(
 		// The prototype method: a form named "dispatchEvent" on the page would outweigh the document's own.
 		if (changed) EventTarget.prototype.dispatchEvent.call(d, new Event(${scriptString(CONSENT_CHOICE_EVENT)}));
 	};
-	// Where focus goes back to: the form that opened the banner while it is there, else the Privacy settings button.
+	// Where focus goes back to: the form or comment region that opened the banner while it is there, else the Privacy
+	// settings button.
 	const back = () => (opener?.isConnected ? opener : d.querySelector('[data-so-consent="settings"]'));
 	// The purposes whose box the visitor has changed since the banner last showed the answers in force.
 	const touched = new Set();
@@ -520,9 +536,9 @@ export function consentScript(
 		const control = e.target instanceof Element ? e.target.closest('[data-so-consent]') : null;
 		if (!control) return;
 		const value = control.getAttribute('data-so-consent');
-		// "open" is a form's own button for it, which goes once what it waits for may load.
+		// "open" is a form's or a comment region's own button for it, which goes once what it waits for may load.
 		if (value === 'settings' || value === 'open') {
-			opener = value === 'open' ? control.closest('[${TURNSTILE_BOX_ATTR}]') : null;
+			opener = value === 'open' ? control.closest('[${TURNSTILE_BOX_ATTR}], [${COMMENTS_ATTR}]') : null;
 			reopened = true;
 			show('choose');
 			d.getElementById('so-consent-title')?.focus();
@@ -591,7 +607,11 @@ export function consentScript(
 	addEventListener('storage', (e) => (e.key === KEY || e.key === null) && follow());
 	addEventListener('pageshow', (e) => e.persisted && follow());
 	// A tab coming into view may not have heard another's storage yet: read it before anything held for then is sent.
-	d.addEventListener('visibilitychange', () => d.visibilityState === 'visible' && follow());
+	// Heard first of all (on the window, as the event sets out, and before any other page code listens): a page back
+	// from the back-forward cache resumes and comes into view before its pageshow, so a withdrawal takes away what it
+	// held back (an entry's comments, #5779) before their own code hears the page come back.
+	addEventListener('visibilitychange', () => d.visibilityState === 'visible' && follow(), true);
+	addEventListener('resume', follow, true);
 })();</script>`;
 }
 

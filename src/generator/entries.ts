@@ -30,6 +30,7 @@ import { type ResolveContext } from './resolve';
 import { type EmitCtx, renderImports, editingState, hotBoundary, emitNode } from './markup';
 import { HERO_ASSET_IMPORT, breadcrumbContext, eagerSection, entryFile, heroPreload, routeCssImport, seoHead, shellTools } from './routes';
 import { collectionAlternateTags, collectionVersionsOf } from './route-languages';
+import { entryCommentRegion } from './comments';
 
 /**
  * An entry's page: its collection's layout template read for the entry (see ./entry-template), inside the site's
@@ -79,7 +80,8 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   // excerpt and featured image, as the SEO audit reads them.
   // Open Graph names every published language of the entry; search engines are led to the versions they may list.
   const versions = translationGroup(entry) ? (collectionVersionsOf(state)[`entry:${entryId}`] ?? []) : [];
-  const head = seoHead(state, entryMetadata(state, collectionId, entryId, route)!, {
+  const meta = entryMetadata(state, collectionId, entryId, route)!;
+  const head = seoHead(state, meta, {
     article: true,
     alternates: versions.map((v) => v.language)
   });
@@ -93,12 +95,20 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   const ownFeed = collectionFeedTag(state, collectionId);
   if (ownFeed) head.push(ownFeed);
   const crumbs = breadcrumbContext(state, tree, (s) => documentTrail(s, { kind: 'entry', collectionId, entryId }));
+  // The comments under the entry (#5779), after its layout, in a thread that is the entry's for good.
+  const comments = entryCommentRegion(
+    state,
+    file,
+    { collectionId, entryId, url: meta.canonical, title: typeof entry.title === 'string' ? entry.title : '', language: meta.language },
+    !!opts.instrument
+  );
   // The collection layout's own stylesheet on the website, first (see generateRouteCss).
   const imports = [
     routeCssImport(state, file, { kind: 'template', id: collectionId }, opts),
     renderImports(ctx.imports),
     hero ? HERO_ASSET_IMPORT : '',
-    crumbs?.imports ?? ''
+    crumbs?.imports ?? '',
+    comments?.imports ?? ''
   ]
     .filter(Boolean)
     .join('\n');
@@ -109,6 +119,7 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
     HEADER_NOTE(`siteorigin/collections/${collection.settings.id}/entries/${entry.id}.json`) +
     (script ? `<script>\n${script}\n</script>\n\n` : '') +
     `<svelte:head>\n${head.join('\n')}\n</svelte:head>\n\n${opts.instrument ? hotBoundary(markup, tree.rootIds.length) : markup}\n` +
+    (comments ? `\n${comments.markup}\n` : '') +
     (article ? `\n${ARTICLE_STYLE}` : '')
   );
 }

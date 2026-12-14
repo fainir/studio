@@ -1,7 +1,8 @@
 /**
  * Comments under a collection's entries (#5742): the provider a collection chooses (Giscus, Hyvor Talk, Remark42,
  * Disqus, Cusdis, each an adapter), its settings, and whether visitors click to load them. This is the collection's
- * setting and its checks (#5768); the entry pages that mount comments, and the adapters themselves, come after it.
+ * setting and its checks (#5768), and the contract each adapter's client meets on the entry pages that mount it
+ * (#5779, generator/comments.ts). The adapters themselves come after it.
  *
  * An adapter describes its settings as fields. A field of kind `host` is the address of the author's own copy of the
  * service (a self-hosted Remark42 or Cusdis): code from an origin SiteOrigin Studio does not know, which loads in every
@@ -39,7 +40,56 @@ export interface CommentAdapter {
   fields: readonly CommentField[];
   /** Where the service's own code is served from and talks to, whatever a collection's settings (never the author's own address). */
   origins: readonly string[];
+  /**
+   * The provider's client, as the website runs it: the source of a plain ES module, written into the website as
+   * `runtime/comment-<id>.js` (generator/comments.ts) and loaded only once the visitor may see the comments. It exports
+   * `mount(target, context)`, which loads the provider's comments into `target` (an empty element of the entry page's
+   * comment region) and returns a CommentMount at once. Loading the module does nothing: all of the provider's work
+   * starts in `mount`. The editor's preview never loads it.
+   */
+  client: string;
 }
+
+/** The palette a comment provider shows its comments in, as the page around them is drawn now. */
+export type CommentScheme = 'light' | 'dark';
+
+/**
+ * What an adapter's `mount` is told of the entry whose comments it shows. The thread (`collectionId` and `entryId`, and
+ * the two as one, `thread`) never changes for an entry, whatever its address becomes; `url` is the entry's canonical
+ * address, which an address change does change.
+ */
+export interface CommentMountContext {
+  collectionId: string;
+  /** The entry's own ID, kept for its life: never its slug. */
+  entryId: string;
+  /** `collectionId` and `entryId` as one ID (commentThread), for a provider that keys a thread by one string. */
+  thread: string;
+  /** The entry's canonical address: its SEO canonical, else its public address, else its address where it is open. */
+  url: string;
+  /** The entry's title. */
+  title: string;
+  /** The language of the entry's page (a BCP 47 code). */
+  language: string;
+  colorScheme: CommentScheme;
+  /** The collection's settings for the provider, by its fields' keys, as checkCollectionComments keeps them. */
+  settings: Readonly<Record<string, string>>;
+  /** Aborted as the comments are taken away: work still under way stops, and nothing more is added to the page. */
+  signal: AbortSignal;
+}
+
+/**
+ * What `mount` returns, at once, before anything it starts has finished: `dispose` takes everything it added away
+ * (inside `target` and outside it: scripts, listeners, timers, globals) and may be called more than once;
+ * `setColorScheme`, when there is one, moves the comments to the other palette in place. Without it, the region mounts
+ * them again in the new palette.
+ */
+export interface CommentMount {
+  dispose(): void;
+  setColorScheme?(scheme: CommentScheme): void;
+}
+
+/** One ID for an entry's comment thread, from the collection's ID and the entry's own: never its slug. */
+export const commentThread = (collectionId: string, entryId: string): string => `${collectionId}/${entryId}`;
 
 /** The longest value a provider's setting takes, unless its field says otherwise. */
 export const COMMENT_VALUE_MAX = 300;
@@ -174,6 +224,19 @@ export function commentOwnOrigins(comments: unknown): string[] {
   if (!c?.ok || !c.value.enabled) return [];
   const adapter = commentAdapter(c.value.provider)!;
   return [...new Set(adapter.fields.flatMap((f) => (f.kind === 'host' && c.value.settings[f.key] ? [c.value.settings[f.key]] : [])))];
+}
+
+/**
+ * The comments a collection's entry pages show, with their provider, or null when they show none: no setting, comments
+ * turned off, a setting that can't be used, or no entry pages to show them on.
+ */
+export function collectionComments(
+  settings: Partial<Pick<CollectionDoc, 'pages' | 'comments'>> | undefined
+): { adapter: CommentAdapter; comments: CollectionComments } | null {
+  if (!settings || settings.comments === undefined || !hasDetailPages(settings)) return null;
+  const c = checkCollectionComments(settings.comments);
+  if (!c.ok || !c.value.enabled) return null;
+  return { adapter: commentAdapter(c.value.provider)!, comments: c.value };
 }
 
 /**
