@@ -29,7 +29,8 @@
 	const said = $derived(unsold && pressed === shop.variant?.id);
 	/* /editor */
 
-	async function add() {
+	async function add(event) {
+		const button = event?.currentTarget ?? null;
 		const variant = shop.variant;
 		/* editor */
 		if (unsold) return void (pressed = variant.id);
@@ -37,7 +38,7 @@
 		if (busy || state !== 'available' || shop.sampled || !variant) return;
 		busy = true;
 		result = { of: variant.id, message: text().shopAdding };
-		const came = await addToCart(cart, variant.id, amount);
+		const came = await addToCart(cart, variant.id, amount, button);
 		busy = false;
 		result = { of: variant.id, message: { added: text().shopAdded, failed: text().shopAddFailed, 'no-cart': text().shopNoCart }[came] };
 	}
