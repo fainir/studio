@@ -1462,8 +1462,12 @@ export function planPostImport(
     consume?: boolean;
     check?: boolean;
     collectionId?: string | null;
-    /** The old site's front page goes on the Home page, below its sections (`home`) or in their place (`replace`, #5311). */
-    frontPage?: 'home' | 'replace';
+    /**
+     * The old site's front page goes on the Home page, below its sections (`home`) or in their place (`replace`, #5311).
+     * `default`, a review nothing has been chosen for yet: it fills an empty Home, one with no sections and no search
+     * settings of its own, and is a page of its own beside any other.
+     */
+    frontPage?: 'home' | 'replace' | 'default';
     replaceStarter?: readonly string[];
     customFields?: readonly string[];
     /**
@@ -1817,7 +1821,10 @@ export function planPostImport(
   // pictures alone may bring none once they are read for the import.
   const frontFills =
     !!front && (frontText(front).sections.some((s) => richTextToPlain(s).trim() !== '') || frontText(front).widgets.length > 0);
-  const intoHome = opts.frontPage ? front : undefined;
+  // An empty Home left as it is would be what visitors meet first, with the old front page at an address of its own.
+  const homeEmpty = !!homePage && !homePage.rootIds.length && !Object.values(homePage.seo).some(Boolean);
+  const frontChoice = opts.frontPage === 'default' ? (homeEmpty ? 'home' : undefined) : opts.frontPage;
+  const intoHome = frontChoice ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
   // Its text can take the place of Home's sections rather than go below them (#5311): while it brings something to put
   // there, Home has sections, none of them locked, and no link leads to one of them (it would lose its place once they go).

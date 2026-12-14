@@ -852,6 +852,25 @@ describe('planning a plain static website into a project (#4562)', () => {
     expect(postImportPreview('p1', plan).frontPage).toMatchObject({ into: true, replace: true });
   });
 
+  it('fills an empty Home with the front page until the review says otherwise (#6261)', async () => {
+    const root = bakery();
+    const read = () => readStaticSite(root, {});
+    const blank = createStarterState('blank', 'Riverside Bakery', false);
+    const home = blank.site.homePageId;
+    const plan = planPostImport(blank, await read(), '2026-12-07', { frontPage: 'default' });
+    expect(plan.frontPage).toMatchObject({ into: true, sections: 0 });
+    expect(plan.pages.find((p) => p.intoHome)).toMatchObject({ pageId: home, route: '/' });
+    // A Home with sections, or with search settings of its own, is left as it is.
+    const business = createStarterState('business', 'Riverside Bakery', false);
+    const described = createStarterState('blank', 'Riverside Bakery', false);
+    described.pages[described.site.homePageId].seo = { description: 'Bread, daily.' };
+    for (const state of [business, described]) {
+      const kept = planPostImport(state, await read(), '2026-12-07', { frontPage: 'default' });
+      expect(kept.frontPage).toMatchObject({ into: false });
+      expect(kept.pages.some((p) => p.intoHome)).toBe(false);
+    }
+  });
+
   it('offers Replace Home only while Home has sections that can go (#5311)', async () => {
     const root = bakery();
     // An empty Home: adding to it is all there is.

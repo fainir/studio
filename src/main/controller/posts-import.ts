@@ -809,7 +809,7 @@ export class PostsImport {
         undefined,
         () => choice.generation === this.postReviews && this.siteChoice === choice,
         undefined,
-        false,
+        undefined,
         [],
         readId,
         [],
@@ -916,7 +916,7 @@ export class PostsImport {
       undefined,
       () => generation === this.postReviews,
       undefined,
-      false,
+      undefined,
       [],
       requestId,
       [],
@@ -1069,8 +1069,11 @@ export class PostsImport {
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
     again?: { from: PendingPostImport; download?: string[]; convertFields?: Record<string, FieldKindChoice[]> },
-    /** The old site's front page goes on the Home page (#2155), below its sections or in their place (#5311). */
-    intoHome: PostImportIntoHome = false,
+    /**
+     * The old site's front page goes on the Home page (#2155), below its sections or in their place (#5311). Undefined
+     * for a first review, which fills an empty Home with it.
+     */
+    intoHome?: PostImportIntoHome,
     /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
     replaceStarter: string[] = [],
     /** Names the read's progress events and its cancel (#3691). */
@@ -1371,7 +1374,11 @@ export class PostsImport {
         consume: true,
         check: false,
         collectionId,
-        ...(intoHome ? { frontPage: intoHome === 'replace' ? ('replace' as const) : ('home' as const) } : {}),
+        ...(intoHome === undefined
+          ? { frontPage: 'default' as const }
+          : intoHome
+            ? { frontPage: intoHome === 'replace' ? ('replace' as const) : ('home' as const) }
+            : {}),
         ...(replaceStarter.length ? { replaceStarter } : {}),
         ...(customFields.length ? { customFields } : {}),
         ...(again?.convertFields && Object.keys(again.convertFields).length ? { convertFields: again.convertFields } : {}),
