@@ -8,6 +8,10 @@
    * Everything drawn on the picture (the frame, its marks, the guides, the shade, the size while dragging and the focus
    * ring) takes fixed colours, never the theme's: the picture is the same in light and dark. The frame and its marks
    * are white with a dark edge, so they hold on a white picture and a black one alike. */
+  /* The stage is as tall as its width allows, so a scrollbar that came and went would draw it at two sizes in turn. */
+  .modal-body:has(> .crop-dialog) {
+    scrollbar-gutter: stable;
+  }
   .crop-dialog {
     display: flex;
     flex-direction: column;
@@ -513,6 +517,16 @@
       flex: 1;
       min-width: 0;
       max-width: 220px;
+    }
+  }
+  /* Too narrow for the fields beside the preview as well. */
+  @media (max-width: 480px) {
+    .crop-dialog-side {
+      flex-direction: column;
+    }
+    .crop-dialog-facts {
+      flex: none;
+      width: 200px;
     }
   }
 

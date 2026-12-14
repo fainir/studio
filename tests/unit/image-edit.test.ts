@@ -11,6 +11,7 @@ import {
   sameEdit,
   settleEdit,
   shapeCrop,
+  turnDraft,
   turnedSize,
   turnRect,
   type CropRect,
@@ -50,6 +51,37 @@ describe('image edit geometry (#1932)', () => {
       s = turnedSize(s, 90);
     }
     expect(r).toEqual(crop);
+  });
+
+  it('turns a crop being made by the pixels it shows, keeping the fraction its shape needs (#5728)', () => {
+    const photo = { width: 1024, height: 1280 };
+    // Shown at 471, so turned it ends 471 from the bottom: 489, where turning 470.5 would round to 490.
+    const half = turnDraft({ x: 470.5, y: 580, width: 64, height: 64 }, photo, -1);
+    expect(roundRect(half, turnedSize(photo, 90))).toEqual({ x: 580, y: 489, width: 64, height: 64 });
+    // Every crop, against every edge and either way, covers the same pixels and stays inside the picture.
+    for (const size of [photo, { width: 301, height: 200 }]) {
+      for (const dir of [1, -1] as const) {
+        for (const width of [38, 38.25, 38.5, 38.75]) {
+          for (const height of [21, 21.375, 21.5, 21.75]) {
+            for (const x of [0, 0.5, 100.25, 100.5, size.width - width]) {
+              for (const y of [0, 0.5, 70.5, 70.75, size.height - height]) {
+                const r = { x, y, width, height };
+                const now = turnedSize(size, 90);
+                const t = turnDraft(r, size, dir);
+                expect(roundRect(t, now)).toEqual(turnRect(roundRect(r, size), size, dir));
+                expect([t.width, t.height]).toEqual([height, width]);
+                expect(Math.min(t.x, t.y, now.width - t.x - t.width, now.height - t.y - t.height)).toBeGreaterThanOrEqual(0);
+              }
+            }
+          }
+        }
+      }
+    }
+    // A shape held through a rotation still grows when its corner is pulled out.
+    const wide = { width: 1536, height: 864 };
+    const turned = turnDraft({ x: 0, y: 100, width: 38, height: 21.375 }, wide, 1);
+    const grown = roundRect(dragRect(turned, 'se', 0, 1, turnedSize(wide, 90), 9 / 16), turnedSize(wide, 90));
+    expect(grown.height).toBe(39);
   });
 
   it('rounds a crop to whole pixels inside the picture', () => {

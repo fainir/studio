@@ -13,7 +13,7 @@ import {
   sameEdit,
   settleEdit,
   shapeCrop,
-  turnRect,
+  turnDraft,
   turnedSize,
   wholeRect,
   type CropHandle,
@@ -254,6 +254,14 @@ export function CropRotateDialog({
   useEffect(() => {
     if (shown !== 'ok') finish();
   }, [shown]);
+  // A picture drawn at another size (the window resized) is no longer where the pointer took hold of it: the drag is put
+  // back, as Escape puts it.
+  useEffect(() => {
+    const g = gesture.current;
+    if (!g || g.scale === scale) return;
+    setCrop(g.start);
+    finish();
+  }, [scale]);
   const finish = () => {
     const g = gesture.current;
     // Cleared first, so the capture's release that follows finds no drag.
@@ -353,10 +361,8 @@ export function CropRotateDialog({
 
   const turn = (dir: 1 | -1) => {
     finish();
-    // The pixels shown are the ones rotated: a half pixel left by a held shape would round the other way once rotated,
-    // and take in a different row (#5728).
-    setCrop((c) => turnRect(roundRect(c, turned), turned, dir));
-    if (framed.current) framed.current = turnRect(roundRect(framed.current, turned), turned, dir);
+    setCrop((c) => turnDraft(c, turned, dir));
+    if (framed.current) framed.current = turnDraft(framed.current, turned, dir);
     setRotate((r) => nextTurn(r, dir));
     // A held shape rotates with the picture: a wide crop rotated is a tall one. A direction that follows the picture
     // does that by itself, except on a square one, which has no direction to follow.

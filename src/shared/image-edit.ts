@@ -70,6 +70,19 @@ export function turnRect(r: CropRect, size: Size, dir: 1 | -1): CropRect {
     : { x: r.y, y: size.width - r.x - r.width, width: r.height, height: r.width };
 }
 
+/**
+ * A crop being made, turned as `turnRect` turns it, covering the very pixels `roundRect` gives it now: a half pixel left
+ * by a held shape would otherwise round the other way once turned, and take in a different row. It moves only as far as
+ * that takes and its size keeps its fraction, so it stays centred, and its shape exact, for what is done to it next.
+ */
+export function turnDraft(r: CropRect, size: Size, dir: 1 | -1): CropRect {
+  const turned = turnRect(r, size, dir);
+  const shown = turnRect(roundRect(r, size), size, dir);
+  // The places that round to the one shown: from half a pixel before it to just short of half a pixel after.
+  const near = (at: number, to: number) => Math.min(Math.max(at, to - 0.5), to + 0.499);
+  return { ...turned, x: near(turned.x, shown.x), y: near(turned.y, shown.y) };
+}
+
 const sameRect = (a: CropRect, b: CropRect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
