@@ -199,8 +199,9 @@ export interface SourcePost {
    */
   addressKeptBy?: string;
   /**
-   * The addresses a Markdown post's settings give it (`url`, `permalink`, `aliases`, `redirect_from`: #2130), as paths
-   * from the old site's root, each once: all are kept working where they can be.
+   * The addresses a Markdown post's settings give it (`url`, `permalink`, `aliases`, `redirect_from`: #2130), or the
+   * numbered pages a WordPress post's Page Breaks split it into (`/long-table/2/`, #6222), as paths from the old site's
+   * root, each once: all are kept working where they can be.
    */
   oldAddresses?: string[];
   /** How many its settings give that can't be old addresses at all, each named in `notes`. */

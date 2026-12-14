@@ -526,11 +526,18 @@ export async function wordpressSource(
     .sort(([a], [b]) => Number(b === 'post') - Number(a === 'post'))
     .map(([type, count]) => ({ type, count, chosen: chosen.has(type), ...(unsure.has(type) ? { address: unsure.get(type)! } : {}) }));
   // Sorting out every item (an attachment's caption is read here) is a step of its own before the posts are (#3691).
+  /**
+   * The old site's own addresses of every item of the export, whether it is imported or not (a page left out, the old
+   * posts page, an attachment's page): a numbered page of a split post never takes one (#6222).
+   */
+  const owned = new Set<string>();
   for (const [n, item] of site.items.entries()) {
     progress?.({ phase: 'index', done: n, total: site.items.length });
     const { type } = item;
     // A block theme's menu (#6220): one published is read as a menu, and named among what is left out until it is.
     if (type === 'wp_navigation') navigation.push(item);
+    const ownPath = type === 'nav_menu_item' ? undefined : oldPathOf(item.link, siteOrigin);
+    if (ownPath) owned.add(addressKey(ownPath));
     const field = type === 'acf-field' ? acfFieldOf(item, acfIds) : null;
     if (field) acf.set(...field);
     if (type === 'attachment') {
@@ -611,6 +618,14 @@ export async function wordpressSource(
   const sharedPaths = new Map<string, { title: string; count: number }>();
   /** A post's own old address spelled apart from the one that keeps that address in lowercase, as written. */
   const spelled = new Map<string, LinkTarget>();
+  /**
+   * The numbered pages of the posts whose Page Breaks split them (`/long-table/2/`, #6222), each one's post and number:
+   * a post brings its pages together, so a link or a bookmark to one goes to it. By addressKey, as the plan compares
+   * addresses. An address any item of the export has as its own (owned) is never one.
+   */
+  const byPart = new Map<string, { key: string; part: number; path: string; postId?: string }>();
+  /** Each post's numbered pages, as addresses, in order. */
+  const partsOf = new Map<string, string[]>();
   const keys = new Set<string>();
   /** The item's own old address. */
   const ownUrl = (item: WordPressItem): { url?: URL } => {
@@ -688,6 +703,18 @@ export async function wordpressSource(
       const claims = claimed.get(path);
       if (claims) claims.push(post);
       else claimed.set(path, [post]);
+    }
+    const own = oldPathOf(item.link, siteOrigin);
+    const parts = own ? pageBreakParts(item.content) : 1;
+    if (own && parts > 1) {
+      const at: string[] = [];
+      for (let n = 2; n <= parts; n++) {
+        const part = `${own}${n}/`;
+        if (byPart.has(addressKey(part)) || owned.has(addressKey(part))) continue;
+        byPart.set(addressKey(part), { key, part: n, path: part, ...(id ? { postId: id } : {}) });
+        at.push(part);
+      }
+      if (at.length) partsOf.set(key, at);
     }
   }
   // Which post keeps an address the old site gave several (#6223) is settled once, whatever their order in the export:
@@ -787,6 +814,30 @@ export async function wordpressSource(
     if (path && path !== sitePath(`${home}/`) && !byPath.has(path.toLowerCase())) byPath.set(path.toLowerCase(), target);
   }
   pageItems.length = 0;
+  // The project's pages by address, which a link to one goes to before a numbered page of a post.
+  const pageRoutes = new Set(Object.values(pages).map((p) => addressKey(p.route)));
+  /**
+   * The post whose numbered page is at `path` (an old site's path, as sitePath writes it) and which page of it that is,
+   * unless something else has that address: a post or page of the import, a post the limits leave out that the
+   * project has, a post an earlier import brought, or a page of the project.
+   */
+  const partAt = (path: string): { key: string; part: number } | undefined => {
+    const part = byPart.get(addressKey(path));
+    if (!part || byPath.has(path.toLowerCase()) || leftHere.has(path.toLowerCase())) return undefined;
+    // Read as the post spells it and as the link does, either of which a site published in `/News` may not match.
+    const routes = [websitePath(part.path), websitePath(path)].filter((r): r is string => r !== null);
+    if (routes.some((r) => pageRoutes.has(addressKey(r)))) return undefined;
+    // The post itself, imported before, keeps it: any other post an earlier import brought has it as its own.
+    const earlier = routes.map((r) => earlierPath(addressKey(r))).find(Boolean);
+    const itself = part.postId && earlierIds && Object.hasOwn(earlierIds, part.postId) ? earlierIds[part.postId] : undefined;
+    return earlier && earlier !== itself ? undefined : part;
+  };
+  /** A post's numbered pages, its old addresses to keep working (the plan says which can't). */
+  const ownParts = (key: string): { oldAddresses?: string[] } => {
+    const at = (partsOf.get(key) ?? []).filter((a) => !byPath.has(a.toLowerCase()) && !leftHere.has(a.toLowerCase()));
+    return at.length ? { oldAddresses: at } : {};
+  };
+  const partNote = (part: number) => `goes to its post, which shows all its pages as one now: it opens at the top, not at page ${part}.`;
 
   // The menus, while the site's items are still here for the titles of what they link to.
   const why = (item: Pick<WordPressItem, 'type' | 'status' | 'password' | 'id'>): string => {
@@ -804,7 +855,10 @@ export async function wordpressSource(
       imported: (id) => byId.get(id),
       // A custom link to the old address of the page an export's author named goes to the index too (#6127).
       ...(postsPage ? { postsPage: postsPage.id, ...(!options && postsPage.oldPath ? { postsPath: postsPage.oldPath } : {}) } : {}),
-      atPath: (path) => byPath.get(path),
+      atPath: (path) => {
+        const part = byPath.has(path) ? undefined : partAt(path);
+        return part ? { kind: 'post', key: part.key } : byPath.get(path);
+      },
       why,
       home: site.home
     },
@@ -960,7 +1014,13 @@ export async function wordpressSource(
           : selected || route === null
             ? undefined
             : earlierPath(addressKey(route));
-      if (earlier) return entryLink(earlier, t, query, section, newTab, links);
+      if (earlier) {
+        // A numbered page of a post an earlier import brought, which that post's address is the start of (#6222).
+        const numbered = p === null ? /^(.*\/)(\d+)\/$/.exec(route!) : null;
+        if (numbered && Number(numbered[2]) > 1 && earlierPath(addressKey(numbered[1])) === earlier)
+          links.add(t, partNote(Number(numbered[2])));
+        return entryLink(earlier, t, query, section, newTab, links);
+      }
       // A page an earlier import of this site brought, still in the project, by its ID: wherever it is now.
       const earlierPage = p !== null && siteKey && inSite(url) && atHome(url) ? importedPageId(siteKey, p) : undefined;
       if (earlierPage && Object.hasOwn(pages, earlierPage))
@@ -968,6 +1028,12 @@ export async function wordpressSource(
       // A page of the project at the same address, its section kept; never for an address WordPress read by its query.
       const page = selected || route === null ? null : pageLink(route, t, url.search, section, pages, newTab, links, field);
       if (page) return page;
+      // A numbered page of a post its Page Breaks split (#6222), when nothing has that address as its own: the post.
+      const part = p === null && !selected ? partAt(sitePath(url.pathname)) : undefined;
+      if (part) {
+        links.add(t, partNote(part.part));
+        return postLink(part.key, t, query, section, newTab, links);
+      }
       // Somewhere else on the old site: kept at its full address, which the review lists with the others the posts keep
       // (see planPostImport), since the new site may replace the old one there.
       if (url.protocol === 'relative:') return url.search || section ? lost(t, picture) : null;
@@ -1394,6 +1460,7 @@ export async function wordpressSource(
         ...(search.seo ? { seo: search.seo } : {}),
         ...migrationOf(search, shared, [], item, oldPath),
         ...sharedAddress,
+        ...ownParts(key),
         notes: [...failed.notes, ...(event?.notes ?? []), ...(job?.notes ?? []), ...unsureNotes, ...search.notes, ...shared.notes, ...(sharedNotes.get(key) ?? [])]
       });
       continue;
@@ -1445,6 +1512,7 @@ export async function wordpressSource(
       ...(oldPath ? { oldPath } : {}),
       ...unfit,
       ...sharedAddress,
+      ...ownParts(key),
       ...(search.seo ? { seo: search.seo } : {}),
       ...custom,
       ...migrationOf(search, shared, read.shortcodes, item, oldPath, thumbId && !thumbUrl ? thumbId : undefined),
@@ -2024,6 +2092,24 @@ function addressKeeper<T extends { item: WordPressItem; key: string }>(claims: r
       order(a.key, b.key)
   );
   return { keeper: ranked[0], belongs: false };
+}
+
+/**
+ * How many pages WordPress shows a post's text on (#6222): one, or one more than the Page Breaks it holds
+ * (`<!--nextpage-->`, which the block editor's Page Break block holds too), read as WordPress reads them, which never
+ * counts one at the very start.
+ */
+export function pageBreakParts(content: string): number {
+  const marker = '<!--nextpage-->';
+  if (!content.includes(marker)) return 1;
+  let text = content
+    .replaceAll(`\n${marker}\n`, marker)
+    .replaceAll(`\n${marker}`, marker)
+    .replaceAll(`${marker}\n`, marker)
+    .replaceAll('<!-- wp:nextpage -->', '')
+    .replaceAll('<!-- /wp:nextpage -->', '');
+  if (text.startsWith(marker)) text = text.slice(marker.length);
+  return text.split(marker).length;
 }
 
 /** The address a post's `<link>` gives it on the old site, when it is one of the site's own that can be kept. */
