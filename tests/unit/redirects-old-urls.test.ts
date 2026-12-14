@@ -20,6 +20,7 @@ import { readProject, stateToDocs } from '../../src/main/project/documents';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
+import { migrationBatch } from '../../src/main/posts-import/wordpress-migration';
 
 const OLD = 'https://harbourkitchen.example/newsletter';
 const scratch = mkdtempSync(join(tmpdir(), 'redirects-old-urls-'));
@@ -535,6 +536,87 @@ describe('issue 6121: a page whose old address has an accent', () => {
     const s = run(state, ...planOperations(plan, new Map()));
     expect(s.pages[page.pageId].route).toBe('/\u30ac\u30a4\u30c9/');
     expect(errors(publish(s, at))).toEqual([]);
+  });
+
+  it('issue 6120: names a tag archive spelled with its accents apart as left out, beside the one the website keeps', async () => {
+    const at = 'https://harbourkitchen.example';
+    const tag = (slug: string) => `<category domain="post_tag" nicename="${slug}"><![CDATA[Café]]></category>`;
+    const post = (id: number, slug: string) => item(id, 'post', `${at}/supper-${id}/`, `Supper ${id}`, tag(slug));
+    const file = join(scratch, 'tags-6120.xml');
+    writeFileSync(
+      file,
+      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${at}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${at}/</wp:base_site_url><wp:base_blog_url>${at}/</wp:base_blog_url>${post(11, 'caf%c3%a9')}${post(12, 'cafe%cc%81').replace('<p>Salt and smoke.</p>', `<p><a href="${at}/tag/cafe%CC%81/">More</a></p>`)}</channel></rss>`
+    );
+    const state = site();
+    const plan = selectPlan(planPostImport(state, await readWordPress(file, {}, () => undefined, undefined, true), '2026-11-24'), 'skip');
+    const tags = (plan.archiveSeen ?? []).filter((a) => a.kind === 'tag');
+    expect(tags.map((a) => [a.address, a.status])).toEqual([
+      ['/tag/caf\u00e9/', 'redirect'],
+      ['/tag/cafe\u0301/', 'unmapped']
+    ]);
+    expect(tags[1].reason).toBe('some hosts read it and /tag/caf\u00e9/, another of the old site’s addresses, as one address');
+    const batch = migrationBatch({
+      id: 'wm_test6120',
+      importedAt: '2026-12-01T10:00:00.000Z',
+      plan,
+      reviewed: plan,
+      assetIds: new Map(),
+      refused: [],
+      before: state
+    })!;
+    expect(batch.urls.filter((u) => u.kind === 'tag').map((u) => [u.from, u.status])).toEqual([
+      ['/tag/caf\u00e9/', 'redirect'],
+      ['/tag/cafe\u0301/', 'unmapped']
+    ]);
+    // Each lost address is the review's once, linked to or not, brought by the post filed under that spelling's tag.
+    expect(plan.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/cafe\u0301/']);
+    expect(plan.archiveLostSources['/tag/cafe\u0301/']).toEqual([plan.posts[1].key]);
+    // A redirect the site keeps already at the second spelling, leading to its archive, goes on working there.
+    const replan = async (to: string) =>
+      planPostImport(
+        run(state, { type: 'redirect.add', from: '/tag/cafe\u0301/', to }),
+        await readWordPress(file, {}, () => undefined, undefined, true),
+        '2026-11-24'
+      );
+    const archive = tags[1].to!;
+    const again = await replan(archive);
+    expect((again.archiveSeen ?? []).filter((a) => a.kind === 'tag').map((a) => [a.address, a.status, a.to])).toEqual([
+      ['/tag/caf\u00e9/', 'unmapped', expect.any(String)],
+      ['/tag/cafe\u0301/', 'existing', archive]
+    ]);
+    expect(again.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/caf\u00e9/']);
+    // One leading anywhere else doesn't serve the archive: both spellings are left out.
+    const elsewhere = await replan('/contact/');
+    expect((elsewhere.archiveSeen ?? []).filter((a) => a.kind === 'tag').map((a) => [a.address, a.status])).toEqual([
+      ['/tag/caf\u00e9/', 'unmapped'],
+      ['/tag/cafe\u0301/', 'unmapped']
+    ]);
+    expect(elsewhere.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/caf\u00e9/', '/tag/cafe\u0301/']);
+    // What the import makes is what saving allows: one redirect, at the first spelling.
+    const s = run(state, ...planOperations(plan, new Map()));
+    expect((s.site.redirects ?? []).filter((r) => r.from.startsWith('/tag/'))).toMatchObject([{ from: '/tag/caf\u00e9/' }]);
+  });
+
+  it('issue 6120: credits every post that brings an archive spelling left out, a category’s and a tag’s at one address', async () => {
+    const at = 'https://harbourkitchen.example';
+    const term = (domain: string, slug: string) => `<category domain="${domain}" nicename="${slug}"><![CDATA[Café]]></category>`;
+    const file = join(scratch, 'shared-base-6120.xml');
+    writeFileSync(
+      file,
+      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${at}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${at}/</wp:base_site_url><wp:base_blog_url>${at}/</wp:base_blog_url>${item(21, 'post', `${at}/one/`, 'One', term('category', 'caf%c3%a9'))}${item(22, 'post', `${at}/two/`, 'Two', term('category', 'cafe%cc%81'))}${item(23, 'post', `${at}/three/`, 'Three', term('post_tag', 'cafe%cc%81'))}</channel></rss>`
+    );
+    // Categories and tags in one folder on the old site, so both terms spelled apart have one address there.
+    const source = {
+      ...(await readWordPress(file, {}, () => undefined, undefined, true)),
+      wordpressFolders: { category: 'topics', tag: 'topics', author: 'author' }
+    };
+    const plan = planPostImport(site(), source, '2026-11-24');
+    const apart = (plan.archiveSeen ?? []).filter((a) => a.address === '/topics/cafe\u0301/');
+    expect(apart).toHaveLength(1);
+    expect(apart[0].status).toBe('unmapped');
+    const bringing = plan.posts.filter((p) => p.title !== 'One').map((p) => p.key);
+    expect([...apart[0].keys].sort()).toEqual([...bringing].sort());
+    expect([...plan.archiveLostSources['/topics/cafe\u0301/']].sort()).toEqual([...bringing].sort());
   });
 
   const cafePage = (link: string) => item(4, 'page', link, 'Café du Port', '<wp:post_name>cafe-du-port</wp:post_name>');
