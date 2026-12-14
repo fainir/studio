@@ -54,6 +54,24 @@ describe('the query scorer', () => {
     expect(scorer.search('webfont')[0].ref).toBe('fonts');
   });
 
+  it('says how much of the query each section has, whatever other sections there are', () => {
+    const text = 'import zebra';
+    const { values } = scorer.encodeQuery(text);
+    const total = values.reduce((a, b) => a + b, 0);
+    const [weight] = scorer.encodeQuery('import').values;
+    expect(values.length).toBeGreaterThan(1);
+    const [hit] = scorer.search(text);
+    expect(hit.ref).toBe('import-wordpress');
+    // `zebra` is in no section, and still counts against one that only has `import`.
+    expect(hit.coverage).toBeCloseTo(weight / total);
+    expect(hit.strength).toBeCloseTo(hit.score / total);
+    expect(scorer.search('import')[0].coverage).toBe(1);
+
+    const document = reference.documents.find((d) => d.name === 'import-wordpress')!;
+    const alone = loadShimmerScorer({ ...data, postings: compilePostings(model, [{ ref: document.name, text: textOf(document) }]) });
+    expect(alone.search(text)).toEqual([hit]);
+  });
+
   it('answers the help question with the WordPress import section first, and returns at most the limit', () => {
     expect(scorer.search('Hey, how do I import my old site from WordPress?')[0].ref).toBe('import-wordpress');
     expect(scorer.search('Hey, how do I import my old site from WordPress?', 1)).toHaveLength(1);

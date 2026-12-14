@@ -145,6 +145,38 @@
   ask: where does the uploads folder go
   anyOf: [importing.wordpress#pictures]
 
+- id: site-untouched
+  split: tuning
+  topic: wordpress
+  ask: does anything happen to the WordPress site when I import it
+  anyOf: [importing.wordpress]
+
+- id: where-to-download
+  split: tuning
+  topic: wordpress
+  ask: where in WordPress do I download my posts
+  anyOf: [importing.wordpress#file-types]
+
+- id: check-first
+  split: tuning
+  topic: wordpress
+  ask: look over what comes in before it is added
+  anyOf: [importing.wordpress#new-project, importing.wordpress#existing-project]
+
+- id: sql-gz-file
+  split: exact
+  topic: wordpress
+  ask: '.sql.gz'
+  anyOf: [importing.wordpress#file-types]
+  mustPass: 1
+
+- id: duplicator-name
+  split: exact
+  topic: wordpress
+  ask: Duplicator
+  anyOf: [importing.wordpress#file-types, importing.wordpress#pictures]
+  mustPass: 1
+
 # Chats, copies and versions
 
 - id: saved-versions-label
@@ -224,6 +256,25 @@
   ask: what does /new do
   anyOf: [history.versions#new-chat]
 
+- id: restore-and-chat
+  split: tuning
+  topic: history
+  ask: will going back wipe out my conversation
+  anyOf: [history.versions#saved-versions]
+
+- id: same-prompt-twice
+  split: tuning
+  topic: history
+  ask: try two ideas from the same point in the chat
+  anyOf: [history.versions#branch, history.versions]
+
+- id: save-version-label
+  split: exact
+  topic: history
+  ask: Save version…
+  anyOf: [history.versions#saved-versions]
+  mustPass: 1
+
 # Everything else, answered by the sample articles beside this file
 
 - id: schedule-post
@@ -298,6 +349,85 @@
   ask: change which email the contact form sends to
   anyOf: [sample.forms#recipient]
 
+- id: old-look
+  split: tuning
+  topic: other
+  ask: make it look like my previous website
+  anyOf: [sample.design#old-look]
+
+- id: junk-messages
+  split: tuning
+  topic: other
+  ask: stop junk messages from my form
+  anyOf: [sample.forms#spam]
+
+- id: slow-pictures
+  split: tuning
+  topic: other
+  ask: my pictures are slowing the site down
+  anyOf: [sample.media#size]
+
+- id: closed-suddenly
+  split: tuning
+  topic: other
+  ask: the app closed by itself, did I lose my work
+  anyOf: [sample.backups#crash]
+
+- id: github-repo
+  split: tuning
+  topic: other
+  ask: store my site in a GitHub repo
+  anyOf: [sample.backups#git]
+
+- id: colleague
+  split: tuning
+  topic: other
+  ask: can my colleague work on this at the same time
+  anyOf: [sample.sharing#co-edit]
+
+- id: take-down
+  split: tuning
+  topic: other
+  ask: take my website down for a while
+  anyOf: [sample.publishing#unpublish]
+
+- id: google-result
+  split: tuning
+  topic: other
+  ask: what Google shows for my page
+  anyOf: [sample.search-engines#title-description]
+
+- id: company-typeface
+  split: tuning
+  topic: other
+  ask: use my company typeface
+  anyOf: [sample.design#fonts]
+
+- id: landing-page
+  split: tuning
+  topic: other
+  ask: which page do people see first
+  anyOf: [sample.pages#home]
+
+- id: same-banner
+  split: tuning
+  topic: other
+  ask: use the same banner on several pages
+  anyOf: [sample.components#save, sample.components#update-copies]
+
+- id: screenshot
+  split: tuning
+  topic: other
+  ask: give the AI a screenshot to copy
+  anyOf: [sample.assistant#attach-picture]
+
+- id: go-live-name
+  split: exact
+  topic: other
+  ask: go live
+  anyOf: [sample.publishing]
+  mustPass: 1
+
 # Nothing in Help answers these
 
 - id: empty
@@ -358,4 +488,70 @@
   split: tuning
   topic: no answer
   ask: weather in Cape Town tomorrow
+  unsupported: nothing to do with Studio
+
+- id: banana-bread
+  split: tuning
+  topic: no answer
+  ask: recipe for banana bread
+  unsupported: nothing to do with Studio
+
+- id: football
+  split: tuning
+  topic: no answer
+  ask: who won the football last night
+  unsupported: nothing to do with Studio
+
+- id: refund
+  split: tuning
+  topic: no answer
+  ask: cancel my subscription and get a refund
+  unsupported: Studio has no subscription
+
+- id: appointments
+  split: tuning
+  topic: no answer
+  ask: let customers book appointments
+  unsupported: Studio has no booking
+
+- id: squarespace
+  split: tuning
+  topic: no answer
+  ask: import from Squarespace
+  unsupported: the articles only cover moving from WordPress
+
+- id: background-music
+  split: tuning
+  topic: no answer
+  ask: play background music on my site
+  unsupported: no article covers sound
+
+- id: visitors-yesterday
+  split: tuning
+  topic: no answer
+  ask: how many visitors did I get yesterday
+  unsupported: no article covers visitor numbers
+
+- id: forum
+  split: tuning
+  topic: no answer
+  ask: add a forum where visitors talk
+  unsupported: no article covers forums
+
+- id: pdf-to-word
+  split: tuning
+  topic: no answer
+  ask: turn a PDF into a Word document
+  unsupported: nothing to do with Studio
+
+- id: phone-battery
+  split: tuning
+  topic: no answer
+  ask: my phone battery runs out too fast
+  unsupported: nothing to do with Studio
+
+- id: tax-return
+  split: tuning
+  topic: no answer
+  ask: when is my tax return due
   unsupported: nothing to do with Studio

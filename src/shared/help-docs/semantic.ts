@@ -13,6 +13,7 @@ import { sha256Hex } from '../sha256';
 import { readSafetensors } from '../help-search/shimmer/safetensors';
 import { loadShimmerScorer, type ShimmerScorer } from '../help-search/shimmer/scorer';
 import { helpPartsDigest, type HelpManifest, type HelpOpened, type HelpPackedFile } from './package';
+import type { HelpCatalogue } from './types';
 
 /** The file each piece is written to, relative to the Help folder. */
 export const HELP_SEMANTIC_FILES = {
@@ -51,7 +52,7 @@ export interface HelpSemanticManifest {
 }
 
 /** Reads one file of a package as bytes, or null when it isn't there. It may throw when the file can't be read. */
-type HelpAssetReader = (file: string) => Promise<Uint8Array | null>;
+export type HelpAssetReader = (file: string) => Promise<Uint8Array | null>;
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -83,11 +84,16 @@ function entryProblems(manifest: HelpManifest): string[] {
 
 /**
  * A scorer over the semantic data in `assets`, when it is exactly what `manifest` describes: each file's bytes, the
- * model, the number of tokens, sections and postings, and postings compiled from this Help's own words.
- * Data from two compilations, or two models, is refused, naming what differs. The build checks what it made the same
- * way before writing it.
+ * model, the number of tokens, sections and postings, and postings compiled from this Help's own words. The sections
+ * it names must be `catalogue`'s, each in its place, so a score can never be given to another section. Data from two
+ * compilations, or two models, is refused, naming what differs. The build checks what it made the same way before
+ * writing it.
  */
-export function loadHelpSemantic(manifest: HelpManifest, assets: Record<HelpSemanticPart, Uint8Array>): HelpOpened<ShimmerScorer> {
+export function loadHelpSemantic(
+  manifest: HelpManifest,
+  catalogue: HelpCatalogue,
+  assets: Record<HelpSemanticPart, Uint8Array>
+): HelpOpened<ShimmerScorer> {
   const refuse = (...problems: string[]): HelpOpened<ShimmerScorer> => ({ status: 'unavailable', problems });
   const described = entryProblems(manifest);
   if (described.length) return refuse(...described);
@@ -131,14 +137,29 @@ export function loadHelpSemantic(manifest: HelpManifest, assets: Record<HelpSema
     ).flatMap(([what, named, actual]) =>
       named === actual ? [] : `the semantic data's ${what} is ${actual}, but manifest.json names ${String(named)}`
     );
+    const at = catalogue.sections.findIndex((section, i) => section.ref !== scorer.sections[i]);
+    if (at >= 0 || catalogue.sections.length !== scorer.sections.length) {
+      const place = at < 0 ? catalogue.sections.length : at;
+      const name = (ref: string | undefined) => ref ?? 'nothing';
+      differs.push(
+        `the semantic data's section ${place + 1} is ${name(scorer.sections[place])}, but the catalogue has ${name(catalogue.sections[place]?.ref)}`
+      );
+    }
     return differs.length ? refuse(...differs) : { status: 'ok', value: scorer };
   } catch (err) {
     return refuse(`the semantic data can't be used: ${message(err)}`);
   }
 }
 
-/** The semantic data of the package `manifest` describes, read with `read` and checked as `loadHelpSemantic` checks it. */
-export async function openHelpSemantic(manifest: HelpManifest, read: HelpAssetReader): Promise<HelpOpened<ShimmerScorer>> {
+/**
+ * The semantic data of the package `manifest` and `catalogue` came from, read with `read` and checked as
+ * `loadHelpSemantic` checks it.
+ */
+export async function openHelpSemantic(
+  manifest: HelpManifest,
+  catalogue: HelpCatalogue,
+  read: HelpAssetReader
+): Promise<HelpOpened<ShimmerScorer>> {
   const described = entryProblems(manifest);
   if (described.length) return { status: 'unavailable', problems: described };
   const problems: string[] = [];
@@ -156,5 +177,5 @@ export async function openHelpSemantic(manifest: HelpManifest, read: HelpAssetRe
     })
   );
   if (problems.length) return { status: 'unavailable', problems: problems.sort() };
-  return loadHelpSemantic(manifest, assets as Record<HelpSemanticPart, Uint8Array>);
+  return loadHelpSemantic(manifest, catalogue, assets as Record<HelpSemanticPart, Uint8Array>);
 }

@@ -39,6 +39,13 @@ export interface ShimmerHit {
   /** The section reference the postings were compiled with. */
   ref: string;
   score: number;
+  /**
+   * How much of what was asked the section holds, as shares of the query's own weights: `coverage` counts each token
+   * it has at all, so a word no section knows lowers every hit's, and `strength` each by its weight there (the score
+   * over the same total). Neither depends on the other sections, so a floor on them means the same in any corpus.
+   */
+  coverage: number;
+  strength: number;
 }
 
 export interface ShimmerScorer {
@@ -153,13 +160,21 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
       const { offsets, sectionIds, weights, sections } = use();
       const { ids, values } = encodeQuery(text);
       const scores = new Float64Array(sections.length);
+      const covered = new Float64Array(sections.length);
+      let total = 0;
       for (let i = 0; i < ids.length; i++) {
-        for (let k = offsets[ids[i]]; k < offsets[ids[i] + 1]; k++) scores[sectionIds[k]] += values[i] * weights[k];
+        total += values[i];
+        for (let k = offsets[ids[i]]; k < offsets[ids[i] + 1]; k++) {
+          scores[sectionIds[k]] += values[i] * weights[k];
+          covered[sectionIds[k]] += values[i];
+        }
       }
       const hits: number[] = [];
       for (let s = 0; s < scores.length; s++) if (scores[s] > 0) hits.push(s);
       hits.sort((a, b) => scores[b] - scores[a] || a - b);
-      return hits.slice(0, limit).map((s) => ({ ref: sections[s], score: scores[s] }));
+      return hits
+        .slice(0, limit)
+        .map((s) => ({ ref: sections[s], score: scores[s], coverage: covered[s] / total, strength: scores[s] / total }));
     },
     release() {
       loaded = null;

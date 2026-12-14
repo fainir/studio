@@ -2,7 +2,7 @@
   "ranking": "keyword",
   "inputs": {
     "articles": "6fa496451e8a9c5cf22499115984cfe10d5af52dfa0d0ccdac225b5883ff73ea",
-    "questions": "1b286a1abde0f77d694f9a9a4821c1bf093e1a185326b9d2d02ada04e04fa099"
+    "questions": "eb63803914246a95ae4242e761dace8083d31ade571f886db9e3357491129a62"
   },
   "heldOut": {
     "answerable": 32,
@@ -100,6 +100,21 @@
       "importing.wordpress#pictures",
       "sample.backups"
     ],
+    "site-untouched": [],
+    "where-to-download": [
+      "sample.posts#imported",
+      "importing.wordpress#existing-project",
+      "importing.wordpress#connected-source",
+      "sample.design#old-look"
+    ],
+    "check-first": [],
+    "sql-gz-file": [
+      "importing.wordpress#file-types"
+    ],
+    "duplicator-name": [
+      "importing.wordpress#file-types",
+      "importing.wordpress#pictures"
+    ],
     "saved-versions-label": [
       "history.versions#saved-versions",
       "history.versions",
@@ -144,6 +159,15 @@
       "sample.design#switch-theme",
       "sample.publishing#domain"
     ],
+    "restore-and-chat": [],
+    "same-prompt-twice": [],
+    "save-version-label": [
+      "history.versions#saved-versions",
+      "history.versions",
+      "sample.exporting#move-project",
+      "sample.backups#back-up",
+      "sample.backups#git"
+    ],
     "schedule-post": [],
     "own-domain": [
       "sample.publishing#domain"
@@ -164,6 +188,30 @@
       "sample.pages#navigation"
     ],
     "contact-email": [],
+    "old-look": [],
+    "junk-messages": [],
+    "slow-pictures": [],
+    "closed-suddenly": [],
+    "github-repo": [],
+    "colleague": [],
+    "take-down": [],
+    "google-result": [
+      "sample.search-engines#title-description",
+      "sample.design#colors",
+      "sample.media",
+      "sample.posts"
+    ],
+    "company-typeface": [
+      "sample.publishing#domain"
+    ],
+    "landing-page": [
+      "sample.sharing#live-session"
+    ],
+    "same-banner": [],
+    "screenshot": [],
+    "go-live-name": [
+      "sample.publishing"
+    ],
     "empty": [],
     "only-joining-words": [],
     "only-punctuation": [],
@@ -179,6 +227,17 @@
     ],
     "merge-projects": [],
     "newsletter": [],
-    "weather": []
+    "weather": [],
+    "banana-bread": [],
+    "football": [],
+    "refund": [],
+    "appointments": [],
+    "squarespace": [],
+    "background-music": [],
+    "visitors-yesterday": [],
+    "forum": [],
+    "pdf-to-word": [],
+    "phone-battery": [],
+    "tax-return": []
   }
 }

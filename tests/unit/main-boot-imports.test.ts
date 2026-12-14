@@ -32,6 +32,7 @@ describe('what the main process evaluates before its window', () => {
       'src/main/help/engine.ts',
       'src/main/thread-tasks/help-search.ts',
       'src/shared/help-docs/search.ts',
+      'src/shared/help-docs/hybrid.ts',
       'src/shared/help-docs/tokenize.ts',
       'src/shared/help-docs/bundle.ts',
       'src/shared/help-docs/corpus.ts',

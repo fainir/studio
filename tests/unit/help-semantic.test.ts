@@ -16,13 +16,13 @@ import { readHelpCorpus } from '@shared/help-docs/corpus';
 import { HELP_MANIFEST_FILE, helpPartsDigest, type HelpManifest } from '@shared/help-docs/package';
 import { searchHelp } from '@shared/help-docs/search';
 import { HELP_SEMANTIC_FILES, loadHelpSemantic, openHelpSemantic, type HelpSemanticPart } from '@shared/help-docs/semantic';
-import { readSafetensors } from '@shared/help-search/shimmer/safetensors';
+import { float32Values, readSafetensors, uint32Values } from '@shared/help-search/shimmer/safetensors';
 import { sha256Hex } from '@shared/sha256';
 import { openHelp, openHelpContent } from '../../src/main/help/resources';
 import { openInstalledHelpSemantic } from '../../src/main/help/semantic';
 import { buildHelp, helpCataloguePlugin, HelpSemanticBuildError, type HelpBuild } from '../../scripts/help-build';
 import { helpSectionsDigest, helpSemanticSections } from '../../scripts/help-semantic';
-import { SHIMMER_ASSETS } from '../../scripts/help-search/shimmer-encoder';
+import { SHIMMER_ASSETS, writeSafetensors } from '../../scripts/help-search/shimmer-encoder';
 
 const REPO = join(__dirname, '..', '..');
 const REAL = join(REPO, 'documentation');
@@ -98,13 +98,16 @@ const assetsOf = (b: HelpBuild) =>
   >;
 
 const scorerOf = (b: HelpBuild) => {
-  const opened = loadHelpSemantic(b.manifest, assetsOf(b));
+  const opened = loadHelpSemantic(b.manifest, b.bundle.catalogue, assetsOf(b));
   if (opened.status !== 'ok') throw new Error(opened.problems.join('\n'));
   return opened.value;
 };
 
-const refusal = (manifest: HelpManifest, assets: Record<HelpSemanticPart, Uint8Array>): string => {
-  const opened = loadHelpSemantic(manifest, assets);
+/** The fixture articles' sections, which no edit a test makes adds to or removes from. */
+const CATALOGUE = buildHelp(source(), '1.2.3').bundle.catalogue;
+
+const refusal = (manifest: HelpManifest, assets: Record<HelpSemanticPart, Uint8Array>, catalogue = CATALOGUE): string => {
+  const opened = loadHelpSemantic(manifest, catalogue, assets);
   return opened.status === 'ok' ? 'accepted' : opened.problems.join('\n');
 };
 
@@ -387,6 +390,35 @@ describe('inputs that do not belong together', () => {
     );
   });
 
+  it('refuses postings whose sections are not the catalogue’s, each in its place', () => {
+    const a = buildHelp(source(), '1.2.3');
+    const { sections } = a.bundle.catalogue;
+    // Two references swapped, under a manifest that names the file as it now is: every digest and count still holds,
+    // and each of the two would be found by the other's words.
+    const { metadata, tensors } = readSafetensors(assetsOf(a).postings, 'postings');
+    const swapped = JSON.parse(metadata.sections) as string[];
+    const [i, j] = ['importing.wordpress#new-project', 'media.pictures#crop'].map((ref) => swapped.indexOf(ref));
+    [swapped[i], swapped[j]] = [swapped[j], swapped[i]];
+    const u32 = (name: string) => ({ name, dtype: 'U32' as const, values: uint32Values(tensors.get(name)!, name) });
+    const postings = writeSafetensors({ ...metadata, sections: JSON.stringify(swapped) }, [
+      u32('offsets'),
+      u32('section_ids'),
+      { name: 'weights', dtype: 'F32', values: float32Values(tensors.get('weights')!) }
+    ]);
+    const { semantic } = a.manifest;
+    const files = { ...semantic.files, postings: { ...semantic.files.postings, sha256: sha256Hex(postings), bytes: postings.byteLength } };
+    expect(refusal({ ...a.manifest, semantic: { ...semantic, files } }, { ...assetsOf(a), postings })).toBe(
+      `the semantic data's section ${Math.min(i, j) + 1} is media.pictures#crop, but the catalogue has importing.wordpress#new-project`
+    );
+    const last = sections[sections.length - 1].ref;
+    expect(refusal(a.manifest, assetsOf(a), { sections: sections.slice(0, -1) })).toBe(
+      `the semantic data's section ${sections.length} is ${last}, but the catalogue has nothing`
+    );
+    expect(refusal(a.manifest, assetsOf(a), { sections: [...sections, { ...sections[0], ref: 'new.article' }] })).toBe(
+      `the semantic data's section ${sections.length + 1} is nothing, but the catalogue has new.article`
+    );
+  });
+
   it('refuses query data from another configuration of the same model', () => {
     const root = source();
     const a = buildHelp(root, '1.2.3');
@@ -490,7 +522,7 @@ describe('Help without its semantic data', () => {
 
   it('reports a file that can’t be read, with the reason', async () => {
     const { manifest } = buildHelp(source(), '1.2.3');
-    const opened = await openHelpSemantic(manifest, async () => {
+    const opened = await openHelpSemantic(manifest, CATALOGUE, async () => {
       throw new Error('EIO');
     });
     expect(opened).toEqual({ status: 'unavailable', problems: PARTS.map((p) => `${HELP_SEMANTIC_FILES[p]} can't be read (EIO)`).sort() });
@@ -510,7 +542,12 @@ describe('where the semantic data never goes', () => {
         /(?:from|import|import\()\s*['"][^'"]*(?:semantic|shimmer|help-build)[^'"]*['"]/.test(readFileSync(join(REPO, f), 'utf8')) &&
         SEMANTIC.test(readFileSync(join(REPO, f), 'utf8'))
     );
-    expect(importing.sort()).toEqual(['src/main/help/semantic.ts', 'src/shared/help-docs/package.ts', 'src/shared/help-docs/semantic.ts']);
+    expect(importing.sort()).toEqual([
+      'src/main/help/engine.ts',
+      'src/main/help/semantic.ts',
+      'src/shared/help-docs/package.ts',
+      'src/shared/help-docs/semantic.ts'
+    ]);
     // package.ts, which every reader loads, names only its types.
     expect(readFileSync(join(REPO, 'src/shared/help-docs/package.ts'), 'utf8')).toMatch(
       /^import type \{ HelpSemanticManifest \} from '\.\/semantic';$/m

@@ -5,7 +5,7 @@
  * at 0, the stand-in's at 1.
  */
 import { parentPort, workerData } from 'node:worker_threads';
-import { createHelpSearchTask, loadKeywordEngine } from '../../../src/main/help/engine';
+import { createHelpSearchTask, loadHelpEngine } from '../../../src/main/help/engine';
 import type { ThreadTask } from '../../../src/main/thread-protocol';
 import { serveTasks, silenceOutput } from '../../../src/main/thread-service';
 
@@ -13,7 +13,7 @@ const counts = new Int32Array((workerData as { counts: SharedArrayBuffer }).coun
 
 const task = createHelpSearchTask(async (resources) => {
   Atomics.add(counts, 0, 1);
-  const keyword = await loadKeywordEngine(resources);
+  const keyword = await loadHelpEngine(resources);
   Atomics.add(counts, 1, 1);
   return keyword;
 }) as ThreadTask<unknown, unknown>;

@@ -1,7 +1,8 @@
 /**
  * The Help relevance set (#5786, docs/help-search-relevance.md): the scoring fails rankings that are wrong in the ways
- * that matter, the questions and sample articles are big and varied enough to tell rankings apart, and keyword search
- * passes the questions it must. The full report, and the comparison with the baseline, is `npm run help:relevance`.
+ * that matter, the questions and sample articles are big and varied enough to tell rankings apart, keyword search and
+ * the hybrid ranking the app uses (#5808) each pass the questions they must, and the hybrid one earns the model's cost.
+ * The full report, and the comparison with the baseline, is `npm run help:relevance`.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +30,8 @@ import {
 const set = loadRelevanceSet();
 const sections = set.bundle.catalogue.sections.map((s) => s.ref);
 const known = new Set(sections);
-const keyword = await measure(set, await RANKINGS.keyword(set.bundle));
+const keyword = await measure(set, await RANKINGS.keyword(set));
+const hybrid = await measure(set, await RANKINGS.hybrid(set));
 const heldOut = set.questions.filter((q) => q.split === 'held-out');
 
 const question = (over: Partial<Question>): Question => ({ id: 'test', split: 'held-out', topic: 'wordpress', ask: 'test', ...over });
@@ -243,12 +245,43 @@ describe('the questions and sample articles', () => {
   });
 });
 
-describe('keyword search', () => {
+describe.each([
+  ['keyword search', keyword],
+  ['the hybrid ranking', hybrid]
+])('%s', (_, results) => {
   it('passes the WordPress and history questions it must, and finds nothing for no words', () => {
-    expect(keyword.filter((r) => r.failure).map((r) => `${r.question.ask}: ${r.failure}, found ${r.order.join(', ')}`)).toEqual([]);
-    const must = (topic: string) => keyword.filter((r) => r.question.mustPass && r.question.topic === topic).length;
+    expect(results.filter((r) => r.failure).map((r) => `${r.question.ask}: ${r.failure}, found ${r.order.join(', ')}`)).toEqual([]);
+    const must = (topic: string) => results.filter((r) => r.question.mustPass && r.question.topic === topic).length;
     expect(must('wordpress')).toBeGreaterThanOrEqual(3);
     expect(must('history')).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('what searching by meaning adds', () => {
+  const of = (results: typeof keyword, split: string) => summarize(results.filter((r) => r.question.split === split));
+
+  it('finds many more held-out answers than keyword search, and loses none it found', () => {
+    const before = of(keyword, 'held-out');
+    const after = of(hybrid, 'held-out');
+    // 10 and 27 of 32 when it was added: well clear of chance, and of the next article edit.
+    expect(after.found - before.found).toBeGreaterThanOrEqual(10);
+    expect(after.firstHits[0]).toBeGreaterThan(before.firstHits[0]);
+    const lost = hybrid.filter((r, i) => r.missed.length > keyword[i].missed.length);
+    expect(lost.map((r) => r.question.id)).toEqual([]);
+    const blog = hybrid.find((r) => r.question.ask === 'bring across my old blog')!;
+    expect(blog.missed).toEqual([]);
+  });
+
+  it('keeps every name typed exactly where keyword search puts it', () => {
+    const places = (results: typeof keyword) =>
+      results.filter((r) => r.question.split === 'exact').map((r) => [r.question.ask, r.firstHit] as const);
+    expect(places(hybrid)).toEqual(places(keyword));
+  });
+
+  it('finds nothing for questions about something else entirely', () => {
+    const asks = ['weather in Cape Town tomorrow', 'recipe for banana bread', 'who won the football last night'];
+    const other = hybrid.filter((r) => asks.includes(r.question.ask));
+    expect(other.map((r) => r.order)).toEqual([[], [], []]);
   });
 });
 
