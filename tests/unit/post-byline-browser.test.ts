@@ -458,7 +458,10 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     await byline().press('Tab');
     await expect.poll(() => byline().getAttribute('aria-invalid')).toBe('true');
     expect(await note.innerText()).toBe('“Jade Ash” is not in the byline yet. Choose how to credit it from the list, or clear the field.');
-    expect(await unsaved()).toEqual({ drafting: 1, refusal: '“Jade Ash” is not in the byline yet. Choose how to credit it from the list, or clear the field.' });
+    expect(await unsaved()).toEqual({
+      drafting: 1,
+      refusal: '“Jade Ash” is not in the byline yet. Choose how to credit it from the list, or clear the field.'
+    });
     expect(await credits()).toBeNull();
     // The writer counts the post as not saved.
     await expect.poll(() => page.locator('[data-problem="field"]').count()).toBe(1);
@@ -473,7 +476,8 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     // A co-author's partial search left with a click elsewhere: no author is credited or added for it.
     const authors = Object.keys(await so((s) => s.authors())).sort();
     await byline().fill('Ana');
-    await page.locator('.post-byline .field-hint, .post-byline label').first().click();
+    await page.getByRole('textbox', { name: 'Address', exact: true }).click();
+    expect(await byline().evaluate((el) => el === document.activeElement)).toBe(false);
     await expect.poll(() => byline().getAttribute('aria-invalid')).toBe('true');
     expect(await note.innerText()).toContain('“Ana” is not in the byline yet.');
     expect(await credits()).toEqual([{ credit: 'Jade Ash' }]);

@@ -5,6 +5,7 @@ import { creditKey, creditTextProblem, HOST_AUTHOR_CREDITS, isProfileCredit, new
 import type { EditOperation } from '@shared/ops';
 import type { Collection, EntryAuthorCredit, EntryDoc, ProjectState } from '@shared/types';
 import { isImeComposing } from '../lib/ime';
+import { usePanelReveal } from '../lib/hideable';
 import { retainRefused, trackApply } from '../lib/pending';
 import {
   addCreditProblem,
@@ -93,6 +94,9 @@ export function PostByline({
   const [defaultPick, setDefaultPick] = useState<string | null>(null);
   /** Whether the combobox has focus: a name typed there and left is not a credit until it is chosen (#5747). */
   const [focused, setFocused] = useState(false);
+  /** The name a choice on its way is crediting, as typed: not held while it saves (#5747). */
+  const [sending, setSending] = useState<string | null>(null);
+  const reveal = usePanelReveal();
   const input = useRef<HTMLInputElement>(null);
   const busyNow = useRef(false);
   /** The name a rename on its way is renaming. */
@@ -215,15 +219,19 @@ export function PostByline({
   // marked as holding it, so the writer counts the post as not saved (Publish and Add to next publish wait) and the
   // export's refusal leads back here. Nothing is chosen for it: a partial search never becomes an author or a credit.
   const draftKey = `byline:${id}`;
-  const pendingText = disabled ? '' : typed;
-  const held = !!pendingText && !focused && !busy;
-  const heldNote = held ? `“${pendingText}” is not in the byline yet. Choose how to credit it from the list, or clear the field.` : null;
-  useEffect(() => markDraft(draftKey, !!pendingText), [draftKey, pendingText]);
+  const held = !!typed && !focused && sending !== query;
+  const heldNote = held ? `“${typed}” is not in the byline yet. Choose how to credit it from the list, or clear the field.` : null;
+  useEffect(() => markDraft(draftKey, !!typed), [draftKey, typed]);
   useEffect(() => {
     const el = input.current;
-    if (heldNote && el) retainRefused(draftKey, heldNote, revealable(el, null, draftKey));
+    // Gone back to from the toolbar or an export's refusal, with the details shown first when they are put away.
+    if (heldNote && el) retainRefused(draftKey, heldNote, revealable(el, reveal, draftKey));
     else retainRefused(draftKey, null);
-  }, [draftKey, heldNote]);
+  }, [draftKey, heldNote, reveal]);
+  // A post that takes no change here keeps nothing typed for its byline: the field can no longer be chosen from.
+  useEffect(() => {
+    if (disabled) setQuery('');
+  }, [disabled]);
   useEffect(
     () => () => {
       retainRefused(draftKey, null);
@@ -254,6 +262,7 @@ export function PostByline({
       credit = { authorId: made };
       also = [{ type: 'author.create', authorId: made, name: o.text } as EditOperation];
     } else credit = { credit: o.text };
+    setSending(queryAt);
     const ok = await change(
       (now) => {
         const problem = addCreditProblem(now, credit, authors);
@@ -266,7 +275,10 @@ export function PostByline({
     if (ok) {
       setQuery((q) => (q === queryAt ? '' : q));
       setActive(0);
+      // Saved: nothing typed is left unsaved, told now rather than once the field is drawn again (a save waiting on it).
+      if (input.current?.value === queryAt) markDraft(draftKey, false);
     }
+    setSending(null);
   };
 
   const keys = (e: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -560,8 +572,6 @@ export function PostByline({
               onBlur={() => {
                 setFocused(false);
                 setOpen(false);
-                // Left holding a name not chosen: what its blur came from (Add to next publish) stops.
-                if (pendingText && !busyNow.current) refused();
               }}
               onKeyDown={keys}
             />
