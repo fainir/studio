@@ -847,7 +847,9 @@ describe('reading a folder of Markdown posts', () => {
         '---js\nconst undefined = true;\nconst draft = undefined;\nconst Date = class {};\nconst date = new Date("2024-01-01");\nconst publishDate = new globalThis.Date("2024-01-01oops");\n---\n'
       ).unreadable
     ).toEqual(expect.arrayContaining(['draft', 'date', 'publishdate']));
-    for (const text of ['2024-01-01oops', 'January 1, 2099'])
+    for (const text of ['2026-12-15T00:30:00+14:00', '2026-12-13T23:30:00-12:00'])
+      expect(readFrontmatter(`---js\nconst publishDate = new Date("${text}");\n---\n`).data, text).toEqual({ publishdate: text });
+    for (const text of ['2024-01-01oops', '2099-02-30', '2099-02-30T10:00:00Z', 'January 1, 2099'])
       expect(readFrontmatter(`---js\nconst publishDate = new Date("${text}");\n---\n`).unreadable, text).toEqual(['publishdate']);
     expect(
       readFrontmatter('---js\nimport { flag as undefined } from "./settings.js";\nconst draft = undefined;\n---\n').unreadable
@@ -6927,7 +6929,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     ]);
   });
 
-  it('compares calendar days with this computer’s today, whichever setting or name gives the day', async () => {
+  it('compares dates alone with this computer’s today, whichever setting or name gives the day', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date(2027, 7, 14, 0, 30));
@@ -6955,7 +6957,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
         ['named', true, scheduled],
         ['Redated', false, undefined],
-        ['Tonight', false, undefined],
+        ['Tonight', true, 'it was scheduled for 2027-08-14 at 23:00 (UTC-07:00), not yet published'],
         ['Dated ahead', true, scheduled],
         ['Published ahead', true, scheduled],
         ['No date', true, scheduled],
@@ -6965,7 +6967,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
         ['Written', true, 'it was scheduled for 2999-10-15, not yet published'],
         ['First', false, undefined],
         ['After', false, undefined],
-        ['Stamp', true, expect.stringMatching(/^it was scheduled for 2027-08-1[56], not yet published$/)]
+        ['Stamp', true, 'it was scheduled for 2027-08-15 at 10:00 (UTC), not yet published']
       ]);
       const { plan, after } = commit(site(), source);
       expect(postImportPreview('r1', plan).posts[0]).toMatchObject({ draft: true, draftReason: scheduled });
@@ -6975,6 +6977,189 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       });
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('holds a post until the moment its publication time names, not only the day (#5999)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // 08:03 on 14 December 2026 at UTC+02:00, whatever this computer's own zone.
+      vi.setSystemTime(Date.parse('2026-12-14T06:03:00Z'));
+      const at = (title: string, publishDate: string) =>
+        post(`title: ${title}\ndate: 2026-12-10\npublishDate: ${publishDate}`, `MARKER-${title}`);
+      const source = await readMarkdownFolder(
+        mdFolder({
+          'hugo.toml': 'title = "Site"\n',
+          'content/posts/a-morning.md': at('Morning', '2026-12-14T06:00:00+02:00'),
+          'content/posts/b-evening.md': at('Evening', '2026-12-14T21:00:00+02:00'),
+          'content/posts/c.md': at('Tomorrow', '2026-12-15T06:00:00+02:00'),
+          // Its day is yesterday where it was written, and its moment still to come.
+          'content/posts/d.md': at('West', '2026-12-13T23:00:00-11:00'),
+          // Its moment has come, though its time of day is later than it is here.
+          'content/posts/e.md': at('East', '2026-12-14T19:00:00+14:00'),
+          'content/posts/f.md': at('Now', '2026-12-14T06:03:00Z'),
+          'content/posts/g.md': at('Minute', '2026-12-14T06:04:00Z'),
+          'content/posts/h.md': at('Written', 'Mon, 14 Dec 2026 9:00 PM EST'),
+          'content/posts/i.md': at('Written past', 'Mon, 14 Dec 2026 12:30 AM -0500'),
+          'content/posts/j.md': '+++\ntitle = "Toml"\ndate = 2026-12-14T21:00:00+02:00\n+++\nText'
+        }),
+        {}
+      );
+      const held = (when: string) => `it was scheduled for ${when}, not yet published`;
+      expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
+        ['Morning', false, undefined],
+        ['Evening', true, held('2026-12-14 at 21:00 (UTC+02:00)')],
+        ['Tomorrow', true, held('2026-12-15 at 06:00 (UTC+02:00)')],
+        ['West', true, held('2026-12-13 at 23:00 (UTC-11:00)')],
+        ['East', false, undefined],
+        ['Now', false, undefined],
+        ['Minute', true, held('2026-12-14 at 06:04 (UTC)')],
+        ['Written', true, held('2026-12-14 at 21:00 (EST)')],
+        ['Written past', false, undefined],
+        ['Toml', true, held('2026-12-14 at 21:00 (UTC+02:00)')]
+      ]);
+      // The review shows the time, and the website, its feed and its sitemap leave the post out.
+      const { plan, after } = commit(site(), source);
+      expect(postImportPreview('r', plan).posts.find((p) => p.title === 'Evening')).toMatchObject({
+        draft: true,
+        draftReason: held('2026-12-14 at 21:00 (UTC+02:00)')
+      });
+      const live = publishedState({ ...after, site: { ...after.site, baseUrl: 'https://example.com' } });
+      const out = [generateRssFeed(live), generateSitemap(live), JSON.stringify(listedDocuments(live))].map((t) => t ?? '');
+      expect(out[0]).toContain('MARKER-Morning');
+      expect(out[0]).not.toContain('MARKER-Evening');
+      for (const t of out.slice(1)) expect([/morning/i.test(t), /evening/i.test(t)]).toEqual([true, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('decides a timed post by its moment on both sides of midnight, in any computer’s zone (#5999)', async () => {
+    const zone = process.env.TZ;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const reasons = async (tz: string, now: string, settings: string[]) => {
+        process.env.TZ = tz;
+        vi.setSystemTime(Date.parse(now));
+        const files = settings.map((s, i) => [`p${String(i).padStart(2, '0')}.md`, post(`title: P${i}\n${s}`)]);
+        const source = await readMarkdownFolder(mdFolder(Object.fromEntries(files)), {});
+        return source.posts.map((p) => [p.date, p.draft ? p.draftReason : 'public']);
+      };
+      const held = (when: string) => `it was scheduled for ${when}, not yet published`;
+      for (const tz of ['UTC', 'America/Los_Angeles', 'Pacific/Auckland'])
+        expect(
+          await reasons(tz, '2026-12-14T11:00:00Z', [
+            // Tomorrow where it was written, and already due: the only date it gives.
+            'publishDate: 2026-12-15T00:30:00+14:00',
+            'publishDate: 2026-12-15T01:30:00+14:00',
+            // Yesterday where it was written, and not yet due.
+            'publishDate: 2026-12-13T23:30:00-12:00',
+            'publishDate: 2026-12-13T22:30:00-12:00',
+            // A time that can't be read, while its day may not be over.
+            'publishDate: 2026-12-14T21h',
+            'publishDate: 2026-12-11T21h'
+          ]),
+          tz
+        ).toEqual([
+          ['2026-12-15', 'public'],
+          ['2026-12-15', held('2026-12-15 at 01:30 (UTC+14:00)')],
+          ['2026-12-13', held('2026-12-13 at 23:30 (UTC-12:00)')],
+          ['2026-12-13', 'public'],
+          ['2026-12-14', held('“2026-12-14T21h”')],
+          ['2026-12-11', 'public']
+        ]);
+      // What a time is written with each counts: its offset's minutes, its seconds, its zone's name, the day's end.
+      expect(
+        await reasons('UTC', '2026-12-14T12:00:00Z', [
+          'publishDate: 2026-12-14T17:29:00+05:30',
+          'publishDate: 2026-12-14T17:31:00+05:30',
+          'publishDate: 2026-12-14T12:00:01Z',
+          'publishDate: 14 Dec 2026 7:30 AM EST',
+          'publishDate: 14 Dec 2026  6:30 AM  EST',
+          'publishDate: 2026-12-14 14:00:00 GMT+02:00',
+          'publishDate: 2026-12-14 14:01:00 GMT+0200',
+          'publishDate: 2026-12-14T24:00:00+14:00',
+          'publishDate: 2026-12-14T24:00:00+02:00',
+          'publishDate: 2026-12-14T11:00:00Z[Europe/London]',
+          // A zone's name alone gives no offset to read.
+          "publishDate: '2026-12-14T10:00:00[America/Los_Angeles]'",
+          // The first publication setting decides, though the next one dates the post.
+          'publishDate: 2026-12-14T04:00:00Z\npubdate: 2026-12-14T21:00:00Z'
+        ])
+      ).toEqual([
+        ['2026-12-14', 'public'],
+        ['2026-12-14', held('2026-12-14 at 17:31 (UTC+05:30)')],
+        ['2026-12-14', held('2026-12-14 at 12:00:01 (UTC)')],
+        ['2026-12-14', held('2026-12-14 at 07:30 (EST)')],
+        ['2026-12-14', 'public'],
+        ['2026-12-14', 'public'],
+        ['2026-12-14', held('2026-12-14 at 14:01 (UTC+02:00)')],
+        ['2026-12-14', 'public'],
+        ['2026-12-14', held('2026-12-14 at 24:00 (UTC+02:00)')],
+        ['2026-12-14', 'public'],
+        ['2026-12-14', held('“2026-12-14T10:00:00[America/Los_Angeles]”')],
+        ['2026-12-14', 'public']
+      ]);
+      // A time that can't be read holds its post until 48 hours after its day starts in UTC, past any offset.
+      const unread = ['publishDate: 2026-12-13T21h', 'publishDate: 2026-12-13T24:00:00-23:59'];
+      expect(await reasons('UTC', '2026-12-14T23:58:59Z', unread)).toEqual([
+        ['2026-12-13', held('“2026-12-13T21h”')],
+        ['2026-12-13', held('2026-12-13 at 24:00 (UTC-23:59)')]
+      ]);
+      expect(await reasons('UTC', '2026-12-15T00:00:00Z', unread)).toEqual([
+        ['2026-12-13', 'public'],
+        ['2026-12-13', 'public']
+      ]);
+      // A date written out, its time one this can't read, holds a post its file's name would date and publish.
+      const named = async (now: string, date: string, file = '2026-12-10-post.md') => {
+        vi.setSystemTime(Date.parse(now));
+        const source = await readMarkdownFolder(mdFolder({ [file]: post(`title: Named\ndate: ${date}`) }), {});
+        return [source.posts[0].date, source.posts[0].draft ? source.posts[0].draftReason : 'public'];
+      };
+      expect(await named('2026-12-14T21:30:00Z', '14 Dec 2026 24:00 +02:00')).toEqual([
+        '2026-12-14',
+        held('2026-12-14 at 24:00 (UTC+02:00)')
+      ]);
+      expect(await named('2026-12-14T18:30:00Z', '14 Dec 2026 21:00 +02')).toEqual(['2026-12-14', held('2026-12-14 at 21:00 (UTC+02:00)')]);
+      expect(await named('2026-12-14T19:00:00Z', '14 Dec 2026 21:00 +02')).toEqual(['2026-12-14', 'public']);
+      expect(await named('2026-12-14T18:30:00Z', '14 Dec 2026 21:00 CET')).toEqual(['2026-12-10', held('“14 Dec 2026 21:00 CET”')]);
+      expect(await named('2026-12-16T00:00:00Z', '14 Dec 2026 21:00 CET')).toEqual(['2026-12-10', 'public']);
+      // Nor does a later setting that has come, or a day the date gives that is over, let it out before the other's.
+      expect(await named('2026-12-14T18:30:00Z', '14 Dec 2026 21:00 CET\npublishDate: 2026-12-10')).toEqual([
+        '2026-12-10',
+        held('“14 Dec 2026 21:00 CET”')
+      ]);
+      expect(await named('2026-12-16T13:00:00Z', '13 Dec 2026oops', '2026-12-20-post.md')).toEqual(['2026-12-20', held('2026-12-20')]);
+      expect(await named('2026-12-14T18:30:00Z', '|\n  14 Dec 2026\n  21:00 +02:00')).toEqual([
+        '2026-12-10',
+        expect.stringContaining('14 Dec 2026')
+      ]);
+      // A date alone is this computer's day: already the 15th in Auckland, still the 14th in UTC.
+      for (const [tz, due] of [
+        ['Pacific/Auckland', 'public'],
+        ['UTC', held('2026-12-15')]
+      ])
+        expect(await reasons(tz, '2026-12-14T12:00:00Z', ['date: 2026-12-15']), tz).toEqual([['2026-12-15', due]]);
+      // 01:30 comes twice in New York as the clocks go back: held until the second.
+      const twice = ['date: 2026-11-01 01:30'];
+      expect(await reasons('America/New_York', '2026-11-01T06:00:00Z', twice)).toEqual([['2026-11-01', held('2026-11-01 at 01:30')]]);
+      expect(await reasons('America/New_York', '2026-11-01T06:30:00Z', twice)).toEqual([['2026-11-01', 'public']]);
+      // A time without an offset is UTC to one generator and local to another: held until both have come.
+      const local = ['date: 2026-12-14 10:30', 'date: 2026-12-14 12:30', 'date: 2026-12-14'];
+      expect(await reasons('America/New_York', '2026-12-14T15:00:00Z', local)).toEqual([
+        ['2026-12-14', held('2026-12-14 at 10:30')],
+        ['2026-12-14', held('2026-12-14 at 12:30')],
+        ['2026-12-14', 'public']
+      ]);
+      expect(await reasons('Europe/Athens', '2026-12-14T11:00:00Z', local)).toEqual([
+        ['2026-12-14', 'public'],
+        ['2026-12-14', held('2026-12-14 at 12:30')],
+        ['2026-12-14', 'public']
+      ]);
+    } finally {
+      vi.useRealTimers();
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
     }
   });
 
