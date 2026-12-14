@@ -440,13 +440,18 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     const kept = applyOperations(before, [...many, { type: 'redirect.add', from: '/café/', pageId: about }]).state;
     await show({ ...kept, site: { ...kept.site, baseUrl: 'https://example.test/studio/' } });
     await page.getByRole('searchbox', { name: /Find/ }).fill('https://example.test/studio/caf%C3%A9/');
-    await expect.poll(() => page.locator('[data-from]').count()).toBe(1);
-    expect(await page.locator('[data-from]').getAttribute('data-from')).toBe('/café/');
+    await expect.poll(() => page.locator('[data-from]').first().getAttribute('data-from')).toBe('/café/');
+    expect(await page.locator('[data-from]').count()).toBe(1);
     await page.getByRole('button', { name: 'Add redirect' }).click();
     const from = page.getByRole('form', { name: 'New redirect' }).getByRole('textbox', { name: 'Old address' });
     await from.fill('https://example.test/studio/%C3%A9t%C3%A9/');
     await from.blur();
     expect(await from.inputValue()).toBe('/été/');
+    const form = page.getByRole('form', { name: 'New redirect' });
+    await form.getByRole('combobox', { name: 'Page' }).selectOption(about);
+    await form.getByRole('button', { name: 'Add redirect' }).click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([{ type: 'redirect.add', from: '/été/', pageId: about }]);
   });
 
   it('warns of a destination as it will be kept: a page’s address, or an old one by its own spelling (#5965)', async () => {

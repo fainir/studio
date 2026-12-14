@@ -2507,7 +2507,7 @@ export function planPostImport(
       if (was && was.from !== from) return lose(`some hosts read it and ${was.from}, which has a redirect already, as one address`);
       if (was) {
         const end = endOf(was);
-        if (typeof end.to === 'string' && redirectTargetKey(end.to) === lower(to)) {
+        if (typeof end.to === 'string' && splitRedirectTarget(end.to).path === to) {
           see('existing');
           return null;
         }

@@ -454,6 +454,8 @@ describe('an import of old addresses', () => {
     const on = imported('/été/ /île/\n/île/ /été/', kept);
     expect(on.rows).toEqual([expect.stringMatching(/^\/été\/ already sends visitors on/), '/île/']);
     expect(on.redirects![1]).toEqual({ from: '/île/', custom: true, to: '/été/' });
+    const unfit = imported('/été/ /île/#\n/île/ /été/');
+    expect(unfit.rows).toEqual([expect.stringMatching(/section/), '/île/']);
     const taken = imported('/Au-Port/ /île/\n/île/ /Au-Port/');
     expect(taken.rows).toEqual([expect.stringMatching(/^\/au-port\/ is the address of the page/), '/île/']);
     expect(taken.redirects).toEqual([{ from: '/île/', custom: true, pageId: 'pg_port00001' }]);

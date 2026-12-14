@@ -51,10 +51,10 @@ const LONGEST = 2000;
  * `lines` in the order they go in: the paste's, but one that goes on through an old address later lines add, which no
  * page could have ("/été/"), comes after them, since its address is only kept as that one once it is there
  * (destinationPath). Lines for one old address, in any capitals, stay in the paste's order, so the first that can be
- * added has it. One that names the old address of a line waiting for it says so (`round`): the two come back round to
- * each other, once that address can be added.
+ * added has it. One that names the old address of a line waiting for it comes with that line (`round`): the two come back
+ * round to each other, if that line can be added.
  */
-function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{ l: ImportLine; round: string | null }> {
+function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{ l: ImportLine; round?: ImportLine }> {
   const fromOf = lines.map((l) => (l.problem === undefined ? normalizeOldAddress(oldAddressPath(state.site, l.from)) : null));
   const linesAt = new Map<string, number[]>();
   fromOf.forEach((from, i) => {
@@ -67,7 +67,7 @@ function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{
   const named = lines.map((l) =>
     l.problem === undefined ? oldAddressNamed(splitRedirectTarget(pastedDestination(state.site, l.to)).path) : null
   );
-  const order: Array<{ l: ImportLine; round: string | null }> = [];
+  const order: Array<{ l: ImportLine; round?: ImportLine }> = [];
   const waiting = new Set<number>();
   const placed = new Set<number>();
   // Walked with a list of its own rather than by calling itself: a paste can hold thousands of lines, each on from the last.
@@ -91,19 +91,27 @@ function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{
       open.pop();
       waiting.delete(at);
       placed.add(at);
-      order.push({ l: lines[at], round: there.some((j) => waiting.has(j) && fromOf[j] === old) ? old : null });
+      order.push({ l: lines[at], round: lines[there.find((j) => waiting.has(j) && fromOf[j] === old) ?? -1] });
     }
   }
   return order;
 }
 
-/** Whether the old address `from` can still be added to `state`: nothing refuses it, and none is kept there. */
-function canAdd(state: ProjectState, from: string): boolean {
+/** The operation a line asks for. */
+const lineOp = (state: ProjectState, l: ImportLine): Op<'redirect.add'> => ({
+  type: 'redirect.add',
+  from: oldAddressPath(state.site, l.from),
+  to: pastedDestination(state.site, l.to),
+  ...(l.temporary ? { temporary: true } : {})
+});
+
+/** Whether `state` can have what `l` asks for, whatever there is yet at the old address it goes on through. */
+function canAdd(state: ProjectState, l: ImportLine): boolean {
+  const op = lineOp(state, l);
+  if (!validateOperation(op).ok) return false;
+  const { query, hash } = splitRedirectTarget(op.to!);
   try {
-    redirectAdd(
-      { ...state, site: { ...state.site, redirects: [...(state.site.redirects ?? [])] } },
-      { type: 'redirect.add', from, to: '/' }
-    );
+    redirectAdd({ ...state, site: { ...state.site, redirects: [...(state.site.redirects ?? [])] } }, { ...op, to: `/${query}${hash}` });
     return true;
   } catch {
     return false;
@@ -135,7 +143,7 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
       yield;
       continue;
     }
-    if (round !== null && canAdd(working, round)) {
+    if (round && canAdd(working, round)) {
       const from = normalizeOldAddress(oldAddressPath(state.site, l.from));
       rows.push({
         ...at,
@@ -144,14 +152,12 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
       yield;
       continue;
     }
-    const from = oldAddressPath(state.site, l.from);
-    const to = pastedDestination(state.site, l.to);
-    if (from.length > LONGEST || to.length > LONGEST) {
+    const candidate = lineOp(state, l);
+    if (candidate.from.length > LONGEST || candidate.to!.length > LONGEST) {
       rows.push({ ...at, problem: 'An address on this line is too long.' });
       yield;
       continue;
     }
-    const candidate: Op<'redirect.add'> = { type: 'redirect.add', from, to, ...(l.temporary ? { temporary: true } : {}) };
     const valid = validateOperation(candidate);
     if (!valid.ok) {
       rows.push({ ...at, problem: /most|long|big/i.test(valid.message) ? 'An address on this line is too long.' : valid.message });
