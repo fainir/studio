@@ -204,13 +204,20 @@ const cssOf = (st: object) => {
   return typeof css === 'string' ? css : '';
 };
 
+/** The display keywords a browser applies; any other value (a typo, a variable) it may ignore or resolve unseen. */
+const DISPLAYS = new Set(
+  'none block inline inline-block flex inline-flex grid inline-grid flow-root contents table inline-table list-item table-row table-cell table-caption table-row-group table-header-group table-footer-group table-column table-column-group ruby'.split(
+    ' '
+  )
+);
+
 /**
- * Custom CSS whose effect on whether an element shows the page cannot read: a display that is not a plain keyword (a
- * variable, say), or a visibility that hides it.
+ * Custom CSS whose effect on whether an element shows the page cannot read: a display that is not one plain keyword a
+ * browser applies (a variable, a typo or several values), or a visibility that hides it.
  */
 const opaqueCss = (css: unknown) =>
   typeof css === 'string' &&
-  (/(?:^|[;{\s])display\s*:(?!\s*[a-z-]+\s*(?:!important\s*)?(?:;|}|$))/i.test(css) ||
+  ([...css.matchAll(/(?:^|[;{\s])display\s*:\s*([^;!}]*)/gi)].some((m) => !DISPLAYS.has(m[1].trim().toLowerCase())) ||
     /(?:^|[;{\s])(?:content-)?visibility\s*:/i.test(css));
 
 /** Whether styles hide an element at some size, or could: any visibility setting, or custom CSS that hides it. */
@@ -635,9 +642,11 @@ function readByDesign(state: ProjectState, owner: OwnerRef, nodeId: string, f: P
     for (const [name, schema] of Object.entries(def?.properties ?? {}))
       if (
         !props.has(name) &&
-        ((schema as { conditionalDefaults?: ConditionalDefault[] }).conditionalDefaults ?? []).some(
-          (d) => 'prop' in d.when && props.has(d.when.prop)
-        )
+        // A hand-edited file may hold anything here.
+        [(schema as { conditionalDefaults?: unknown }).conditionalDefaults].flat().some((d) => {
+          const when = (d as Partial<ConditionalDefault> | null)?.when as Record<string, unknown> | undefined;
+          return !!when && typeof when === 'object' && typeof when.prop === 'string' && props.has(when.prop);
+        })
       ) {
         props.add(name);
         grew = true;

@@ -1326,6 +1326,14 @@ describe('headings as the generated site renders them', () => {
     expect(own(s, home)[0].sizesUnsure).toBe(true);
     (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'display: block;' } };
     expect(own(s, home)[0].sizesUnsure).toBeUndefined();
+    // A display a browser ignores leaves the hide behind it in force.
+    (s.pages[home].nodes.n_cq as TextNode).styles = {
+      base: { customCss: 'display: none;' },
+      phone: { customCss: 'display: inlineblock;' }
+    };
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'display: inline-block !important;' } };
+    expect(own(s, home)[0].sizesUnsure).toBeUndefined();
     s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: 'details', children: ['n_cq'] } as GraphNode;
     s.pages[home].rootIds[0] = 'n_details';
     expect(own(s, home)[0]).toMatchObject({ text: 'Narrow', sizesUnsure: true });
@@ -1835,6 +1843,11 @@ describe('page outline rows and fixes', () => {
     const row = pageOutline(s, home).rows.find((r) => r.heading.text === 'Second')!;
     expect(row).toMatchObject({ extraTitle: true, heading: { levelConditions: true } });
     expect(row.fix).toBeUndefined();
+    // Conditional defaults a hand-edited file left malformed are read as following nothing.
+    (def.properties.show as { conditionalDefaults?: unknown }).conditionalDefaults = {};
+    expect(() => pageOutline(s, home)).not.toThrow();
+    (def.properties.show as { conditionalDefaults?: unknown }).conditionalDefaults = [{ value: true }, null];
+    expect(() => pageOutline(s, home)).not.toThrow();
   });
 
   it('keys each row apart, even headings a list shows through one nested placement', () => {
