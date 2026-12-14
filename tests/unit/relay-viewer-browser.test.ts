@@ -641,6 +641,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await notes.list();
       // The way to it is marked and said, and nothing was sent for it.
       expect(await s.tab.getAttribute('#notes-button', 'data-attention')).toBe('true');
+      expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBe('true');
       expect(await s.tab.getAttribute('#notes-button', 'aria-label')).toBe('Notes, with the note you were writing');
       expect(s.host.has('rpc:request')).toBe(false);
       await s.tab.click('#notes-button');
@@ -648,8 +649,12 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.getAttribute('#notes-button', 'data-attention')).toBeNull();
       expect(await s.tab.inputValue('#note-text')).toBe('Too dark\non a phone');
       expect(await s.tab.isVisible('#note-kept')).toBe(true);
+      expect(await s.tab.textContent('#note-kept-text')).toBe('Kept from before this page reloaded.');
       expect(await s.tab.isVisible('#note-pinned')).toBe(true);
       expect(await s.tab.isVisible('#note-error')).toBe(false);
+      // Left alone, it stays unsent.
+      await wait(300);
+      expect(s.host.has('rpc:request')).toBe(false);
       // The frame opened on Home again; the note is still for About.
       expect(await heading(s)).toBe('Home');
       expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (About)');
@@ -694,9 +699,12 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('#notes-button');
       await notes.list();
       await poll(async () => !!(await s.tab.textContent('#note-where'))?.includes('(Home)'), 'the note for the page shown');
+      await s.tab.click('[data-viewport="mobile"]');
+      await s.tab.click('#notes-button');
+      await notes.list();
       await s.tab.fill('#note-text', 'Bigger logo');
       await s.tab.click('#note-send');
-      expect((await s.host.next('rpc:request')).method).toBe('notes.add');
+      expect(await s.host.next('rpc:request')).toMatchObject({ method: 'notes.add', args: [{ viewportWidth: 390 }] });
 
       await s.tab.reload();
       await s.tab.waitForSelector('#connection[data-state="live"]');
@@ -708,6 +716,26 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.fill('#note-text', 'Bigger logo please');
       expect(await s.tab.isVisible('#note-kept')).toBe(true);
       expect(await s.tab.textContent('#note-kept-text')).toContain('may have been sent');
+      await s.tab.reload();
+      await s.tab.waitForSelector('#connection[data-state="live"]');
+      await notes.list();
+      await s.tab.click('#notes-button');
+      await notes.list();
+      expect(await s.tab.inputValue('#note-text')).toBe('Bigger logo please');
+      expect(await s.tab.textContent('#note-kept-text')).toContain('may have been sent');
+      // Sent again by the guest, it keeps the width it was begun at; the host refuses it, so it stays.
+      await s.tab.click('#note-send');
+      const again = await s.host.next('rpc:request');
+      expect(again).toMatchObject({ method: 'notes.add', args: [{ text: 'Bigger logo please', viewportWidth: 390 }] });
+      s.host.send('host-to-relay', {
+        type: 'rpc:response',
+        guestId,
+        requestId: again.requestId,
+        method: 'notes.add',
+        ok: false,
+        error: { code: 'INVALID_ARGUMENT', message: 'Not now.', recoverable: true }
+      });
+      await s.tab.waitForSelector('#note-error:not([hidden])');
 
       await s.tab.click('#note-discard');
       expect(await s.tab.inputValue('#note-text')).toBe('');
@@ -744,6 +772,17 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.isVisible('#unsent')).toBe(true);
       expect(await s.tab.textContent('.unsent-where')).toBe('Written on the page Home (/).');
       expect(await s.tab.textContent('#site-title')).toBe('Acme Bakery');
+      // Reloaded again before it was copied, it is still there, until the guest asks to join anew.
+      await s.tab.reload();
+      await s.tab.waitForSelector('[data-phase="name"] #unsent:not([hidden])');
+      expect(await s.tab.inputValue('#unsent .unsent-text')).toBe('Bigger logo');
+      await s.tab.click('#join-button');
+      await s.tab.waitForSelector('[data-phase="unavailable"]');
+      expect(await s.tab.isVisible('#unsent')).toBe(false);
+      // The new request's reload keeps it out of sight too.
+      await s.tab.reload();
+      await s.tab.waitForSelector('[data-phase="name"]');
+      expect(await s.tab.isVisible('#unsent')).toBe(false);
     } finally {
       await s.done();
     }
@@ -757,14 +796,22 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await admit(s, guestId);
       await notes.list();
       const key = `siteorigin-live:${s.room.roomId}`;
-      const draft = (path: string | null) =>
+      const draft = (path: string) =>
         s.tab.evaluate(
           `sessionStorage.setItem(${JSON.stringify(`${key}:notes`)}, ${JSON.stringify(
             JSON.stringify({ draft: { text: 'Bigger logo', path, title: null, pin: null, uncertain: false }, unsent: [] })
           )})`
         );
       // Begun before the frame confirmed any page, it never takes the page shown after the reload for its own.
-      await draft(null);
+      const admission = `${s.previewOrigin}/__siteorigin/admission`;
+      await s.tab.route(admission, () => {});
+      await s.tab.reload();
+      await s.tab.waitForSelector('#connection[data-state="connecting"]');
+      await notes.list();
+      await s.tab.click('#notes-button');
+      await notes.list();
+      await s.tab.fill('#note-text', 'Bigger logo');
+      await s.tab.unroute(admission);
       await s.tab.reload();
       await s.tab.waitForSelector('#connection[data-state="live"]');
       await notes.list();
@@ -782,6 +829,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('#notes-button');
       await notes.list({ guestNotes: false });
       await s.tab.waitForSelector('#notes-off:not([hidden])');
+      expect(await s.tab.isVisible('#note-form')).toBe(false);
+      expect(await s.tab.locator('#notes .unsent-item').count()).toBe(1);
       expect(await s.tab.inputValue('#notes .unsent-text')).toBe('Bigger logo');
       expect(await s.tab.textContent('#notes .unsent-where')).toBe('Written on the page /about/.');
       await s.tab.click('.unsent-discard');
@@ -797,6 +846,35 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('#join-button');
       await s.tab.waitForSelector('[data-phase="pending"]');
       expect(await s.tab.isVisible('#unsent')).toBe(false);
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('drops a note another page of the tab has sent or discarded when this one is back from the back/forward cache (#5820)', async () => {
+    const s = await scene();
+    try {
+      const guestId = await ask(s);
+      const notes = answerNotes(s, guestId);
+      await admit(s, guestId);
+      await notes.list();
+      await s.tab.click('#notes-button');
+      await notes.list();
+      await poll(async () => !!(await s.tab.textContent('#note-where'))?.includes('(Home)'), 'the note for the page shown');
+      await s.tab.fill('#note-text', 'Bigger logo');
+      const key = JSON.stringify(`siteorigin-live:${s.room.roomId}:notes`);
+      // Playwright's browser keeps no page in that cache, so its events are raised here.
+      const away = (meanwhile: string) =>
+        s.tab.evaluate(
+          `(() => { const go = (type) => window.dispatchEvent(new PageTransitionEvent(type, { persisted: true })); go('pagehide'); ${meanwhile}; go('pageshow'); })()`
+        );
+      await away('');
+      await s.tab.waitForSelector('#connection[data-state="live"]');
+      await notes.list();
+      expect(await s.tab.inputValue('#note-text')).toBe('Bigger logo');
+      await away(`sessionStorage.removeItem(${key})`);
+      expect(await s.tab.inputValue('#note-text')).toBe('');
+      expect(await s.tab.evaluate(`sessionStorage.getItem(${key})`)).toBeNull();
     } finally {
       await s.done();
     }
@@ -825,8 +903,25 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.isVisible('#note-kept')).toBe(true);
       await s.tab.fill('#note-text', 'A note storage takes');
       expect(await asks()).toBe(false);
+      expect(await s.tab.isVisible('#note-kept')).toBe(false);
+      const stored = () => s.tab.evaluate<string | null>(`sessionStorage.getItem('siteorigin-live:${s.room.roomId}:notes')`);
+      expect(await stored()).toContain('A note storage takes');
+      // What storage held before is out of date: it goes, so it can never come back for a note since sent.
       await s.tab.fill('#note-text', 'An unkept note');
+      expect(await asks()).toBe(true);
+      expect(await stored()).toBeNull();
       await s.tab.fill('#note-text', '');
+      expect(await asks()).toBe(false);
+
+      // Notes turned off take the composer away: words storage would not keep go where they can be copied.
+      await s.tab.fill('#note-text', 'An unkept note');
+      s.host.send('host-to-relay', { type: 'rpc:event', event: 'notes:changed', payload: { kind: 'notes' } });
+      await notes.list({ guestNotes: false });
+      await s.tab.waitForSelector('#notes #unsent:not([hidden])');
+      expect(await s.tab.inputValue('#notes .unsent-text')).toBe('An unkept note');
+      expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('unsent-title');
+      expect(await asks()).toBe(true);
+      await s.tab.click('.unsent-discard');
       expect(await asks()).toBe(false);
     } finally {
       await s.done();

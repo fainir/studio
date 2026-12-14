@@ -348,6 +348,13 @@ let noteVisit = 0;
  */
 let unsent = [];
 let unsentSeq = 0;
+/**
+ * Whether a new request to join is out: kept notes name the host's pages, so from the moment the guest asks again they
+ * wait out of sight until the host lets them in. Kept with the notes, so it holds through a reload.
+ */
+let askedAnew = false;
+/** The words as last written to the tab's storage, so a page back from the back/forward cache sees another's change. */
+let savedWords = /** @type {string | null} */ (null);
 /** The notes the list was last drawn for: it is drawn again only when they change, so a selection made in it stays. */
 let unsentDrawn = /** @type {Unsent[] | null} */ (null);
 /**
@@ -440,7 +447,7 @@ function connect() {
     answerTimer = setTimeout(() => {
       if (id !== socketId || phase !== 'connecting' || reconnecting) return;
       closeSocket();
-      setPhase('unreachable');
+      finish('unreachable', true);
     }, ANSWER_WAIT);
   ws.addEventListener('open', () => {
     if (id !== socketId || !place) return;
@@ -682,6 +689,8 @@ function onStatus(frame) {
       sessionExpiresAt = Number(frame.sessionExpiresAt) || 0;
       anchorClock(frame.now);
       wasAdmitted = true;
+      askedAnew = false;
+      saveUnfinished();
       siteTitle = guest.projectName;
       if (place) place.site = siteTitle;
       savePlace();
@@ -2236,10 +2245,12 @@ function renderNotes() {
     `Notes${open.length ? `, ${open.length} open` : ''}${notesCue ? ', with the note you were writing' : ''}`
   );
   // Brought back where guests may no longer leave notes, the words would be out of reach in the composer.
-  if (!guestNotes && noteKept && !noteSending) {
+  if (!guestNotes && (noteKept || unkept) && !noteSending && ui.noteText.value.trim()) {
+    const focused = ui.noteForm.contains(document.activeElement);
     keepUnsent();
     clearNote();
     renderUnsent();
+    if (focused && unsent.length) ui.unsentTitle.focus({ preventScroll: true });
   }
   if (ui.notes.hidden) return;
   ui.noteForm.hidden = !guestNotes;
@@ -2255,11 +2266,14 @@ function renderNotes() {
   ui.notePin.textContent = notePin ? 'Pin somewhere else' : 'Pin to part of the page';
   const writing = !!ui.noteText.value.trim();
   ui.noteKept.hidden = !writing || !(noteKept || unkept);
-  ui.noteKeptText.textContent = unkept
-    ? 'This browser can’t keep your note if the page reloads. Copy it first.'
-    : noteUncertain
-      ? 'Kept from before this page reloaded. It may have been sent already: look at the notes before sending it again.'
-      : 'Kept from before this page reloaded.';
+  // The field is described by it: hidden, it says nothing.
+  ui.noteKeptText.textContent = ui.noteKept.hidden
+    ? ''
+    : unkept
+      ? 'This browser can’t keep your note if the page reloads. Copy it first.'
+      : noteUncertain
+        ? 'Kept from before this page reloaded. It may have been sent already: look at the notes before sending it again.'
+        : 'Kept from before this page reloaded.';
   ui.noteDiscard.disabled = noteSending;
   ui.notePinned.hidden = !notePin;
   ui.noteUnpin.hidden = !notePin || noteSending;
@@ -2426,16 +2440,45 @@ function saveUnfinished() {
         uncertain: noteSending || noteUncertain
       }
     : null;
+  const was = unkept;
   unkept = false;
+  savedWords = draft || unsent.length ? JSON.stringify({ draft, unsent, askedAnew }) : null;
   try {
-    if (draft || unsent.length) sessionStorage.setItem(unfinishedKey(), JSON.stringify({ draft, unsent }));
+    if (savedWords) sessionStorage.setItem(unfinishedKey(), savedWords);
     else sessionStorage.removeItem(unfinishedKey());
   } catch {
-    // Storage is unavailable or full: these words last only as long as this page.
-    unkept = !!draft || unsent.length > 0;
+    // Storage is unavailable or full: these words last only as long as this page. What it held before is out of date,
+    // and could bring back a note since sent or discarded, so it goes.
+    unkept = savedWords !== null;
+    savedWords = null;
+    try {
+      sessionStorage.removeItem(unfinishedKey());
+    } catch {
+      // No storage at all.
+    }
+    if (unkept && !was) announce('This browser can’t keep your note if the page reloads. Copy it first.');
   }
   if (unkept) window.addEventListener('beforeunload', warnBeforeLeaving);
   else window.removeEventListener('beforeunload', warnBeforeLeaving);
+}
+
+/**
+ * A page back from the back/forward cache holds the words as it left them; another page of this tab may have sent,
+ * discarded or changed them since, so what the tab's storage says now is taken instead.
+ */
+function refreshUnfinished() {
+  if (unkept || noteSending) return;
+  try {
+    const now = sessionStorage.getItem(unfinishedKey());
+    if (now === savedWords) return;
+    unsent = [];
+    clearNote();
+    if (now) sessionStorage.setItem(unfinishedKey(), now);
+  } catch {
+    return;
+  }
+  restoreUnfinished();
+  renderNotes();
 }
 
 /** Put back what a reload interrupted: the note in the composer as it was, never sent, and the kept notes. */
@@ -2448,6 +2491,7 @@ function restoreUnfinished() {
     return;
   }
   if (!saved || typeof saved !== 'object') return;
+  askedAnew = saved.askedAnew === true;
   const px = (/** @type {unknown} */ v) => (typeof v === 'number' && Number.isSafeInteger(v) ? v : undefined);
   const words = (/** @type {any} */ n) => !!n && typeof n.text === 'string' && !!n.text.trim();
   if (Array.isArray(saved.unsent))
@@ -2461,21 +2505,23 @@ function restoreUnfinished() {
       copy: 0
     }));
   const draft = saved.draft;
-  if (words(draft)) {
-    const path = isFramePath(draft.path) ? draft.path : null;
+  const path = isFramePath(draft?.path) ? draft.path : null;
+  // Begun before its page was confirmed, it could now be taken for whatever page the frame shows first: kept apart.
+  if (words(draft) && !path) {
+    unsent = [
+      ...unsent,
+      { id: ++unsentSeq, text: draft.text, path, title: null, pinned: false, uncertain: draft.uncertain === true, copy: 0 }
+    ];
+    saveUnfinished();
+  } else if (words(draft)) {
     const target = targetOf(draft.pin?.target);
     ui.noteText.value = draft.text;
-    if (path) takeTitle(path, draft.title);
+    takeTitle(path, draft.title);
     noteBeganWidth = px(draft.width);
-    notePin = path && target && draft.pin.path === path ? { path, target, width: px(draft.pin.width) } : null;
+    notePin = target && draft.pin.path === path ? { path, target, width: px(draft.pin.width) } : null;
     noteUncertain = draft.uncertain === true;
     noteKept = true;
     setNotePath(path);
-    // Begun before its page was confirmed, it could now be taken for whatever page the frame shows first: kept apart.
-    if (!path) {
-      keepUnsent();
-      clearNote();
-    }
   }
   notesCue = noteKept || unsent.length > 0;
 }
@@ -2486,12 +2532,10 @@ function restoreUnfinished() {
  */
 function renderUnsent() {
   const inRoom = phase === 'admitted';
-  // Kept notes name the host's pages, so while the guest is asking to be let in again they wait out of sight, and
-  // come back on the notes panel once the host lets them in, or on an ending.
-  // Only a visit the guest was let into shows them: an ending of a later request the host never answered stays private.
-  // A guest who was in, and whose place the relay gave up, has not asked again yet: their words are theirs to copy now.
-  const asking = (phase === 'name' && !(placeLost && wasAdmitted)) || phase === 'connecting' || phase === 'pending';
-  ui.unsent.hidden = unsent.length === 0 || asking || (!inRoom && !wasAdmitted);
+  // On an ending or the name screen they are there to copy, until the guest asks to be let in again: then they wait out
+  // of sight, and come back in Notes once the host lets them in.
+  const connecting = phase === 'connecting' || phase === 'pending';
+  ui.unsent.hidden = unsent.length === 0 || (!inRoom && (connecting || askedAnew));
   if (inRoom && ui.unsent.parentElement !== ui.notes) ui.notes.insertBefore(ui.unsent, ui.noteForm);
   if (!inRoom && ui.unsent.parentElement !== ui.card) ui.card.insertBefore(ui.unsent, ui.next.parentElement);
   if (unsentDrawn === unsent) return;
@@ -2578,6 +2622,7 @@ async function copyUnsent(/** @type {Unsent} */ kept) {
 function discardUnsent(/** @type {Unsent} */ kept) {
   unsent = unsent.filter((u) => u !== kept);
   saveUnfinished();
+  if (!unsent.length && !ui.noteText.value.trim()) notesCue = false;
   announce('Note discarded.');
   renderUnsent();
   if (unsent.length) ui.unsentTitle.focus({ preventScroll: true });
@@ -2611,6 +2656,8 @@ ui.form.addEventListener('submit', (event) => {
   ui.joinButton.disabled = true;
   ui.joinButton.textContent = 'Asking…';
   wasAdmitted = false;
+  askedAnew = true;
+  saveUnfinished();
   endingReason = true;
   place = { displayName: name };
   savePlace();
@@ -2896,7 +2943,9 @@ window.addEventListener('pagehide', (event) => {
   render();
 });
 window.addEventListener('pageshow', (event) => {
-  if (event.persisted && !isFinal(phase) && place?.resumeToken) connect();
+  if (!event.persisted) return;
+  refreshUnfinished();
+  if (!isFinal(phase) && place?.resumeToken) connect();
 });
 
 // ---------------------------------------------------------------------------
