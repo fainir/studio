@@ -33,7 +33,7 @@ import { segmentsWithin } from './media';
 import { MAX_NETWORK_SITES, type DumpNetwork, type KnownPosts, type NetworkRead, type ReportProgress, type SourcePost } from './source';
 import { blogId, blogPrefix, offeredSite } from './network';
 import { archiveStamp } from './files';
-import { postMeta, type PostMeta } from './wordpress-meta';
+import { PARENT_META_KEYS, postMeta, type PostMeta } from './wordpress-meta';
 import { AIOSEO_TABLE, AIOSEO_TABLE_PREFIX, SEO_META_KEYS } from './wordpress-seo';
 import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 import {
@@ -188,7 +188,8 @@ export const WORDPRESS_META_KEYS: ReadonlySet<string> = new Set([
   ...ATTACHMENT_META,
   ...MENU_ITEM_META,
   ...EVENT_META_KEYS,
-  ...JOB_META_KEYS
+  ...JOB_META_KEYS,
+  ...PARENT_META_KEYS
 ]);
 
 /**

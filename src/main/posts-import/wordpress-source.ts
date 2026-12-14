@@ -67,7 +67,7 @@ import {
   type SourceFields,
   type SourceFieldValue
 } from './wordpress-fields';
-import { footnotesOf, postMeta, repeatedMeta, type PostMeta } from './wordpress-meta';
+import { footnotesOf, PARENT_META_KEYS, parentIdsOf, postMeta, repeatedMeta, type PostMeta } from './wordpress-meta';
 import {
   authorSlug,
   isEmailShaped,
@@ -597,6 +597,14 @@ export async function wordpressSource(
   // Every post's and page's old addresses first, so a text can link to one read after it.
   const byPath = new Map<string, LinkTarget>();
   const byId = new Map<string, LinkTarget>();
+  /** The posts the old site had at each address, in the export's order, until the one that keeps it is settled. */
+  const claimed = new Map<string, Accepted[]>();
+  /** Each post whose old address another keeps (#6223), by key, with that one's key. */
+  const addressKeptBy = new Map<string, string>();
+  /** What each post that shares its old address is told of it. */
+  const sharedNotes = new Map<string, string[]>();
+  /** The addresses whose keeper was picked with nothing in the export to say which (#6223): a link there is named. */
+  const sharedPaths = new Map<string, { title: string; count: number }>();
   const keys = new Set<string>();
   /** The item's own old address. */
   const ownUrl = (item: WordPressItem): { url?: URL } => {
@@ -665,11 +673,49 @@ export async function wordpressSource(
       continue;
     }
     keys.add(key);
-    accepted.push({ item, key, status });
+    const post = { item, key, status };
+    accepted.push(post);
     const { url } = ownUrl(item);
-    const target: LinkTarget = { kind: 'post', key };
-    if (id) byId.set(id, target);
-    if (url && !url.search) byPath.set(sitePath(url.pathname).toLowerCase(), target);
+    if (id) byId.set(id, { kind: 'post', key });
+    if (url && !url.search) {
+      const path = sitePath(url.pathname).toLowerCase();
+      const claims = claimed.get(path);
+      if (claims) claims.push(post);
+      else claimed.set(path, [post]);
+    }
+  }
+  // Which post keeps an address the old site gave several (#6223) is settled once, whatever their order in the export:
+  // links to the address go to it, and so does the address itself, which the others are read without.
+  for (const [path, claims] of claimed) {
+    // One whose own address is on this site, before one at the same path on another host, which a link here never meant.
+    const here = claims.filter((c) => oldPathOf(c.item.link, siteOrigin) !== undefined);
+    const { keeper, belongs } = addressKeeper(here.length ? here : claims);
+    byPath.set(path, { kind: 'post', key: keeper.key });
+    if (claims.length < 2) continue;
+    const kept = postTitle(keeper.item);
+    const others = claims.filter((c) => c !== keeper);
+    if (!belongs) sharedPaths.set(path, { title: kept, count: claims.length });
+    const own = oldPathOf(keeper.item.link, siteOrigin);
+    const at = own ?? path;
+    for (const c of others) {
+      // Only the very address, spelled the same, is the keeper's to keep: another spelling (`/Rye/`) may be the one a
+      // website published in a folder can keep, and one on another host is no address of this site's at all.
+      const theirs = oldPathOf(c.item.link, siteOrigin);
+      if (theirs !== undefined && theirs !== own) continue;
+      addressKeptBy.set(c.key, keeper.key);
+      sharedNotes.set(c.key, [
+        belongs
+          ? `Its old address (${at}) is left to “${kept}”, the post it belongs to, and links to the address go there.`
+          : `Its old address (${at}) is left to “${kept}”, which the old site had there too, and links to the address go there.`
+      ]);
+    }
+    if (!belongs) {
+      const names = others.map((c) => `“${postTitle(c.item)}”`);
+      const had = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+      sharedNotes.set(keeper.key, [
+        `The old site had ${had} at its old address (${at}) too: the address is left to this post, and links to it come here. Check it is the one they should reach.`
+      ]);
+    }
   }
   // Then the pages, which never take a post's ID or address: one the export gives a post and a page alike is the post's.
   const acceptedPages: Accepted[] = [];
@@ -847,7 +893,15 @@ export async function wordpressSource(
       const p = url.searchParams.get(selector);
       // An address WordPress read by its query (`/?p=88`, `/?cat=8`) named something other than what is at its path.
       const selected = WORDPRESS_SELECTORS.some((k) => !!url.searchParams.get(k)?.trim());
-      const found = p !== null ? byId.get(p) : selected ? undefined : byPath.get(sitePath(url.pathname).toLowerCase());
+      const atPath = p !== null || selected ? undefined : sitePath(url.pathname).toLowerCase();
+      const found = p !== null ? byId.get(p) : atPath === undefined ? undefined : byPath.get(atPath);
+      // An address the old site gave several posts, the export saying nothing of which keeps it, is named (#6223).
+      const shares = atPath === undefined ? undefined : sharedPaths.get(atPath);
+      if (shares)
+        links.add(
+          t,
+          `goes to “${shares.title}”, one of ${shares.count} imported posts the old site had at that address: check it is the one meant.`
+        );
       const section = url.hash.length > 1 ? url.hash : '';
       // The ID has done its work once the post is found; the rest of the query goes on to its new address.
       const query =
@@ -1268,7 +1322,11 @@ export async function wordpressSource(
     step();
     const { item, key, status } = accepted.shift()!;
     const ownLink = item.link;
-    const oldPath = oldPathOf(ownLink, siteOrigin);
+    // One whose address another post keeps (#6223) is read without it, so nothing of the import (a redirect, the
+    // migration record, an update) has it claim the address: it names the one that keeps it instead.
+    const keptBy = addressKeptBy.get(key);
+    const sharedAddress = keptBy ? { addressKeptBy: keptBy } : {};
+    const oldPath = keptBy ? undefined : oldPathOf(ownLink, siteOrigin);
     const title = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled post';
     const about = seoItem(item, title);
     const { meta } = item;
@@ -1305,7 +1363,8 @@ export async function wordpressSource(
         ...custom,
         ...(search.seo ? { seo: search.seo } : {}),
         ...migrationOf(search, shared, [], item, oldPath),
-        notes: [...failed.notes, ...(event?.notes ?? []), ...(job?.notes ?? []), ...unsureNotes, ...search.notes, ...shared.notes]
+        ...sharedAddress,
+        notes: [...failed.notes, ...(event?.notes ?? []), ...(job?.notes ?? []), ...unsureNotes, ...search.notes, ...shared.notes, ...(sharedNotes.get(key) ?? [])]
       });
       continue;
     }
@@ -1322,7 +1381,8 @@ export async function wordpressSource(
       ...wooBlocksNote(item.content),
       ...unsureNotes,
       ...search.notes,
-      ...shared.notes
+      ...shared.notes,
+      ...(sharedNotes.get(key) ?? [])
     ];
     if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
     const postIn = polylang(item).language;
@@ -1354,6 +1414,7 @@ export async function wordpressSource(
       ...shared.keys,
       ...(oldPath ? { oldPath } : {}),
       ...unfit,
+      ...sharedAddress,
       ...(search.seo ? { seo: search.seo } : {}),
       ...custom,
       ...migrationOf(search, shared, read.shortcodes, item, oldPath, thumbId && !thumbUrl ? thumbId : undefined),
@@ -1590,7 +1651,8 @@ const KEPT_META: ReadonlySet<string> = new Set([
   'panels_data',
   ...SEO_META_KEYS,
   ...EVENT_META_KEYS,
-  ...JOB_META_KEYS
+  ...JOB_META_KEYS,
+  ...PARENT_META_KEYS
 ]);
 const NO_META: PostMeta = postMeta([]);
 const NO_TERMS: readonly WordPressItemTerm[] = [];
@@ -1891,6 +1953,34 @@ function isImageAttachment(item: WordPressItem): boolean {
   const name = (item.attachmentUrl ?? '').split(/[?#]/)[0].split('/').pop() ?? '';
   const ext = /\.([a-z0-9]{1,5})$/i.exec(decodeSlug(name))?.[1].toLowerCase();
   return !ext || PICTURE_FILES.includes(ext);
+}
+
+/** A post's title as the import names it. */
+function postTitle(item: WordPressItem): string {
+  return htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled post';
+}
+
+/**
+ * Which of the posts the old site had at one address keeps it (#6223), the same whatever their order in the export:
+ * the one the others belong to (`belongs`), when the export says so (WordPress's parent, or a plugin's, as a recipe
+ * card's post); else a post of WordPress's own type before a custom type's item, then the lowest ID.
+ */
+function addressKeeper<T extends { item: WordPressItem; key: string }>(claims: readonly T[]): { keeper: T; belongs: boolean } {
+  if (claims.length === 1) return { keeper: claims[0], belongs: false };
+  // Only one can be the post all the others belong to: two naming each other say nothing of which.
+  const parents = claims.filter((c) => !!c.item.id && claims.every((o) => o === c || parentIdsOf(o.item).includes(c.item.id)));
+  if (parents.length === 1) return { keeper: parents[0], belongs: true };
+  const order = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  const id = (c: T) => (/^[1-9]\d{0,15}$/.test(c.item.id) ? Number(c.item.id) : Number.POSITIVE_INFINITY);
+  const ranked = [...claims].sort(
+    (a, b) =>
+      Number(b.item.type === 'post') - Number(a.item.type === 'post') ||
+      id(a) - id(b) ||
+      order(a.item.id, b.item.id) ||
+      order(postTitle(a.item), postTitle(b.item)) ||
+      order(a.key, b.key)
+  );
+  return { keeper: ranked[0], belongs: false };
 }
 
 /** The address a post's `<link>` gives it on the old site, when it is one of the site's own that can be kept. */

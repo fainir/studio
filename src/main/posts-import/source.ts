@@ -193,6 +193,12 @@ export interface SourcePost {
   /** The address it had on the old site, when that was a path a static site can have. */
   oldPath?: string;
   /**
+   * The key of another imported post the old site had at the same address, which keeps it (#6223): links to the
+   * address and the address itself go to that one, so this post has no `oldPath`, and its notes say which post keeps it.
+   * Its slug is given after that one's.
+   */
+  addressKeptBy?: string;
+  /**
    * The addresses a Markdown post's settings give it (`url`, `permalink`, `aliases`, `redirect_from`: #2130), as paths
    * from the old site's root, each once: all are kept working where they can be.
    */

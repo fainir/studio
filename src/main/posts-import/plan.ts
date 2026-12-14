@@ -1915,9 +1915,11 @@ export function planPostImport(
     return !!id && held?.kind === 'redirect' && held.pageId === id;
   };
 
-  // Every post's address first, so an old address is never one a later post takes.
+  // Every post's address first, so an old address is never one a later post takes. A post that keeps an address
+  // others had too (#6223) is given its slug just before theirs, so which takes a slug they share never depends on the
+  // order.
   const planned = new Map<string, string>();
-  const slugs = source.posts.map((p) => {
+  const slugOf = (p: SourcePost): { slug: string; wanted: string | undefined } => {
     const e = already.get(p.key);
     if (e) return { slug: e.slug, wanted: undefined };
     const wanted = addressSlug(p.slug) || addressSlug(p.title) || 'post';
@@ -1931,7 +1933,16 @@ export function planPostImport(
     for (let n = 2; !free(slug); n++) slug = numberedSlug(stem, n);
     planned.set(lower(`${route}${slug}/`), p.key);
     return { slug, wanted: slug !== stem ? stem : undefined };
-  });
+  };
+  const slugByKey = new Map<string, { slug: string; wanted: string | undefined }>();
+  const postByKey = new Map(source.posts.map((p) => [p.key, p]));
+  for (const p of source.posts) {
+    // Its keeper just before it, the rest in the export's order as ever.
+    const keeper = p.addressKeptBy ? postByKey.get(p.addressKeptBy) : undefined;
+    if (keeper && !slugByKey.has(keeper.key)) slugByKey.set(keeper.key, slugOf(keeper));
+    if (!slugByKey.has(p.key)) slugByKey.set(p.key, slugOf(p));
+  }
+  const slugs = source.posts.map((p) => slugByKey.get(p.key)!);
   // The pages (#1847): each made at its own old address while that is free, so the address keeps working with nothing
   // to send on, else at one of its own beside it, numbered as a post's slug is.
   const pageRoutes = new Map<string, string>();
