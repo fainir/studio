@@ -446,11 +446,15 @@ export function renderedVisibility(
   const layers = within && !placement ? [] : visibilityStyles(state, n);
   if (within) {
     const around = placedStyles(within.def, within.inst, n.id);
-    layers.push(...(placement ? around.slice(1).map((l) => ({ ...l, tier: l.tier + 3 })) : around));
+    layers.push(...(placement ? around.map((l) => ({ ...l, tier: l.tier + 3 })) : around));
     if (within.item) layers.push({ styles: within.item, tier: 9, weaker: present(around.map((l) => l.styles)) });
   }
   return { hiddenAt: visibilityOf(layers).hiddenAt, styles: present(layers.map((l) => l.styles)) };
 }
+
+/** The sizes hidden by the rules a placement writes for one part of a code component, each stronger than the one before. */
+export const partHiddenAt = (layers: ResponsiveStyles[]): Size[] =>
+  visibilityOf(layers.map((styles, i) => ({ styles, tier: i, weaker: layers.slice(0, i) }))).hiddenAt;
 
 /** A layer's own visibility at each size (a part of a placed component with `partId`). */
 export function ownVisibility(state: ProjectState, n: GraphNode, partId?: string): OwnVisibility {

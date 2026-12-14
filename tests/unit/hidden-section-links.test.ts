@@ -124,8 +124,17 @@ describe('a link to a section hidden where the link shows', () => {
     expect(styled({ phone: { customCss: 'display: var(--hero-display);' } })).toBe(1);
     expect(styled({ 'base:hover': { color: 'primary' } } as ResponsiveStyles)).toBe(1);
     expect(styled({ base: { customCss: 'display: flex;' } })).toBe(1);
-    // A section that may show there is no finding either.
-    expect(styled({ 'cq-narrow': { layout: 'stack' } } as ResponsiveStyles, 'root', visit)).toBe(0);
+    expect(styled({ 'phone:hover': { hidden: true } } as ResponsiveStyles)).toBe(1);
+    // A section that may show there is no finding either, but its size's hide outlasts a container width's arrangement.
+    expect(styled({ base: { customCss: 'display: var(--visit-display);' } }, 'root', visit)).toBe(0);
+    expect(styled({ 'cq-narrow': { layout: 'stack' } } as ResponsiveStyles, 'root', visit)).toBe(1);
+    // A show in a button's own rule undoes no custom display: the button stays hidden on wide screens.
+    const wide = hideOn(s, home(s), visit, 'wide');
+    expect(hiddenLinks(wide)).toHaveLength(1);
+    const t = structuredClone(wide);
+    const n = t.pages[t.site.homePageId].nodes[hero] as InstanceNode;
+    n.overrides = { ...n.overrides, action: { base: { customCss: 'display: none;' }, wide: { hidden: false } } };
+    expect(hiddenLinks(t)).toEqual([]);
   });
 
   it('reads a hide as the stylesheet writes it, after an arrangement of the same size', () => {

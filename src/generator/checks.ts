@@ -48,7 +48,7 @@ import { itemActionHidden } from '@engine/item-actions';
 import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
 import { displayWinner, rangeDisplay } from '@shared/styles';
-import { renderedVisibility } from '@shared/layers';
+import { partHiddenAt, renderedVisibility } from '@shared/layers';
 import { keepWeakerHides } from '@engine/design-styles';
 import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { entryRoute, findEntry, hasArchivePages, hasDetailPages, type SiteEntry } from '@shared/collections';
@@ -4562,11 +4562,14 @@ function settled(hiddenAt: readonly Size[], styles: readonly ResponsiveStyles[])
       if (!st || typeof st !== 'object') continue;
       const css = typeof st.customCss === 'string' ? st.customCss : '';
       const unread = SETS_DISPLAY.test(css.replace(PLAIN_DISPLAY, '$1'));
-      const sized = !key.includes(':') && !isContainerScope(key);
-      const at = sized ? SIZES.filter((z) => (responsiveScopesAt(z) as string[]).includes(key)) : SIZES;
+      const [scope, state] = key.split(':');
+      const ranged = isContainerScope(scope);
+      const sized = !state && !ranged;
+      const at = ranged ? SIZES : SIZES.filter((z) => (responsiveScopesAt(z) as string[]).includes(scope));
       if (unread || (!sized && (st.hidden === true || /display\s*:\s*none/i.test(css)))) for (const z of at) maybe.add(z);
       if (unread || (!sized && (st.hidden === false || st.layout !== undefined || SETS_DISPLAY.test(css))))
-        for (const z of at) sure.delete(z);
+        // A size's own hide is written again after a container width's display in the same rules.
+        for (const z of at) if (state || unread || !ranged || displayWinner([rs], z) !== 'none') sure.delete(z);
     }
   return { sure, maybe };
 }
@@ -4575,7 +4578,7 @@ function settled(hiddenAt: readonly Size[], styles: readonly ResponsiveStyles[])
 function withOptions(inst: InstanceNode, outer: Scope | undefined): InstanceNode {
   if (!outer || outer.unrowed || !Object.values(inst.variants ?? {}).some((v) => isBinding(v))) return inst;
   const variants = Object.fromEntries(
-    Object.entries(inst.variants).flatMap(([axis, v]) => {
+    Object.entries(inst.variants ?? {}).flatMap(([axis, v]) => {
       if (!isBinding(v) || isStateRef(v)) return [[axis, v]];
       const at = evaluate(v, outer);
       return typeof at === 'string' ? [[axis, at]] : [];
@@ -4584,11 +4587,18 @@ function withOptions(inst: InstanceNode, outer: Scope | undefined): InstanceNode
   return { ...inst, variants: variants as InstanceNode['variants'] };
 }
 
-/** Whether a placement's option that isn't known (one its UI state chooses) may hide a node of its design. */
-const optionMayHide = (def: ComponentDefinition, inst: InstanceNode, nodeId: string | undefined) =>
+/** Whether a placement's option that isn't known (one its UI state chooses) may hide a node of its design, or show it. */
+const optionDecides = (def: ComponentDefinition, inst: InstanceNode, nodeId: string | undefined) =>
   nodeId !== undefined &&
   Object.entries(inst.variants ?? {}).some(
-    ([axis, v]) => typeof v !== 'string' && Object.values(def.variantAxes?.[axis]?.options ?? {}).some((o) => mayHide(o?.styles?.[nodeId]))
+    ([axis, v]) =>
+      typeof v !== 'string' &&
+      Object.values(def.variantAxes?.[axis]?.options ?? {}).some((o) => {
+        const rs = o?.styles?.[nodeId];
+        return (
+          mayHide(rs) || Object.values(rs ?? {}).some((st) => st?.layout !== undefined || SETS_DISPLAY.test(String(st?.customCss ?? '')))
+        );
+      })
   );
 
 /**
@@ -4605,12 +4615,12 @@ function stepHides(state: ProjectState, path: readonly WalkStep[], at: number): 
     const outer = placedBy && path.slice(0, at).findLast((s) => s.n === placedBy)?.scope;
     const inst = placedBy && withOptions(placedBy, outer);
     if (def && !inst) return UNTOLD;
-    if (def && inst && optionMayHide(def, inst, n.id)) return UNTOLD;
+    if (def && inst && optionDecides(def, inst, n.id)) return UNTOLD;
     let node = n;
     if (n.kind === 'instance') {
       node = withOptions(n, scope);
       const placed = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-      if (placed && optionMayHide(placed, node as InstanceNode, placed.tree?.rootIds[0])) return UNTOLD;
+      if (placed && optionDecides(placed, node as InstanceNode, placed.tree?.rootIds[0])) return UNTOLD;
     }
     const itemId = typeof scope.item?.id === 'string' ? scope.item.id : undefined;
     const part = def && itemId !== undefined && Object.entries(def.parts).find(([, p]) => p.nodeId === n.id)?.[0];
@@ -4634,8 +4644,7 @@ function codePartsHide(
     const shared = inst.overrides?.[part];
     const own = itemId ? itemStylesOf(def, inst, part, itemId) : undefined;
     const layers = [shared, own && keepWeakerHides(def, inst, part, own)].filter((l): l is ResponsiveStyles => !!l);
-    const hiddenAt = SIZES.filter((z) => displayWinner(layers, z) === 'none');
-    out = union(out, settled(hiddenAt, layers).maybe);
+    out = union(out, settled(partHiddenAt(layers), layers).maybe);
   }
   return out;
 }
@@ -5423,7 +5432,7 @@ export function sectionLinkIssues(
     if (!textHides.has(collectionId)) {
       const tree = storedLayout(state, collectionId);
       const holders = Object.values(tree?.nodes ?? {}).filter((n) => JSON.stringify(n).includes('"$entry":"body"'));
-      // Shown twice, it is hidden only where both are.
+      // Shown twice, either may be the one an entry's page leaves out: it surely shows only where neither is hidden.
       const each = holders.map((holder) => {
         const path: WalkStep[] = [];
         const seen = new Set<string>();
@@ -5435,7 +5444,7 @@ export function sectionLinkIssues(
         }
         return pathHides(state, path).maybe;
       });
-      textHides.set(collectionId, new Set(SIZES.filter((z) => each.every((hides) => hides.has(z)))));
+      textHides.set(collectionId, new Set(SIZES.filter((z) => !each.length || each.some((hides) => hides.has(z)))));
     }
     return textHides.get(collectionId)!;
   };
