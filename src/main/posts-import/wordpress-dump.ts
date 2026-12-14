@@ -47,6 +47,7 @@ import {
 } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 import { LANGUAGE_SLUG, polylangActive, siteLanguages, type Languages } from './wordpress-languages';
+import { ownTaxonomyKeys, registeredLabels, rewriteArchives, siteTaxonomies } from './wordpress-taxonomies';
 import { MENU_ITEM_META } from './wordpress-menus';
 import { EVENT_META_KEYS } from './wordpress-events';
 import { STORE_PAGE_OPTIONS } from './store-pages';
@@ -89,8 +90,9 @@ const TABLES = {
  * Options read only to rebuild what WordPress's code would, and never kept: the active theme, the category a post
  * filed under none is addressed by, the active plugins (whether an SEO plugin's primary category names an address),
  * WooCommerce's address for its products, the rewrite rules WordPress compiled, which say where each custom post
- * type is addressed (#6154), Polylang's settings (where a translation's address says its language, #6172), and the
- * posts kept at the top of the site's lists (#6159).
+ * type is addressed (#6154) and where the site's own taxonomies' archives are served (#6153), Custom Post Type UI's
+ * registrations of those taxonomies, Polylang's settings (where a translation's address says its language, #6172), and
+ * the posts kept at the top of the site's lists (#6159).
  */
 const WORKING_OPTIONS = new Set([
   'stylesheet',
@@ -102,7 +104,8 @@ const WORKING_OPTIONS = new Set([
   'sticky_posts',
   'woocommerce_version',
   'rank-math-options-titles',
-  'rank-math-options-general'
+  'rank-math-options-general',
+  'cptui_taxonomies'
 ]);
 
 /**
@@ -647,7 +650,9 @@ function assemble(
   for (const [ttId, t] of kept.taxonomies) {
     const term = kept.terms.get(t.termId);
     if (!term || !t.taxonomy) continue;
-    const under = t.taxonomy === 'category' && POSITIVE_ID.test(t.parent) ? t.parent : '';
+    // A term under another of its taxonomy: a nested category's address names its parents (#4103), as another
+    // taxonomy's term's may (#6153).
+    const under = POSITIVE_ID.test(t.parent) && t.parent !== t.termId ? t.parent : '';
     const entry: WordPressTerm = {
       id: t.termId,
       taxonomy: t.taxonomy,
@@ -762,12 +767,13 @@ function assemble(
   kept.translations.clear();
   // The network the site is in: its own by its row in the network's sites, else the only one there is, else the first.
   const siteNetwork = kept.networkOf.get(network?.id ?? '1') ?? (kept.networkPlugins.size === 1 ? [...kept.networkPlugins.keys()][0] : '1');
+  // Active for the site itself, or for every site of its network.
+  const polylang = polylangActive([...activePlugins, ...(kept.networkPlugins.get(siteNetwork) ?? [])]);
   const translations = siteLanguages({
     home,
     structure: option('permalink_structure'),
     option: option('polylang'),
-    // Active for the site itself, or for every site of its network.
-    active: polylangActive([...activePlugins, ...(kept.networkPlugins.get(siteNetwork) ?? [])]),
+    active: polylang,
     used: new Set(languageOf.values()),
     strange: strange.size > 0,
     slugs: terms.filter((t) => t.taxonomy === 'language').map((t) => t.slug),
@@ -864,6 +870,12 @@ function assemble(
     });
   }
   const language = option('WPLANG');
+  // What the site says of its own taxonomies (#6153): the names they were registered with, and the folders their
+  // archives are served from, as the site's rewrite rules have them.
+  const labels = registeredLabels(items, option('cptui_taxonomies'));
+  // While Polylang is active, its languages are what a `language` taxonomy's terms are (#6172), whoever registered one.
+  if (polylang) labels.delete('language');
+  const taxonomies = siteTaxonomies(terms, items, labels, rewriteArchives(option('rewrite_rules'), ownTaxonomyKeys(terms, items, labels)));
   return {
     ...(siteUrl ? { url: siteUrl } : {}),
     home,
@@ -874,6 +886,7 @@ function assemble(
     language: (language || 'en_US').replace(/_/g, '-'),
     items,
     terms,
+    ...(taxonomies.length ? { taxonomies } : {}),
     // Only the authors of what is kept, by user ID, with the slug WordPress keeps for them (an export's spells the same).
     authors: [...authors].sort(byId).map((login) => {
       const { name, slug } = kept.users.get(login)!;

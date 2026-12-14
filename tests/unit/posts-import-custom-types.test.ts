@@ -176,10 +176,15 @@ describe('custom post types in a WordPress export (#2132)', () => {
     expect(bridge.body).toEqual([{ type: 'p', spans: [{ text: 'River bridge text.' }] }]);
     expect(bridge.featured).toBeDefined();
     expect(source.media.find((m) => m.key === bridge.featured)?.path).toMatch(/bridge\.jpg$/);
-    // A tag-like taxonomy files it under tags, any other under categories, by name alone; post formats never.
-    expect(bridge.categories).toEqual([{ label: 'News', slug: 'news' }, { label: 'Bridges' }]);
-    expect(bridge.tags).toEqual([{ label: 'Steel' }]);
-    expect(tower.categories).toEqual([{ label: 'News' }]);
+    // Each of the site's own taxonomies files it apart from categories and tags (#6153); post formats never.
+    expect(bridge.categories).toEqual([{ label: 'News', slug: 'news' }]);
+    expect(bridge.tags).toEqual([]);
+    expect(bridge.customTerms).toEqual({
+      'jetpack-portfolio-type': [{ label: 'Bridges', slug: 'bridges' }],
+      'jetpack-portfolio-tag': [{ label: 'Steel', slug: 'steel' }]
+    });
+    expect(tower.categories).toEqual([]);
+    expect(tower.customTerms).toEqual({ 'jetpack-portfolio-type': [{ label: 'News', slug: 'towers' }] });
     // One item filed under the same name twice is filed under it once.
     const twice = await readWordPress(
       wxr([
@@ -195,6 +200,10 @@ describe('custom post types in a WordPress export (#2132)', () => {
       {}
     );
     expect(twice.posts[0].categories).toEqual([{ label: 'News', slug: 'news' }]);
+    expect(twice.posts[0].customTerms).toEqual({
+      portfolio_category: [{ label: 'News', slug: 'news' }],
+      portfolio_type: [{ label: 'news', slug: 'news-2' }]
+    });
     expect(bridge.seo).toEqual({ description: 'A steel bridge over the river.' });
     expect(source.skipped).toContain('1 post (“Studio news”): posts are not chosen for this import.');
     expect(source.skipped).toContain('1 post (“Binned”) in the trash or never started.');
@@ -313,9 +322,11 @@ describe('custom post types in a WordPress export (#2132)', () => {
     expect(plan.problems).toEqual([]);
     const bridge = plan.posts.find((p) => p.title === 'River bridge')!;
     expect(bridge.redirectFrom).toBe('/portfolio/river-bridge/');
-    // “News” from the category and from the portfolio type are one category; “Bridges” is a category of its own.
-    expect(plan.newTerms.categories).toEqual(['News', 'Bridges']);
-    // The one real WordPress category keeps its archive; the custom taxonomy's terms have none to keep.
+    // The category is a category; the portfolio's types and tags are groupings of their own (#6153).
+    expect(plan.newTerms.categories).toEqual(['News']);
+    expect(plan.newTerms['jetpack-portfolio-type']).toEqual(['Bridges', 'News']);
+    expect(plan.newTerms['jetpack-portfolio-tag']).toEqual(['Steel']);
+    // The one real WordPress category keeps its archive; where the export's own taxonomies' terms were isn't known.
     expect(plan.archiveRedirects.map((r) => r.from)).toEqual(['/category/news/']);
   });
 
@@ -338,8 +349,12 @@ describe('custom post types in a WordPress export (#2132)', () => {
     for (const source of [await readWordPress(file, {}, undefined, undefined, false, ['product']), fromDump]) {
       expect(source.posts).toHaveLength(5);
       const by = Object.fromEntries(source.posts.map((p) => [p.title, p]));
-      // WooCommerce's own taxonomies are how it lists a product, never a grouping of the author's.
-      for (const p of source.posts) expect(p.categories).toEqual([{ label: 'Glazes' }]);
+      // WooCommerce's own taxonomies are how it lists a product, never a grouping of the author's; its product
+      // categories are a grouping of their own (#6153).
+      for (const p of source.posts) {
+        expect(p.categories).toEqual([]);
+        expect(p.customTerms).toEqual({ product_cat: [{ label: 'Glazes', slug: 'glazes' }] });
+      }
       expect(source.posts.every((p) => !p.tags?.length)).toBe(true);
       expect([by['Stoneware mug'].draft, by['Stoneware mug'].draftReason]).toEqual([false, undefined]);
       expect(by['Seconds box']).toMatchObject({
@@ -357,7 +372,9 @@ describe('custom post types in a WordPress export (#2132)', () => {
       expect([by['Kiln shelf'].draft, by['Kiln shelf'].draftReason, by['Kiln shelf'].wasLive]).toEqual([true, undefined, undefined]);
 
       const plan = planPostImport(createStarterState('business', 'Studio', false), source, '2026-11-24');
-      expect(plan.newTerms.categories).toEqual(['Glazes']);
+      expect(plan.newTerms['product-cat']).toEqual(['Glazes']);
+      expect(plan.posts.map((p) => p.terms['product-cat'])).toEqual(plan.posts.map(() => [plan.newTermIds['product-cat'][0]]));
+      expect(plan.taxonomies?.['product-cat']).toMatchObject({ label: 'Product categories', wordpressTaxonomy: 'product_cat' });
       const preview = postImportPreview('r', plan);
       expect(preview.posts.filter((p) => p.draft && p.wasLive).map((p) => p.title)).toEqual(['Seconds box', 'Sample pack', 'Gift card']);
     }

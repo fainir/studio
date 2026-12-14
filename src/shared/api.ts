@@ -3473,17 +3473,31 @@ export interface PostImportPreviewPost {
   pictures: number;
   categories: string[];
   tags: string[];
+  /** Its terms of the collection's other groupings a WordPress site's own taxonomies fill (#6153), by grouping. Absent for none. */
+  groupings?: PostImportGroupingTerms[];
   /** What reading it left out or changed, in plain words. */
   notes: string[];
 }
 
 /**
  * What updating a post already here would change of it (#5708): its title, text, excerpt, dates, whether it is
- * published, its categories or tags, its pictures, byline, custom fields or search settings, or the old addresses kept
- * working for it. The project keeps no copy of what an earlier import brought, so none says which side changed.
+ * published, its categories or tags, its terms of the groupings a WordPress site's own taxonomies fill (#6153), its
+ * pictures, byline, custom fields or search settings, or the old addresses kept working for it. The project keeps no copy of what an earlier import brought, so none says which side changed.
  */
 export type PostImportDifference =
-  'title' | 'text' | 'excerpt' | 'date' | 'status' | 'categories' | 'tags' | 'pictures' | 'byline' | 'fields' | 'search' | 'addresses';
+  | 'title'
+  | 'text'
+  | 'excerpt'
+  | 'date'
+  | 'status'
+  | 'categories'
+  | 'tags'
+  | 'groupings'
+  | 'pictures'
+  | 'byline'
+  | 'fields'
+  | 'search'
+  | 'addresses';
 
 /**
  * A post already here beside the source's version of it (#5708), as the review shows them: each short value that
@@ -3496,6 +3510,12 @@ export interface PostImportComparison {
   runs: Array<{ here: string[]; incoming: string[]; same?: true }>;
   more?: number;
   cut?: true;
+}
+
+/** Terms of one grouping a WordPress site's own taxonomy fills (#6153), by name, under the grouping's name. */
+export interface PostImportGroupingTerms {
+  label: string;
+  terms: string[];
 }
 
 /** A WordPress page as the import brings it (#1847): a page of the site at `route`. */
@@ -3752,7 +3772,7 @@ export interface PostImportPreview {
   missingFileCount?: number;
   /** Of those, the ones the old site may still have, and what came of downloading them (#2131). */
   downloads?: PostImportDownloads;
-  newTerms: { categories: string[]; tags: string[] };
+  newTerms: PostImportNewTerms;
   /** Old addresses of the posts kept working. */
   redirects: number;
   /** Of those, the ones kept for a post that arrives as a draft: they start working once it is published. */
@@ -3817,7 +3837,7 @@ export interface PostImportPreview {
     missingCount: number;
     missingFileCount?: number;
     downloads?: PostImportDownloads;
-    newTerms: { categories: string[]; tags: string[] };
+    newTerms: PostImportNewTerms;
     oldSiteLinks: PostImportPreview['oldSiteLinks'];
     archiveRedirects: PostImportArchiveRedirects;
     authors?: PostImportAuthors;
@@ -3896,6 +3916,22 @@ export interface PostImportArchiveRedirects {
   pending: number;
   lost: Array<{ from: string; reason: string }>;
   feed?: string;
+  /**
+   * The groupings of a WordPress site's own taxonomies whose terms' old archive addresses can't keep working because
+   * where the site served them isn't known (#6153): each one's name and how many of its terms the posts bring, with why.
+   * An address is never guessed from a taxonomy's key. Absent for none.
+   */
+  unknown?: Array<{ label: string; terms: number; reason: string }>;
+}
+
+/**
+ * The terms an import adds, by name: categories, tags, and those of the groupings a WordPress site's own taxonomies
+ * fill (#6153), each under its grouping's name, only those it adds terms to.
+ */
+export interface PostImportNewTerms {
+  categories: string[];
+  tags: string[];
+  groupings?: PostImportGroupingTerms[];
 }
 
 /** What importing does with posts already in the project: leaves them as they are, or updates each from the source. */

@@ -78,8 +78,29 @@ export interface WordPressTerm {
   /** As WordPress keeps it, percent-encoded. */
   slug: string;
   name: string;
-  /** The term ID of the category this one is under, when it is under another (#4103): a nested category's archive address names it. */
+  /**
+   * The term ID of the term of its taxonomy this one is under, when it is under another (#4103, #6153): a nested
+   * category's archive address names it, as a term's of a taxonomy whose addresses name its parents does.
+   */
   parent?: string;
+}
+
+/**
+ * One of the site's own taxonomies (#6153), as what registered it or the site's addresses say: never a category or
+ * tag. A taxonomy the site says nothing of has none.
+ */
+export interface WordPressTaxonomy {
+  /** Its key (`neighbourhood`, `tax_feature`). */
+  key: string;
+  /** Its name as the site shows it (`Neighbourhoods`), when what registered it keeps one. */
+  label?: string;
+  /**
+   * The folder its terms' archives are served from under the site's installation (`suburb`, `blog/suburb`,
+   * `index.php/suburb`), when the site's own addresses say (a database's rewrite rules): never guessed from its key.
+   */
+  folder?: string;
+  /** Its archives' addresses name the term's parents before it (`suburb/cape-town/kalk-bay/`). */
+  hierarchical?: true;
 }
 
 export interface WordPressAuthor {
@@ -153,6 +174,9 @@ export interface WordPressSite {
   /** Every item, in the site's order. A conversion may consume them (wordpressSource's `consume`). */
   items: WordPressItem[];
   terms: WordPressTerm[];
+  /** What the site says of its own taxonomies (#6153): only those it says something of. */
+  /** Every one of the site's own taxonomies its terms and items name (#6153), with what the site says of each. */
+  taxonomies?: WordPressTaxonomy[];
   authors: WordPressAuthor[];
   /**
    * The screen sizes its Elementor kit shows (#6166), as a mask (elementor.ts): set only on what a review keeps of a

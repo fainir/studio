@@ -32,6 +32,7 @@ const KIND_NAMES: Record<MigrationUrlKind, string> = {
   page: 'Page',
   category: 'Category',
   tag: 'Tag',
+  term: 'Term',
   author: 'Author',
   feed: 'Feed'
 };

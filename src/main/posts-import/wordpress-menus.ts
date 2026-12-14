@@ -5,7 +5,8 @@
  */
 import { htmlToPlain } from '@shared/html-reader';
 import { clipLabel } from './menus';
-import type { SourceMenu, SourceMenuItem, SourceMenuTarget } from './source';
+import { ownGrouping, type SourceGrouping, type SourceMenu, type SourceMenuItem, type SourceMenuTarget } from './source';
+import { isOwnTaxonomy } from './wordpress-taxonomies';
 import type { WordPressItem, WordPressSite } from './wordpress-site';
 
 /** The meta of a menu item a menu is made from: what it points at, its address, the item it is under, how it opens. */
@@ -217,11 +218,25 @@ function targetOf(
     return { target: { kind, postId: id, why: ctx.why(found) }, fallback };
   }
   if (type === 'taxonomy') {
-    const taxonomy = object === 'category' ? 'categories' : object === 'post_tag' ? 'tags' : null;
+    // A category's or tag's, or a term's of one of the site's own taxonomies, which is a grouping of its own (#6153).
+    const taxonomy: SourceGrouping | null =
+      object === 'category'
+        ? 'categories'
+        : object === 'post_tag'
+          ? 'tags'
+          : isOwnTaxonomy(object, !!site.taxonomies?.some((t) => t.key === 'language'))
+            ? ownGrouping(object)
+            : null;
     const term = site.terms.find((t) => t.taxonomy === object && t.id === objectId(item));
     const fallback = term ? plain(term.name) : undefined;
     if (!taxonomy) return { target: { kind: 'lost', why: 'it links to the archive of a grouping the import doesn’t bring' }, fallback };
-    if (!term) return { target: { kind: 'lost', why: `its ${taxonomy === 'categories' ? 'category' : 'tag'} is not in the export` } };
+    if (!term)
+      return {
+        target: {
+          kind: 'lost',
+          why: `its ${taxonomy === 'categories' ? 'category' : taxonomy === 'tags' ? 'tag' : 'term'} is not in the export`
+        }
+      };
     let slug = term.slug;
     try {
       slug = decodeURIComponent(term.slug);

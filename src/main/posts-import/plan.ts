@@ -40,6 +40,8 @@ export { postImportTargetProblem } from '@shared/collections';
 import {
   POSTS_COLLECTION_ID,
   archiveFolders,
+  groupingFolder,
+  pagesPrefix,
   archiveRouteOwner,
   postImportTargetProblem,
   findEntry,
@@ -49,6 +51,7 @@ import {
   hasDetailPages,
   isDeviceName,
   isTermId,
+  RESERVED_GROUPING_IDS,
   routeOwners,
   termNameKey,
   underArchiveFolder,
@@ -130,8 +133,11 @@ import {
   type SourceSeo,
   type SourceSettings,
   type SourceSiteFiles,
+  type SourceGrouping,
+  type SourceTaxonomy,
   type SourceTerm,
-  type SourceWidget
+  type SourceWidget,
+  ownGrouping
 } from './source';
 import {
   oldEntryAddressProblem,
@@ -168,9 +174,47 @@ import { menuOffers, planMenus, type MenuOffer, type PlannedMenu } from './menus
 import { WORDPRESS_USER_ID } from './wordpress-site';
 import { featuredLeftNote, picturesNotFoundNote } from '@shared/post-import-notes';
 
-/** Groupings an import fills, with the labels a new one gets. */
+/** The built-in groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
-type TaxonomyId = keyof typeof TAXONOMIES;
+/**
+ * A grouping of the collection an import fills, by its ID: categories, tags, or one a WordPress site's own taxonomy
+ * fills (#6153), whose ID its key makes (`tax_feature` is `tax-feature`).
+ */
+type TaxonomyId = string;
+
+/**
+ * A grouping the posts are filed under (#6153): its ID in the collection, the source's grouping it is, and what a
+ * note calls its terms (`categories`, `Neighbourhoods`).
+ */
+interface PlannedGrouping {
+  id: TaxonomyId;
+  source: SourceGrouping;
+  noun: string;
+  /** One of a WordPress site's own taxonomies: what a new grouping for it is called, and its key. */
+  own?: SourceTaxonomy;
+}
+
+/** The terms post `p` is filed under in the source's grouping `g`. */
+function sourceTerms(p: SourcePost, g: SourceGrouping): SourceTerm[] {
+  if (g === 'categories') return p.categories;
+  if (g === 'tags') return p.tags;
+  const key = g.slice(3);
+  return p.customTerms && Object.hasOwn(p.customTerms, key) ? p.customTerms[key] : [];
+}
+
+/**
+ * The grouping ID WordPress taxonomy `key` makes (#6153): its key as an ID spells one (`tax_feature` is `tax-feature`),
+ * or `grouping` for one that spells none.
+ */
+function groupingStem(key: string): string {
+  const stem = key
+    .toLowerCase()
+    .replace(/_/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/^-+/, '')
+    .slice(0, 50);
+  return stem || 'grouping';
+}
 const MAX_TERMS = 200;
 const MAX_TAXONOMIES = 10;
 const MAX_ASSIGNED = 50;
@@ -451,13 +495,15 @@ export interface PostImportPlan {
      */
     unnoted?: string[];
   };
-  /** Every category's and tag's name by ID, as they will be: what the review shows. */
+  /** Every term's name by ID, grouping by grouping, as they will be: what the review shows. */
   termLabels: Record<TaxonomyId, Record<string, string>>;
   newTerms: Record<TaxonomyId, string[]>;
   /** The IDs `newTerms` are given, in the same order. */
   newTermIds: Record<TaxonomyId, string[]>;
   /** The groupings the import adds to a collection that is already there. */
   addedTaxonomies: TaxonomyId[];
+  /** The groupings made by hand that the import fills from a WordPress taxonomy, which they remember from now on (#6153). */
+  claimedTaxonomies?: TaxonomyId[];
   posts: PlannedPost[];
   /**
    * The author profiles the posts are credited to (#4339): those of the site's directory a WordPress import matched,
@@ -547,6 +593,14 @@ export interface PostImportPlan {
   /** The old site's category and tag archive addresses that can't keep working, each with the archive it would have gone to and why. */
   archiveRedirectsLost: Array<{ from: string; to: string; reason: string }>;
   /**
+   * The groupings of a WordPress site's own taxonomies whose terms' old archive addresses aren't known (#6153): the
+   * source doesn't say where the site served them, and an address is never guessed from a taxonomy's key. The review
+   * says so of each one a post the import brings is filed under. Absent for none.
+   */
+  archiveUnknown?: Array<{ taxonomy: TaxonomyId; label: string; reason: string }>;
+  /** The groupings the import files posts under that a WordPress site's own taxonomies fill (#6153), in order, by ID with their names. */
+  ownGroupings?: Array<{ id: TaxonomyId; label: string }>;
+  /**
    * The old archive addresses of a site in a folder that the website has no redirect for, though the collection has the
    * archive: lost, or the archive's own address already (#5961). planOperations sets aside those another folder would
    * change. `keys` are the posts and pages that bring each.
@@ -630,7 +684,7 @@ export function archiveLive(life: ArchiveLife, updated: (entryId: string) => boo
 export interface ArchiveSeen {
   address: string;
   route: string | null;
-  kind: 'category' | 'tag' | 'author' | 'page';
+  kind: 'category' | 'tag' | 'term' | 'author' | 'page';
   status: 'redirect' | 'matched' | 'existing' | 'unmapped';
   to: string;
   taxonomy?: TaxonomyId;
@@ -1156,19 +1210,28 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts, keep: 
       posts.flatMap((p) => Object.entries(p.terms).flatMap(([tax, ids]) => (ids ?? []).map((id) => `${tax}:${id}`)))
     );
     const kept = structuredClone(taxonomies);
-    newTerms = { categories: [], tags: [] };
-    newTermIds = { categories: [], tags: [] };
-    for (const tax of Object.keys(TAXONOMIES) as TaxonomyId[]) {
+    newTerms = {};
+    newTermIds = {};
+    for (const tax of Object.keys(plan.newTermIds)) {
+      newTerms[tax] = [];
+      newTermIds[tax] = [];
       plan.newTermIds[tax].forEach((id, i) => {
         if (assigned.has(`${tax}:${id}`)) {
           newTerms[tax].push(plan.newTerms[tax][i]);
           newTermIds[tax].push(id);
-        } else if (kept[tax]) delete kept[tax].terms[id];
+        } else if (Object.hasOwn(kept, tax)) delete kept[tax].terms[id];
       });
     }
-    const added = plan.addedTaxonomies.filter((tax) => kept[tax] && Object.keys(kept[tax].terms).length);
+    // A grouping the import adds is made only while a post it brings is filed under it.
+    const added = plan.addedTaxonomies.filter((tax) => Object.hasOwn(kept, tax) && Object.keys(kept[tax].terms).length);
     for (const tax of plan.addedTaxonomies) if (!added.includes(tax)) delete kept[tax];
-    taxonomies = plan.collection.create || added.length || newTerms.categories.length || newTerms.tags.length ? kept : null;
+    // A grouping made by hand that a WordPress taxonomy fills from now on (#6153) remembers it only while a post the
+    // import brings is filed under it.
+    const claimed = (plan.claimedTaxonomies ?? []).filter((tax) => posts.some((p) => !!p.terms[tax]?.length));
+    for (const tax of plan.claimedTaxonomies ?? [])
+      if (!claimed.includes(tax) && Object.hasOwn(kept, tax)) delete kept[tax].wordpressTaxonomy;
+    taxonomies =
+      plan.collection.create || added.length || claimed.length || Object.values(newTerms).some((list) => list.length) ? kept : null;
   }
   // The category and tag archives kept working for a term a post imported brings (one only a post left out brings is
   // not there to send visitors to), each waiting for a published post as the posts imported leave it.
@@ -1381,8 +1444,9 @@ export function planPostImport(
   const routeAt = (p: SourcePage) => pageAddress(addressOf(p));
   // A new Posts collection has an archive at its address; an existing one, only when it says so.
   const archived = !existing || hasArchivePages(existing.settings);
-  // The folders its archive pages are in: the built-in ones, and its own groupings' (see archiveFolders).
-  const folders = archiveFolders(existing?.settings);
+  // The folders its archive pages are in: the built-in ones, and its own groupings' (see archiveFolders): those the
+  // import adds too, once they are known.
+  let folders = archiveFolders(existing?.settings);
   const target = postImportTargetProblem(state, opts.collectionId ?? null);
   // An export of pages alone makes no collection, and needs none (#1847): only posts need one they can go into.
   const withPosts = source.posts.length > 0;
@@ -1406,44 +1470,129 @@ export function planPostImport(
       problems.push('The project already has as many collections as it can, and it has no Posts collection to import into.');
   }
 
-  // Categories and tags: the collection's own, then any the posts bring.
+  // Categories and tags, and a grouping for each of a WordPress site's own taxonomies (#6153): the collection's own,
+  // then any the posts bring.
   const taxonomies: Record<string, CollectionTaxonomy> = structuredClone(existing?.settings.taxonomies ?? {});
   const already = alreadyImported(state, source, route, collectionId);
   const skipped = [...source.skipped];
   const addedTaxonomies: TaxonomyId[] = [];
+  const claimedTaxonomies: TaxonomyId[] = [];
   let taxChanged = !existing && withPosts;
-  // Room for a grouping goes to one the new posts bring before one only a post already here would.
-  const wants = (id: TaxonomyId, fresh: boolean) =>
-    source.posts.some((p) => already.has(p.key) !== fresh && (id === 'categories' ? p.categories : p.tags).length);
-  const grouping = (Object.keys(TAXONOMIES) as TaxonomyId[]).sort((a, b) =>
-    already.size ? Number(!wants(a, true)) - Number(!wants(b, true)) : 0
-  );
-  for (const id of withPosts ? grouping : []) {
-    const wanted = wants(id, true) || wants(id, false);
-    if (!Object.hasOwn(taxonomies, id) && (wanted || !existing)) {
-      if (Object.keys(taxonomies).length >= MAX_TAXONOMIES) {
-        if (wanted)
-          skipped.push(
-            `The posts’ ${id}: the ${name} collection has as many groupings as it can, so it has no room for ${TAXONOMIES[id]}.`
-          );
-        continue;
+  const groupings: PlannedGrouping[] = [
+    { id: 'categories', source: 'categories', noun: 'categories' },
+    { id: 'tags', source: 'tags', noun: 'tags' }
+  ];
+  {
+    // A taxonomy an earlier import filled a grouping from fills it again, whatever its ID now (#6153). Another takes
+    // the ID its key makes: a grouping of that ID no import filled (one made by hand) is filled, and one another
+    // taxonomy filled, or that another of the posts' takes, is never shared: the next free number goes to it.
+    // Those the posts are filed under choose first: one only described (for links to an earlier import's terms) never
+    // takes the ID another wants.
+    const filedUnder = (t: SourceTaxonomy) => source.posts.some((p) => !!sourceTerms(p, ownGrouping(t.key)).length);
+    const own = [...(source.taxonomies ?? [])].sort((a, b) => Number(!filedUnder(a)) - Number(!filedUnder(b)));
+    const claimed = new Set<string>(['categories', 'tags']);
+    const filledFrom = new Map(
+      Object.entries(taxonomies).flatMap(([id, t]) => (t.wordpressTaxonomy ? [[t.wordpressTaxonomy, id] as const] : []))
+    );
+    const ids = new Map<string, string>();
+    for (const t of own) {
+      const id = filledFrom.get(t.key);
+      if (id && !claimed.has(id)) {
+        ids.set(t.key, id);
+        claimed.add(id);
       }
-      taxonomies[id] = { label: TAXONOMIES[id], terms: {} };
-      if (existing) addedTaxonomies.push(id);
-      taxChanged = true;
     }
+    // A new grouping's archive folder can't hold a page, another collection or its entries, or an old address, as the
+    // engine refuses to make it there, nor a page the import brings: the next number goes to it.
+    const folderHeld = (id: string) => {
+      const folder = [groupingFolder(id)];
+      const at = lower(`${route}${folder[0]}/`);
+      return (
+        owners.some(
+          (o) =>
+            !((o.kind === 'collection' || o.kind === 'entry') && o.collectionId === collectionId) &&
+            (underArchiveFolder(route, o.route, folder) || (o.kind === 'collection' && lower(o.route) === at))
+        ) ||
+        Object.values(state.collections).some((c) => c.settings.id !== collectionId && lower(pagesPrefix(c) ?? '').startsWith(at)) ||
+        pagesIn.some((p) => {
+          const r = routeAt(p);
+          return !!r && underArchiveFolder(route, r, folder);
+        })
+      );
+    };
+    const free = (id: string) =>
+      isTermId(id) &&
+      !RESERVED_GROUPING_IDS.has(id) &&
+      !claimed.has(id) &&
+      (Object.hasOwn(taxonomies, id) ? !taxonomies[id].wordpressTaxonomy : !folderHeld(id));
+    for (const t of own) {
+      if (ids.has(t.key)) continue;
+      const stem = groupingStem(t.key);
+      let id = stem;
+      for (let n = 2; !free(id); n++) id = `${stem.slice(0, 50)}-${n}`;
+      ids.set(t.key, id);
+      claimed.add(id);
+    }
+    for (const t of source.taxonomies ?? []) groupings.push({ id: ids.get(t.key)!, source: ownGrouping(t.key), noun: t.label, own: t });
   }
-  const newTerms: Record<TaxonomyId, string[]> = { categories: [], tags: [] };
-  const newTermIds: Record<TaxonomyId, string[]> = { categories: [], tags: [] };
-  // Terms by their name, any case: one lookup each, however many the posts bring.
-  const byLabel = new Map(
-    Object.keys(TAXONOMIES).map((tax) => [
-      tax,
-      new Map(Object.entries(taxonomies[tax]?.terms ?? {}).map(([id, v]) => [termNameKey(v.label), id]))
-    ])
+  // Room for a grouping goes to one the new posts bring before one only a post already here would, and to either
+  // before a built-in one no post is filed under.
+  const wants = (g: PlannedGrouping, fresh: boolean) =>
+    source.posts.some((p) => already.has(p.key) !== fresh && sourceTerms(p, g.source).length);
+  const rank = (g: PlannedGrouping) => (wants(g, true) ? 0 : wants(g, false) ? 1 : 2);
+  const making = new Set<TaxonomyId>();
+  let room = MAX_TAXONOMIES - Object.keys(taxonomies).length;
+  for (const g of withPosts ? [...groupings].sort((a, b) => rank(a) - rank(b)) : []) {
+    const wanted = rank(g) < 2;
+    // One of the site's own taxonomies' groupings only when a post is filed under it.
+    if (g.own && !wanted) continue;
+    if (Object.hasOwn(taxonomies, g.id)) {
+      // A grouping made by hand of the ID a taxonomy's key makes, which it fills from now on.
+      if (g.own && taxonomies[g.id].wordpressTaxonomy !== g.own.key) {
+        taxonomies[g.id].wordpressTaxonomy = g.own.key;
+        claimedTaxonomies.push(g.id);
+        taxChanged = true;
+      }
+      continue;
+    }
+    if (!wanted && existing) continue;
+    if (room <= 0) {
+      if (wanted)
+        skipped.push(
+          `The posts’ ${g.noun}: the ${name} collection has as many groupings as it can, so it has no room for ${g.own ? g.own.label : TAXONOMIES[g.id as keyof typeof TAXONOMIES]}.`
+        );
+      continue;
+    }
+    making.add(g.id);
+    room--;
+  }
+  // Made in their own order, whichever had room first.
+  for (const g of groupings) {
+    if (!making.has(g.id)) continue;
+    taxonomies[g.id] = g.own
+      ? { label: g.own.label, terms: {}, wordpressTaxonomy: g.own.key }
+      : { label: TAXONOMIES[g.id as keyof typeof TAXONOMIES], terms: {} };
+    if (existing) addedTaxonomies.push(g.id);
+    taxChanged = true;
+  }
+  // A grouping a post is filed under that has no room leaves its terms out; one of the site's own taxonomies no post is
+  // filed under is filled only where an earlier import filled it from that taxonomy (never one made by hand).
+  const filing = groupings.filter(
+    (g) => Object.hasOwn(taxonomies, g.id) && (!g.own || rank(g) < 2 || taxonomies[g.id].wordpressTaxonomy === g.own.key)
   );
+  folders = archiveFolders({ taxonomies });
+  const newTerms: Record<TaxonomyId, string[]> = {};
+  const newTermIds: Record<TaxonomyId, string[]> = {};
+  // Terms by their name, any case: one lookup each, however many the posts bring.
+  const byLabel = new Map<TaxonomyId, Map<string, string>>();
   /** New terms past the most a grouping takes: counted for the reason the import stops, never added. */
-  const over: Record<TaxonomyId, Set<string>> = { categories: new Set(), tags: new Set() };
+  const over: Record<TaxonomyId, Set<string>> = {};
+  for (const g of groupings) {
+    newTerms[g.id] = [];
+    newTermIds[g.id] = [];
+    over[g.id] = new Set();
+    byLabel.set(g.id, new Map(Object.entries(taxonomies[g.id]?.terms ?? {}).map(([id, v]) => [termNameKey(v.label), id])));
+  }
   const termId = (tax: TaxonomyId, term: SourceTerm): string | null => {
     const t = taxonomies[tax];
     if (!t) return null;
@@ -2007,22 +2156,34 @@ export function planPostImport(
     .map((_, i) => i)
     .sort((a, b) => Number(already.has(source.posts[a].key)) - Number(already.has(source.posts[b].key)));
   const termsOf: Array<{ terms: PlannedPost['terms']; notes: string[] }> = [];
-  const overNew: Record<TaxonomyId, number> = { categories: 0, tags: 0 };
+  const siteKeys = new Set(source.ownTaxonomyKeys ?? []);
+  const overNew: Record<TaxonomyId, number> = Object.fromEntries(groupings.map((g) => [g.id, 0]));
   for (const i of order) {
     const p = source.posts[i];
     const e = already.get(p.key);
     const notes: string[] = [];
     const terms: PlannedPost['terms'] = {};
-    for (const tax of Object.keys(TAXONOMIES) as TaxonomyId[]) {
-      const list = (tax === 'categories' ? p.categories : p.tags).map((t) => termId(tax, t)).filter((x): x is string => !!x);
+    for (const g of filing) {
+      const read = sourceTerms(p, g.source);
+      const list = read.map((t) => termId(g.id, t)).filter((x): x is string => !!x);
+      // An update none of whose terms of one of the site's own taxonomies has room (#6153) leaves the post's as they are.
+      if (e && g.own && read.length && !list.length) {
+        if (e.terms?.[g.id]?.length) terms[g.id] = [...e.terms[g.id]];
+        continue;
+      }
       const unique = [...new Set(list)];
-      if (unique.length > MAX_ASSIGNED) notes.push(`Only its first ${MAX_ASSIGNED} ${tax} were kept.`);
-      if (unique.length) terms[tax] = unique.slice(0, MAX_ASSIGNED);
-      // An update gives the post exactly the source's categories and tags, none where it has none.
-      else if (e && taxonomies[tax]) terms[tax] = [];
+      if (unique.length > MAX_ASSIGNED) notes.push(`Only its first ${MAX_ASSIGNED} ${g.noun} were kept.`);
+      if (unique.length) terms[g.id] = unique.slice(0, MAX_ASSIGNED);
+      // An update gives the post exactly the source's terms of each grouping it fills, none where it has none.
+      else if (e && taxonomies[g.id]) terms[g.id] = [];
     }
+    // And none of a grouping an earlier import filled from one of the site's taxonomies that none of these posts is filed
+    // under now (#6153). One filled from a taxonomy the site doesn't have keeps what the author gave it.
+    if (e)
+      for (const [id, t] of Object.entries(taxonomies))
+        if (t.wordpressTaxonomy && siteKeys.has(t.wordpressTaxonomy) && !Object.hasOwn(terms, id) && e.terms?.[id]?.length) terms[id] = [];
     termsOf[i] = { terms, notes };
-    if (!e) for (const tax of Object.keys(TAXONOMIES) as TaxonomyId[]) overNew[tax] = over[tax].size;
+    if (!e) for (const g of groupings) overNew[g.id] = over[g.id].size;
   }
   // The posts and pages already here, by their entry and page, as the import knows them.
   const keyOfEntry = new Map([...already].map(([key, e]) => [e.id, key]));
@@ -2166,6 +2327,8 @@ export function planPostImport(
     const draftReason = p.draftReason ?? (cut && !p.draft ? 'its text was longer than a post holds, so it was cut' : undefined);
     if ([...p.categories, ...p.tags].some((t) => t.label.trim().length > 80))
       notes.push('A category or tag name was shortened to 80 characters.');
+    if (Object.values(p.customTerms ?? {}).some((list) => list.some((t) => t.label.trim().length > 80)))
+      notes.push('A term’s name was shortened to 80 characters.');
     const linksEntries = body.some((b) => spanRuns(b).some((run) => run.some((s) => s.link?.type === 'entry')));
     let featured: string | undefined;
     let featuredAlt: string | undefined;
@@ -2352,11 +2515,22 @@ export function planPostImport(
     };
   });
   const updateProblems: string[] = [];
-  for (const tax of Object.keys(TAXONOMIES) as TaxonomyId[]) {
+  for (const { id: tax, noun, own } of groupings) {
     if (!over[tax].size) continue;
     const n = Object.keys(taxonomies[tax]?.terms ?? {}).length + over[tax].size;
+    const count = newTerms[tax].length + over[tax].size;
+    // A site's own taxonomy past the most a grouping takes (#6153), as a suburb of every one of hundreds can be, never
+    // stops the import: the terms with room are kept, and the rest left off the posts, as a grouping with no room is.
+    if (own) {
+      skipped.push(
+        overNew[tax]
+          ? `The posts’ ${noun}: a grouping can have at most ${MAX_TERMS} terms, so ${over[tax].size} of the ${count} new ones the posts bring are left off them, and their old addresses aren’t kept.`
+          : `The posts’ ${noun}: a grouping can have at most ${MAX_TERMS} terms, so ${over[tax].size} new ones that updating the posts already here would bring are left out.`
+      );
+      continue;
+    }
     (overNew[tax] ? problems : updateProblems).push(
-      `The posts bring ${newTerms[tax].length + over[tax].size} new ${tax}, which would give the collection ${n}: it can have at most ${MAX_TERMS}.`
+      `The posts bring ${count} new ${tax}, which would give the collection ${n}: it can have at most ${MAX_TERMS}.`
     );
   }
   // A source that knows its site's settings can bring those alone (#3705).
@@ -2704,6 +2878,13 @@ export function planPostImport(
     : [];
   const archiveRedirects: PostImportPlan['archiveRedirects'] = [];
   const archiveRedirectsLost: PostImportPlan['archiveRedirectsLost'] = [];
+  // The archive addresses set aside that the import saves (planOperations), counted against its budget.
+  let parked = 0;
+  // Those of the site's own taxonomies' terms (#6153), by their key, for what a post giving one up is told.
+  const ownArchives = new Set<string>();
+  const archiveKept = (from: string) =>
+    `it is the old address of ${ownArchives.has(lower(from)) ? 'a term’s' : 'a category’s or tag’s'} archive the import keeps`;
+  const archiveUnknown: NonNullable<PostImportPlan['archiveUnknown']> = [];
   const archiveAsides: NonNullable<PostImportPlan['archiveAsides']> = [];
   const archiveSources: PostImportPlan['archiveSources'] = {};
   const archiveLife: PostImportPlan['archiveLife'] = {};
@@ -2716,32 +2897,38 @@ export function planPostImport(
   let menuAuthorLink: ((url: string) => LinkValue | null) | undefined;
   // The old site's own installation: a Markdown folder names none, so it has no archive addresses to keep.
   if (home !== null) {
-    const taxes = Object.keys(TAXONOMIES) as TaxonomyId[];
     const termsOn = archived && (!existing || hasTermArchives(existing.settings)) && route !== '/';
     // Each term the posts are filed under (past the most one post keeps, a term is not), by its WordPress ID spelled
-    // as its old address spells it (#5965), with the posts that bring it.
-    // A category under another has its parents' slugs in its archive's address too (`path`, `/essen/kuchen/`).
-    const bySlug: Record<TaxonomyId, Map<string, { id: string; keys: string[]; path?: string }>> = {
-      categories: new Map(),
-      tags: new Map()
-    };
+    // as its old address spells it (#5965), with the posts that bring it: a category's and tag's, and a term's of one of
+    // the site's own taxonomies (#6153).
+    // A category under another has its parents' slugs in its archive's address too (`path`, `/essen/kuchen/`), as a term
+    // of a taxonomy whose addresses name its parents does.
+    const bySlug: Record<TaxonomyId, Map<string, { id: string; keys: string[]; path?: string }>> = Object.fromEntries(
+      filing.map((g) => [g.id, new Map()])
+    );
     // The folders of the old site's archives, as its settings made them (#4103): none for plain addresses.
     const oldFolders = source.wordpressFolders === undefined ? WORDPRESS_FOLDERS : source.wordpressFolders;
-    const paths = source.categoryPaths ?? {};
+    // The folders the site's own taxonomies' archives were in, where the source says (#6153): never guessed.
+    const ownFolders: OwnFolder[] = oldFolders
+      ? filing.flatMap((g) => (g.own?.folder ? [{ taxonomy: g.id, folder: g.own.folder, nested: !!g.own.hierarchical }] : []))
+      : [];
     source.posts.forEach((sp, i) => {
-      for (const tax of taxes)
-        for (const t of tax === 'categories' ? sp.categories : sp.tags) {
+      for (const g of filing) {
+        const tax = g.id;
+        const paths = g.source === 'categories' ? (source.categoryPaths ?? {}) : g.own?.hierarchical ? (g.own.paths ?? {}) : {};
+        for (const t of sourceTerms(sp, g.source)) {
           // A WordPress ID that reads as two parts of an address once decoded ("a%2Fb") is no one address.
           const id = t.slug && !t.slug.includes('/') ? termId(tax, t) : null;
           if (!id || !posts[i].terms[tax]?.includes(id)) continue;
           const slug = `/${t.slug}/`;
-          const nested = tax === 'categories' && Object.hasOwn(paths, t.slug!) ? `/${paths[t.slug!]}/` : '';
+          const nested = Object.hasOwn(paths, t.slug!) ? `/${paths[t.slug!]}/` : '';
           const found = bySlug[tax].get(slug) ?? { id, keys: [], ...(nested && nested !== slug ? { path: nested } : {}) };
           // Two terms whose IDs read as one address: the first has it.
           if (found.id !== id) continue;
           if (!found.keys.includes(sp.key)) found.keys.push(sp.key);
           bySlug[tax].set(slug, found);
         }
+      }
     });
     // Whether a term's archive is there once the import is in, skipping the posts already here or updating them: a
     // published post is filed under it.
@@ -2869,7 +3056,7 @@ export function planPostImport(
         archiveSeen.push({
           address,
           route: from,
-          kind: tax ? (tax === 'categories' ? 'category' : 'tag') : term.id === '' ? 'page' : 'author',
+          kind: tax ? (tax === 'categories' ? 'category' : tax === 'tags' ? 'tag' : 'term') : term.id === '' ? 'page' : 'author',
           status,
           to,
           ...(tax ? { taxonomy: tax, termId: term.id } : {}),
@@ -2878,10 +3065,23 @@ export function planPostImport(
           keys: term.keys,
           ...waiting
         });
-      // The review names it as the old site spelled it.
-      const lose = (reason: string) => {
+      // A site's own taxonomies can bring thousands of terms (#6153): their archives count against the import's budget,
+      // after the posts' addresses and the categories' and tags' archives, those set aside for a Public URL too.
+      const own = !!tax && tax !== 'categories' && tax !== 'tags';
+      const full = () => own && redirects.size + aliases.size + archiveRedirects.length + parked >= MAX_IMPORT_REDIRECTS;
+      // Set aside for a Public URL to bring back: saved while none says where the website is, or outside where it is.
+      const setAside = () => {
+        if (full()) return;
+        archiveAsides.push({ from: address, to, keys: term.keys });
+        // As planOperations saves it: one the website's folder takes, spelled as it is kept, is saved only without a
+        // Public URL.
+        if (!state.site.baseUrl || from === null || !!redirectSourceProblem(from) || lower(normalizeOldAddress(from)) !== lower(from))
+          parked++;
+      };
+      // The review names it as the old site spelled it. One past the import's budget is never set aside, to come back.
+      const lose = (reason: string, aside = true) => {
         archiveRedirectsLost.push({ from: address, to, reason });
-        if (home && (tax ? termsOn : indexed)) archiveAsides.push({ from: address, to, keys: term.keys });
+        if (aside && home && (tax ? termsOn : indexed)) setAside();
         archiveLostSources[address] = term.keys;
         see('unmapped', reason);
         return null;
@@ -2919,7 +3119,13 @@ export function planPostImport(
       const device = from.slice(1, -1).split('/').find(isDeviceName);
       if (device) return lose(`“${device}” can’t be the name of a folder on every computer`);
       if (tax ? !termsOn : !indexed)
-        return lose(tax ? `the ${name} collection has no category and tag pages` : `the ${name} collection has no index page`);
+        return lose(
+          tax === 'categories' || tax === 'tags'
+            ? `the ${name} collection has no category and tag pages`
+            : tax
+              ? `the ${name} collection has no pages for its groupings’ terms`
+              : `the ${name} collection has no index page`
+        );
       // One kept already that leads there (by an earlier import, or by hand) needs nothing; one leading elsewhere stays so.
       const was = kept.get(k);
       if (was && was.from !== from) return lose(`some hosts read it and ${was.from}, which has a redirect already, as one address`);
@@ -2949,7 +3155,7 @@ export function planPostImport(
       if (to === from) {
         const skipping = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
         const updating = tax ? liveUpdating(tax, term.id) : author ? authorLiveUpdating(author) : true;
-        if (home) archiveAsides.push({ from: address, to, keys: term.keys });
+        if (home) setAside();
         see('matched', undefined, { ...(skipping ? {} : { pending: true }), ...(updating ? {} : { updatePending: true }) });
         return null;
       }
@@ -2969,7 +3175,9 @@ export function planPostImport(
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
+      if (full()) return lose(tooMany, false);
       sent.set(asked, to);
+      if (own) ownArchives.add(k);
       see('redirect');
       const waits = (live: boolean) => (live ? {} : { pending: true as const });
       archiveRedirects.push({
@@ -2994,21 +3202,39 @@ export function planPostImport(
     // it in: a category under another at its parents' address (`/thema/essen/kuchen/`), and at its own slug alone, which
     // WordPress sends on there.
     if (oldFolders) {
-      for (const tax of taxes) {
+      for (const tax of ['categories', 'tags'] as const) {
         const folder = tax === 'categories' ? oldFolders.category : oldFolders.tag;
-        if (folder)
+        if (folder && bySlug[tax])
           for (const [slug, term] of bySlug[tax]) {
             if (term.path) keep(`${home}/${folder}${term.path}`, tax, term);
             keep(`${home}/${folder}${slug}`, tax, term);
           }
       }
+      // And each of the site's own taxonomies' terms', in the folder the site served them from (#6153), when it says;
+      // otherwise the review says their old addresses aren't known, while the collection has its terms' archives.
+      for (const { taxonomy: tax, folder } of ownFolders)
+        for (const [slug, term] of bySlug[tax]) {
+          if (term.path) keep(`${home}/${folder}${term.path}`, tax, term);
+          keep(`${home}/${folder}${slug}`, tax, term);
+        }
       // And each author's, which goes to their archive here, or the collection's index.
       if (oldFolders.author) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
     }
+    // The site's own taxonomies whose terms' old addresses aren't known (#6153), whatever its addresses were: the
+    // review says so, and why.
+    for (const g of filing)
+      if (g.own && !ownFolders.some((f) => f.taxonomy === g.id) && bySlug[g.id].size)
+        archiveUnknown.push({
+          taxonomy: g.id,
+          label: taxonomies[g.id].label,
+          reason: termsOn
+            ? (g.own.unknown ?? 'the old site’s addresses don’t say where it served them')
+            : `the ${name} collection has no pages for its groupings’ terms`
+        });
     // Then any other archive address the posts link to (a category under another: `/category/farming/soil/`).
     for (const row of oldSiteLinks) {
-      const old = oldTermAddress(row.url, home, mount, oldFolders);
-      const term = old && bySlug[old.taxonomy].get(`/${old.slug}/`);
+      const old = oldTermAddress(row.url, home, mount, oldFolders, ownFolders);
+      const term = old && bySlug[old.taxonomy]?.get(`/${old.slug}/`);
       if (!old || !term) continue;
       const to = keep(old.address, old.taxonomy, term);
       if (!to) continue;
@@ -3069,14 +3295,16 @@ export function planPostImport(
         tag: oldFolders?.tag ?? WORDPRESS_FOLDERS.tag!,
         author: null
       };
-      const at = indexed ? archiveAddress(url, source.site ?? '', home, source.categorySlugs ?? {}, read, paths) : null;
+      const at = indexed
+        ? archiveAddress(url, source.site ?? '', home, source.categorySlugs ?? {}, read, source.categoryPaths ?? {})
+        : null;
       // A query names its grouping, whatever folders the two share.
-      const old = at ? oldTermAddress(at.url, home, mount, read, at.taxonomy) : null;
+      const old = at ? oldTermAddress(at.url, home, mount, read, ownFolders, at.taxonomy) : null;
       // A term the import brings, or one an earlier import of the site brought: the one it sends this very address to.
       // A category under another by its own slug alone too, which an earlier import may have kept in its place.
       const short = old?.taxonomy === 'categories' ? `${home}/${read.category}/${old.slug}/` : null;
       const term = old
-        ? (bySlug[old.taxonomy].get(`/${old.slug}/`) ??
+        ? (bySlug[old.taxonomy]?.get(`/${old.slug}/`) ??
           earlierTerm(old.address, old.taxonomy) ??
           (short && short !== old.address ? earlierTerm(short, old.taxonomy) : undefined))
         : undefined;
@@ -3167,7 +3395,7 @@ export function planPostImport(
               : pageRoutes.has(k) || pageRedirects.has(k)
                 ? 'it is the address of an imported page'
                 : archiveRedirects.some((r) => lower(r.from) === k)
-                  ? 'it is the old address of a category’s or tag’s archive the import keeps'
+                  ? archiveKept(k)
                   : was
                     ? was.from === from && typeof end?.to === 'string' && redirectTargetKey(end.to) === RSS_HREF
                       ? null
@@ -3208,10 +3436,8 @@ export function planPostImport(
     if (!target) continue;
     delete target.redirectFrom;
     target.lostAddress = target.oldPath;
-    target.lostReason = 'it is the old address of a category’s or tag’s archive the import keeps';
-    target.notes.push(
-      `Its old address (${target.oldPath}) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.`
-    );
+    target.lostReason = archiveKept(r.from);
+    target.notes.push(`Its old address (${target.oldPath}) can’t keep working, because ${archiveKept(r.from)}.`);
     if (owner!.post) delete postAddresses[lower(r.from)];
   }
   // The old site's settings (#3705), and the pictures of those chosen.
@@ -3223,7 +3449,16 @@ export function planPostImport(
         collectionId,
         entryIds,
         pageIds,
-        termId: (tax, label) => byLabel.get(tax)?.get(termNameKey(label.trim().normalize('NFC').slice(0, 80))),
+        termId: (from, label) => {
+          // The grouping that source's terms fill, when it has room (#6153).
+          const tax = filing.find((g) => g.source === from)?.id;
+          const id = tax ? byLabel.get(tax)?.get(termNameKey(label.trim().normalize('NFC').slice(0, 80))) : undefined;
+          return tax && id ? { taxonomy: tax, id } : undefined;
+        },
+        noRoom: (from, label) => {
+          const tax = filing.find((g) => g.source === from)?.id;
+          return !!tax && over[tax].has(termNameKey(label.trim().normalize('NFC').slice(0, 80)));
+        },
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
         pages: readerPages(state),
@@ -3286,15 +3521,18 @@ export function planPostImport(
           }
         }
       : {}),
-    termLabels: Object.fromEntries(
-      Object.keys(TAXONOMIES).map((tax) => [
-        tax,
-        Object.fromEntries(Object.entries(taxonomies[tax]?.terms ?? {}).map(([id, v]) => [id, v.label]))
-      ])
-    ) as PostImportPlan['termLabels'],
+    // Every grouping's, not only those the source fills: an update can take a post's last term of one away (#6153).
+    termLabels: Object.fromEntries([
+      ...['categories', 'tags'].map((tax) => [tax, {}] as const),
+      ...Object.entries(taxonomies).map(([tax, t]) => [tax, Object.fromEntries(Object.entries(t.terms).map(([id, v]) => [id, v.label]))])
+    ]),
     newTerms,
     newTermIds,
     addedTaxonomies,
+    ...(claimedTaxonomies.length ? { claimedTaxonomies } : {}),
+    ...(filing.some((g) => g.own)
+      ? { ownGroupings: filing.flatMap((g) => (g.own ? [{ id: g.id, label: taxonomies[g.id].label }] : [])) }
+      : {}),
     posts,
     ...(plannedAuthors.length ? { authors: plannedAuthors } : {}),
     pages: inMenuOrder(state, sourcePages, pages),
@@ -3311,6 +3549,7 @@ export function planPostImport(
     postAddresses,
     archiveRedirects,
     archiveRedirectsLost,
+    ...(archiveUnknown.length ? { archiveUnknown } : {}),
     ...(feedRedirect ? { feedRedirect } : {}),
     ...(archiveAsides.length ? { archiveAsides } : {}),
     ...(home && !state.site.baseUrl ? { unplaced: true as const } : {}),
@@ -3333,7 +3572,8 @@ export function planPostImport(
     const compareWith: CompareContext = {
       media: (key) => media.get(key),
       assets: state.assets.assets,
-      termLabel: (tax, id) => taxonomies[tax]?.terms[id]?.label ?? id
+      termLabel: (tax, id) => taxonomies[tax]?.terms[id]?.label ?? id,
+      groupingLabel: (tax) => taxonomies[tax]?.label ?? tax
     };
     const written = new Map(selectPlan(plan, 'update').posts.map((p) => [p.entryId, p]));
     let carried = 0;
@@ -3621,6 +3861,7 @@ function oldTermAddress(
   home: string,
   mount: string,
   folders: WordPressFolders | null,
+  own: readonly OwnFolder[],
   only?: TaxonomyId
 ): { address: string; taxonomy: TaxonomyId; slug: string } | null {
   const address = folders ? oldAddressOf(url, mount) : null;
@@ -3628,13 +3869,33 @@ function oldTermAddress(
   if (!folders || !address?.startsWith(`${home}/`)) return null;
   const rest = address.slice(home.length + 1, -1);
   const under = (folder: string | null) => (folder && rest.startsWith(`${folder}/`) ? rest.slice(folder.length + 1).split('/') : null);
-  const category = only === 'tags' ? null : under(folders.category);
-  const tag = category || only === 'categories' ? null : under(folders.tag);
-  // A later page of an archive (`/category/news/page/2/`) is no term of its own, and a tag is never under another.
-  const parts = category ?? (tag?.length === 1 ? tag : null);
-  if (!parts || parts.some((p) => !p) || (parts.length >= 3 && parts[parts.length - 2] === 'page' && /^\d+$/.test(parts[parts.length - 1])))
-    return null;
-  return { address, taxonomy: category ? 'categories' : 'tags', slug: parts[parts.length - 1] };
+  // A later page of an archive (`/category/news/page/2/`) is no term of its own.
+  const termParts = (parts: string[] | null) =>
+    !parts || parts.some((p) => !p) || (parts.length >= 3 && parts[parts.length - 2] === 'page' && /^\d+$/.test(parts[parts.length - 1]))
+      ? null
+      : parts;
+  const builtIn = only === undefined || only === 'categories' || only === 'tags';
+  const category = !builtIn || only === 'tags' ? null : under(folders.category);
+  const tag = !builtIn || category || only === 'categories' ? null : under(folders.tag);
+  // A tag is never under another.
+  const parts = termParts(category ?? (tag?.length === 1 ? tag : null));
+  if (parts) return { address, taxonomy: category ? 'categories' : 'tags', slug: parts[parts.length - 1] };
+  // A term of one of the site's own taxonomies (#6153), in the folder the site served its archives from: under its
+  // parents only where those addresses named them.
+  for (const f of own) {
+    if (only !== undefined && only !== f.taxonomy) continue;
+    const at = termParts(under(f.folder));
+    if (at && (f.nested || at.length === 1)) return { address, taxonomy: f.taxonomy, slug: at[at.length - 1] };
+  }
+  return null;
+}
+
+/** The folder one of a WordPress site's own taxonomies served its terms' archives from (#6153), by the grouping it fills. */
+interface OwnFolder {
+  taxonomy: TaxonomyId;
+  folder: string;
+  /** Its addresses named a term's parents before it. */
+  nested: boolean;
 }
 
 /**

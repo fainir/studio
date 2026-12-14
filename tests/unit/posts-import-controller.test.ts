@@ -1999,9 +1999,10 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     expect(env.withPages).toEqual([true, true]);
     expect(again.preview.id).not.toBe(r.preview.id);
     expect(again.preview.collection.id).toBe('work');
-    expect(again.preview.posts.map((p) => [p.title, p.route, p.redirectFrom, p.categories])).toEqual([
-      ['Wedding cake', '/work/wedding-cake/', '/portfolio/wedding-cake/', ['Cakes']],
-      ['Birthday cake', '/work/birthday-cake/', '/portfolio/birthday-cake/', ['Cakes']]
+    // Filed under the portfolio's own taxonomy, in a grouping of its own rather than categories (#6153).
+    expect(again.preview.posts.map((p) => [p.title, p.route, p.redirectFrom, p.categories, p.groupings])).toEqual([
+      ['Wedding cake', '/work/wedding-cake/', '/portfolio/wedding-cake/', [], [{ label: 'Portfolio category', terms: ['Cakes'] }]],
+      ['Birthday cake', '/work/birthday-cake/', '/portfolio/birthday-cake/', [], [{ label: 'Portfolio category', terms: ['Cakes'] }]]
     ]);
     // The first review is gone: only the new one imports.
     expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: false });
