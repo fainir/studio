@@ -371,7 +371,14 @@ describe.skipIf(!browserInstalled)(
       const orderNames = () =>
         page
           .locator('.insp-pick-seq button.seq-tile')
-          .evaluateAll((els) => els.map((el) => (el.getAttribute('aria-label') ?? '').replace(/, \d+ of \d+(, new)?$/, '')));
+          .evaluateAll((els) =>
+            els.map((el) =>
+              ((el as unknown as { getAttribute(n: string): string | null }).getAttribute('aria-label') ?? '').replace(
+                /, \d+ of \d+(, new)?$/,
+                ''
+              )
+            )
+          );
       const drop = (...names: string[]) =>
         page.evaluate(
           `(() => { const dt = new DataTransfer(); for (const n of ${JSON.stringify(names)}) dt.items.add(new File(['x'], n, { type: 'image/png' })); document.querySelector('.insp-pick-many').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); })()`
