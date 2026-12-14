@@ -27,6 +27,7 @@ import { formatCalendarDate, formatDateFieldValue, isCalendarDate, isCalendarDat
 import { MAX_REFERENCES } from '@engine/collections';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, DisclosureMark, DraftInput, Field, LockedFields } from '../components/ui';
+import { DraftStopsAt } from '../components/DraftStopsAt';
 import { PropField, ScalarField, type ListOp } from './PropEditors';
 import { galleryListProp, galleryRows } from '@shared/gallery-field';
 import { listFieldProp, listFieldRows } from '@shared/list-field';
@@ -104,31 +105,33 @@ export function EntryValueFields({
     return e ? (e.values && Object.hasOwn(e.values, name) ? e.values[name] : []) : undefined;
   };
   return (
-    <fieldset className="entry-values" disabled={readOnly} data-testid="entry-values">
-      {fields.map(([name, schema]) => {
-        const locked = !!readOnly || (!!writable && !writable(schema));
-        return (
-          <div key={name} data-entry-value={name} className="entry-value" data-short={half.has(name) || undefined}>
-            <fieldset disabled={locked} style={{ display: 'contents' }}>
-              <LockedFields value={locked}>
-                <EntryValueField
-                  state={state}
-                  name={name}
-                  schema={schema}
-                  value={entryValue(entry, name, schema)}
-                  given={!!entry.values && Object.hasOwn(entry.values, name)}
-                  self={entry.id}
-                  readOnly={locked}
-                  set={set}
-                  refuse={refuse}
-                  readValue={readValue}
-                />
-              </LockedFields>
-            </fieldset>
-          </div>
-        );
-      })}
-    </fieldset>
+    <DraftStopsAt state={state} place={{ collectionId: collection.settings.id, entryId: entry.id }}>
+      <fieldset className="entry-values" disabled={readOnly} data-testid="entry-values">
+        {fields.map(([name, schema]) => {
+          const locked = !!readOnly || (!!writable && !writable(schema));
+          return (
+            <div key={name} data-entry-value={name} className="entry-value" data-short={half.has(name) || undefined}>
+              <fieldset disabled={locked} style={{ display: 'contents' }}>
+                <LockedFields value={locked}>
+                  <EntryValueField
+                    state={state}
+                    name={name}
+                    schema={schema}
+                    value={entryValue(entry, name, schema)}
+                    given={!!entry.values && Object.hasOwn(entry.values, name)}
+                    self={entry.id}
+                    readOnly={locked}
+                    set={set}
+                    refuse={refuse}
+                    readValue={readValue}
+                  />
+                </LockedFields>
+              </fieldset>
+            </div>
+          );
+        })}
+      </fieldset>
+    </DraftStopsAt>
   );
 }
 

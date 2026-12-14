@@ -29,6 +29,7 @@ import type { ElementRef } from '@shared/types';
 import { placementRequest } from '../lib/image-placement';
 import { selectedEarly } from '../lib/stand-ins';
 import { PostInspectorHost } from '../lib/post-inspector';
+import { DraftStopsAt } from '../components/DraftStopsAt';
 
 export function Inspector() {
   useFocusRecovery();
@@ -233,17 +234,19 @@ function InspectorBody() {
     <div className="panel-body insp" key={JSON.stringify(selection)}>
       {held ? <EditLockNotice holder={held} /> : lock && <LockNotice state={st} selection={selection} lock={lock} />}
       <ImagePlaceContext.Provider value={blocked ? null : placeFor(selection)}>
-        <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
-          {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
-            <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
-          ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
-            <InstanceInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
-          ) : selection.instancePath.length ? (
-            <PartInspector state={st} selection={selection} tokens={tokens} />
-          ) : (
-            <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
-          )}
-        </div>
+        <DraftStopsAt state={st} place={selection}>
+          <div className={blocked ? 'insp-locked' : 'insp-open'} inert={blocked || undefined}>
+            {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
+              <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
+            ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
+              <InstanceInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
+            ) : selection.instancePath.length ? (
+              <PartInspector state={st} selection={selection} tokens={tokens} />
+            ) : (
+              <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
+            )}
+          </div>
+        </DraftStopsAt>
       </ImagePlaceContext.Provider>
     </div>
   );

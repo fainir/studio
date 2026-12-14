@@ -1174,6 +1174,9 @@
     white-space: nowrap;
     color: var(--text-3);
   }
+  .insp-page-btn .badge {
+    flex: none;
+  }
   .insp-page-pick {
     gap: 4px;
     padding: 6px;
@@ -1224,7 +1227,16 @@
     color: var(--text);
     cursor: pointer;
   }
+  .insp-page-name {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .insp-page-name .badge {
+    flex: none;
+  }
   .insp-page-option .insp-page-title {
+    min-width: 0;
     overflow-wrap: anywhere;
   }
   .insp-page-option .insp-page-route {
