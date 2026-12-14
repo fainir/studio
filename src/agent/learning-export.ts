@@ -709,7 +709,10 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
     const e = endpointOf(l);
     // The stamp must agree with where the request was sent: the teacher runs through the open-model adapter.
     const sentTo =
-      l.record.provider === 'local' && l.record.model === e?.model && isObj(l.record.request) && l.record.request.model === e?.model;
+      l.record.provider === 'local' &&
+      l.record.model === e?.model &&
+      isObj(l.record.request) &&
+      (l.record.request as { model?: unknown }).model === e?.model;
     return (
       !taught(l) || !isApprovedEndpoint(e) || !sentTo || !firstEndpoint || e.host !== firstEndpoint.host || e.model !== firstEndpoint.model
     );
