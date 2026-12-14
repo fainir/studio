@@ -6,7 +6,7 @@
  * place since is still held as it was.
  */
 import { randomBytes } from 'node:crypto';
-import { constants, promises as fs, type BigIntStats } from 'node:fs';
+import { constants, promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
 import { atomicWrite, ensureDir, removeDurable, renameReplacing, sha, syncDir, toJson } from './fsutil';
 import { countMediaRead, perf } from '../perf';
@@ -17,7 +17,8 @@ import { GitError, OID_RE, VERSIONS_BRANCH } from '../git/protocol';
 import { advanceVersions, gitSaveProblem, keptOutOfGit, repositoryBytes, versionsGit } from './versions-git';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
 import type { HashMemo } from './hash-memo';
-import { stampOf } from './stable-read';
+import { stampOf, statTrusted } from './stable-read';
+import { SETTLE_MS } from './settled-scan';
 
 /** The format of versions.json. A newer one is left alone: nothing is saved, deleted or collected. */
 export const VERSIONS_FORMAT = 1;
@@ -260,10 +261,12 @@ export class VersionStore {
     return this.sized;
   }
   /**
-   * Objects whose bytes were checked against their hash (or written) since the store was loaded, by hash, with the
-   * stamp (stampOf) their file had then: reused unread only while the file's stat is still that stamp. A sync client,
-   * a storage error or anything else that writes the object afterwards, even keeping its size, changes the stamp, and
-   * the object is read and checked again before a new version leans on it (#6378).
+   * Objects whose bytes were checked against their hash since the store was loaded, by hash, with the stamp (stampOf)
+   * their file had then: reused unread only while the file's stat is still that stamp. A sync client, a storage error or
+   * anything else that writes the object afterwards, even keeping its size, changes the stamp, and the object is read
+   * and checked again before a new version leans on it (#6378). As with the project's own files (hash-memo.ts), a stamp
+   * is kept only once it had settled when it was checked, so a later write can't share its timestamps; an object just
+   * written is read once more the next time it is reused.
    */
   private verified = new Map<string, string>();
 
@@ -285,10 +288,14 @@ export class VersionStore {
   /** While the sizes are measured: the objects collected meanwhile, whose sizes it may already have read. */
   private removedWhileSizing: Set<string> | null = null;
 
-  /** `root` is `.siteorigin/versions` of the project in `project`. */
+  /**
+   * `root` is `.siteorigin/versions` of the project in `project`. `settleMs()`: how long an object must have been left
+   * alone for its stat to stand for its bytes.
+   */
   constructor(
     readonly root: string,
-    readonly project: string
+    readonly project: string,
+    private readonly settleMs: () => number = () => SETTLE_MS
   ) {}
 
   private get indexPath() {
@@ -579,10 +586,12 @@ export class VersionStore {
   }
 
   /**
-   * Read the object through one handle and check its bytes against its hash. When they match and its stat did not move
-   * while it was read, that stat is kept as the one the bytes were checked under.
+   * Read the object through one handle and check its bytes against its hash. They count only when the file's stat did
+   * not move while it was read and its path still names that file afterwards; otherwise the object is written again.
+   * The stat is kept as the one the bytes were checked under when it had already settled (statTrusted).
    */
   private async check(h: string): Promise<boolean> {
+    const at = Date.now();
     const handle = await fs.open(this.objectPath(h), 'r').catch(() => null);
     if (!handle) return false;
     try {
@@ -590,31 +599,16 @@ export class VersionStore {
       const buf = await handle.readFile();
       countMediaRead(buf.length);
       if (sha(buf) !== h) return false;
-      const after = await handle.stat({ bigint: true });
-      if (stampOf(after) === stampOf(before)) this.trust(h, after);
+      const stamp = stampOf(before);
+      if (stampOf(await handle.stat({ bigint: true })) !== stamp) return false;
+      if (stampOf(await fs.stat(this.objectPath(h), { bigint: true })) !== stamp) return false;
+      if (statTrusted(before, at, this.settleMs())) this.verified.set(h, stamp);
       return true;
     } catch {
       return false;
     } finally {
       await handle.close().catch(() => undefined);
     }
-  }
-
-  /**
-   * Keep `st` as the stamp the object `h` holds its hash's bytes under. On a disk whose change time only repeats a
-   * whole-second modification time (SSHFS, FAT, as statTrusted says), a later write could keep the same stamp, so the
-   * object is read again each time instead.
-   */
-  private trust(h: string, st: BigIntStats): void {
-    if (st.mtimeNs === st.ctimeNs && st.mtimeNs % 1_000_000_000n === 0n) this.verified.delete(h);
-    else this.verified.set(h, stampOf(st));
-  }
-
-  /** After writing the object `h`: keep the stamp its new file has, or forget any kept, if it can't be had. */
-  private async written(h: string): Promise<void> {
-    const st = await fs.stat(this.objectPath(h), { bigint: true }).catch(() => null);
-    if (st?.isFile()) this.trust(h, st);
-    else this.verified.delete(h);
   }
 
   /**
@@ -635,7 +629,7 @@ export class VersionStore {
     await atomicWrite(this.objectPath(h), buf, STORE_FILE);
     this.sizes.set(h, buf.length);
     this.sized++;
-    await this.written(h);
+    this.verified.delete(h);
     return h;
   }
 
@@ -703,7 +697,7 @@ export class VersionStore {
     await syncDir(this.objectDir);
     this.sizes.set(h, buf.length);
     this.sized++;
-    await this.written(h);
+    this.verified.delete(h);
     return h;
   }
 

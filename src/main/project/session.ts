@@ -901,7 +901,7 @@ export class ProjectSession extends EventEmitter {
 
   constructor(public readonly dir: string) {
     super();
-    this.versions = new VersionStore(this.local('versions'), dir);
+    this.versions = new VersionStore(this.local('versions'), dir, () => this.settleMs);
   }
 
   local(...parts: string[]): string {

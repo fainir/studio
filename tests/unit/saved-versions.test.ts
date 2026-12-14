@@ -14,6 +14,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  promises as fsp,
   readdirSync,
   readFileSync,
   renameSync,
@@ -1140,14 +1141,23 @@ describe('saved versions, guarded further', () => {
   it('writes a damaged object again when the same bytes are stored after it was checked', async () => {
     const root = mkdtempSync(join(tmpdir(), 'so-versions-store-'));
     dirs.push(root);
-    const store = new VersionStore(join(root, '.siteorigin', 'versions'), root);
+    const store = new VersionStore(join(root, '.siteorigin', 'versions'), root, () => 0);
     const bytes = Buffer.alloc(4096, 7);
     const h = await store.putBuffer(bytes);
-    expect(await store.putBuffer(bytes)).toBe(h);
     const object = join(root, '.siteorigin', 'versions', 'objects', h);
+    const opened = vi.spyOn(fsp, 'open');
+    const objectReads = () => opened.mock.calls.filter(([p]) => p === object).length;
+    await new Promise((r) => setTimeout(r, 20));
+    // Its own write is read once more, and the stat it was checked under, settled by then, is kept.
+    expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(1);
+    // Left alone, it is reused unread.
+    expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(1);
     await new Promise((r) => setTimeout(r, 50));
     writeFileSync(object, Buffer.alloc(4096, 8));
     expect(await store.putBuffer(bytes)).toBe(h);
+    expect(objectReads()).toBe(2);
     expect(readFileSync(object).equals(bytes)).toBe(true);
     expect((await store.read(h)).equals(bytes)).toBe(true);
   });
