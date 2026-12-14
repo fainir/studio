@@ -1009,9 +1009,10 @@ function assemble(
   // Whether it runs the page builders whose layouts show in place of an item's text (#6319): only from lists that name
   // what it runs, the site's and, for a network's site, its network's too, each read whole. Lists left empty may be
   // ones a backup blanked.
-  const networkList = kept.networkPlugins.get(siteNetwork);
+  const networkList = kept.networkOf.has(network?.id ?? '1') ? kept.networkPlugins.get(siteNetwork) : undefined;
   const pageBuilders =
     activePlugins.length + (networkList?.length ?? 0) > 0 &&
+    (!!option('active_plugins') || active.plugins !== undefined) &&
     !listUnread &&
     (!networked || (networkList !== undefined && !kept.networkUnread.has(siteNetwork)))
       ? { elementor: running('elementor.php'), pageBuilder: running('siteorigin-panels.php') }

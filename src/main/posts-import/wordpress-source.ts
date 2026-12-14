@@ -1389,13 +1389,13 @@ export async function wordpressSource(
     // A layout a page builder keeps apart from its text shows in the text's place only while the site runs the builder
     // (#6319), as its database says. Never once its text holds a layout of its own written since: Beaver Builder's, or,
     // when the source doesn't say what the site runs, the block editor's, which neither builder writes its copy in
-    // unless its own layout holds some (a widget of HTML).
+    // (a layout holding some in a widget of HTML writes them into a copy that still says what the layout does).
     const ownLayout = /<!--\s*wp:fl-builder\/layout(?=[\s/]|-->)/i.test(content);
-    const shown = (b: keyof NonNullable<WordPressSite['pageBuilders']>, layout: string | undefined) =>
-      !ownLayout && (site.pageBuilders ? site.pageBuilders[b] : !blocks || !!layout?.includes('<!-- wp:'));
+    const shown = (b: keyof NonNullable<WordPressSite['pageBuilders']>) =>
+      !ownLayout && (site.pageBuilders ? site.pageBuilders[b] : !blocks);
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
-    const elementor = shown('elementor', meta('_elementor_data'))
+    const elementor = shown('elementor')
       ? elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage)
       : null;
     let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
@@ -1403,7 +1403,7 @@ export async function wordpressSource(
     let differs: ReturnType<typeof layoutCopyDiffers> = null;
     try {
       const panels = meta('panels_data');
-      const fromPanels = elementor === null ? pageBuilderLayout(content, shown('pageBuilder', panels) ? panels : undefined) : null;
+      const fromPanels = elementor === null ? pageBuilderLayout(content, shown('pageBuilder') ? panels : undefined) : null;
       const pageBuilder = fromPanels?.parts ?? null;
       const apart = Array.isArray(elementor) ? elementor : fromPanels?.apart ? fromPanels.parts : null;
       if (apart && !site.pageBuilders) differs = layoutCopyDiffers(apart, content);
