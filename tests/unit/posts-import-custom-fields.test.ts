@@ -1085,7 +1085,10 @@ describe('custom fields of a WordPress database dump or backup (#6126)', () => {
         // A count whose one row is a credential's, and a plugin's count whose row is a field's: neither offered alone.
         meta('crew', '1') +
         meta('crew_0_auth', 'PRIVATE-crew-auth') +
+        // A plugin's value before its count is still the one read; a plugin's code is never held.
+        meta('slide_template', 'default') +
         meta('slide_template', '1') +
+        meta('wpseo_focuskw', '004217') +
         meta('slide_template_0_caption', 'Shore') +
         // An empty first reference: the one read, so the field is plain text, not ACF's.
         meta('_size', '') +
@@ -1112,7 +1115,7 @@ describe('custom fields of a WordPress database dump or backup (#6126)', () => {
 
     const fields = (posts: typeof exported.posts) => posts.map((p) => [p.title, p.customFields]);
     expect(fields(dumped.posts)).toEqual(fields(exported.posts));
-    expect(Object.keys(dumped.posts[1].customFields!)).toEqual(['tile_code', 'glazed', 'kiln', 'size']);
+    expect(Object.keys(dumped.posts[1].customFields!)).toEqual(['tile_code', 'glazed', 'kiln', 'slide_template_0_caption', 'size']);
     expect(dumped.posts[1].customFields?.size).toEqual({ value: 'Large' });
     expect(dumped.posts.map((p) => p.heldFields)).toEqual(exported.posts.map((p) => p.heldFields));
     expect(dumped.posts[0].customFields).toEqual({
@@ -1137,6 +1140,7 @@ describe('custom fields of a WordPress database dump or backup (#6126)', () => {
       ['maker_url', 'link'],
       ['colour', 'string'],
       ['kiln', 'string'],
+      ['slide_template_0_caption', 'string'],
       ['size', 'string']
     ]);
     expect(dumped.skipped.some((s) => s.includes('the values posts hold in them come with the posts'))).toBe(true);
@@ -1150,6 +1154,7 @@ describe('custom fields of a WordPress database dump or backup (#6126)', () => {
     );
     const json = JSON.stringify(held, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v));
     expect(json.match(/PRIVATE-[a-z-]+/g)).toBeNull();
+    expect(json).not.toContain('004217');
     expect(Object.fromEntries(held.items.find((i) => i.id === '1')!.meta)).toMatchObject({ tile_code: '00137', _tile_code: 'field_code' });
   });
 });

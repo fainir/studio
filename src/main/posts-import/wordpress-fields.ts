@@ -155,10 +155,12 @@ const MAX_LIST_CHARS = 100_000;
  * held whole: a serialized list as an empty one (a flexible content field's layouts still count its rows), anything else
  * as a value that is no field's. Every other row customFieldsOf looks at keeps only what it looks at, never a value:
  * ACF's `_key` reference beside a field (anything else there as empty, so the first row is still the one read), a row
- * under a repeater's or group's name that is no field (`team_0_auth`), and a plugin's key counting rows.
+ * under a repeater's or group's name that is no field (`team_0_auth`), and a plugin's key that may count rows.
  */
 export function dumpFieldMeta(key: string, value: string): string | undefined {
-  const v = value.trim();
+  const trimmed = value.trim();
+  // Copied out when trimming shortened it, so a short value never holds a long cell of padding behind it.
+  const v = trimmed.length < value.length ? [...trimmed].join('') : trimmed;
   if (fieldKey(key)) {
     if (v.length <= MAX_FIELD_CHARS) return v;
     const list = /^a:\d+:/.test(v);
@@ -168,9 +170,10 @@ export function dumpFieldMeta(key: string, value: string): string | undefined {
   if (!META_KEY.test(key)) return undefined;
   // A row of another (`<name>_<row>_<field>`): only that it is there counts.
   if (/_\d+_./.test(key)) return '{}';
-  // A plugin's key whose value counts rows, or lists layouts; never a credential's, whatever it holds.
+  // A plugin's key whose value counts rows, or lists layouts; never a credential's, whatever it holds. Only a short count
+  // is kept as it is (a code or a PIN is longer, or starts with 0): any other value stands in as none, still the first.
   if (secretKey(key)) return undefined;
-  return /^\d{1,6}$/.test(v) ? v : /^a:\d+:/.test(v) ? 'a:0:{}' : undefined;
+  return /^[1-9]\d{0,2}$/.test(v) ? v : /^a:\d+:/.test(v) ? 'a:0:{}' : '';
 }
 
 /**
