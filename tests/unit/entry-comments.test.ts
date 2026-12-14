@@ -20,6 +20,7 @@ import { consentChange } from '@pipeline/consent-review';
 import { archivePages } from '@shared/archives';
 import { isDraftEntry, siteEntries } from '@shared/collections';
 import { commentThread, registerCommentAdapter } from '@shared/comments';
+import { CONSENT_PURPOSE_ATTRS } from '@shared/integrations';
 import { isGeneratedReadme, projectReadme } from '../../src/main/export';
 import { projectHandover } from '../../src/main/handover';
 import { FIXTURE_CLIENT, FIXTURE_COMMENTS, HOSTED_COMMENTS } from './fixtures/comment-adapter';
@@ -56,7 +57,8 @@ function regionProps(page: string): Record<string, string> {
   return Object.fromEntries([...tag.matchAll(/^\t(\w+)=\{(.*)\}$/gm)].map((m) => [m[1], m[2]]));
 }
 /** The fingerprint of what waits for the visitor's Analytics answer, as the published head holds it. */
-const policy = (s: ProjectState) => (JSON.parse(/POLICY = (\{[^}]*\})/.exec(publishedHead(s))?.[1] ?? '{}') as { analytics?: string }).analytics;
+const policy = (s: ProjectState) =>
+  (JSON.parse(/POLICY = (\{[^}]*\})/.exec(publishedHead(s))?.[1] ?? '{}') as { analytics?: string }).analytics;
 
 describe('an entry page of a collection with comments', () => {
   it('shows the region after the layout, told the thread, address, title, language and palette, and keeps its scripts', () => {
@@ -223,6 +225,8 @@ describe('consent for comments', () => {
     expect(generateProject(asking(journal(null))).get('src/routes/+layout.svelte')).not.toContain('so-consent');
     expect(files.get(REGION)).toContain('const ASKS = !dev && true;');
     expect(files.get(REGION)).toContain('data-so-consent="open"');
+    // They go by the visitor's Analytics answer, as embedded widgets do, whatever a site with advertising asks besides.
+    expect(files.get(REGION)).toContain(`getAttribute('${CONSENT_PURPOSE_ATTRS.analytics}') === 'accept'`);
     // The consent script gives focus back to the region whose button opened the banner.
     expect(publishedHead(s)).toContain('[data-so-comments]');
     // Comments on a draft-only collection wait for nothing: no page shows them.
