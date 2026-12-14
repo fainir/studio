@@ -33,7 +33,7 @@ import type {
 import { isBinding } from '@shared/types';
 import { openingHoursText, sitePublisher } from '@shared/site-identity';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
-import { dialString, numbersInText } from '@shared/contact-links';
+import { dialString, numberAt } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
 import { isFormContract, sendsFormMessages } from '@shared/form-contract';
 import { MAP_PLACE_PROPS, MAX_LAT, coordinateText, isMapContract, parseCoordinate, type MapPlaceProp } from '@shared/map';
@@ -137,17 +137,12 @@ const isLink = (v: unknown): v is LinkValue =>
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * Where a call button's words show `value` among others ("Call +49 30/1234567"): the one number they show, while the
- * link beside them (`link`) dials it too (#6075). Null for words that show no number, another one, or more than one,
+ * Where a call button's words show `value` among others ("Call +49 30/1234567"), as numberAt finds it, while the link
+ * beside them (`link`) dials it too (#6075). Null for words that don't show it, show it twice or show another number,
  * and for a link that dials anything else: those are the author's, and a mismatch left between them is flagged.
  */
 function numberIn(text: unknown, link: unknown, value: string): { start: number; end: number } | null {
-  if (typeof text !== 'string' || !isLink(link) || !opens('telephone', link, value)) return null;
-  // Other numbers make the words ambiguous: any run of five digits or more (a short number the site may have, "116117"),
-  // or of three for a short site number ("or 911"); a run too long to be one number is never replaced.
-  const short = dials(value).replace(/\D/g, '').length < 7;
-  const numbers = numbersInText(text, short ? 3 : 5);
-  return numbers.length === 1 && (short || numbers[0].contact) && dials(numbers[0].text) === dials(value) ? numbers[0] : null;
+  return isLink(link) && opens('telephone', link, value) ? numberAt(text, value) : null;
 }
 
 /** Whether `value`, a text or a link, shows `detail` as `as`; a text with a link beside it may show a number among its words. */

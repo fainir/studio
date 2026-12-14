@@ -4,7 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ComponentDefinition, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { contactInText, contactMismatch, followText, joinedLines, numbersInText, sameContact, type Contact } from '@shared/contact-links';
+import {
+  contactInText,
+  contactMismatch,
+  followText,
+  joinedLines,
+  numberAt,
+  numbersInText,
+  sameContact,
+  type Contact
+} from '@shared/contact-links';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { itemLinkPairs, propLinkPairs } from '@engine/tree';
@@ -273,12 +282,34 @@ describe('numbers among a button’s words (#6075)', () => {
     expect(numbersInText('Call 116117', 6).map((n) => n.text)).toEqual(['116117']);
   });
 
-  it('flags a call button whose words show a number it does not dial, with a repair only for one number', () => {
+  it('finds the site’s number among a button’s words only when nothing else there could be a number', () => {
+    const at = (t: string, v: string) => {
+      const r = numberAt(t, v);
+      return r && t.slice(r.start, r.end);
+    };
+    expect(at('Call +49 30/1234567', '+49 30/1234567')).toBe('+49 30/1234567');
+    expect(at('Call us (+49 30 123 4567), for bookings', '+49 30/1234567')).toBe('+49 30 123 4567');
+    expect(at('Call +1 555 0134 (24/7)', '+1 555 0134')).toBe('+1 555 0134');
+    expect(at('Call +1 555 0134, 09.00-17.00', '+1 555 0134')).toBe('+1 555 0134');
+    expect(at('Call 116117', '116117')).toBe('116117');
+    for (const t of [
+      'Call +49 30/1234567 or +49 30/12345678',
+      'Call 021 555 0142 (082 555 0199)',
+      'Call 116117 or 911',
+      'Call +49 30/1234567 after 2026-12-14',
+      'Call +49 30/1234567 or +49 30/1234567',
+      'Call +49 30/12345678',
+      'Call reception'
+    ])
+      expect(at(t, t.includes('116117') ? '116117' : t.includes('021') ? '021 555 0142' : '+49 30/1234567'), t).toBeNull();
+  });
+
+  it('flags a call button whose words show a number it does not dial, offering no guess at a repair', () => {
     expect(contactMismatch('Call +49 30/1234567', tel('+27215550150'))).toEqual({
       kind: 'tel',
       shown: 'Call +49 30/1234567',
       opens: 'tel:+27215550150',
-      repair: tel('+49301234567')
+      repair: null
     });
     expect(contactMismatch('Call +49 30/12345678 or +49 30/1234567', tel('+27215550150'))).toMatchObject({ repair: null });
     // A run too long to be one number is numbers the link doesn't dial, and none of them can be chosen.
@@ -463,6 +494,10 @@ describe('contact details keep their link with the visible address or number', (
     expect(scripted(`let { actionLabel, actionLink: officeLink } = $props(); const { actionLink } = hotline;`)).toEqual([]);
     expect(scripted(`let { actionLabel } = $props(); const actionLink = $derived(hotline);`)).toEqual([]);
     expect(scripted(`const x = 1;`)).toEqual([]);
+    // A default with an escaped quote is read to its end.
+    expect(scripted(`let { actionLabel = 'Call O\\'Brien', actionLink, so_text } = $props();`)).toEqual([
+      { text: 'actionLabel', link: 'actionLink' }
+    ]);
     // Comments and a type for the properties say nothing about which the script takes.
     expect(
       scripted(

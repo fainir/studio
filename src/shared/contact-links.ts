@@ -151,6 +151,28 @@ export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan
   return out;
 }
 
+/** What may stand between the digits of a number as written: spaces (non-breaking ones too), brackets, stops, dashes, slashes. */
+const GAP = '[\\s\\u00a0\\u2007\\u2009\\u202f().\\-/\\u2010\\u2011]*';
+
+/**
+ * Where words show `value`, a number as Site details has it, among others ("Call +49 30/1234567 today"): its digits in
+ * order, spaced in any way, once, with no other run of three digits or more left in the words ("or 911", a second
+ * number, a year). Null when it isn't there, or the words are ambiguous. The words around it, brackets and notes
+ * included, are never part of it.
+ */
+export function numberAt(text: unknown, value: string): { start: number; end: number } | null {
+  if (typeof text !== 'string') return null;
+  const digits = value.replace(/\D/g, '');
+  if (digits.length < 3) return null;
+  const plus = /^\s*\+/.test(value) ? `\\+${GAP}` : '';
+  const re = new RegExp(`(?<![\\p{N}_+])${plus}${[...digits].join(GAP)}(?![\\p{N}_])`, 'gu');
+  const found = [...text.matchAll(re)];
+  if (found.length !== 1) return null;
+  const start = found[0].index;
+  const end = start + found[0][0].length;
+  return /\d{3,}/.test(text.slice(0, start) + ' ' + text.slice(end)) ? null : { start, end };
+}
+
 /** The address or number visible text shows, or null when the text is a label rather than an address or number. */
 export function contactInText(text: unknown): Contact | null {
   if (typeof text !== 'string') return null;
@@ -260,7 +282,7 @@ export function followText(before: unknown, after: unknown, link: unknown): Link
 /**
  * Visible text and a link that disagree: both are real addresses or numbers, and not the same one, or a call link's words
  * show numbers none of which it dials. `opens` is what the link opens as a visitor's browser shows it, and `repair` is
- * the link that would open what the text shows (null when the words show several numbers, so none can be chosen).
+ * the link that would open what the text shows (null for words around a number, where the number is only a guess).
  */
 export function contactMismatch(
   text: unknown,
@@ -275,12 +297,11 @@ export function contactMismatch(
     return { kind: shown.kind, shown: String(text).trim(), opens: opened, repair: linkTo(shown, link as LinkValue) };
   }
   // A call button's words around a number ("Call +27 21 555 0150"): a mismatch when no number they show is the one the
-  // link dials. Only words showing one number say which the link should dial instead.
+  // link dials. Which of the words is the number is a guess, so no repair is offered: the author changes one or the other.
   if (opens.kind !== 'tel') return null;
   // Five digits or more, so a short number the site may have ("116117") counts, and a room or an emergency number doesn't.
   const numbers = numbersInText(text, 5);
   if (!numbers.length || numbers.some((n) => n.contact && (sameContact(n.contact, opens) || extendsLink(n.contact, opens)))) return null;
   // A run too long to be one number ("021 555 0142 082 555 0199") is still numbers the link doesn't dial.
-  const only = numbers.length === 1 ? numbers[0].contact : null;
-  return { kind: 'tel', shown: String(text).trim(), opens: opened, repair: only ? linkTo(only, link as LinkValue) : null };
+  return { kind: 'tel', shown: String(text).trim(), opens: opened, repair: null };
 }

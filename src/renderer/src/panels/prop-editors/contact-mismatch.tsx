@@ -7,7 +7,7 @@ import { MOVE_PENDING_MS } from './shared';
 
 /**
  * Visible contact text and a link that open different addresses or numbers: both are shown, with one explicit
- * repair that points the link at what visitors see (none when the words show several numbers). Nothing shows for a
+ * repair that points the link at what visitors see (none for words around a number). Nothing shows for a
  * deliberate label ("Call reception").
  */
 export function ContactMismatch({
@@ -63,13 +63,13 @@ export function ContactMismatch({
           <dt>{verb}</dt>
           <dd>{opens}</dd>
         </dl>
-        {/* Words that show several numbers name none for the link: the author changes the words or the link. */}
+        {/* Which of a button's words is the number is a guess, so the author changes the words or the link. */}
         {fix ? (
           <button className="btn btn-sm" onClick={repair}>
             {action}
           </button>
         ) : (
-          <p className="insp-note">Change the text to show one number, or the link to dial one of them.</p>
+          <p className="insp-note">Change the text or the link so they show the same number.</p>
         )}
       </div>
     </div>

@@ -366,8 +366,10 @@ function ownProps(source: string): Set<string> {
     for (let i = open + 1; i < call.index; i++) {
       const c = src[i];
       if (c === '"' || c === "'" || c === '`') {
-        const q = src.indexOf(c, i + 1);
-        if (q < 0) break;
+        // To the quote that closes the string, past escaped ones ('Call O\'Brien').
+        let q = i + 1;
+        while (q < src.length && src[q] !== c) q += src[q] === '\\' ? 2 : 1;
+        if (q >= src.length) break;
         i = q;
       } else if ('([{'.includes(c)) d++;
       else if (')]}'.includes(c) && --d < 0) {
