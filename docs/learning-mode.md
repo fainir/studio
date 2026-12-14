@@ -316,8 +316,10 @@ known failures in trials). Judging again skips every run already judged with the
 interrupted run picks up where it stopped; a run that still fails after its retries is left pending, and the command
 exits 3. `--concurrency` sets how many runs are judged at once (4 by default).
 
-A teacher launch also refuses a request that names another conversation with `@`, whose answers would come with it,
-and describes no pictures. A `keep` that names an issue the rubric rules out (an invented fact, an ignored instruction,
+A teacher launch also refuses a request that names another conversation with `@`, whose answers would come with it;
+one the composer meant for the bundled model or a local server; a message added to a running request; and variations
+and design directions, which fork the conversation. It describes no pictures and writes no alt text. Only a verdict
+from an approved open model counts in the export. A `keep` that names an issue the rubric rules out (an invented fact, an ignored instruction,
 scope creep, copy changed, a misleading reply, an unfinished run) counts as `rerun`. The export decides each run again
 from the judge's answer and the checks made in code, rather than trusting the verdict file's decision.
 
