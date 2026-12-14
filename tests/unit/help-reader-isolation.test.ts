@@ -3,7 +3,11 @@
  * article parser or the Markdown and YAML libraries behind it. Each is replaced by a stand-in that records being loaded,
  * and the reader is imported fresh and used on content written out by hand, with no index anywhere.
  */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { packHelp } from '@shared/help-docs/package';
 import type { HelpContent } from '@shared/help-docs/types';
 
 const HEAVY = [
@@ -85,6 +89,34 @@ describe('the Help section reader', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(loaded).toEqual([]);
+  });
+
+  // The installed Help (#5789): opening it for a reader reads the manifest and the content, and loads nothing of search.
+  it('opens the installed content without loading the tokenizer, the index code or a parser', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'help-isolation-'));
+    try {
+      const index = { docs: [], terms: [], postings: [], forms: [], formTerms: [], labels: [], labelDocs: [] };
+      const { files } = packHelp({ catalogue: { sections: [] }, content: CONTENT, index }, '1.0.0');
+      // Only the manifest and the content are there: the reader must not need the others.
+      for (const f of files) if (f.file === 'manifest.json' || f.file === 'content.json') writeFileSync(join(dir, f.file), f.text);
+      vi.resetModules();
+      const loaded: string[] = [];
+      for (const id of HEAVY)
+        vi.doMock(id, () => {
+          loaded.push(id);
+          return {};
+        });
+      const { openHelpContent } = await import('../../src/main/help/resources');
+      const { readHelpSection } = await import('@shared/help-docs/reader');
+      const opened = await openHelpContent(dir, '1.0.0');
+      if (opened.status !== 'ok') throw new Error(opened.problems.join('\n'));
+      expect(opened.value.content).toEqual(CONTENT);
+      expect(readHelpSection(opened.value.content, 'importing.wordpress', 'en')).toMatchObject({ status: 'ok' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(loaded).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('notices when one of them is loaded', async () => {

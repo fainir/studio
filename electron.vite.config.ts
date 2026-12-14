@@ -7,6 +7,7 @@ import type * as Notices from './build/notices.cjs';
 import type * as OneByte from './build/one-byte.cjs';
 import { readBuildStamp } from './src/main/build-info';
 import { browserBundlePlugin } from './scripts/browser-bundle';
+import { helpCataloguePlugin } from './scripts/help-build';
 import { editorCspPlugin } from './src/shared/editor-csp';
 import { editorWorkerBuild } from './src/shared/editor-workers';
 
@@ -40,6 +41,12 @@ const projectCli = () => ({
   }
 });
 
+/**
+ * Studio Help (#5789, scripts/help-build.ts): every main build, dev included, checks and compiles `documentation/` and
+ * writes it as data into out/main/help/, which the package's `out/**` carries, so each build ships its own checkout's Help.
+ */
+const help = helpCataloguePlugin();
+
 const alias = {
   '@shared': resolve('src/shared'),
   '@engine': resolve('src/engine'),
@@ -54,7 +61,7 @@ export default defineConfig({
   main: {
     resolve: { alias },
     define: { __BUILD_COMMIT__: JSON.stringify(stamp.commit), __BUILD_DATE__: JSON.stringify(stamp.builtAt) },
-    plugins: [browserBundlePlugin(), notices('main'), syncCli(), projectCli(), oneByteScriptsPlugin('main')],
+    plugins: [browserBundlePlugin(), notices('main'), syncCli(), projectCli(), help, oneByteScriptsPlugin('main')],
     build: {
       externalizeDeps: { exclude: ['zod'] },
       // Node has to read the whole main script even when it can reuse compiled code. As in the renderer, keep

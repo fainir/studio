@@ -42,8 +42,22 @@ A translation sits under its locale folder (`ar/`, `zh-CN/`, `zh-TW/`) and uses 
 
 ## Check a change locally
 
+Every build of Studio (`npm run dev`, `npm run build`, `pack` and `dist`) compiles this folder into the app, so the Help in a build is always its own checkout's. A problem in any article fails the build and names its file, line and column.
+
+1. **Edit** the Markdown file.
+2. **Check** it, and see what will ship:
+
+   ```sh
+   npm run help:check
+   npm run help:check -- --search "wordpress backup"
+   npm run help:check -- --read importing.wordpress#file-types
+   ```
+
+   The first lists each problem as `documentation/<file> line:column message`, or, with none, the articles and sections each locale ships and the size of the search index. `--search` lists the sections a search finds, best first (`--locale ar` searches as an Arabic reader), and `--read` shows one section as the reader gets it.
+3. **Rebuild** the app to see the change in it: restart `npm run dev` (or run `npm run dev -- --watch`, which rebuilds when an article is added, changed or deleted), or `npm run build`. `npm run help:check -- --built` then confirms the build's Help is this source's.
+
+The unit tests read every real file too:
+
 ```sh
 npx vitest run tests/unit/help-docs-seed.test.ts tests/unit/help-docs-corpus.test.ts
 ```
-
-The seed test reads every real file under `documentation/` and prints problems as `file line:column message`. Also read your article once in the app's Help once it is available.

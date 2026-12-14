@@ -1,0 +1,186 @@
+/**
+ * The files compiled Studio Help ships as (#5789), and the one way they are read back. A build writes four JSON files
+ * into one folder: the catalogue, the content and the keyword index (`types.ts`), and a manifest naming each with its
+ * SHA-256 and size, the app version it was built for, its locales and the size of its index. They are data, never
+ * scripts, so nothing parses the manual as JavaScript, and opening one part reads only that part.
+ *
+ * Every file is written from the compiled bundle alone, with nothing about when or where it was built, so the same
+ * articles and app version give the same bytes. Reading checks the manifest first and every part against it, so a
+ * missing, truncated or leftover file from another build is reported by name instead of being read.
+ */
+import type { EditorLocale } from '../i18n/locales';
+import { sha256Hex } from '../sha256';
+import type { HelpBundle } from './types';
+
+/** The language every article is written in first (corpus.ts, which this module leaves unloaded with its parser). */
+const BASE: EditorLocale = 'en';
+
+/** The manifest's shape. A reader refuses any other, so a change to it changes this number. */
+export const HELP_PACKAGE_FORMAT = 1;
+export const HELP_MANIFEST_FILE = 'manifest.json';
+/** The file each compiled part is written to, beside the manifest. */
+export const HELP_PART_FILES = { catalogue: 'catalogue.json', content: 'content.json', index: 'index.json' } as const;
+
+export type HelpPart = keyof typeof HELP_PART_FILES;
+
+export interface HelpPackedFile {
+  file: string;
+  /** SHA-256 of the file's UTF-8 bytes, lowercase hex. */
+  sha256: string;
+  bytes: number;
+}
+
+export interface HelpManifest {
+  format: typeof HELP_PACKAGE_FORMAT;
+  /** The Studio version this Help was built with, from package.json. */
+  appVersion: string;
+  /** The locale every article is written in first, and the one the others fall back to. */
+  baseLocale: EditorLocale;
+  /** Each locale with words of its own, in Studio's locale order, with how many articles and sections it has. */
+  locales: Array<{ locale: EditorLocale; articles: number; sections: number }>;
+  /** Every section a reader can open (in English, the catalogue). */
+  sections: number;
+  /** The keyword index's size: its documents (one per section and locale), terms, written forms and labels. */
+  index: { docs: number; terms: number; forms: number; labels: number };
+  files: Record<HelpPart, HelpPackedFile>;
+}
+
+/** One file of a package: its name in the package's folder and its text. */
+export interface HelpPackageFile {
+  file: string;
+  text: string;
+}
+
+const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
+
+/**
+ * Every file of `bundle`'s package for Studio `appVersion`, each part first and the manifest last. A file ends in a
+ * newline and is written without indentation, so it stays small and reads the same on every system.
+ */
+export function packHelp(bundle: HelpBundle, appVersion: string): { manifest: HelpManifest; files: HelpPackageFile[] } {
+  const parts = (Object.keys(HELP_PART_FILES) as HelpPart[]).map((part) => ({
+    part,
+    file: HELP_PART_FILES[part],
+    text: `${JSON.stringify(bundle[part])}\n`
+  }));
+  const files = Object.fromEntries(
+    parts.map(({ part, file, text }) => [part, { file, sha256: sha256Hex(text), bytes: utf8Bytes(text) }])
+  ) as Record<HelpPart, HelpPackedFile>;
+  const { index, catalogue, content } = bundle;
+  const manifest: HelpManifest = {
+    format: HELP_PACKAGE_FORMAT,
+    appVersion,
+    baseLocale: BASE,
+    locales: content.locales.map((l) => ({
+      locale: l.locale,
+      articles: l.articles.length,
+      sections: l.articles.reduce((n, a) => n + a.sections.length, 0)
+    })),
+    sections: catalogue.sections.length,
+    index: { docs: index.docs.length, terms: index.terms.length, forms: index.forms.length, labels: index.labels.length },
+    files
+  };
+  return {
+    manifest,
+    files: [...parts.map(({ file, text }) => ({ file, text })), { file: HELP_MANIFEST_FILE, text: `${JSON.stringify(manifest, null, 2)}\n` }]
+  };
+}
+
+/** Reads one file of a package by name, or null when it isn't there. */
+export type HelpPackageReader = (file: string) => Promise<string | null>;
+
+export type HelpOpened<T> = { status: 'ok'; value: T } | { status: 'unavailable'; problems: string[] };
+
+const unavailable = (...problems: string[]): { status: 'unavailable'; problems: string[] } => ({ status: 'unavailable', problems });
+
+function parseJson(file: string, text: string): { ok: true; value: unknown } | { ok: false; problem: string } {
+  try {
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch (err) {
+    return { ok: false, problem: `${file} is not valid JSON (${err instanceof Error ? err.message : String(err)})` };
+  }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+function manifestProblems(value: unknown): string[] {
+  if (!isRecord(value)) return [`${HELP_MANIFEST_FILE} is not a Help manifest`];
+  if (value.format !== HELP_PACKAGE_FORMAT)
+    return [`${HELP_MANIFEST_FILE} has format ${JSON.stringify(value.format)}, but this Studio reads format ${HELP_PACKAGE_FORMAT}`];
+  const problems: string[] = [];
+  if (typeof value.appVersion !== 'string') problems.push(`${HELP_MANIFEST_FILE} names no app version`);
+  const files = isRecord(value.files) ? value.files : {};
+  for (const part of Object.keys(HELP_PART_FILES) as HelpPart[]) {
+    const entry = files[part];
+    if (
+      !isRecord(entry) ||
+      entry.file !== HELP_PART_FILES[part] ||
+      typeof entry.sha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(entry.sha256) ||
+      typeof entry.bytes !== 'number'
+    )
+      problems.push(`${HELP_MANIFEST_FILE} does not list the ${part} as ${HELP_PART_FILES[part]} with its SHA-256 and size`);
+  }
+  return problems;
+}
+
+/**
+ * The manifest of the package `read` reads, checked for its shape and, when `appVersion` is given, for being built for
+ * that version, so Help left over from another build is never read as this one's.
+ */
+export async function openHelpManifest(read: HelpPackageReader, appVersion?: string): Promise<HelpOpened<HelpManifest>> {
+  const text = await read(HELP_MANIFEST_FILE);
+  if (text === null) return unavailable(`${HELP_MANIFEST_FILE} is missing`);
+  const parsed = parseJson(HELP_MANIFEST_FILE, text);
+  if (!parsed.ok) return unavailable(parsed.problem);
+  const problems = manifestProblems(parsed.value);
+  if (problems.length) return unavailable(...problems);
+  const manifest = parsed.value as HelpManifest;
+  if (appVersion !== undefined && manifest.appVersion !== appVersion)
+    return unavailable(`${HELP_MANIFEST_FILE} was built for Studio ${manifest.appVersion}, not ${appVersion}`);
+  return { status: 'ok', value: manifest };
+}
+
+/**
+ * One part of the package `manifest` describes, read only when its bytes are the ones the manifest names: a part that
+ * is missing, changed, or left from another build is unavailable, and says which file and why.
+ */
+export async function openHelpPart<P extends HelpPart>(
+  manifest: HelpManifest,
+  part: P,
+  read: HelpPackageReader
+): Promise<HelpOpened<HelpBundle[P]>> {
+  const { file, sha256, bytes } = manifest.files[part];
+  const text = await read(file);
+  if (text === null) return unavailable(`${file} is missing, but ${HELP_MANIFEST_FILE} lists it`);
+  const actual = sha256Hex(text);
+  if (actual !== sha256) {
+    const size = utf8Bytes(text);
+    return unavailable(
+      `${file} does not match ${HELP_MANIFEST_FILE}: its SHA-256 is ${actual} (${size} bytes), but the manifest names ${sha256} (${bytes} bytes)`
+    );
+  }
+  const parsed = parseJson(file, text);
+  if (!parsed.ok) return unavailable(parsed.problem);
+  return { status: 'ok', value: parsed.value as HelpBundle[P] };
+}
+
+/** The manifest and every part, each checked as `openHelpManifest` and `openHelpPart` check them. */
+export async function openHelpPackage(
+  read: HelpPackageReader,
+  appVersion?: string
+): Promise<HelpOpened<{ manifest: HelpManifest; bundle: HelpBundle }>> {
+  const manifest = await openHelpManifest(read, appVersion);
+  if (manifest.status !== 'ok') return manifest;
+  const [catalogue, content, index] = await Promise.all([
+    openHelpPart(manifest.value, 'catalogue', read),
+    openHelpPart(manifest.value, 'content', read),
+    openHelpPart(manifest.value, 'index', read)
+  ]);
+  const problems = [catalogue, content, index].flatMap((p) => (p.status === 'ok' ? [] : p.problems));
+  if (catalogue.status !== 'ok' || content.status !== 'ok' || index.status !== 'ok') return unavailable(...problems);
+  return {
+    status: 'ok',
+    value: { manifest: manifest.value, bundle: { catalogue: catalogue.value, content: content.value, index: index.value } }
+  };
+}

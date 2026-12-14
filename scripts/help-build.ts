@@ -1,0 +1,125 @@
+/**
+ * Builds Studio Help from `documentation/` (#5789): every article read and checked (`readHelpCorpus`), compiled
+ * (`compileHelp`) and packed (`packHelp`) into the files the app reads. The main build emits them into
+ * `out/main/help/` (`helpCataloguePlugin`, in electron.vite.config.ts), so dev, build, pack and dist all carry the Help of
+ * the checkout they were built from, and nothing else writes it. `npm run help:check` builds the same files in memory to
+ * check and search them, or checks what a build wrote (scripts/help-check.ts).
+ *
+ * The whole corpus is rebuilt every time, so a deleted or renamed article leaves nothing behind, and a corpus with any
+ * problem fails the build with each one named by file, line and column.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compileHelp } from '../src/shared/help-docs/bundle';
+import { readHelpCorpus, type HelpSourceFile } from '../src/shared/help-docs/corpus';
+import { packHelp, type HelpManifest, type HelpPackageFile } from '../src/shared/help-docs/package';
+import type { HelpBundle } from '../src/shared/help-docs/types';
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** The Help source folder of this checkout. */
+export const HELP_SOURCE_DIR = join(repo, 'documentation');
+/** Where the main build writes Help, relative to its output folder (`out/main`). */
+export const HELP_OUT_SUBDIR = 'help';
+
+/** Studio's version, which every Help manifest records. */
+export function appVersion(): string {
+  return (JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { version: string }).version;
+}
+
+/**
+ * Every Markdown file under `root`, at any depth, with its path relative to `root` (`/`-separated) and its text, in
+ * path order. Which of them are articles is `readHelpCorpus`'s to decide.
+ */
+export function readHelpSources(root: string): { files: HelpSourceFile[]; paths: string[]; dirs: string[] } {
+  const paths: string[] = [];
+  const dirs: string[] = [];
+  const walk = (dir: string) => {
+    dirs.push(dir);
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) paths.push(full);
+    }
+  };
+  walk(root);
+  const files = paths
+    .map((full) => ({ path: relative(root, full).split(sep).join('/'), source: readFileSync(full, 'utf8') }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return { files, paths: paths.sort(), dirs: dirs.sort() };
+}
+
+/** A Help source that can't ship: every problem in it, one per line, as `documentation/<file> <line>:<column> <message>`. */
+export class HelpBuildError extends Error {
+  constructor(readonly problems: string[]) {
+    super(
+      `Studio Help has ${problems.length} problem(s). Fix each in its file (documentation/README.md has the rules), ` +
+        `then run \`npm run help:check\`:\n${problems.map((p) => `  ${p}`).join('\n')}`
+    );
+    this.name = 'HelpBuildError';
+  }
+}
+
+export interface HelpBuild {
+  bundle: HelpBundle;
+  manifest: HelpManifest;
+  files: HelpPackageFile[];
+  /** Every Markdown file read and every folder of the source, absolute, so a watching build knows what to watch. */
+  sources: string[];
+  dirs: string[];
+}
+
+/** Reads, checks, compiles and packs the Help source in `root` for Studio `version`. Throws `HelpBuildError`. */
+export function buildHelp(root = HELP_SOURCE_DIR, version = appVersion()): HelpBuild {
+  const { files: sources, paths, dirs } = readHelpSources(root);
+  const corpus = readHelpCorpus(sources);
+  // Named from the checkout when the source is in it (documentation/en/…), so an editor can open each problem's place.
+  const inRepo = relative(repo, root);
+  const shown = (inRepo && !inRepo.startsWith('..') && !isAbsolute(inRepo) ? inRepo : root).split(sep).join('/');
+  if (corpus.problems.length)
+    throw new HelpBuildError(corpus.problems.map((p) => `${shown}/${p.file} ${p.line}:${p.column} ${p.message}`));
+  if (!corpus.locales.get('en')?.size) throw new HelpBuildError([`${shown} has no English article (en/)`]);
+  const bundle = compileHelp(corpus);
+  return { bundle, ...packHelp(bundle, version), sources: paths, dirs };
+}
+
+/** The parts of a Rollup or Rolldown plugin context the Help plugin uses. */
+interface HelpPluginContext {
+  addWatchFile(id: string): void;
+  emitFile(file: { type: 'asset'; fileName: string; source: string }): string;
+  error(message: string): never;
+}
+
+/**
+ * The main build's Help (electron.vite.config.ts). At the start of every build, dev builds included, the Help source is
+ * read, checked and compiled, and a source with a problem fails the build there, naming each, before anything is
+ * written. Its files are emitted as assets under `help/` in the build's output (`out/main/help/`) as the bundle is
+ * written, after Vite's own asset handling, so they ship whether or not a server build emits its other assets (as
+ * `sync-sources.mjs` is). The build empties its output first, so nothing of an earlier build's Help is left. A watching
+ * build (`npm run dev -- --watch`) watches every Markdown file and folder of the source, so an edit, a new article or a
+ * deleted one rebuilds Help.
+ */
+export function helpCataloguePlugin(root = HELP_SOURCE_DIR, version?: string) {
+  let built: HelpBuild | null = null;
+  return {
+    name: 'siteorigin-help-catalogue',
+    buildStart(this: HelpPluginContext) {
+      built = null;
+      try {
+        built = buildHelp(root, version ?? appVersion());
+      } catch (err) {
+        if (!(err instanceof HelpBuildError)) throw err;
+        // A watching build waits for the fix: every file and folder stays watched.
+        const { paths, dirs } = readHelpSources(root);
+        for (const path of [...dirs, ...paths]) this.addWatchFile(path);
+        this.error(err.message);
+      }
+      for (const path of [...built.dirs, ...built.sources]) this.addWatchFile(path);
+    },
+    generateBundle(this: HelpPluginContext) {
+      if (!built) this.error('Studio Help was not built at the start of this build');
+      for (const { file, text } of built.files) this.emitFile({ type: 'asset', fileName: `${HELP_OUT_SUBDIR}/${file}`, source: text });
+    }
+  };
+}
