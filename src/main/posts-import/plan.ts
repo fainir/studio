@@ -1937,9 +1937,10 @@ export function planPostImport(
   const slugByKey = new Map<string, { slug: string; wanted: string | undefined }>();
   const postByKey = new Map(source.posts.map((p) => [p.key, p]));
   for (const p of source.posts) {
-    // Its keeper just before it, the rest in the export's order as ever.
+    // Its keeper just before it when they want one slug, the rest in the export's order as ever.
     const keeper = p.addressKeptBy ? postByKey.get(p.addressKeptBy) : undefined;
-    if (keeper && !slugByKey.has(keeper.key)) slugByKey.set(keeper.key, slugOf(keeper));
+    const stem = (x: SourcePost) => lower(addressSlug(x.slug) || addressSlug(x.title));
+    if (keeper && stem(keeper) === stem(p) && !slugByKey.has(keeper.key)) slugByKey.set(keeper.key, slugOf(keeper));
     if (!slugByKey.has(p.key)) slugByKey.set(p.key, slugOf(p));
   }
   const slugs = source.posts.map((p) => slugByKey.get(p.key)!);

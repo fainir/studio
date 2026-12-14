@@ -143,8 +143,25 @@ describe('WordPress posts the old site had at one address (#6223)', () => {
       '<p>A summary.</p>',
       meta('wprm_parent_post_id', '20')
     );
-    const source = await read([spelled, POST]);
-    expect(source.posts.find((p) => p.key === 'wp:10')!.oldPath).toBe('/Kitchen/Rye/');
+    const linkSpelled = entry(
+      30,
+      'post',
+      'Weekend baking',
+      'weekend-baking',
+      'https://old.example/kitchen/weekend/',
+      '<p><a href="/Kitchen/Rye/">Card</a> <a href="/kitchen/rye/">Bread</a></p>'
+    );
+    for (const order of [
+      [spelled, POST, linkSpelled],
+      [POST, linkSpelled, spelled]
+    ]) {
+      const source = await read(order);
+      expect(source.posts.find((p) => p.key === 'wp:10')!.oldPath).toBe('/Kitchen/Rye/');
+      // Each spelling's links go to the post the old site had at it.
+      expect(targets(source.posts.find((p) => p.key === 'wp:30')!.body)).toEqual(['post:wp:10', 'post:wp:20']);
+    }
+    // One on another host is told nothing of an address it never had here.
+    expect((await read([RECIPE, elsewhere])).posts.find((p) => p.key === 'wp:20')!.notes.join(' ')).not.toContain('/kitchen/rye/');
   });
 
   it('picks one the export says nothing of the same way every time, and names it and each link to it', async () => {

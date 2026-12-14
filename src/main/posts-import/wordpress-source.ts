@@ -605,6 +605,8 @@ export async function wordpressSource(
   const sharedNotes = new Map<string, string[]>();
   /** The addresses whose keeper was picked with nothing in the export to say which (#6223): a link there is named. */
   const sharedPaths = new Map<string, { title: string; count: number }>();
+  /** A post's own old address spelled apart from the one that keeps that address in lowercase, as written. */
+  const spelled = new Map<string, LinkTarget>();
   const keys = new Set<string>();
   /** The item's own old address. */
   const ownUrl = (item: WordPressItem): { url?: URL } => {
@@ -691,17 +693,19 @@ export async function wordpressSource(
     const here = claims.filter((c) => oldPathOf(c.item.link, siteOrigin) !== undefined);
     const { keeper, belongs } = addressKeeper(here.length ? here : claims);
     byPath.set(path, { kind: 'post', key: keeper.key });
-    if (claims.length < 2) continue;
     const kept = postTitle(keeper.item);
-    const others = claims.filter((c) => c !== keeper);
-    if (!belongs) sharedPaths.set(path, { title: kept, count: claims.length });
     const own = oldPathOf(keeper.item.link, siteOrigin);
     const at = own ?? path;
-    for (const c of others) {
-      // Only the very address, spelled the same, is the keeper's to keep: another spelling (`/Rye/`) may be the one a
-      // website published in a folder can keep, and one on another host is no address of this site's at all.
+    // Only its very address, spelled the same, is the keeper's: another spelling (`/Rye/`) stays its item's own, and
+    // links spelled so go there; one on another host is no address of this site's at all.
+    const others = claims.filter((c) => c !== keeper && !!own && oldPathOf(c.item.link, siteOrigin) === own);
+    for (const c of claims) {
       const theirs = oldPathOf(c.item.link, siteOrigin);
-      if (theirs !== undefined && theirs !== own) continue;
+      if (c !== keeper && theirs && theirs !== own) spelled.set(theirs, { kind: 'post', key: c.key });
+    }
+    if (!others.length) continue;
+    if (!belongs) sharedPaths.set(path, { title: kept, count: others.length + 1 });
+    for (const c of others) {
       addressKeptBy.set(c.key, keeper.key);
       sharedNotes.set(c.key, [
         belongs
@@ -894,9 +898,10 @@ export async function wordpressSource(
       // An address WordPress read by its query (`/?p=88`, `/?cat=8`) named something other than what is at its path.
       const selected = WORDPRESS_SELECTORS.some((k) => !!url.searchParams.get(k)?.trim());
       const atPath = p !== null || selected ? undefined : sitePath(url.pathname).toLowerCase();
-      const found = p !== null ? byId.get(p) : atPath === undefined ? undefined : byPath.get(atPath);
+      const exact = atPath === undefined ? undefined : spelled.get(sitePath(url.pathname));
+      const found = p !== null ? byId.get(p) : atPath === undefined ? undefined : (exact ?? byPath.get(atPath));
       // An address the old site gave several posts, the export saying nothing of which keeps it, is named (#6223).
-      const shares = atPath === undefined ? undefined : sharedPaths.get(atPath);
+      const shares = atPath === undefined || exact ? undefined : sharedPaths.get(atPath);
       if (shares)
         links.add(
           t,
