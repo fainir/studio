@@ -557,7 +557,11 @@ export function linkFromTarget(
 export function linkToTarget(link: LinkValue, pages: RichPages): string {
   switch (link.type) {
     case 'page':
-      return (Object.hasOwn(pages, link.target) ? pages[link.target].route : link.target) + (link.anchor ? `#${link.anchor}` : '');
+      return (
+        (Object.hasOwn(pages, link.target) ? pages[link.target].route : link.target) +
+        (link.query ?? '') +
+        (link.anchor ? `#${link.anchor}` : '')
+      );
     case 'email':
       return `mailto:${link.target}`;
     case 'tel':

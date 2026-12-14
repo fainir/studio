@@ -169,6 +169,18 @@ function collectionTerm(c: Collection, raw: unknown, label: string): { taxonomy:
 }
 
 /**
+ * A link's query ("?…") as an entry's or a page's link keeps it (see linkQuery), or "" when it has none. `what` names
+ * the kind of link in what a query it can't keep says.
+ */
+function queryOf(raw: unknown, what: string, label: string): string {
+  const q = raw ?? '';
+  if (typeof q !== 'string' || (q && !q.startsWith('?')) || q.includes('#'))
+    fail(`${label}: ${what} link's query starts with "?" and holds no "#".`);
+  const query = linkQuery(q as string);
+  if (query.length > MAX_LINK_QUERY) fail(`${label}: ${what} link's query is at most ${MAX_LINK_QUERY} characters.`);
+  return query;
+}
+/**
  * Whether a link is counted, and under what name: `count` as a value, or as the text form says it (`"count"`,
  * `"count=Name"`). What an edit writes is checked, so a name that cannot be used is refused, saying why, never cut
  * short or swapped for the link's words. A link an edit leaves as it was is not written again (normalizeScalar keeps an
@@ -221,15 +233,30 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       return normalizeLink({ type: 'storefront', target: v.slice(STOREFRONT_LINK_PREFIX.length) }, state, label);
     // The site's RSS feed, at its address on this site (#3139).
     if (v.toLowerCase() === RSS_HREF) return { type: 'feed', target: RSS_HREF };
-    // A page by its ID or route, with an optional #anchor for a section on it, as rich text links take one.
+    // A page by its ID or route, with an optional #anchor for a section on it, as rich text links take one, and an
+    // optional ?query before it, as a link field writes one (#6136).
     const hash = v.indexOf('#');
-    const path = hash < 0 ? v : v.slice(0, hash);
+    const whole = hash < 0 ? v : v.slice(0, hash);
+    const q = whole.indexOf('?');
+    const path = q < 0 ? whole : whole.slice(0, q);
     const route = readablePath(path);
     const page = Object.hasOwn(state.pages, path)
       ? path
       : Object.values(state.pages).find((p) => p.route === route || p.route === `/${route.replace(/^\/|\/$/g, '')}/`)?.id;
-    if (page && hash < 0) return { type: 'page', target: page };
-    if (page) return normalizeLink({ type: 'page', target: page, anchor: anchorOf(v.slice(hash + 1), label) }, state, label);
+    if (page && hash < 0 && q < 0) return { type: 'page', target: page };
+    if (page)
+      return normalizeLink(
+        {
+          type: 'page',
+          target: page,
+          ...(hash < 0 ? {} : { anchor: anchorOf(v.slice(hash + 1), label) }),
+          ...(q < 0 ? {} : { query: whole.slice(q) })
+        },
+        state,
+        label
+      );
+    // Anything else names no query.
+    if (q >= 0) fail(`${label}: "${v.slice(0, 60)}" is not a page's route with a query.`);
     // Or a collection's index, by its address (the list of posts at /blog/), or one of its terms' archive.
     const archive = hash < 0 ? archiveAt(state, path) : undefined;
     if (archive) return archive;
@@ -270,8 +297,10 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     const r = normalizeLink(target, state, label, scope);
     // A page link points at a page: an address that turns out to be anything else is not one.
     if (type === 'page' && r.type !== 'page') fail(`${label}: page "${target.slice(0, 60)}" does not exist.`);
-    // The explicit anchor field fills in a section the address did not name.
+    // The explicit anchor field fills in a section the address did not name, and the query field goes with it.
     if (r.type === 'page' && !r.anchor && l.anchor) r.anchor = anchorOf(String(l.anchor).replace(/^#/, ''), label);
+    const query = type === 'page' ? queryOf(l.query, 'a page', label) : '';
+    if (query) r.query = query;
     return l.newTab ? { ...r, newTab: true } : r;
   }
   switch (type) {
@@ -340,11 +369,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     case 'entry': {
       if (!findEntry(state, target)) fail(`${label}: entry "${target.slice(0, 60)}" does not exist.`);
       // An entry has no sections to jump to yet.
-      const raw: unknown = l.query ?? '';
-      if (typeof raw !== 'string' || (raw && !raw.startsWith('?')) || raw.includes('#'))
-        fail(`${label}: an entry link's query starts with "?" and holds no "#".`);
-      const query = linkQuery(raw as string);
-      if (query.length > MAX_LINK_QUERY) fail(`${label}: an entry link's query is at most ${MAX_LINK_QUERY} characters.`);
+      const query = queryOf(l.query, 'an entry', label);
       return { type, target, ...(query ? { query } : {}), ...(l.newTab ? { newTab: true } : {}) };
     }
     default:
@@ -355,6 +380,9 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     out.anchor = String(l.anchor).replace(/^#/, '');
     if (!/^[A-Za-z][\w-]*$/.test(out.anchor)) fail(`${label}: "${out.anchor.slice(0, 40)}" is not a valid anchor.`);
   }
+  // A page's query goes with it as an entry's does (#6136): a listing's reference on a viewing request, say.
+  const query = type === 'page' ? queryOf(l.query, 'a page', label) : '';
+  if (query) out.query = query;
   if (l.newTab) out.newTab = true;
   // A relationship describes another site: kept on a web address only, so a change of link type lets it go. Only the
   // three an author declares are stored, as a list; anything else (a new tab's security tokens, the site's to add, or

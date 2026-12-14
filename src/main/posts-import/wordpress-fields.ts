@@ -5,6 +5,7 @@
  * (custom-fields.ts), and an import the author ticks it for makes it a field of the collection, each entry's value
  * its post's. The reader runs this half, apart from the engine.
  */
+import type { LinkValue } from '@shared/types';
 import type { PostMeta } from './wordpress-meta';
 import { phpUnserialize } from './siteorigin';
 import type { WordPressItem } from './wordpress-site';
@@ -16,6 +17,14 @@ export interface SourceField {
   acf?: string;
   /** Its ACF field's label. */
   label?: string;
+  /**
+   * Where its web address on the old site goes on the new one (#6136), read as a link in its text is: a post or page of
+   * the import (by the `post:` or `page:` key it is read with), or an entry or page the project has. Only a link field
+   * takes it; any other keeps `value`.
+   */
+  link?: LinkValue;
+  /** What that link can't carry of the address (a section of a post, say), in plain words. */
+  linkNotes?: string[];
 }
 
 /** A post's custom fields by their meta key. */

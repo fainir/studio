@@ -218,7 +218,8 @@ export function customFieldValue(offer: CustomFieldOffer, field: SourceField): s
     case 'date':
       return compactDay(v) ?? undefined;
     case 'link':
-      return webAddress(v) ? { type: 'url', target: v } : undefined;
+      // An address on the old site goes where the reader found it goes on the new one (#6136).
+      return field.link ? { ...field.link } : webAddress(v) ? { type: 'url', target: v } : undefined;
     default:
       // A word operations keep for themselves is never the value of a field they read as a key (one named `…Id`).
       return /Id$/.test(offer.name) && (v === '__proto__' || v === 'constructor' || v === 'prototype') ? undefined : v;
