@@ -222,6 +222,16 @@ export interface CutText {
 }
 
 /**
+ * The records whose formatted text had a passage struck through, written in words since an entry's text has no
+ * strikethrough (#6241): how many, and the places in the list of the first few, so the author can check each. Said
+ * beside the records, as DroppedLinks are; a converter's are not named.
+ */
+export interface StruckText {
+  records: number;
+  first: number[];
+}
+
+/**
  * What one block of a record's text costs an entry's limits, whatever shape a converter gave it: its characters and the
  * blocks it makes. Never less than the entry will count, so a text that is cut always fits: a bare string is a block a
  * line, with a character for each line break the entry may put between them (a blank one costs only that), a number a
@@ -291,6 +301,9 @@ export function isCutText(v: unknown, total: number): v is CutText {
   );
 }
 
+/** Whether a worker's report of struck text is one, for a reply of `total` records: shaped as one of cut text is. */
+export const isStruckText = (v: unknown, total: number): v is StruckText => isCutText(v, total);
+
 export type SyncReply =
   | {
       id: number;
@@ -302,6 +315,8 @@ export type SyncReply =
       droppedLinks?: DroppedLinks;
       /** The records whose text was cut to fit an entry (#5577). */
       cutText?: CutText;
+      /** The records whose text had a passage struck through, written in words (#6241). */
+      struckText?: StruckText;
       /**
        * The pictures left out for a reason of their own (#5636), by identity (imageKey): each was wanted, and none is
        * among `images`. The records that show one are written without it.

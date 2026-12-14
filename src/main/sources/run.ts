@@ -46,6 +46,7 @@ import {
   withoutSignedUrls,
   withoutTextSignatures,
   type DroppedLinks,
+  type StruckText,
   fitRecordText,
   type NormalizedRecord,
   type SourceImage,
@@ -287,6 +288,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   // The links in records' text that keep only their words, said beside the records (never in them: a record is what
   // its entry is, and what it is hashed by).
   const dropped: DroppedLinks = { count: 0, records: 0, first: [] };
+  // The records whose text had a passage struck through (#6241), said beside them as dropped links are.
+  const struck: StruckText = { records: 0, first: [] };
   /**
    * Whether this sync is one a `304` can answer (#4558): a kind read with one GET request, by its mapping (a converter
    * may ask more of the source), and the validators it was sent with. `replied`: its reply's, to send on the next.
@@ -440,6 +443,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
               dropped.count += links.dropped;
               if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);
             }
+            if (links.struck && struck.records++ < DROPPED_LINK_RECORDS) struck.first.push(i);
             return r;
           });
         } catch (e) {
@@ -539,6 +543,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         raw: (raw ?? []).map(sampleView),
         ...(dropped.count ? { droppedLinks: dropped } : {}),
         ...(cutText ? { cutText } : {}),
+        ...(struck.records ? { struckText: struck } : {}),
         ...tableView()
       };
     } catch {
@@ -672,6 +677,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     images,
     ...(dropped.count ? { droppedLinks: dropped } : {}),
     ...(cutText ? { cutText } : {}),
+    ...(struck.records ? { struckText: struck } : {}),
     ...(missing.length ? { missingImages: missing } : {}),
     ...(replied ? { validators: replied } : {})
   };

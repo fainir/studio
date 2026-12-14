@@ -38,6 +38,7 @@ import {
   STORYBLOK_REGIONS,
   SOURCE_REMOVALS,
   cutTextText,
+  struckTextText,
   droppedLinksText,
   effectiveMapping,
   isBuiltInAdapter,
@@ -3324,6 +3325,12 @@ export function SourceDialog({
               <p className="sd-sample-note">
                 <TriangleAlert aria-hidden="true" />
                 <span>{cutTextText(view.result.cutText)}</span>
+              </p>
+            )}
+            {view.result.struckText && (
+              <p className="sd-sample-note">
+                <TriangleAlert aria-hidden="true" />
+                <span>{struckTextText(view.result.struckText)}</span>
               </p>
             )}
             {gaps.length > 0 && (

@@ -12,6 +12,7 @@ import { copyFeedChoice, isFeedChoice, type FeedChoice } from '@shared/feed-sour
 import { SHEET_PRIVATE_REASON } from '@shared/sources';
 import {
   isCutText,
+  isStruckText,
   isDroppedLinks,
   MAX_DETAIL,
   MAX_IMAGE_BYTES,
@@ -20,6 +21,7 @@ import {
   recordProblem,
   SAMPLE_SIZE,
   type CutText,
+  type StruckText,
   type DroppedLinks,
   type NormalizedRecord,
   type SyncFailure,
@@ -153,6 +155,8 @@ export interface SyncResult {
   droppedLinks?: DroppedLinks;
   /** The records whose text was cut to fit an entry (#5577). */
   cutText?: CutText;
+  /** The records whose text had a passage struck through, written in words (#6241). */
+  struckText?: StruckText;
   /** The pictures left out for a reason of their own (#5636), by identity: none of them among `images`. */
   missingImages?: string[];
   /** The source answered `304 Not Modified` to the request's validators (#4558): it has what the last sync read. */
@@ -425,6 +429,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
               (m.droppedLinks !== undefined &&
                 (inspected || !isDroppedLinks(m.droppedLinks, m.records.length, typeof request.converter === 'string'))) ||
               (m.cutText !== undefined && (inspected || !isCutText(m.cutText, m.records.length))) ||
+              // A converter's struck text names no record, so it is never said.
+              (m.struckText !== undefined &&
+                (inspected || typeof request.converter === 'string' || !isStruckText(m.struckText, m.records.length))) ||
               // Only a sync's pictures are left out, each once, and never one it says it fetched.
               (m.missingImages !== undefined && ((request.mode ?? 'sync') !== 'sync' || !areMissingImages(m.missingImages, m.images))) ||
               // Not modified only answers a sync sent validators, and brings nothing.
@@ -452,6 +459,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
                     ? { droppedLinks: { count: m.droppedLinks.count, records: m.droppedLinks.records, first: [...m.droppedLinks.first] } }
                     : {}),
                   ...(m.cutText ? { cutText: { records: m.cutText.records, first: [...m.cutText.first] } } : {}),
+                  ...(m.struckText ? { struckText: { records: m.struckText.records, first: [...m.struckText.first] } } : {}),
                   ...(m.missingImages ? { missingImages: [...m.missingImages] } : {}),
                   ...(m.notModified ? { notModified: true as const } : {}),
                   ...withValidators(inspected || request.mode === 'sample' ? undefined : m.validators),

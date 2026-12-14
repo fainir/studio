@@ -17,7 +17,7 @@ import {
   type SourceRemoval,
   type StoryblokRegion
 } from './types';
-import type { SourceCutText, SourceDroppedLinks, SourceMissingPictures } from './api';
+import type { SourceCutText, SourceDroppedLinks, SourceMissingPictures, SourceStruckText } from './api';
 import { csvLink } from './csv-source';
 import { feedSettingsProblem } from './feed-source';
 import { notionDataSourceId } from './notion-source';
@@ -57,6 +57,16 @@ function recordsNamed(records: number, given: readonly string[]): string {
 export function cutTextText(c: SourceCutText): string {
   const where = recordsNamed(c.records, c.titles);
   return `The text of ${where} is longer than an entry holds, so ${c.records === 1 ? 'it ends' : 'each ends'} where the limit is reached. Shorten ${c.records === 1 ? 'it' : 'them'} at the source to keep the rest.`;
+}
+
+/**
+ * What a record's struck-through words are (#6241), in words for the author: which records, how their entries say them
+ * (an entry's text has no strikethrough), and that only the source can change them, since every sync writes them again.
+ */
+export function struckTextText(s: SourceStruckText): string {
+  const one = s.records === 1;
+  const where = recordsNamed(s.records, s.titles);
+  return `The text of ${where} has words struck through, which an entry writes out: a replacement reads “new (was old)” and anything else “(struck through: old)”. Check ${one ? 'it reads' : 'they read'} as meant, and change ${one ? 'it' : 'them'} at the source if not.`;
 }
 
 /**

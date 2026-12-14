@@ -21,9 +21,10 @@ import {
   type StoryblokRegion
 } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import type { SourceCutText, SourceDroppedLinks, SourceSettingsDraft, SourceSyncResult } from '@shared/api';
+import type { SourceCutText, SourceDroppedLinks, SourceSettingsDraft, SourceStruckText, SourceSyncResult } from '@shared/api';
 import {
   cutTextText,
+  struckTextText,
   droppedLinksText,
   isSourceId,
   missingPicturesText,
@@ -61,6 +62,8 @@ export interface SourceTestCounts {
   droppedLinks?: SourceDroppedLinks;
   /** The records whose text was cut to fit an entry, when there are any. */
   cutText?: SourceCutText;
+  /** The records whose text had words struck through, written in words, when there are any (#6241). */
+  struckText?: SourceStruckText;
 }
 
 export type SourceVerifyResult =
@@ -642,7 +645,8 @@ export async function runWriteSource(args: WriteSourceArgs, host: ToolHost, call
         wouldRemove: tested.removed,
         kept: tested.kept,
         ...(tested.droppedLinks ? { linksKeptAsWords: droppedLinksText(tested.droppedLinks) } : {}),
-        ...(tested.cutText ? { textCutToFit: cutTextText(tested.cutText) } : {})
+        ...(tested.cutText ? { textCutToFit: cutTextText(tested.cutText) } : {}),
+        ...(tested.struckText ? { struckThroughInWords: struckTextText(tested.struckText) } : {})
       },
       entries: fitSample(tested.records, 4000).records,
       note: `Saved: “${source.name}” reads its records this way from its next sync, which the author starts with Sync now. Its entries have not changed yet.${approved ? '' : " It signs in with the user's secrets only once the author saves its settings again in Connect external source."}`
@@ -857,7 +861,8 @@ async function connectSource(args: ConnectSourceArgs, host: ToolHost, callId: st
         wouldRemove: tested.removed,
         kept: tested.kept,
         ...(tested.droppedLinks ? { linksKeptAsWords: droppedLinksText(tested.droppedLinks) } : {}),
-        ...(tested.cutText ? { textCutToFit: cutTextText(tested.cutText) } : {})
+        ...(tested.cutText ? { textCutToFit: cutTextText(tested.cutText) } : {}),
+        ...(tested.struckText ? { struckThroughInWords: struckTextText(tested.struckText) } : {})
       },
       entries: fitSample(tested.records, 4000).records,
       note: `Saved: ${collection} is connected to “${(tested.operation as { name?: string }).name ?? tested.sourceId}”. Its entries have not changed yet: call sync_external_source when the author asked for them to be synced.${approved ? '' : ' Its settings could not be recorded as allowed on this computer, so it is not synced from here until the author saves it in Connect external source.'}`
@@ -877,6 +882,7 @@ function syncCounts(r: Extract<SourceSyncResult, { ok: true }>) {
     images: r.images,
     ...(r.droppedLinks ? { linksKeptAsWords: droppedLinksText(r.droppedLinks) } : {}),
     ...(r.cutText ? { textCutToFit: cutTextText(r.cutText) } : {}),
+    ...(r.struckText ? { struckThroughInWords: struckTextText(r.struckText) } : {}),
     ...(r.missingPictures ? { picturesLeftOut: missingPicturesText(r.missingPictures) } : {})
   };
 }

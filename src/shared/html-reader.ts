@@ -184,6 +184,13 @@ export interface ReadHtmlOptions {
      */
     platform?: (classes: ReadonlySet<string>, id?: string) => boolean;
   };
+  /**
+   * True to write a struck-through passage in words (#6241), since an entry's text has no strikethrough: a deletion
+   * followed by what replaced it (`<del>£50</del> <ins>£30</ins>`) reads "£30 (was £50)", and any other struck passage
+   * "(struck through: £50)", so a withdrawn price is never shown as current. Without it, its words are kept as ordinary
+   * text. Either way it is counted (HtmlReport.struck).
+   */
+  struckInWords?: true;
 }
 
 /** A picture a WordPress export lists: its address, its description, and its caption as plain text. */
@@ -1417,6 +1424,22 @@ const classLang = (el: HElement): string | undefined => {
   return undefined;
 };
 const textOf = (n: HNode): string => (typeof n === 'string' ? n : n.children.map(textOf).join(''));
+
+/** Whether an element strikes its words through: `<s>`, `<strike>` or `<del>`. */
+const isStruck = (n: HElement): boolean => n.tag === 's' || n.tag === 'strike' || n.tag === 'del';
+
+/** Whether an element holds words alone, on one line: no block, picture or frame of its own that would part them. */
+const holdsWordsAlone = (el: HElement): boolean =>
+  el.children.every(
+    (c) =>
+      typeof c === 'string' ||
+      (!KEEP_BLOCK.has(c.tag) &&
+        !AS_BLOCK.has(c.tag) &&
+        !QUOTE_LINE.has(c.tag) &&
+        c.tag !== 'img' &&
+        c.tag !== 'iframe' &&
+        holdsWordsAlone(c))
+  );
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** The elements of `tag` within `el`, leaving out those within a `skip` element. */
@@ -1576,11 +1599,16 @@ function raised(node: HElement, convertKids: (nodes: HNode[]) => RichDomNode[], 
  * An element's words as one line of text (a picture's caption): its superscripts and subscripts written on the line
  * as in the text, and what else it held counted as there.
  */
-function lineText(n: HNode, report: HtmlReport): string {
+function lineText(n: HNode, report: HtmlReport, struckInWords = false, struck = false): string {
   if (typeof n === 'string') return n;
-  const inner = n.children.map((c) => lineText(c, report)).join('');
+  const strikes = isStruck(n);
+  const inner = n.children.map((c) => lineText(c, report, struckInWords, struck || strikes)).join('');
   if (!inner.trim()) return inner;
-  if (n.tag === 's' || n.tag === 'strike' || n.tag === 'del') report.struck++;
+  if (strikes) {
+    report.struck++;
+    // A struck passage in a caption, written in words (struckInWords): one within another is said once, with it.
+    return struckInWords && !struck ? `(struck through: ${inner.trim()})` : inner;
+  }
   if (!isScript(n)) return inner;
   report.raised++;
   const form = scriptForm(n);
@@ -1733,11 +1761,10 @@ function convert(
   within: Within = {}
 ): RichDomNode[] {
   const out: RichDomNode[] = [];
-  let previous: HNode | undefined;
-  for (const node of nodes) {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
     // A File block's two links go to the one file with nothing between them: a space keeps their words two links.
-    if (within.fileBlock && isLinkNode(previous) && isLinkNode(node)) out.push(' ');
-    previous = node;
+    if (within.fileBlock && isLinkNode(i ? nodes[i - 1] : undefined) && isLinkNode(node)) out.push(' ');
     if (typeof node === 'string') {
       if (!pre) out.push(node);
       else node.split('\n').forEach((line, k) => (k && out.push({ tag: 'br', children: [] }), line && out.push(line)));
@@ -1753,7 +1780,8 @@ function convert(
       list: within.list ?? list ?? undefined,
       link: isLink(node) ? node : within.link,
       linked: within.linked,
-      fileBlock: within.fileBlock || hasClass(node, 'wp-block-file')
+      fileBlock: within.fileBlock || hasClass(node, 'wp-block-file'),
+      ...(within.struck ? { struck: true } : {})
     };
     const convertKids = (children: HNode[]) => convert(children, opts, report, pre || node.tag === 'pre', places, inside);
     const kids = () => convertKids(node.children);
@@ -1820,7 +1848,7 @@ function convert(
           const caption = holder
             ? oneLine(
                 captionsOf(holder)
-                  .map((c) => lineText(c, report))
+                  .map((c) => lineText(c, report, opts.struckInWords === true))
                   .join(' ')
               )
             : '';
@@ -1872,9 +1900,27 @@ function convert(
       // A block-editor footnote's number: it reads "[1]" rather than as a superscript, its note listed under Footnotes.
       out.push({ tag: 'span', children: ['[', ...kids(), ']'] });
     } else if (tag === 'sup' || tag === 'sub') out.push(...raised(node, convertKids, report));
-    else if (tag === 's' || tag === 'strike' || tag === 'del') {
-      if (textOf(node).trim()) report.struck++;
-      out.push({ tag: 'span', children: kids() });
+    else if (isStruck(node)) {
+      const words = !!textOf(node).trim();
+      if (words) report.struck++;
+      if (!opts.struckInWords || !words || pre || within.struck || !holdsWordsAlone(node)) out.push({ tag: 'span', children: kids() });
+      else {
+        // An entry's text has no strikethrough (#6241): what was struck is said in words, so it never reads as current.
+        const struckKids = () => convert(node.children, opts, report, false, places, { ...inside, struck: true });
+        let j = i + 1;
+        while (j < nodes.length && typeof nodes[j] === 'string' && !(nodes[j] as string).trim()) j++;
+        const next = nodes[j];
+        if (next && typeof next !== 'string' && next.tag === 'ins' && textOf(next).trim() && holdsWordsAlone(next)) {
+          // A deletion and what replaced it: the replacement, and what it was.
+          out.push(
+            { tag: 'span', children: convert(next.children, opts, report, false, places, inside) },
+            ' (was ',
+            { tag: 'span', children: struckKids() },
+            ')'
+          );
+          i = j;
+        } else out.push('(struck through: ', { tag: 'span', children: struckKids() }, ')');
+      }
     } else if (tag === 'ul' && hasClass(node, 'so-task-list')) {
       // A Markdown task list (markdown.ts): a check list, which shows no item as done.
       report.ticked += node.children.filter((c) => typeof c !== 'string' && c.tag === 'li' && hasClass(c, 'so-task-done')).length;
@@ -1980,6 +2026,8 @@ interface Within {
   linked?: LinkedPictures;
   heading?: boolean;
   fileBlock?: boolean;
+  /** Inside a struck passage written in words (struckInWords): one struck within it is said once, with it. */
+  struck?: boolean;
 }
 
 /** `node` with every picture within it taken out, each put in `pictures` in the order it was read, and nothing else changed. */

@@ -19,6 +19,8 @@ type CfNode = { nodeType?: unknown; value?: unknown; marks?: unknown; data?: unk
 export interface LinkRead {
   base?: string;
   dropped: number;
+  /** How many struck-through passages its HTML had, each written in words (#6241, ReadHtmlOptions.struckInWords). */
+  struck?: number;
 }
 
 /** The longest address a relative link becomes, as the longest a source's own may be: a long page's sections are not read. */
@@ -254,11 +256,14 @@ export function htmlRichText(html: unknown, read: LinkRead = { dropped: 0 }): Ri
       },
       link: (href, newTab) => externalLink(href, newTab, read.base),
       // A sync fails on a picture it can't fetch: one in a table, never brought before, stays out so it can't.
-      tablePictures: false
+      tablePictures: false,
+      // An entry's text has no strikethrough: a withdrawn price written as ordinary text would read as current (#6241).
+      struckInWords: true
     },
     report
   );
   read.dropped += report.droppedLinks;
+  if (report.struck) read.struck = (read.struck ?? 0) + report.struck;
   return blocks;
 }
 

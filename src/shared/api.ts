@@ -4567,6 +4567,15 @@ export interface SourceCutText {
 }
 
 /**
+ * The records whose text had words struck through at the source, which an entry's text writes in words (#6241): how
+ * many, and the titles of the first few, so the author can check each reads as meant.
+ */
+export interface SourceStruckText {
+  records: number;
+  titles: string[];
+}
+
+/**
  * The pictures a sync left out (#5636), each for a reason of its own (it would not load, or is no picture a sync takes):
  * how many, how many records showed one, and the titles of the first few of those, whose entries were written without
  * them.
@@ -4592,6 +4601,7 @@ export type SourceSampleResult =
       kept: number;
       droppedLinks?: SourceDroppedLinks;
       cutText?: SourceCutText;
+      struckText?: SourceStruckText;
       /** A sheet's: the table its records were read from (#4556). */
       table?: SourceTable;
       /** A website's: the feeds its page names, and which was read (#4557). */
@@ -4661,6 +4671,7 @@ export type SourceSyncResult =
       reordered?: boolean;
       droppedLinks?: SourceDroppedLinks;
       cutText?: SourceCutText;
+      struckText?: SourceStruckText;
       /** The pictures left out, whose entries were written without them (#5636). */
       missingPictures?: SourceMissingPictures;
       /** The source answered `304 Not Modified` (#4558): it has what the last sync read, so nothing was read or written. */
