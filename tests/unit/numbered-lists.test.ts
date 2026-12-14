@@ -19,7 +19,7 @@ import {
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
 import { RICH_TEXT_SCHEMA } from '@shared/editorial/content';
-import { diffBlocks } from '@shared/editorial/diff';
+import { diffBlocks, itemNumbers } from '@shared/editorial/diff';
 import { listNumbers, normalizeBlocks } from '@shared/editorial/runs';
 import { fromEditorialRichText, toEditorialRichText } from '@engine/editorial-values';
 import { normalizeRichText } from '@engine/values';
@@ -100,6 +100,9 @@ describe('importing a numbered list', () => {
       'image',
       '4. B'
     ]);
+    expect(
+      shown(read('<ol start="3"><li>A<ul><li>X<img src="x"></li></ul><ul><li>Y</li></ul>tail</li><li>B</li><li>C</li></ol>').text)
+    ).toEqual(['3. A\ntail', '  - X', 'image', '- Y', '4. B', '5. C']);
     expect(shown(read('<ol start="3"><li>A</li><li><ul><li>X</li></ul><ol><li>Y</li></ol>tail</li><li>B</li></ol>').text)).toEqual([
       '3. A',
       '4. tail',
@@ -119,6 +122,7 @@ describe('importing a numbered list', () => {
       '<ol start="999999999"><li></li><li>b</li></ol>',
       '<ol start="3"><li><img src="x"></li></ol>',
       '<ol><li type="A">a</li></ol>',
+      '<ol type="i"><li>a</li></ol>',
       '<table><tr><td><ol start="3"><li>a</li></ol></td></tr></table>'
     ])
       expect(reportNotes(read(html).report).join(' '), html).toContain(lost);
@@ -177,7 +181,7 @@ describe('a numbered list in stored text', () => {
     expect(RICH_TEXT_SCHEMA.parse(proposed)).toEqual(proposed);
     expect(fromEditorialRichText(proposed, () => null)).toEqual(text);
     expect(RICH_TEXT_SCHEMA.safeParse([{ type: 'ul', items: [[]], start: 3 }]).success).toBe(false);
-    expect(normalizeBlocks([ol(['a']), ol(['b'], { start: 5 })])).toHaveLength(2);
+    expect(normalizeBlocks(toEditorialRichText([ol(['a']), ol(['b'], { start: 5 })]))).toHaveLength(2);
     const [, change] = diffBlocks(proposed, toEditorialRichText([text[0], ol(['Build', 'Fire'])]), (image) => JSON.stringify(image));
     expect(change).toMatchObject({ op: 'change', notes: [{ kind: 'start', now: null }] });
   });
@@ -185,6 +189,14 @@ describe('a numbered list in stored text', () => {
   it('is shown by a proposal’s lists, each a block of its own, as it counts on from the one it resumes', () => {
     const blocks = toEditorialRichText([ol(['A'], { start: 3 }), ol(['x'], { depth: 1 }), ol(['B']), ol(['C'], { start: 1 })]);
     expect([...listNumbers(blocks).values()]).toEqual([3, 1, 4, 1]);
+    const apart = toEditorialRichText([ol(['A'], { start: 3 }), { type: 'p', spans: [{ text: 'x' }] }, ol(['B'])]);
+    expect([...listNumbers(apart).values()]).toEqual([3, 1]);
+    // An item taken out has the number it had, and leaves the others theirs.
+    const before = toEditorialRichText([ol(['A', 'B', 'C'], { start: 3 })]);
+    const [change] = diffBlocks(before, toEditorialRichText([ol(['A', 'C'], { start: 3 })]), (image) => JSON.stringify(image));
+    const items = change.op === 'change' ? change.items! : [];
+    expect(items.map((i) => i.op)).toEqual(['same', 'del', 'same']);
+    expect(itemNumbers(items, 3, 3)).toEqual([3, 4, 4]);
   });
 
   it('reads back from an edited page with the number its list says', () => {

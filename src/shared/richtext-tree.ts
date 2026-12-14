@@ -114,8 +114,14 @@ function countOn(blocks: RichBlock[], lists: Iterable<RichListBlock[]>): void {
   for (const all of lists) {
     if (all[0].type !== 'ol') continue;
     let next = all[0].start ?? 1;
+    let picture = false;
     all.forEach((b, k) => {
-      if (k && partsBefore.get(b) !== partsBefore.get(all[k - 1]) && isListStart(next)) b.start = next;
+      picture ||= k > 0 && partsBefore.get(b) !== partsBefore.get(all[k - 1]);
+      // A block with no items goes, and the next one has the number.
+      if (picture && b.items.length) {
+        if (isListStart(next)) b.start = next;
+        picture = false;
+      }
       next += b.items.length;
     });
   }

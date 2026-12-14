@@ -543,6 +543,8 @@ describe('Inspector paste of formatted text (#2158)', () => {
     expect(pasteAt('3. |B\n4. C', list('X')).caret).toBe('3. X‸\n4. B\n5. C');
     expect(pasteAt('3. A|B\n4. C', [{ type: 'h3', spans: [{ text: 'H' }] }]).caret).toBe('3. A\n\n### H‸\n\n1. B\n2. C');
     expect(pasteAt('Intro|', list('X', 7)).caret).toBe('Intro\n\n7. X‸');
+    // On an empty line among its items, nothing else is written.
+    expect(pasteAt('3. A\n|\n4. B', [{ type: 'h3', spans: [{ text: 'H' }] }]).caret).toBe('3. A\n### H‸\n4. B');
     // Among lists side by side, each stays its own.
     expect(pasteAt('1. A\n\n5) B|\n\n9. D', list('X')).caret).toBe('1. A\n\n5) B\n6) X‸\n\n9. D');
     // Only a number that marks an item is one: those in an item's words are the author's.

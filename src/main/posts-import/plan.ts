@@ -3553,7 +3553,7 @@ function planBody(
   const out: RichBlock[] = [];
   /** Whether each picture kept was a link. */
   const wereLinks: boolean[] = [];
-  for (const b of p.body) {
+  for (const b of withListStarts(p.body)) {
     if (isImageBlock(b)) {
       const kept = pictures.keep(b);
       if (kept) {

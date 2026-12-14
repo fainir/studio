@@ -224,6 +224,19 @@ export type ItemDiff =
   | { op: 'same' | 'add' | 'del'; run: EditorialRun }
   | { op: 'change'; before: EditorialRun; after: EditorialRun; text: TextOp[]; formatting: boolean };
 
+/**
+ * The number each of a compared list's items shows: one taken out as it was in the list before, which began at `before`,
+ * and every other as it is now, in the list that begins at `after`.
+ */
+export function itemNumbers(items: readonly ItemDiff[], before: number, after: number): number[] {
+  return items.map((item) => {
+    const number = item.op === 'del' ? before : after;
+    if (item.op !== 'add') before++;
+    if (item.op !== 'del') after++;
+    return number;
+  });
+}
+
 /** What changed about a block besides its words, in the Editor's words. */
 export type BlockNote =
   | { kind: 'type'; was: Block['type'] }

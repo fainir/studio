@@ -80,7 +80,7 @@ function lines(text: string, plainAs?: RichListType): Line[] {
   const out: Line[] = [];
   let from = 0;
   let open: Line | null = null;
-  let list: { id: number; kind: ListKind; mark: string } | null = null;
+  let list = null as { id: number; kind: ListKind; mark: string } | null;
   for (const raw of text.split('\n')) {
     if (open) {
       open.text += `\n${raw}`;
@@ -641,7 +641,7 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   let region = old;
   // Items left after a list is parted count from 1, whatever number they had in it ("01." keeps every place as it was).
   const follow = ls.find((l) => l.index > last.index && l.text.trim());
-  if (follow?.kind === 'ol' && listAround(ls, follow)[0] !== follow) {
+  if (follow?.kind === 'ol' && follow.from < base + old.length && listAround(ls, follow)[0] !== follow) {
     const marker = follow.marker.replace(/\d+/, (n) => '1'.padStart(n.length, '0'));
     region = region.slice(0, follow.from - base) + marker + region.slice(follow.from - base + marker.length);
   }

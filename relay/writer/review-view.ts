@@ -7,6 +7,7 @@ import { confirmDialog } from './dialogs';
 import { announce, h, replace, uid } from './dom';
 import {
   compareRevision,
+  itemNumbers,
   changeCount,
   linkText,
   type BlockDiff,
@@ -454,15 +455,17 @@ function drawBlock(block: Block, pictures: Pictures, number?: number): HTMLEleme
   }
 }
 
-function drawItems({ type, depth = 1 }: Pick<ListBlock, 'type' | 'depth'>, items: readonly ItemDiff[], start?: number): HTMLElement {
+function drawItems({ type, depth = 1 }: Pick<ListBlock, 'type' | 'depth'>, items: readonly ItemDiff[], was = 1, now = 1): HTMLElement {
+  // Each item has its own number: one taken out is not counted among those that stay.
+  const numbers = type === 'ol' ? itemNumbers(items, was, now) : [];
   return h(
     listTag(type),
-    { class: `diff-list list-${type}`, 'data-depth': depth, start },
-    ...items.map((item) => {
+    { class: `diff-list list-${type}`, 'data-depth': depth },
+    ...items.map((item, i) => {
       if (item.op === 'change')
         return h(
           'li',
-          { class: 'diff-changed' },
+          { class: 'diff-changed', value: numbers[i] },
           ...drawText(item.text),
           item.formatting
             ? formattingChange(
@@ -479,7 +482,7 @@ function drawItems({ type, depth = 1 }: Pick<ListBlock, 'type' | 'depth'>, items
       const content = drawRun(item.run);
       return h(
         'li',
-        { class: item.op === 'same' ? '' : `diff-${item.op}-block` },
+        { class: item.op === 'same' ? '' : `diff-${item.op}-block`, value: numbers[i] },
         ...(item.op === 'same'
           ? content
           : [spoken(item.op), h(item.op === 'add' ? 'ins' : 'del', { class: `diff-${item.op}` }, ...content)])
@@ -532,7 +535,7 @@ function drawChange(d: Extract<BlockDiff, { op: 'change' }>, before: Pictures, a
           after: runsOf(d.after)
         })
       );
-  } else if (d.items && 'items' in d.after) body = drawItems(d.after, d.items, numbers.get(d.after));
+  } else if (d.items && 'items' in d.after) body = drawItems(d.after, d.items, numbers.get(d.before), numbers.get(d.after));
   else if (d.cells && d.after.type === 'table') {
     const head = d.after.head;
     body = h(
