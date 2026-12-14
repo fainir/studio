@@ -299,7 +299,8 @@ function takeTyping(el) {
   const { desc, rich } = bridge.editing;
   el.setAttribute('contenteditable', rich ? 'true' : 'plaintext-only');
   el.setAttribute('spellcheck', 'true');
-  const inside = !!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el));
+  // Live writing's page asks for the ring on every text it types in (bridge.ringEdits): nothing else outlines it there.
+  const inside = bridge.ringEdits || (!!desc.bind && !(bridge.selected && findAll(bridge.selected).includes(el)));
   bridge.editing.outline = ['outline', 'outline-offset'].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
   // Above the page's own focus styles only where the outline is the editor's: plain text keeps what the page shows.
   el.style.setProperty('outline', inside ? `2px solid ${EDITED_OUTLINE}` : 'none', inside ? 'important' : '');

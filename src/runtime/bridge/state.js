@@ -82,6 +82,8 @@ export const bridge = {
   /** The element `pointerAt` describes. */
   pointerEl: null,
   editing: null, // { el, desc, editId, original, rich }
+  /** Ring every text edited, as the last edit begun asked (Live writing's page, #5916): it has no selection outline. */
+  ringEdits: false,
   offeredTexts: null, // Map of `${bind} ${rich}` to the element selectedTexts last offered for it
   linkEditor: null, // { host, input, error, range, check }
   toolbar: null, // { host, root, buttons, range, backward }

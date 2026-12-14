@@ -1,6 +1,16 @@
 import { entryByline } from '@shared/authors';
 import './PostsPanel.css';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -125,6 +135,7 @@ import {
   NoDraftCopies,
   lastInputWasKey,
   Section,
+  Segmented,
   Spinner,
   SwitchRow,
   useLockedFields,
@@ -143,7 +154,15 @@ import {
 } from '../lib/publish-posts-live';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { PostLiveFrame, type LiveHandle, type LiveWriting } from './PostLiveFrame';
-import { LIVE_FIELD_NAMES, liveBodyProblem, liveExcerptProblem, liveHiddenFields, liveUnavailable, type LiveField } from '../lib/post-live';
+import {
+  LIVE_FIELD_NAMES,
+  liveBodyProblem,
+  liveExcerptProblem,
+  liveFieldNodes,
+  liveHiddenFields,
+  liveUnavailable,
+  type LiveField
+} from '../lib/post-live';
 import { RevisionDateField } from '../components/SeoFields';
 import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
@@ -1092,6 +1111,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const bodyOn = collectionHasBody(collection.settings) || status.dirty || !!status.problem;
   const styleMenu = useMenu();
   const barMenu = useMenu();
+  const moreToolsMenu = useMenu();
   const [pressed, setPressed] = useState<{
     bold: boolean;
     italic: boolean;
@@ -1198,6 +1218,31 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const liveRef = useRef<LiveHandle>(null);
   /** The field being typed in on the page, its edit still open there. */
   const [liveTyping, setLiveTyping] = useState<LiveField | null>(null);
+  /**
+   * The formatting toolbar, watched as the paper's width changes (#5916): a tool that goes into More formatting while it
+   * has the keyboard hands it to More formatting, and More formatting, gone as the paper widens, to the first tool it held.
+   */
+  const toolsWatch = useRef<ResizeObserver | null>(null);
+  const toolsBox = useCallback((box: HTMLDivElement | null) => {
+    toolsWatch.current?.disconnect();
+    toolsWatch.current = null;
+    if (!box) return;
+    toolsWatch.current = new ResizeObserver(() => {
+      const at = document.activeElement;
+      if (!(at instanceof HTMLElement) || !box.contains(at) || at.offsetParent !== null) return;
+      const to =
+        at.dataset.tool === 'more'
+          ? box.querySelector<HTMLElement>('.post-tool-extra')
+          : box.querySelector<HTMLElement>('[data-tool="more"]');
+      to?.focus();
+    });
+    toolsWatch.current.observe(box);
+  }, []);
+  // The field last typed in on the page: Enter or Escape there hands the keyboard back to its link in the strip.
+  const liveLast = useRef<LiveField | null>(null);
+  // The strip's height before the caret landed, kept while it is typed in so the page below never moves under a press.
+  const liveNoteBox = useRef<HTMLDivElement>(null);
+  const liveNoteHeight = useRef(0);
   /**
    * Text typed on the page goes into the writer's article as it is typed (unsaved), saved once its edit there ends: a
    * save would show the page again under the caret. Held meanwhile as a composition is (lib/post-draft), so it is
@@ -2742,6 +2787,19 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     return null;
   };
   const liveWriting: LiveWriting = {
+    started: (field) => {
+      liveLast.current = field;
+      setLiveTyping(field);
+    },
+    leftByKey: () =>
+      requestAnimationFrame(() => {
+        const strip = liveNoteBox.current;
+        const to =
+          strip?.querySelector<HTMLElement>(`[data-live-field="${liveLast.current}"]`) ??
+          strip?.querySelector<HTMLElement>('[data-live-field]') ??
+          document.querySelector<HTMLElement>('.post-bar-modes [role="radio"][aria-checked="true"]');
+        to?.focus();
+      }),
     refuse: (field) => liveLocked() ?? liveFieldProblem(field),
     refused: (field, reason) =>
       toast(
@@ -2880,28 +2938,90 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       }
       return detailsMissing.map((f) => meta.querySelector<HTMLElement>(`[data-entry-field="${f}"]`)).find((el) => !!el) ?? null;
     }, revealHeld);
+  // What Live writes on this post's page: the fields its layout shows, named as the strip under the bar names them.
+  const liveShown = surface === 'live' ? new Set(liveFieldNodes(collection).values()) : new Set<LiveField>();
+  const liveFields = (['title', 'excerpt', 'body'] as const).filter((f) => liveShown.has(f) && !liveMissing.includes(f));
+  const liveLockedNow = surface === 'live' ? liveLocked() : null;
+  // What the page leaves off while it is empty and this person can add: a picture locked to them is not asked for.
+  const detailsAsk = detailsMissing.filter((f) => f !== 'featuredImage' || !pictureLocked);
+  // Shown, but written in Write instead (text the page would not hand back whole): said, not offered.
+  const liveProblems = liveLockedNow ? [] : liveFields.map((f) => liveFieldProblem(f)).filter((why): why is string => !!why);
+  const liveOpen = liveLockedNow ? [] : liveFields.filter((f) => !liveFieldProblem(f));
+  const liveKeep = (field: LiveField) =>
+    `Click away or press ${field === 'body' ? shortcutLabel('⌘Enter', api.platform) : 'Enter'} to keep it, or Esc to cancel.`;
+  useLayoutEffect(() => {
+    if (!liveTyping && liveNoteBox.current) liveNoteHeight.current = liveNoteBox.current.offsetHeight;
+  });
+  /**
+   * Live writing's strip (#5916), under the bar for as long as Live is on: the page below is the site's own, so this says
+   * that it is being written rather than visited, and what on it takes typing, each named as a link that puts the caret
+   * there (the keyboard's way in); once the caret lands, which field it is in and how it is kept. What the layout leaves
+   * off while it is empty is said here too, with where it is written instead. It keeps its height while a field is typed
+   * in, so the page under it never moves as it is pressed.
+   */
   const liveNote =
-    liveMissing.length > 0 ? (
-      <div className="post-live-note scope-note" role="note" data-testid="post-live-note">
+    surface === 'live' ? (
+      <div
+        ref={liveNoteBox}
+        className="post-live-note scope-note post-live-strip"
+        role="note"
+        data-testid="post-live-note"
+        data-typing={liveTyping ?? undefined}
+        style={liveTyping && liveNoteHeight.current ? { minHeight: liveNoteHeight.current } : undefined}
+      >
+        <PenLine aria-hidden="true" />
         <p>
-          {detailsMissing.length > 0 &&
-            `The page shows the ${detailsMissing.map((f) => LIVE_FIELD_NAMES[f]).join(' and ')} once ${
-              detailsMissing.length > 1 ? 'they have' : 'it has'
-            } one: add ${detailsMissing.length > 1 ? 'them' : 'it'} in Details. `}
-          {liveMissing.includes('body') && `The text shows on the page once there is some: start it in Write.`}
+          {liveTyping ? (
+            <>
+              <strong>Typing in the {LIVE_FIELD_NAMES[liveTyping]}.</strong> {liveKeep(liveTyping)}
+            </>
+          ) : (
+            <>
+              <strong>Live writing.</strong>{' '}
+              {liveLockedNow ? (
+                `${liveLockedNow} `
+              ) : liveOpen.length ? (
+                <>
+                  Click{' '}
+                  {liveOpen.map((f, i) => (
+                    <Fragment key={f}>
+                      {i === 0 ? '' : i === liveOpen.length - 1 ? ' or ' : ', '}
+                      <button
+                        type="button"
+                        className="link"
+                        data-live-field={f}
+                        aria-label={`Write the ${LIVE_FIELD_NAMES[f]} on the page`}
+                        onClick={() => void liveRef.current?.editField(f)}
+                      >
+                        the {LIVE_FIELD_NAMES[f]}
+                      </button>
+                    </Fragment>
+                  ))}{' '}
+                  on the page to change it.{' '}
+                </>
+              ) : null}
+              {liveProblems.map((why) => `${why.replace(/[.]$/, '')}. `)}
+              {!liveLockedNow && detailsAsk.length > 0 && (
+                <>
+                  Add the {detailsAsk.map((f) => LIVE_FIELD_NAMES[f]).join(' and ')} in{' '}
+                  <button type="button" className="link" onClick={showMissingDetails}>
+                    {structured ? 'Cards and lists' : `${noun} details`}
+                  </button>{' '}
+                  to show {detailsAsk.length > 1 ? 'them' : 'it'} on the page.{' '}
+                </>
+              )}
+              {!liveLockedNow && liveMissing.includes('body') && (
+                <>
+                  Start the text in{' '}
+                  <button type="button" className="link" onClick={() => void chooseSurface('write')}>
+                    Write
+                  </button>{' '}
+                  to show it on the page.
+                </>
+              )}
+            </>
+          )}
         </p>
-        <div className="post-problem-actions">
-          {detailsMissing.length > 0 && (
-            <button type="button" className="btn btn-sm" onClick={showMissingDetails}>
-              Show Details
-            </button>
-          )}
-          {liveMissing.includes('body') && (
-            <button type="button" className="btn btn-sm" onClick={() => void chooseSurface('write')}>
-              Write
-            </button>
-          )}
-        </div>
       </div>
     ) : null;
   // The name emptied while it is being typed: never saved (left empty, the saved one comes back), said under it until
@@ -3349,6 +3469,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     off?: boolean;
     run: () => void;
     gap?: boolean;
+    /** Kept in More formatting while the paper is narrow (#5916), so the toolbar stays one row. */
+    more?: boolean;
   }> = [
     { id: 'style', label: 'Text style', icon: null, run: () => openStyles() },
     {
@@ -3378,6 +3500,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       keys: '⇧Tab',
       icon: <ListIndentDecrease />,
       off: !pressed.outdent,
+      more: true,
       run: () => command(() => void outdentItem(root.current!))
     },
     {
@@ -3386,15 +3509,22 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       keys: 'Tab',
       icon: <ListIndentIncrease />,
       off: !pressed.indent,
+      more: true,
       run: () => command(() => void indentItem(root.current!))
     },
     // Its name stays Link (APG: a toggle keeps its name); the tooltip says when it edits the link held. Remove link
     // takes any link holding chosen text.
     { id: 'link', label: 'Link', keys: '⌘K', icon: <Link />, on: pressed.held, run: openLink, gap: true },
     { id: 'unlink', label: 'Remove link', icon: <Unlink />, off: !pressed.link, run: () => command(() => unlinkSelection(root.current!)) },
-    { id: 'image', label: 'Picture', icon: <ImagePlus />, run: () => openImage(null), gap: true },
-    { id: 'table', label: 'Table', icon: <Table />, run: () => command(() => void insertTable(root.current!)) },
-    { id: 'hr', label: 'Horizontal rule', icon: <Minus />, run: () => command(() => void insertRule(root.current!)) }
+    { id: 'image', label: 'Picture', icon: <ImagePlus />, run: () => openImage(null), gap: true, more: true },
+    { id: 'table', label: 'Table', icon: <Table />, run: () => command(() => void insertTable(root.current!)), more: true },
+    {
+      id: 'hr',
+      label: 'Horizontal rule',
+      icon: <Minus />,
+      run: () => command(() => void insertRule(root.current!)),
+      more: true
+    }
   ];
   // Text that cannot be changed here (read only, deleted, unreadable) leaves every tool unavailable, still reachable.
   const editable = !unreadable && !readOnly && !gone;
@@ -3404,16 +3534,64 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     (all, t) => (t.gap || !all.length ? [...all, [t]] : (all[all.length - 1].push(t), all)),
     []
   );
-  // The toolbar is one stop for Tab: the button last moved to, or the first, takes it (WAI-ARIA APG toolbar).
-  const rovingAt = tools.some((t) => t.id === toolAt) ? toolAt : tools[0].id;
+  // The toolbar is one stop for Tab: the button last moved to, or the first, takes it (WAI-ARIA APG toolbar). While the
+  // paper is narrow, a tool kept in More formatting hands its stop to More formatting (only one of the two shows).
+  const rovingAt = tools.some((t) => t.id === toolAt) || toolAt === 'more' ? toolAt : tools[0].id;
+  const moreHeld = rovingAt === 'more' || tools.some((t) => t.more && t.id === rovingAt);
+  // The stop More formatting held, once the paper is wide again: its first tool.
+  const firstMore = tools.find((t) => t.more)?.id;
+  /**
+   * More formatting (#5916): the list item and insert tools while the paper is too narrow for one row of every tool. Each
+   * keeps its name, its key and whether it can be used now; one chosen with a click gives the text its focus back.
+   */
+  const openMoreTools = () => {
+    const btn = pageRef.current?.querySelector<HTMLElement>('.post-tools [data-tool="more"]');
+    if (!btn) return;
+    let chosen = false;
+    moreToolsMenu.openAt(
+      btn,
+      () =>
+        tools
+          .filter((t) => t.more)
+          .flatMap((t, i, all) => [
+            ...(i > 0 && t.gap && !all[i - 1].gap ? [{ separator: true } as MenuItem] : []),
+            {
+              id: t.id,
+              label: t.label,
+              icon: t.icon,
+              shortcut: t.keys && shortcutLabel(t.keys, api.platform),
+              disabled: t.off,
+              onSelect: () => {
+                chosen = !lastInputWasKey();
+                t.run();
+              }
+            }
+          ]),
+      'More formatting',
+      {
+        // Back to More formatting, or, when the paper widened while the menu was open and it went, to the first tool it held.
+        returnTo: () =>
+          chosen && root.current
+            ? root.current
+            : btn.getClientRects().length
+              ? btn
+              : (btn.closest('.post-tools')?.querySelector<HTMLElement>('.post-tool-extra') ?? btn)
+      }
+    );
+  };
   const onToolsKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-tool]')];
+    // Only the tools that show: the paper's width decides which of a tool and More formatting does.
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-tool]')].filter((b) => b.offsetParent !== null);
     const from = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (from < 0) return;
-    // The text style button opens its menu with Down or Up too (APG menu button).
+    // The text style button and More formatting open their menus with Down or Up too (APG menu button).
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && buttons[from].dataset.tool === 'style') {
       e.preventDefault();
       return void (editable && openStyles());
+    }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && buttons[from].dataset.tool === 'more') {
+      e.preventDefault();
+      return void openMoreTools();
     }
     const to =
       e.key === 'ArrowRight'
@@ -3658,125 +3836,134 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         {/* Saved, Saving… and Not saved are the app header's to show and announce, once; a problem has its band below.
             What only this entry has to say (read only) shows here. */}
         {readOnly && !synced && <span className="post-save-state quiet">Read-only</span>}
-        <span className="grow" />
-        {/* Live (#5505): the post written on its own page as the site shows it, beside Preview in site, which only
-            shows it. Pressed again, the writer's own page (Write) is back. An icon toggle as Focus writing is, and one
-            of the bar's own rather than the actions', so the crumb gives way for it and the actions keep their room: the
-            bar keeps its one row at the widths it always had one (#4950). */}
-        {paged && !liveOff && !gone && (
-          <Tooltip
-            label="Live writing"
-            state={
-              surface === 'live'
-                ? `Write the ${nounLower} on its own again, with every formatting tool`
-                : `Write the ${nounLower} on its page, in the layout and type the site shows it with`
-            }
-          >
-            <button
-              type="button"
-              className="icon-btn post-live-btn"
-              aria-label="Live writing"
-              aria-pressed={surface === 'live'}
-              onClick={() => void chooseSurface(surface === 'live' ? 'write' : 'live')}
-            >
-              <LayoutTemplate aria-hidden="true" />
-            </button>
-          </Tooltip>
-        )}
+        {/* The open entry's tools, in two groups: how it is being written (Write or Live, and Focus), and what can be done
+            with it (Preview in site, its own publish step, more). Wide, one row after the crumb and status; narrow, a row of
+            their own under them, the modes at its start and the actions at its end, both rows ending at the same edge
+            (#5916), so a draft (its publish step shown) and a post already in the next publish (none) keep one shape. */}
         {!gone && (
-          <div className="post-bar-actions">
-            {/* Focus writing (#3028), a toggle for the article writer only (a record's form has no body to write): an icon in
-                the bar, so it keeps one row; pressed while the rails and panels are out of sight. */}
-            {!structured && (
-              <Tooltip
-                label="Focus writing"
-                state={
-                  focusing
-                    ? 'Show the rails and panels again. Esc in the writer does the same.'
-                    : `Hide the rails and panels while you write the ${nounLower}`
-                }
-              >
-                <button
-                  ref={focusToggle}
-                  type="button"
-                  className="icon-btn post-focus-btn"
-                  aria-label="Focus writing"
-                  aria-pressed={focusing}
-                  aria-keyshortcuts={focusing ? 'Escape' : undefined}
-                  // A press from the text keeps its caret and selection, and the field its unsaved words: no blur.
-                  onMouseDown={(e) => {
-                    if (document.activeElement?.closest('.post-writer-holder')) e.preventDefault();
-                  }}
-                  onClick={() => {
-                    let on = false;
-                    holdingWriterPlace(() => (on = toggleFocusWriting()));
-                    // Focus in a panel that goes out of sight comes here, never left inside a hidden pane.
-                    if (on && !document.activeElement?.closest('.post-writer-holder')) focusToggle.current?.focus();
-                  }}
+          <div className="post-bar-tools">
+            <div className="post-bar-modes">
+              {/* Live (#5505): the post written on its own page as the site shows it; Write, its own page in the writer.
+                  One choice of two, named in words at every width (#5916): which one is on is never left to a glyph. */}
+              {paged && !liveOff && (
+                <Segmented
+                  radio
+                  label="Writing mode"
+                  value={surface}
+                  onChange={(v) => void chooseSurface(v)}
+                  options={[
+                    {
+                      value: 'write',
+                      label: 'Write',
+                      tip: `Write the ${nounLower} on its own, with every formatting tool`
+                    },
+                    {
+                      value: 'live',
+                      label: 'Live writing',
+                      tip: `Write the ${nounLower} on its page, in the layout and type the site shows it with`
+                    }
+                  ]}
+                />
+              )}
+              {!structured && (
+                <Tooltip
+                  label="Focus writing"
+                  state={
+                    focusing
+                      ? 'Show the rails and panels again. Esc in the writer does the same.'
+                      : `Hide the rails and panels while you write the ${nounLower}`
+                  }
                 >
-                  {focusing ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+                  <button
+                    ref={focusToggle}
+                    type="button"
+                    className="btn btn-sm btn-ghost post-focus-btn"
+                    aria-label="Focus writing"
+                    aria-pressed={focusing}
+                    aria-keyshortcuts={focusing ? 'Escape' : undefined}
+                    // A press from the text keeps its caret and selection, and the field its unsaved words: no blur.
+                    onMouseDown={(e) => {
+                      if (document.activeElement?.closest('.post-writer-holder')) e.preventDefault();
+                    }}
+                    onClick={() => {
+                      let on = false;
+                      holdingWriterPlace(() => (on = toggleFocusWriting()));
+                      // Focus in a panel that goes out of sight comes here, never left inside a hidden pane.
+                      if (on && !document.activeElement?.closest('.post-writer-holder')) focusToggle.current?.focus();
+                    }}
+                  >
+                    {focusing ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+                    <span className="post-focus-words">Focus</span>
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+            <div className="post-bar-actions">
+              {paged && (
+                <Tooltip state={`See the ${nounLower} on the canvas as visitors will, in the site’s header and footer`}>
+                  {/* A guest's published post saves nothing, so its unsaved text never holds Preview, the way to a note (#4323). */}
+                  <button
+                    className="btn btn-sm post-preview-btn"
+                    aria-label="Preview in site"
+                    disabled={held && !hostsOwn}
+                    onClick={() => void preview()}
+                  >
+                    <Eye aria-hidden="true" />
+                    <span>
+                      Preview<span className="post-preview-where"> in site</span>
+                    </span>
+                  </button>
+                </Tooltip>
+              )}
+              {/* A guest can't publish: saving the draft is theirs to press. */}
+              {!readOnly && !published && guest && (
+                <button className="btn btn-sm" disabled={held} onClick={() => void saveDraft()}>
+                  Save draft
                 </button>
-              </Tooltip>
-            )}
-            {paged && (
-              <Tooltip state={`See the ${nounLower} on the canvas as visitors will, in the site’s header and footer`}>
-                {/* A guest's published post saves nothing, so its unsaved text never holds Preview, the way to a note (#4323). */}
-                <button className="btn btn-sm post-preview-btn" disabled={held && !hostsOwn} onClick={() => void preview()}>
-                  <Eye aria-hidden="true" />
-                  <span>
-                    Preview<span className="post-preview-where"> in site</span>
-                  </span>
-                </button>
-              </Tooltip>
-            )}
-            {/* A guest can't publish: saving the draft is theirs to press. */}
-            {!readOnly && !published && guest && (
-              <button className="btn btn-sm" disabled={held} onClick={() => void saveDraft()}>
-                Save draft
-              </button>
-            )}
-            {!readOnly && !published && !guest && (
-              // The post's own step, named apart from the site's Publish above it: it takes the post out of drafts, and it
-              // goes live with the next site publish. With the project's live setting on (#3069) it publishes the site
-              // too, and says so, with the site's own glyph.
-              <Tooltip
-                state={
-                  waitsForTime
-                    ? `Takes the ${nounLower} out of drafts, scheduled: the website leaves it out until ${scheduledFor}, and the first publish after that includes it`
-                    : liveSite
-                      ? `Publishes the site to ${liveSite} now, with this ${nounLower} and every other saved change`
-                      : `Takes the ${nounLower} out of drafts. It ${websiteUpdate(site).lands}, with every other saved change${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`
-                }
-              >
-                <button
-                  className={`btn btn-sm${postPrimary && !liveRunning && !naming ? ' btn-primary' : ''}`}
-                  data-testid="post-publish"
-                  disabled={held}
-                  onClick={() => void publish(false)}
+              )}
+              {!readOnly && !published && !guest && (
+                // The post's own step, named apart from the site's Publish above it: it takes the post out of drafts, and it
+                // goes live with the next site publish. With the project's live setting on (#3069) it publishes the site
+                // too, and says so, with the site's own glyph.
+                <Tooltip
+                  state={
+                    waitsForTime
+                      ? `Takes the ${nounLower} out of drafts, scheduled: the website leaves it out until ${scheduledFor}, and the first publish after that includes it`
+                      : liveSite
+                        ? `Publishes the site to ${liveSite} now, with this ${nounLower} and every other saved change`
+                        : `Takes the ${nounLower} out of drafts. It ${websiteUpdate(site).lands}, with every other saved change${offerSetting ? `. ${PUBLISH_POSTS_LIVE_CUE}` : ''}`
+                  }
                 >
-                  {waitsForTime ? (
-                    <Clock aria-hidden="true" />
-                  ) : liveSite ? (
-                    <Upload aria-hidden="true" />
-                  ) : (
-                    <FileCheck aria-hidden="true" />
-                  )}{' '}
-                  {waitsForTime ? 'Schedule' : liveSite ? `Publish ${nounLower} and site` : 'Add to next publish'}
-                </button>
-              </Tooltip>
-            )}
-            {barItems.length > 0 && (
-              <Tooltip label={`More ${nounLower} actions`}>
-                <button
-                  className="icon-btn post-bar-more"
-                  aria-label={`More ${nounLower} actions`}
-                  {...barMenu.triggerProps('bar')}
-                  onClick={(e) => barMenu.openAt(e.currentTarget, barItems, `${noun} actions`)}
-                >
-                  <Ellipsis />
-                </button>
-              </Tooltip>
-            )}
+                  <button
+                    className={`btn btn-sm${postPrimary && !liveRunning && !naming ? ' btn-primary' : ''}`}
+                    data-testid="post-publish"
+                    disabled={held}
+                    onClick={() => void publish(false)}
+                  >
+                    {waitsForTime ? (
+                      <Clock aria-hidden="true" />
+                    ) : liveSite ? (
+                      <Upload aria-hidden="true" />
+                    ) : (
+                      <FileCheck aria-hidden="true" />
+                    )}{' '}
+                    {waitsForTime ? 'Schedule' : liveSite ? `Publish ${nounLower} and site` : 'Add to next publish'}
+                  </button>
+                </Tooltip>
+              )}
+              {barItems.length > 0 && (
+                <Tooltip label={`More ${nounLower} actions`}>
+                  <button
+                    className="icon-btn post-bar-more"
+                    aria-label={`More ${nounLower} actions`}
+                    {...barMenu.triggerProps('bar')}
+                    onClick={(e) => barMenu.openAt(e.currentTarget, barItems, `${noun} actions`)}
+                  >
+                    <Ellipsis />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           </div>
         )}
         <ContentClose />
@@ -3940,9 +4127,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               above stays live: its buttons may be pressed as the writer shows, before it is drawn again (Publish from the
               SEO view). */}
                   <Hideable hidden={hidden}>
-                    <div className="post-tools" role="toolbar" aria-label="Formatting" onKeyDown={onToolsKey}>
+                    <div ref={toolsBox} className="post-tools" role="toolbar" aria-label="Formatting" onKeyDown={onToolsKey}>
                       {groups.map((g, i) => (
-                        <span key={i} className="post-tools-group">
+                        <span key={i} className={`post-tools-group${g.every((t) => t.more) ? ' post-tools-extra' : ''}`}>
                           {g.map((t) =>
                             t.id === 'style' ? (
                               // Tooltips open above the toolbar, never over the line being written.
@@ -3985,12 +4172,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                                 <button
                                   type="button"
                                   data-tool={t.id}
-                                  className="icon-btn"
+                                  className={`icon-btn${t.more ? ' post-tool-extra' : ''}`}
                                   aria-label={t.label}
                                   aria-pressed={t.on === undefined ? undefined : t.on}
                                   // Off, but still reachable with the arrow keys, so the toolbar never loses its one stop.
                                   aria-disabled={t.off || undefined}
-                                  tabIndex={t.id === rovingAt ? 0 : -1}
+                                  tabIndex={t.id === rovingAt || (rovingAt === 'more' && t.id === firstMore) ? 0 : -1}
                                   // Keeps the caret and the selection in the text.
                                   onMouseDown={(e) => e.preventDefault()}
                                   onFocus={() => setToolAt(t.id)}
@@ -4003,6 +4190,24 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                           )}
                         </span>
                       ))}
+                      {/* Shown only while the paper is too narrow for every tool in one row (PostsPanel.css). */}
+                      <span className="post-tools-group post-tools-overflow">
+                        <Tooltip label="More formatting" side="top">
+                          <button
+                            type="button"
+                            data-tool="more"
+                            className="icon-btn"
+                            aria-label="More formatting"
+                            {...moreToolsMenu.triggerProps('more')}
+                            tabIndex={moreHeld ? 0 : -1}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onFocus={() => setToolAt('more')}
+                            onClick={openMoreTools}
+                          >
+                            <Ellipsis />
+                          </button>
+                        </Tooltip>
+                      </span>
                     </div>
                   </Hideable>
                   <div
@@ -4111,7 +4316,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           />
           {/* What is being typed on the page is not saved until it is left: said where a screen reader hears it. */}
           <span className="sr-only" role="status">
-            {liveTyping ? `Typing in the ${LIVE_FIELD_NAMES[liveTyping]}. It is saved as you leave it.` : ''}
+            {liveTyping ? `Typing in the ${LIVE_FIELD_NAMES[liveTyping]}. ${liveKeep(liveTyping)}` : ''}
           </span>
         </>
       )}
@@ -4222,6 +4427,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         />
       )}
       {styleMenu.node}
+      {moreToolsMenu.node}
       {barMenu.node}
       {dialog?.kind === 'link' && (
         <LinkDialog

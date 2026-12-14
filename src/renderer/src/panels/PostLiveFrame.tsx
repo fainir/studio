@@ -26,7 +26,9 @@ import {
   liveBodyFromCopy,
   liveComparable,
   liveAddressesMoved,
+  layoutCtx,
   liveFieldAt,
+  liveFieldNodes,
   richWords,
   setLiveEditing,
   type LiveField
@@ -38,6 +40,8 @@ export interface LiveWriting {
   refuse: (field: LiveField) => string | null;
   /** `field` can be typed in once a moment has passed (its last change still saving): the press is taken again then. */
   busy: (field: LiveField) => boolean;
+  /** The caret is in `field` on the page: its edit began on the text the project holds, so typing there is taken. */
+  started: (field: LiveField) => void;
   /** A field the page will not take typing for was pressed: `reason` says why, and where it is written instead. */
   refused: (field: LiveField, reason: string) => void;
   /** Typing in `field` is under way (the page's last copy of it): unsaved until the edit ends. Null: typed back to as it was. */
@@ -63,6 +67,8 @@ export interface LiveWriting {
   ended: (field: LiveField, reason?: 'too-large' | 'reload', before?: RichText) => void;
   /** The featured image was pressed: the writer offers its picker. */
   picture: () => void;
+  /** Enter or Escape ended an edit on the page, which kept the keyboard: the writer takes it back. */
+  leftByKey: () => void;
 }
 
 export interface LiveHandle {
@@ -70,6 +76,11 @@ export interface LiveHandle {
   handBack: () => Promise<boolean>;
   /** Whether an edit is open on the page. */
   editing: () => boolean;
+  /**
+   * Put the caret in `field` on the page, as a press on it would, for the keyboard (#5916): the frame takes the keyboard
+   * and the field is scrolled into sight. False while the page is not ready or does not show it.
+   */
+  editField: (field: LiveField) => boolean;
 }
 
 /** How long a hand-back waits for the page before the writer goes on without it (the edit stays open on the page). */
@@ -124,6 +135,10 @@ export const PostLiveFrame = forwardRef<
   const session = useMemo(() => `${MEASURING_SESSION_PREFIX}live-${newSessionId()}`, []);
   const origin = devUrl ? new URL(devUrl).origin : null;
   const [ready, setReady] = useState(false);
+  const readyNow = useRef(false);
+  readyNow.current = ready;
+  /** A field the strip asked to type in before the page was ready. */
+  const wanted = useRef<LiveField | null>(null);
   /** The edits begun on the page and not ended yet, by ID. */
   const edits = useRef(new Map<string, OpenEdit>());
   /** Waiters for every open edit to end (handBack). */
@@ -191,6 +206,14 @@ export const PostLiveFrame = forwardRef<
 
   useImperativeHandle(ref, () => ({
     editing: () => edits.current.size > 0,
+    editField: (field) => {
+      // Asked for while the page is still opening: taken once it is ready, if the keyboard is still where it was asked.
+      if (!readyNow.current) {
+        wanted.current = field;
+        return false;
+      }
+      return editNow(field);
+    },
     handBack: () => {
       if (!edits.current.size && !saving.current) return Promise.resolve(true);
       const from = refusals.current;
@@ -216,6 +239,15 @@ export const PostLiveFrame = forwardRef<
     }
   }));
 
+  /** The caret put in `field` on the page, from the keyboard: the frame has the keyboard first, so the page can give it on. */
+  const editNow = (field: LiveField) => {
+    const { collection: c } = latest.current;
+    const node = [...liveFieldNodes(c)].find(([, f]) => f === field)?.[0];
+    if (!node || !onRoute.current || !frame.current) return false;
+    frame.current.focus();
+    begin([{ ctx: layoutCtx(c.settings.id), node, items: '' }], undefined);
+    return true;
+  };
   /** Forget presses held to be taken again (the page they were made on went away). */
   const dropRetries = () => {
     for (const t of retries.current) clearTimeout(t);
@@ -312,7 +344,9 @@ export const PostLiveFrame = forwardRef<
       // Typing is reported as it goes, so the writer knows the post holds unsaved text.
       keep: true,
       // The page says what the element showed as the edit began: checked against the project before anything is typed.
-      report: true
+      report: true,
+      // The field typed in is ringed on the page (#5916): nothing else there says the caret has landed in the site's text.
+      ring: true
     });
   };
 
@@ -360,6 +394,12 @@ export const PostLiveFrame = forwardRef<
           // Edit mode: a press on the page picks instead of following a link, and its text can be typed in.
           post('mode', { mode: 'edit' });
           setReady(true);
+          readyNow.current = true;
+          {
+            const f = wanted.current;
+            wanted.current = null;
+            if (f && (document.activeElement as HTMLElement | null)?.dataset?.liveField === f) editNow(f);
+          }
           break;
         }
         // A press puts the caret where it landed; a double-click selects the word, as on the canvas.
@@ -371,6 +411,9 @@ export const PostLiveFrame = forwardRef<
           break;
         // Taken to another page by the site's own code (a link it follows, or the History API's own steps): an edit that
         // started there is ended unused as it starts (textEditStarted).
+        case 'editLeftByKey':
+          w.leftByKey();
+          break;
         case 'navigated':
           followed(typeof p.path === 'string' ? p.path : null);
           break;
@@ -386,6 +429,7 @@ export const PostLiveFrame = forwardRef<
           if (onRoute.current && shows(e, p.shown)) {
             e.checked = true;
             reloadedFor.current = false;
+            w.started(e.field);
             break;
           }
           // The page showed the field other than the project holds it (a change it hasn't caught up with, another
