@@ -84,7 +84,7 @@ describe('custom post types in a WordPress export (#2132)', () => {
     expect(source.skipped).toEqual([
       '2 “jetpack-portfolio” items (“River bridge” and “Old tower”): its type is not chosen for this import.',
       '1 “tribe_events” item (“Open day”): its type is not chosen for this import.',
-      '1 reusable block (“Call to action”): only posts are imported.',
+      '1 pattern (“Call to action”): a pattern comes in only as part of a post or page brought that uses it.',
       '1 menu item: it is in no menu the import can bring.',
       // WordPress's and plugins' own data comes last, each kind named (#6125).
       '1 set of Additional CSS (“theme”): it is WordPress’s or a plugin’s own data, not a post or page.',
