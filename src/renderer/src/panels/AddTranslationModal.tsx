@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Languages } from 'lucide-react';
-import { directionIn, pageLanguage } from '@shared/languages';
+import { directionIn, pageDirection, pageLanguage, type TextDirection } from '@shared/languages';
+import type { ProjectState } from '@shared/types';
 import {
   languageName,
   liveOldAddresses,
@@ -25,8 +26,15 @@ import { Badge, SafeButton } from './Dialogs';
 /** The language as typed, by name ("Spanish") or code ("es"), as the code the page saves. */
 const codeOf = (typed: string) => languageCodeFor(typed) ?? typed.trim();
 
-/** A refusal with the page title it quotes kept in its own order inside the sentence. */
-const isolateQuoted = (reason: string) => reason.replace(/“(.+)”/, '“\u2068$1\u2069”');
+/** A title as plain text among the editor's words, inside Unicode's isolate for the way its page runs. */
+const isolate = (title: string, dir: TextDirection) => `${dir === 'rtl' ? '\u2067' : '\u2066'}${title}\u2069`;
+
+/** A refusal, with each page title it quotes kept in its own order inside the sentence. */
+const isolateTitles = (reason: string, st: ProjectState) =>
+  Object.values(st.pages).reduce(
+    (said, p) => said.replaceAll(`“${p.title}”`, () => `“${isolate(p.title, pageDirection(st.site, p))}”`),
+    reason
+  );
 
 /**
  * Add translation (#4164): the page's version in another language, made in one step from the page's options in Pages
@@ -109,19 +117,18 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
     if (getState().mode !== 'edit') setMode('edit');
     const reveal = getState().pageReveal;
     if (reveal?.pageId === id) setState({ pageReveal: { ...reveal, find: true } });
-    // A toast is plain text: Unicode's isolate keeps the title in its own order there.
-    const shown = `${source.dir === 'rtl' ? '\u2067' : '\u2066'}${page.title}\u2069`;
-    toast(
-      draft
-        ? `Added the ${name} version of ${shown} as a draft. Translate it, then publish it.`
-        : `Added the ${name} version of ${shown}. Translate it on the page.`,
-      'info'
-    );
+    // A toast is plain text: its English sentence reads left to right, the title inside it in its own order.
+    const shown = isolate(page.title, source.dir);
+    const said = draft
+      ? `Added the ${name} version of ${shown} as a draft. Translate it, then publish it.`
+      : `Added the ${name} version of ${shown}. Translate it on the page.`;
+    toast(`\u2066${said}\u2069`, 'info');
   };
   const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && !isImeComposing(e) && void add();
   return (
     <Modal
-      title={<>Add a translation of “{quoted}”</>}
+      // The dialog's English sentences read left to right in any editor, the title inside each in its own order.
+      title={<bdi dir="ltr">Add a translation of “{quoted}”</bdi>}
       describedBy={`add-translation-desc${hold ? ' add-translation-held' : ''}`}
       icon={<Badge icon={<Languages />} />}
       onClose={close}
@@ -148,11 +155,13 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
     >
       <div className="confirm page-dialog">
         <p id="add-translation-desc" className="confirm-lead">
-          A copy of “{quoted}” ({own}) in another language, linked to it as its translation, so search engines show each visitor theirs.
+          <bdi dir="ltr">
+            A copy of “{quoted}” ({own}) in another language, linked to it as its translation, so search engines show each visitor theirs.
+          </bdi>
         </p>
         <Field
           label="Language"
-          error={shownLanguageProblem && isolateQuoted(shownLanguageProblem)}
+          error={shownLanguageProblem && <bdi dir="ltr">{isolateTitles(shownLanguageProblem, st)}</bdi>}
           hint={!shownLanguageProblem && name ? name : undefined}
         >
           <input
@@ -187,7 +196,7 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
           label="Address"
           // A reason is an English sentence that may start with an address or a page's title: it reads left to right, so an
           // address inside it never shows reordered, whichever way the editor or the title runs (#5925).
-          error={routeProblem && <bdi dir="ltr">{isolateQuoted(routeProblem)}</bdi>}
+          error={routeProblem && <bdi dir="ltr">{isolateTitles(routeProblem, st)}</bdi>}
           hint={
             !routeProblem && address && normalizeRoute(address) !== address ? (
               <>

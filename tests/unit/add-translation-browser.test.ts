@@ -87,7 +87,7 @@ function site(): ProjectState {
   return applyOperations(start, [
     { type: 'page.create', pageId: 'pg_contact', title: 'Contact', route: '/contact/' },
     // A page with an Arabic title, whose address a translation can't take.
-    { type: 'page.create', pageId: 'pg_ar', title: 'اتصل بنا', route: '/2027/ar/contact/' },
+    { type: 'page.create', pageId: 'pg_ar', title: 'Studio اتصل بنا', route: '/2027/ar/contact/' },
     { type: 'page.update', pageId: 'pg_ar', language: 'ar-EG' }
   ]).state;
 }
@@ -151,6 +151,8 @@ describe.skipIf(!browserInstalled)('Add translation in a right-to-left editor (#
     await field.fill('/2027/ar/contact/');
     const reason = page.locator('.confirm bdi', { hasText: 'already uses /2027/ar/contact/' });
     await expect.poll(() => reason.count()).toBe(1);
+    // The Arabic page's title inside it keeps its own order.
+    expect(await reason.textContent()).toContain('“\u2067Studio اتصل بنا\u2069”');
     expect(await directionOf(reason)).toBe('ltr');
   });
 });
@@ -200,40 +202,49 @@ describe.skipIf(!browserInstalled)('the title while adding a translation (#5919)
       ['en', 'ltr']
     ]) {
       await language(typed);
-      expect(await titleRuns()).toMatchObject({ dir });
+      expect(await titleRuns()).toEqual({ lang: typed, dir });
       expect(await title()).toBe('مواعيد زيارة Studio 2027!');
     }
   });
 
-  it('sends the title as typed and names the page in its own order in the message', async () => {
-    page = await open(browser, built, 'ltr', 'pg_ar');
+  it.each([
+    ['pg_ar', true, '\u2067Studio اتصل بنا\u2069 as a draft. Translate it, then publish it.'],
+    ['pg_contact', false, '\u2066Contact\u2069. Translate it on the page.']
+  ])('sends the title as typed and says which page in its own order (%s)', async (pageId, draft, said) => {
+    page = await open(browser, built, 'ltr', pageId);
     await language('es');
     await page.locator('[data-add-translation-title]').fill('¿Abierto en 2027?');
+    await page.locator('[data-add-translation-draft]').setChecked(draft);
     await page.locator('[data-add-translation-submit]').click();
     await expect
       .poll(() => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)'))
-      .toEqual([expect.stringContaining('version of \u2067اتصل بنا\u2069 as a draft')]);
+      .toEqual([`\u2066Added the Spanish version of ${said}\u2069`]);
     expect(await page.evaluate<unknown>('window.added')).toEqual([[expect.objectContaining({ title: '¿Abierto en 2027?' })]]);
   });
 
   it('isolates an Arabic page title inside the dialog’s own words, a refusal included', async () => {
     page = await open(browser, built, 'ltr', 'pg_ar');
-    for (const where of ['.modal h2 bdi', '#add-translation-desc bdi']) {
+    // The title starts with a Latin word, so only the page's own direction orders it right to left.
+    for (const where of ['.modal h2 bdi bdi', '#add-translation-desc bdi bdi']) {
       expect(await directionOf(page.locator(where))).toBe('rtl');
+      expect(await page.locator(where).textContent()).toBe('Studio اتصل بنا');
     }
+    expect(await titleRuns()).toEqual({ lang: 'ar-EG', dir: 'rtl' });
     await language('en');
     expect(await titleRuns()).toEqual({ lang: 'en', dir: 'ltr' });
     await language('ar-EG');
     await page.locator('[data-add-translation-language]').press('Tab');
-    await expect.poll(() => page.locator('.field-error').textContent()).toBe('“\u2068اتصل بنا\u2069” is in Arabic (Egypt) already.');
+    await expect.poll(() => page.locator('.field-error').textContent()).toBe('“\u2067Studio اتصل بنا\u2069” is in Arabic (Egypt) already.');
   });
 
   it('keeps an English page title left to right in a right-to-left editor, in the field and in the dialog’s words', async () => {
     page = await open(browser, built, 'rtl');
     expect(await titleRuns()).toEqual({ lang: 'en', dir: 'ltr' });
-    for (const where of ['.modal h2 bdi', '#add-translation-desc bdi']) {
+    // Each English sentence reads left to right as a whole, the title inside it in its own order.
+    for (const where of ['.modal h2 > bdi', '#add-translation-desc > bdi']) {
       expect(await directionOf(page.locator(where))).toBe('ltr');
-      expect(await page.locator(where).textContent()).toBe('Contact');
+      expect(await directionOf(page.locator(`${where} > bdi`))).toBe('ltr');
+      expect(await page.locator(`${where} > bdi`).textContent()).toBe('Contact');
     }
     await language('es');
     expect(await titleRuns()).toEqual({ lang: 'es', dir: 'ltr' });

@@ -28,6 +28,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PageSettings } from ${renderer('panels/inspector/page-settings')};`,
+  `import { CopyInspector } from ${renderer('panels/inspector/copy')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
@@ -35,7 +36,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: window.__pageId, snapshot: { state, dir: '/sites/one', revision: 1, workspaceKey: 'w1', readOnly: null, conflicts: [], recentExports: [], diagnostics: [] } }));",
   'function App() {',
   '  const s = useStore((x) => x.snapshot.state);',
-  "  return h('div', { style: { width: '320px' } }, h(PageSettings, { page: s.pages[window.__pageId], state: s }));",
+  "  return h('div', { style: { width: '320px' } }, window.__copy ? h(CopyInspector, { state: s, grant: { props: {}, paused: false }, selection: null, pageId: window.__pageId, reason: '' }) : h(PageSettings, { page: s.pages[window.__pageId], state: s }));",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
   'window.store = useStore;'
@@ -96,7 +97,7 @@ function site(content: boolean): ProjectState {
     { type: 'page.create', pageId: 'pg_about', title: 'About', route: '/about/' },
     // At the top level, under folders no page uses, so Inside names its address.
     { type: 'page.create', pageId: 'pg_writing', title: 'Write for us', route: '/2027/submissions/writing/' },
-    { type: 'page.create', pageId: 'pg_arabic', title: 'مواعيد زيارة Studio 2027!', route: '/visit/' },
+    { type: 'page.create', pageId: 'pg_arabic', title: 'Studio 2027: مواعيد الزيارة!', route: '/visit/' },
     { type: 'page.update', pageId: 'pg_arabic', language: 'ar-EG' }
   ]).state;
   return content ? { ...state, manifest: { ...state.manifest, editingMode: 'content' } } : state;
@@ -121,7 +122,7 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
 
   async function open(
     content: boolean,
-    { pageId = 'pg_about', dir = 'ltr' }: { pageId?: string; dir?: 'ltr' | 'rtl' } = {}
+    { pageId = 'pg_about', dir = 'ltr', copy = false }: { pageId?: string; dir?: 'ltr' | 'rtl'; copy?: boolean } = {}
   ): Promise<Page> {
     errors = [];
     page = await browser.newPage();
@@ -129,11 +130,11 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
     await page.route(`${SITE}/`, (route) =>
       route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><html dir="${dir}"><meta charset="utf-8"><style>${built.styles}</style><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(site(content))}; window.__packs = ${json(listThemes())}; window.__pageId = ${json(pageId)};</script><script>${built.script}</script></body>`
+        body: `<!doctype html><html dir="${dir}"><meta charset="utf-8"><style>${built.styles}</style><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(site(content))}; window.__packs = ${json(listThemes())}; window.__pageId = ${json(pageId)}; window.__copy = ${json(copy)};</script><script>${built.script}</script></body>`
       })
     );
     await page.goto(`${SITE}/`);
-    await page.getByRole('textbox', { name: 'Page address' }).waitFor();
+    await (copy ? page.locator('.insp-name h3') : page.getByRole('textbox', { name: 'Page address' })).waitFor();
     return page;
   }
 
@@ -186,10 +187,10 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
     expect(await directionOf(address())).toBe('ltr');
   });
 
-  it('keeps the page’s title in its own language’s order in the heading, as in the Title field (#5919)', async () => {
-    await open(false, { pageId: 'pg_arabic' });
+  it.each([false, true])('keeps the page’s title in its own order in the heading (copy editor: %s) (#5919)', async (copy) => {
+    await open(false, { pageId: 'pg_arabic', copy });
     const heading = page.locator('.insp-name h3 bdi');
-    expect(await heading.textContent()).toBe('مواعيد زيارة Studio 2027!');
+    expect(await heading.textContent()).toBe('Studio 2027: مواعيد الزيارة!');
     expect(await heading.getAttribute('lang')).toBe('ar-EG');
     expect(await directionOf(heading)).toBe('rtl');
     // The heading itself stays where the editor's own words are.
