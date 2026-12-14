@@ -714,10 +714,12 @@ function calcomAddress(u: URL): string | null | undefined {
   if (!/(?:^|\.)cal\.com$/.test(u.hostname)) return undefined;
   if (!CALCOM_HOSTS.has(u.hostname)) return null;
   const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
-  // The frame Cal.com's embed makes shows the booking page before it. Cal.com's own frame of a person's page and an event
-  // called "embed" share an address: it is read as the frame, whose page still lists that event.
-  if (parts.length > 1 && parts[parts.length - 1] === 'embed') parts.pop();
   const team = parts[0] === 'team';
+  // The frame Cal.com's embed makes shows the booking page before it. Its script always marks the frame's address with
+  // the embed it makes, so an address without that mark is the page it names, an event called "embed" included, and a
+  // stored address reads back as itself; one with a name too many can only be a frame.
+  const framed = u.searchParams.has('embed') || u.searchParams.has('embedType') || parts.length > (team ? 3 : 2);
+  if (parts.length > 1 && parts[parts.length - 1] === 'embed' && framed) parts.pop();
   const names = team ? parts.slice(1) : parts;
   if (names.length < 1 || names.length > 2 || (!team && CALCOM_RESERVED_SET.has(parts[0].toLowerCase()))) return null;
   if (!names.every(calcomSegment)) return null;
@@ -726,11 +728,12 @@ function calcomAddress(u: URL): string | null | undefined {
 
 /**
  * Cal.com's inline embed code as its Embed dialog writes it: its empty box, then one script, with comments around them.
- * A comment ends where a browser ends it, at its first "-->" or "--!>", so nothing between two comments passes for one,
+ * A comment ends where a browser ends it, at its first "-->" or "--!>" (or at once, as "<!-->" and "<!--->" do), so
+ * nothing between two comments passes for one,
  * and reading never backtracks.
  */
 export const CALCOM_CODE =
-  /^(?:<!--(?:(?!--!?>)[\s\S])*-->\s*)*<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>\s*(?:<!--(?:(?!--!?>)[\s\S])*-->\s*)*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)<\/script\s*>\s*(?:<!--(?:(?!--!?>)[\s\S])*-->\s*)*$/i;
+  /^(?:<!--(?!-?>)(?:(?!--!?>)[\s\S])*-->\s*)*<div(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>\s*<\/div\s*>\s*(?:<!--(?!-?>)(?:(?!--!?>)[\s\S])*-->\s*)*<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([^<]*)<\/script\s*>\s*(?:<!--(?!-?>)(?:(?!--!?>)[\s\S])*-->\s*)*$/i;
 /** A script in code, with its attributes and what is written inside it. */
 export const CALCOM_SCRIPTS = /<script(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script\s*>/gi;
 /** What makes a script Cal.com's: a call to its embed, or its embed script's address. */

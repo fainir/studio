@@ -279,8 +279,10 @@ function calcomAddress(u) {
 	if (!/(?:^|\.)cal\.com$/.test(u.hostname)) return undefined;
 	if (!CALCOM_HOSTS.includes(u.hostname)) return null;
 	const parts = u.pathname.replace(/^\/|\/$/g, '').split('/');
-	if (parts.length > 1 && parts[parts.length - 1] === 'embed') parts.pop();
 	const team = parts[0] === 'team';
+	// Cal.com's frame is marked so by its script, or has a name too many: an event may be called "embed".
+	const framed = u.searchParams.has('embed') || u.searchParams.has('embedType') || parts.length > (team ? 3 : 2);
+	if (parts.length > 1 && parts[parts.length - 1] === 'embed' && framed) parts.pop();
 	const names = team ? parts.slice(1) : parts;
 	if (names.length < 1 || names.length > 2 || (!team && CALCOM_RESERVED.has(parts[0].toLowerCase()))) return null;
 	if (!names.every(calcomSegment)) return null;

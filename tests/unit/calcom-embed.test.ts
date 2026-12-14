@@ -101,13 +101,16 @@ const READ: Array<[paste: string, src: string]> = [
   ['https://cal.com/harbour/相談', 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87'],
   ['https://cal.com/harbour/%E7%9B%B8%E8%AB%87', 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87'],
   [code({ calLink: 'harbour/相談' }), 'https://app.cal.com/harbour/%E7%9B%B8%E8%AB%87?layout=month_view'],
-  // Cal.com's frame of a person's page, with or without what its script adds, and of an event: the page it frames. An
-  // event called "embed" shares that address, and is read as its owner's page, which lists it.
+  // Cal.com's frame, marked so by its script, is the page it frames; one with a name too many can only be a frame.
+  // Without the mark, an address is the page it names: an event, or a team, may be called "embed", and reads back as it.
   ['https://app.cal.com/harbour/embed?embed=&embedType=inline', 'https://app.cal.com/harbour'],
-  ['https://app.cal.com/harbour/embed?theme=dark', 'https://app.cal.com/harbour?theme=dark'],
-  ['https://app.cal.com/team/harbour/embed', 'https://app.cal.com/team/harbour'],
+  ['https://app.cal.com/team/harbour/embed?embed=team&theme=dark', 'https://app.cal.com/team/harbour?theme=dark'],
   [`${LINK}/embed`, LINK],
-  [code({ ns: 'embed', calLink: 'harbour/embed' }), 'https://app.cal.com/harbour?layout=month_view'],
+  ['https://app.cal.com/team/harbour/intro/embed', 'https://app.cal.com/team/harbour/intro'],
+  ['https://cal.com/harbour/embed', 'https://app.cal.com/harbour/embed'],
+  ['https://app.cal.com/harbour/embed/embed?embed=embed&embedType=inline', 'https://app.cal.com/harbour/embed'],
+  [code({ ns: 'embed', calLink: 'harbour/embed' }), 'https://app.cal.com/harbour/embed?layout=month_view'],
+  ['https://cal.com/team/embed', 'https://app.cal.com/team/embed'],
   // The frame Cal.com's embed makes is the booking page it shows, its embed's own settings dropped.
   ['https://app.cal.com/harbour/intro/embed?embed=30min&embedType=inline&layout=week_view', `${LINK}?layout=week_view`],
   [`<iframe src="${LINK}/embed?embed=&amp;theme=dark" width="100%"></iframe>`, `${LINK}?theme=dark`],
@@ -178,6 +181,7 @@ const HOSTILE = [
   code().replace('</script>', '</script><script src="https://evil.example/x.js"></script>'),
   `<!-- x --><script>alert(1)</script><!-- y -->${code()}`,
   `<!-- x --!><script>alert(1)</script><!-- y -->${code()}`,
+  `<!--><script>alert(1)</script><!-- y -->${code()}`,
   code({ loader: LOADER().replace('let p', 'letp') }),
   code().replace('"month_view"}', '"month_view","x":"</script><img src=x onerror=alert(1)>"}')
 ];
@@ -297,6 +301,10 @@ describe('Cal.com in both embed readers', () => {
       `${LINK}/embed?embed=so-embed&theme=dark&layout=week_view&hideEventTypeDetails=true&embedType=inline`
     );
     expect(at('https://app.cal.com/team/harbour')).toBe('https://app.cal.com/team/harbour/embed?embed=so-embed&embedType=inline');
+    // An event called "embed" is framed as one.
+    expect(at('https://app.cal.com/harbour/embed')).toBe('https://app.cal.com/harbour/embed/embed?embed=so-embed&embedType=inline');
+    // The frame's address, read again, is the link it frames.
+    for (const [, src] of READ) expect(parseEmbedUrl(at(src))?.src).toBe(src);
     expect(site.calcomUi(LINK)).toEqual({});
     expect(site.calcomUi(`${LINK}?theme=auto&layout=column_view&hideEventTypeDetails=true`)).toEqual({
       theme: 'auto',
