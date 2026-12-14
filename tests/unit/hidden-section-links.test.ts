@@ -4,12 +4,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { adviceValidation, validateState } from '@pipeline/validate';
 import { ValidationCache } from '@engine/validation-cache';
-import { hideHereEdits, type Size } from '@shared/layers';
+import { hideHereEdits, renderedVisibility, type Size } from '@shared/layers';
 import { treeFor } from '@shared/model';
 import { destinationForDiagnostic, relatedTarget } from '../../src/renderer/src/lib/destinations';
 import { hiddenSectionLinkWarnings } from '../../src/main/export';
@@ -297,5 +297,31 @@ describe('a link to a section hidden where the link shows', () => {
       }))
     );
     expect(onAbout(shown)).toBe(0);
+  });
+});
+
+describe('what hides a placement inside a component’s design', () => {
+  const hide: ResponsiveStyles = { desktop: { hidden: true }, wide: { hidden: false } };
+  const grid: ResponsiveStyles = { desktop: { layout: 'grid' } };
+  const design = (rootIds: string[], nodes: object, parts = {}) =>
+    ({ kind: 'managed', parts, variantAxes: {}, properties: {}, tree: { rootIds, nodes } }) as unknown as ComponentDefinition;
+  const at = (own: { inner?: ResponsiveStyles; node?: ResponsiveStyles; root?: ResponsiveStyles; part?: ResponsiveStyles }) => {
+    const nested = { id: 'nest', kind: 'instance', definitionId: 'inner', styles: own.node, overrides: own.root && { root: own.root } };
+    const inner = design(['in'], { in: { id: 'in', kind: 'element', children: [], styles: own.inner } });
+    const def = design(['out'], { out: { id: 'out', kind: 'element', children: ['nest'] }, nest: nested }, { cta: { nodeId: 'nest' } });
+    const inst = { id: 'placed', kind: 'instance', definitionId: 'outer', overrides: own.part && { cta: own.part } };
+    return renderedVisibility({ components: { inner, outer: def } } as unknown as ProjectState, nested as unknown as InstanceNode, {
+      def,
+      inst: inst as unknown as InstanceNode
+    }).hiddenAt;
+  };
+
+  it('is the strongest of its design’s, the design around it’s, its own override’s and the page’s rules', () => {
+    expect(at({ inner: hide })).toEqual(['desktop']);
+    expect(at({ node: hide })).toEqual(['desktop']);
+    expect(at({ node: hide, root: grid })).toEqual([]);
+    expect(at({ node: grid, root: hide })).toEqual(['desktop']);
+    expect(at({ root: hide, part: grid })).toEqual([]);
+    expect(at({ root: grid, part: hide })).toEqual(['desktop']);
   });
 });
