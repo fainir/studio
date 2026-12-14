@@ -162,6 +162,122 @@
     border-top: 1px solid var(--border);
   }
 
+  /* The search (#5811) stays at the top of the page while its results scroll under it, edge to edge across the
+     page's padding so nothing shows above or beside it. */
+  .help-search {
+    position: sticky;
+    top: -8px;
+    z-index: 1;
+    margin: -8px -18px 12px;
+    padding: 8px 18px;
+    background: var(--panel);
+  }
+  /* What the keyboard or Back brings into view stops below the search field, never under it. */
+  .modal:has(.help-search) .modal-body {
+    scroll-padding-block-start: 64px;
+  }
+  .help-search > svg {
+    position: absolute;
+    inset-inline-start: 27px;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    transform: translateY(-50%);
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .help-search .input {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 29px 34px;
+    text-overflow: ellipsis;
+  }
+  .help-search .input::-webkit-search-cancel-button {
+    display: none;
+  }
+  .help-search .input:is(:focus, :focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-color: var(--border-control);
+    box-shadow: none;
+  }
+  .help-search-clear {
+    position: absolute;
+    inset-inline-end: 21px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-3);
+  }
+  .help-search-clear svg {
+    width: 14px;
+    height: 14px;
+  }
+  .help-search-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    color: var(--text-2);
+  }
+  .help-search-status p {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .help-results {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 -10px;
+    padding: 0;
+    list-style: none;
+  }
+  /* A result is one row to press: its link covers it, and the row shows where focus and the pointer are. */
+  .help-results > li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+  }
+  .help-results > li:hover {
+    background: var(--hover);
+  }
+  .help-results > li:has(.help-link:focus-visible) {
+    background: var(--active);
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .help-results .help-link {
+    color: var(--text);
+    font-weight: 600;
+    text-decoration-color: transparent;
+  }
+  .help-results .help-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .help-results .help-link:focus-visible {
+    outline: none;
+  }
+  .help-result-article {
+    order: -1;
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .help-result-excerpt {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--text-2);
+  }
+
   .help-note {
     display: flex;
     flex-direction: column;

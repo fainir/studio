@@ -273,7 +273,7 @@ describe('the idle thread', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     expect(HELP_SEARCH_IDLE_MS).toBe(180_000);
     expect(THREAD_IDLE_MS).toBe(30_000);
-    const { service, threads, spawn, counts } = setup();
+    const { service, threads, spawn, counts, mainReads } = setup();
     const first = await service.search(q('wordpress'));
     expect(first.length).toBeGreaterThan(0);
     await tick();
@@ -306,6 +306,19 @@ describe('the idle thread', () => {
     vi.advanceTimersByTime(HELP_SEARCH_IDLE_MS * 3);
     await tick();
     expect(threads[0].terminated).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Reading the section that was read while the thread was up (#5811), once it has gone, starts no thread, loads
+    // nothing of search's again and reads only what any reading does.
+    const readFrom = mainReads.length;
+    await expect(service.read('importing.wordpress#existing-project', 'en')).resolves.toMatchObject({
+      status: 'ok',
+      section: { ref: 'importing.wordpress#existing-project' }
+    });
+    await tick();
+    expect(mainReads.slice(readFrom).sort()).toEqual([FILE.manifest, FILE.content].sort());
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(counts).toMatchObject({ keyword: 1, semantic: 1 });
     expect(vi.getTimerCount()).toBe(0);
 
     // The next search starts a clean thread, which loads once and finds the same.
