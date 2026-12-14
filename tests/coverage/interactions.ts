@@ -743,6 +743,7 @@ export const INTERACTIONS: Interaction[] = [
       'panel:Site settings › Project › Preview welcome',
       'panel:Site settings › Project › Restore original handover…',
       'status:Welcome note',
+      'item:Toolbar:Welcome note',
       'dialog:Welcome note › View in Site settings',
       'dialog:Welcome note › Start editing',
       'dialog:Welcome note › Set up the AI assistant',
