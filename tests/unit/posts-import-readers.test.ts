@@ -335,7 +335,9 @@ describe('the HTML reader', () => {
     expect(htmlToRichText(gallery, opts())).toEqual([
       { type: 'image', assetId: 'm:a.jpg', alt: 'A', caption: 'First one' },
       { type: 'image', assetId: 'm:b.jpg', alt: 'B' },
-      { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Third' }
+      { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Third' },
+      // The gallery's own caption, once, after its pictures (#6240).
+      { type: 'p', spans: [{ text: 'The whole gallery' }] }
     ]);
     // A picture beside them with no figure of its own takes none, and they keep theirs.
     expect(
@@ -348,13 +350,56 @@ describe('the HTML reader', () => {
       { type: 'image', assetId: 'm:d.jpg', alt: 'D' },
       { type: 'image', assetId: 'm:c.jpg', alt: 'C', caption: 'Third' }
     ]);
-    // Pictures sharing one figure share no caption.
+    // Pictures sharing one figure take none as their own: it follows them (#6240).
     expect(
       htmlToRichText('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>Both</figcaption></figure>', opts())
     ).toEqual([
       { type: 'image', assetId: 'm:a.jpg', alt: 'A' },
-      { type: 'image', assetId: 'm:b.jpg', alt: 'B' }
+      { type: 'image', assetId: 'm:b.jpg', alt: 'B' },
+      { type: 'p', spans: [{ text: 'Both' }] }
     ]);
+  });
+
+  it('places each shared caption once, after the pictures it belongs to (#6240)', () => {
+    const img = (name: string) => `<img src="${name}.jpg" alt="${name}">`;
+    const picture = (name: string, caption?: string) => ({
+      type: 'image',
+      assetId: `m:${name}.jpg`,
+      alt: name,
+      ...(caption ? { caption } : {})
+    });
+    const words = (text: string) => ({ type: 'p', spans: [{ text }] });
+    const gallery = (names: string[], caption: string) => `<figure>${names.map(img).join('')}<figcaption>${caption}</figcaption></figure>`;
+    // Two galleries in one figure: each caption follows its own pictures, and the outer one follows them all.
+    expect(
+      htmlToRichText(`<figure>${gallery(['a', 'b'], 'One')}${gallery(['c', 'd'], 'Two')}<figcaption>Both</figcaption></figure>`, opts())
+    ).toEqual([picture('a'), picture('b'), words('One'), picture('c'), picture('d'), words('Two'), words('Both')]);
+    // A picture in a caption makes no gallery: the photo keeps its caption.
+    expect(htmlToRichText(gallery(['a'], `Go ${img('icon')} north`), opts())).toEqual([picture('a', 'Go north'), picture('icon')]);
+    // A figure within a shared caption is said once, and its picture is read once.
+    const seen: string[] = [];
+    const read = htmlToRichText(gallery(['a', 'b'], `<figure>${img('icon')}<figcaption>Gate</figcaption></figure>`), {
+      ...opts(),
+      image: (i) => (seen.push(i.src), `m:${i.src}`)
+    });
+    expect(read.filter((b) => b.type === 'p')).toEqual([words('Gate')]);
+    expect(seen).toEqual(['a.jpg', 'b.jpg', 'icon.jpg']);
+    // A figure within one photo's caption is said once, and one with no picture hands its caption to the gallery.
+    const nested = htmlToRichText(gallery(['a'], `Main <figure>${img('icon')}<figcaption>Gate</figcaption></figure>`), opts());
+    expect(nested).toEqual([picture('a', 'Main Gate'), picture('icon')]);
+    const video = '<figure><video></video><figcaption>Film</figcaption></figure>';
+    expect(htmlToRichText(`<figure>${img('a')}${img('b')}${video}</figure>`, opts())).toEqual([picture('a'), picture('b'), words('Film')]);
+    // Left in its table, a gallery's caption is left with it.
+    expect(
+      htmlToRichText(`<figure>${img('a')}<table><tr><td>${gallery(['b', 'c'], 'Table')}</td></tr></table></figure>`, {
+        ...opts(),
+        tablePictures: false
+      })
+    ).toEqual([picture('a')]);
+    // A shared caption keeps its link, so it is never heard as one lost to plain text.
+    const lost: string[] = [];
+    htmlToRichText(gallery(['a', 'b'], '<a href="/map">Map</a>'), { ...opts(), captionLink: (href) => lost.push(href) });
+    expect(lost).toEqual([]);
   });
 
   it('keeps an embedded video as a link to it', () => {
@@ -677,10 +722,10 @@ describe('formatting post text has no form for (#1506)', () => {
       '4 superscripts and subscripts became ordinary text on the line.',
       'Kept a struck-through passage as ordinary text, no longer struck through.'
     ]);
-    // Pictures that share a caption show none: nothing of it is said to be kept.
-    expect(
-      read('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>10<sup>6</sup></figcaption></figure>').notes
-    ).toEqual([]);
+    // A caption pictures share follows them as text (#6240), and what became of it is said once.
+    const shared = read('<figure><img src="a.jpg" alt="A"><img src="b.jpg" alt="B"><figcaption>10<sup>6</sup></figcaption></figure>');
+    expect(shared.blocks.at(-1)).toEqual({ type: 'p', spans: [{ text: '10⁶' }] });
+    expect(shared.notes).toEqual(['A superscript or subscript became ordinary text on the line.']);
   });
 
   it('keeps a superscript’s link, as a footnote marker has', () => {

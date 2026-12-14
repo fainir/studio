@@ -1433,7 +1433,17 @@ function embedAddress(el: HElement): string | null {
   return tried.find((url) => /^https?:\/\/[^\s<>"]+$/i.test(url)) ?? null;
 }
 
+/** `el` with every picture in it taken out: a figure's caption's are read with the figure's own. */
+const withoutImages = (el: HElement): HElement => ({
+  ...el,
+  children: el.children.flatMap((c) => (typeof c === 'string' ? c : c.tag === 'img' ? [] : withoutImages(c)))
+});
+
 const childElements = (el: HElement) => el.children.filter((c): c is HElement => typeof c !== 'string');
+
+/** The captions in `el`, none of them one within another, leaving out those of a figure `apart` takes. */
+const captionsOf = (el: HElement, apart?: (figure: HElement) => boolean): HElement[] =>
+  childElements(el).flatMap((c) => (c.tag === 'figcaption' ? [c] : c.tag === 'figure' && apart?.(c) ? [] : captionsOf(c, apart)));
 
 /** What a WordPress post's own text names: its footnotes and the places its HTML gives an ID. */
 interface PostPlaces {
@@ -1732,6 +1742,11 @@ function convert(
     };
     const convertKids = (children: HNode[]) => convert(children, opts, report, pre || node.tag === 'pre', places, inside);
     const kids = () => convertKids(node.children);
+    /** A caption that is no picture's own, as a paragraph of the text; one with no words adds nothing. */
+    const captionParagraph = (cap: HElement) => {
+      const words = inlineOnly(convertKids(cap.children));
+      if (richTextToPlain(blocksFromDom(words, {}).blocks).trim()) out.push({ tag: 'p', children: words });
+    };
     if (tag === FOOTNOTES) {
       if (!places?.notes) continue;
       // Under a heading of their own: a list just before them would otherwise take them in, and renumber them.
@@ -1763,35 +1778,47 @@ function convert(
       const all = descendants(node, 'img');
       const imgs = opts.tablePictures === false ? descendants(node, 'img', [], 'table') : all;
       if (imgs.length) {
-        for (const cap of descendants(node, 'figcaption'))
-          for (const a of descendants(cap, 'a')) if (a.attrs.href) opts.captionLink?.(a.attrs.href);
-        // Several pictures share no caption: it is left out, and so is what it held. In a block-editor gallery, a figure
-        // of figures, each picture's own figure holds one of its own (#2230): the innermost one, read last.
-        const own = new Map(
-          all.length > 1
-            ? descendants(node, 'figure').flatMap((f) =>
-                descendants(f, 'img').length === 1 ? [[descendants(f, 'img')[0], f] as const] : []
-              )
-            : []
-        );
+        // A picture or figure within a caption is the caption's: it makes no gallery of the figure.
+        const photos = (f: HElement) => descendants(f, 'img', [], 'figcaption');
+        const figures = descendants(node, 'figure', [], 'figcaption');
+        const lone = all.length === 1 ? all[0] : photos(node).length === 1 ? photos(node)[0] : undefined;
+        // In a block-editor gallery, a figure of figures, each picture's own figure holds one of its own (#2230): the
+        // innermost one, read last. A caption in none of them is the one several pictures share.
+        const own = new Map(lone ? [] : figures.flatMap((f) => (photos(f).length === 1 ? [[photos(f)[0], f] as const] : [])));
+        const owned = new Set((lone ? [node] : [...own.values()]).flatMap((f) => captionsOf(f)));
+        // A picture's own caption is plain text, so its links are only heard.
+        for (const cap of owned) for (const a of descendants(cap, 'a')) if (a.attrs.href) opts.captionLink?.(a.attrs.href);
+        // A shared one follows its own figure's last picture, an inner figure's first; one left out with its table has none.
+        const after = new Map<HElement, HElement[]>();
+        const read = new Set(imgs);
+        for (const f of [node, ...figures].reverse()) {
+          const last = photos(f)
+            .filter((i) => read.has(i))
+            .at(-1);
+          // A figure with no picture has none to follow: its caption is the figure's around it.
+          const shared = captionsOf(f, (inner) => photos(inner).length > 0).filter((c) => !owned.has(c));
+          if (last && shared.length) after.set(last, [...(after.get(last) ?? []), ...shared]);
+        }
         const around = linksAround(node, within.link);
         for (const img of imgs) {
-          const holder = all.length === 1 ? node : own.get(img);
+          const holder = img === lone ? node : own.get(img);
           const caption = holder
             ? oneLine(
-                descendants(holder, 'figcaption')
+                captionsOf(holder)
                   .map((c) => lineText(c, report))
                   .join(' ')
               )
             : '';
-          const read = imageOf(img);
-          const key = opts.image(read);
+          const picture = imageOf(img);
+          const key = opts.image(picture);
           if (key)
             out.push({
               tag: 'figure',
-              image: { ...pictureIn(key, read, around.get(img), opts, within.linked), ...(caption ? { caption } : {}) },
+              image: { ...pictureIn(key, picture, around.get(img), opts, within.linked), ...(caption ? { caption } : {}) },
               children: []
             });
+          // The caption several pictures share belongs to none of them: it follows them, once, its links kept (#6240).
+          for (const cap of after.get(img) ?? []) captionParagraph(withoutImages(cap));
         }
       } else {
         const url = embedAddress(node);
@@ -1799,10 +1826,7 @@ function convert(
           report.embedLinks++;
           out.push({ tag: 'p', children: [{ tag: 'a', href: url, children: [url] }] });
           // Its caption, as a paragraph under the link (#3643): the figure's own, not one of a figure inside it.
-          for (const cap of childElements(node).filter((c) => c.tag === 'figcaption')) {
-            const words = inlineOnly(convertKids(cap.children));
-            if (richTextToPlain(blocksFromDom(words, {}).blocks).trim()) out.push({ tag: 'p', children: words });
-          }
+          for (const cap of childElements(node).filter((c) => c.tag === 'figcaption')) captionParagraph(cap);
         } else if (descendants(node, 'iframe').length) for (const f of descendants(node, 'iframe')) noteEmbed(report, f.attrs.src ?? '');
         else out.push({ tag: 'div', children: kids() });
       }
