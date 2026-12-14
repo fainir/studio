@@ -10,7 +10,16 @@ import {
 } from './site-settings';
 import type { SampleIdentityField } from '@shared/find-content';
 import type { ElementDefaultTag, ElementRef, GraphNode, ProjectState, StyleScope } from '@shared/types';
-import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
+import {
+  getState,
+  inspectorFocusRequest,
+  saveSettings,
+  setState,
+  toast,
+  type ComparisonList,
+  type InspectorFocus,
+  type PostTextAt
+} from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
 import { ITEM_REACH_EVENT, itemReachKey, reachByItem } from './item-reach';
@@ -48,8 +57,9 @@ const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['f
   draft: '#page-draft',
   showHeader: '#page-show-header',
   showFooter: '#page-show-footer',
-  // The first version still to check, before the button that clears the review; that button when none is left.
-  translationReview: '[data-review-state="pending"], #page-translation-up-to-date'
+  // The first version still to check, before the button that clears the review; that button when none is left, and with
+  // no changed version listed, the first still waiting to be checked against this page.
+  translationReview: '[data-review-state="pending"], #page-translation-up-to-date, [data-waiting-review]'
 };
 
 /** The page Inspector section each page setting is in. */
@@ -61,6 +71,13 @@ const PAGE_SECTIONS: Partial<Record<Extract<EditorDestination, { kind: 'pageSeo'
   showHeader: 'page-shell',
   showFooter: 'page-shell',
   translationReview: 'page-translation-review'
+};
+
+/** The section each list of a page's versions is in, and what marks a version's row there. */
+const COMPARISON_ROWS: Record<ComparisonList, { section: string; attribute: string }> = {
+  changed: { section: 'page-translation-review', attribute: 'data-translation-review' },
+  waiting: { section: 'page-translation-review', attribute: 'data-waiting-review' },
+  versions: { section: 'page-language', attribute: 'data-translation' }
 };
 
 /** What Site styles is asked to show by SHOW_COLORS_EVENT: a palette, and a colour's row in Colors or an element's in Elements. */
@@ -94,9 +111,14 @@ export function takeShownAuthor(): ShowAuthor | null {
  * layout, or its component in Component Studio) with Content open and the setting it needs focused; a site setting
  * opens Site settings at its group, with its section expanded and its field focused, and a colour pair Site styles' Colors, in its palette. A form that has gone since is said, and nothing
  * moves. An element or a field shows its row in Layers, unless `sidebar` keeps the view it was opened from (Pages,
- * Components).
+ * Components). `opener`, going back to a Translation review from a version opened to compare, is the row that opened
+ * it: focus returns there, or to what the review offers once that row has gone (#6091).
  */
-export function openEditorDestination(dest: EditorDestination, sidebar: DestinationSidebar = 'layers') {
+export function openEditorDestination(
+  dest: EditorDestination,
+  sidebar: DestinationSidebar = 'layers',
+  opener?: { version: string; list: ComparisonList }
+) {
   const s = getState();
   const snap = s.snapshot;
   if (!snap) return;
@@ -151,7 +173,10 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
       const now = getState();
       return now.pageId === dest.pageId && !now.selection;
     };
-    return revealWhenShown(section, PAGE_SEO_FIELDS[dest.field], stillShown);
+    const reveal = () => revealWhenShown(section, PAGE_SEO_FIELDS[dest.field], stillShown);
+    if (!opener) return reveal();
+    const row = COMPARISON_ROWS[opener.list];
+    return revealWhenShown(row.section, `[${row.attribute}="${CSS.escape(opener.version)}"]`, stillShown, reveal);
   }
   if (dest.kind === 'entry') {
     const collection = Object.hasOwn(snap.state.collections ?? {}, dest.collectionId)

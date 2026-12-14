@@ -2,7 +2,7 @@ import { useRef, useEffect, useState, type ReactNode } from 'react';
 import { Link as LinkIcon, CheckCheck, Languages, ChevronRight, MoreHorizontal, ArrowRight } from 'lucide-react';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { isDraftPage } from '@engine/published-state';
-import { applyOps, getState, setState, useStore } from '../../store';
+import { applyOps, getState, setState, useStore, type ComparisonList } from '../../store';
 import { isRemoteShell } from '../../lib/remote-session';
 import { useMenu, type MenuItem, Field, DraftInput } from '../../components/ui';
 import { Tooltip } from '../../components/Tooltip';
@@ -161,7 +161,7 @@ export function PageLanguage({ page, state }: { page: PageDoc; state: ProjectSta
                   state={state}
                   page={p}
                   current={page}
-                  onOpen={() => openVersion(state, page, p)}
+                  onOpen={() => openVersion(state, page, p, 'versions')}
                   aside={
                     p.id === page.id ? null : (
                       <Tooltip label="Options" side="left">
@@ -309,7 +309,7 @@ export function TranslationReview({ page, state }: { page: PageDoc; state: Proje
                 state={state}
                 page={p}
                 current={page}
-                onOpen={() => openVersion(state, page, p)}
+                onOpen={() => openVersion(state, page, p, 'changed')}
                 aside={<span className="insp-version-slot" aria-hidden="true" />}
                 dataReview={p.id}
               />
@@ -373,7 +373,7 @@ export function TranslationReview({ page, state }: { page: PageDoc; state: Proje
                 state={state}
                 page={p}
                 current={page}
-                onOpen={() => openVersion(state, page, p)}
+                onOpen={() => openVersion(state, page, p, 'waiting')}
                 aside={<span className="insp-version-slot" aria-hidden="true" />}
                 dataWaiting={p.id}
               />
@@ -485,10 +485,10 @@ function VersionRow({
  * opens to compare, offering the way back to this review; one with a review of its own (behind a version, or edited
  * since one changed) opens at that review; any other opens plainly.
  */
-function openVersion(state: ProjectState, current: PageDoc, p: PageDoc) {
+function openVersion(state: ProjectState, current: PageDoc, p: PageDoc, list: ComparisonList) {
   if (reviewRecords(current)[p.id]) {
     selectPage(p.id, null);
-    setState({ translationCompare: { from: current.id, source: p.id, arriving: true } });
+    setState({ translationCompare: { from: current.id, source: p.id, list, arriving: true } });
     return;
   }
   if (translationReview(state, p).length) return openReview(p);
