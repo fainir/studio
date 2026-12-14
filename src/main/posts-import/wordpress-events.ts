@@ -39,31 +39,38 @@ const STATUSES: Record<string, { label: string; said: string }> = {
 const REASON_CHARS = 1000;
 const FACT_CHARS = 200;
 
-/** A meta value as plain text on one line, at most `max` characters: empty when it has none. */
+/** A meta value as plain text on one line, at most `max` characters, marked where it was cut: empty when it has none. */
 function plain(meta: PostMeta, key: string, max: number): string {
   const value = meta.get(key)?.trim() ?? '';
-  return value
-    ? htmlToPlain(value.slice(0, max * 4))
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, max)
-    : '';
+  if (!value) return '';
+  const text = htmlToPlain(value.slice(0, max * 4))
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
+type Moment = { day: string; time: string };
+
 /** An event's local time as the plugin keeps it (`2027-03-27 14:30:00`): its day and minutes, or null when it is none. */
-function moment(value: string | undefined): { day: string; time: string } | null {
+function moment(value: string | undefined): Moment | null {
   const m = /^(\d{4}-\d{2}-\d{2})[ T]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(value?.trim() ?? '');
   return m && isCalendarDate(m[1]) ? { day: m[1], time: `${m[2]}:${m[3]}` } : null;
 }
 
+/** The day before `day`. */
+const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+
 /** When an event is, in the site's `language`: its day, or days, and its times unless it lasts all day. */
-function when(start: { day: string; time: string }, end: { day: string; time: string } | null, allDay: boolean, language: string): string {
+function when(start: Moment, until: Moment | null, allDay: boolean, language: string): string {
   const day = (d: string) => writeDay(d, language, undefined) ?? d;
   const clock = dateFormatter(language, { hour: 'numeric', minute: '2-digit' });
   const time = (t: string) => clock.format(new Date(`1970-01-01T${t}:00Z`));
-  // An end before its start says nothing of when it ends.
-  const until = end && `${end.day} ${end.time}` > `${start.day} ${start.time}` ? end : null;
-  if (allDay) return until && until.day !== start.day ? `${day(start.day)} to ${day(until.day)}` : `${day(start.day)}, all day`;
+  if (allDay) {
+    // An all-day event runs from the site's end of day to just before the next one (midnight to 23:59 unless a cutoff
+    // moves it): one that ends before its start's time of day ends on the day before.
+    const last = until ? (until.time < start.time ? dayBefore(until.day) : until.day) : start.day;
+    return last > start.day ? `${day(start.day)} to ${day(last)}` : `${day(start.day)}, all day`;
+  }
   if (!until) return `${day(start.day)}, ${time(start.time)}`;
   if (until.day === start.day) return `${day(start.day)}, ${time(start.time)} to ${time(until.time)}`;
   return `${day(start.day)}, ${time(start.time)} to ${day(until.day)}, ${time(until.time)}`;
@@ -79,64 +86,71 @@ function costOf(meta: PostMeta): string {
   return meta.get('_EventCurrencyPosition')?.trim() === 'suffix' ? `${cost}${symbol}` : `${symbol}${cost}`;
 }
 
-const fact = (label: string, text: string): RichText[number] => ({
-  type: 'p',
-  spans: [{ text: `${label}:`, strong: true }, { text: ` ${text}` }]
-});
-
 /** Facts joined in words: `a`, `a and b`, `a, b and c`. */
 const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
 /**
  * What an event of The Events Calendar says beside its text (#6155): the blocks that go before its text (its status
  * and why, then when, what it costs and where) and the notes that ask the author to check them. `venues` are the
- * export's venues' names, by ID. Null for an item that is no event, or an event that says none of these.
+ * export's venues' names, by ID. With `inText` false (its text could not be read, so it has none), the notes say what
+ * the blocks would have, for the author to add. Null for an item that is no event, or an event that says none of these.
  */
 export function eventDetails(
   type: string,
   meta: PostMeta,
   venues: ReadonlyMap<string, string>,
-  language: string
+  language: string,
+  inText = true
 ): { blocks: RichText; notes: string[] } | null {
   if (type !== EVENT_TYPE) return null;
   const blocks: RichText = [];
   const notes: string[] = [];
-  const status = Object.hasOwn(STATUSES, meta.get('_tribe_events_status')?.trim() ?? '')
-    ? STATUSES[meta.get('_tribe_events_status')!.trim()]
-    : undefined;
+  const statusKey = meta.get('_tribe_events_status')?.trim() ?? '';
+  const status = Object.hasOwn(STATUSES, statusKey) ? STATUSES[statusKey] : undefined;
   const reason = status ? plain(meta, '_tribe_events_status_reason', REASON_CHARS) : '';
   if (status) {
     const spans: RichSpan[] = [{ text: status.label, strong: true }];
     if (reason) spans.push({ text: ` ${reason}` });
     blocks.push({ type: 'p', spans });
     notes.push(
-      `Its event was ${status.said} on the old site${reason ? `, which said “${reason}”` : ''}. Its text now opens with that notice: check what it says, and any booking or ticket links in it.`
+      inText
+        ? `Its event was ${status.said} on the old site. Its text now opens with that notice${reason ? ' and the reason the old site gave' : ''}: check what it says, and any booking or ticket links in it.`
+        : `Its event was ${status.said} on the old site, but its text could not be read, so nothing here says so: add the notice before publishing it${reason ? `, with the reason the old site gave: “${reason}”` : '.'}`
     );
   }
-  const written: string[] = [];
+  /** What is written of when, what and where, by what the notes call it, with its label and words. */
+  const facts: Array<{ said: string; label: string; text: string }> = [];
   const startRaw = meta.get('_EventStartDate')?.trim() ?? '';
   const start = moment(startRaw);
   if (start) {
     const allDay = /^(yes|1|true)$/i.test(meta.get('_EventAllDay')?.trim() ?? '');
-    blocks.push(fact(status ? 'Original date' : 'Date', when(start, moment(meta.get('_EventEndDate')), allDay, language)));
-    written.push(allDay ? 'date' : 'date and time');
+    const endRaw = meta.get('_EventEndDate')?.trim() ?? '';
+    const end = moment(endRaw);
+    // An end before its start says nothing of when it ends.
+    const until = end && `${end.day} ${end.time}` > `${start.day} ${start.time}` ? end : null;
+    if (endRaw && !until)
+      notes.push(`Its event’s end (“${endRaw.slice(0, 40)}”) can’t be read or is before its start, so only its start is written.`);
+    facts.push({
+      said: allDay ? 'date' : 'date and time',
+      label: status ? 'Original date' : 'Date',
+      text: when(start, until, allDay, language)
+    });
   } else if (startRaw)
-    notes.push(`Its event’s date (“${startRaw.slice(0, 40)}”) could not be read, so its text doesn’t say when the event is.`);
+    notes.push(`Its event’s date (“${startRaw.slice(0, 40)}”) could not be read, so nothing here says when the event is.`);
   const cost = costOf(meta);
-  if (cost) {
-    blocks.push(fact('Cost', cost));
-    written.push('cost');
-  }
+  if (cost) facts.push({ said: 'cost', label: 'Cost', text: cost });
   const venueId = meta.get('_EventVenueID')?.trim() ?? '';
   const venue = /^[1-9]\d{0,19}$/.test(venueId) ? venues.get(venueId) : undefined;
-  if (venue) {
-    blocks.push(fact('Venue', venue));
-    written.push('venue');
-  } else if (/^[1-9]\d{0,19}$/.test(venueId)) notes.push('Its event’s venue is not in the export, so its text doesn’t name it.');
-  if (written.length) {
-    const many = written.length > 1 || written[0] === 'date and time';
+  if (venue) facts.push({ said: 'venue', label: 'Venue', text: venue });
+  else if (/^[1-9]\d{0,19}$/.test(venueId)) notes.push('Its event’s venue is not in the export, so nothing here names it.');
+  for (const { label, text } of facts) blocks.push({ type: 'p', spans: [{ text: `${label}:`, strong: true }, { text: ` ${text}` }] });
+  if (facts.length) {
+    const what = listed(facts.map((f) => f.said));
+    const many = facts.length > 1 || facts[0].said === 'date and time';
     notes.push(
-      `Its event’s ${listed(written)} ${many ? 'are' : 'is'} written at the top of its text, as the old site showed ${many ? 'them' : 'it'}. The date it was published is when it was posted, not when the event is.`
+      inText
+        ? `Its event’s ${what} ${many ? 'are' : 'is'} written at the top of its text, as the old site showed ${many ? 'them' : 'it'}: check ${many ? 'them' : 'it'} before the site goes live. The date it was published is when it was posted, not when the event is.`
+        : `Its event’s ${what} could not be written, since its text could not be read. ${facts.map((f) => `${f.label}: ${f.text}.`).join(' ')}`
     );
   }
   return blocks.length || notes.length ? { blocks, notes } : null;

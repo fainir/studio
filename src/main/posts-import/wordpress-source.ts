@@ -1010,7 +1010,7 @@ export async function wordpressSource(
     if (customFields && Object.values(customFields).some((f) => f.acf)) acfValues = true;
     const custom = customFields ? { customFields } : {};
     // An event's status, schedule, cost and venue (#6155), which its page showed beside its text.
-    const event = eventDetails(item.type, meta, venues, language);
+    const event = eventDetails(item.type, meta, venues, language, !('failed' in read));
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
       add({

@@ -303,7 +303,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     const check = { kind: 'post', id: 'e1', title: 'Sundays in Clay', notes: [note] };
     await open(preview([post('Sundays in Clay', { notes: [note] })]), 'post-import-confirm');
     await page.evaluate(
-      (c) => void ((window as unknown as { __result: unknown }).__result = { ok: true, imported: 1, updated: 0, checks: [c] }),
+      (c) => void ((globalThis as unknown as { __result: unknown }).__result = { ok: true, imported: 1, updated: 0, checks: [c] }),
       check
     );
     await page.getByTestId('post-import-confirm').click();
@@ -315,7 +315,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // A Markdown folder's import with the same to check closes as before, with its notice.
     await open(preview([post('Sundays in Clay', { notes: [note] })], { kind: 'markdown', source: 'notes' }), 'post-import-confirm');
     await page.evaluate(
-      (c) => void ((window as unknown as { __result: unknown }).__result = { ok: true, imported: 1, updated: 0, checks: [c] }),
+      (c) => void ((globalThis as unknown as { __result: unknown }).__result = { ok: true, imported: 1, updated: 0, checks: [c] }),
       check
     );
     await page.getByTestId('post-import-confirm').click();
