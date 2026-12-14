@@ -23,7 +23,7 @@ import { LEVEL, Scope, Section } from './chrome';
 import { everyPlacement } from '../../lib/component-reach';
 
 /** Where a component is used, in words: "Home and About", "Home, About and 3 more". */
-function placesText(state: ProjectState, def: ComponentDefinition): string {
+export function placesText(state: ProjectState, def: ComponentDefinition): string {
   const places = [...new Set(instancesOf(state, def.id).map((u) => u.label))];
   if (!places.length) return 'nowhere yet';
   if (places.length === 1) return places[0];
