@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { FileDown, TriangleAlert } from 'lucide-react';
+import { ArrowRight, FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
 import type { RecordImportProblem } from '@shared/api';
 import { columnName, recordName } from '@shared/record-table';
@@ -38,6 +38,12 @@ const OTHER_STATUS_SHOWN = 3;
 const STATUS_CHARS = 40;
 /** How much of a column's first value the review shows, to say what the column holds. */
 const SAMPLE_CHARS = 60;
+/** The problems a column's row lists under it; the rest are counted there and listed at the top. */
+const COLUMN_PROBLEMS_SHOWN = 3;
+/** The people the summary names for each change of status; the rest are counted. */
+const STATUS_NAMED = 3;
+/** The columns left out that the summary names, each a way to its select; more are named in part and counted. */
+const LEFT_OUT_NAMED = 5;
 
 const counted = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -145,6 +151,11 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const [remapped, setRemapped] = useState('');
   // Whether anything has been chosen yet: the counts it changes are said from then on, never as the review opens.
   const [chosen, setChosen] = useState(false);
+  // How the new entries' status read when the review first could say it: a choice that changes it (leaving out the
+  // Status column, say) is said again beside the action, where the choice was made.
+  const openedNew = useRef<string | null>(null);
+  // Once a choice has changed it, it stays said, so changing it back is answered as plainly as changing it was.
+  const newChanged = useRef(false);
   // The project it was read for has closed, or the collection has gone: the review goes with it.
   useEffect(() => {
     if (!busy && !collection) onClose();
@@ -317,7 +328,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       p.unpublishing ? `${counted(p.unpublishing, `${noun} becomes a draft`, `${nouns} become drafts`)} again` : ''
     ].filter(Boolean);
   const changing = existing === 'update' ? statusChanges(plan) : [];
-  const unchangedText = (n: number) => `${counted(n, 'is', 'are')} already as the file has ${n === 1 ? 'it' : 'them'}`;
+  const unchangedText = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'stays as it is' : 'stay as they are'}`;
   const outColumns = table.columns.map((_, i) => i).filter((i) => !mapping[i]);
   const inColumns = table.columns.length - outColumns.length;
   const byName = mapping.every((t, i) => !t || t === suggested[i]);
@@ -390,12 +401,21 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     const at = Object.hasOwn(of.problemColumn, p) ? of.problemColumn[p] : -1;
     const lead = at >= 0 ? `${p.match(/^(?:Row|Record) \d+, /)?.[0] ?? ''}` : '';
     const name = at >= 0 ? columnName(table, at) : '';
+    // One past the first few its column shows is in the column's fold of the rest: opened on the way there.
+    const inColumn = at >= 0 ? (columnProblems.get(at) ?? ifUpdating.get(at) ?? []) : [];
+    const folded = inColumn.indexOf(p) >= COLUMN_PROBLEMS_SHOWN;
+    const unfold = folded
+      ? () => {
+          const fold = document.getElementById(`${uid}-col-${at}-issues`)?.querySelector('details');
+          if (fold) fold.open = true;
+        }
+      : undefined;
     // Named as the problem names it ("Row 3, Shop: …"): the name is the link, told apart from a twin by its place.
     if (at >= 0 && lead && p.startsWith(`${lead}${name}: `))
       return (
         <li key={i}>
           {lead}
-          <ReviewJump to={`${uid}-col-${at}`} label={`${columnLabel(at)}: go to the column`}>
+          <ReviewJump to={`${uid}-col-${at}`} label={`${columnLabel(at)}: go to the column`} onJump={unfold}>
             {columnLabel(at)}
           </ReviewJump>
           {p.slice(lead.length + name.length)}
@@ -408,7 +428,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
         {at >= 0 && (
           <>
             {' '}
-            <ReviewJump to={`${uid}-col-${at}`} label={`Go to the ${columnLabel(at)} column`}>
+            <ReviewJump to={`${uid}-col-${at}`} label={`Go to ${columnLabel(at)}: the column`} onJump={unfold}>
               {`Go to ${columnLabel(at)}`}
             </ReviewJump>
           </>
@@ -421,29 +441,92 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     !blocked && updating && !updating.problems.length
       ? updating.records.filter((r) => (r.op as { type: string }).type === 'entry.update')
       : [];
-  const titleOf = (op: unknown) => {
-    const o = op as { entryId?: string; draft?: boolean };
+  // An entry updating changes: its title here, which way its status goes, and the other details the file changes in it.
+  const titleOf = (r: (typeof updated)[number]) => {
+    const o = r.op as {
+      entryId?: string;
+      draft?: boolean;
+      title?: unknown;
+      excerpt?: unknown;
+      publishedAt?: unknown;
+      updatedAt?: unknown;
+      authors?: unknown;
+      terms?: Record<string, unknown>;
+      values?: Record<string, unknown>;
+    };
     const e = o.entryId && Object.hasOwn(collection.entries, o.entryId) ? collection.entries[o.entryId] : undefined;
+    const details = [
+      ...(['title', 'excerpt', 'publishedAt', 'updatedAt'] as const).filter((k) => o[k] !== undefined),
+      ...(o.authors !== undefined ? (['author'] as const) : []),
+      ...Object.keys(o.terms ?? {}).map((t) => `terms:${t}` as const),
+      ...[...Object.keys(o.values ?? {}), ...(r.pictures ?? []).map((p) => p.field)].map((f) => `field:${f}` as const)
+    ];
     return {
       title: e?.title || o.entryId || '',
-      status: o.draft === false ? 'becomes published' : o.draft === true ? 'becomes a draft again' : ''
+      status: o.draft === false ? ('published' as const) : o.draft === true ? ('draft' as const) : null,
+      details: [...new Set(details.map((t) => targetLabel(collection, t)))]
     };
   };
+  // A change of status as the review marks it: the word says which way, the colour only repeats it.
+  const statusBadge = (to: 'published' | 'draft') =>
+    to === 'published' ? <span className="badge green">Becomes published</span> : <span className="badge amber">Back to draft</span>;
+  // The people whose status updating changes, each way, by their titles here: named in the summary and the footer.
+  const toPublished = updated.filter((r) => (r.op as { draft?: boolean }).draft === false).map((r) => titleOf(r).title);
+  const toDraft = updated.filter((r) => (r.op as { draft?: boolean }).draft === true).map((r) => titleOf(r).title);
+  // Each column's problems, by its place: the plan's own, or while skipping, the ones updating would meet.
+  const problemsBy = (of: RecordImportPlan) => {
+    const by = new Map<number, string[]>();
+    for (const p of of.problems)
+      if (Object.hasOwn(of.problemColumn, p)) by.set(of.problemColumn[p], [...(by.get(of.problemColumn[p]) ?? []), p]);
+    return by;
+  };
+  const columnProblems = problemsBy(plan);
+  const ifUpdating = existing !== 'update' && !blocked && updating?.problems.length ? problemsBy(updating) : new Map<number, string[]>();
+  // A problem as its column's row says it: the column's name is the row's own, so "Row 3, Shop: …" reads "Row 3: …".
+  const inColumn = (p: string, at: number) => {
+    const lead = p.match(/^(?:Row|Record) \d+, /)?.[0];
+    const name = columnName(table, at);
+    return lead && p.startsWith(`${lead}${name}: `) ? `${lead.slice(0, -2)}: ${p.slice(lead.length + name.length + 2)}` : p;
+  };
   // What a choice changes, said once, as it changes: the column moved, then what the import now does.
+  // Who updating publishes and who it takes off the website, by name while there is one each way: the footer shows
+  // it, and the polite status says it.
+  const namedChanges = (() => {
+    const way = (names: string[], one: string, many: string) =>
+      names.length === 1 ? `${names[0]} ${one}` : names.length ? `${counted(names.length, noun, nouns)} ${many}` : '';
+    return [way(toPublished, 'becomes published', 'become published'), way(toDraft, 'goes back to draft', 'go back to draft')]
+      .filter(Boolean)
+      .join(' and ');
+  })();
+  // What the new entries will be, as the review's facts say it: said beside the action once a choice changes it.
+  const newText = plan.creates
+    ? `${counted(plan.creates, `new ${noun}`, `new ${nouns}`)}${newStatusText(plan.creates, plan.published)}`
+    : '';
+  if (openedNew.current === null && !blocked) openedNew.current = newText;
+  if (chosen && !blocked && openedNew.current !== null && newText !== openedNew.current) newChanged.current = true;
+  const newMoved = chosen && !blocked && !!newText && newChanged.current;
+  // Why there is nothing to import, said beside the disabled action and by the polite status alike.
+  const nothingText = (() => {
+    const all = plan.existing === 1 ? `The ${noun} the file names is` : `All ${counted(plan.existing, noun, nouns)} the file names are`;
+    if (!plan.existing) return 'Nothing to import.';
+    return existing === 'update'
+      ? `Nothing to import. ${all} already as the file has ${plan.existing === 1 ? 'it' : 'them'}.`
+      : `Nothing new to import. ${all} already here.`;
+  })();
   const said = chosen
     ? [
         remapped,
         blocked
           ? `${counted(plan.problems.length, 'problem stops', 'problems stop')} the import.`
           : nothing
-            ? 'Nothing to import.'
+            ? nothingText
             : `${[
                 plan.creates ? `${counted(plan.creates, `new ${noun}`, `new ${nouns}`)}${newStatusText(plan.creates, plan.published)}` : '',
                 plan.existing
                   ? existing === 'skip'
                     ? `${counted(plan.existing, noun, nouns)} already here, skipped`
                     : plan.updates
-                      ? `${counted(plan.updates, `${noun} updated`, `${nouns} updated`)}`
+                      ? `${counted(plan.updates, `${noun} updated`, `${nouns} updated`)}${plan.unchanged ? ` and ${plan.unchanged.toLocaleString()} unchanged` : ''}`
                       : `${counted(plan.existing, noun, nouns)} already as the file has ${plan.existing === 1 ? 'it' : 'them'}`
                   : '',
                 plan.newTerms ? counted(plan.newTerms, 'new term', 'new terms') : '',
@@ -451,7 +534,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
               ]
                 .filter(Boolean)
                 .join('; ')}.`.replace(/^./, (c) => c.toUpperCase()),
-        !blocked && changing.length ? `${changing.join(' and ')}.`.replace(/^./, (c) => c.toUpperCase()) : ''
+        !blocked && existing === 'update' && changing.length ? `${namedChanges}.` : ''
       ]
         .filter(Boolean)
         .join(' ')
@@ -545,8 +628,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
               <span className="record-import-update-note">
                 <span>
                   {table.format === 'csv'
-                    ? `The file’s value in each column chosen below replaces ${plan.existing === 1 ? 'its' : 'theirs'}, over any changes made here. A blank cell clears its field to its default, though a blank status or publication date stays as it is, and a title can’t be blank.`
-                    : `The file’s value for each field chosen below replaces ${plan.existing === 1 ? 'its' : 'theirs'}, over any changes made here. A null clears a field to its default and "" empties a text field, though a blank status or publication date stays as it is, and a title can’t be blank. A value a record leaves out stays as it is.`}
+                    ? `The file’s values in the columns chosen below replace ${plan.existing === 1 ? 'its' : 'theirs'}, including any changes made here. A blank cell resets its field to the default, except a blank status or publication date, which stays as it is. A title can’t be blank.`
+                    : `The file’s values for the fields chosen below replace ${plan.existing === 1 ? 'its' : 'theirs'}, including any changes made here. A null resets a field to the default and "" empties a text field, except a blank status or publication date, which stays as it is. A title can’t be blank, and a value a record leaves out stays as it is.`}
                 </span>
                 {/* What would stop updating, said before it is chosen rather than after: listed below. */}
                 {existing !== 'update' && updating && updating.problems.length > 0 && (
@@ -560,7 +643,8 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                     {`None would change: ${plan.existing === 1 ? 'it is' : 'they are'} already as the file has ${plan.existing === 1 ? 'it' : 'them'}.`}
                   </span>
                 )}
-                {updating && !updating.problems.length && statusChanges(updating).length > 0 && (
+                {/* What it would do to their status, said before it is chosen: once it is, the summary names them. */}
+                {existing !== 'update' && updating && !updating.problems.length && statusChanges(updating).length > 0 && (
                   <span className="record-import-update-status">
                     {statusChanges(updating)
                       .map((t) => `${t[0].toUpperCase()}${t.slice(1)}.`)
@@ -578,7 +662,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           <ReviewDisclosure
             className="record-import-updated"
             testId="record-import-update-problem-list"
-            summary={`The ${counted(updating.problems.length, 'problem', 'problems')} updating would meet`}
+            summary={`The ${counted(updating.problems.length, 'problem', 'problems')}, if you update ${plan.existing === 1 ? 'it' : 'them'}`}
           >
             <ul className="import-names single">{updating.problems.map(problemLine(updating))}</ul>
           </ReviewDisclosure>
@@ -594,13 +678,28 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                 : `The ${counted(updated.length, noun, nouns)} updating would change`
             }
           >
-            <ul className="import-names single">
+            <ul className="import-names single record-import-people">
               {updated.map((r) => {
-                const { title, status } = titleOf(r.op);
+                const { title, status, details } = titleOf(r);
                 return (
-                  <li key={r.row}>
-                    {title}
-                    {status && <span className="muted">{`, ${status}`}</span>}
+                  <li key={r.row} className="record-import-person">
+                    <span>{title}</span>
+                    <span>
+                      {status && (
+                        <>
+                          <span className="sr-only">, </span>
+                          {statusBadge(status)}
+                        </>
+                      )}
+                    </span>
+                    <span className="muted">
+                      {details.length > 0 && (
+                        <>
+                          <span className="sr-only">, </span>
+                          {details.join(', ')}
+                        </>
+                      )}
+                    </span>
                   </li>
                 );
               })}
@@ -610,6 +709,54 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       </div>
     )
   ].filter(Boolean);
+  // The footer's status: what stops the import, leading to the columns it is in, or once nothing does, who updating
+  // publishes and who it takes off the website. Nothing for an import that only adds.
+  const footerStatus = (() => {
+    if (busy || dead) return null;
+    if (blocked) {
+      const at = [...new Set(plan.problems.map((p) => (Object.hasOwn(plan.problemColumn, p) ? plan.problemColumn[p] : -1)))];
+      const named = at.every((c) => c >= 0) && at.length <= 3;
+      return (
+        <>
+          <TriangleAlert className="import-review-icon-blocked" aria-hidden="true" />
+          <span>
+            <ReviewJump
+              to={`${uid}-problems`}
+              label={`${counted(plan.problems.length, 'problem stops', 'problems stop')} this import: go to the list`}
+            >
+              {counted(plan.problems.length, 'problem', 'problems')}
+            </ReviewJump>
+            {` ${plan.problems.length === 1 ? 'stops' : 'stop'} this import`}
+            {named && (
+              <>
+                {', in '}
+                {at.map((c, i) => (
+                  <Fragment key={c}>
+                    {i > 0 && (i === at.length - 1 ? ' and ' : ', ')}
+                    <ReviewJump to={`${uid}-col-${c}`} label={`${columnLabel(c)}: go to the column`}>
+                      {columnLabel(c)}
+                    </ReviewJump>
+                  </Fragment>
+                ))}
+              </>
+            )}
+            .
+          </span>
+        </>
+      );
+    }
+    // A choice that leaves nothing to import says so here, beside the action it turns off.
+    if (nothing && chosen) return <span>{nothingText}</span>;
+    const statusText = existing === 'update' && changing.length ? `${namedChanges}.` : '';
+    const text = [statusText, newMoved ? `${newText}.`.replace(/^./, (c) => c.toUpperCase()) : ''].filter(Boolean).join(' ');
+    if (!text) return null;
+    return (
+      <>
+        {statusText && toDraft.length > 0 && <TriangleAlert className="import-review-warn" aria-hidden="true" />}
+        <span>{text}</span>
+      </>
+    );
+  })();
   return (
     <Modal
       title={`Import into ${name}`}
@@ -624,36 +771,43 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
           </button>
         ) : (
           <>
-            <button
-              className="btn"
-              // While its pictures download, Cancel calls the import off: nothing of it lands.
-              onClick={() => {
-                if (downloading) {
-                  gone.current = true;
-                  void api.project.cancelRecordImport(downloading).catch(() => undefined);
-                }
-                onClose();
-              }}
-              disabled={busy && !downloading}
-            >
-              Cancel
-            </button>
-            <button
-              className="btn btn-primary"
-              data-testid="record-import-confirm"
-              onClick={() => void run()}
-              disabled={busy || (blocked && !retry) || nothing}
-            >
-              {busy
-                ? downloading
-                  ? `Downloading ${counted(planned.pictures, 'picture', 'pictures')}…`
-                  : updatesOnly
-                    ? 'Updating…'
-                    : 'Importing…'
-                : retry
-                  ? 'Try again'
-                  : action}
-            </button>
+            {/* What waits on the author, or what importing will do to the people already here: in view wherever the
+                column list is scrolled, beside the action it qualifies. Said aloud by the status above, not here. */}
+            <span className="post-import-status record-import-status" data-testid="record-import-footer-status">
+              {footerStatus}
+            </span>
+            <span className="post-import-actions record-import-actions">
+              <button
+                className="btn"
+                // While its pictures download, Cancel calls the import off: nothing of it lands.
+                onClick={() => {
+                  if (downloading) {
+                    gone.current = true;
+                    void api.project.cancelRecordImport(downloading).catch(() => undefined);
+                  }
+                  onClose();
+                }}
+                disabled={busy && !downloading}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary"
+                data-testid="record-import-confirm"
+                onClick={() => void run()}
+                disabled={busy || (blocked && !retry) || nothing}
+              >
+                {busy
+                  ? downloading
+                    ? `Downloading ${counted(planned.pictures, 'picture', 'pictures')}…`
+                    : updatesOnly
+                      ? 'Updating…'
+                      : 'Importing…'
+                  : retry
+                    ? 'Try again'
+                    : action}
+              </button>
+            </span>
           </>
         )
       }
@@ -662,7 +816,13 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
         // What stops it, first and in focus: read as the review opens, and its changes said by the polite status below
         // rather than re-read whole at every choice. One problem with no column is said as a sentence, as the post
         // review says its own.
-        <div className="post-import-problems record-import-problems" data-testid="record-import-problems" tabIndex={-1} data-autofocus>
+        <div
+          className="post-import-problems record-import-problems"
+          id={`${uid}-problems`}
+          data-testid="record-import-problems"
+          tabIndex={-1}
+          data-autofocus
+        >
           {plan.problems.length === 1 && !inFile && !plan.deferred ? (
             <p className="scope-note danger">
               <TriangleAlert aria-hidden="true" />
@@ -723,17 +883,39 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                       ) : (
                         `${counted(plan.existing, noun, nouns)}, already as the file has ${plan.existing === 1 ? 'it' : 'them'}`
                       )}
-                      {changing.length > 0 && (
-                        <span data-testid="record-import-status-changes" className="import-summary-replaced">
-                          {`, ${changing.join(' and ')}`}
-                        </span>
-                      )}
-                      {plan.updates > 0 && plan.unchanged > 0 && `; ${unchangedText(plan.unchanged)}`}
+                      {plan.updates > 0 && plan.unchanged > 0 && `, ${unchangedText(plan.unchanged)}`}
                     </>
                   ) : (
                     `${counted(plan.existing, noun, nouns)}, skipped`
                   )}
                 </span>
+              ],
+            // Who goes on the website and who comes off it, by name, each way marked: the changes that matter most.
+            !blocked &&
+              existing === 'update' &&
+              changing.length > 0 && [
+                'Status changes',
+                <ul className="import-summary-list record-import-status-list" data-testid="record-import-status-changes">
+                  {(
+                    [
+                      ['published', toPublished],
+                      ['draft', toDraft]
+                    ] as const
+                  ).map(
+                    ([to, names]) =>
+                      names.length > 0 && (
+                        <li key={to}>
+                          {statusBadge(to)}
+                          <span className="sr-only">: </span>
+                          <span>
+                            {names.length <= STATUS_NAMED
+                              ? names.join(', ')
+                              : `${names.slice(0, STATUS_NAMED - 1).join(', ')} and ${(names.length - STATUS_NAMED + 1).toLocaleString()} more`}
+                          </span>
+                        </li>
+                      )
+                  )}
+                </ul>
               ],
             !blocked && plan.newTerms > 0 && ['New terms', <span data-testid="record-import-terms">{newTermsText}</span>],
             // Downloaded into Assets as the import lands (#5394), each address once.
@@ -749,7 +931,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
               outColumns.length === 1 ? 'Column left out' : 'Columns left out',
               <span data-testid="record-import-left-out">
                 {/* Each by its name, a way to its select; a long list is counted, leading to the first. */}
-                {outColumns.length <= 3 ? (
+                {outColumns.length <= LEFT_OUT_NAMED ? (
                   outColumns.map((c, i) => (
                     <Fragment key={c}>
                       {i > 0 && ', '}
@@ -823,48 +1005,62 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
             })()}
           </p>
           <div className="record-import-map-head" aria-hidden="true">
-            <span>In the file</span>
-            <span>Goes into</span>
+            <span className="record-import-head-name">In the file</span>
+            <span className="record-import-head-sample">First value</span>
+            <span className="record-import-head-select">Goes into</span>
           </div>
           <ul className="record-import-columns">
             {table.columns.map((_, i) => {
               const seen = sample(table, i);
-              const problems = plan.columnProblems[i] ?? 0;
               const out = !mapping[i];
               const id = `${uid}-col-${i}`;
+              // Its problems, said where it is chosen: the ones that stop the import, or while skipping, the ones
+              // updating would meet, which its link in the choice above leads here to.
+              const now = columnProblems.get(i) ?? [];
+              const would = now.length ? [] : (ifUpdating.get(i) ?? []);
+              const issues = now.length ? now : would;
+              // Leaving it out is a way past them, for a column an entry can do without (never Title or Slug).
+              const canLeave = now.length > 0 && mapping[i] !== 'title' && mapping[i] !== 'slug';
+              const isMoved = moved?.to === i && !mapping[moved.from];
               return (
-                <li key={i} className={`record-import-column${out ? ' out' : ''}${problems ? ' bad' : ''}`}>
+                <li
+                  key={i}
+                  className={`record-import-column${out ? ' out' : ''}${now.length ? ' bad' : ''}${would.length ? ' would' : ''}`}
+                  data-testid={`record-import-row-${i}`}
+                >
                   <div className="record-import-column-name">
                     <label htmlFor={id}>
                       <b>{columnLabel(i)}</b>
                     </label>
-                    <span className="import-review-meta" id={`${id}-sample`}>
-                      {seen ? `“${seen}”` : `Blank in every ${table.format === 'csv' ? 'row' : 'record'}`}
-                    </span>
-                    {problems > 0 && (
-                      <span className="record-import-column-problem" id={`${id}-problems`}>
-                        <TriangleAlert aria-hidden="true" />
-                        {`${counted(problems, 'problem', 'problems')} in this column`}
-                      </span>
-                    )}
-                    {/* Said where the choice was made: the column whose place this one took is left out now. */}
-                    {moved?.to === i && !mapping[moved.from] && (
-                      <span className="record-import-column-moved" id={`${id}-moved`}>
-                        {`Took this place from ${columnLabel(moved.from)}, which is left out now.`}
+                    {/* Its "Leave out" says so to a screen reader; the badge is for the eye scanning the list. */}
+                    {out && (
+                      <span className="badge" aria-hidden="true">
+                        Left out
                       </span>
                     )}
                   </div>
+                  <span className="record-import-column-sample" id={`${id}-sample`}>
+                    {seen ? (
+                      <>
+                        {/* The heading above it is for the eye: said, it tells this value from a problem's. */}
+                        <span className="sr-only">First value, </span>
+                        {`“${seen}”`}
+                      </>
+                    ) : (
+                      `Blank in every ${table.format === 'csv' ? 'row' : 'record'}`
+                    )}
+                  </span>
+                  <span className="record-import-column-to" aria-hidden="true">
+                    {!out && <ArrowRight />}
+                  </span>
                   <select
                     id={id}
                     className="select"
                     data-testid={`record-import-column-${i}`}
                     value={mapping[i] ?? ''}
                     disabled={busy}
-                    aria-describedby={[
-                      `${id}-sample`,
-                      problems ? `${id}-problems` : '',
-                      moved?.to === i && !mapping[moved.from] ? `${id}-moved` : ''
-                    ]
+                    aria-invalid={now.length > 0 || undefined}
+                    aria-describedby={[`${id}-sample`, issues.length ? `${id}-problems` : '', isMoved ? `${id}-moved` : '']
                       .filter(Boolean)
                       .join(' ')}
                     onChange={(e) => choose(i, (e.target.value || null) as RecordTarget | null)}
@@ -876,6 +1072,58 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                       </option>
                     ))}
                   </select>
+                  {issues.length > 0 && (
+                    <div className="record-import-column-issues" id={`${id}-issues`} data-testid={`record-import-column-problems-${i}`}>
+                      <TriangleAlert aria-hidden="true" />
+                      <div>
+                        {/* What the select is described by: the problems, not the action after them. */}
+                        <div id={`${id}-problems`}>
+                          {would.length > 0 && (
+                            <p className="record-import-column-if">{`If you update the ${counted(plan.existing, noun, nouns)} already here:`}</p>
+                          )}
+                          <ul>
+                            {issues.slice(0, COLUMN_PROBLEMS_SHOWN).map((p) => (
+                              <li key={p}>{inColumn(p, i)}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        {/* The rest of the column's problems, there to check whether they share a cause. */}
+                        {issues.length > COLUMN_PROBLEMS_SHOWN && (
+                          <ReviewDisclosure
+                            className="record-import-column-more"
+                            summary={`${counted(issues.length - COLUMN_PROBLEMS_SHOWN, 'more problem', 'more problems')} in this column`}
+                          >
+                            <ul>
+                              {issues.slice(COLUMN_PROBLEMS_SHOWN).map((p) => (
+                                <li key={p}>{inColumn(p, i)}</li>
+                              ))}
+                            </ul>
+                          </ReviewDisclosure>
+                        )}
+                        {canLeave && (
+                          <button
+                            type="button"
+                            className="link-btn record-import-leave"
+                            aria-label={`Leave this column out: ${columnLabel(i)}`}
+                            disabled={busy}
+                            onClick={() => {
+                              choose(i, null);
+                              // Its button goes with its problems: the column's select keeps the place to read on from.
+                              document.getElementById(id)?.focus();
+                            }}
+                          >
+                            Leave this column out
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {/* Said where the choice was made: the column whose place this one took is left out now. */}
+                  {isMoved && moved && (
+                    <span className="record-import-column-moved" id={`${id}-moved`}>
+                      {`Took this place from ${columnLabel(moved.from)}, which is left out now.`}
+                    </span>
+                  )}
                 </li>
               );
             })}

@@ -96,13 +96,25 @@ export function ReviewSummary({
  * A count in the summary that leads to its list further down (a loss, what to check): the summary's own ink, marked as a
  * way there by its underline. Going there scrolls the list's heading into view and puts focus on it to read on from.
  */
-export function ReviewJump({ to, label, children }: { to: string; label: string; children: ReactNode }) {
+export function ReviewJump({
+  to,
+  label,
+  onJump,
+  children
+}: {
+  to: string;
+  label: string;
+  /** Run before it scrolls: to open what holds the thing it leads to, say. */
+  onJump?: () => void;
+  children: ReactNode;
+}) {
   return (
     <button
       type="button"
       className="link-btn import-summary-jump"
       aria-label={label}
       onClick={() => {
+        onJump?.();
         const el = document.getElementById(to);
         if (!el) return;
         // A heading or row is made focusable to read on from; a control keeps its own place in the Tab order.

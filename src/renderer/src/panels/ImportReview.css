@@ -679,7 +679,8 @@
     margin-top: 6px;
   }
   /* What would stop updating reads as the choice's consequence, in reading ink, not as more of its note. */
-  .record-import-update-problems {
+  /* What choosing Update would do, at reading ink under the rules that explain it. */
+  .record-import-update-status {
     color: var(--text);
   }
   .record-import-problems > .import-disclosure {
@@ -705,25 +706,37 @@
     color: var(--text-2);
     overflow-wrap: anywhere;
   }
-  /* The two sides of the list, named once over it; each select is named by its own column. */
+  /* Each column reads as one line from the file to the collection: its name, what it holds, an arrow, and where it
+     goes. The sides are named once over the list; each select is named by its own column. */
   .record-import-map-head,
   .record-import-column {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(180px, 220px);
-    gap: 4px 16px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) 14px minmax(180px, 220px);
+    grid-template-areas: 'name sample to select';
+    column-gap: 12px;
+    margin-inline: -8px;
+    padding-inline: 8px;
   }
   /* Held at the top while the list scrolls, so each select's side stays named. */
   .record-import-map-head {
     position: sticky;
     top: 0;
     z-index: 1;
-    padding: 4px 0;
-    border-bottom: 1px solid var(--border);
+    padding-block: 4px;
     background: var(--panel);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
-    line-height: 16px;
+    line-height: 18px;
     color: var(--text-2);
+  }
+  .record-import-head-name {
+    grid-area: name;
+  }
+  .record-import-head-sample {
+    grid-area: sample;
+  }
+  .record-import-head-select {
+    grid-area: select;
   }
   .record-import-columns {
     margin: 0;
@@ -731,61 +744,157 @@
     list-style: none;
   }
   .record-import-column {
+    position: relative;
+    grid-template-rows: auto;
     align-items: center;
-    padding: 5px 0 6px;
+    row-gap: 6px;
+    padding-block: 6px;
+  }
+  /* The rules between rows keep to the content's edge, as the summary and the notes above do; only the band under the
+     pointer reaches past it. */
+  .record-import-map-head::after,
+  .record-import-column::after {
+    content: '';
+    position: absolute;
+    inset-inline: 8px;
+    bottom: 0;
     border-bottom: 1px solid var(--border);
+    pointer-events: none;
+  }
+  /* The row under the pointer is one band from its name to its select, so the pair reads across the gap. */
+  .record-import-column:hover {
+    background: var(--hover);
   }
   .record-import-column-name {
+    grid-area: name;
     display: flex;
-    flex-direction: column;
-    gap: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
     min-width: 0;
     font-size: 13px;
     line-height: 18px;
-  }
-  .record-import-column-name label {
-    align-self: flex-start;
   }
   .record-import-column-name b {
     font-weight: 500;
     color: var(--text);
     overflow-wrap: anywhere;
   }
-  .record-import-column-name .import-review-meta {
-    margin-top: 0;
+  .record-import-column-sample {
+    grid-area: sample;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* A column left out reads quieter than the ones going in: its name and its "Leave out" in the secondary ink. */
+  .record-import-column-to {
+    grid-area: to;
+    display: flex;
+    color: var(--text-3);
+  }
+  .record-import-column-to svg {
+    width: 14px;
+    height: 14px;
+  }
+  /* A column left out: its name and value step back, its badge says so in words, and its select sits on the panel's
+     own ground rather than raised like the ones that bring something in. */
   .record-import-column.out b,
   .record-import-column.out .select {
     color: var(--text-2);
   }
-  /* A column's problems, beside it: the mark in red, the words in reading ink. */
-  .record-import-column-problem,
-  .record-import-column-moved {
+  .record-import-column.out .record-import-column-sample {
+    color: var(--text-3);
+  }
+  /* Its select is an open slot rather than a raised control: no fill, a dashed edge, in both themes and while focused. */
+  .record-import-column.out .select {
+    border-style: dashed;
+    background-color: transparent;
+  }
+  /* Reached from the summary or a problem, a column's select comes to rest below the held heads, its name in view. */
+  .record-import-column .select {
+    grid-area: select;
+    width: 100%;
+    scroll-margin-top: 48px;
+  }
+  /* A column's problems, under the whole row: what is wrong in which row, in reading ink on the red tint, and the one
+     change here that gets past them. While skipping, the ones updating would meet, on the panel's quiet ground. */
+  .record-import-column-issues {
+    grid-column: 1 / -1;
     display: flex;
     align-items: flex-start;
-    gap: 6px;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--r-sm);
+    background: var(--red-soft);
     font-size: 12px;
     line-height: 1.45;
     color: var(--text);
+    overflow-wrap: anywhere;
   }
-  .record-import-column-problem svg {
+  .record-import-column-issues > svg {
     flex: none;
     width: 13px;
     height: 13px;
     margin-top: 2px;
     color: var(--red);
   }
-  .record-import-column-moved {
+  .record-import-column.would .record-import-column-issues {
+    background: var(--panel-2);
+  }
+  .record-import-column.would .record-import-column-issues > svg {
     color: var(--text-2);
   }
-  /* Reached from the summary or a problem, a column's select comes to rest below the held heads, its name in view. */
-  .record-import-column .select {
-    width: 100%;
-    scroll-margin-top: 48px;
+  .record-import-column-issues ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .record-import-column-issues li + li {
+    margin-top: 2px;
+  }
+  .record-import-column-if {
+    margin: 0;
+    color: var(--text-2);
+  }
+  .record-import-column-issues .record-import-column-more {
+    margin-top: 2px;
+  }
+  .record-import-column-more > summary {
+    font-size: 12px;
+  }
+  .record-import-column-more ul {
+    margin-top: 2px;
+  }
+  .link-btn.record-import-leave {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  .record-import-column-moved {
+    grid-column: 1 / -1;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+  /* Narrower, what a column holds goes under its name, and the arrow still leads to where it goes. */
+  @container (max-width: 600px) {
+    .record-import-map-head,
+    .record-import-column {
+      grid-template-columns: minmax(0, 1fr) 14px minmax(160px, 200px);
+      grid-template-areas: 'name to select' 'sample to select';
+    }
+    .record-import-column {
+      row-gap: 0;
+    }
+    .record-import-column-issues,
+    .record-import-column-moved {
+      margin-top: 6px;
+    }
+    .record-import-head-sample {
+      display: none;
+    }
   }
   @container (max-width: 440px) {
     .record-import-map-head {
@@ -796,8 +905,81 @@
     }
     .record-import-column {
       grid-template-columns: 1fr;
+      grid-template-areas: 'name' 'sample' 'select';
       align-items: stretch;
     }
+    .record-import-column-to {
+      display: none;
+    }
+    .record-import-column .select {
+      margin-top: 4px;
+    }
+  }
+  /* The people a status change names, each way marked by its badge: in the summary, and in the list under the choice. */
+  /* Each way a status goes, its badge in a column of its own so the names after them start together. */
+  .import-summary .record-import-status-list {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    justify-items: start;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  .record-import-status-list > li {
+    display: contents;
+  }
+  /* Under the choice, each person updated as a row of three columns (their name, which way their status goes, what
+     else changes), so the badges line up down the list. */
+  .import-names.record-import-people {
+    display: grid;
+    grid-template-columns: fit-content(45%) max-content minmax(0, 1fr);
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+  .import-names.record-import-people > .record-import-person {
+    display: contents;
+  }
+  .record-import-person .muted {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  /* Too narrow for three columns: each person a line that wraps. */
+  @container (max-width: 440px) {
+    .import-names.record-import-people {
+      display: block;
+    }
+    .import-names.record-import-people > .record-import-person {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 8px;
+    }
+  }
+  /* Cancel and Import stay a pair. Only when the pair is wider than the footer does a long counted label wrap inside
+     its button, rather than either being cut off. */
+  .record-import-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  .record-import-actions > .btn {
+    height: auto;
+    min-height: 30px;
+    padding-block: 4px;
+    white-space: normal;
+    text-align: center;
+  }
+  /* The footer's status: why Import waits, or what it will do to the people already here. Its mark heads its words. */
+  /* With nothing to say it takes no room, so it never pushes Cancel and Import onto two lines. */
+  .record-import-status:empty {
+    display: none;
+  }
+  .record-import-status > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  .record-import-status .import-review-icon-blocked {
+    color: var(--red);
   }
 
   /* ---------- After importing, when pictures could not be added ---------- */
