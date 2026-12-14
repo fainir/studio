@@ -462,7 +462,11 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     const dir = join(electronApp.getAppPath(), 'out', 'main', 'help');
     const manifest = readFileSync(join(dir, 'manifest.json'), 'utf8');
     const files = Object.values(JSON.parse(manifest).files).map((f) => f.file);
-    return { version: electronApp.getVersion(), manifest, parts: Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), 'utf8')])) };
+    return {
+      version: electronApp.getVersion(),
+      manifest,
+      parts: Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), 'utf8')]))
+    };
   });
   const helpManifest = JSON.parse(help.manifest);
   assert.equal(helpManifest.appVersion, help.version, 'the packaged Help was built for this version');
@@ -475,8 +479,18 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   const helpRefs = JSON.parse(help.parts['catalogue.json']).sections.map((s) => s.ref);
   for (const ref of ['importing.wordpress#existing-project', 'history.versions'])
     assert.ok(helpRefs.includes(ref), `the packaged Help has ${ref}`);
-  assert.equal(help.manifest, readFileSync(join('out', 'main', 'help', 'manifest.json'), 'utf8'), 'the archive carries the Help this checkout built');
-  console.log('help', `${helpManifest.sections} sections`, Object.values(helpManifest.files).map((f) => `${f.file} ${f.bytes} B`).join(', '));
+  assert.equal(
+    help.manifest,
+    readFileSync(join('out', 'main', 'help', 'manifest.json'), 'utf8'),
+    'the archive carries the Help this checkout built'
+  );
+  console.log(
+    'help',
+    `${helpManifest.sections} sections`,
+    Object.values(helpManifest.files)
+      .map((f) => `${f.file} ${f.bytes} B`)
+      .join(', ')
+  );
 
   // The main process's task threads (#4276): the thread's script, from inside the packaged app, starts with the options
   // the app gives it, loads a task from its own chunk, takes bytes moved to it and moves them back, and turns down a

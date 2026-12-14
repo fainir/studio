@@ -54,6 +54,7 @@ Every build of Studio (`npm run dev`, `npm run build`, `pack` and `dist`) compil
    ```
 
    The first lists each problem as `documentation/<file> line:column message`, or, with none, the articles and sections each locale ships and the size of the search index. `--search` lists the sections a search finds, best first (`--locale ar` searches as an Arabic reader), and `--read` shows one section as the reader gets it.
+
 3. **Rebuild** the app to see the change in it: restart `npm run dev` (or run `npm run dev -- --watch`, which rebuilds when an article is added, changed or deleted), or `npm run build`. `npm run help:check -- --built` then confirms the build's Help is this source's.
 
 The unit tests read every real file too:

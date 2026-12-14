@@ -82,7 +82,10 @@ export function packHelp(bundle: HelpBundle, appVersion: string): { manifest: He
   };
   return {
     manifest,
-    files: [...parts.map(({ file, text }) => ({ file, text })), { file: HELP_MANIFEST_FILE, text: `${JSON.stringify(manifest, null, 2)}\n` }]
+    files: [
+      ...parts.map(({ file, text }) => ({ file, text })),
+      { file: HELP_MANIFEST_FILE, text: `${JSON.stringify(manifest, null, 2)}\n` }
+    ]
   };
 }
 

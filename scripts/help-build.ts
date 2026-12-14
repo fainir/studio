@@ -77,8 +77,7 @@ export function buildHelp(root = HELP_SOURCE_DIR, version = appVersion()): HelpB
   // Named from the checkout when the source is in it (documentation/en/…), so an editor can open each problem's place.
   const inRepo = relative(repo, root);
   const shown = (inRepo && !inRepo.startsWith('..') && !isAbsolute(inRepo) ? inRepo : root).split(sep).join('/');
-  if (corpus.problems.length)
-    throw new HelpBuildError(corpus.problems.map((p) => `${shown}/${p.file} ${p.line}:${p.column} ${p.message}`));
+  if (corpus.problems.length) throw new HelpBuildError(corpus.problems.map((p) => `${shown}/${p.file} ${p.line}:${p.column} ${p.message}`));
   if (!corpus.locales.get('en')?.size) throw new HelpBuildError([`${shown} has no English article (en/)`]);
   const bundle = compileHelp(corpus);
   return { bundle, ...packHelp(bundle, version), sources: paths, dirs };

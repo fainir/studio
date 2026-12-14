@@ -15,7 +15,6 @@ import {
   HELP_PACKAGE_FORMAT,
   HELP_PART_FILES,
   openHelpPackage,
-  packHelp,
   type HelpManifest
 } from '@shared/help-docs/package';
 import { readHelpSection } from '@shared/help-docs/reader';
@@ -128,7 +127,9 @@ describe('a Help source with problems', () => {
     const { problems, message } = error as HelpBuildError;
     expect(problems).toEqual([
       `${root}/en/media/pictures.md 9:1 section "Crop a picture" needs an ID, like ## Crop a picture {#crop-a-picture}`,
-      expect.stringMatching(new RegExp(`^${root}/en/versions\\.md \\d+:\\d+ links to help:media\\.gone#nothing, but there is no article "media\\.gone"$`))
+      expect.stringMatching(
+        new RegExp(`^${root}/en/versions\\.md \\d+:\\d+ links to help:media\\.gone#nothing, but there is no article "media\\.gone"$`)
+      )
     ]);
     expect(message).toContain('npm run help:check');
   });
@@ -143,7 +144,9 @@ describe('a Help source with problems', () => {
     const root = source();
     breakLink(root);
     const out = join(scratch, 'failed-build');
-    await expect(viteBuild(root, out)).rejects.toThrow(/en\/versions\.md \d+:\d+ links to help:media\.gone#nothing, but there is no article/);
+    await expect(viteBuild(root, out)).rejects.toThrow(
+      /en\/versions\.md \d+:\d+ links to help:media\.gone#nothing, but there is no article/
+    );
     expect(() => readdirSync(join(out, 'help'))).toThrow();
   });
 });
@@ -184,7 +187,9 @@ describe('opening built Help', () => {
     expect(opened.status).toBe('unavailable');
     if (opened.status === 'unavailable')
       expect(opened.problems).toEqual([
-        expect.stringMatching(new RegExp(`^index\\.json does not match manifest\\.json: its SHA-256 is [0-9a-f]{64} .* names ${manifest.files.index.sha256}`))
+        expect.stringMatching(
+          new RegExp(`^index\\.json does not match manifest\\.json: its SHA-256 is [0-9a-f]{64} .* names ${manifest.files.index.sha256}`)
+        )
       ]);
     // The content still reads: a reader never needed the index.
     expect((await openHelpContent(dir, '1.2.3')).status).toBe('ok');
@@ -192,14 +197,20 @@ describe('opening built Help', () => {
 
   it('refuses Help built for another version, a missing manifest or one of another format', async () => {
     const { dir, manifest } = await built();
-    expect(await openHelp(dir, '9.9.9')).toEqual({ status: 'unavailable', problems: ['manifest.json was built for Studio 1.2.3, not 9.9.9'] });
+    expect(await openHelp(dir, '9.9.9')).toEqual({
+      status: 'unavailable',
+      problems: ['manifest.json was built for Studio 1.2.3, not 9.9.9']
+    });
     writeFileSync(join(dir, HELP_MANIFEST_FILE), JSON.stringify({ ...manifest, format: 2 }));
     expect(await openHelp(dir, '1.2.3')).toEqual({
       status: 'unavailable',
       problems: ['manifest.json has format 2, but this Studio reads format 1']
     });
     writeFileSync(join(dir, HELP_MANIFEST_FILE), '{');
-    expect(await openHelp(dir, '1.2.3')).toMatchObject({ status: 'unavailable', problems: [expect.stringMatching(/^manifest\.json is not valid JSON/)] });
+    expect(await openHelp(dir, '1.2.3')).toMatchObject({
+      status: 'unavailable',
+      problems: [expect.stringMatching(/^manifest\.json is not valid JSON/)]
+    });
     rmSync(join(dir, HELP_MANIFEST_FILE));
     expect(await openHelp(dir, '1.2.3')).toEqual({ status: 'unavailable', problems: ['manifest.json is missing'] });
     expect(await openHelp(join(scratch, 'nowhere'), '1.2.3')).toEqual({ status: 'unavailable', problems: ['manifest.json is missing'] });
@@ -316,7 +327,10 @@ describe('npm run help:check', () => {
     const out = join(scratch, 'check-built');
     await viteBuild(root, out);
     expect((await run(['--built'], { root, builtDir: join(out, 'help') })).code).toBe(0);
-    writeFileSync(join(root, 'en', 'versions.md'), readFileSync(join(root, 'en', 'versions.md'), 'utf8').replace('pick the one', 'choose the one'));
+    writeFileSync(
+      join(root, 'en', 'versions.md'),
+      readFileSync(join(root, 'en', 'versions.md'), 'utf8').replace('pick the one', 'choose the one')
+    );
     const stale = await run(['--built'], { root, builtDir: join(out, 'help') });
     expect(stale.code).toBe(1);
     expect(stale.out).toMatch(/was built from other Help: content\.json, index\.json differ from the source/);

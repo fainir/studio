@@ -105,7 +105,8 @@ describe('the Help the installers carry', () => {
   const HELP = ['manifest.json', 'catalogue.json', 'content.json', 'index.json'].map((f) => `out/main/help/${f}`);
   const included = (path: string, patterns: string[]) => {
     let kept = false;
-    for (const p of patterns) if (p.startsWith('!') ? posix.matchesGlob(path, p.slice(1)) : posix.matchesGlob(path, p)) kept = !p.startsWith('!');
+    for (const p of patterns)
+      if (p.startsWith('!') ? posix.matchesGlob(path, p.slice(1)) : posix.matchesGlob(path, p)) kept = !p.startsWith('!');
     return kept;
   };
 
@@ -116,13 +117,19 @@ describe('the Help the installers carry', () => {
 
   it('reads it from inside the archive, never unpacked beside it', () => {
     const unpacked = (config as unknown as { asarUnpack: string[] }).asarUnpack;
-    for (const file of HELP) expect(unpacked.some((p) => posix.matchesGlob(file, p)), file).toBe(false);
+    for (const file of HELP)
+      expect(
+        unpacked.some((p) => posix.matchesGlob(file, p)),
+        file
+      ).toBe(false);
   });
 
   it('carries none of the Help source', () => {
     for (const file of ['documentation/en/importing/wordpress.md', 'documentation/AUTHORING.md', 'documentation/_template.md'])
       expect(included(file, config.files), file).toBe(false);
-    const copied = [config, config.mac, config.win, config.linux].flatMap((c) => c.extraResources ?? []).map((r) => posix.normalize(r.from));
+    const copied = [config, config.mac, config.win, config.linux]
+      .flatMap((c) => c.extraResources ?? [])
+      .map((r) => posix.normalize(r.from));
     for (const from of copied) expect(from).not.toMatch(/^documentation(\/|$)/);
   });
 });

@@ -77,7 +77,9 @@ export async function runHelpCheck(argv: string[], options: HelpCheckOptions = {
       log(`${dir} can't be read as Help:\n${there.problems.map((p) => `  ${p}`).join('\n')}\nBuild the app again (npm run build).`);
       return 1;
     }
-    const stale = (Object.keys(manifest.files) as HelpPart[]).filter((p) => there.value.manifest.files[p].sha256 !== manifest.files[p].sha256);
+    const stale = (Object.keys(manifest.files) as HelpPart[]).filter(
+      (p) => there.value.manifest.files[p].sha256 !== manifest.files[p].sha256
+    );
     if (stale.length) {
       log(
         `${dir} was built from other Help: ${stale.map((p) => manifest.files[p].file).join(', ')} differ from the source. ` +
@@ -103,7 +105,8 @@ export async function runHelpCheck(argv: string[], options: HelpCheckOptions = {
   if (values.search !== undefined) {
     const hits = searchHelp(bundle, { text: values.search, locale });
     log(`\n${hits.length} result(s) for "${values.search}" in ${locale}:`);
-    for (const hit of hits) log(`${String(hit.rank).padStart(3)}. ${hit.ref}  ${hit.articleTitle}: ${hit.heading}  (score ${hit.score.toFixed(2)})`);
+    for (const hit of hits)
+      log(`${String(hit.rank).padStart(3)}. ${hit.ref}  ${hit.articleTitle}: ${hit.heading}  (score ${hit.score.toFixed(2)})`);
   }
   return 0;
 }
