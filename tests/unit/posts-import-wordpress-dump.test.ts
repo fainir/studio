@@ -12,6 +12,7 @@ import { deserialize, serialize } from 'node:v8';
 import { gzipSync } from 'node:zlib';
 import { createStarterState } from '@catalogue/starters';
 import { readDumpSite, readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
+import { siteLanguages } from '../../src/main/posts-import/wordpress-languages';
 import { archiveStamp } from '../../src/main/posts-import/files';
 import { MAX_NETWORK_SITES, type SourcePost } from '../../src/main/posts-import/source';
 import { DumpPrefixError } from '../../src/main/posts-import/sql-dump';
@@ -2206,5 +2207,394 @@ describe('a custom post type’s old addresses, from a dump that may not say whe
     expect(programme(again).includes('post:wp:70')).toBe(true);
     expect(after.posts.find((p) => p.title === 'Wheel school')?.redirectFrom).toBe('/event/wheel-school/');
     await dropPlan(keep);
+  });
+});
+
+describe('a site translated with Polylang, from its database (#6172)', () => {
+  const HOME = 'https://harbour.example';
+  const ARABIC_HOME = encodeURIComponent('الرئيسية').toLowerCase();
+  const ARABIC_VISIT = encodeURIComponent('زيارة').toLowerCase();
+  /** Its languages: term ID, slug, locale. */
+  const LANGUAGES: Array<[number, string, string]> = [
+    [11, 'en', 'en_US'],
+    [12, 'fr', 'fr_FR'],
+    [13, 'ar', 'ar']
+  ];
+  /** Its items: post ID, type, slug, language, parent. */
+  const ITEMS: Array<[number, string, string, string | null, number]> = [
+    [20, 'page', 'home', 'en', 0],
+    [21, 'page', 'accueil', 'fr', 0],
+    [22, 'page', ARABIC_HOME, 'ar', 0],
+    [23, 'page', 'bienvenue', 'fr', 0],
+    [30, 'page', 'visit', 'en', 0],
+    [31, 'page', 'visiter', 'fr', 0],
+    [32, 'page', ARABIC_VISIT, 'ar', 0],
+    [33, 'page', 'opening-hours', 'fr', 31],
+    [34, 'page', 'contact', null, 0],
+    [35, 'page', 'ziyara', 'ar', 31],
+    [40, 'post', 'darner', 'en', 0],
+    [41, 'post', 'ramendeuse', 'fr', 0],
+    [42, 'post', 'brouillon', 'fr', 0],
+    // Attached to a French post, filed under Arabic: under the post's address all the same.
+    [50, 'attachment', 'nets', 'ar', 41],
+    [51, 'attachment', 'map', 'fr', 0],
+    [60, 'project', 'quay', 'fr', 0],
+    [61, 'event', 'regatta', 'fr', 0],
+    [62, 'wp_block', 'pattern', 'fr', 0]
+  ];
+  /**
+   * The translation groups: term ID, and each language's post ID as the group's own record keeps it. Page 23 is filed
+   * under the front page's group before the French front page, though the record names 21: the record is what counts.
+   */
+  const GROUPS: Array<[number, Record<string, number>, number[]]> = [
+    [70, { en: 20, fr: 21, ar: 22 }, [20, 23, 21, 22]],
+    [71, { en: 30, fr: 31, ar: 32 }, [30, 31, 32]],
+    [72, { en: 40, fr: 41 }, [40, 41]]
+  ];
+  const POLYLANG = {
+    browser: 0,
+    rewrite: 1,
+    hide_default: 1,
+    force_lang: 1,
+    redirect_lang: 1,
+    media_support: 1,
+    default_lang: 'en',
+    domains: [],
+    post_types: ['project'],
+    taxonomies: [],
+    version: '3.9.3'
+  };
+
+  interface DumpShape {
+    structure?: string;
+    /** The site's own active plugins. */
+    plugins?: string[];
+    /** The plugins its network activates for every site, and another network's in the same database. */
+    network?: string[];
+    otherNetwork?: string[];
+    /** Read as the main site of a whole network's dump, rather than as the dump of one site. */
+    asNetwork?: boolean;
+    /** The French language's slug, in place of `fr`. */
+    french?: string;
+    /** The `polylang` option as written, in place of the settings. */
+    raw?: string;
+  }
+
+  /** The site's database, Polylang's option `polylang` merged with `settings` (none at all when null). */
+  function polylangDump(
+    settings: Record<string, unknown> | null = {},
+    { structure = '/%postname%/', plugins = ['polylang/polylang.php'], network, otherNetwork, french = 'fr', raw }: DumpShape = {}
+  ): Buffer {
+    const date = '2026-11-01 10:00:00';
+    const languages = LANGUAGES.map(([id, slug, locale]): [number, string, string] => [id, slug === 'fr' ? french : slug, locale]);
+    const languageOf = (slug: string) => LANGUAGES.find(([, s]) => s === slug)![0];
+    const polylang = raw ?? (settings ? ser({ ...POLYLANG, ...settings }) : null);
+    const options: Array<[string, string]> = [
+      ['siteurl', HOME],
+      ['home', HOME],
+      ['blogname', 'Harbour'],
+      ['permalink_structure', structure],
+      ['show_on_front', 'page'],
+      ['page_on_front', '20'],
+      ['active_plugins', ser(plugins)],
+      ...(polylang !== null ? [['polylang', polylang] as [string, string]] : [])
+    ];
+    const tables: Table[] = [
+      {
+        name: 'posts',
+        columns: cols(
+          '#ID #post_author post_date post_date_gmt post_content post_title post_status post_name #post_parent post_type post_mime_type'
+        ),
+        rows: ITEMS.map(([id, type, slug, , parent]) => [
+          id,
+          1,
+          date,
+          date,
+          id === 20 ? `<p><a href="${HOME}/fr/">Français</a> <a href="${HOME}/ar/">العربية</a></p>` : '<p>Text.</p>',
+          slug,
+          id === 42 ? 'draft' : type === 'attachment' ? 'inherit' : 'publish',
+          slug,
+          parent,
+          type,
+          type === 'attachment' ? 'image/jpeg' : ''
+        ])
+      },
+      {
+        name: 'terms',
+        columns: cols('#term_id name slug #term_group'),
+        rows: [
+          ...languages.map(([id, slug], i) => [id, slug.toUpperCase(), slug, i]),
+          ...GROUPS.map(([id]) => [id, `pll_${id}`, `pll_${id}`, 0])
+        ]
+      },
+      {
+        name: 'term_taxonomy',
+        columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'),
+        rows: [
+          ...languages.map(([id, , locale]) => [
+            id + 100,
+            id,
+            'language',
+            ser({ locale, rtl: locale === 'ar' ? 1 : 0, flag_code: '' }),
+            0,
+            0
+          ]),
+          ...GROUPS.map(([id, group]) => [id + 100, id, 'post_translations', ser(group), 0, 0])
+        ]
+      },
+      {
+        name: 'term_relationships',
+        columns: cols('#object_id #term_taxonomy_id #term_order'),
+        rows: [
+          ...GROUPS.flatMap(([group, , filed]) => filed.map((id) => [id, group + 100, 0])),
+          ...ITEMS.flatMap(([id, , , language]) => (language ? [[id, languageOf(language) + 100, 0]] : []))
+        ]
+      },
+      {
+        name: 'options',
+        columns: cols('#option_id option_name option_value autoload'),
+        rows: options.map(([name, value], i) => [i + 1, name, value, 'yes'])
+      },
+      ...(network || otherNetwork
+        ? [
+            {
+              name: 'sitemeta',
+              columns: cols('#meta_id #site_id meta_key meta_value'),
+              rows: [
+                [1, 1, 'site_admins', ser(['admin'])],
+                ...[network, otherNetwork].flatMap((active, i) =>
+                  active ? [[i + 2, i + 1, 'active_sitewide_plugins', ser(Object.fromEntries(active.map((p) => [p, 1700000000])))]] : []
+                )
+              ]
+            },
+            {
+              name: 'blogs',
+              columns: cols('#blog_id #site_id domain path'),
+              rows: [
+                [1, 1, 'harbour.example', '/'],
+                [2, 2, 'other.example', '/']
+              ]
+            }
+          ]
+        : [])
+    ];
+    return Buffer.from(mysqldump('wp_', tables), 'utf8');
+  }
+  const siteOf = (settings?: Record<string, unknown> | null, shape?: DumpShape) =>
+    readDumpSite(
+      chunks(polylangDump(settings, shape)),
+      shape?.asNetwork ? { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } } : {}
+    );
+  const linksOf = async (settings?: Record<string, unknown> | null, shape?: DumpShape) =>
+    Object.fromEntries((await siteOf(settings, shape)).items.map((i) => [i.id, i.link.replace(HOME, '')]));
+
+  it('puts each translation in its language’s folder, and each translated front page at its language’s home', async () => {
+    expect(await linksOf()).toEqual({
+      '20': '/',
+      '21': '/fr/',
+      '22': '/ar/',
+      // In the front page's group, but not the one its record names for French.
+      '23': '/fr/bienvenue/',
+      '30': '/visit/',
+      '31': '/fr/visiter/',
+      '32': `/ar/${ARABIC_VISIT}/`,
+      '33': '/fr/visiter/opening-hours/',
+      '34': '/contact/',
+      '35': '/ar/visiter/ziyara/',
+      '40': '/darner/',
+      '41': '/fr/ramendeuse/',
+      '42': '/fr/?p=42',
+      // Attached to a translated post, under its address whatever its own language; attached to nothing, in its own.
+      '50': '/fr/ramendeuse/nets/',
+      '51': '/fr/map/',
+      // A custom type Polylang translates is in its language's folder; one it doesn't is where WordPress puts it.
+      '60': '/fr/project/quay/',
+      '61': '/event/regatta/',
+      '62': '/fr/pattern/'
+    });
+  });
+
+  it('follows the site’s own language settings: the folder’s base, the default language’s, subdomains and domains', async () => {
+    const some = async (settings: Record<string, unknown>, shape?: DumpShape) => {
+      const links = await linksOf(settings, shape);
+      return ['20', '21', '30', '31', '51'].map((id) => links[id]);
+    };
+    // The translated front page at its own page's address in the folder, when its language's home isn't its address.
+    expect(await some({ redirect_lang: 0 })).toEqual(['/', '/fr/accueil/', '/visit/', '/fr/visiter/', '/fr/map/']);
+    expect(await some({ rewrite: 0 })).toEqual(['/', '/language/fr/', '/visit/', '/language/fr/visiter/', '/language/fr/map/']);
+    expect(await some({ hide_default: 0 })).toEqual(['/en/', '/fr/', '/en/visit/', '/fr/visiter/', '/fr/map/']);
+    expect(await some({ hide_default: 0, redirect_lang: 0 })).toEqual([
+      '/en/home/',
+      '/fr/accueil/',
+      '/en/visit/',
+      '/fr/visiter/',
+      '/fr/map/'
+    ]);
+    expect(await some({}, { structure: '/index.php/%postname%/' })).toEqual([
+      '/',
+      '/index.php/fr/',
+      '/index.php/visit/',
+      '/index.php/fr/visiter/',
+      // Attached to nothing, at the site's root, where the folder after index.php is not.
+      '/map/'
+    ]);
+    // Set from the content: no folder, a translated front page at its language's home all the same.
+    expect(await some({ force_lang: 0 })).toEqual(['/', '/fr/', '/visit/', '/visiter/', '/map/']);
+    expect(await some({ force_lang: 0, redirect_lang: 0 })).toEqual(['/', '/accueil/', '/visit/', '/visiter/', '/map/']);
+    // A subdomain's or a domain's front page is always at its home.
+    for (const redirect_lang of [1, 0]) {
+      expect(await some({ force_lang: 2, redirect_lang })).toEqual([
+        '/',
+        'https://fr.harbour.example/',
+        '/visit/',
+        'https://fr.harbour.example/visiter/',
+        'https://fr.harbour.example/map/'
+      ]);
+      expect(await some({ force_lang: 3, redirect_lang, domains: { en: HOME, fr: 'https://harbour.fr:8443' } })).toEqual([
+        '/',
+        'https://harbour.fr:8443/',
+        '/visit/',
+        // Its domain's name alone, as Polylang swaps it in.
+        'https://harbour.fr/visiter/',
+        'https://harbour.fr/map/'
+      ]);
+    }
+    // Translations on other hosts are said to be, since their old addresses can't be kept here; in folders they aren't.
+    const note = async (settings: Record<string, unknown>) => (await siteOf(settings)).readNote;
+    expect(await note({ force_lang: 2 })).toMatch(/subdomains or domains/);
+    expect(await note({ force_lang: 3, domains: { en: HOME, fr: 'https://harbour.fr', ar: 'https://harbour.ar' } })).toMatch(
+      /subdomains or domains/
+    );
+    expect(await note({ force_lang: 3, domains: { en: HOME, fr: HOME, ar: HOME } })).toBeUndefined();
+    expect(await note({})).toBeUndefined();
+    // Polylang turned off: WordPress addresses every item as it would any other site's.
+    expect(await some({}, { plugins: [] })).toEqual(['/', '/accueil/', '/visit/', '/visiter/', '/map/']);
+    // Turned on for the whole network the site is in, read from a dump of the network.
+    expect(await some({}, { plugins: [], network: ['polylang-pro/polylang.php'], asNetwork: true })).toEqual([
+      '/',
+      '/fr/',
+      '/visit/',
+      '/fr/visiter/',
+      '/fr/map/'
+    ]);
+    // Never for another network's sites.
+    expect(
+      await some({}, { plugins: [], network: ['akismet/akismet.php'], otherNetwork: ['polylang/polylang.php'], asNetwork: true })
+    ).toEqual(['/', '/accueil/', '/visit/', '/visiter/', '/map/']);
+    // An attachment attached to nothing is in its own language's folder whether or not media are translated.
+    expect(await some({ media_support: 0 })).toEqual(['/', '/fr/', '/visit/', '/fr/visiter/', '/fr/map/']);
+  });
+
+  it('takes out a language an address names before putting in its own, as Polylang switches it', () => {
+    const { languages } = siteLanguages({
+      home: HOME,
+      structure: '/%category%/%postname%/',
+      option: ser(POLYLANG),
+      active: true,
+      used: new Set(['fr', 'en']),
+      strange: false,
+      slugs: ['en', 'fr', 'it'],
+      languageOf: (id) => ({ '1': 'fr', '2': 'en' })[id],
+      fronts: new Map()
+    });
+    // A post filed under a category whose slug is a language's.
+    expect(languages!.translate('1', 'post', `${HOME}/it/guide/`)).toBe(`${HOME}/fr/guide/`);
+    expect(languages!.translate('2', 'post', `${HOME}/it/guide/`)).toBe(`${HOME}/guide/`);
+    expect(languages!.translate('3', 'post', `${HOME}/fr/guide/`)).toBe(`${HOME}/guide/`);
+    expect(languages!.translate('1', 'page', `${HOME}/it?page_id=4`)).toBe(`${HOME}/fr/?page_id=4`);
+    expect(languages!.translate('1', 'nav_menu_item', `${HOME}/it/guide/`)).toBe(`${HOME}/it/guide/`);
+  });
+
+  it('gives the review each language’s old addresses, keeps them, and links the language links to the pages', async () => {
+    const dir = uploadsFolder();
+    const source = await wordpressSource(await siteOf(), {
+      label: 'harbour.sql.gz',
+      pictures: folderLookup(dir, realpathSync(dir)),
+      pages,
+      withPages: true,
+      postTypes: ['post'],
+      readFrom: 'dump'
+    });
+    expect(source.readNote).toBeUndefined();
+    expect(Object.fromEntries(source.pages!.map((p) => [p.title, p.oldPath]))).toMatchObject({
+      home: '/',
+      accueil: '/fr/',
+      [ARABIC_HOME]: '/ar/',
+      visiter: '/fr/visiter/',
+      [ARABIC_VISIT]: '/ar/زيارة/'
+    });
+    expect(source.posts.find((p) => p.title === 'ramendeuse')?.oldPath).toBe('/fr/ramendeuse/');
+    const blank = createStarterState('blank', 'Harbour', false);
+    const plan = planPostImport(blank, source, '2026-12-14', { frontPage: 'home' });
+    const byTitle = Object.fromEntries(plan.pages.map((p) => [p.title, p]));
+    // Each page keeps its very address, its language's folder in it, the English one taking Home's.
+    expect(Object.fromEntries(plan.pages.map((p) => [p.title, [p.route, p.redirectFrom ?? null]]))).toMatchObject({
+      home: ['/', null],
+      accueil: ['/fr/', null],
+      [ARABIC_HOME]: ['/ar/', null],
+      visiter: ['/fr/visiter/', null],
+      [ARABIC_VISIT]: ['/ar/زيارة/', null],
+      visit: ['/visit/', null]
+    });
+    expect(plan.pages.filter((p) => p.pageId === blank.site.homePageId).map((p) => p.title)).toEqual(['home']);
+    // A post goes into the collection, sent on from its address in its language's folder.
+    expect(plan.posts.find((p) => p.title === 'ramendeuse')?.redirectFrom).toBe('/fr/ramendeuse/');
+    // The English home's language links go to the French and Arabic home pages, never to the old site.
+    const spans = JSON.parse(JSON.stringify(byTitle.home.sections)) as unknown;
+    const links: Array<[string, unknown]> = [];
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object') {
+        const o = v as Record<string, unknown>;
+        if (typeof o.text === 'string' && o.link) links.push([o.text, o.link]);
+        Object.values(o).forEach(walk);
+      }
+    };
+    walk(spans);
+    expect(links).toEqual([
+      ['Français', { type: 'page', target: byTitle.accueil.pageId }],
+      ['العربية', { type: 'page', target: byTitle[ARABIC_HOME].pageId }]
+    ]);
+  });
+
+  it('says the language folders could not be worked out when the site’s Polylang settings can’t be read', async () => {
+    const unreadable: Array<[Record<string, unknown> | null, DumpShape?]> = [
+      [null],
+      [{ force_lang: 7 }],
+      [{ force_lang: { bad: 1 } }],
+      [{ force_lang: '' }],
+      [{ default_lang: '' }],
+      [{}, { raw: 'a:1:{s:10:"force_lang";' }]
+    ];
+    for (const [settings, shape] of unreadable) {
+      const site = await siteOf(settings, shape);
+      expect(site.readNote).toMatch(/Polylang/);
+      // An item in a language, or attached to one, has no old address, never one guessed without its folder; one in
+      // none keeps its own.
+      const link = (id: string) => site.items.find((i) => i.id === id)!.link;
+      expect([link('20'), link('31'), link('41'), link('50'), link('34')]).toEqual(['', '', '', '', `${HOME}/contact/`]);
+    }
+    // Polylang's settings are read to make addresses, never kept with the site's.
+    const read = await siteOf();
+    expect(read.readNote).toBeUndefined();
+    expect(read.options!.has('polylang')).toBe(false);
+  });
+
+  it('says so, and gives no address, for the items in a language whose slug can’t name one', async () => {
+    const site = await siteOf({}, { french: 'Fr.CA' });
+    expect(site.readNote).toMatch(/Polylang/);
+    const link = (id: string) => site.items.find((i) => i.id === id)!.link.replace(HOME, '');
+    // The French ones, and what is attached to them; the others in their languages' folders, a page under a French
+    // one among them.
+    expect(['21', '31', '41', '50', '22', '32', '30', '35'].map(link)).toEqual([
+      '',
+      '',
+      '',
+      '',
+      '/ar/',
+      `/ar/${ARABIC_VISIT}/`,
+      '/visit/',
+      '/ar/visiter/ziyara/'
+    ]);
   });
 });
