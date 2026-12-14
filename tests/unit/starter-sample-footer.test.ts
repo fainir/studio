@@ -87,9 +87,20 @@ describe('the Business kit’s footer copyright and tagline (#6243)', () => {
     expect(footer(apply(after, out.operations)).copyright).toBe('© {year} Kalk Bay Pottery.');
   });
 
-  it('leaves a footer the author has changed as it is', () => {
+  it('takes the kit’s words from a footer changed otherwise, such as by a rename before the import', () => {
+    const renamed = apply(business(), [{ type: 'site.update', name: 'Kalk Bay Pottery' }]);
+    const linked = setFooter(business(), 'links', []);
+    for (const state of [renamed, linked]) {
+      const cleaned = apply(state, starterContent(state, state)!.operations);
+      expect(footer(cleaned).tagline).toBe('');
+      expect(footer(cleaned).copyright).toBe(`© {year} ${state.site.name}.`);
+    }
+  });
+
+  it('leaves the author’s own credit and tagline as they are', () => {
     const written = setFooter(business(), 'copyright', '© {year} Tide Kiln Review. Website by Ama.');
-    const out = starterContent(written, written);
+    const own = setFooter(written, 'tagline', 'Classes on the harbour.');
+    const out = starterContent(own, own);
     expect(out?.preview.copyright).toBeUndefined();
     expect(out?.preview.tagline).toBeUndefined();
     // Marked as the kit made it, the author's own credit still stays.

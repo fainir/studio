@@ -15,7 +15,7 @@ import { tableOccurrencesIn } from '@generator/table-content';
 import { teaserFields } from '@shared/page-teasers';
 import { resolveLink } from '@generator/index';
 import { kitStarterCopy, type StarterAsset } from '@catalogue/starters';
-import { listThemes } from '@catalogue/index';
+import { findTheme, listThemes } from '@catalogue/index';
 import { sampleAssetId } from '@engine/theme-content';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { holdsSampleContact } from '@shared/sample-contact';
@@ -170,6 +170,8 @@ interface CopyLookup {
    * {siteName}. Interior design for homes and small workplaces in Millbrook.", with `{siteName}` for the holder.
    */
   copyright: string[];
+  /** The site's description the kit writes, as stableJson writes it: a footer tagline that says it follows it. */
+  siteDescription: string;
 }
 
 /**
@@ -184,7 +186,7 @@ const OWN_VALUES: Record<string, readonly string[]> = {
 const lookups = new Map<string, CopyLookup>();
 
 /** A copyright line that says nothing but the holder and the year, all rights reserved or not: the site's own. */
-const PLAIN_COPYRIGHT = /^©\s*\{year\}\s+\{siteName\}\.?(?:\s+All rights reserved\.?)?$/i;
+const PLAIN_COPYRIGHT = /^©\s*(?:\d{4}\s*[-–—]\s*)?\{year\}\s+\{siteName\}\.?(?:\s+All rights reserved\.?)?$/i;
 
 /** The copyright line a site starts with when its kit adds nothing to it: the holder and the year. */
 const plainCopyright = (holder: string) => fillSiteName('© {year} {siteName}.', holder);
@@ -229,12 +231,15 @@ export function plainStarterCopyright(state: ProjectState, line: unknown): strin
 export function isStarterTagline(state: ProjectState, value: unknown): boolean {
   const { copy, made } = siteCopy(state);
   if (!copy || !made || typeof value !== 'string' || !value.trim()) return false;
-  return isStarterCopy(copy.fields.get(`shell.footer|${TAGLINE_PROP}|`), value, [made]) && !isStarterCopy(copy.descriptions, value, [made]);
+  return (
+    isStarterCopy(copy.fields.get(`shell.footer|${TAGLINE_PROP}|`), value, [made]) && !isStarterCopy([copy.siteDescription], value, [made])
+  );
 }
 
 /** A site kit's copy, read once per kit (null while its theme is not installed or cannot make it). */
 function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
-  const key = `${kit.theme}\u0000${kit.kit}`;
+  // By the theme's version too: a newer release installed while the app runs may write other copy.
+  const key = `${kit.theme}\u0000${findTheme(kit.theme)?.version ?? ''}\u0000${kit.kit}`;
   const known = lookups.get(key);
   if (known) return known;
   try {
@@ -265,7 +270,13 @@ function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
             for (const [field, x] of Object.entries(it)) field !== 'id' && add(componentId, `${prop}|${field}`, x);
         else add(componentId, `${prop}|`, v);
       }
-    const lookup = { fields, byProp, descriptions: made.descriptions.map(stableJson), copyright };
+    const lookup = {
+      fields,
+      byProp,
+      descriptions: made.descriptions.map(stableJson),
+      copyright,
+      siteDescription: stableJson(made.siteDescription)
+    };
     lookups.set(key, lookup);
     return lookup;
   } catch {
