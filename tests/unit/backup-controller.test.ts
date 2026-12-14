@@ -512,11 +512,30 @@ describe('automatic backups of the open project', () => {
   });
 
   it.each([
-    ['as the copy begins', 'beforeCopy', false],
+    { what: 'another project', when: 'as the copy begins', other: true, lock: false, back: false, hook: 'beforeCopy' },
     // Its files replaced around this app's lock (#6368), which still reads as this session's own.
-    ['with this one’s lock, as the copy begins', 'beforeCopy', true],
-    ['once its files are copied', 'duringCopy', false]
-  ] as const)('never back up another project put in the folder %s, nor prune for it (#6449)', async (_when, hook, lock) => {
+    {
+      what: 'another project, with this one’s lock,',
+      when: 'as the copy begins',
+      other: true,
+      lock: true,
+      back: false,
+      hook: 'beforeCopy'
+    },
+    { what: 'another project', when: 'once its files are copied', other: true, lock: false, back: false, hook: 'duringCopy' },
+    // Moved out again, and this one back, before the copy is looked at: only the copy says.
+    { what: 'another project', when: 'only while its files are copied', other: true, lock: false, back: true, hook: 'beforeCopy' },
+    // A copy of this project itself, under its ID and with its lock, as one restored from a copy taken while it was open
+    // is: only the folder says.
+    {
+      what: 'an older copy of this one, with its lock,',
+      when: 'as the copy begins',
+      other: false,
+      lock: true,
+      back: false,
+      hook: 'beforeCopy'
+    }
+  ] as const)('never back up $what put in the folder $when, nor prune for it (#6449)', async ({ other: another, lock, back, hook }) => {
     const project = await makeProject();
     const c = controller();
     expect((await c.trustAndOpen(project)).ok).toBe(true);
@@ -546,7 +565,7 @@ describe('automatic backups of the open project', () => {
     const other = join(dirname(project), 'storefront-other');
     cpSync(project, other, { recursive: true, filter: (p) => lock || p !== join(project, '.siteorigin') });
     const manifest = JSON.parse(readFileSync(join(other, 'siteorigin.project.json'), 'utf8'));
-    const otherId = `${manifest.projectId}-other`;
+    const otherId = another ? `${manifest.projectId}-other` : manifest.projectId;
     writeFileSync(join(other, 'siteorigin.project.json'), toJson({ ...manifest, projectId: otherId }));
     const otherBrief = JSON.parse(readFileSync(join(other, 'siteorigin', 'brief.json'), 'utf8'));
     writeFileSync(join(other, 'siteorigin', 'brief.json'), toJson({ ...otherBrief, notes: 'Client B 903' }));
@@ -557,19 +576,28 @@ describe('automatic backups of the open project', () => {
       renameSync(project, `${project}-moved`);
       renameSync(other, project);
     };
+    if (back)
+      env.duringCopy = async () => {
+        renameSync(project, other);
+        renameSync(`${project}-moved`, project);
+      };
     const r = await c.backUpNow(opening);
     expect(r).toMatchObject({
       ok: false,
-      message: expect.stringMatching(/different project, also called “Storefront”,.*wasn’t backed up/)
+      message: expect.stringMatching(
+        another
+          ? /^A different project, also called “Storefront”,.*so this project wasn’t backed up/
+          : /^This project’s folder was moved or replaced/
+      )
     });
     // The last good backup is the one still there, as it was, and a backup is still owed.
     expect(readdirSync(folder)).toEqual(kept);
     expect(readFileSync(join(folder, kept[0]!)).equals(bytes)).toBe(true);
     expect(record()).toMatchObject({ pending: true, lastAt });
     expect(c.snapshot()!.backup!.automatic!.failure?.message).toMatch(/wasn’t backed up/);
-    // The other project is as it was, and this one's latest work is where it was moved to.
-    expect(JSON.parse(readFileSync(join(project, 'siteorigin.project.json'), 'utf8')).projectId).toBe(otherId);
-    expect(JSON.parse(readFileSync(join(project, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client B 903');
-    expect(JSON.parse(readFileSync(join(`${project}-moved`, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client A 372');
+    // The other project is as it was, and this one's latest work is where it is now.
+    const [own, others] = back ? [project, other] : [`${project}-moved`, project];
+    expect(JSON.parse(readFileSync(join(others, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client B 903');
+    expect(JSON.parse(readFileSync(join(own, 'siteorigin', 'brief.json'), 'utf8')).notes).toBe('Client A 372');
   });
 });

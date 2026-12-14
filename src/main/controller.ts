@@ -219,10 +219,11 @@ import { LibraryCoordinator } from './controller/library';
 import { PostsImport } from './controller/posts-import';
 import { SourceCoordinator } from './controller/sources';
 import { MediaHostCoordinator } from './controller/media-hosts';
-import { BACKUP_CONFLICT, BackupRaced, ProjectBackups, type BackupResult } from './controller/backups';
+import { BACKUP_CONFLICT, BACKUP_FOLDER_REPLACED, BackupRaced, ProjectBackups, type BackupResult } from './controller/backups';
 import { BackupStore, changedDuringCopy } from './project/backup-archive';
 import { otherProjectIn, replacedBackupMessage } from './project/replaced-project';
 import { projectDisplayName } from '@shared/project-name';
+import { folderIdentity } from './site-folder-update';
 import { offMachineCopies, sameDisk, syncedProvider } from './project/backup-status';
 import { copyProjectSource, leaveOutRetiredAssets, writeExportedSources } from './export';
 import { READ_ONLY } from './controller/shared';
@@ -619,7 +620,7 @@ export class Controller {
           if (!(await session.stillOwner())) throw new Error(session.readOnly?.reason ?? READ_ONLY);
           const sources = await this.sources.sourcesCopyProblem(session);
           if (sources) throw new Error(sources);
-          return { ...mark(), state: session.state, at: Date.now() };
+          return { ...mark(), state: session.state, at: Date.now(), folder: await folderIdentity(session.dir) };
         });
         // A different project in the folder (#6449), said as this backup not made: a copy of it is never this project's
         // backup, nor counted with its backups and pruned for.
@@ -630,8 +631,13 @@ export class Controller {
         signal.throwIfAborted();
         await copyProjectSource(session.dir, dest, { keepPrivate: true });
         signal.throwIfAborted();
-        // Moved in as the copy began, the copy is that project, with no file of it written since: nothing below would tell.
+        // A folder put in this one's place as the copy began, part way through or since has none of its files written
+        // since, so nothing below would tell (#6449). Told by the copy's project (one there only while it was made), the
+        // folder's own (its files replaced around this app's lock, which still reads as its own) and the folder itself
+        // (an older copy of this project, under its ID). None of them reads the lock, so none can fail a good copy on it.
         await replaced(dest);
+        await replaced(session.dir);
+        if ((await folderIdentity(session.dir)) !== begun.folder) throw new Error(BACKUP_FOLDER_REPLACED);
         // Whichever writer it was (a save, the AI, an endpoint, another app): a file written since the copy began. A disk
         // that keeps file times only to the second can hide one written in the same second; the revision, below, still
         // tells this app's own saves.
@@ -640,12 +646,6 @@ export class Controller {
         await leaveOutRetiredAssets(dest, begun.state);
         // Every write queued while the files were copied has landed by the time this turn comes.
         const same = await session.exclusive(async () => {
-          // Still this project's own folder: one put in its place part way through the copy, its manifest copied
-          // before, is found here as it is before any write.
-          if (this.session === session && !(await session.stillOwner())) {
-            await replaced(session.dir);
-            throw new Error(session.readOnly?.reason ?? READ_ONLY);
-          }
           const now = mark();
           return this.session === session && !unsettled() && now.revision === begun.revision && now.epoch === begun.epoch;
         });
