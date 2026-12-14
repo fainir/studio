@@ -3,11 +3,20 @@
  * chosen, and Project health's review of them (one page title, no missing title, no skipped level).
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import type { ComponentDefinition, GraphNode, InstanceNode, ProjectState, TextNode } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, OutlineElement, OutlineNode, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { getTheme } from '@catalogue/index';
+import { getTheme, listThemes, registerPacks, type ThemePack } from '@catalogue/index';
 import { P } from '@catalogue/dsl';
-import { FOUNDATION_AUTHOR, projectDesign, registerBeside, restorePacks, testPack, type DesignSpec } from './fixtures/packs';
+import {
+  FOUNDATION_AUTHOR,
+  foundationAs,
+  projectDesign,
+  registerBeside,
+  restorePacks,
+  testPack,
+  type DesignSpec,
+  type ReleaseKind
+} from './fixtures/packs';
 import { FOOTER, INTRO, TEXT, centeredHero } from './fixtures/heading-outline-designs';
 import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
@@ -16,7 +25,7 @@ import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
-import { headingLevelOps, headingTarget, levelField, pageOutline, warningPreset } from '@shared/outline';
+import { headingLevelOps, headingTarget, levelField, pageOutline, selectionPlace, warningPreset } from '@shared/outline';
 import { removeRendered, serverHtml } from './generated-site';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
 import { diagnosticHandoff } from '@shared/seoHandoff';
@@ -2369,5 +2378,214 @@ describe('a collection layout’s heading warning in Project health (#2305)', ()
       'HEADING_LEVEL_SKIP',
       { kind: 'element', owner: { kind: 'archive', id: 'team' }, nodeId: 'n_a' }
     ]);
+  });
+});
+
+describe('another first-party theme’s sections in the heading outline (#6331)', () => {
+  /**
+   * Broadsheet, a first-party theme of its own, whose Split hero is another implementation under Foundation's
+   * component ID: Foundation's card grid, with the grid's outline, under Broadsheet's IDs. `change` alters it as
+   * Broadsheet ships it; nothing in SiteOrigin Studio names Broadsheet.
+   */
+  const broadsheet = (kind: ReleaseKind = 'committed', change: (d: ComponentDefinition) => ComponentDefinition = (d) => d) =>
+    foundationAs(
+      'broadsheet',
+      ['features.grid'],
+      (c) =>
+        change({
+          ...c,
+          id: 'broadsheet.hero.split',
+          componentId: 'hero.split',
+          provenance: { ...c.provenance!, componentId: 'hero.split' }
+        }),
+      kind
+    );
+  const withPack = async (pack: ThemePack, run: () => Promise<void> | void) => {
+    try {
+      registerPacks([...listThemes(), pack]);
+      await run();
+    } finally {
+      await restorePacks();
+    }
+  };
+  const ITEMS = [
+    { id: 'a', title: 'Circle', description: 'Round.' },
+    { id: 'b', title: 'Square', description: 'Even.' }
+  ];
+  /**
+   * A Foundation site's About page holding Foundation's own Split hero (with `foundation` props, left out when null)
+   * and then Broadsheet's, installed into the project as `pack` ships it, through `installed`.
+   */
+  function mixed(
+    pack: ThemePack,
+    props: Record<string, unknown>,
+    foundation: Record<string, unknown> | null = { heading: 'Winter opening hours', headingLevel: 'h1' },
+    installed: (d: ComponentDefinition) => ComponentDefinition = (d) => d,
+    overrides?: InstanceNode['overrides']
+  ) {
+    const s = fresh();
+    const about = pageAt(s, '/about/');
+    const owner = { kind: 'page' as const, id: about.id };
+    withHeadings(s, about.id, []);
+    const ours = pack.components.find((c) => c.componentId === 'hero.split')!;
+    s.components[ours.id] = installed(structuredClone(ours));
+    const r = applyOperations(s, [
+      ...(foundation ? [{ type: 'node.insert' as const, owner, componentId: 'hero.split', props: foundation }] : []),
+      { type: 'node.insert', owner, definitionId: ours.id, props: { eyebrow: '', lead: '', items: ITEMS, ...props } }
+    ]);
+    const placed = r.state.pages[about.id].rootIds.at(-1)!;
+    if (overrides) (r.state.pages[about.id].nodes[placed] as InstanceNode).overrides = overrides;
+    return { s: r.state, pageId: about.id, placed };
+  }
+  /** The headings the exported About page renders, as tag and words. */
+  const rendered = async (s: ProjectState) => {
+    const html = (await serverHtml(generateProject(s), 'heading-outline-', 'src/routes/about/+page.svelte')).replace(
+      /<!--[\s\S]*?-->/g,
+      ''
+    );
+    return [...html.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h[1-6]>/g)].map((m) => [Number(m[1]), m[2].replace(/<[^>]*>/g, '').trim()]);
+  };
+
+  it('reads a section of another first-party theme as its release’s outline, beside Foundation’s section of the same ID', async () => {
+    await withPack(broadsheet(), async () => {
+      const { s, pageId, placed } = mixed(broadsheet(), { heading: 'Rooms', headingLevel: 'h2' });
+      const expected = [
+        [1, 'Winter opening hours'],
+        [2, 'Rooms'],
+        [3, 'Circle'],
+        [3, 'Square']
+      ];
+      expect(rows(s, pageId)).toEqual(expected);
+      expect(headingWarnings(s)).toEqual([]);
+      expect(await rendered(s)).toEqual(expected);
+
+      // Edited from its placement's own fields, as the canvas selects its parts.
+      const [, heading, circle, square] = own(s, pageId);
+      expect(heading).toMatchObject({
+        nodeId: placed,
+        direct: true,
+        partId: 'heading',
+        levelSource: { kind: 'prop', prop: 'headingLevel' }
+      });
+      expect(levelField(s, heading)).toMatchObject({ nodeId: placed, prop: 'headingLevel' });
+      expect(headingLevelOps(heading, 3)).toEqual([
+        { type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: placed, prop: 'headingLevel', value: 'h3' }
+      ]);
+      expect(circle).toMatchObject({ partId: 'cardTitle', itemPath: ['a'], levelFromSection: true });
+      expect(circle.levelSource).toBeUndefined();
+      const def = s.components['broadsheet.hero.split'];
+      expect(headingTarget(s, square)).toEqual({
+        owner: { kind: 'page', id: pageId },
+        instancePath: [placed],
+        nodeId: def.parts.cardTitle.nodeId,
+        partId: 'cardTitle',
+        itemPath: ['b']
+      });
+      // A card selected in Layers names its own title in the outline.
+      const { rows: outlineRows } = pageOutline(s, pageId);
+      const card = {
+        owner: { kind: 'page' as const, id: pageId },
+        instancePath: [placed],
+        nodeId: def.parts.card.nodeId,
+        partId: 'card',
+        itemPath: ['b']
+      };
+      const found = selectionPlace(s, { kind: 'page', id: pageId }, outlineRows, card);
+      expect(found?.where).toBe('inside');
+      expect(outlineRows.find((r) => r.key === found?.key)?.heading.text).toBe('Square');
+    });
+  });
+
+  it('follows its placement’s level, a part it hides and a heading left empty, as the page renders them', async () => {
+    await withPack(broadsheet(), async () => {
+      // Its own title, chosen on its placement: the page has one, so nothing is missing.
+      const titled = mixed(broadsheet(), { heading: 'Rooms', headingLevel: 'h1' }, null);
+      const expected = [
+        [1, 'Rooms'],
+        [2, 'Circle'],
+        [2, 'Square']
+      ];
+      expect(rows(titled.s, titled.pageId)).toEqual(expected);
+      expect(headingWarnings(titled.s)).toEqual([]);
+      expect(await rendered(titled.s)).toEqual(expected);
+
+      // Its heading left empty renders nothing; its cards still sit below the level it chooses.
+      const empty = mixed(broadsheet(), { heading: '', headingLevel: 'h3' });
+      const below = [
+        [1, 'Winter opening hours'],
+        [4, 'Circle'],
+        [4, 'Square']
+      ];
+      expect(rows(empty.s, empty.pageId)).toEqual(below);
+      expect(await rendered(empty.s)).toEqual(below);
+
+      // Its heading part hidden at every size by the placement: no screen reader reaches it.
+      const hidden = mixed(broadsheet(), { heading: 'Rooms', headingLevel: 'h2' }, undefined, undefined, {
+        heading: { base: { hidden: true } }
+      });
+      expect(rows(hidden.s, hidden.pageId)).toEqual([
+        [1, 'Winter opening hours'],
+        [3, 'Circle'],
+        [3, 'Square']
+      ]);
+    });
+  });
+
+  /** Broadsheet's Split hero with `add` appended to its outline's root, and a rich-text `note` field its code takes as `codeForm`. */
+  const extended = (add: OutlineNode, codeForm?: 'blocks') =>
+    broadsheet('committed', (d) => {
+      const root = d.outline!.root as OutlineElement;
+      return {
+        ...d,
+        properties: { ...d.properties, note: { type: 'richtext', label: 'Note', default: [], ...(codeForm ? { codeForm } : {}) } },
+        outline: { ...d.outline!, root: { ...root, children: [...root.children, add] } }
+      };
+    });
+
+  it('says a level its release’s outline reads in a condition decides more than the level, where nothing shows it now', async () => {
+    const pack = extended({ kind: 'text', id: 'md-note', tag: 'p', text: 'Note', unless: { $prop: 'headingLevel' } });
+    await withPack(pack, () => {
+      const { s, pageId } = mixed(pack, { heading: 'Rooms', headingLevel: 'h1' });
+      const rooms = own(s, pageId).find((h) => h.text === 'Rooms')!;
+      expect(rooms).toMatchObject({ level: 1, levelSource: { kind: 'prop', prop: 'headingLevel' }, levelConditions: true });
+    });
+  });
+
+  it('reads a subheading in rich text only where the section’s code is given the text as blocks', async () => {
+    const note = [
+      { type: 'p', spans: [{ text: 'Open late.' }] },
+      { type: 'h3', spans: [{ text: 'Fridays' }] }
+    ];
+    const rich: OutlineNode = { kind: 'rich', id: 'md-note', text: { $prop: 'note' } };
+    for (const [codeForm, expected] of [
+      [undefined, []],
+      ['blocks', [[3, 'Fridays']]]
+    ] as const) {
+      const pack = extended(rich, codeForm);
+      await withPack(pack, () => {
+        const { s, pageId } = mixed(pack, { heading: '', note });
+        expect(rows(s, pageId).slice(3), codeForm ?? 'paragraphs').toEqual(expected);
+      });
+    }
+  });
+
+  it('leaves unread a copy the project edited, and a release that is not first-party, without reporting a missing title', async () => {
+    const edited = (d: ComponentDefinition) => ({ ...d, source: `${d.source}\n<p>{lead}</p>` });
+    await withPack(broadsheet(), () => {
+      // The project's copy changed: its code decides what it shows, whatever its release declares.
+      const changed = mixed(broadsheet(), { heading: 'Rooms', headingLevel: 'h1' }, null, edited);
+      expect(rows(changed.s, changed.pageId)).toEqual([]);
+      expect(headingWarnings(changed.s)).toEqual([]);
+      // Beside Foundation's title, nothing of it is read as a second one.
+      const beside = mixed(broadsheet(), { heading: 'Rooms', headingLevel: 'h1' }, undefined, edited);
+      expect(rows(beside.s, beside.pageId)).toEqual([[1, 'Winter opening hours']]);
+      expect(headingWarnings(beside.s)).toEqual([]);
+    });
+    // The same release installed unsigned: its outline is only what it says of itself.
+    await withPack(broadsheet('unsigned'), () => {
+      const { s, pageId } = mixed(broadsheet('unsigned'), { heading: 'Rooms', headingLevel: 'h1' }, null);
+      expect(rows(s, pageId)).toEqual([]);
+      expect(headingWarnings(s)).toEqual([]);
+    });
   });
 });

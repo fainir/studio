@@ -15,8 +15,9 @@
  * unknown, whatever it declares. tests/unit/shipped-outlines.test.ts holds every committed release's outlines to its
  * markup.
  *
- * The Markdown copies read every first-party theme's outlines (bundledOutline). Search and the checks still read only
- * Foundation's (shippedOutline, shippedButtonsOutline), whose other features they know by component ID.
+ * The Markdown copies and the heading outline read every first-party theme's outlines (bundledOutline). Search and the
+ * other checks still read only Foundation's (shippedOutline, shippedButtonsOutline), whose other features they know by
+ * component ID.
  */
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState, TextTag } from '@shared/types';
 import { bundledCodes, bundledRendering, fromFoundation } from '@engine/shipped-copy';

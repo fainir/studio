@@ -6,6 +6,7 @@ import { SCREEN_SIZES, type ScreenSize } from '@shared/responsive-scopes';
 import { ownVisibility } from '@shared/layers';
 import type { ComponentDefinition, ConditionalDefault, GraphNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
+import { codeTakesBlocks } from '@shared/component-props';
 import { TEXT_TAGS, conditionRef, isBinding, isBindingRef, isContainerScope, isEntryBinding, isStateRef } from '@shared/types';
 import { isTextBlock, toRichText, type RichText } from '@shared/richtext';
 import { entryFieldLabel } from '@shared/entry-fields';
@@ -14,7 +15,7 @@ import { showsPart, type ShellPart } from '@shared/page-shell';
 import { rendersAsShipped, shippedAsIs } from '@engine/shipped-copy';
 import { isMenuSection, menuSection } from './menu-section';
 import { isScheduleSection, scheduleSection } from './schedule-section';
-import { headingInMarkdownOnly, itemHeadingTag, shippedOutline, shownWhenChosen } from './shipped-outlines';
+import { bundledOutline, headingInMarkdownOnly, itemHeadingTag, shownWhenChosen } from './shipped-outlines';
 import {
   HEADING,
   codePartsHidden,
@@ -379,8 +380,9 @@ function headingsIn(
     around = [];
     walking = tree;
     walkRendered(state, tree, {
-      // Foundation's sections, through the designs that stand for their markup (as the Markdown copies read them).
-      outline: (def) => shippedOutline(state, def),
+      // Every first-party theme's sections that render exactly as a release ships them, through the designs their
+      // release's outline makes for their markup, as the Markdown copies read them (#6331). Other code stays unread.
+      outline: (def) => bundledOutline(state, def),
       // In the design read for a shipped section (not a stored definition): a part hidden at every size, by itself, a
       // part around it or its placement's styles for those parts, and a tab's panel other than the one open at first.
       prune: (n, scope, _reportId, def) => {
@@ -448,6 +450,21 @@ function headingsIn(
         if (n.rich) {
           const v = evaluate(n.text, scope);
           if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') breaks.push(out.length);
+          // A section's code is handed its rich text as paragraphs unless the field asks for blocks: no subheading renders.
+          const b = n.text;
+          const flat =
+            outlined &&
+            !!def &&
+            !codeTakesBlocks(
+              isBinding(b)
+                ? '$prop' in b
+                  ? propBindingSchema(def.properties, b)
+                  : '$item' in b
+                    ? scope.fields?.[b.$item]
+                    : undefined
+                : undefined
+            );
+          if (flat) return;
           const blocks = Array.isArray(v) || typeof v === 'string' ? toRichText(v) : [];
           const store = richTextStore(state, tree, n, scope, reportId, inDef, blocks);
           blocks.forEach((block, i) => {
@@ -636,6 +653,8 @@ function readByDesign(state: ProjectState, owner: OwnerRef, nodeId: string, f: P
   const inst = tree && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
   const def =
     inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+  // A first-party section's code is read through its release's outline, as the walk reads it.
+  const design = def?.kind === 'code' ? (bundledOutline(state, def) ?? def) : def;
   // The property itself, and every property whose default follows it (through a conditional default, at any remove):
   // changing it changes what they show too.
   const props = new Set(f.itemId ? [] : [f.prop]);
@@ -665,7 +684,7 @@ function readByDesign(state: ProjectState, owner: OwnerRef, nodeId: string, f: P
           (ref.$prop !== f.prop || f.field === undefined || ref.field === undefined || ref.field === f.field))
     );
   };
-  return Object.values(def?.tree?.nodes ?? {}).some((n) => reads(n.when) || reads(n.unless));
+  return Object.values(design?.tree?.nodes ?? {}).some((n) => reads(n.when) || reads(n.unless));
 }
 
 /**
