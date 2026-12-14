@@ -103,7 +103,8 @@ import {
   asksToImportPosts,
   asksToOpenInEditor,
   asksToRestoreVersion,
-  asksToSaveVersion
+  asksToSaveVersion,
+  asksHowTo
 } from './editor-nav';
 import {
   addsTools,
@@ -2873,6 +2874,12 @@ export class Orchestrator extends ConversationStore {
     const gateText = withoutNoteFeedback(maskCode(userMsg.text));
     /** And the request a "Continue" carries on, read the same way. */
     const requestGate = request ? withoutNoteFeedback(maskCode(request)) : request;
+    /**
+     * A request that asks how or where to do something ("Hey, how do I import my old site from WordPress?", #5776), or a
+     * "continue" of one, is answered in words: it never moves the editor or the preview, nor opens Import, whoever asks
+     * for the tools.
+     */
+    const howToAsked = asksHowTo(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksHowTo(requestGate));
     /** A request typed into the chat that asks for a component (or a "continue" of one): a small site run is given the tool that builds one whole. */
     const componentAsked =
       !ask && (asksForComponent(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForComponent(requestGate)));
@@ -2922,9 +2929,9 @@ export class Orchestrator extends ConversationStore {
       switch (g) {
         case 'open_page':
         case 'editor_views':
-          return true;
+          return !howToAsked;
         case 'import_posts':
-          return !session.readOnly;
+          return !session.readOnly && !howToAsked;
         case 'versions':
           return !!session.versionsInfo && !!session.reviewVersion;
         case 'restore_version':
@@ -2985,7 +2992,7 @@ export class Orchestrator extends ConversationStore {
         case 'api_endpoints':
           return !!endpointHost;
         case 'preview':
-          return !run.delegation && !!runHost.controlPreview;
+          return !run.delegation && !!runHost.controlPreview && !howToAsked;
         case 'undo_redo':
           return !run.delegation && !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText);
         case 'performance':
@@ -3395,7 +3402,7 @@ export class Orchestrator extends ConversationStore {
       ? {}
       : // A "continue" carries on a request that may have stepped History already: it never steps it again.
         {
-          preview: !!runHost.controlPreview,
+          preview: !!runHost.controlPreview && !howToAsked,
           history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText),
           asked: { preview: asksForPreview(gateText) || asksToShowPage(gateText, session.state), history: asksForHistory(gateText) }
         };

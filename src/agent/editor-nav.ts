@@ -70,7 +70,7 @@ const importAsked = (text: string) =>
  * Whether a request asks to import content (IMPORT_POSTS) or to open Import, in any of its clauses ("add a button to
  * import a CSV, then open Import"): open_in_editor is offered with its view (#1964).
  */
-export const asksToImportPosts = (text: string): boolean => stepsOf(text).some(importAsked);
+export const asksToImportPosts = (text: string): boolean => !HOW_TO.test(text) && stepsOf(text).some(importAsked);
 /** Importing posts, or importing them again, in either order ("re-import my WordPress export", "a second Markdown import"). */
 const IMPORT_WORD = String.raw`\b(?:re-?)?import(?:s|ed|ing)?\b`;
 const POSTS_WORD = String.raw`(?:\b(?:posts?|blog|articles?|wordpress|markdown|wxr|wpress|exports?|folders?|sql|(?:database\s+)?dumps?)\b|\.wpress\b)`;
@@ -82,8 +82,33 @@ const ABOUT_IMPORT = new RegExp(String.raw`${IMPORT_WORD}[^.?!\n]{0,60}?${POSTS_
 export const asksAboutImportingPosts = (text: string): boolean => ABOUT_IMPORT.test(text);
 /** The site's API endpoints and the variables they read, named anywhere in a request that asks to be taken somewhere. */
 const ENDPOINT_PLACE = /\bapi\s+endpoints?\b|\benvironment\s+variables?\b|\benv\s+vars?\b|\.env\b/iu;
-/** A question about how to do something asks for directions, not to be taken there. */
-const HOW_TO = /^\s*(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b/iu;
+/**
+ * A greeting or polite lead-in before a question (#5776): "Hey,", "Hi there!", "Please,", "Quick question:", "OK so".
+ * Several may stand together ("Hi, quick question:").
+ */
+const LEAD_IN = String.raw`(?:(?:hey|hi|hiya|hello|howdy|yo|ok(?:ay)?|so|um+|well|sorry|excuse\s+me|thanks|thank\s+you|please|good\s+(?:morning|afternoon|evening|day)|(?:a\s+)?quick\s+question|question)(?:\s+(?:there|all|team|everyone))?(?:\s*[,!.:;\u2013\u2014-]+\s*|\s+))*`;
+/** A modal after "how" or "where": "how do I", "where can I". */
+const MODAL = String.raw`(?:do|does|can|would|should|could|might|will|may)`;
+/** Asking whoever answers. */
+const YOU = String.raw`(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?)?`;
+/** Asking to be told how ("could you tell me how I", "can you explain how you", "I was wondering how we"). */
+const TELL_ME = String.raw`${YOU}(?:(?:tell|remind)\s+me|explain(?:\s+to\s+me)?)\s+|i\s+(?:was\s+)?wonder(?:ing)?\s+|i['\u2019]?d\s+like\s+to\s+know\s+|do\s+you\s+know\s+`;
+/** Asking to be shown how to do it ("show me how to", "show me how I can"), never how something looks or where it is. */
+const SHOW_ME = String.raw`${YOU}show\s+me\s+`;
+/**
+ * A question about how or where to do something asks for directions, not to be taken there: "how do I import my posts",
+ * "where can I find Redirects", "how to import a CSV", after a greeting or a polite lead-in too (#5776), and asked to be
+ * told ("could you tell me how to import"). Being shown how something looks ("show me how the hero looks") is not one.
+ */
+const HOW_TO = new RegExp(
+  String.raw`^\s*${LEAD_IN}(?:(?:how|where)\s+${MODAL}\s+(?:i|we|you|one)\b|how\s+to\b|(?:${TELL_ME})(?:how|where)\s+(?:(?:${MODAL}\s+)?(?:i|we|you|one)\b|to\b)|(?:${SHOW_ME})(?:how|where)\s+(?:${MODAL}\s+(?:i|we|you|one)\b|(?:i|we|you|one)\s+${MODAL}\b|to\b))`,
+  'iu'
+);
+/**
+ * Whether a request asks how or where to do something (#5776): it is answered in words and opens nothing, a step after
+ * the question included ("How do I import my posts? Open Import."), as a request that starts with a question always has.
+ */
+export const asksHowTo = (text: string): boolean => HOW_TO.test(text);
 /** Words for a placed section, and for being brought to one ("scroll to the testimonials", "select the hero section"). */
 const SECTION_WORDS = /\bsections?\b/iu;
 const SECTION_VERBS = /\b(?:scroll|jump|skip)\s+(?:down\s+|up\s+|back\s+)?to\b|\b(?:select|highlight|focus\s+on|find)\b/iu;

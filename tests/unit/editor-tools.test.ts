@@ -1141,6 +1141,18 @@ describe('Chat switches the preview controls (#1405)', () => {
     expect(adapter.requests[0].system).toContain('call set_preview');
   });
 
+  it('never for a question about how to do something, after a greeting too (#5776)', async () => {
+    const session = await sessionFor();
+    const { adapter, run, editor } = runner(session, [
+      () => [call('c1', 'set_preview', { viewport: 'phone' })],
+      () => finish('Choose Phone in the toolbar.')
+    ]);
+    await run('Hey, how do I switch the preview to phone width?', { mode: 'ask' });
+    expect(adapter.requests[0].tools.map((t) => t.name)).not.toContain('set_preview');
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: false });
+    expect(editor.asked).toEqual([]);
+  });
+
   it('to Wide desktop by name (#4730)', async () => {
     const session = await sessionFor();
     const { adapter, run, editor } = runner(session, [

@@ -28,7 +28,7 @@ const { syncSource } = await import('../../src/main/sources/sync');
 const { createAgentSources } = await import('../../src/main/sources/agent');
 const { Orchestrator } = await import('@agent/orchestrator');
 const { executeTool, toolsForRun, asksToRemoveSource } = await import('@agent/tools');
-const { asksAboutImportingPosts, asksToImportPosts, asksToOpenInEditor } = await import('@agent/editor-nav');
+const { asksAboutImportingPosts, asksHowTo, asksToImportPosts, asksToOpenInEditor, asksToSaveVersion } = await import('@agent/editor-nav');
 const { findForbiddenShapes, toStrictSchema } = await import('@agent/strict-schema');
 const { sourceFingerprint } = await import('@shared/sources');
 import type { SyncHandle } from '../../src/main/sources/client';
@@ -1172,6 +1172,64 @@ describe('what a model is offered', () => {
     expect(asksToOpenInEditor('Open the source settings for Team')).toBe(true);
     expect(asksToOpenInEditor('How do I import posts from WordPress?')).toBe(false);
     expect(asksToOpenInEditor('Import this component package')).toBe(false);
+  });
+
+  it('reads a question about importing as one, after a greeting or a polite lead-in too (#5776)', () => {
+    for (const question of [
+      'Hey, how do I import my old site from WordPress?',
+      'How do I import my old site from WordPress?',
+      'Hi there! How can I import my WordPress posts?',
+      'Hello, where can I import my Markdown posts?',
+      'Where can I import a CSV of our team?',
+      'Could you tell me how to import my WordPress export?',
+      'Please explain how I import my blog posts from WordPress.',
+      'Quick question: how would I import my WordPress database dump?',
+      'Can you show me how to import my posts from WordPress?',
+      'How to import my WordPress posts?',
+      'Please, how do I import my WordPress posts?',
+      'Can you explain how to import WordPress posts?',
+      'How do I import from WordPress??',
+      'How do I import from WordPress? Thanks',
+      'How do I\nimport my WordPress posts?',
+      'Thanks, how do I import my old site from WordPress?',
+      'Could you tell me where I can import my WordPress posts?',
+      'Can you show me how I can import my WordPress posts?',
+      // A step after the question is still read as part of it, as before (#5776).
+      'How do I import my WordPress posts? Open Import.'
+    ]) {
+      expect(asksHowTo(question), question).toBe(true);
+      expect(asksToOpenInEditor(question), question).toBe(false);
+      expect(asksToImportPosts(question), question).toBe(false);
+      // A question about importing posts is still about importing: the run is told what importing again does (#2796).
+      if (!/CSV/.test(question)) expect(asksAboutImportingPosts(question), question).toBe(true);
+    }
+    // Asked for directly, or after a separate instruction, Import opens.
+    for (const request of [
+      'Open Import',
+      'Hey, open Import',
+      'Please import my posts from this WordPress export',
+      'Change the heading to Welcome, then open Import',
+      'Add a hero to the About page. Open Import.',
+      // Asking how something works, rather than how to do it, is no question about how to.
+      'Can you tell me how Import works, then open Import?'
+    ]) {
+      expect(asksHowTo(request), request).toBe(false);
+      expect(asksToOpenInEditor(request), request).toBe(true);
+      expect(asksToImportPosts(request), request).toBe(true);
+    }
+    // An edit that names importing is still an edit.
+    expect(asksToOpenInEditor('Add a button labelled Import')).toBe(false);
+    expect(asksToImportPosts('Add a button labelled Import')).toBe(false);
+    // Being shown how something looks is no question about how to.
+    for (const shown of [
+      'Show me how the hero looks on mobile',
+      'Please show me how we look on mobile',
+      'Well, show me where we put the testimonials section on the About page'
+    ])
+      expect(asksHowTo(shown), shown).toBe(false);
+    // Nor is the guard read past the question: a refusal after it asks for nothing, as before.
+    expect(asksToSaveVersion('How do I open the editor? Don’t save a version.')).toBe(false);
+    expect(asksToSaveVersion('Could you tell me how you save a version? Don’t save one.')).toBe(false);
   });
 
   it('offers open_in_editor its source and import views only when the request asks about a source or importing posts', async () => {

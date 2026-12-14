@@ -279,6 +279,56 @@ describe('tools a request asks for in any language (#2342)', () => {
     expect(offered(env.adapter, 2)).not.toContain('open_page');
     expect(menu(env.adapter, 2)).toContain('open_page');
   });
+
+  it('answers a question about how to import in words, after a greeting too, and opens Import only when asked to (#5776)', async () => {
+    const pageOpenings = (events: AiEvent[]) => events.filter((e) => e.kind === 'open-page');
+    for (const mode of ['ask', 'edit'] as const)
+      for (const question of ['Hey, how do I import my old site from WordPress?', 'Could you tell me how to import my WordPress posts?']) {
+        // Each group asked for on its own, and each tool called with what it takes.
+        const env = await setup([
+          () => [call('g1', 'request_tools', { groups: ['import_posts'] })],
+          () => [call('g2', 'request_tools', { groups: ['editor_views'] })],
+          () => [call('g3', 'request_tools', { groups: ['open_page'] })],
+          () => [call('x', 'open_in_editor', { view: 'import' })],
+          () => [call('p', 'open_page', { page: 'About' })],
+          () => finish('Choose Import in the Content panel.'),
+          // A "continue" of the question is read as the question.
+          () => [call('g4', 'request_tools', { groups: ['open_page'] })],
+          () => [call('y', 'open_in_editor', { view: 'import' })],
+          () => finish('Choose Import in the Content panel.')
+        ]);
+        const revision = env.session.revision;
+        await env.run(question, { mode });
+        const label = `${mode}: ${question}`;
+        // Nothing that moves the editor (its selection included) is offered, nor can the model ask for it.
+        for (const tool of ['open_in_editor', 'open_page']) expect(offered(env.adapter), label).not.toContain(tool);
+        for (const group of ['import_posts', 'editor_views', 'open_page', 'preview']) expect(menu(env.adapter), label).not.toContain(group);
+        for (const step of [1, 2, 3])
+          expect(lastResult(env.adapter, step), `${label} ${step}`).toMatchObject({
+            ok: false,
+            error: { message: expect.stringMatching(/is not offered/) }
+          });
+        for (const step of [4, 5]) expect(lastResult(env.adapter, step), `${label} ${step}`).toMatchObject({ ok: false });
+        // The question still learns what importing again does, and that it is answered rather than opened (#2796).
+        expect(env.adapter.requests[0].system, label).toMatch(/Asked how importing works, answer it/);
+        await env.run('Continue', { mode });
+        for (const group of ['import_posts', 'open_page']) expect(menu(env.adapter, 6), label).not.toContain(group);
+        expect(lastResult(env.adapter, 7), label).toMatchObject({ ok: false });
+        expect(lastResult(env.adapter, 8), label).toMatchObject({ ok: false });
+        expect(openings(env.events), label).toEqual([]);
+        expect(pageOpenings(env.events), label).toEqual([]);
+        expect(env.session.revision, label).toBe(revision);
+      }
+    // Asked directly, alone or after a separate instruction, Import opens for the author to choose the file.
+    for (const request of ['Open Import', 'Hey, open Import', 'Change nothing on the page, then open Import']) {
+      const env = await setup([() => [call('x', 'open_in_editor', { view: 'import' })], () => finish('Import is open.')]);
+      const revision = env.session.revision;
+      await env.run(request);
+      expect(lastResult(env.adapter, 1), request).toMatchObject({ ok: true });
+      expect(openings(env.events), request).toEqual([{ kind: 'import' }]);
+      expect(env.session.revision, request).toBe(revision);
+    }
+  });
 });
 
 describe('the tools a small model chooses for itself, in any language (#3863)', () => {
