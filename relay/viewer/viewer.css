@@ -652,6 +652,61 @@ label[for='name'] {
   padding: 0 14px;
 }
 
+/* Notes the guest was writing when a visit ended (#5823): their words, to copy or discard. */
+.unsent {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.notes .unsent {
+  margin: 0 0 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.unsent h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.unsent-list {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.unsent-item {
+  display: grid;
+  gap: 6px;
+}
+
+.unsent .hint {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.input.unsent-text {
+  height: auto;
+  min-height: 88px;
+  padding: 8px 10px;
+  resize: vertical;
+  font: inherit;
+}
+
+.unsent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.unsent-actions .btn {
+  height: 34px;
+  padding: 0 14px;
+}
+
 /* ---------- The live bar ---------- */
 
 .bar {
@@ -1084,9 +1139,15 @@ label[for='name'] {
 
   #join-button,
   .actions .btn,
+  .unsent-actions .btn,
   .notice .btn {
     height: 44px;
     font-size: 15px;
+  }
+
+  .input.unsent-text {
+    height: auto;
+    font-size: 16px;
   }
 
   .actions .btn {
@@ -1184,6 +1245,7 @@ label[for='name'] {
 
   #join-button,
   .actions .btn,
+  .unsent-actions .btn,
   .notice .btn,
   #copy-invite {
     height: 44px;

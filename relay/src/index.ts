@@ -702,6 +702,10 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
         <button type="submit" class="btn btn-primary btn-block" id="join-button">Ask to join</button>
         <p class="hint">No account or download needed. Not sure about this link? Check with the person who sent it.</p>
       </form>
+      <section class="unsent" id="unsent" aria-labelledby="unsent-title" hidden>
+        <h2 id="unsent-title" tabindex="-1">A note you were writing</h2>
+        <ul class="unsent-list" id="unsent-list"></ul>
+      </section>
       <p class="next" id="screen-next" hidden></p>
       <div class="actions" id="screen-actions" hidden><button type="button" class="btn btn-primary" id="screen-action" hidden></button><button type="button" class="btn" id="screen-cancel" hidden>Cancel request</button></div>
     </div>

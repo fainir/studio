@@ -100,7 +100,11 @@ const ui = {
   noteUnpin: /** @type {HTMLButtonElement} */ ($('note-unpin')),
   notesDone: /** @type {HTMLDetailsElement} */ ($('notes-done')),
   notesDoneSummary: $('notes-done-summary'),
-  noteDoneList: $('note-done-list')
+  noteDoneList: $('note-done-list'),
+  card: $('card'),
+  unsent: $('unsent'),
+  unsentTitle: $('unsent-title'),
+  unsentList: $('unsent-list')
 };
 
 /** How long the viewer keeps trying to take its place back after its socket drops: a little past the relay's grace. */
@@ -295,6 +299,21 @@ let noteBeganWidth = /** @type {number | undefined} */ (undefined);
  */
 let notePin = null;
 let noteSending = false;
+/** A note whose sending was never answered (#770): the host may have it, so it is never offered back as plainly unsent. */
+let noteUncertain = false;
+/** Counts the visits a note's send belongs to: an answer for a visit that has ended touches nothing of the next. */
+let noteVisit = 0;
+/**
+ * Notes the guest was writing when a visit ended (#5823): offered on the screen that follows, and in Notes if they are
+ * let in again, to copy or discard, and never sent. Each keeps the page it was for, as the frame last named it, and
+ * whether it was on its way (`uncertain`: the host may have it). One ending never replaces what an earlier one kept.
+ * @typedef {{ id: number; text: string; path: string | null; title: string | null; pinned: boolean; uncertain: boolean; copy: number }} Unsent
+ * @type {Unsent[]}
+ */
+let unsent = [];
+let unsentSeq = 0;
+/** The notes the list was last drawn for: it is drawn again only when they change, so a selection made in it stays. */
+let unsentDrawn = /** @type {Unsent[] | null} */ (null);
 /**
  * A new note's page is confirmed when Notes opens (#1497): the frame's bridge is asked where it is, since the page the
  * guest sees may be newer than its last word, and until it answers the note has no page and cannot be begun (a word
@@ -747,6 +766,7 @@ function scheduleReconnect() {
  * dropped, and no timer is left running. Safe to call more than once.
  */
 function endAccess() {
+  keepUnsent();
   grant++;
   queuedTicket = null;
   pastDeadline = false;
@@ -779,7 +799,11 @@ function endAccess() {
   guestNotes = true;
   setNotePath(null);
   notePin = null;
+  noteVisit++;
+  noteSending = false;
+  noteUncertain = false;
   ui.noteText.value = '';
+  ui.noteError.hidden = true;
   ui.noteList.replaceChildren();
   ui.noteDoneList.replaceChildren();
   ui.notesDone.hidden = true;
@@ -1486,6 +1510,7 @@ function render() {
   if (!inRoom) ui.hostNote.hidden = true;
   if (inRoom) renderRoom();
   else renderScreen();
+  renderUnsent();
   renderTitle();
   if (over) {
     const [state, word] = OVER[phase] ?? ['ended', 'Ended'];
@@ -2111,14 +2136,18 @@ async function sendNote() {
   const pin = notePin?.path === page ? notePin : null;
   // The width of the layout the note is about: where the guest picked its element, else where the note was begun.
   const width = pin ? pin.width : (noteBeganWidth ?? noteWidth());
+  const visit = noteVisit;
   const answer = await callHost('notes.add', [
     { text, previewPath: page, ...(pin ? { target: pin.target } : {}), ...(width ? { viewportWidth: width } : {}) }
   ]);
+  // The visit ended while the note was on its way: it is kept on the screen that followed, and this answer is no news.
+  if (visit !== noteVisit) return;
   noteSending = false;
   if (answer.ok) {
     ui.noteText.value = '';
     setNotePath(null);
     notePin = null;
+    noteUncertain = false;
     announce('Note sent to the host.');
     void loadNotes();
   } else {
@@ -2127,9 +2156,132 @@ async function sendNote() {
       ? `${answer.message} Your note may have been sent: look at the notes before sending it again.`
       : answer.message;
     ui.noteError.hidden = false;
-    if (answer.lost) void loadNotes();
+    if (answer.lost) {
+      noteUncertain = true;
+      void loadNotes();
+    }
   }
   renderNotes();
+}
+
+// ---------------------------------------------------------------------------
+// A note left unsent (#5823)
+
+/** Keep the note being written as the visit ends, with the page it was for, before the composer is emptied. */
+function keepUnsent() {
+  const text = ui.noteText.value;
+  if (!text.trim()) return;
+  const path = notePage();
+  unsent = [
+    ...unsent,
+    {
+      id: ++unsentSeq,
+      text,
+      path,
+      title: path ? (pageTitles.get(pageKey(path)) ?? null) : null,
+      pinned: !!notePin,
+      uncertain: noteSending || noteUncertain,
+      copy: 0
+    }
+  ];
+}
+
+/**
+ * The kept notes, where the guest is: on the screen they were left on, above what to do next, or in Notes once they
+ * are let in again, apart from the note being written, so it is never taken for that note's page or pin.
+ */
+function renderUnsent() {
+  ui.unsent.hidden = unsent.length === 0;
+  const inRoom = phase === 'admitted';
+  if (inRoom && ui.unsent.parentElement !== ui.notes) ui.notes.insertBefore(ui.unsent, ui.noteForm);
+  if (!inRoom && ui.unsent.parentElement !== ui.card) ui.card.insertBefore(ui.unsent, ui.next);
+  if (unsentDrawn === unsent) return;
+  unsentDrawn = unsent;
+  ui.unsentTitle.textContent = unsent.length > 1 ? 'Notes you were writing' : 'A note you were writing';
+  ui.unsentList.replaceChildren(...unsent.map(unsentItem));
+}
+
+/** One kept note: whether it reached the host, the page it was for, its words to select, and Copy text and Discard. */
+function unsentItem(/** @type {Unsent} */ kept) {
+  const li = document.createElement('li');
+  li.className = 'unsent-item';
+  li.dataset.unsentId = String(kept.id);
+  const why = document.createElement('p');
+  why.className = 'hint unsent-why';
+  why.id = `unsent-why-${kept.id}`;
+  why.textContent = kept.uncertain
+    ? 'Not confirmed: it was on its way, so the host may have it. Copy it to keep it.'
+    : 'Not sent. Copy it to keep it.';
+  const described = [why.id];
+  li.append(why);
+  if (kept.path) {
+    const where = document.createElement('p');
+    where.className = 'hint unsent-where';
+    where.id = `unsent-where-${kept.id}`;
+    const page = kept.title && kept.title !== kept.path ? `${kept.title} (${kept.path})` : kept.path;
+    where.textContent = `Written on the page ${page}${kept.pinned ? ', pinned to part of it' : ''}.`;
+    described.push(where.id);
+    li.append(where);
+  }
+  const text = document.createElement('textarea');
+  text.className = 'input unsent-text';
+  text.rows = 4;
+  text.readOnly = true;
+  text.value = kept.text;
+  text.setAttribute('aria-label', 'Note');
+  text.setAttribute('aria-describedby', described.join(' '));
+  const actions = document.createElement('div');
+  actions.className = 'unsent-actions';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'btn btn-primary unsent-copy';
+  copy.textContent = 'Copy text';
+  const discard = document.createElement('button');
+  discard.type = 'button';
+  discard.className = 'btn btn-ghost unsent-discard';
+  discard.textContent = 'Discard';
+  const status = document.createElement('span');
+  status.className = 'hint unsent-status';
+  actions.append(copy, discard, status);
+  li.append(text, actions);
+  copy.addEventListener('click', () => void copyUnsent(kept));
+  discard.addEventListener('click', () => discardUnsent(kept));
+  return li;
+}
+
+/** Copy a kept note's words; a clipboard that refuses leaves them selected in its field, to copy by hand. */
+async function copyUnsent(/** @type {Unsent} */ kept) {
+  const at = ++kept.copy;
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(kept.text);
+    copied = true;
+  } catch {
+    // No clipboard here, or it refused.
+  }
+  // Discarded meanwhile, or copied again: this answer is no news.
+  if (at !== kept.copy || !unsent.includes(kept)) return;
+  // The list may have been drawn again meanwhile (another note discarded): the answer goes to the note's row as it is now.
+  const row = [...ui.unsentList.children].find((li) => li instanceof HTMLElement && li.dataset.unsentId === String(kept.id));
+  const field = row?.querySelector('.unsent-text');
+  const status = row?.querySelector('.unsent-status');
+  if (!(field instanceof HTMLTextAreaElement) || !status) return;
+  status.textContent = copied ? 'Copied.' : 'Could not copy. The note is selected, to copy yourself.';
+  announce(copied ? 'Note copied.' : 'The note could not be copied. It is selected, to copy yourself.');
+  if (!copied) {
+    field.focus({ preventScroll: true });
+    field.select();
+  }
+}
+
+/** Let a kept note go; focus stays with what is left: the other kept notes, Notes, or the screen. */
+function discardUnsent(/** @type {Unsent} */ kept) {
+  unsent = unsent.filter((u) => u !== kept);
+  announce('Note discarded.');
+  renderUnsent();
+  if (unsent.length) ui.unsentTitle.focus({ preventScroll: true });
+  else if (phase === 'admitted') ui.notesTitle.focus({ preventScroll: true });
+  else focusView();
 }
 
 // ---------------------------------------------------------------------------
@@ -2267,6 +2419,7 @@ ui.noteText.addEventListener('input', () => {
   // The note is pinned to the page shown when writing began, even if the frame follows the host elsewhere meanwhile;
   // begun before the frame confirmed its page, it is pinned when it does.
   setNotePath(notePin ? notePin.path : ui.noteText.value.trim() ? notePage() : null);
+  if (!ui.noteText.value.trim()) noteUncertain = false;
   if (!ui.noteError.hidden) ui.noteError.hidden = true;
   renderNotes();
 });
