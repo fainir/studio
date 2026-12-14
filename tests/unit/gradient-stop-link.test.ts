@@ -31,4 +31,17 @@ describe('gradient stops: a site colour at an opacity', () => {
     expect(chosenAlpha(Number.NaN)).toBe(1);
     expect(linkAt('var(--so-color-ink)', chosenAlpha(0))).toBe('var(--so-color-ink)');
   });
+
+  it('mixes a see-through site colour at what the stop shows over what the colour has, so choosing it again keeps it', () => {
+    // A colour at 50% chosen for a stop showing at 25%: mixed at half, and shown at 25% again.
+    expect(chosenAlpha(0.25, 0.5)).toBe(0.5);
+    // Chosen again for the stop it made (25% shown, the colour at 50%), it stays at half rather than halving again.
+    expect(chosenAlpha(0.5 * 0.5, 0.5)).toBe(0.5);
+    // An opaque stop, or one already as see-through as the colour, takes the colour whole.
+    expect(chosenAlpha(1, 0.5)).toBe(1);
+    expect(chosenAlpha(0.5, 0.5)).toBe(1);
+    // A colour whose opacity can't be read counts as opaque; a wholly clear one is taken whole.
+    expect(chosenAlpha(0.4, undefined)).toBe(0.4);
+    expect(chosenAlpha(0.4, 0)).toBe(1);
+  });
 });

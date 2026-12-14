@@ -780,10 +780,11 @@ export function GradientEditor({
       heading="Use a site color for this stop"
       compact={inline}
       chosen={linked?.id ?? null}
-      // A site colour taken for a see-through stop keeps the stop's opacity, and follows the colour (#5952); a wholly
+      // A site colour taken for a see-through stop keeps the stop's opacity, and follows the colour (#5952): mixed at
+      // what the stop shows over what the colour has, so choosing the same colour again leaves it as it is. A wholly
       // clear stop takes it whole, or choosing it would change nothing.
       onChoose={(v, p) => {
-        const a = chosenAlpha(stop0 ? resolveCssColor(paintOf(stop0.color))?.a : undefined);
+        const a = chosenAlpha(stop0 ? resolveCssColor(paintOf(stop0.color))?.a : undefined, resolveCssColor(paintOf(v))?.a);
         save(withStop(g, chosen, { color: p.ref ? linkAt(p.ref, a) : v }));
       }}
     />

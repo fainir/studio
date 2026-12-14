@@ -215,6 +215,21 @@ describe.skipIf(!browserInstalled)('colour and gradient layers over a picture in
     await page.context().close();
   });
 
+  it('names each layer’s line by its kind and what it holds, two of a kind told apart by their place', async () => {
+    const { page, errors } = await open({ layers: [paintLayer(DARKEN), paintLayer('rgba(0, 0, 0, 0.65)'), HERO] });
+    const lines = page.locator('[data-layer-open]');
+    expect(await Promise.all((await lines.all()).map((line) => line.getAttribute('aria-label')))).toEqual([
+      `Color 1, ${DARKEN}`,
+      'Color 2, rgba(0, 0, 0, 0.65)',
+      'Picture, hero'
+    ]);
+    // Each opens its own settings, named the same way.
+    await page.getByRole('button', { name: 'Color 2, rgba(0, 0, 0, 0.65)', exact: true }).click();
+    await page.getByRole('group', { name: 'Background layers: Color 2', exact: true }).waitFor();
+    expect(errors).toEqual([]);
+    await page.context().close();
+  });
+
   it('offers the fade that follows the page background, painted with the site’s colour in the panel', async () => {
     const { page, errors } = await open({ layers: [HERO] });
     // A new colour layer goes on top of the picture.

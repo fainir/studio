@@ -928,7 +928,8 @@ export function BackgroundImageControl({
   const named = (l: BackgroundLayer, i: number) => {
     const type = typeof l?.type === 'string' && Object.hasOwn(TYPE_NAMES, l.type) ? l.type : null;
     const kind = type ? TYPE_NAMES[type] : 'Unknown layer';
-    return { type, kind, name: `${label}: ${layers.filter((x) => x?.type === l?.type).length > 1 ? `${kind} ${i + 1}` : kind}` };
+    const which = layers.filter((x) => x?.type === l?.type).length > 1 ? `${kind} ${i + 1}` : kind;
+    return { type, kind, which, name: `${label}: ${which}` };
   };
   // The layer whose settings show: one a picture is being chosen for, else the one open.
   const detailKey = typeof choosing === 'number' ? choosing : openKey;
@@ -957,7 +958,7 @@ export function BackgroundImageControl({
           {layers.map((l, i) => {
             const key = keys.current[i];
             const problem = backgroundLayerError(l, isScrim);
-            const { kind, name } = named(l, i);
+            const { kind, which, name } = named(l, i);
             const isOpen = key === detailKey;
             const lineKind = choosing === key ? 'Picture' : kind;
             const lineSummary = problem ? 'Can’t be shown' : choosing === key ? 'Choose one' : summary(l);
@@ -970,8 +971,9 @@ export function BackgroundImageControl({
                     aria-expanded={isOpen}
                     aria-controls={isOpen ? `${id}-body` : undefined}
                     // Named in so many words: its kind and summary are two lines, and a name read from them would
-                    // take a space between them before the comma ("Gradient , Linear").
-                    aria-label={`${lineKind}, ${lineSummary}`}
+                    // take a space between them before the comma ("Gradient , Linear"). Two of a kind are told apart by
+                    // their place, as their Move and Remove buttons are.
+                    aria-label={`${choosing === key ? 'Picture' : which}, ${lineSummary}`}
                     data-layer-open
                     onClick={() => {
                       open(isOpen ? null : key);
