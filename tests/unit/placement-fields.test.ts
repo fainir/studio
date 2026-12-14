@@ -397,6 +397,109 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
     expect(page().rootIds.map((id) => (page().nodes[id] as InstanceNode).anchor)).toEqual(['contact']);
   });
 
+  it('keeps the links to sections that trade anchors on the sections they chose (#6023)', async () => {
+    const s = createStarterState('business', 'Test', false);
+    const { host, state } = hostFor(s, { kind: 'site' });
+    const two = [{ componentId: 'features.grid' }, { componentId: 'cta.banner' }];
+    const placements = (a: string, b: string) => [
+      { index: 0, anchor: a },
+      { index: 1, anchor: b }
+    ];
+    expect((await upsert(host, { slug: 'plans', sections: two, placements: placements('pricing', 'contact') }, 'c1')).ok).toBe(true);
+    const plans = pageAt(state(), '/plans/')!.id;
+    const hero = Object.values(state().pages[s.site.homePageId].nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && state().components[n.definitionId]?.componentId === 'hero.split'
+    )!.id;
+    const link = (prop: string) => placed(state(), s.site.homePageId, hero).props[prop];
+    await host.apply(
+      [
+        {
+          type: 'instance.setProp',
+          owner: home(s),
+          nodeId: hero,
+          prop: 'primaryLink',
+          value: { type: 'page', target: plans, anchor: 'pricing' }
+        },
+        {
+          type: 'instance.setProp',
+          owner: home(s),
+          nodeId: hero,
+          prop: 'secondaryLink',
+          value: { type: 'page', target: plans, anchor: 'contact' }
+        }
+      ],
+      0,
+      'Links',
+      'k'
+    );
+    expect((await upsert(host, { slug: 'plans', sections: two, placements: placements('contact', 'pricing') }, 'c2')).ok).toBe(true);
+    // The grid is #contact now and the banner #pricing: each link still goes to the section it chose.
+    expect(link('primaryLink')).toEqual({ type: 'page', target: plans, anchor: 'contact' });
+    expect(link('secondaryLink')).toEqual({ type: 'page', target: plans, anchor: 'pricing' });
+    // Clearing one that a link goes to is refused, by its field.
+    const cleared = await upsert(host, { slug: 'plans', sections: two, placements: placements('', 'pricing') }, 'c3');
+    expect(fieldsOf(cleared)).toEqual(['placements[0].anchor']);
+    expect(JSON.stringify(cleared.content)).toContain('before clearing the anchor');
+  });
+
+  it('keeps a list item’s unsent link on its section through a swap, and clears an anchor whose last link the call moves (#6023)', async () => {
+    const s = createStarterState('business', 'Test', false);
+    const { host, state } = hostFor(s, { kind: 'site' });
+    const two = (grid: Record<string, unknown> = {}, banner: Record<string, unknown> = {}) => [
+      { componentId: 'features.grid', props: grid },
+      { componentId: 'cta.banner', props: banner }
+    ];
+    const placements = (a: string, b: string) => [
+      { index: 0, anchor: a },
+      { index: 1, anchor: b }
+    ];
+    expect((await upsert(host, { slug: 'plans', sections: two(), placements: placements('pricing', 'contact') }, 'c1')).ok).toBe(true);
+    const plans = pageAt(state(), '/plans/')!;
+    const [grid, banner] = plans.rootIds;
+    const page: OwnerRef = { kind: 'page', id: plans.id };
+    const items = () => placed(state(), plans.id, grid).props.items as Array<{ id: string; description?: string; link?: unknown }>;
+    await host.apply(
+      [
+        { type: 'instance.setProp', owner: page, nodeId: banner, prop: 'primaryLink', value: { type: 'anchor', target: 'pricing' } },
+        {
+          type: 'instance.setProp',
+          owner: page,
+          nodeId: grid,
+          prop: 'items',
+          value: items().map((it, i) => (i === 0 ? { ...it, link: { type: 'anchor', target: 'contact' } } : it))
+        }
+      ],
+      0,
+      'Links',
+      'k'
+    );
+    const first = items()[0].id;
+    // The swap edits the first card's words by its ID and leaves its link out: the link still goes to the banner.
+    const swapped = await upsert(
+      host,
+      {
+        slug: 'plans',
+        sections: two({ items: [{ id: first, description: 'Plans for everyone' }] }),
+        placements: placements('contact', 'pricing')
+      },
+      'c2'
+    );
+    expect(swapped.ok).toBe(true);
+    expect(placed(state(), plans.id, grid).anchor).toBe('contact');
+    expect(placed(state(), plans.id, banner).anchor).toBe('pricing');
+    expect(items()[0]).toMatchObject({ description: 'Plans for everyone', link: { type: 'anchor', target: 'pricing' } });
+    expect(placed(state(), plans.id, banner).props.primaryLink).toEqual({ type: 'anchor', target: 'contact' });
+    // The card's link was the banner's last: sent elsewhere in the same call, the banner's anchor clears.
+    const cleared = await upsert(
+      host,
+      { slug: 'plans', sections: two({ items: [{ id: first, link: '/plans/' }] }), placements: placements('contact', '') },
+      'c3'
+    );
+    expect(cleared.ok).toBe(true);
+    expect(placed(state(), plans.id, banner).anchor).toBeUndefined();
+    expect(JSON.stringify(state().pages[plans.id])).not.toContain('so-moving');
+  });
+
   it('refuses an anchor on a section whose code places none, by its field', async () => {
     const s = createStarterState('business', 'Test', false);
     const heroDef = heroWithoutAnchor(s);

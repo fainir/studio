@@ -37,7 +37,8 @@ import { FORM_SERVICES, NEWSLETTER_PROVIDERS, PLACEHOLDER_NAME, TURNSTILE_PROP, 
 import { applyOperation } from '@pipeline/apply';
 import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
-import { displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
+import { anchorCapable, anchorsInUse, displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
+import { sectionLinkShape, sectionLinkUses } from '@engine/page-links';
 import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
 import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
@@ -1610,14 +1611,66 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     section
   });
   // An anchor a kept section gives up is let go before any section takes one, so sections can trade theirs in one call.
+  // It goes to a name of its own on the way, so the links to it follow the section rather than the one that takes its
+  // anchor (#6023), and takes its new anchor, or is cleared, once every section's own values are written: a link
+  // this call points elsewhere no longer holds a clear back, and one it writes to the new anchor stays there.
+  /** The anchors kept sections are giving up, each with the name it holds on the way. */
+  const moving = new Map<string, string>();
+  /** Each such section's own anchor write, made last. */
+  const settling: Array<{ op: EditOperation; at: { field: string; section: number } | null }> = [];
+  const wantedAnchors = new Set(
+    good.flatMap((c) =>
+      c.content.flatMap((op) => (op.type === 'node.setContent' && op.field === 'anchor' ? [String(op.value ?? '').replace(/^#/, '')] : []))
+    )
+  );
+  const free = (id: string) =>
+    !wantedAnchors.has(id) && !anchorsInUse(scratch, owner).has(id) && !sectionLinkUses(scratch, null, id).length;
+  const anchorOp = (c: (typeof good)[number]) =>
+    c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as
+      Extract<EditOperation, { type: 'node.setContent' }> | undefined;
+  const wantedAt = (c: (typeof good)[number]) => String(anchorOp(c)?.value ?? '').replace(/^#/, '');
   good.forEach((c, i) => {
     if (locked(c.nodeId)) return;
     const held = updates.get(i)?.anchor;
-    const next = c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as
-      Extract<EditOperation, { type: 'node.setContent' }> | undefined;
-    if (held && next && String(next.value ?? '').replace(/^#/, '') !== held)
-      push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: '' }, contentAt(next, i));
+    const next = anchorOp(c);
+    const wanted = wantedAt(c);
+    if (!held || !next || wanted === held) return;
+    const at = contentAt(next, i);
+    // Only an anchor another section takes is let go early; one that is simply cleared waits for the rest.
+    const taken = good.some((o, j) => j !== i && wantedAt(o) === held);
+    if (!wanted && !taken) {
+      settling.push({ op: next, at });
+      return;
+    }
+    // A section whose code no longer places its anchor can still drop it, but holds no other on the way.
+    const def = c.node ? scratch.components[c.node.definitionId] : undefined;
+    if (!wanted && !anchorCapable(scratch, def)) {
+      push(next, at);
+      settling.push({ op: next, at: null });
+      return;
+    }
+    let temporary = `so-moving-${newId('a')}`;
+    while (!free(temporary)) temporary = `so-moving-${newId('a')}`;
+    moving.set(held, temporary);
+    wantedAnchors.add(temporary);
+    push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: temporary }, at);
+    settling.push({ op: next, at });
   });
+  /** A section's own values, without the anchor write `settling` makes last. */
+  const ownContent = (c: (typeof good)[number]) => c.content.filter((op) => !settling.some((s) => s.op === op));
+  /**
+   * The fields a list write keeps from what an item held (withStoredFields) were read before the anchors moved: a
+   * link there to an anchor on its way goes there too, so it follows its section to its new anchor.
+   */
+  const followMoving = (value: unknown): void => {
+    if (Array.isArray(value)) return value.forEach(followMoving);
+    if (!value || typeof value !== 'object') return;
+    const link = value as Partial<LinkValue>;
+    const via = (a: unknown) => (typeof a === 'string' && sectionLinkShape(value) ? moving.get(a.replace(/^#/, '')) : undefined);
+    if (link.type === 'anchor' && typeof link.target === 'string' && via(link.target)) link.target = via(link.target)!;
+    else if (link.type === 'page' && link.target === pageId && via(link.anchor)) link.anchor = via(link.anchor)!;
+    Object.values(value).forEach(followMoving);
+  };
   // Places this call gives a value of its own. A link still waiting there is replaced by that value, never
   // filled later; an item field left out keeps its waiting link.
   const written = new Set<string>();
@@ -1644,6 +1697,9 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
         const def = scratch.components[node.definitionId];
         merged.ids.forEach((id, i) => {
           if (!id) return;
+          if (moving.size)
+            for (const [f, kept] of Object.entries(merged.items[i] as object))
+              if (f !== 'id' && !Object.hasOwn(value[i] as object, f)) followMoving(kept);
           for (const f of Object.keys(value[i] as object)) if (f !== 'id') written.add(slotKey(node.id, prop, id, f));
           // An item whose visible email or phone changes carries the link that opened it, as an edit to it would.
           for (const link of followStoredLinks(
@@ -1756,10 +1812,12 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       if (slot.section === undefined) return;
       const c = good[slot.section];
       update(c, c.node!, { field: c.path, section: slot.section });
-      for (const op of c.content) push(op, contentAt(op, slot.section));
+      for (const op of ownContent(c)) push(op, contentAt(op, slot.section));
       fillSlots(c, slot.section);
     });
   }
+  // Written above already when `at` is null.
+  for (const { op, at } of settling) if (at) push(op, at);
 
   // Everything compiled so far, on a draft: an engine error is reported against the section or block that made it.
   // Validate the full candidate page.update on a separate probe so pruning cannot leave side effects (such as header

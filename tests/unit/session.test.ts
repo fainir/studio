@@ -1221,6 +1221,46 @@ describe('section links', () => {
     expect(missing()).toEqual([]);
   });
 
+  it('renames a linked section’s anchor and its links as one step, and undoes and redoes them together (#6023)', async () => {
+    const { s } = await make(startWithCards(1, (st) => Object.values(st.pages).find((p) => p.route === '/contact/')!.id).start);
+    const contact = s.state.site.pageOrder.map((id) => s.state.pages[id]).find((p) => p.route === '/contact/')!;
+    const details = contact.rootIds[1];
+    const header = s.state.site.shell.header.rootIds[0];
+    const page = { kind: 'page' as const, id: contact.id };
+    const anchor = () => s.state.pages[contact.id].nodes[details].anchor;
+    const cta = () => (s.state.site.shell.header.nodes[header] as { props: Record<string, unknown> }).props.ctaLink;
+    const pick = await s.apply(
+      {
+        operations: [
+          { type: 'node.setContent', owner: page, nodeId: details, field: 'anchor', value: 'get-in-touch' },
+          {
+            type: 'instance.setProp',
+            owner: { kind: 'shell', id: 'header' },
+            nodeId: header,
+            prop: 'ctaLink',
+            value: { type: 'page', target: contact.id, anchor: 'get-in-touch' }
+          }
+        ]
+      },
+      { label: 'Edit Action link' }
+    );
+    expect(pick.ok).toBe(true);
+    const renamed = await s.apply(
+      { operations: [{ type: 'node.setContent', owner: page, nodeId: details, field: 'anchor', value: 'talk' }] },
+      { label: 'Set anchor' }
+    );
+    expect(renamed.ok).toBe(true);
+    expect(anchor()).toBe('talk');
+    expect(cta()).toEqual({ type: 'page', target: contact.id, anchor: 'talk' });
+    expect(s.diagnostics().filter((d) => d.code === 'LINK_SECTION_MISSING')).toEqual([]);
+    await s.undo();
+    expect(anchor()).toBe('get-in-touch');
+    expect(cta()).toEqual({ type: 'page', target: contact.id, anchor: 'get-in-touch' });
+    await s.redo();
+    expect(anchor()).toBe('talk');
+    expect(cta()).toEqual({ type: 'page', target: contact.id, anchor: 'talk' });
+  });
+
   it('refuses a section pick planned against an older revision', async () => {
     const { s } = await make();
     const contact = s.state.site.pageOrder.map((id) => s.state.pages[id]).find((p) => p.route === '/contact/')!;

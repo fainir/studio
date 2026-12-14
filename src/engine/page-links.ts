@@ -17,6 +17,8 @@ export interface PageLinkUse {
   where: string;
   /** The link's text, its paired label, its list item's title, or else the name of the field that holds it. */
   label: string;
+  /** For a link held in a tree (a page, the header or footer, a design or a layout): the node that holds it. */
+  nodeId?: string;
   /**
    * For a card in a page list (a list item that stands for this page): the list that holds it. Deleting the page
    * takes the card out of that list rather than pointing it at another page.
@@ -74,20 +76,63 @@ export function settleAuthorLinks(state: ProjectState, authorId: string): void {
 }
 
 function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', target: string | ReadonlySet<string>): PageLinkUse[] {
+  const ids = typeof target === 'string' ? new Set([target]) : target;
+  return storedLinks(state, (v) => v.type === kind && ids.has(v.target), {
+    // Links on the page or entries themselves go with them.
+    skipPage: kind === 'page' && typeof target === 'string' ? target : undefined,
+    skipEntries: kind === 'entry' ? ids : undefined,
+    cards: kind === 'page'
+  });
+}
+
+/** An anchor ID as links store it: without its "#". */
+const fragment = (v: unknown) => (typeof v === 'string' ? v.replace(/^#/, '') : '');
+
+/**
+ * Every stored link that names the anchor `anchor` (#6023): "on this page" links to it from anywhere, and links to
+ * `pageId` with it as their section, the page's own included. Which of them reach the section that holds it is
+ * for the caller to say, by where each one is held.
+ */
+export function sectionLinkUses(state: ProjectState, pageId: string | null, anchor: string): PageLinkUse[] {
+  return storedLinks(
+    state,
+    (v) =>
+      sectionLinkShape(v) &&
+      ((v.type === 'anchor' && fragment(v.target) === anchor) ||
+        (v.type === 'page' && (pageId === null || v.target === pageId) && fragment(v.anchor) === anchor)),
+    { nodes: true }
+  );
+}
+
+/** All a link to a section holds: a value with anything else in it is a component's own data that only looks like one. */
+const SECTION_LINK_KEYS = new Set(['type', 'target', 'anchor', 'newTab']);
+export const sectionLinkShape = (v: object) => Object.keys(v).every((k) => SECTION_LINK_KEYS.has(k));
+
+/**
+ * Every stored value `match` takes for a link, from anywhere in the project. `skipPage` and `skipEntries` leave out
+ * the links those hold; `cards` names a page list's card by the page it stands for, so it can go with that page;
+ * `nodes` names the node that holds each link in a tree.
+ */
+function storedLinks(
+  state: ProjectState,
+  match: (v: LinkValue) => boolean,
+  opts: { skipPage?: string; skipEntries?: ReadonlySet<string>; cards?: boolean; nodes?: boolean }
+): PageLinkUse[] {
   const out: PageLinkUse[] = [];
   const seen = new Set<object>();
-  const ids = typeof target === 'string' ? new Set([target]) : target;
-  const pageId = kind === 'page' && typeof target === 'string' ? target : undefined;
+  const pageId = opts.skipPage;
   const isTarget = (v: unknown): v is LinkValue =>
     !!v &&
     typeof v === 'object' &&
-    (v as LinkValue).type === kind &&
+    typeof (v as LinkValue).type === 'string' &&
     typeof (v as LinkValue).target === 'string' &&
-    ids.has((v as LinkValue).target);
+    match(v as LinkValue);
+  /** The node of a tree whose links are being read, for each link to name its holder by. */
+  let holder: string | undefined;
   const add = (link: LinkValue, owner: LinkHolder, where: string, label: string, card?: PageLinkUse['card']) => {
     if (seen.has(link)) return;
     seen.add(link);
-    out.push(card ? { link, owner, where, label, card } : { link, owner, where, label });
+    out.push({ link, owner, where, label, ...(card ? { card } : {}), ...(opts.nodes && holder !== undefined ? { nodeId: holder } : {}) });
   };
   /** Leave out every link to the page inside a value (a card that goes with the page). */
   const skip = (x: unknown) => {
@@ -141,7 +186,7 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
         const shown = effectiveItem(state, schema, item);
         const title = text(shown[schema.titleField ?? 'label']) || schema.itemLabel || name;
         const teaser = schema.pageTeaser;
-        if (teaser && kind === 'page' && isTarget(item[teaser.link])) {
+        if (teaser && opts.cards && isTarget(item[teaser.link])) {
           add(item[teaser.link] as LinkValue, owner, where, title, { items: value as unknown[], item });
           // Any other link to the page inside that card goes with the card: it needs nowhere else to point.
           skip(item);
@@ -159,6 +204,7 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
   for (const { owner, tree, label: where } of allTrees(state)) {
     if (owner.kind === 'page' && owner.id === pageId) continue;
     for (const n of Object.values(tree.nodes)) {
+      holder = n.id;
       if (n.kind === 'link' && isTarget(n.link)) add(n.link, owner, where, text(n.label) || n.name || 'Button');
       if (n.kind === 'instance') {
         const def = state.components[n.definitionId];
@@ -167,6 +213,7 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
       collect(n, owner, where, n.name ?? 'Link');
     }
   }
+  holder = undefined;
   for (const def of Object.values(state.components)) {
     const owner: OwnerRef = { kind: 'component', id: def.id };
     const where = `${def.name} (default)`;
@@ -189,7 +236,7 @@ function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', ta
           collect(cell.default, { kind: 'template', id: c.settings.id }, where, `${f.label} › ${cell.label || key}`);
     }
     for (const e of Object.values(c.entries)) {
-      if (kind === 'entry' && ids.has(e.id)) continue;
+      if (opts.skipEntries?.has(e.id)) continue;
       const owner: LinkHolder = { kind: 'entry', id: e.id, collectionId: c.settings.id };
       const where = `${typeof e.title === 'string' ? e.title : e.id} (${c.settings.name})`;
       collect(e.body, owner, where, 'Entry text');
