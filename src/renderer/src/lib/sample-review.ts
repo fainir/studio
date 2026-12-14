@@ -217,7 +217,8 @@ export interface SampleItem {
   what: string;
   /** The words, or the photo's name, it still shows; empty for nothing to quote. */
   words: string;
-  photo: boolean;
+  /** For a sample photo, its ID in the library; null for words. */
+  photo: string | null;
 }
 
 /** A section of a page (its top-level element, as Layers names it), or a page's own settings, with its sample content. */
@@ -234,11 +235,27 @@ export interface SampleArea {
   kind: 'page' | 'header' | 'footer' | 'other' | 'site';
   /** "Home page", "Shared footer", "Site settings". */
   name: string;
+  /** A page's address, where another place has the same name: what tells the two apart. */
+  where?: string;
   sections: SampleSection[];
   count: number;
 }
 
 const TREE_OWNERS = new Set(['page', 'shell', 'template', 'archive']);
+
+/**
+ * A name Layers gives a placement ("Process steps “What happens after you get in touch”"): its kind, and the words that
+ * tell it apart, or null when one of `words` already says them (in full, or as the name cuts them short), so they are
+ * read once.
+ */
+export function splitQuotedName(name: string, words: readonly string[]): { kind: string; words: string | null } {
+  const m = /^(.*?)\s*“(.*)”$/.exec(name);
+  if (!m) return { kind: name, words: null };
+  const quoted = m[2];
+  const stem = quoted.replace(/…$/, '');
+  const said = words.some((w) => w === quoted || (stem !== quoted && w.startsWith(stem)));
+  return { kind: m[1], words: said ? null : quoted };
+}
 
 /**
  * The sample content Project health lists (isSampleFinding), by where it is on the website, in the site's order: each
@@ -291,7 +308,7 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
               : kind === 'other'
                 ? 3e5 + seen
                 : 4e5;
-      built = { area: { key, kind, name, sections: [], count: 0 }, rank, sections: new Map() };
+      built = { area: { key, kind, name, ...(page ? { where: page.route } : {}), sections: [], count: 0 }, rank, sections: new Map() };
       areas.set(key, built);
     }
     // The section: the element at the top of the page that holds it.
@@ -309,8 +326,11 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
         sRank = tree.rootIds.indexOf(sKey);
         if (sRank < 0) sRank = 1e5;
         // A placement inside the section names itself first: its fields' names are its own.
-        if (d.sample && samplePlace(d)?.kind === 'prop' && d.nodeId !== sKey)
-          what = `${crumbs[crumbs.length - 1].label} → ${d.sample.what}`;
+        if (d.sample && samplePlace(d)?.kind === 'prop' && d.nodeId !== sKey) {
+          // Its own words are not said again in its name ("Product facts → Heading" over “Details”).
+          const own = splitQuotedName(crumbs[crumbs.length - 1].label, d.sample.words ? [d.sample.words] : []);
+          what = `${own.words ? `${own.kind} “${own.words}”` : own.kind} → ${d.sample.what}`;
+        }
       }
     } else if (page) {
       sKey = 'settings';
@@ -321,10 +341,32 @@ export function sampleInventory(state: ProjectState, diagnostics: readonly Diagn
       section = { section: { key: sKey || `none:${built.sections.size}`, name: sName, items: [] }, rank: sRank };
       built.sections.set(sKey, section);
     }
-    section.section.items.push({ d, what, words: d.sample?.words ?? '', photo: !!d.sample?.photo });
+    section.section.items.push({ d, what, words: d.sample?.words ?? '', photo: d.sample?.photo ?? null });
     built.area.count++;
   }
+  // Only a page that shares its name with another place says its address.
+  const named = new Map<string, number>();
+  for (const b of areas.values()) named.set(b.area.name, (named.get(b.area.name) ?? 0) + 1);
   return [...areas.values()]
     .sort((a, b) => a.rank - b.rank)
-    .map((b) => ({ ...b.area, sections: [...b.sections.values()].sort((x, y) => x.rank - y.rank).map((x) => x.section) }));
+    .map(({ area: { where, ...b }, ...rest }) => ({ area: { ...b, ...(where && named.get(b.name)! > 1 ? { where } : {}) }, ...rest }))
+    .map((b) => ({
+      ...b.area,
+      sections: [...b.sections.values()].sort((x, y) => x.rank - y.rank).map((x) => ({ ...x.section, items: byListItem(x.section.items) }))
+    }));
+}
+
+/**
+ * A section's items with each list item's fields together, in the order its first field came: a step's title,
+ * description and picture read one after another, never the titles, then the descriptions, then the pictures.
+ */
+function byListItem(items: SampleItem[]): SampleItem[] {
+  const first = new Map<string, number>();
+  const keyed = items.map((it, i) => {
+    const at = samplePlace(it.d);
+    const k = at?.kind === 'prop' && at.itemId ? `${at.nodeId}\u0000${at.prop}\u0000${at.itemId}` : `#${i}`;
+    if (!first.has(k)) first.set(k, i);
+    return { it, i, k };
+  });
+  return keyed.sort((a, b) => (first.get(a.k) ?? a.i) - (first.get(b.k) ?? b.i) || a.i - b.i).map((x) => x.it);
 }

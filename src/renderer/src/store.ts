@@ -1350,7 +1350,7 @@ export interface State {
    * had), what it says it did, and the opening it was in. Kept until undone, replaced by the next keep, or the project
    * closes, so reopening Project health still offers it.
    */
-  sampleKeep: { keys: string[]; text: string; workspaceKey: string } | null;
+  sampleKeep: { keys: string[]; text: string; workspaceKey: string; back?: SampleSpot; undone?: string } | null;
   /**
    * The last change to Project health's rules made while it was open (#4553), for the Undo its footer offers in place of
    * a notice's, which can't be reached past the dialog: what it says, the History step its Undo takes back (none once
@@ -1361,7 +1361,7 @@ export interface State {
    * Where the author is in Project health's sample content, so leaving it to rewrite a field and coming back carries
    * on there: the places they opened, and the item they last went to (its place, its key, its position in the place).
    */
-  sampleReview: { workspaceKey: string; open: string[]; at: { area: string; key: string; index: number } | null } | null;
+  sampleReview: { workspaceKey: string; open: string[]; at: (SampleSpot & { placeIndex?: number }) | null } | null;
   /** This project's Get started list (shared/first-steps), or null for a project that has none. */
   firstSteps: FirstStepsRecord | null;
   /** This project's Personalize with AI card (#4996): closed for good, and the answers kept for a retry. */
@@ -2608,14 +2608,30 @@ export function savedAltReview(r: AltReviewRecord): SavedAltReview {
  * Keep sample content as it is (LocalWorkspaceState.keptSampleContent, keys from engine keptSampleKey): one item, a
  * page's, or all of it. `text` is what Project health's Undo says was done; Undo takes back exactly the keys this added.
  */
-export function keepSampleContent(keys: string[], text: string) {
+/**
+ * A spot in Project health's sample content: an item (its place, its key, its position in the place), or with `place`
+ * the place itself; `top`, how far down the dialog's scroller its row was, for an Undo to put it back there.
+ */
+export type SampleSpot = { area: string; key: string; index: number; place?: boolean; top?: number; until?: number };
+
+/**
+ * Keep sample content as it is; `back` is where its Undo lands once what it kept is listed again, and `undone` what the
+ * Undo says it did.
+ */
+export function keepSampleContent(keys: string[], text: string, back?: SampleSpot, undone?: string) {
   const s = getState();
   const added = [...new Set(keys)].filter((k) => !s.keptSampleContent.includes(k));
   if (!added.length) return;
   const next = [...s.keptSampleContent, ...added];
   setState({
     keptSampleContent: next,
-    sampleKeep: { keys: added, text, workspaceKey: s.snapshot?.workspaceKey ?? '' },
+    sampleKeep: {
+      keys: added,
+      text,
+      workspaceKey: s.snapshot?.workspaceKey ?? '',
+      ...(back ? { back } : {}),
+      ...(undone ? { undone } : {})
+    },
     // The footer offers one Undo: this keep's.
     healthRuleReceipt: null
   });

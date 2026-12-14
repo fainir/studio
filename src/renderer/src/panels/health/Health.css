@@ -1232,8 +1232,11 @@
   }
 
   /* ---------- Sample content: the author's to replace or keep, after everything that needs fixing ----------
-     A quiet group (flat on the panel, neutral ink, no hue): each place a whole-row fold with its count and its own Keep,
-     its items under the section that shows them, one line each: what holds it, then the words it still shows. */
+     A quiet group (flat on the panel, neutral ink, no hue): each place a whole-row fold with its count and its own Keep
+     all, its items under the section that shows them. An item leads with what the website shows (its words, or its
+     picture), with what holds it under them in small muted type, and ends with its actions in fixed columns: Go to field,
+     Fix with AI as an icon, then Keep. What is read comes first; the controls stay put, row after row, so they are
+     found by place rather than read. */
   .health-samples > .health-note {
     margin-top: -4px;
   }
@@ -1241,10 +1244,23 @@
   .health-samples > .health-list {
     overflow: clip;
   }
+  .health-group-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  /* The group's Keep all, each place's Keep all and each item's Keep end on one line, the rows' own edge. */
+  .health-samples > .health-group-head > .health-group-tools {
+    margin-inline-end: 14px;
+  }
+  .health-samples > .health-group-head:has(.health-rule-menu) > .health-group-tools {
+    margin-inline-end: 10px;
+  }
   .sample-area-head {
     position: sticky;
     top: -4px;
-    z-index: 1;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1252,17 +1268,16 @@
     padding-inline: 6px 14px;
     background: var(--panel);
   }
-  /* An item Tab reaches in an open place (Shift+Tab back up a long one too) stops below the place's stuck row, with room
-     for its focus ring, never behind it. The row's height, a wrapped name included, is measured by SampleContent. */
-  .sample-area-body :is(button, a[href], input, select, textarea, [tabindex]) {
-    scroll-margin-top: calc(var(--sample-head-h, 38px) + 4px);
-  }
-  /* The group's Keep all, each place's Keep and each item's Keep as is end on one line, the rows' own edge. */
-  .health-samples > .health-group-head > .btn {
-    margin-inline-end: 14px;
-  }
+  /* An open place's row is a band of its own, so its Keep all never reads as one more item's Keep. */
   .sample-area:has(> .sample-area-body:not([hidden])) > .sample-area-head {
-    border-bottom: 1px solid var(--border);
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border-strong);
+  }
+  /* An item Tab or an arrow reaches in an open place stops below the place's stuck row and its section's name, with
+     room above for the first of its words (its actions sit at the middle of a row of up to three lines), never behind
+     them. The row's height, a wrapped name included, is measured by SampleContent. */
+  .sample-area-body :is(button, a[href], input, select, textarea, [tabindex]) {
+    scroll-margin-top: calc(var(--sample-head-h, 38px) + var(--sample-sec-h, 31px) + 26px);
   }
   .sample-area-head > h4 {
     flex: 1;
@@ -1308,15 +1323,30 @@
   .sample-section + .sample-section {
     border-top: 1px solid var(--border);
   }
+  /* A little more air above a section that follows another, so its name reads as a break rather than a short row. */
+  .sample-section + .sample-section > h5 {
+    padding-top: 10px;
+  }
+  /* A section's name stays in view under its place's row while its items scroll: its kind, and the words that tell it
+     apart in lighter ink (left out when an item below already says them). */
   .sample-section > h5 {
+    position: sticky;
+    top: calc(var(--sample-head-h, 38px) - 4px);
+    z-index: 1;
     margin: 0;
-    padding-block: 8px 0;
-    padding-inline: 42px 14px;
+    padding-block: 6px;
+    padding-inline: 14px;
     font-size: 12px;
     font-weight: 600;
     line-height: 18px;
     color: var(--text-2);
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
     overflow-wrap: anywhere;
+  }
+  .sample-section-words {
+    font-weight: 400;
+    color: var(--text-3);
   }
   .sample-section > ul {
     list-style: none;
@@ -1324,52 +1354,99 @@
     padding: 0;
   }
   .health-samples .health-row {
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     padding: 7px 14px;
   }
-  .health-samples .health-row .health-icon {
-    height: auto;
+  /* The row in hand, by pointer or keyboard, is tinted across, tying its words to the actions at its end. */
+  .health-samples .sample-area-body .health-row:is(:hover, :focus-within) {
+    background: var(--hover);
   }
-  .health-samples .health-icon svg {
-    width: 14px;
-    height: 14px;
-  }
+  /* Go to field, then Keep; with Fix with AI between them on every row of a list that offers it anywhere, its place
+     kept on a row without it (a photo), so the columns never shift. */
   .health-samples .health-actions {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 4px;
     margin-top: 0;
   }
-  /* What holds it, then the words it still shows on what is left of the line (all of them in its tooltip). */
-  .health-samples .health-text {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    max-width: none;
+  .health-samples .health-list:has(.sample-ai) .health-actions {
+    grid-template-columns: auto 26px auto;
   }
-  .sample-what {
-    flex: none;
-    max-width: 50%;
-    font-weight: 500;
-    color: var(--text);
-    overflow-wrap: anywhere;
+  .health-samples .sample-go {
+    grid-column: 1;
+    justify-self: end;
   }
-  .sample-words {
-    flex: 1;
-    display: flex;
-    min-width: 0;
-    white-space: nowrap;
+  .health-samples .sample-ai {
+    grid-column: 2;
+  }
+  /* Go to field is quiet at rest, so the words lead the column; it takes its outline on the row the pointer or the
+     keyboard is on, at the same size and place. */
+  .health-samples .health-row:not(:hover, :focus-within) .sample-go:not(:focus-visible) {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  /* Keep, and a folded place's Keep all, in lighter ink at rest: the visitor's words and the place names lead. Full ink
+     on the row or place the pointer or keyboard is on. */
+  .health-samples .health-row:not(:hover, :focus-within) .sample-keep:not(:focus-visible),
+  .health-samples .sample-area-head:not(:hover, :has(:focus-visible)) .sample-keep-place.btn-ghost {
     color: var(--text-2);
   }
-  .sample-quote {
+  /* A photo's name is the library's, not words the website shows: the picture leads, its name in lighter ink. */
+  .health-samples .health-text:has(> .asset-thumb) .sample-words {
+    color: var(--text-2);
+  }
+  .health-samples .health-row:is(:hover, :focus-within) .sample-what {
+    color: var(--text-2);
+  }
+  @media (forced-colors: active) {
+    .health-samples .health-row:is(:hover, :focus-within) {
+      outline: 1px solid CanvasText;
+      outline-offset: -1px;
+    }
+  }
+  .health-samples .sample-keep {
+    grid-column: -2;
+  }
+  .health-samples .health-text {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: none;
+  }
+  .health-samples .health-text > .asset-thumb {
+    width: 44px;
+    height: 44px;
+  }
+  .sample-body {
+    display: flex;
+    flex-direction: column;
     min-width: 0;
+    max-width: 68ch;
+  }
+  /* What the website shows: the line the eye follows, in full ink, on up to three lines. */
+  .sample-words {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
     overflow: hidden;
-    text-overflow: ellipsis;
+    color: var(--text);
+    line-height: 1.45;
   }
-  /* With focus in its row (tabbing through Go to field and Keep as is), the item shows all of its words. */
-  .health-samples .health-row:focus-within .sample-words {
+  .sample-words.all {
     display: block;
-    white-space: normal;
   }
-  .health-samples .health-row:focus-within .sample-quote {
-    overflow: visible;
+  /* What holds it: small and muted, under the words, with Show all after it where the words are cut short. */
+  .sample-what {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-3);
+    overflow-wrap: anywhere;
+  }
+  .sample-more {
+    margin-inline-start: 10px;
+    font-size: 12px;
   }
   /* The last keep of sample content and its Undo, at the start of the dialog's footer, until undone or replaced. */
   .health-receipt {
@@ -1385,6 +1462,14 @@
     min-width: 0;
     overflow-wrap: anywhere;
     text-wrap: pretty;
+  }
+  .health-receipt-hint {
+    color: var(--text-3);
+  }
+  /* A page's address beside its name, where another place has the same name. */
+  .sample-area-where {
+    font-weight: 400;
+    color: var(--text-3);
   }
   .health-receipt-item:not(.empty) ~ .health-receipt-item:not(.empty) {
     margin-top: 4px;

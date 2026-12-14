@@ -36,7 +36,8 @@ import {
   trackHistory,
   undoAvailable,
   undoSampleKeep,
-  useStore
+  useStore,
+  type SampleSpot
 } from '../../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { findEntry } from '@shared/collections';
@@ -437,13 +438,57 @@ export function HealthModal() {
   // A newer release of the site's theme only the theme catalogue offers (#5460), to download before it can be taken.
   const catalogueRelease = useCatalogueRelease();
   // Sample content's place-keeping: the summary's way to it lands where the author left off (SampleContent sets it).
-  const samplesResume = useRef<(() => boolean) | null>(null);
+  const samplesResume = useRef<((to?: SampleSpot) => boolean) | null>(null);
+  // Once the keyboard reaches a sample item's actions, the footer says how Up and Down move through them, until a keep.
+  const [arrowHint, setArrowHint] = useState(false);
+  const arrowHintGone = useRef(false);
+  // Reviewing by keyboard: the sample Undo shows its key, F6.
+  const [byKeyboard, setByKeyboard] = useState(false);
+  // An Undo of the last sample item's keep: where it lands once Sample content is listed again, within its two seconds
+  // and while focus stays where the Undo left it.
+  const sampleBack = useRef<{ to: SampleSpot; from: Element | null } | null>(null);
+  // F6 goes from a sample item to the footer's Undo and back (#5886): the item it came from.
+  const undoFrom = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F6' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const undo = document.querySelector<HTMLElement>('.health-receipt .sample-undo');
+      const at = document.activeElement as HTMLElement | null;
+      if (!undo || !at) return;
+      if (at === undo) {
+        const back = undoFrom.current?.isConnected
+          ? undoFrom.current
+          : bodyRef.current?.querySelector<HTMLElement>('[data-group="samples"] h3');
+        if (!back) return;
+        e.preventDefault();
+        back.focus();
+      } else if (at.closest('[data-group="samples"]')) {
+        e.preventDefault();
+        undoFrom.current = at;
+        undo.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const sampleAt = useStore((s) => (s.sampleReview && s.sampleReview.workspaceKey === s.snapshot?.workspaceKey ? s.sampleReview.at : null));
   // A keep here says what it did and what is left (the footer's receipt): the count it was expected to leave is not said
   // again when it arrives. Anything else (an Undo, whose result depends on what was replaced since, or an edit made
   // meanwhile) is said as the count it leaves.
   const sampleKeepNow = useStore((s) => s.sampleKeep);
   const sampleActed = useRef<{ last: typeof sampleKeepNow; expect: number | null }>({ last: sampleKeepNow, expect: null });
+  useEffect(() => {
+    const back = sampleBack.current;
+    if (!back || !samplesResume.current) return;
+    sampleBack.current = null;
+    // Not once its time is up, nor once the author has moved on.
+    if (Date.now() < back.to.until! && document.activeElement === back.from) samplesResume.current(back.to);
+  }, [samples.length]);
+  useEffect(() => {
+    if (!sampleKeepNow) return;
+    arrowHintGone.current = true;
+    setArrowHint(false);
+  }, [sampleKeepNow]);
   if (sampleActed.current.last !== sampleKeepNow)
     sampleActed.current = { last: sampleKeepNow, expect: sampleKeepNow ? samples.length - sampleKeepNow.keys.length : null };
   const previewNews = useHealthAnnouncement(
@@ -915,7 +960,8 @@ export function HealthModal() {
     {
       key: 'samples',
       label:
-        sampleAt && samples.some((d) => (d.owner ? `${d.owner.kind}:${d.owner.id}` : 'site') === sampleAt.area)
+        sampleAt &&
+        (sampleAt.placeIndex !== undefined || samples.some((d) => (d.owner ? `${d.owner.kind}:${d.owner.id}` : 'site') === sampleAt.area))
           ? 'Resume sample content'
           : 'Sample content',
       count: samples.length
@@ -1381,6 +1427,10 @@ export function HealthModal() {
                 )}
               </span>
             </span>
+            {/* Said once, as the keyboard first reaches a sample item's actions, until the first keep. */}
+            {arrowHint && !status && !ruleReceipt && !sampleKeep && (
+              <span className="health-receipt-hint">Up and Down move between items, and Tab between their actions.</span>
+            )}
             {/* The last change to the project's rules made here (#4553) takes the keep's place while it can be undone. */}
             <span className={`health-receipt-item${ruleReceipt || sampleKeep ? '' : ' empty'}`}>
               {(ruleReceipt ? !!ruleReceipt.entryId : !!sampleKeep) && <Check aria-hidden="true" />}
@@ -1401,20 +1451,32 @@ export function HealthModal() {
                 )}
                 {!ruleReceipt && sampleKeep && (
                   <button
-                    className="btn btn-sm btn-ghost"
+                    className="btn btn-sm btn-ghost sample-undo"
                     aria-describedby={`${summaryId}-kept`}
+                    aria-keyshortcuts="F6"
                     onClick={() => {
+                      const back = sampleKeep.back;
+                      const undone = sampleKeep.undone;
                       undoSampleKeep();
                       // What comes back depends on what was replaced since: the count says it once it arrives.
-                      setStatus('Keeping undone.');
-                      // What came back is listed under Sample content once the project says so; until then, the summary.
-                      requestAnimationFrame(() =>
-                        (bodyRef.current?.querySelector<HTMLElement>('[data-group="samples"] h3') ?? summaryRef.current)?.focus()
-                      );
+                      setStatus(undone ?? 'Keeping undone.');
+                      // Back on what came back, where it is listed again: the item's Keep, or its place. Otherwise
+                      // Sample content's heading once the project lists it, and until then the summary.
+                      requestAnimationFrame(() => {
+                        if (back && samplesResume.current?.(back)) return;
+                        const to = bodyRef.current?.querySelector<HTMLElement>('[data-group="samples"] h3') ?? summaryRef.current;
+                        to?.focus();
+                        if (back && !samplesResume.current) sampleBack.current = { to: { ...back, until: Date.now() + 2000 }, from: to };
+                      });
                     }}
                     {...ignoreHeldKey}
                   >
                     Undo
+                    {byKeyboard && (
+                      <kbd className="kbd" aria-hidden="true">
+                        F6
+                      </kbd>
+                    )}
                   </button>
                 )}
               </span>
@@ -1715,7 +1777,17 @@ export function HealthModal() {
             Search & AI; otherwise it is for reference, after the notes. */}
         {performance !== undefined && perfDue > 0 && <PerformanceReadiness status={performance} />}
         {samples.length > 0 && (
-          <SampleContent samples={samples} state={st} readOnly={readOnly} focusOnOpen={atSamples} resume={samplesResume} />
+          <SampleContent
+            samples={samples}
+            state={st}
+            readOnly={readOnly}
+            focusOnOpen={atSamples}
+            resume={samplesResume}
+            onArrowKeys={() => {
+              setByKeyboard(true);
+              if (!arrowHintGone.current) setArrowHint(true);
+            }}
+          />
         )}
         {/* For information: after everything to fix or check before publishing. */}
         {seoAudit?.ok && projectState && seoDue.length === 0 && <SeoReadiness audit={seoAudit} state={projectState} focusOnOpen={atSeo} />}

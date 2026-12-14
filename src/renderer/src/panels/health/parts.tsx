@@ -89,29 +89,35 @@ export function HealthRow({
   children,
   sample,
   item,
-  rule
+  rule,
+  actionsLabel
 }: {
   tone: Tone;
-  icon: ReactNode;
+  /** Its glyph, in a column of its own; none where the row leads with what it is about (a picture, sample words). */
+  icon?: ReactNode;
   actions?: ReactNode;
   details?: ReactNode;
   children: ReactNode;
   /** A sample item's key (keptSampleKey), to find its row again. */ sample?: string;
   /** What the row is about (`conflict:{path}`, `contact:{kind}`), for finding it again after the list changes. */ item?: string;
   /** The finding whose check the row's menu turns off or shows at another severity (#4553), when it can be. */ rule?: RuledFinding;
+  /** The name of the row's actions together, where its text holds controls of its own (a sample item's Show all). */
+  actionsLabel?: string;
 }) {
   const textId = useId();
   const menu = rule ? <HealthRuleMenu finding={rule} /> : null;
   return (
-    <li className={`health-row ${tone}`} data-sample={sample} data-item={item}>
-      <span className="health-icon" aria-hidden="true">
-        {icon}
-      </span>
+    <li className={`health-row ${tone}${icon ? '' : ' no-icon'}`} data-sample={sample} data-item={item}>
+      {icon && (
+        <span className="health-icon" aria-hidden="true">
+          {icon}
+        </span>
+      )}
       <div className="health-text" id={textId}>
         {children}
       </div>
       {(actions || menu) && (
-        <div className="health-actions" role="group" aria-labelledby={textId}>
+        <div className="health-actions" role="group" aria-labelledby={actionsLabel ? undefined : textId} aria-label={actionsLabel}>
           {actions}
           {menu}
         </div>

@@ -129,11 +129,11 @@ function quoted(text: string): string {
 /** The words a short name (Diagnostic.sample) carries: all of them, on one line, for Project health to show in full on request. */
 const shortWords = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
-/** A short name for a finding: what holds it, and the words it shows. */
-const naming = (what: string, words?: string, photo = false): SampleNaming => ({
+/** A short name for a finding: what holds it, the words it shows, and for a photo, its ID in the library. */
+const naming = (what: string, words?: string, photo?: string): SampleNaming => ({
   what,
   ...(words?.trim() ? { words: shortWords(words) } : {}),
-  ...(photo ? { photo: true as const } : {})
+  ...(photo ? { photo } : {})
 });
 
 /** "Hero’s", "Contact details’". */
@@ -638,7 +638,7 @@ function treeFindings(
       nodeId,
       at,
       [asset.id, path],
-      naming(what, asset.name, true)
+      naming(what, asset.name, asset.id)
     );
   }
 
@@ -751,7 +751,7 @@ export function sampleContentDiagnostics(
       code: 'SAMPLE_STARTER_PHOTO',
       message: `The site’s sharing image is still the sample photo “${social.name}”. Choose a picture of your own in Site details, or keep it as it is.`,
       site: siteOf({ kind: 'site', field: 'socialImage' }, social.id),
-      sample: naming('Sharing image', social.name, true)
+      sample: naming('Sharing image', social.name, social.id)
     });
   for (const id of live.site.pageOrder) {
     const page = own(live.pages, id);
@@ -775,7 +775,7 @@ export function sampleContentDiagnostics(
         message: `${page.title}: its sharing image is still the sample photo “${shared.name}”. Choose a picture of your own in its Search & sharing settings, or keep it as it is.`,
         owner,
         site: siteOf({ kind: 'pageSeo', pageId: id, field: 'socialImage' }, shared.id),
-        sample: naming('Sharing image', shared.name, true)
+        sample: naming('Sharing image', shared.name, shared.id)
       });
   }
   return out;

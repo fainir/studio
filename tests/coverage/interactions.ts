@@ -1745,7 +1745,9 @@ export const INTERACTIONS: Interaction[] = [
       'item:HealthRules:Error',
       'item:HealthRules:Warning',
       'item:HealthRules:Info',
-      'item:HealthRules:Use the check’s own severity'
+      'item:HealthRules:Use the check’s own severity',
+      // Sample content's one menu for its group (#5886): each check its items come from, turned off by name.
+      'item:HealthRules:<data>'
     ],
     outcome:
       'The rule is saved in the project for everyone on it: a check turned off leaves Project health, the status bar count, the export dialog and what the AI reads, and comes back when turned on again; a changed severity lists the finding at that level; a check whose findings stop the website being made cannot be tuned (#4553)',
