@@ -238,6 +238,17 @@ describe.skipIf(!browserInstalled)('Go to field, in the Inspector (#5884)', { ti
     });
   });
 
+  it('goes as far down a tall field as the control it is for', async () => {
+    await open(210);
+    const hero = placed('hero.split', true);
+    await go(field(placed('content.media', false), 'heading'));
+    expect(await go(field(hero, 'image', { control: 'alt' }))).toMatchObject({
+      lineShown: true,
+      tall: true,
+      control: expect.stringContaining('insp-alt')
+    });
+  });
+
   it('stays on the field of a list row the page was holding open', async () => {
     await open(330);
     const team = placed('team.grid', false);

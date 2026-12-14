@@ -35,10 +35,10 @@ const CLEARED = 'input, select, textarea, button';
 
 /**
  * Scroll a field to the middle of the Inspector, clear of what is stuck to its top (the selection's header, an open
- * list row's head); one too tall for the room left, from its label down. At once: the field takes typing from the
- * moment it has focus, and a key pressed during a smooth scroll stops it short.
+ * list row's head); one too tall for the room left, from its label down, or as far down as its control. At once: the
+ * field takes typing from the moment it has focus, and a key pressed during a smooth scroll stops it short.
  */
-function scrollToField(box: HTMLElement) {
+function scrollToField(box: HTMLElement, target: HTMLElement | null) {
   const panel = box.closest<HTMLElement>('.panel-body');
   // The Inspector's controls already carry the clearance as their scroll margin (Inspector.css, PropEditors.css).
   const control = box.matches(CLEARED) ? box : box.querySelector<HTMLElement>(CLEARED);
@@ -49,6 +49,7 @@ function scrollToField(box: HTMLElement) {
   box.style.scrollMarginTop = `${clear}px`;
   box.scrollIntoView({ block: fits ? 'center' : 'start', behavior: 'instant' });
   box.style.scrollMarginTop = was;
+  if (!fits) target?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }
 
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
@@ -56,7 +57,7 @@ export function revealField(slot: HTMLElement, control?: FieldRequest['control']
   const named = control ? slot.querySelector<HTMLElement>(CONTROLS[control]) : null;
   const target = named ?? fieldControl(slot);
   const box = drawnBox(slot, target);
-  scrollToField(box);
+  scrollToField(box, target);
   target?.focus({ preventScroll: true });
   // Only when the author is to write over what is there (Get started's heading): a rich-text field keeps its caret for link commands.
   if (control === 'replace') selectContents(target);
