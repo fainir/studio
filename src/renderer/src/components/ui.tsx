@@ -104,7 +104,7 @@ import { isEmptyPropValue, requiredHint } from '@shared/required';
 import { RenameOffer } from './RenameOffer';
 import { HostThemeOffers } from './HostThemeOffer';
 import { JoinRequests } from './JoinRequests';
-import { quietFocus, Tooltip } from './Tooltip';
+import { dismissTooltip, quietFocus, Tooltip } from './Tooltip';
 import type { ShortcutId } from '../lib/shortcut-reference';
 // The house disclosure, in a module of its own so the failure screens can use it without the store.
 export { Disclosure, DisclosureMark } from './Disclosure';
@@ -189,6 +189,8 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
     // to the right rail's button for the panel in its place.
     const fromAi = !!opener?.closest('#editor-ai');
     openDialogs.push(el);
+    // What was pointed at before is not what the person is at now, a notice's button included, which stays live (#6037).
+    dismissTooltip();
     // A claim made for another dialog's closing is not this one's.
     focusClaimedAt = -Infinity;
     const root = document.getElementById('root');

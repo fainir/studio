@@ -177,6 +177,34 @@ const isClipped = (el: Element) =>
           getComputedStyle(e).overflow !== 'visible'
       );
 
+/** Whether the control is out of the person's reach: gone from the page, behind a dialog (inert), or not on screen. */
+const unreachable = (el: Element) => !el.isConnected || !!el.closest('[inert]') || !el.checkVisibility({ visibilityProperty: true });
+
+/** The controls with a tooltip on screen or on its way, and what each does once it is out of reach. */
+const watched = new Set<{ el: Element; lost: () => void }>();
+let reach: MutationObserver | null = null;
+/**
+ * Calls `lost` when `el` goes out of reach under a pointer that has not moved, which no pointer event says: a keyboard
+ * command opened a dialog over it, or hid or removed the surface it is on (#6037). Anything on the page can hide it (an
+ * attribute of any ancestor), so the whole page is watched, but only while there is a tooltip to close. Returns what stops it.
+ */
+function watchReach(el: Element, lost: () => void): () => void {
+  const watch = { el, lost };
+  watched.add(watch);
+  if (!reach) {
+    reach = new MutationObserver(() => {
+      for (const w of [...watched]) if (watched.has(w) && unreachable(w.el)) w.lost();
+    });
+    reach.observe(document, { subtree: true, childList: true, attributes: true });
+  }
+  return () => {
+    watched.delete(watch);
+    if (watched.size) return;
+    reach?.disconnect();
+    reach = null;
+  };
+}
+
 /** A pointer button is down somewhere: a press or a drag in progress, which no tooltip opens over. */
 let held = false;
 /** When it went down: a release the window never heard (inside the preview's frame, a native menu) lapses on its own. */
@@ -260,7 +288,7 @@ const ACTIVATION = ['onClick', 'onPointerDown', 'onPointerUp', 'onMouseDown', 'o
  * - It shows after TOOLTIP_DELAY of hover, and at once moving from one control to the next; on keyboard focus
  *   (focus-visible), never on a click or a touch.
  * - Pressing the control, a scroll, the control's own menu or popover opening, and Escape close it. Escape does
- *   nothing else.
+ *   nothing else. So does the control going out of reach: a dialog opening over it, or its being hidden or removed.
  * - The pointer can move onto it, and it stays while the pointer is on it or the control, or the keyboard's focus is on
  *   the control (WCAG 1.4.13).
  * - A `disabled` button is kept focusable with `aria-disabled` instead, and does nothing when pressed, so its tooltip
@@ -406,6 +434,18 @@ function Shown({
     }
   };
   const me = entry.current;
+  /** Stops watching the control while the pointer's delay runs; null when none does. */
+  const pending = useRef<(() => void) | null>(null);
+  const settle = () => {
+    pending.current?.();
+    pending.current = null;
+  };
+  /** Calls the delay off, through Radix, whose timer it is. */
+  const callOff = () => {
+    if (!pending.current) return;
+    settle();
+    radixClose.current?.();
+  };
   const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
   const keys: ControlShortcut | undefined = shortcut
     ? controlShortcut(shortcut, api.platform, askAi)
@@ -427,16 +467,31 @@ function Shown({
     const el = trigger.current;
     const watch = el ? new MutationObserver(() => popupOpen(el) && me.close()) : null;
     if (el) watch?.observe(el, { attributes: true, attributeFilter: ['aria-expanded', 'aria-haspopup'] });
+    const unwatch = el ? watchReach(el, me.close) : null;
+    // Gone in the moment before it was watched.
+    if (el && unreachable(el)) me.close();
     return () => {
       open.delete(me);
       watch?.disconnect();
+      unwatch?.();
     };
   }, [shownNow, empty, me]);
+
+  // Removed with its control: the close goes through Radix, so the next control's wait is not skipped for good.
+  useEffect(
+    () => () => {
+      settle();
+      if (shownRef.current) me.close();
+    },
+    [me]
+  );
 
   // Going silent while shown takes it down, through Radix, so its handoff timing hears of the close. So does having
   // nothing left to say, which would otherwise bring it back, unasked, when there is something again.
   useEffect(() => {
-    if ((silent || empty) && shownRef.current) me.close();
+    if (!silent && !empty) return;
+    callOff();
+    if (shownRef.current) me.close();
   }, [silent, empty, me]);
   // Silent or with nothing to say: the control is not Radix's to open.
   const muted = !!silent || empty;
@@ -465,6 +520,7 @@ function Shown({
   const change = (next: boolean) => {
     const byFocus = focusing.current;
     focusing.current = false;
+    settle();
     const el = trigger.current;
     if (next) {
       if (vetoed(el)) return;
@@ -488,8 +544,9 @@ function Shown({
     setShown(false);
   };
 
-  /** Nothing to say, or nothing more than the control shows (a `clipped` name that fits, with nothing else to say). */
-  const vetoed = (el: HTMLElement | null) => empty || (!!el && (!!skip?.(el) || (clipped && !state && !keys && !nameCut(el))));
+  /** Nothing to say, nothing more than the control shows (a `clipped` name that fits, with nothing else to say), or out of reach. */
+  const vetoed = (el: HTMLElement | null) =>
+    empty || (!!el && (unreachable(el) || !!skip?.(el) || (clipped && !state && !keys && !nameCut(el))));
 
   const own = children.props;
   // Only a button with something to say is kept focusable when unavailable; any other control keeps its native `disabled`.
@@ -527,7 +584,11 @@ function Shown({
         }}
         // Nothing to show here: Radix is never told the pointer came, so its shared delay is left as it was.
         onPointerMove={(e) => {
-          if (still || (!shownRef.current && vetoed(e.currentTarget))) e.preventDefault();
+          if (still || (!shownRef.current && vetoed(e.currentTarget))) return e.preventDefault();
+          // Radix's delay starts here. Out of reach before it is up, the wait is called off through Radix: turned away
+          // only as it opened, it would leave Radix taking a tooltip as shown, and the next control's would not wait.
+          if (shownRef.current || pending.current || pressed.current) return;
+          pending.current = watchReach(e.currentTarget, callOff);
         }}
         onBlur={() => (focusing.current = false)}
         // A press closes it, whether or not the control lets Radix hear it (a drag handle prevents the default).
@@ -535,10 +596,14 @@ function Shown({
           pressed.current = true;
           if (shownRef.current) me.close();
         }}
-        onPointerLeave={() => (pressed.current = false)}
+        onPointerLeave={() => {
+          pressed.current = false;
+          settle();
+        }}
         // A press (Enter, Space, or the pointer) closes it on purpose, keyboard focus or not: for the close Radix makes in
         // this same handler, and no later one.
         onClick={() => {
+          settle();
           closing.current = true;
           queueMicrotask(() => (closing.current = false));
         }}
