@@ -2959,8 +2959,8 @@ export function PostImportReviewModal({
   const filesSection = filesLeft.length > 0 && (
     <section className="import-review-group post-import-files" aria-labelledby="post-import-files" data-testid="post-import-files">
       <ReviewHeading id="post-import-files">
-        <TriangleAlert className="import-review-warn" aria-hidden="true" />{' '}
-        {plural(filesLeft.length, 'linked file', 'linked files')} {blocked ? 'would not be' : 'will not be'} imported
+        <TriangleAlert className="import-review-warn" aria-hidden="true" /> {plural(filesLeft.length, 'linked file', 'linked files')}{' '}
+        {blocked ? 'would not be' : 'will not be'} imported
       </ReviewHeading>
       <p className="import-result-steps">
         {preview.site
@@ -2974,10 +2974,7 @@ export function PostImportReviewModal({
       {filesLeft.length <= 3 ? (
         fileList
       ) : (
-        <ReviewDisclosure
-          className="post-import-files-all"
-          summary={`Show the ${plural(filesLeft.length, 'file', 'files')}`}
-        >
+        <ReviewDisclosure className="post-import-files-all" summary={`Show the ${plural(filesLeft.length, 'file', 'files')}`}>
           {fileList}
         </ReviewDisclosure>
       )}
