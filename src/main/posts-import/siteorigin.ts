@@ -9,6 +9,7 @@
  * and numbers (never PHP objects), bounded in depth and size, and every value is checked for its type where it is used.
  */
 import { decodeEntities } from '@shared/html-entities';
+import { htmlToPlain } from '@shared/html-reader';
 import { parseVideoUrl } from '@shared/video';
 import type { RichText } from '@shared/types';
 import type { GutenbergLayout } from './gutenberg';
@@ -257,11 +258,23 @@ export type SoWidget =
         button: SoButton | null;
       }>;
     }
-  /** `caption`: its own; `libraryCaption`: its picture's in the media library, which the export lists (#2491). */
-  | { kind: 'image'; title: string; picture: SoPicture; href: string; newTab: boolean; caption?: string; libraryCaption?: true }
+  /**
+   * `caption`: its own; `libraryCaption`: its picture's in the media library, which the export lists (#2491). `words`: an
+   * Image Grid entry's (#6255), what stands for it where its picture or its picture's link can't.
+   */
+  | {
+      kind: 'image';
+      title: string;
+      picture: SoPicture;
+      href: string;
+      newTab: boolean;
+      caption?: string;
+      libraryCaption?: true;
+      words?: string;
+    }
   /** `heading`: as an accordion's. */
   | { kind: 'video'; title: string; url: string; file: string; heading?: string }
-  /** Pictures shown together under the heading right above them on the old site (#3654): its HTML. */
+  /** Pictures shown together: an Image Grid's, or those under the heading right above them on the old site (#3654), its HTML. */
   | { kind: 'gallery'; heading: string; pictures: Array<Extract<SoWidget, { kind: 'image' }>> }
   /** A line across the text (#2491). */
   | { kind: 'rule' }
@@ -416,6 +429,33 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
     case 'SiteOrigin_Widget_Image_Widget': {
       const p = picture(w.image, w.image_fallback, w.alt);
       return p ? { kind: 'image', title: plain(w.title), picture: p, href: soHref(w.url), newTab: truthy(w.new_window) } : null;
+    }
+    case 'SiteOrigin_Widgets_ImageGrid_Widget': {
+      const titled = truthy(obj(w.display).title_display);
+      const pictures = list(w.images)
+        .slice(0, MAX_LAYOUT_WIDGETS)
+        .flatMap((i) => {
+          const o = obj(i);
+          // One with no picture named at all is one WordPress never shows.
+          const p = picture(o.image, o.image_fallback, o.alt);
+          if (!p) return [];
+          // Its title may hold markup, as WordPress shows it.
+          const raw = typeof o.title === 'string' ? o.title.slice(0, FIELD_CHARS) : '';
+          const title = raw.includes('<') ? htmlToPlain(raw, { autop: false }) : plain(o.title);
+          const href = soHref(o.url);
+          return [
+            {
+              kind: 'image' as const,
+              title: '',
+              picture: p,
+              href,
+              newTab: truthy(o.new_window),
+              ...(titled && title ? { caption: title } : {}),
+              words: title || p.alt || href
+            }
+          ];
+        });
+      return pictures.length ? { kind: 'gallery', heading: '', pictures } : null;
     }
     case 'WP_Widget_Media_Image': {
       const p = picture(w.attachment_id, w.url, w.alt);
@@ -681,17 +721,18 @@ export type PictureSource = (p: SoPicture) => { src: string; alt: string; captio
 /**
  * A widget as HTML for a post's text (#2154), which the post's own reader then reads as it reads the rest: headings,
  * paragraphs, lists, quotes, links and pictures. `autop` writes the paragraphs a classic editor's text leaves unmarked.
+ * `pictureLinks`: false where the text's pictures can't be links, as a post's can't.
  */
-export function widgetHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => string): string {
-  const html = ownHtml(w, src, autop);
+export function widgetHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => string, pictureLinks = true): string {
+  const html = ownHtml(w, src, autop, pictureLinks);
   // A nested panel's headings are under its label: none is a section heading, which would part the text before it.
   return w.panel ? html.replace(/<(\/?)h[1-3](?=[\s/>])/gi, '<$1h4') : html;
 }
 
-function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => string): string {
-  const img = (p: SoPicture | null) => {
+function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => string, pictureLinks: boolean): string {
+  const img = (p: SoPicture | null, otherwise = '') => {
     const found = p ? src(p) : null;
-    return found ? `<img src="${esc(found.src)}" alt="${esc(p!.alt || found.alt)}">` : '';
+    return found ? `<img src="${esc(found.src)}" alt="${esc(p!.alt || found.alt || otherwise)}">` : '';
   };
   const text = (html: string) => (html.trim() ? autop(html) : '');
   switch (w.kind) {
@@ -759,8 +800,11 @@ function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => st
           .join('')
       );
     case 'image': {
-      const shown = img(w.picture);
-      if (!shown) return '';
+      const shown = img(w.picture, w.words);
+      // An Image Grid entry's destination in words, under its picture or in its place.
+      const words = w.words ? `<p>${w.href ? anchor({ label: w.words, href: w.href, newTab: w.newTab }) : esc(w.words)}</p>` : '';
+      if (!shown) return words;
+      if (words && w.href && !pictureLinks) return `<p>${shown}</p>${words}`;
       const linked = w.href ? `<a href="${esc(w.href)}"${w.newTab ? ' target="_blank"' : ''}>${shown}</a>` : shown;
       const caption = w.caption || (w.libraryCaption ? (src(w.picture)?.caption ?? '') : '');
       return heading(3, w.title) + (caption ? `<figure>${linked}<figcaption>${esc(caption)}</figcaption></figure>` : `<p>${linked}</p>`);
@@ -771,7 +815,7 @@ function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => st
       return (w.heading ?? '') + (url ? `<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '');
     }
     case 'gallery':
-      return w.heading + w.pictures.map((p) => widgetHtml(p, src, autop)).join('');
+      return w.heading + w.pictures.map((p) => widgetHtml(p, src, autop, pictureLinks)).join('');
     case 'rule':
       return '<hr>';
     case 'gutenberg':

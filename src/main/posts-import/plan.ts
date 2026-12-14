@@ -5268,7 +5268,16 @@ function planPageText(
       const kept = pictures?.keep(b);
       const link = pictureLink(b);
       if (!kept) {
-        if (link && !updating) unshown.push(link);
+        if (!link || updating) return;
+        // Its link stays, in words in its place (#6255): its caption, else its description.
+        const words = b.caption || b.alt;
+        // A link to a file is the file's own to bring.
+        if (!words || link.type === 'document') unshown.push(link);
+        else {
+          // A gallery's heading still waiting for its first picture stays above the words.
+          release();
+          take({ type: 'p', spans: [{ text: words, link }] });
+        }
         return;
       }
       if (link !== undefined && !updating) {
