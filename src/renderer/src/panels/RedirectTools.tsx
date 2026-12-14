@@ -312,8 +312,8 @@ function endText(t: RedirectTrace, language?: string): ReactNode {
       // What the tester knows is what the editor makes: a file or route the project's own code adds is not in it (#5727).
       return (
         <>
-          Nothing the editor makes is at this address and no redirect starts here: visitors see the not-found page, unless a file or route
-          added in the project’s own code answers it.
+          No page, file or redirect the editor knows of is at this address, so visitors see the not-found page, unless a file or route of
+          the project’s own code answers it.
         </>
       );
     case 'outside':

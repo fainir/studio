@@ -10,6 +10,7 @@ import type { ProjectState } from '@shared/types';
 import { traceRedirect, type RedirectTrace } from '@shared/redirects';
 import { publishedState } from './published-state';
 import { websiteFileAt } from '@generator/website-files';
+import { holdingState } from '@generator/holding';
 
 /** A tracer for one project state: its published state is worked out once, the first time an address needs it. */
 export function createRedirectTracer(state: ProjectState): (input: string) => RedirectTrace | null {
@@ -19,23 +20,20 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Re
     if (trace?.end.kind === 'none') {
       published ??= publishedState(state);
       // A file whose ending is too long to read as a file's (manifest.webmanifest) is looked up as a folder's address;
-      // asked for without the final "/", it is the file's.
-      const asked =
-        !input
-          .trim()
-          .replace(/[?#][\s\S]*$/, '')
-          .endsWith('/') && trace.path.length > 1
-          ? trace.path.replace(/\/$/, '')
-          : trace.path;
-      const file = websiteFileAt(published, asked);
-      return file
+      // asked for as the file, with no final "/", it is the file's.
+      const file = trace.path.length > 1 ? trace.path.replace(/\/$/, '') : trace.path;
+      const typed = input.trim().replace(/[?#][\s\S]*$/, '');
+      const asked = file !== trace.path && typed.endsWith(file.slice(file.lastIndexOf('/'))) ? file : trace.path;
+      // Held (Coming soon or Maintenance), the website writes the files of its holding page alone (generator/holding.ts).
+      const found = websiteFileAt(holdingState(published), asked);
+      return found
         ? {
             ...trace,
             path: asked,
             end:
-              file.kind === 'feed'
-                ? { kind: 'feed', to: asked, title: file.title }
-                : { kind: 'file', to: asked, title: file.title, generated: true }
+              found.kind === 'feed'
+                ? { kind: 'feed', to: asked, title: found.title }
+                : { kind: 'file', to: asked, title: found.title, generated: true }
           }
         : trace;
     }

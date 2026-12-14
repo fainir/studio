@@ -7,7 +7,7 @@ import type { ProjectState } from '@shared/types';
 import { siteNoindex } from '@shared/seo';
 import { agentDiscovery, LLMS_FULL_FILE, LLMS_TXT_FILE, MARKDOWN_MIRROR_FILE, markdownMirrorRoute, oneLine } from '@shared/llms';
 import { COLLECTION_FEEDS_DIR } from '@shared/rss-files';
-import { DRAWN_ICON_FILES, WEB_MANIFEST } from '@shared/site-icons';
+import { DRAWN_ICON_FILES, FAVICON_ICO, WEB_MANIFEST } from '@shared/site-icons';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { DEFAULT_FAVICON, writesDefaultFavicon } from './routes';
 import { collectionFeedLink } from './rss';
@@ -24,7 +24,8 @@ export type WebsiteFile = { kind: 'file' | 'feed'; title: string };
 
 /**
  * The file the generator writes at `path` (an address of the website, as spelled: "/sitemap.xml"), or null when it
- * writes none there. `state` is the website's, its drafts left out (publishedState). The site's own feed at /rss.xml is
+ * writes none there. `state` is the website's, its drafts left out (publishedState), held as its holding page while the
+ * site is in Coming soon or Maintenance (holdingState). The drawn icons are those the editor draws for every site. The site's own feed at /rss.xml is
  * answered beside its pages (shared/redirects.ts), and files the project adds itself (its own static/ folder, its own
  * routes) are not the generator's to know.
  */
@@ -53,7 +54,7 @@ export function websiteFileAt(state: ProjectState, path: string): WebsiteFile | 
         ? { kind: 'file', title: 'full text for AI agents (llms-full.txt)' }
         : null;
   }
-  if (DRAWN_ICON_FILES.includes(name)) return { kind: 'file', title: `icon ${name}` };
+  if (DRAWN_ICON_FILES.includes(name)) return { kind: 'file', title: name === FAVICON_ICO ? 'favicon (favicon.ico)' : 'home-screen icon' };
   const feed = new RegExp(`^${COLLECTION_FEEDS_DIR}/([^/]+)\\.xml$`).exec(name);
   if (feed) {
     const link = collectionFeedLink(state, feed[1]);
@@ -63,7 +64,7 @@ export function websiteFileAt(state: ProjectState, path: string): WebsiteFile | 
     const { markdownMirrors } = agentDiscovery(state.site);
     if (!markdownMirrors || siteNoindex(state.site)) return null;
     const doc = listedDocuments(state).find((d) => markdownMirrorRoute(d.route) === path);
-    return doc ? { kind: 'file', title: `Markdown copy of the page at ${doc.route}` } : null;
+    return doc ? { kind: 'file', title: `Markdown copy of ${doc.route}` } : null;
   }
   return null;
 }

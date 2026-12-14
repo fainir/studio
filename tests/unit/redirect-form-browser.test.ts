@@ -337,7 +337,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     );
     await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/never-was/');
     expect(await page.locator('.so-trace-end').innerText()).toMatch(
-      /Nothing the editor makes is at this address .* unless a file or route added in the project’s own code answers it\./
+      /No page, file or redirect the editor knows of is at this address, so visitors see the not-found page, unless a file or route of the project’s own code answers it\./
     );
     // A file the generator writes for the website is there (#5727).
     await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/robots.txt');
