@@ -1269,7 +1269,13 @@ export async function wordpressSource(
   }
   // The site's icon and its theme's logo (#3705), after every post's and page's pictures, so theirs keep their keys.
   const settings: SourceSettings | undefined = options
-    ? { ...(siteName ? { name: siteName } : {}), ...(tagline ? { tagline } : {}), ...(language ? { language } : {}), front }
+    ? {
+        ...(siteName ? { name: siteName } : {}),
+        // A blank one too (#6130): it is the site's, and a new project's starter description is none of its.
+        ...(tagline || options.has('blogdescription') ? { tagline } : {}),
+        ...(language ? { language } : {}),
+        front
+      }
     : withPages && (site.description !== undefined || language)
       ? { offered: true, ...(site.description !== undefined ? { tagline } : {}), ...(language ? { language } : {}) }
       : undefined;

@@ -69,6 +69,7 @@ import {
 } from '../posts-import/plan';
 import type { FieldKindChoice } from '../posts-import/custom-fields';
 import { menuOperations, type MenuOffer } from '../posts-import/menus';
+import { starterContent, starterContentAfter, type StarterContent, type StarterContentOptions } from '../posts-import/starter-content';
 import { offeredDownloads, postImportPreview, updateSummary } from '../posts-import/preview';
 import { choiceDependent, compareChosen, comparePost, WHOLE_COMPARE_LIMIT } from '../posts-import/compare';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
@@ -237,6 +238,11 @@ interface PendingPostImport {
   offer: Record<PostImportExisting, string[]>;
   /** The old site's menus as each way of importing leaves them (#3706): what the header or footer takes of each. */
   menus: Record<PostImportExisting, MenuOffer[]>;
+  /**
+   * The starter's sample content each way of importing can take away with it (#6130), in a project just made from this
+   * site, and what it was worked out from: the import that commits works it out again from what it actually brings.
+   */
+  starterContent: Record<PostImportExisting, { offer: StarterContent; options: StarterContentOptions } | null>;
   downloading?: { abort: AbortController; done: Promise<void> };
   /**
    * A website's ZIP file extracted for the review (#5391): kept by the review read again from it, and removed with the
@@ -1400,12 +1406,32 @@ export class PostsImport {
       const offer = { skip: offeredDownloads(skip), update: offeredDownloads(update ?? skip) };
       // Each way's menus (#3706), as the project the import leaves has their links.
       const menus: Record<PostImportExisting, MenuOffer[]> = { skip: [], update: [] };
+      // And, in a project just made from this WordPress site, the starter's sample content it can take away (#6130),
+      // worked out from the project as the import leaves it too. Read of each plan before the engine spends it.
+      const cleanup: PendingPostImport['starterContent'] = { skip: null, update: null };
+      const cleans = (p: PostImportPlan, way: PostImportExisting) => {
+        if (kind !== 'wordpress' || !this.peers.lifecycle.isWordPressStart(file) || (!p.pages.length && !p.posts.length)) return undefined;
+        const options = {
+          offered: (p.starterPages ?? []).map((o) => o.key.slice(o.key.indexOf('>') + 1)),
+          menus: p.menus ?? [],
+          starterDescription: this.peers.lifecycle.starterDescription(file)
+        };
+        return (after: ProjectState) => {
+          const offer = starterContent(s.state, after, options);
+          cleanup[way] = offer && { offer, options };
+        };
+      };
       if (stored) {
-        if (update) menus.skip = checkPlan(s.state, skip);
-        menus.update = checkPlan(s.state, update ?? skip, { spend: true });
+        // With nothing to update, the one way of importing is skipping: its offer is the only one there is.
+        const cleansSkip = cleans(skip, 'skip');
+        const cleansUpdate = update ? cleans(update, 'update') : cleansSkip;
+        if (update) menus.skip = checkPlan(s.state, skip, { after: cleansSkip });
+        menus.update = checkPlan(s.state, update ?? skip, { spend: true, after: cleansUpdate });
         if (!update) menus.skip = menus.update;
         if (menus.skip.length) preview.menus = menus.skip.map((m) => m.preview);
         if (update && preview.update && menus.update.length) preview.update.menus = menus.update.map((m) => m.preview);
+        if (cleanup.skip) preview.starterContent = cleanup.skip.offer.preview;
+        if (update && preview.update && cleanup.update) preview.update.starterContent = cleanup.update.offer.preview;
         preview.problems = [...skip.problems];
         if (update && preview.update) preview.update.problems = [...update.problems];
         if (skip.problems.length && (!update || update.problems.length)) {
@@ -1471,6 +1497,7 @@ export class PostsImport {
         downloads,
         offer,
         menus,
+        starterContent: cleanup,
         ...(password !== undefined && (source.pictures.kind === 'wpress' || source.pictures.kind === 'zip') && source.pictures.encrypted
           ? { password }
           : {})
@@ -1553,15 +1580,11 @@ export class PostsImport {
     return timed(
       'controller.commitPostImport',
       () =>
-        this.commitPostImportNow(
-          id,
-          opening,
-          addToNavigation,
-          existing,
-          choices.menus ?? {},
-          choices.brandTokens === true,
-          existing === 'update' ? (choices.keepPosts ?? []) : []
-        ),
+        this.commitPostImportNow(id, opening, addToNavigation, existing, choices.menus ?? {}, {
+          brandTokens: choices.brandTokens === true,
+          keepPosts: existing === 'update' ? (choices.keepPosts ?? []) : [],
+          removeStarterContent: choices.removeStarterContent === true
+        }),
       (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0, kept: r?.kept ?? 0 })
     )();
   }
@@ -1688,8 +1711,7 @@ export class PostsImport {
     addToNavigation: boolean,
     existing: PostImportExisting,
     menus: MenuChoice,
-    brandTokens: boolean,
-    keepPosts: string[]
+    also: { brandTokens: boolean; keepPosts: string[]; removeStarterContent: boolean }
   ): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
@@ -1704,7 +1726,7 @@ export class PostsImport {
     pending.password = undefined;
     const committing = (async () => {
       try {
-        return await this.commitPending(pending, opening, addToNavigation, existing, menus, brandTokens, keepPosts, password);
+        return await this.commitPending(pending, opening, addToNavigation, existing, menus, also, password);
       } finally {
         this.dropReview(pending.stored);
         this.letGoOf(pending, null);
@@ -1720,8 +1742,7 @@ export class PostsImport {
     addToNavigation: boolean,
     existing: PostImportExisting,
     menuChoice: MenuChoice,
-    brandTokens: boolean,
-    keepPosts: readonly string[],
+    { brandTokens, keepPosts, removeStarterContent }: { brandTokens: boolean; keepPosts: readonly string[]; removeStarterContent: boolean },
     password?: string
   ): Promise<PostImportResult> {
     const s = this.context.session;
@@ -2053,6 +2074,10 @@ export class PostsImport {
           ...menuOperations(s.state, chosen),
           ...(withTokens ? [{ type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation] : [])
         ];
+        // The starter's sample content the author chose to let go of (#6130) goes after them, in the same change.
+        const samples = removeStarterContent ? pending.starterContent[existing] : null;
+        const importing = operations.length;
+        if (samples) operations.push(...structuredClone(samples.offer.operations));
         // What a WordPress import found and kept goes into the project's migration record (#5770), last, in the same
         // step: undoing the import takes it away, and redoing it brings it back as it was.
         const batch = migrationBatch({
@@ -2068,7 +2093,21 @@ export class PostsImport {
         // The redirects Site settings lists before the import, so the result counts those it added (#3779), a page's
         // published address it brought back included.
         const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.oldUrl ?? x.from));
-        const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
+        let r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
+        // Worked out from the project as the review checked the import, the sample content's removal may be refused after
+        // what this one brings (a WordPress menu chosen for the header, say): worked out again from that, it never refuses
+        // it. Only the engine's refusal of the batch, not of one of the import's own operations, nor the project's of a save.
+        const refusedAt = Number(/^Operation (\d+) /.exec(r.error?.message ?? '')?.[1] ?? 0) - 1;
+        const engine = r.error?.code === 'INVALID_ARGUMENT' || r.error?.code === 'VALIDATION_FAILED';
+        if (!r.ok && samples && engine && (refusedAt < 0 || refusedAt >= importing)) {
+          const cleanup = samples.offer.operations.length;
+          operations.splice(
+            importing,
+            cleanup,
+            ...starterContentAfter(s.state, operations.slice(0, importing), samples.offer, samples.options)
+          );
+          r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
+        }
         if (!r.ok) {
           if (r.error?.code === 'STALE_REVISION') return stale;
           return {

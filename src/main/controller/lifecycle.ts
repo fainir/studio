@@ -1103,14 +1103,31 @@ export class ProjectLifecycle {
   starterSettings(source: string): PostImportSettingKey[] {
     const made = this.wordpressStarter;
     const site = this.context.session?.state.site;
-    if (!made || !site || made.opening !== this.workspaceKey || made.source !== source) return [];
+    if (!made || !site || !this.isWordPressStart(source)) return [];
     return [
       ...(site.description === made.description ? (['tagline'] as const) : []),
       ...(site.language === made.language ? (['language'] as const) : [])
     ];
   }
 
-  /** An import into the open project went through: what it left of its starter's settings is the author's choice (#5966). */
+  /**
+   * Whether the open project was just made from the WordPress site at `source`, with nothing imported into it since: an
+   * import of that site may then take the starter's sample content away with it (#6130).
+   */
+  isWordPressStart(source: string): boolean {
+    const made = this.wordpressStarter;
+    return !!made && made.opening === this.workspaceKey && made.source === source;
+  }
+
+  /** The description the starter gave the open project, while it was just made from the WordPress site at `source`. */
+  starterDescription(source: string): string | undefined {
+    return this.isWordPressStart(source) ? this.wordpressStarter?.description : undefined;
+  }
+
+  /**
+   * An import into the open project went through: what it left of its starter's settings is the author's choice (#5966),
+   * and what it left of its sample content (#6130).
+   */
   wordpressStartImported(): void {
     this.wordpressStarter = null;
   }

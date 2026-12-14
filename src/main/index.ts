@@ -2124,10 +2124,11 @@ const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
  * A posts review's choices of the old site's settings (#3705): only the settings an import can bring, each once; and
  * the menus it puts in the header and footer (#3706), each by a menu's ID, kept only as far as it is one. The custom
  * fields changed to the kind the export says (#6144) are meta keys, each once: any that isn't one is left out.
+ * Whether the starter's sample content goes with the import (#6130) is a flag.
  */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content, menus, brandTokens, keepPosts, postsPage, convertFields, typeBases } = v as {
+  const { settings, content, menus, brandTokens, keepPosts, postsPage, convertFields, typeBases, removeStarterContent } = v as {
     settings?: unknown;
     content?: unknown;
     menus?: unknown;
@@ -2136,6 +2137,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     postsPage?: unknown;
     convertFields?: unknown;
     typeBases?: unknown;
+    removeStarterContent?: unknown;
   };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
@@ -2156,6 +2158,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
     ...(typeof content === 'boolean' ? { content } : {}),
     ...(typeof brandTokens === 'boolean' ? { brandTokens } : {}),
+    ...(typeof removeStarterContent === 'boolean' ? { removeStarterContent } : {}),
     // A WordPress page's ID (#6127), which the controller takes only when the review offered it, or null for none.
     // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),
