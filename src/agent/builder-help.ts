@@ -6,6 +6,7 @@ import type { ProjectState } from '@shared/types';
 import { siteTheme } from '@catalogue/index';
 import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
+import type { HelpTopics } from './help-tools';
 import { hasSources } from './source-tools';
 
 const INLINE_TOPICS = [
@@ -193,4 +194,9 @@ export function inlineBuilderHelp(state: ProjectState, short: boolean): string {
   )
     .map((topic) => builderHelp(state, topic, short))
     .join('\n- ');
+}
+
+/** The topics as read_builder_help offers them beside Help's sections (#5806), answered from the project as it is then. */
+export function builderHelpTopics(state: () => ProjectState): HelpTopics {
+  return { names: BUILDER_TOPICS, answer: (topic) => builderHelp(state(), topic as Topic) };
 }

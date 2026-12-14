@@ -19,3 +19,19 @@ export function parseHelpRef(ref: string): { article: string; section: string | 
   if (section !== null && !HELP_SECTION_ID.test(section)) return null;
   return { article, section };
 }
+
+/** The longest reference an answer cites, in characters. */
+export const HELP_SOURCE_REF_MAX = 256;
+
+/**
+ * A Help section an answer cites (#5806): the reference of one that was read for it, and nothing else. Its title, its
+ * link and the editor action beside it are looked up in the installed Help when it is shown, never kept with it.
+ */
+export interface HelpSource {
+  ref: string;
+}
+
+/** `ref` as a source, or null when it isn't a reference or is longer than an answer may cite. */
+export function helpSource(ref: string): HelpSource | null {
+  return ref.length <= HELP_SOURCE_REF_MAX && parseHelpRef(ref) ? { ref } : null;
+}

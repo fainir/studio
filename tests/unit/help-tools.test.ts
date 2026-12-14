@@ -1,0 +1,585 @@
+/**
+ * Studio Help for an assistant (#5806, src/agent/help-tools.ts): a run searches the manual, reads a section one of its
+ * searches offered, and cites only what it read. Help and every model here are fakes: nothing is sent anywhere.
+ */
+import Ajv2020 from 'ajv/dist/2020.js';
+import { describe, expect, it, vi } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { BUILDER_TOPICS, builderHelp, builderHelpTopics } from '@agent/builder-help';
+import { estimateRequestTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
+import { envelopeSchema, finishHint, parseEnvelope } from '@agent/constrained';
+import {
+  citeHelp,
+  createHelpLookup,
+  HELP_READ_TOKENS,
+  HELP_RUN_SEARCHES,
+  HELP_SEARCH_TOKENS,
+  helpCost,
+  helpToolDefinitions,
+  READ_HELP,
+  SEARCH_HELP,
+  type HelpLibrary,
+  type HelpTopics
+} from '@agent/help-tools';
+import { serializeResult, type ToolOutcome } from '@agent/result';
+import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
+import { HELP_SOURCE_REF_MAX, helpSource, type HelpSource } from '@shared/help-docs/ref';
+import { readHelpSection } from '@shared/help-docs/reader';
+import { searchHelp } from '@shared/help-docs/search';
+import type { HelpReadResult, HelpSearchHit } from '@shared/help-docs/types';
+import { createBundledModel } from '../../src/main/bundled-model';
+import { HelpServiceError, type HelpService } from '../../src/main/help/service';
+import { createStartupChat, type StartupChatTool } from '../../src/main/startup-chat';
+import type { StartupChatEvent } from '@shared/startup-chat';
+import { HELP_BUNDLE } from './helpers/help-bundle';
+
+const EXISTING = 'importing.wordpress#existing-project';
+
+const NEW = 'importing.wordpress#new-project';
+
+/** Help as the service gives it, over the test articles. */
+const manual = () =>
+  ({
+    search: vi.fn(async (query) => searchHelp(HELP_BUNDLE, query)),
+    read: vi.fn(async (ref, locale) => readHelpSection(HELP_BUNDLE.content, ref, locale))
+  }) satisfies HelpLibrary;
+
+interface Page {
+  title?: string;
+  heading?: string;
+  excerpt?: string;
+  text?: string;
+}
+
+/** Help with these sections, all found by every search, in this order. */
+function library(pages: Page[]) {
+  const ref = (i: number) => `guide.page#part-${i + 1}`;
+  const summary = (p: Page, i: number) => ({
+    ref: ref(i),
+    article: 'guide.page',
+    anchor: `part-${i + 1}`,
+    articleTitle: p.title ?? 'A guide',
+    heading: p.heading ?? `Part ${i + 1}`,
+    locale: 'en' as const
+  });
+  return {
+    search: vi.fn(async (): Promise<HelpSearchHit[]> =>
+      pages.map((p, i) => ({ ...summary(p, i), rank: i + 1, score: 1, excerpt: p.excerpt ?? 'Words.' }))
+    ),
+    read: vi.fn(async (wanted: string): Promise<HelpReadResult> => {
+      const i = pages.findIndex((_, n) => ref(n) === wanted);
+      if (i < 0) return { status: 'unavailable', ref: wanted, reason: 'unknown' };
+      const text = pages[i].text ?? `What part ${i + 1} says.`;
+      return { status: 'ok', section: { ...summary(pages[i], i), markdown: text, text, destinations: [] } };
+    })
+  } satisfies HelpLibrary;
+}
+const ten = () => library(Array.from({ length: 10 }, () => ({})));
+
+function lookupOf(help: HelpLibrary, o: { topics?: HelpTopics; signal?: AbortSignal; locale?: 'en' | 'ar' } = {}) {
+  const lookup = createHelpLookup({
+    help,
+    locale: o.locale ?? 'en',
+    signal: o.signal ?? new AbortController().signal,
+    ...(o.topics ? { topics: o.topics } : {})
+  });
+  return {
+    search: (query: string) => lookup.run(SEARCH_HELP, JSON.stringify({ query })),
+    read: (args: unknown) => lookup.run(READ_HELP, JSON.stringify(args)),
+    lookup
+  };
+}
+
+type Row = { section: string; title: string; heading?: string; excerpt?: string };
+const rows = (o: ToolOutcome) => (o.content as { sections: Row[] }).sections;
+const failure = (o: ToolOutcome) => {
+  if (o.ok) throw new Error('It worked.');
+  return o.content.error;
+};
+const sourceOf = (o: ToolOutcome) => (o.ok ? o.helpSource : undefined);
+/** What a model is sent of it, with the revision an editor's result has. */
+const wire = (o: ToolOutcome) =>
+  serializeResult(o.ok ? { ok: true, revision: 123456, ...o.content } : { ok: false, revision: 1, error: o.content.error });
+
+const state = createStarterState('business', 'Test', false);
+const TOPICS = builderHelpTopics(() => state);
+
+describe('searching and reading Help', () => {
+  it('reads the tenth section offered, and gives a search no source', async () => {
+    const help = ten();
+    const { search, read } = lookupOf(help);
+    const found = await search('guide');
+    expect(sourceOf(found)).toBeUndefined();
+    expect(rows(found)).toHaveLength(10);
+    const tenth = await read({ section: rows(found)[9].section });
+    expect(tenth).toEqual({
+      ok: true,
+      content: { section: rows(found)[9].section, title: 'A guide', heading: 'Part 10', text: 'What part 10 says.' },
+      helpSource: { ref: 'guide.page#part-10' }
+    });
+  });
+
+  it('asks in the host’s language and shows no reference, link or editor destination', async () => {
+    const help = manual();
+    const { search, read } = lookupOf(help, { locale: 'ar' });
+    const found = await search('import wordpress');
+    expect(help.search).toHaveBeenCalledWith({ text: 'import wordpress', locale: 'ar' }, expect.anything());
+    const results = [found];
+    const sources: (HelpSource | undefined)[] = [];
+    for (const row of rows(found)) {
+      const section = await read({ section: row.section });
+      results.push(section);
+      sources.push(sourceOf(section));
+    }
+    // Two sections of one article are two sources.
+    expect(sources).toEqual(expect.arrayContaining([{ ref: NEW }, { ref: EXISTING }]));
+    expect(JSON.stringify(results.map((r) => r.content))).not.toMatch(
+      /help:|https?:|#existing-project|import\.wordpress|welcome\.wordpress/
+    );
+    expect(JSON.stringify(results.map((r) => r.content))).toContain('يضيف الاستيراد');
+  });
+
+  it('keeps a section’s ID through the run’s later searches, and every section offered readable', async () => {
+    const { search, read } = lookupOf(manual());
+    const first = rows(await search('import into this project'));
+    const second = rows(await search('wordpress export file'));
+    const third = rows(await search('undo a change'));
+    const named = (list: Row[]) => new Map(list.map((r) => [`${r.title}/${r.heading}`, r.section]));
+    const shared = [...named(first)].filter(([k]) => named(second).has(k));
+    expect(shared.length).toBeGreaterThan(0);
+    for (const [k, id] of shared) expect(named(second).get(k)).toBe(id);
+    expect(new Set([...first, ...second, ...third].map((r) => r.section)).size).toBe(
+      new Set([...first, ...second, ...third].map((r) => `${r.title}/${r.heading}`)).size
+    );
+    expect(await read({ section: first[0].section })).toMatchObject({ ok: true });
+  });
+
+  it('names nothing with an ID of another run, a guessed ID, a reference or an address', async () => {
+    const help = ten();
+    const before = rows(await lookupOf(help).search('guide'));
+    const { search, read } = lookupOf(help);
+    // The next search's IDs can't be written before it has answered: the letters are each section's own.
+    const now = rows(await search('guide'));
+    expect(new Set(now.map((r) => r.section.split('-')[1])).size).toBeGreaterThan(1);
+    const letters = now[0].section.split('-')[1];
+    const guesses = [before[9].section, `10-${letters}`, '10', 'guide.page#part-10', 'https://example.com/help'];
+    for (const section of guesses) {
+      const out = await read({ section });
+      expect(failure(out)).toMatchObject({ code: 'INVALID_ARGUMENT', recoverable: true });
+      expect(sourceOf(out)).toBeUndefined();
+    }
+    expect(help.read).not.toHaveBeenCalled();
+  });
+
+  it('answers the same search and the same read again alike, searching once', async () => {
+    const help = ten();
+    const { search, read } = lookupOf(help);
+    const first = await search('Import  posts');
+    expect(await search('import posts')).toEqual(first);
+    expect(help.search).toHaveBeenCalledTimes(1);
+    const id = rows(first)[2].section;
+    const once = await read({ section: id });
+    const again = await read({ section: id });
+    expect(again).toEqual(once);
+    expect(citeHelp(citeHelp([], once), again)).toEqual([{ ref: 'guide.page#part-3' }]);
+  });
+
+  it('stops searching after the run’s share, and still reads what was offered', async () => {
+    const help = ten();
+    const { search, read } = lookupOf(help);
+    const first = await search('words 1');
+    for (let i = 2; i <= HELP_RUN_SEARCHES; i++) expect(await search(`words ${i}`)).toMatchObject({ ok: true });
+    expect(failure(await search('one more'))).toMatchObject({ code: 'BUSY', recoverable: false });
+    expect(help.search).toHaveBeenCalledTimes(HELP_RUN_SEARCHES);
+    expect(await search('words 1')).toEqual(first);
+    expect(await read({ section: rows(first)[0].section })).toMatchObject({ ok: true });
+  });
+
+  it('says when nothing matches, and where else to look', async () => {
+    const none = { ...ten(), search: async () => [] };
+    const welcome = await lookupOf(none).search('book a flight');
+    expect(welcome).toMatchObject({ ok: true, content: { sections: [], note: expect.stringContaining('Say that Help doesn’t cover it') } });
+    const editor = await lookupOf(none, { topics: TOPICS }).search('book a flight');
+    expect(editor.content).toMatchObject({ note: expect.stringContaining('what you know of this project') });
+    expect(sourceOf(welcome)).toBeUndefined();
+  });
+
+  it('refuses a section Help no longer has, or answers with another one', async () => {
+    const help = ten();
+    const { search, read } = lookupOf(help);
+    const [first, second] = rows(await search('guide'));
+    const other = await help.read('guide.page#part-2');
+    help.read.mockResolvedValueOnce({ status: 'unavailable', ref: 'guide.page#part-1', reason: 'unknown' });
+    const gone = await read({ section: first.section });
+    help.read.mockResolvedValueOnce(other);
+    const moved = await read({ section: first.section });
+    for (const out of [gone, moved]) {
+      expect(failure(out)).toMatchObject({ code: 'INVALID_ARGUMENT', recoverable: true });
+      expect(sourceOf(out)).toBeUndefined();
+    }
+    expect(await read({ section: second.section })).toMatchObject({ ok: true });
+  });
+
+  it('says why Help gave nothing, in words of its own', async () => {
+    const help = ten();
+    const { search, read } = lookupOf(help);
+    const section = rows(await search('guide'))[0].section;
+    const errors = [
+      [new HelpServiceError('unavailable', 'ENOENT /secret/content.json'), 'VALIDATION_FAILED', false],
+      [new HelpServiceError('stopped', 'Help has stopped.'), 'VALIDATION_FAILED', false],
+      [new HelpServiceError('queue-full', 'Full.'), 'BUSY', true],
+      ['no error at all', 'VALIDATION_FAILED', false]
+    ] as const;
+    for (const [error, code, recoverable] of errors) {
+      help.search.mockRejectedValueOnce(error);
+      help.read.mockRejectedValueOnce(error);
+      for (const out of [await search('something else'), await read({ section })]) {
+        expect(failure(out)).toMatchObject({ code, recoverable });
+        expect(failure(out).message).not.toContain('secret');
+        expect(sourceOf(out)).toBeUndefined();
+      }
+    }
+    // A failed search is none of the run's: it is asked for again.
+    expect(await search('something else')).toMatchObject({ ok: true });
+  });
+
+  it('answers a stopped run at once, and takes nothing from an answer that comes late', async () => {
+    for (const late of ['resolve', 'reject'] as const) {
+      const ctl = new AbortController();
+      const help = ten();
+      const { search, read } = lookupOf(help, { signal: ctl.signal });
+      const section = rows(await search('guide'))[0].section;
+      const answer = await help.read('guide.page#part-1');
+      const settle: (() => void)[] = [];
+      const pending = <T>(value: T) =>
+        new Promise<T>((resolve, reject) => settle.push(() => (late === 'resolve' ? resolve(value) : reject(new Error('late')))));
+      help.search.mockImplementationOnce(() => pending([]));
+      help.read.mockImplementationOnce(() => pending(answer));
+      const waiting = [search('another'), read({ section })];
+      await vi.waitFor(() => expect(settle).toHaveLength(2));
+      ctl.abort();
+      for (const out of await Promise.all(waiting)) {
+        expect(failure(out)).toMatchObject({ code: 'CANCELLED', recoverable: false });
+        expect(sourceOf(out)).toBeUndefined();
+      }
+      settle.forEach((s) => s());
+      await new Promise((r) => setTimeout(r, 0));
+      const calls = help.search.mock.calls.length;
+      expect(failure(await search('after'))).toMatchObject({ code: 'CANCELLED' });
+      expect(help.search).toHaveBeenCalledTimes(calls);
+    }
+  });
+
+  it('takes a stop that comes as Help answers', async () => {
+    const ctl = new AbortController();
+    const help = ten();
+    const { search, read } = lookupOf(help, { signal: ctl.signal });
+    const section = rows(await search('guide'))[0].section;
+    const answer = await help.read('guide.page#part-1');
+    help.read.mockImplementationOnce(async () => {
+      queueMicrotask(() => ctl.abort());
+      return answer;
+    });
+    expect(failure(await read({ section }))).toMatchObject({ code: 'CANCELLED' });
+  });
+});
+
+describe('the sources an answer cites', () => {
+  const ok = (ref: string): ToolOutcome => ({ ok: true, content: {}, helpSource: { ref } });
+
+  it('are the last three different sections read', () => {
+    const read = ['a.b', 'a.b#c', 'a.b', 'a.b#d', 'a.b#e'].map(ok);
+    expect(read.reduce<HelpSource[]>(citeHelp, [])).toEqual([{ ref: 'a.b' }, { ref: 'a.b#d' }, { ref: 'a.b#e' }]);
+  });
+
+  it('never come from a search, a topic or a failure', async () => {
+    const { search, read } = lookupOf(ten(), { topics: TOPICS });
+    const outcomes = [await search('guide'), await read({ topic: 'blog' }), await read({ section: 'made-up' })];
+    expect(outcomes.reduce<HelpSource[]>(citeHelp, [])).toEqual([]);
+  });
+
+  it('are references, and short enough to keep', () => {
+    expect(helpSource(EXISTING)).toEqual({ ref: EXISTING });
+    for (const bad of ['', 'https://example.com', `help:${EXISTING}`, 'a'.repeat(HELP_SOURCE_REF_MAX + 1)])
+      expect(helpSource(bad)).toBeNull();
+  });
+});
+
+describe('the Help tools’ arguments', () => {
+  it('are small closed objects that name no article', () => {
+    const tools = [...helpToolDefinitions(), ...helpToolDefinitions(TOPICS)];
+    for (const t of tools) {
+      expect(t.parameters).toMatchObject({ type: 'object', additionalProperties: false });
+      expect(t.parameters).not.toHaveProperty('anyOf');
+      expect(JSON.stringify(t)).not.toContain('importing.wordpress');
+    }
+    expect(helpCost(JSON.stringify(helpToolDefinitions()))).toBeLessThan(500);
+    expect(Object.keys(helpToolDefinitions()[1].parameters.properties as object)).toEqual(['section', 'part']);
+    expect((helpToolDefinitions(TOPICS)[1].parameters.properties as { topic: unknown }).topic).toMatchObject({ enum: [...BUILDER_TOPICS] });
+  });
+
+  it('are refused when malformed, before Help is asked', async () => {
+    const help = ten();
+    const editor = lookupOf(help, { topics: TOPICS });
+    const welcome = lookupOf(help);
+    const section = rows(await editor.search('guide'))[0].section;
+    const bad = [
+      await editor.read({}),
+      await editor.read({ section, topic: 'blog' }),
+      await editor.read({ topic: 'blog', part: 2 }),
+      await editor.read({ topic: 'nonsense' }),
+      await editor.read({ section, url: 'https://example.com' }),
+      await editor.read({ section, part: 0 }),
+      await editor.read({ section, part: 2 }),
+      await editor.read({ section: ['x'] }),
+      await editor.lookup.run(READ_HELP, '{'),
+      await editor.lookup.run('apply_operations', '{}'),
+      await welcome.read({ topic: 'blog' }),
+      await welcome.read({}),
+      await welcome.search('   '),
+      await welcome.search('x'.repeat(500)),
+      await welcome.lookup.run(SEARCH_HELP, '{"query":"a","limit":50}')
+    ];
+    for (const out of bad) expect(failure(out)).toMatchObject({ code: 'INVALID_ARGUMENT', recoverable: true });
+    expect(help.search).toHaveBeenCalledTimes(1);
+    // An optional field sent empty is one left out.
+    expect(await editor.read({ section, topic: null, part: null })).toMatchObject({ ok: true });
+    expect(await editor.read({ section: '', topic: 'blog' })).toMatchObject({ ok: true });
+  });
+
+  it('keep every project topic, answered from the project as it is', async () => {
+    const { read } = lookupOf(ten(), { topics: TOPICS });
+    for (const topic of BUILDER_TOPICS)
+      expect(await read({ topic })).toEqual({ ok: true, content: { topic, answer: builderHelp(state, topic) } });
+  });
+
+  it('hold a constrained model to the same calls', async () => {
+    const { search, lookup } = lookupOf(ten(), { topics: TOPICS });
+    for (const compact of [false, true]) {
+      const valid = new Ajv2020({ strict: false }).compile(envelopeSchema(helpToolDefinitions(TOPICS), { compact }));
+      const reply = (tool: string, args: unknown) => ({ brief_status: 'Reading', action: { tool, args } });
+      const section = rows(await search('guide'))[9].section;
+      for (const args of [{ section }, { section, part: 1 }, { topic: 'blog' }]) {
+        const sent = reply(READ_HELP, args);
+        expect(valid(sent)).toBe(true);
+        const parsed = parseEnvelope(JSON.stringify(sent));
+        if (!parsed.ok) throw new Error(parsed.problem);
+        expect(await lookup.run(parsed.tool, parsed.args)).toMatchObject({ ok: true });
+      }
+      for (const args of [{ section, url: 'x' }, { topic: 'nonsense' }, { section, part: 'two' }])
+        expect(valid(reply(READ_HELP, args))).toBe(false);
+      expect(valid(reply(SEARCH_HELP, {}))).toBe(false);
+    }
+  });
+});
+
+describe('the size of a Help result', () => {
+  const LONG: Record<string, string> = {
+    Latin: 'Choose the file to import and check it '.repeat(40),
+    Chinese: '导入网站并检查内容'.repeat(200),
+    Arabic: 'استيراد موقع ووردبريس '.repeat(80),
+    emoji: '👩‍👩‍👧‍👦🧑🏽‍🚀'.repeat(200),
+    marks: 'a\u0301\u0323\u0308'.repeat(400),
+    escapes: '"\\"\u0007\u0000\ud83d '.repeat(300)
+  };
+
+  for (const [name, text] of Object.entries(LONG))
+    it(`stays bounded, with ten sections to choose from, in ${name}`, async () => {
+      const help = library(
+        Array.from({ length: 10 }, () => ({ title: text, heading: `${text}!`, excerpt: text, text: `${text}\nThe last step.` }))
+      );
+      const { search, read } = lookupOf(help);
+      const found = await search('guide');
+      expect(rows(found)).toHaveLength(10);
+      expect(rows(found).every((r) => r.title.length > 0)).toBe(true);
+      expect(helpCost(JSON.stringify(found.content))).toBeLessThanOrEqual(HELP_SEARCH_TOKENS);
+      expect((JSON.parse(wire(found)) as { sections: Row[] }).sections[9].section).toBe(rows(found)[9].section);
+
+      const section = rows(found)[9].section;
+      let part: number | undefined;
+      let whole = '';
+      for (let reads = 0; reads < 50; reads++) {
+        const out = await read({ section, ...(part ? { part } : {}) });
+        const content = out.content as { text: string; nextPart?: number };
+        expect(helpCost(JSON.stringify(content))).toBeLessThanOrEqual(HELP_READ_TOKENS);
+        expect(content.text.isWellFormed()).toBe(true);
+        expect(sourceOf(out)).toEqual({ ref: 'guide.page#part-10' });
+        whole += content.text;
+        part = content.nextPart;
+        if (!part) break;
+      }
+      // Nothing of the section is lost between its parts.
+      const bare = (s: string) => s.replace(/[\p{Cc}\p{Cs}\s]/gu, '');
+      expect(bare(whole)).toBe(bare(`${text}The last step.`));
+    });
+
+  it('fits a small on-device window, whole', async () => {
+    const help = library(
+      Array.from({ length: 10 }, () => ({ title: LONG.Chinese, heading: `${LONG.Chinese}!`, excerpt: LONG.Chinese, text: LONG.Chinese }))
+    );
+    const { search, read } = lookupOf(help, { topics: TOPICS });
+    const found = await search('guide');
+    const section = rows(found)[9].section;
+    const items: CanonicalItem[] = [
+      { kind: 'user', text: 'How do I import my old site from WordPress?' },
+      { kind: 'assistant', text: '', toolCalls: [{ id: 'a', name: SEARCH_HELP, arguments: '{"query":"guide"}' }] },
+      { kind: 'tool_result', callId: 'a', name: SEARCH_HELP, content: wire(found) },
+      { kind: 'assistant', text: '', toolCalls: [{ id: 'b', name: READ_HELP, arguments: JSON.stringify({ section }) }] },
+      { kind: 'tool_result', callId: 'b', name: READ_HELP, content: wire(await read({ section })) }
+    ];
+    expect(estimateRequestTokens('', helpToolDefinitions(TOPICS), items, true)).toBeLessThan(8192 - MIN_OUTPUT_TOKENS * 4);
+  });
+});
+
+describe('what a constrained model hears after a Help result', () => {
+  const result = (name: string, out: ToolOutcome): CanonicalItem => ({
+    kind: 'tool_result',
+    callId: 'a',
+    name,
+    content: wire(out),
+    ...(out.ok ? {} : { isError: true })
+  });
+
+  it('is to read a section once some are offered, then to answer', async () => {
+    const { search, read } = lookupOf(ten());
+    const found = await search('guide');
+    expect(finishHint(result(SEARCH_HELP, found))).toContain(`"tool":"${READ_HELP}"`);
+    expect(finishHint(result(READ_HELP, await read({ section: rows(found)[9].section })))).toContain('"tool":"finish"');
+    expect(finishHint(result(SEARCH_HELP, await lookupOf({ ...ten(), search: async () => [] }).search('x')))).toBe('');
+    expect(finishHint(result(READ_HELP, await read({ section: 'made-up' })))).toBe('');
+  });
+});
+
+/** One reply of a scripted model: words, or a call made from the results it was sent. */
+type Turn = string | ((last: Record<string, unknown>) => [name: string, args: unknown]);
+
+/** A scripted model. A constrained one's calls go through the grammar its tools compile to and back. */
+function scripted(turns: Turn[], constrained: boolean) {
+  const requests: CanonicalModelRequest[] = [];
+  const adapter: AgentModelAdapter = {
+    capabilities: (): ModelCapabilities => ({
+      toolCalling: constrained ? 'constrained-json' : 'native',
+      streaming: true,
+      strictSchemas: constrained,
+      parallelToolCalls: false,
+      contextWindowTokens: 32_000,
+      maxOutputTokens: 4096
+    }),
+    async *streamTurn(req): AsyncIterable<ModelEvent> {
+      requests.push(structuredClone(req));
+      const turn = turns.shift() ?? 'Done.';
+      if (typeof turn === 'string') {
+        yield { type: 'done', stopReason: 'end', text: turn, toolCalls: [] };
+        return;
+      }
+      const last = req.items.at(-1)!;
+      const [name, args] = turn(last.kind === 'tool_result' ? (JSON.parse(last.content) as Record<string, unknown>) : {});
+      let call = { id: `call-${requests.length}`, name, arguments: JSON.stringify(args) };
+      if (constrained) {
+        const reply = { brief_status: 'Working', action: { tool: name, args } };
+        expect(new Ajv2020({ strict: false }).validate(envelopeSchema(req.tools), reply)).toBe(true);
+        const parsed = parseEnvelope(JSON.stringify(reply));
+        if (!parsed.ok) throw new Error(parsed.problem);
+        call = { ...call, name: parsed.tool, arguments: parsed.args };
+      }
+      yield { type: 'tool_call', call };
+      yield { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [call] };
+    }
+  };
+  return { adapter, requests };
+}
+
+/** A conversation with no project open, offered the Help tools, and what each answer may cite. */
+function conversation(help: Pick<HelpService, 'search' | 'read'>, turns: Turn[], constrained: boolean) {
+  const { adapter, requests } = scripted(turns, constrained);
+  const runs: { lookup: ReturnType<typeof createHelpLookup>; sources: HelpSource[] }[] = [];
+  const bySignal = new WeakMap<AbortSignal, (typeof runs)[number]>();
+  const tools = helpToolDefinitions().map((definition): StartupChatTool => ({
+    definition,
+    async run(rawArgs, { signal }) {
+      let run = bySignal.get(signal);
+      if (!run) {
+        run = { lookup: createHelpLookup({ help, locale: 'en', signal }), sources: [] };
+        bySignal.set(signal, run);
+        runs.push(run);
+      }
+      const out = await run.lookup.run(definition.name, rawArgs);
+      if (!signal.aborted) run.sources = citeHelp(run.sources, out);
+      return out;
+    }
+  }));
+  const events: StartupChatEvent[] = [];
+  const chat = createStartupChat({
+    bundled: createBundledModel(),
+    aiOn: () => true,
+    projectOpen: () => false,
+    routing: async () => 'fixed',
+    defaultRecipient: async () => ({ provider: 'openai', model: 'gpt-6.2-sol' }),
+    routes: async () => ({ local: null, hosted: { provider: 'siteorigin', model: 'x' }, frontier: null }),
+    offline: () => false,
+    open: async (want) => ({ adapter, model: 'gpt-6.2-sol', provider: want.provider }),
+    inventory: async () => {
+      throw new Error('No designs are needed.');
+    },
+    emit: (e) => events.push(e),
+    tools
+  });
+  const ask = async (text: string) => {
+    const before = events.length;
+    const sent = await chat.send({ text });
+    if (!sent.ok) throw new Error(sent.error.message);
+    return vi.waitFor(() => {
+      const last = events.slice(before).find((e) => e.type === 'answer' || e.type === 'failed');
+      if (last?.type !== 'answer') throw new Error('It has not answered.');
+      return last.message.text;
+    });
+  };
+  return { ask, runs, requests };
+}
+
+describe('a conversation that looks in Help', () => {
+  for (const constrained of [false, true]) {
+    const kind = constrained ? 'constrained' : 'native';
+
+    it(`finds, reads and answers from the tenth section with ${kind} calls`, async () => {
+      const c = conversation(
+        ten(),
+        [
+          () => [SEARCH_HELP, { query: 'guide' }],
+          (r) => [READ_HELP, { section: (r.sections as Row[])[9].section }],
+          'Do what part 10 says. See https://example.com/help#made-up and help:importing.wordpress.'
+        ],
+        constrained
+      );
+      expect(await c.ask('How do I do the last part?')).toContain('part 10');
+      expect(JSON.stringify(c.requests[2].items)).toContain('What part 10 says.');
+      // The address and the reference in the answer's own words are nothing it read.
+      expect(c.runs.map((r) => r.sources)).toEqual([[{ ref: 'guide.page#part-10' }]]);
+    });
+
+    it(`cites nothing for a search alone, or an ID kept from the answer before, with ${kind} calls`, async () => {
+      let kept = '';
+      const c = conversation(
+        ten(),
+        [
+          () => [SEARCH_HELP, { query: 'guide' }],
+          (r) => {
+            kept = (r.sections as Row[])[9].section;
+            return [SEARCH_HELP, { query: 'another' }];
+          },
+          'It may be in part 10.',
+          () => [READ_HELP, { section: kept }],
+          (r) => {
+            expect(r).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+            return [SEARCH_HELP, { query: 'guide' }];
+          },
+          'Help doesn’t say.'
+        ],
+        constrained
+      );
+      await c.ask('How do I do the last part?');
+      await c.ask('And what does it say?');
+      expect(c.runs.map((r) => r.sources)).toEqual([[], []]);
+    });
+  }
+});
