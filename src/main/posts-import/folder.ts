@@ -488,6 +488,10 @@ const DATE_KEYS = ['date', 'pubdate', 'publishdate', 'published_at', 'published'
 /** The settings a post's last revision is read from (Astro `updatedDate`, Hugo `lastmod`, Jekyll `last_modified_at`). */
 const UPDATED_KEYS = ['updateddate', 'lastmod', 'last_modified_at', 'updated', 'modified'] as const;
 const PUBLISH_KEYS = ['publishdate', 'pubdate', 'published'] as const;
+/** Hugo's `expiryDate` and its alias `unpublishDate`, in the order Hugo takes them: the day a post is withdrawn. */
+/** A whole ISO date, with or without its time: `2024-04-01`, `2024-04-01T10:00:00Z`, `2024-04-01 10:00`. */
+const ISO_STAMP = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/i;
+const EXPIRY_KEYS = ['expirydate', 'unpublishdate'] as const;
 
 /** Every frontmatter setting a post is read from, under each name a generator gives it. Any other is left out, and said to be. */
 const READ_KEYS = new Set<string>([
@@ -496,6 +500,7 @@ const READ_KEYS = new Set<string>([
   ...DATE_KEYS,
   ...UPDATED_KEYS,
   ...PUBLISH_KEYS,
+  ...EXPIRY_KEYS,
   ...ADDRESS_KEYS,
   ...REDIRECT_KEYS,
   ...PICTURE_KEYS,
@@ -812,6 +817,9 @@ export async function readMarkdownFolder(
       [draft, reason] = [true, cantRead(scriptDate, fm.script)];
     const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, date, today, fm.script);
     if (held) [draft, reason] = [true, held];
+    const expired = expiryOf(fm.data, fm.unreadable, fm.skipped, today, fm.script);
+    if (expired?.reason && !draft) [draft, reason] = [true, expired.reason];
+    else if (expired?.note && !draft && date) notes.push(expired.note);
     const full = (v: FrontValue | undefined) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20 * FIELD_CHARS) : undefined);
     const summary = full(fm.data.description) ?? full(fm.data.excerpt) ?? full(fm.data.summary);
     let excerpt: string | undefined;
@@ -893,6 +901,35 @@ function scheduleOf(
     break;
   }
   return [date, publishDay].some((d) => d && d > today) ? 'it was scheduled, not yet published' : undefined;
+}
+
+/**
+ * A post's expiry, which Hugo takes from `expiryDate` or `unpublishDate` (the first one set). A post whose day has come
+ * is withdrawn, so it is held as a draft with the reason; one that can't be read stays a draft too. A post a day still
+ * to come would withdraw has no such place here, so it stays published and the review says so.
+ */
+function expiryOf(
+  data: Record<string, FrontValue>,
+  unreadable: string[],
+  skipped: string[] | undefined,
+  today: string,
+  script?: string[]
+): { reason?: string; note?: string } | undefined {
+  for (const k of EXPIRY_KEYS) {
+    if (unreadable.includes(k) || skipped?.includes(k)) return { reason: cantRead(k, script) };
+    const v = data[k];
+    // A YAML null or an empty value sets nothing, so the next name is read.
+    if (v === undefined || (typeof v === 'string' && /^(?:|null|~)$/i.test(v.trim()))) continue;
+    const t = typeof v === 'string' ? v.trim() : '';
+    // Only a whole date counts: a day followed by anything but a time is no date.
+    const d = /^\d{4}-\d{2}-\d{2}/.test(t) && !ISO_STAMP.test(t) ? null : day(t);
+    if (!d) return { reason: `its ${k} “${String(v).trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
+    if (d <= today) return { reason: `it expired on ${d}` };
+    return {
+      note: `Its ${k} (${d}) is still to come, and a post can’t withdraw itself on a day, so it is not kept: the post stays published after then until it is unpublished by hand.`
+    };
+  }
+  return undefined;
 }
 
 /**

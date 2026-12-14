@@ -6660,6 +6660,55 @@ describe('importing a WordPress export’s pages (#1847)', () => {
   });
 });
 
+describe('Markdown posts past their Hugo expiry (#5704)', () => {
+  const post = (settings: string) => `---\n${settings}\n---\nText`;
+
+  it('holds an expired post as a draft, under either name, and says a future expiry is not kept', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'a-expiry.md': post('title: Expiry\ndate: 2024-03-01\nexpiryDate: 2024-04-01'),
+        'b-unpublish.md': post('title: Unpublish\ndate: 2024-03-01\nunpublishDate: 2024-04-01T10:00:00Z'),
+        'c-control.md': post('title: Control\ndate: 2024-03-01'),
+        'd-future.md': post('title: Future\ndate: 2024-03-01\nexpiryDate: 2999-01-01'),
+        'e-unreadable.md': post('title: Unreadable\ndate: 2024-03-01\nexpiryDate: *next'),
+        'f-bad.md': post('title: Bad\ndate: 2024-03-01\nexpiryDate: soon'),
+        'g-own-draft.md': post('title: Own draft\ndate: 2024-03-01\ndraft: true\nexpiryDate: 2024-04-01'),
+        'h-trailing.md': post('title: Trailing\ndate: 2024-03-01\nexpiryDate: 2999-01-01oops'),
+        'i-bool.md': post('title: Bool\ndate: 2024-03-01\nexpiryDate: false'),
+        'j-null.md': post('title: Null\ndate: 2024-03-01\nexpiryDate: null\nunpublishDate: 2024-04-01'),
+        'k-table.md': `+++\ntitle = "Table"\ndate = 2024-03-01\n[expiryDate]\nx = 1\n+++\nText`,
+        'm-space.md': post('title: Space\ndate: 2024-03-01\nexpiryDate: 2999-01-01 oops'),
+        'n-written.md': post('title: Written\ndate: 2024-03-01\nexpiryDate: 15 Oct 2999'),
+        'o-undated.md': post('title: Undated\nexpiryDate: 2999-01-01'),
+        'l-own-draft-future.md': post('title: Draft future\ndate: 2024-03-01\ndraft: true\nexpiryDate: 2999-01-01')
+      }),
+      {}
+    );
+    const by = (t: string) => source.posts.find((p) => p.title === t)!;
+    expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
+      ['Expiry', true, 'it expired on 2024-04-01'],
+      ['Unpublish', true, 'it expired on 2024-04-01'],
+      ['Control', false, undefined],
+      ['Future', false, undefined],
+      ['Unreadable', true, 'its expirydate setting could not be read'],
+      ['Bad', true, 'its expirydate “soon” is not a date, such as 2024-03-01'],
+      ['Own draft', true, undefined],
+      ['Trailing', true, 'its expirydate “2999-01-01oops” is not a date, such as 2024-03-01'],
+      ['Bool', true, 'its expirydate “false” is not a date, such as 2024-03-01'],
+      ['Null', true, 'it expired on 2024-04-01'],
+      ['Table', true, 'its expirydate setting could not be read'],
+      ['Draft future', true, undefined],
+      ['Space', true, 'its expirydate “2999-01-01 oops” is not a date, such as 2024-03-01'],
+      ['Written', false, undefined],
+      ['Undated', true, 'it has no publication date']
+    ]);
+    expect(by('Undated').notes.join(' ')).not.toContain('still to come');
+    expect(by('Draft future').notes.join(' ')).not.toContain('still to come');
+    expect(by('Future').notes.join(' ')).toContain('Its expirydate (2999-01-01) is still to come');
+    expect(by('Expiry').notes.join(' ')).not.toContain('Left out its frontmatter');
+  });
+});
+
 describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)', () => {
   const post = (settings: string, body = 'Text') => `---\n${settings}\n---\n${body}`;
 
