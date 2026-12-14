@@ -13,6 +13,7 @@
  */
 import type { LinkValue, RichBlock, RichImageBlock, RichText, RichTextBlock } from './types';
 import {
+  blockId,
   cleanBlocks,
   codeLang,
   documentMode,
@@ -128,7 +129,8 @@ export const pictureLink = (b: RichBlock): LinkValue | null | undefined => (isIm
  * import's alone: the section of a page that takes it as its heading takes the ID as its anchor, and no text ever keeps it.
  */
 export interface AnchoredHeading extends RichTextBlock {
-  type: 'h2';
+  /** A subheading (`h3`, `h4`) keeps its ID in its section's text instead (#6258). */
+  type: 'h2' | 'h3' | 'h4';
   id?: string;
   /** Another element of the same text has the ID too, so it names neither. */
   shared?: true;
@@ -148,7 +150,8 @@ export interface ReadHtmlOptions {
   topHeadings?: RichBlock[][];
   /**
    * True to keep the ID of each section heading (`<h1>` and `<h2>`) as its block's `id` (see AnchoredHeading), or the ID
-   * of the element it opens when it has none (see wrapperIdsOnHeadings).
+   * of the element it opens when it has none (see wrapperIdsOnHeadings), and each subheading's (`<h3>` to `<h6>`) as its
+   * own (see RichTextBlock.id, #6258).
    */
   headingIds?: true;
   /** The address the page's own are read from, which its pictures' and links' are read from to tell a link to the picture itself. */
@@ -1989,7 +1992,8 @@ function convert(
         pushAll(out, below);
       }
     } else if (KEEP.has(tag)) {
-      const id = opts.headingIds && (tag === 'h1' || tag === 'h2') ? node.attrs.id : undefined;
+      // A subheading's too, which it keeps in its section's text (#6258).
+      const id = opts.headingIds && /^h[1-6]$/.test(tag) ? node.attrs.id : undefined;
       out.push({ tag, children: kids(), ...(id ? { id } : {}) });
     } else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
@@ -2191,6 +2195,14 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
         spans: b.spans,
         ...(id ? { id, ...(scan?.twice.has(id) ? { shared: true as const } : {}) } : {})
       };
+      clean[i] = heading;
+    }
+  // A subheading's ID another element of the text has too is said to be shared as well (#6258).
+  if (opts.headingIds && scan?.twice.size)
+    for (const [i, b] of clean.entries()) {
+      const id = b.type === 'h2' ? undefined : blockId(b);
+      if (!id || !scan.twice.has(id)) continue;
+      const heading: AnchoredHeading = { ...(b as AnchoredHeading), shared: true };
       clean[i] = heading;
     }
   if (!linked.pictures.length) return clean;

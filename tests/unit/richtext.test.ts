@@ -21,6 +21,7 @@ import { catalogueComponent } from '@catalogue/index';
 import { applyOperations, pageLinkReferences } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { validateState } from '@pipeline/validate';
+import { pageIds } from '@generator/checks';
 import { normalizeRichText } from '@engine/values';
 import { fieldValue } from '../../src/main/sources/mapping';
 import { P } from '@catalogue/dsl';
@@ -377,6 +378,28 @@ describe('links inside rich text are real links', () => {
     return { s, about, node, before };
   };
 
+  it('goes to a heading’s own ID, which the page’s checks count among its sections (#6258)', () => {
+    const s = fresh();
+    const about = pageNamed(s, 'About');
+    const missing = () => validateState(s).filter((d) => d.code === 'LINK_SECTION_MISSING');
+    place(s, 'content.text', {
+      body: normalizeRichText(
+        [{ type: 'p', spans: [{ text: 'Hours', link: { type: 'page', target: about.id, anchor: 'hours' } }] }],
+        s,
+        'Body'
+      )
+    });
+    expect(missing()).toHaveLength(1);
+    expect(pageIds(s, about.id).has('hours')).toBe(false);
+    const node = makeInstance(s.components[installComponent(s, 'content.text')], {
+      body: normalizeRichText([{ type: 'h3', spans: [{ text: 'Reception times' }], id: 'hours' }], s, 'Body')
+    });
+    about.nodes[node.id] = node;
+    about.rootIds.push(node.id);
+    expect(pageIds(s, about.id).has('hours')).toBe(true);
+    expect(missing()).toEqual([]);
+  });
+
   it('counts toward the page’s usage', () => {
     const { s, about, before } = withLink();
     expect(pageLinkReferences(s, about.id)).toBe(before + 1);
@@ -701,6 +724,8 @@ function domFromHtml(html: string): RichDomNode[] {
     const attrs = Object.fromEntries([...m[3].matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map((a) => [a[1], decode(a[2] ?? '')]));
     const el: Exclude<RichDomNode, string> = { tag: m[2], children: [] };
     if (m[2] === 'ul' && (attrs.class ?? '').split(/\s+/).includes('so-rich--check')) el.check = true;
+    // A heading's ID, as the bridge copies it (#6258).
+    if (/^h[2-4]$/.test(m[2]) && attrs.id) el.id = attrs.id;
     if (m[2] === 'a' && attrs.href !== undefined) {
       el.href = attrs.href;
       if (attrs.target === '_blank') el.newTab = true;
@@ -875,6 +900,56 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     expect(out).toMatch(
       /<ul class="so-rich--bullet"><li>One<ol class="so-rich--number"><li>Step a<\/li><li><ul class="so-rich--check"><li>Deep<\/li><\/ul><\/li><li>Step b<\/li><\/ol><\/li><li>Two<\/li><\/ul>/
     );
+  });
+
+  it('renders a heading’s own ID, keeps it through an inline edit, and gives one ID to one heading (#6258)', () => {
+    const value = normalizeRichText(
+      [
+        { type: 'h3', spans: [{ text: 'Reception times' }], id: 'hours' },
+        { type: 'p', spans: [{ text: 'Nine to five.' }] },
+        { type: 'h4', spans: [{ text: 'Instrument collection' }], id: 'pickup' },
+        { type: 'h4', spans: [{ text: 'Split by the browser' }], id: 'pickup' },
+        { type: 'h3', spans: [{ text: 'No ID' }] }
+      ],
+      s,
+      'Body'
+    );
+    // The second heading with an ID already given keeps none: one ID names one place.
+    expect(value).toEqual([
+      { type: 'h3', spans: [{ text: 'Reception times' }], id: 'hours' },
+      { type: 'p', spans: [{ text: 'Nine to five.' }] },
+      { type: 'h4', spans: [{ text: 'Instrument collection' }], id: 'pickup' },
+      { type: 'h4', spans: [{ text: 'Split by the browser' }] },
+      { type: 'h3', spans: [{ text: 'No ID' }] }
+    ]);
+    const out = html(value).replace(/<!--[\s\S]*?-->/g, '');
+    expect(out).toContain('<h3 id="hours">Reception times</h3>');
+    expect(out).toContain('<h4 id="pickup">Instrument collection</h4>');
+    expect(out).toContain('<h3>No ID</h3>');
+    expect(roundTrip(value)).toEqual(value);
+    // Only a heading renders one, and only an ID a link can name: never one written into the page as markup.
+    for (const bad of [
+      { type: 'p', spans: [{ text: 'x' }], id: 'hours' },
+      { type: 'h3', spans: [{ text: 'x' }], id: 'a" onclick="b' },
+      { type: 'h3', spans: [{ text: 'x' }], id: '9lives' }
+    ])
+      expect(() => normalizeRichText([bad], s, 'Body')).toThrow();
+    // The text form the Inspector edits writes the ID after the words, and reads it back as the heading's (#6258).
+    const text = richTextToMarkdown(value, s.pages);
+    expect(text).toContain('### Reception times {#hours}');
+    expect(text).toContain('#### Instrument collection {#pickup}');
+    expect(normalizeRichText(text, s, 'Body')).toEqual(value);
+    // Words that only look like one stay the heading's words, through the text form and back.
+    const literal = normalizeRichText([{ type: 'h3', spans: [{ text: 'Use {#hours} here {#x}' }] }], s, 'Body');
+    expect(richTextToMarkdown(literal, s.pages)).toBe('### Use {#hours} here {\\#x}');
+    expect(normalizeRichText(richTextToMarkdown(literal, s.pages), s, 'Body')).toEqual(literal);
+    // A paragraph's words never give it one.
+    expect(normalizeRichText('Ends {#hours}', s, 'Body')).toEqual([{ type: 'p', spans: [{ text: 'Ends {#hours}' }] }]);
+    expect(() => normalizeRichText([{ type: 'hr', id: 'hours' }], s, 'Body', undefined, { article: true })).toThrow();
+    // An edited copy whose heading carries an ID that is not one is read without it.
+    expect(blocksFromDom([{ tag: 'h3', id: 'a b', children: ['Words'] }], s.pages).blocks).toEqual([
+      { type: 'h3', spans: [{ text: 'Words' }] }
+    ]);
   });
 
   it("names a block of code's language on its code, as highlighters read it, and keeps only a language name (#2236)", () => {

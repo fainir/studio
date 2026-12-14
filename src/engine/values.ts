@@ -687,7 +687,8 @@ export function normalizeRichText(
       // isRichBlock has already turned away a language no fence could name.
       return { type: 'pre', spans: [{ text: spans.map((s) => s.text).join('') }], ...(raw.lang ? { lang: raw.lang } : {}) };
     }
-    return { type: raw.type, spans: raw.spans.map(span) };
+    // isRichBlock has already turned away an ID on anything but a heading, and one no link could name (#6258).
+    return { type: raw.type, spans: raw.spans.map(span), ...(raw.id ? { id: raw.id } : {}) };
   };
   let blocks: RichBlock[];
   if (typeof v === 'string') blocks = fromText(v);

@@ -9,10 +9,12 @@ import {
   codeLang,
   DOCUMENT_LINK_PREFIX,
   documentMode,
+  HEADING_ID_RE,
   isListStart,
   linkFromTarget,
   mergeLists,
   spanRuns,
+  takesHeadingId,
   type RichIndexes,
   type RichPages,
   type RichRoutes
@@ -172,6 +174,8 @@ export function blocksFromDom(
   /** The blocks each list at a level is in, in order, where lists inside its items part it. */
   const parts = new Map<RichListBlock, RichListBlock[]>();
   let type: RichTextBlock['type'] = 'p';
+  /** The ID of the heading being read, which its block keeps (see RichTextBlock.id, #6258). */
+  let headingId: string | undefined;
   let droppedLinks = 0;
   /** The breaks read from <br>: the last one in a block shows no line (see flush). */
   const brs = new WeakSet<RichSpan>();
@@ -194,7 +198,7 @@ export function blocksFromDom(
         list.items.push(run);
         itemPut = true;
         if (inItem) own = run;
-      } else blocks.push({ type, spans: run });
+      } else blocks.push({ type, spans: run, ...(headingId ? { id: headingId } : {}) });
     }
     run = [];
   };
@@ -358,9 +362,12 @@ export function blocksFromDom(
       const outer = type;
       type = (tag === 'h1' && !inCaption && (article?.topHeading?.() as RichTextBlock['type'] | undefined)) || TEXT_BLOCK[tag];
       if (type === 'h2' && n.id && !inCaption && article?.sectionId) type = article.sectionId(n.id) as RichTextBlock['type'];
+      const outerId = headingId;
+      headingId = n.id && !inCaption && takesHeadingId(type) && HEADING_ID_RE.test(n.id) ? n.id : undefined;
       children();
       flush();
       type = outer;
+      headingId = outerId;
     } else if (tag === 'li' || BLOCK.has(tag) || Object.hasOwn(TEXT_BLOCK, tag)) {
       flush();
       children();

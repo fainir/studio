@@ -34,7 +34,21 @@ export interface RichTextBlock {
   spans: RichSpan[];
   /** A block of code's language, as a fence names it (```` ```bash ````): only on `pre`, absent when none is named. */
   lang?: string;
+  /**
+   * Only on a heading (`h2`, `h3`, `h4`): the ID it renders, which a link to that part of the page names (#6258), as an
+   * imported page's subheading keeps the one it had. One text gives an ID to one heading at most.
+   */
+  id?: string;
 }
+
+/** The IDs a heading in rich text can render: as a node's anchor (see engine/upsert.ts). */
+export const HEADING_ID_RE = /^[A-Za-z][\w-]{0,60}$/;
+const HEADINGS: readonly string[] = ['h2', 'h3', 'h4'];
+/** Whether a block of `type` can render an ID (see RichTextBlock.id). */
+export const takesHeadingId = (type: string): boolean => HEADINGS.includes(type);
+/** The ID a block of rich text renders (see RichTextBlock.id), or undefined. */
+export const blockId = (b: RichBlock): string | undefined =>
+  takesHeadingId(b.type) && typeof (b as RichTextBlock).id === 'string' ? (b as RichTextBlock).id : undefined;
 
 export { codeLang };
 /** The language a fence's opening line names: the first word after its backticks, when it is a language name. */
@@ -137,8 +151,11 @@ export function isRichBlock(v: unknown): v is RichBlock {
     caption?: unknown;
     decorative?: unknown;
     lang?: unknown;
+    id?: unknown;
   };
   if (typeof b.type !== 'string') return false;
+  // Only a heading renders an ID, and only one a link can name (#6258).
+  if (b.id !== undefined && (!takesHeadingId(b.type) || typeof b.id !== 'string' || !HEADING_ID_RE.test(b.id))) return false;
   // A picture's fields are each what they claim to be: text damaged by a hand edit is no picture, and is reported.
   if (b.type === 'image')
     return (
@@ -202,8 +219,12 @@ export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = fa
       const own = !b.depth || !top;
       if (own) top = b.type;
       out.push({ type: top!, items: b.items.map(plain), ...(own && b.start !== undefined ? { start: b.start } : {}) });
-    } else if (isTextBlock(b))
-      out.push({ type: b.type === 'h2' && !keepSectionHeadings ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
+    } else if (isTextBlock(b)) {
+      const type = b.type === 'h2' && !keepSectionHeadings ? 'h3' : b.type === 'pre' ? 'p' : b.type;
+      // A heading keeps its ID as the heading it becomes (#6258).
+      const id = blockId(b);
+      out.push({ type, spans: plain(b.spans), ...(id && takesHeadingId(type) ? { id } : {}) });
+    }
   }
   return mergeLists(cleanBlocks(out));
 }
@@ -371,6 +392,8 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
     if (!!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length))) ahead = n;
   }
   const numbers = new ListNumbers();
+  /** The IDs the text's headings have so far (see RichTextBlock.id). */
+  const ids = new Set<string>();
   /** Where a list left with no items began: the items that go on from it begin there. */
   let began: { depth: number; start: number } | null = null;
   for (let k = 0; k < blocks.length; k++) {
@@ -415,7 +438,12 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
       continue;
     } else {
       const spans = cleanSpans(b.spans);
-      if (spans.length) out.push({ type: b.type, spans });
+      // A heading keeps its ID, but only the first of two with the same one does (#6258): one ID names one place.
+      const id = takesHeadingId(b.type) && typeof b.id === 'string' && HEADING_ID_RE.test(b.id) && !ids.has(b.id) ? b.id : undefined;
+      if (spans.length) {
+        if (id) ids.add(id);
+        out.push({ type: b.type, spans, ...(id ? { id } : {}) });
+      }
     }
     // A block that shows nothing parts no lists.
     if (out.length > before) {
@@ -1161,12 +1189,15 @@ export function parseRichText(input: string | string[], opts: ParseOptions = {})
           ? H2_MARKER
           : LINE_MARKERS.find((m) => m.re.test(line))
         : undefined;
-    const body = plain ? line.slice(SEPARATOR.length) : marker ? line.replace(marker.re, '') : line;
+    let body = plain ? line.slice(SEPARATOR.length) : marker ? line.replace(marker.re, '') : line;
+    // A heading's ID after its words (#6258).
+    const named = marker && takesHeadingId(marker.type) ? HEADING_ID_TEXT.exec(body.trimEnd()) : null;
+    if (named) body = body.trimEnd().slice(0, named.index);
     const spans = parseInline(body, {}, opts);
     const type = marker?.type ?? (plain ? 'p' : (opts.plainAs ?? 'p'));
     if (LIST_BLOCKS.includes(type))
       addItem(type as RichListType, spans, depth, type === 'ol' && marker ? (listNumber(line) ?? undefined) : undefined);
-    else blocks.push({ type: type as RichTextBlockType, spans });
+    else blocks.push({ type: type as RichTextBlockType, spans, ...(named ? { id: named[1] } : {}) });
   };
   const readLines = (s: string) =>
     textLines(s, !!opts.markdown)
@@ -1256,6 +1287,20 @@ export function richTextToPlain(blocks: RichText): string {
 function escapeInline(text: string, cell = false): string {
   const marks = text.replace(/[\\*[\]`]/g, '\\$&');
   return cell ? marks.replace(/\|/g, '\\|').replace(/<br>/g, '\\<br>').replace(/\n/g, '<br>') : marks.replace(/\n/g, '\\\n');
+}
+
+/** A heading's ID as the text form writes it, after its words: `### Reception times {#hours}` (#6258). */
+const HEADING_ID_TEXT = /[^\S\n]+\{#([A-Za-z][\w-]{0,60})\}$/;
+
+/**
+ * A heading's words as the text form writes them, with its ID after them (see HEADING_ID_TEXT). Words that would read as
+ * one keep their `#` literal.
+ */
+function headingMarkdown(b: RichTextBlock, pages: RichPages): string {
+  const words = spansToMarkdown(b.spans, pages);
+  if (b.id) return `${words} {#${b.id}}`;
+  const m = HEADING_ID_TEXT.exec(words);
+  return m ? `${words.slice(0, m.index)}${m[0].replace('{#', '{\\#')}` : words;
 }
 
 /** A line that would read as a block marker keeps its first character literal. */
@@ -1385,11 +1430,11 @@ export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?:
         case 'hr':
           return '---';
         case 'h2':
-          return `## ${spansToMarkdown(b.spans, pages)}`;
+          return `## ${headingMarkdown(b, pages)}`;
         case 'h3':
-          return `### ${spansToMarkdown(b.spans, pages)}`;
+          return `### ${headingMarkdown(b, pages)}`;
         case 'h4':
-          return `#### ${spansToMarkdown(b.spans, pages)}`;
+          return `#### ${headingMarkdown(b, pages)}`;
         case 'blockquote':
           return `> ${spansToMarkdown(b.spans, pages)}`;
         case 'image':
