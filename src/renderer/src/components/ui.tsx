@@ -3342,8 +3342,12 @@ let keptTextCameFrom: HTMLElement | null = null;
 
 /** Focus has come to the status bar's kept text button, or a press is about to show its cards. */
 export function noteBeforeKeptText(from: Element | null): void {
-  if (from?.closest('.toasts')) return;
-  keptTextCameFrom = from instanceof HTMLElement && from !== document.body ? from : null;
+  // Back on the button from its own cards: where the author was before them stands.
+  if (from?.closest(`#${KEPT_TEXT_ID}`)) return;
+  // By way of another notice: where they were before that one.
+  const at = from?.closest('.toasts') ? noticesCameFrom : from;
+  if (at?.closest('.status-bar .kept-text')) return;
+  keptTextCameFrom = at instanceof HTMLElement && at !== document.body ? at : null;
 }
 
 /** Where that was, while focus can still go back there and the cards are the status bar's to show. */
@@ -3363,7 +3367,8 @@ export function showKeptText(): void {
  */
 export function putKeptTextAway(): void {
   if (useStore.getState().keptTextView !== 'open') return;
-  if (document.getElementById(KEPT_TEXT_ID)?.contains(document.activeElement))
+  // The stack's "more above" bar goes with them too, once the rest fits.
+  if (document.activeElement?.closest(`#${KEPT_TEXT_ID}, .notices-above`))
     (beforeKeptText() ?? document.querySelector<HTMLElement>('.status-bar .kept-text'))?.focus({ preventScroll: true });
   useStore.setState({ keptTextView: 'away' });
 }
@@ -3385,13 +3390,12 @@ export function escapeKeptText(e: React.KeyboardEvent): void {
  * answer (or its first), or back where it was before it came into the notices, never dropping onto the page. Never to
  * a status notice: the key that answered must not then press its Undo or Dismiss.
  */
-export function handOffNoticeFocus(going: HTMLElement) {
+export function handOffNoticeFocus(going: HTMLElement, back: HTMLElement | null = noticesCameFrom) {
   const next = [...document.querySelectorAll<HTMLElement>('.toasts .toast:is(.held, .rename-offer, .live-request, .host-theme)')]
     .filter((t) => t !== going)
     .map((t) => t.querySelector<HTMLElement>('.btn-primary:not(:disabled)') ?? t.querySelector<HTMLElement>('button:not(:disabled)'))
     .find((b): b is HTMLElement => !!b && reachable(b));
   if (next) return next.focus();
-  const back = noticesCameFrom;
   if (back?.isConnected && reachable(back) && !going.contains(back)) return back.focus();
   // Where it came from has gone (the editor it was typed in closed): the screen's first control, never the page itself.
   const root = document.getElementById('root');
@@ -3445,10 +3449,8 @@ export function useHandOffWhenGone(row: RefObject<HTMLElement | null>, cameFrom?
       const el = row.current;
       if (!el?.contains(document.activeElement)) return;
       const next = [...document.querySelectorAll<HTMLElement>('.toast.held')].find((r) => r !== el);
-      if (next) return (next.querySelector<HTMLElement>('button') ?? next).focus();
-      const back = cameFrom?.();
-      if (back) back.focus({ preventScroll: true });
-      else handOffNoticeFocus(el);
+      if (next) (next.querySelector<HTMLElement>('button') ?? next).focus();
+      else handOffNoticeFocus(el, cameFrom?.() ?? undefined);
     },
     [] // eslint-disable-line react-hooks/exhaustive-deps
   );

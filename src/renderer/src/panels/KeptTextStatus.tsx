@@ -27,10 +27,7 @@ export function KeptTextStatus() {
   return (
     <>
       <span className="status-sep" aria-hidden="true" />
-      <Tooltip
-        side="top"
-        state="Text you typed in a live session that may not have reached its host. It is kept to copy until you discard it or quit."
-      >
+      <Tooltip side="top" state="Text you typed in a live session that may not have reached its host. Copy it to keep it.">
         <button
           type="button"
           className="kept-text"

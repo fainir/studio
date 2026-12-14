@@ -264,7 +264,7 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
     await button().click();
     await inPage<void>(`window.__set({ snapshot: { ...window.__store.getState().snapshot, workspaceKey: 'w2' } });`);
     await expect.poll(() => cards().count()).toBe(0);
-    expect(await focused()).not.toBe('BODY');
+    expect(await focused()).toBe('writer');
 
     // The screen that follows takes focus as it draws, as a failed screen's heading does: with no status bar to count
     // them, the cards stay.
@@ -297,6 +297,14 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
     await expect.poll(() => cards().count()).toBe(0);
     // The writer behind them, which Escape would have closed, still shows.
     expect(await page.locator('.post-writer-holder .post-body').isVisible()).toBe(true);
+
+    // From the title by way of that notice: focus goes back to the title, not to the body it went back to last time.
+    await page.locator('.post-writer-holder .post-title-input').focus();
+    await page.locator('.toast-dismiss').last().focus();
+    await button().click();
+    expect(await focused()).toBe('card: Copy text');
+    await button().click();
+    expect(await inPage<boolean>(`return document.activeElement.matches('.post-title-input');`)).toBe(true);
   });
 
   it('is reached, put away and discarded from the keyboard, without leaving Focus writing or losing the caret', async () => {
@@ -347,6 +355,10 @@ describe.skipIf(!browserInstalled)('text kept from a live session, over the next
     expect(await cards().count()).toBe(0);
     expect(await atCaret()).toBe('the writer');
     expect(await focused()).toBe('writer');
-    await expect.poll(said).toContain('The host let you edit, so this note wasn’t sent. Something you typed is kept to copy');
+    await expect
+      .poll(said)
+      .toContain(
+        'The host let you edit, so this note wasn’t sent. Something you typed is kept to copy, under Kept text in the status bar.'
+      );
   });
 });
