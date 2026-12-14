@@ -856,7 +856,7 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
       ''
     );
     expect(out).toContain(
-      '<ol class="so-rich--number"><li>a</li></ol><ol class="so-rich--number" start="5"><li>b<ol class="so-rich--number" start="0"><li>x</li></ol></li><li>c</li></ol><ol class="so-rich--number"><li>d</li></ol>'
+      '<ol class="so-rich--number"><li>a</li></ol><ol class="so-rich--number" start="5"><li>b<ol class="so-rich--number" start="0"><li>x</li></ol></li><li>c</li></ol><ol class="so-rich--number" start="1"><li>d</li></ol>'
     );
   });
 

@@ -41,8 +41,6 @@ import { LINK_EVENT_ATTR, eventText, linkCount, linkEventProblem } from '@shared
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
 import { listStart, settleListStarts } from '@shared/list-starts';
-
-export { settleListStarts };
 import { collectionIndexRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
 import { formerPage } from '@shared/former-pages';
@@ -356,6 +354,8 @@ export function renderArticle(root: HTMLElement, body: RichText, state: ProjectS
   root.replaceChildren(...els);
   settleListStarts(root);
 }
+
+export { settleListStarts };
 
 /** The writer's DOM as the small copy blocksFromDom reads. */
 export function articleDom(root: Node): RichDomNode[] {
@@ -1123,8 +1123,8 @@ function tablePaste(
 }
 
 /**
- * A block of text, or one item of a list (with its depth, and the number its list begins at on the first), as a paste splits and joins them; a picture, a block of code,
- * a table and a rule are carried as they are.
+ * A block of text, or one item of a list (with its depth, and the number its list begins at on the first), as a paste
+ * splits and joins them; a picture, a block of code, a table and a rule are carried as they are.
  */
 type TextLine = { kind: RichTextBlock['type'] | 'li'; list?: RichListBlock['type']; depth?: number; start?: number; spans: RichSpan[] };
 type PasteLine = TextLine | { kind: 'image'; block: RichImageBlock } | { kind: 'block'; block: RichBlock };
@@ -1245,6 +1245,9 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   while (host.parentNode && host.parentNode !== root) host = host.parentNode;
   const lines =
     host instanceof HTMLElement && host.parentNode === root && SPLITS.has(host.tagName) ? linesOf(readArticleNodes(host, state)) : [];
+  // Read alone, a list says nothing of beginning again at 1, as it may right after another.
+  const begins = host instanceof HTMLElement && host.tagName === 'OL' ? listStart(host) : undefined;
+  if (begins !== undefined && lines[0]?.kind === 'li') lines[0].start = begins;
   const at = lines.findIndex((l) => 'spans' in l && splitAt(l.spans, markText));
   if (at < 0) {
     const parent = mark.parentNode;

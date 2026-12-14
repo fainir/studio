@@ -526,6 +526,8 @@ function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inLis
           items.push({ ordered, lines: [item[4]] });
           item0Width = wordsAt(item);
           blank = false;
+        } else if (item && ordered && /\d/.test(item[2])) {
+          break;
         } else if (!l.trim()) {
           blank = true;
           items[items.length - 1].lines.push('');

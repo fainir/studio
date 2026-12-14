@@ -20,11 +20,13 @@ import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
 import { RICH_TEXT_SCHEMA } from '@shared/editorial/content';
 import { diffBlocks } from '@shared/editorial/diff';
-import { normalizeBlocks } from '@shared/editorial/runs';
+import { listNumbers, normalizeBlocks } from '@shared/editorial/runs';
 import { fromEditorialRichText, toEditorialRichText } from '@engine/editorial-values';
 import { normalizeRichText } from '@engine/values';
 import { createStarterState } from '@catalogue/starters';
 import { articleHtml } from '@generator/article-html';
+import { richTextMarkdown, type MarkdownContext } from '@generator/markdown';
+import { contentfulRichText, storyblokRichText } from '../../src/main/sources/richtext';
 import { reportNotes } from '../../src/main/posts-import/notes';
 import { draftTextForm, draftTextOf } from '@shared/sanity-drafts';
 
@@ -91,6 +93,22 @@ describe('importing a numbered list', () => {
     expect(read('<ol><li>a</li></ol><ol start="2"><li>b</li></ol>').text).toEqual([ol(['a', 'b'])]);
   });
 
+  it('goes on counting past a picture in a list inside an item, and past every list an item holds', () => {
+    expect(shown(read('<ol start="3"><li>A<ul><li>X<img src="x"></li></ul></li><li>B</li></ol>').text)).toEqual([
+      '3. A',
+      '  - X',
+      'image',
+      '4. B'
+    ]);
+    expect(shown(read('<ol start="3"><li>A</li><li><ul><li>X</li></ul><ol><li>Y</li></ol>tail</li><li>B</li></ol>').text)).toEqual([
+      '3. A',
+      '4. tail',
+      '  - X',
+      '  1. Y',
+      '5. B'
+    ]);
+  });
+
   it('flags numbers text cannot hold, and takes a start that is no number for none, as a page does', () => {
     const lost = 'A numbered list lost its own numbers';
     for (const html of [
@@ -99,6 +117,8 @@ describe('importing a numbered list', () => {
       '<ol style="list-style-type: upper-roman"><li>a</li></ol>',
       '<ol start="-1"><li>a</li></ol>',
       '<ol start="999999999"><li></li><li>b</li></ol>',
+      '<ol start="3"><li><img src="x"></li></ol>',
+      '<ol><li type="A">a</li></ol>',
       '<table><tr><td><ol start="3"><li>a</li></ol></td></tr></table>'
     ])
       expect(reportNotes(read(html).report).join(' '), html).toContain(lost);
@@ -119,6 +139,8 @@ describe('importing a numbered list', () => {
     expect(md('3. Build\n4. Fire')).toEqual(['3. Build', '4. Fire']);
     expect(md('1. a\n1. b')).toEqual(['1. a', '2. b']);
     expect(md('1. a\n2. b\n\n1) c')).toEqual(['1. a', '2. b', '1. c']);
+    expect(md('  3. a\n  5) b')).toEqual(['3. a', '5. b']);
+    expect(md('  3. a\n\n  5) b')).toEqual(['3. a', '5. b']);
   });
 });
 
@@ -146,12 +168,23 @@ describe('a numbered list in stored text', () => {
     const text = [{ type: 'p' as const, spans: [{ text: 'Then' }] }, ol(['Build', 'Fire'], { start: 3 })];
     expect(normalizeRichText(text, state, 'text')).toEqual(text);
     expect(withoutArticleForms(text)).toEqual(text);
-    const proposed = RICH_TEXT_SCHEMA.parse(toEditorialRichText(text));
+    // What parted two lists goes, and their numbers stay apart.
+    const parted = [ol(['A'], { start: 3 }), { type: 'hr' as const }, ol(['B'])];
+    expect(withoutArticleForms(parted)).toEqual([parted[0], ol(['B'], { start: 1 })]);
+    expect(normalizeRichText(['1. A', '1) B'], state, 'text')).toEqual([ol(['A']), ol(['B'], { start: 1 })]);
+    expect(normalizeRichText(['1. A', '1. B'], state, 'text')).toEqual([ol(['A', 'B'])]);
+    const proposed = toEditorialRichText(text);
+    expect(RICH_TEXT_SCHEMA.parse(proposed)).toEqual(proposed);
     expect(fromEditorialRichText(proposed, () => null)).toEqual(text);
     expect(RICH_TEXT_SCHEMA.safeParse([{ type: 'ul', items: [[]], start: 3 }]).success).toBe(false);
     expect(normalizeBlocks([ol(['a']), ol(['b'], { start: 5 })])).toHaveLength(2);
-    const [, change] = diffBlocks(proposed, toEditorialRichText([text[0], ol(['Build', 'Fire'])]));
+    const [, change] = diffBlocks(proposed, toEditorialRichText([text[0], ol(['Build', 'Fire'])]), (image) => JSON.stringify(image));
     expect(change).toMatchObject({ op: 'change', notes: [{ kind: 'start', now: null }] });
+  });
+
+  it('is shown by a proposal’s lists, each a block of its own, as it counts on from the one it resumes', () => {
+    const blocks = toEditorialRichText([ol(['A'], { start: 3 }), ol(['x'], { depth: 1 }), ol(['B']), ol(['C'], { start: 1 })]);
+    expect([...listNumbers(blocks).values()]).toEqual([3, 1, 4, 1]);
   });
 
   it('reads back from an edited page with the number its list says', () => {
@@ -196,6 +229,29 @@ describe('a numbered list as text', () => {
   it('is numbered from 1 in a Sanity document, whose text has no other', () => {
     expect(draftTextOf('3. a\n4. b\n\n1) c')).toEqual([ol(['a', 'b', 'c'])]);
     expect(draftTextForm(draftTextOf('3. a'))).toBe('1. a');
+  });
+
+  it('is written apart from a list before it when the picture between them has no words to write', () => {
+    const ctx = { state: createStarterState('business', 'Test Studio', false), image: () => null } as unknown as MarkdownContext;
+    const picture = { type: 'image' as const, assetId: 'x', alt: '' };
+    expect(richTextMarkdown(ctx, [ol(['A'], { start: 3 }), picture, ol(['B'], { start: 5 })])).toBe('3. A\n\n5) B');
+    expect(richTextMarkdown(ctx, [ol(['A'], { start: 3 }), picture, ol(['B'])])).toBe('3. A\n\n1) B');
+  });
+
+  it('comes from the order a Storyblok list has, and Contentful lists side by side stay two', () => {
+    const item = (text: string) => ({ type: 'list_item', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    const list = (order: unknown, ...words: string[]) => ({ type: 'ordered_list', attrs: { order }, content: words.map(item) });
+    expect(storyblokRichText({ type: 'doc', content: [list(3, 'a', 'b'), list(1, 'c'), list('x', 'd')] })).toEqual([
+      ol(['a', 'b'], { start: 3 }),
+      ol(['c'], { start: 1 }),
+      ol(['d'], { start: 1 })
+    ]);
+    const cf = (nodeType: string, content: unknown[]) => ({ nodeType, content, data: {} });
+    const text = (value: string) => cf('list-item', [cf('paragraph', [{ nodeType: 'text', value, marks: [], data: {} }])]);
+    expect(contentfulRichText(cf('document', [cf('ordered-list', [text('a')]), cf('ordered-list', [text('b')])]))).toEqual([
+      ol(['a']),
+      ol(['b'], { start: 1 })
+    ]);
   });
 
   it('is written in a feed’s article with its start', () => {

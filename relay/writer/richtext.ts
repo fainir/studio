@@ -10,6 +10,7 @@ import {
   isTextType,
   joinRuns,
   linkRange,
+  listNumbers,
   normalizeBlocks,
   plainRun,
   runText,
@@ -248,7 +249,8 @@ export class RichTextEditor {
 
   private draw(): void {
     this.active = null;
-    this.body.replaceChildren(...this.blocks.map((block, b) => this.drawBlock(block, b)));
+    const numbers = listNumbers(this.blocks);
+    this.body.replaceChildren(...this.blocks.map((block, b) => this.drawBlock(block, b, numbers.get(block))));
   }
 
   private editable(
@@ -270,7 +272,7 @@ export class RichTextEditor {
     return el;
   }
 
-  private drawBlock(block: Block, b: number): HTMLElement {
+  private drawBlock(block: Block, b: number, number?: number): HTMLElement {
     switch (block.type) {
       case 'p':
       case 'h2':
@@ -319,7 +321,7 @@ export class RichTextEditor {
         const list = h(block.type === 'ol' ? 'ol' : 'ul', {
           class: `rt-list rt-${block.type}`,
           'data-depth': block.depth ?? 1,
-          start: block.start
+          start: number
         });
         block.items.forEach((item, i) => list.append(this.editable('li', [b, i], item, `${BLOCK_LABEL[block.type]} item ${i + 1}`)));
         return h('div', { class: 'rt-block' }, list);

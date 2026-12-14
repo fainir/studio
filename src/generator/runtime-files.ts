@@ -603,7 +603,7 @@ export const RICHTEXT_SVELTE = `<script>
 			let node = stack[depth];
 			// A numbered list that says where it begins is a list of its own.
 			if (!node || node.type !== b.type || b.start !== undefined) {
-				node = { type: b.type, items: [], start: b.start === 1 ? undefined : b.start };
+				node = { type: b.type, items: [], start: b.start };
 				if (depth === 0) out.push({ type: 'list', list: node });
 				else {
 					const above = stack[depth - 1];

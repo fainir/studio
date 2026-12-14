@@ -82,6 +82,16 @@ describe('Inspector list commands', () => {
     // Another list right after it, its numbers marked another way, stays apart.
     const beside = at('1. A\n2. B|\n\n5) C\n6) D');
     expect(after(beside, removeItem(beside))).toBe('1. A|\n\n5) C\n6) D');
+    const second = at('1. A\n\n5) C|');
+    expect(after(second, addItem(second))).toBe('1. A\n\n5) C\n6) «New item»');
+    // Made of a numbered list and what follows it, a list begins where that one did.
+    const more = at('«3. A\n4. B\n\nNext»');
+    expect(after(more, toggleList(more, 'ol'))).toBe('3. «A\n4. B\n5. Next»');
+    const other = at('1. A\n\n5) B\n\n«Next»');
+    expect(after(other, toggleList(other, 'ol'))).toBe('1. A\n\n5) B\n\n6) «Next»');
+    // A plain line of a field shown as a numbered list is in the list before it, whose mark it has.
+    const field = at('1. A\nMid|dle\n5) C', 'ol');
+    expect(after(field, removeItem(field))).toBe('1. A|\n5) C');
     // A list that joins a numbered list before it is numbered on from it.
     const joins = at('1. A\n- B|');
     expect(after(joins, toggleList(joins, 'ol'))).toBe('1. A\n2. B|');
@@ -533,6 +543,12 @@ describe('Inspector paste of formatted text (#2158)', () => {
     expect(pasteAt('3. |B\n4. C', list('X')).caret).toBe('3. X‸\n4. B\n5. C');
     expect(pasteAt('3. A|B\n4. C', [{ type: 'h3', spans: [{ text: 'H' }] }]).caret).toBe('3. A\n\n### H‸\n\n1. B\n2. C');
     expect(pasteAt('Intro|', list('X', 7)).caret).toBe('Intro\n\n7. X‸');
+    // Among lists side by side, each stays its own.
+    expect(pasteAt('1. A\n\n5) B|\n\n9. D', list('X')).caret).toBe('1. A\n\n5) B\n6) X‸\n\n9. D');
+    // Only a number that marks an item is one: those in an item's words are the author's.
+    expect(pasteAt('3. A|B\nModel 37', [p({ text: 'X', strong: true })], 'ol').caret).toBe('3. A**X**‸B\n4. Model 37');
+    expect(pasteAt('3. A|B\nModel 37', [{ type: 'h3', spans: [{ text: 'H' }] }], 'ol').caret).toContain('Model 37');
+    expect(pasteAt('«8. A\n9. B»\n10. C', [{ type: 'h3', spans: [{ text: 'H' }] }]).caret).toBe('### H‸\n\n1. C');
     expect(pasteAt('9. A\n«10. B»\n11. C', [{ type: 'h3', spans: [{ text: 'H' }] }]).caret).toBe('9. A\n\n### H‸\n\n1. C');
   });
 

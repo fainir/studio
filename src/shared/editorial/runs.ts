@@ -1,3 +1,4 @@
+import { ListNumbers } from '../richtext';
 import { TEXT_MAX, type EditorialLink, type EditorialRichText, type EditorialRun } from './content';
 
 /**
@@ -224,7 +225,24 @@ export function convertBlock(block: Block, to: TextType | ListType | 'pre'): Blo
   return runs.map((spans) => ({ type: to, spans }));
 }
 
-/** The same blocks with each run normalized and neighbouring lists of the same kind and depth joined into one (one that begins at its own number stays apart). */
+/** The number each numbered list among `blocks` shows first, as it begins there or goes on from the one it resumes. */
+export function listNumbers(blocks: readonly Block[]): Map<Block, number> {
+  const numbers = new ListNumbers();
+  const out = new Map<Block, number>();
+  for (const b of blocks) {
+    if (!('items' in b)) numbers.reset();
+    else {
+      const first = numbers.add(b);
+      if (b.type === 'ol') out.set(b, first);
+    }
+  }
+  return out;
+}
+
+/**
+ * The same blocks with each run normalized and neighbouring lists of the same kind and depth joined into one (one that
+ * begins at its own number stays apart).
+ */
 export function normalizeBlocks(blocks: EditorialRichText): EditorialRichText {
   const out: Block[] = [];
   for (const block of blocks) {

@@ -62,6 +62,7 @@ import {
   isImageBlock,
   isListBlock,
   isListStart,
+  withListStarts,
   isRuleBlock,
   isTableBlock,
   mapRuns,
@@ -4139,7 +4140,7 @@ function planPageText(
     under = 0;
     if (h) take(h);
   };
-  p.body.forEach((b, i) => {
+  withListStarts(p.body).forEach((b, i) => {
     widgetsBefore(i);
     if (under && !isImageBlock(b)) release();
     const count = headsGallery.get(i);

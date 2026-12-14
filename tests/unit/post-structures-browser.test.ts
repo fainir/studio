@@ -153,6 +153,39 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       ]);
       await page.keyboard.press('Shift+Tab');
       expect(await read()).toEqual(from3);
+      // Items left in the list inside count from 1 there, whatever that list began at.
+      await writer(
+        {
+          body: [
+            { type: 'ol', items: li('A') },
+            { type: 'ol', depth: 1, items: li('x', 'y'), start: 8 }
+          ]
+        },
+        'x'
+      );
+      await page.keyboard.press('Shift+Tab');
+      expect(await read()).toEqual([
+        { type: 'ol', items: li('A', 'x') },
+        { type: 'ol', depth: 1, items: li('y') }
+      ]);
+    });
+
+    it('does not pass to what was split off a list once that list is something else', async () => {
+      await writer({ body: from3 }, 'Build');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Wait');
+      await caretAt('Build', 5);
+      await run(`setBlock(document.getElementById('body'), 'h2')`);
+      await page.evaluate(`postDom.settleListStarts(document.getElementById('body'))`);
+      await caretAt('Paint', 5);
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Dry');
+      expect(await read()).toEqual([
+        { type: 'h2', spans: [{ text: 'Build' }] },
+        p('Wait'),
+        { type: 'ol', items: li('Fire', 'Paint', 'Dry') }
+      ]);
     });
 
     it('comes with a pasted list, and stays the list’s a list is pasted into', async () => {
@@ -163,6 +196,21 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       await writer({ body: from3 }, 'Build');
       await paste([{ type: 'ol', items: li('X'), start: 7 }]);
       expect(await read()).toEqual([{ type: 'ol', items: li('Build', 'X', 'Fire', 'Paint'), start: 3 }]);
+      // A list right after another keeps its own numbers.
+      await writer(
+        {
+          body: [
+            { type: 'ol', items: li('A'), start: 3 },
+            { type: 'ol', items: li('B'), start: 1 }
+          ]
+        },
+        'B'
+      );
+      await paste([{ type: 'ol', items: li('X') }]);
+      expect(await read()).toEqual([
+        { type: 'ol', items: li('A'), start: 3 },
+        { type: 'ol', items: li('B', 'X'), start: 1 }
+      ]);
       await writer({ body: from3 }, 'Build');
       await paste([{ type: 'h2', spans: [{ text: 'H' }] }]);
       expect(await read()).toEqual([

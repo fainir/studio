@@ -193,7 +193,7 @@ export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = fa
   const out: RichBlock[] = [];
   /** The kind of the list at the top that lists inside its items join. */
   let top: RichListType | null = null;
-  for (const b of blocks) {
+  for (const b of withListStarts(blocks)) {
     if (!isListBlock(b)) top = null;
     if (isImageBlock(b) || isRuleBlock(b)) continue;
     if (isTableBlock(b)) out.push(...tableAsParagraphs(b, plain));
@@ -362,6 +362,23 @@ export class ListNumbers {
     this.open.push({ type: b.type, next: first + b.items.length });
     return first;
   }
+}
+
+/**
+ * `blocks` with each numbered list saying the number it begins at, so what parts two of them can be left out without
+ * joining their numbers. cleanBlocks takes back those the text then says by itself.
+ */
+export function withListStarts<B extends RichBlock>(blocks: readonly B[]): B[] {
+  const numbers = new ListNumbers();
+  return blocks.map((b) => {
+    if (!isListBlock(b)) {
+      numbers.reset();
+      return b;
+    }
+    const begins = b.type === 'ol' && !numbers.goesOn('ol', b.depth ?? 0);
+    const first = numbers.add(b);
+    return begins && b.start === undefined ? { ...b, start: first } : b;
+  });
 }
 
 /**

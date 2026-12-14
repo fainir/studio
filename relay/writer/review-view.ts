@@ -28,7 +28,7 @@ import {
   threadKey,
   type QueueCheck
 } from './review';
-import type { Block } from '../../src/shared/editorial/runs';
+import { listNumbers, type Block } from '../../src/shared/editorial/runs';
 import { formatTime, type Tone } from './status';
 import type { WriterView } from './editor';
 
@@ -416,7 +416,7 @@ function listTag(type: string): 'ul' | 'ol' {
 }
 
 /** One block as it reads, its pictures found by `pictures`. */
-function drawBlock(block: Block, pictures: Pictures): HTMLElement {
+function drawBlock(block: Block, pictures: Pictures, number?: number): HTMLElement {
   switch (block.type) {
     case 'p':
     case 'h2':
@@ -430,7 +430,7 @@ function drawBlock(block: Block, pictures: Pictures): HTMLElement {
     case 'check':
       return h(
         listTag(block.type),
-        { class: `diff-list list-${block.type}`, 'data-depth': block.depth ?? 1, start: block.start },
+        { class: `diff-list list-${block.type}`, 'data-depth': block.depth ?? 1, start: number },
         ...block.items.map((item) => h('li', {}, ...drawRun(item)))
       );
     case 'table':
@@ -454,7 +454,7 @@ function drawBlock(block: Block, pictures: Pictures): HTMLElement {
   }
 }
 
-function drawItems({ type, depth = 1, start }: Pick<ListBlock, 'type' | 'depth' | 'start'>, items: readonly ItemDiff[]): HTMLElement {
+function drawItems({ type, depth = 1 }: Pick<ListBlock, 'type' | 'depth'>, items: readonly ItemDiff[], start?: number): HTMLElement {
   return h(
     listTag(type),
     { class: `diff-list list-${type}`, 'data-depth': depth, start },
@@ -520,7 +520,7 @@ function marked(op: 'add' | 'del', content: HTMLElement): HTMLElement {
   );
 }
 
-function drawChange(d: Extract<BlockDiff, { op: 'change' }>, before: Pictures, after: Pictures): HTMLElement {
+function drawChange(d: Extract<BlockDiff, { op: 'change' }>, before: Pictures, after: Pictures, numbers: Map<Block, number>): HTMLElement {
   const notes: (HTMLElement | null)[] = d.notes.map((n) => note(noteText(n)));
   let body: HTMLElement;
   if (d.text && 'spans' in d.after) {
@@ -532,7 +532,7 @@ function drawChange(d: Extract<BlockDiff, { op: 'change' }>, before: Pictures, a
           after: runsOf(d.after)
         })
       );
-  } else if (d.items && 'items' in d.after) body = drawItems(d.after, d.items);
+  } else if (d.items && 'items' in d.after) body = drawItems(d.after, d.items, numbers.get(d.after));
   else if (d.cells && d.after.type === 'table') {
     const head = d.after.head;
     body = h(
@@ -574,7 +574,13 @@ function drawChange(d: Extract<BlockDiff, { op: 'change' }>, before: Pictures, a
           ? h('p', { class: 'muted small' }, d.after.caption)
           : null
     );
-  } else body = h('div', {}, marked('del', drawBlock(d.before, before)), marked('add', drawBlock(d.after, after)));
+  } else
+    body = h(
+      'div',
+      {},
+      marked('del', drawBlock(d.before, before, numbers.get(d.before))),
+      marked('add', drawBlock(d.after, after, numbers.get(d.after)))
+    );
   return h('div', { class: 'diff-block diff-changed' }, h('span', { class: 'visually-hidden' }, 'Changed: '), body, ...notes);
 }
 
@@ -583,6 +589,11 @@ const FOLD = 4;
 
 function drawBlocks(blocks: readonly BlockDiff[], before: Pictures, after: Pictures): HTMLElement {
   const either: Pictures = (id) => after(id) ?? before(id);
+  // Each text's numbers count through its own blocks, before and after.
+  const numbers = new Map([
+    ...listNumbers(blocks.flatMap((d) => (d.op === 'change' ? [d.before] : d.op === 'add' ? [] : [d.block]))),
+    ...listNumbers(blocks.flatMap((d) => (d.op === 'change' ? [d.after] : d.op === 'del' ? [] : [d.block])))
+  ]);
   const out: Node[] = [];
   for (let i = 0; i < blocks.length;) {
     const d = blocks[i];
@@ -590,7 +601,8 @@ function drawBlocks(blocks: readonly BlockDiff[], before: Pictures, after: Pictu
       let j = i;
       while (j < blocks.length && blocks[j].op === 'same') j++;
       const run = blocks.slice(i, j) as Extract<BlockDiff, { op: 'same' }>[];
-      const draw = (x: Extract<BlockDiff, { op: 'same' }>) => h('div', { class: 'diff-block diff-same' }, drawBlock(x.block, either));
+      const draw = (x: Extract<BlockDiff, { op: 'same' }>) =>
+        h('div', { class: 'diff-block diff-same' }, drawBlock(x.block, either, numbers.get(x.block)));
       if (run.length >= FOLD) {
         out.push(
           draw(run[0]),
@@ -606,9 +618,9 @@ function drawBlocks(blocks: readonly BlockDiff[], before: Pictures, after: Pictu
       i = j;
       continue;
     }
-    if (d.op === 'add') out.push(marked('add', drawBlock(d.block, after)));
-    else if (d.op === 'del') out.push(marked('del', drawBlock(d.block, before)));
-    else out.push(drawChange(d, before, after));
+    if (d.op === 'add') out.push(marked('add', drawBlock(d.block, after, numbers.get(d.block))));
+    else if (d.op === 'del') out.push(marked('del', drawBlock(d.block, before, numbers.get(d.block))));
+    else out.push(drawChange(d, before, after, numbers));
     i++;
   }
   if (!out.length) out.push(h('p', { class: 'muted' }, 'Empty'));

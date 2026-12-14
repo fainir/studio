@@ -35,6 +35,7 @@ import {
   isListBlock,
   isTableBlock,
   NumberMarks,
+  withListStarts,
   toRichText,
   type RichBlock,
   type RichImageBlock,
@@ -226,17 +227,16 @@ function richBlockMarkdown(
   lists: ListColumns = listColumns()
 ): { heading?: number; text: string } | null {
   const columns = lists.at;
-  const number = lists.marks.of(b);
-  // Anything but a list ends the lists before it.
+  // Anything but a list ends the lists before it. A list right after one in what is written has another mark after its
+  // numbers: a picture that writes nothing parts none.
   if (!isListBlock(b)) columns.length = 0;
   if (isImageBlock(b)) {
-    if (ctx.image) {
-      const words = ctx.image(b);
-      return words ? { text: `*${inline(words)}*` } : null;
-    }
-    const caption = typeof b.caption === 'string' ? b.caption.trim() : '';
-    return caption ? { text: `*${inline(caption)}*` } : null;
+    const words = ctx.image ? ctx.image(b) : typeof b.caption === 'string' ? b.caption.trim() : '';
+    if (!words) return null;
+    lists.marks.of(b);
+    return { text: `*${inline(words)}*` };
   }
+  const number = lists.marks.of(b);
   if (b.type === 'hr') return { text: '---' };
   if (b.type === 'pre') return { text: fenceToMarkdown(b.spans.map((s) => s.text).join(''), b.lang) };
   if (isTableBlock(b)) return { text: richTableMarkdown(ctx, b.rows, !!b.head) };
@@ -270,7 +270,7 @@ function richBlockMarkdown(
 /** Rich text as Markdown blocks, its headings `shift` levels below their own. */
 export function richTextMarkdown(ctx: MarkdownContext, blocks: RichText, shift = 0): string {
   const columns = listColumns();
-  return blocks
+  return withListStarts(blocks)
     .map((b) => richBlockMarkdown(ctx, b, columns))
     .filter((b): b is { heading?: number; text: string } => !!b)
     .map((b) => (b.heading ? `${headingMark(b.heading, shift)} ${b.text}` : b.text))
@@ -380,7 +380,7 @@ export function pageMarkdown(
     to.blocks.push(level ? `${headingMark(level, SHIFT)} ${text}` : text);
   };
   const addRich = (value: unknown, plainAs?: RichListType) => {
-    const blocks = toRichText(value, plainAs);
+    const blocks = withListStarts(toRichText(value, plainAs));
     const columns = listColumns();
     for (const b of blocks) {
       const md = richBlockMarkdown(ctx, b, columns);
