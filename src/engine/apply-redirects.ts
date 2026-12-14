@@ -15,7 +15,8 @@ import {
   redirectSourceProblem,
   libraryFileAt,
   redirectRecord,
-  redirectTargetKey
+  redirectTargetKey,
+  AT_OLD_ADDRESS
 } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
@@ -44,10 +45,13 @@ import { appendRedirect, dropAddress, isAddressKey, keptPublishedAt, own, redire
  */
 function typedSitePath(input: string, what: string, opts: { oldAddress?: boolean } = {}): string {
   const text = input.trim();
+  const details = opts.oldAddress ? AT_OLD_ADDRESS : undefined;
   if (!text.startsWith('/') || text.startsWith('//'))
-    fail(`${what} must be an address of this site starting with "/", such as /old-services/.`);
-  if (/[?#]/.test(text)) fail(`${what} cannot hold a query (“?”) or a section (“#”): write only the path, such as /old-services/.`);
-  if (/\\|%2f|%5c/i.test(text)) fail(`${what} cannot hold a backslash, or a “/” written as an escape. Separate its parts with “/”.`);
+    fail(`${what} must be an address of this site starting with "/", such as /old-services/.`, details);
+  if (/[?#]/.test(text))
+    fail(`${what} cannot hold a query (“?”) or a section (“#”): write only the path, such as /old-services/.`, details);
+  if (/\\|%2f|%5c/i.test(text))
+    fail(`${what} cannot hold a backslash, or a “/” written as an escape. Separate its parts with “/”.`, details);
   return normalizeRoute(text, opts);
 }
 
@@ -249,11 +253,11 @@ function leadsToArchiveOf(state: ProjectState, collectionId: string, from: strin
 /** Keep an old address working: an author's own redirect, refused at an address the site already has. */
 export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
   const from = typedOldPath(op.from);
-  if (from === '/') fail('The Home page address cannot send visitors elsewhere.');
+  if (from === '/') fail('The Home page address cannot send visitors elsewhere.', AT_OLD_ADDRESS);
   const err = redirectSourceProblem(from);
-  if (err) fail(`${from}: ${err}`);
+  if (err) fail(`${from}: ${err}`, AT_OLD_ADDRESS);
   const page = Object.values(state.pages).find((p) => p.route.toLowerCase() === from.toLowerCase());
-  if (page) fail(`${from} is the address of the page “${page.title}”. Move the page first, or choose another address.`);
+  if (page) fail(`${from} is the address of the page “${page.title}”. Move the page first, or choose another address.`, AT_OLD_ADDRESS);
   const owner = collectionRouteOwner(state, from);
   // Imported category aliases within their own archive folder can use paths the collection never generates, and an
   // imported author's old address can sit in its author folder (#4333): an author's archive there takes it back.
@@ -270,17 +274,21 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
     !ownedAlias && owner?.kind === 'collection' && (op.archiveOf === undefined || op.archiveOf === owner.collectionId)
       ? vacantArchiveAddress(state, owner.collectionId, from)
       : undefined;
-  if (owner && !ownedAlias && !vacant) fail(`${from} is the address of ${owner.label}. Choose another address.`);
+  if (owner && !ownedAlias && !vacant) fail(`${from} is the address of ${owner.label}. Choose another address.`, AT_OLD_ADDRESS);
   // One in the author folder leads out of it, or to the first page of an author's archive where no chain of old
   // addresses comes back round (below), so none can loop once the collection's author pages are off.
   const authorAlias = owner?.kind === 'collection' && typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null;
   const asset = libraryFileAt(state, from);
-  if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`);
+  if (asset) fail(`${from} is the address of “${asset.name}” in Assets. Choose another address.`, AT_OLD_ADDRESS);
   if (redirectIndex(state, from) >= 0 || keptPublishedAt(state, from))
-    fail(`${from} already sends visitors on. Change where it goes instead.`);
+    fail(`${from} already sends visitors on. Change where it goes instead.`, AT_OLD_ADDRESS);
   const target = redirectTarget(state, op, from);
+  // No page or entry can be chosen there, so only for an address typed is it about where it goes (#5964).
   if (vacant && !leadsToArchiveOf(state, vacant.collectionId, from, target.to))
-    fail(`${from} is inside the folders kept for ${vacant.label}, so it can only lead to one of them, such as ${vacant.index}.`);
+    fail(
+      `${from} is inside the folders kept for ${vacant.label}, so it can only lead to one of them, such as ${vacant.index}.`,
+      target.to === undefined ? AT_OLD_ADDRESS : undefined
+    );
   // One leading to a collection's archive page can be the collection's (an import's old category and tag addresses),
   // which follows it when it moves (see SiteRedirect.archiveOf). An archive page's address is never an old address, so
   // it ends a chain there and is no loop.

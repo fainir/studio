@@ -24,6 +24,12 @@ import { RSS_HREF, siteFeedGap } from './rss-files';
 import { publicUrl, siteMount } from './public-url';
 import type { AssetRecord, PageDoc, ProjectState, SiteDoc, SiteRedirect } from './types';
 
+/**
+ * The details of a refusal that is about the old address, so a form says it at that field (#5964): the words alone do
+ * not tell, as an address refused as the old one reads the same as one refused as where it goes.
+ */
+export const AT_OLD_ADDRESS = { redirectField: 'from' } as const;
+
 /** The most old addresses a chain names on the way (`via`); `hops` counts them all. */
 export const VIA_SHOWN = 10;
 

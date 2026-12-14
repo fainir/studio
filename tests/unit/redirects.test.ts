@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { generateExternalRedirect, generateProject, generateRedirect, redirectFile } from '@generator/index';
-import { liveRedirects } from '@shared/redirects';
+import { AT_OLD_ADDRESS, liveRedirects } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
 import { publicationPlan } from '@generator/checks';
 import { GenerationCache } from '@generator/cache';
@@ -48,6 +48,14 @@ const refusal = (s: ProjectState, ...ops: EditOperation[]) => {
     applyOperations(s, ops);
   } catch (e) {
     return (e as Error).message;
+  }
+  throw new Error('The change was not refused.');
+};
+const details = (s: ProjectState, op: EditOperation) => {
+  try {
+    applyOperations(s, [op]);
+  } catch (e) {
+    return (e as { details?: unknown }).details;
   }
   throw new Error('The change was not refused.');
 };
@@ -1133,5 +1141,46 @@ describe('the author’s own host files (#1487)', () => {
     expect(reopened.conflicts).toContainEqual(expect.objectContaining({ path: HOST_REDIRECTS_FILE, kind: 'generated' }));
     expect(readFileSync(join(dir, HOST_REDIRECTS_FILE), 'utf8')).toBe('/team/ /elsewhere/ 302\n');
     await reopened.close();
+  });
+});
+
+describe('which address a refusal is about (#5964)', () => {
+  const add = (from: string, to = '/about/'): EditOperation => ({ type: 'redirect.add', from, to });
+
+  it('marks every refusal of the old address, so a form says it there', () => {
+    const s = run(site(), add('/kept/'));
+    const refused = [
+      '/',
+      'relative',
+      '/a/?q=1',
+      '/a\\b/',
+      '/spring_market/',
+      '/São_Paulo/',
+      '/.well-known/x.pdf',
+      '/about/',
+      '/blog/',
+      '/kept/'
+    ];
+    for (const from of refused) expect([from, details(s, add(from))]).toEqual([from, AT_OLD_ADDRESS]);
+  });
+
+  it('marks an address in an archive folder for a page or entry, and not for an address to lead to', () => {
+    const s = site();
+    const from = '/blog/tag/retired/';
+    const home = s.site.pageOrder[0];
+    expect(refusal(s, { type: 'redirect.add', from, pageId: home })).toMatch(/can only lead to one of them/);
+    expect(details(s, { type: 'redirect.add', from, pageId: home })).toEqual(AT_OLD_ADDRESS);
+    expect(details(s, { type: 'redirect.add', from, entryId: 'en_winter' })).toEqual(AT_OLD_ADDRESS);
+    expect(refusal(s, add(from))).toMatch(/can only lead to one of them/);
+    expect(details(s, add(from))).toBeUndefined();
+  });
+
+  it('leaves a refusal of where it goes unmarked, in the same words as the old address’s', () => {
+    const s = site();
+    expect(refusal(s, add('/spring_market/'))).toBe(refusal(s, add('/old-market/', '/spring_market/')));
+    for (const to of ['/spring_market/', '?q=1', 'http://shop.example.com/', '/old-market/'])
+      expect([to, details(s, add('/old-market/', to))]).toEqual([to, undefined]);
+    expect(details(s, { type: 'redirect.add', from: '/old-market/', pageId: 'pg_gone' })).toBeUndefined();
+    expect(details(s, { type: 'redirect.add', from: '/old-market/', entryId: 'en_gone' })).toBeUndefined();
   });
 });
