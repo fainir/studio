@@ -34,7 +34,7 @@ const { values: opts } = parseArgs({
   options: {
     scripted: { type: 'boolean', default: false },
     target: { type: 'string', default: TEACHER_TARGET },
-    mode: { type: 'string', default: 'strong' },
+    mode: { type: 'string', default: process.env.SITEORIGIN_TEACHER_MODE?.trim() || 'strong' },
 
     timeout: { type: 'string', default: '180' }
   }

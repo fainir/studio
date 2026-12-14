@@ -136,6 +136,15 @@ describe("a teacher session's open model (#4919)", () => {
       'fast'
     );
     expect(sessionLaunch(paths, { teacher: parseTeacher(teacher), base: ambient }).env.SITEORIGIN_TEACHER_MODE).toBeUndefined();
+    expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, mode: 'strong' }), base: ambient }).env.SITEORIGIN_TEACHER_MODE).toBe(
+      'strong'
+    );
+    // With the live opt-in, the driver's own mode is passed on unless the session names one; the app refuses a bad one.
+    const live = { ...ambient, SITEORIGIN_DRIVER_LIVE: '1', SITEORIGIN_TEACHER_MODE: 'fast' };
+    expect(sessionLaunch(paths, { teacher: parseTeacher(teacher), base: live }).env.SITEORIGIN_TEACHER_MODE).toBe('fast');
+    expect(sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, mode: 'strong' }), base: live }).env.SITEORIGIN_TEACHER_MODE).toBe(
+      'strong'
+    );
     expect(() => parseTeacher({ ...teacher, mode: 'quick' as never })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
   });
 });

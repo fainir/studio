@@ -288,12 +288,16 @@ const WANTS_PUBLISH =
 const NOT_PUBLISH =
   /\b(?:don['’]?t|do not|never|not to|without)\s+(?:publish(?:ing)?(?:\s+(?:it|them|this|the \w+(?: \w+)?|yet))?|mak(?:e|ing) (?:it|them|this|the \w+(?: \w+){0,3}) live|go(?:ing)? live)/gi;
 
+const FENCED = /```[^\n]*\n([\s\S]*?)```/g;
+const QUOTED = /["“]([^"”\n]+)["”]/g;
+/** Whether a quotation is copy the author supplied (six words or more, as stored) rather than a name or an instruction. */
+const isCopy = (quoted: string) => normal(quoted).split(' ').filter(Boolean).length >= 6;
+
 /** Text the author supplied to be used as written: a fenced block, or a quotation of at least six words. */
 export function suppliedText(request: string): string[] {
   const out: string[] = [];
-  for (const m of request.matchAll(/```[^\n]*\n([\s\S]*?)```/g)) out.push(m[1]);
-  for (const m of request.replace(/```[\s\S]*?```/g, '').matchAll(/["“]([^"”\n]{8,})["”]/g))
-    if (m[1].trim().split(/\s+/).length >= 6) out.push(m[1]);
+  for (const m of request.matchAll(FENCED)) out.push(m[1]);
+  for (const m of request.replace(/```[\s\S]*?```/g, '').matchAll(QUOTED)) if (isCopy(m[1])) out.push(m[1]);
   // Paragraphs of each block, as a layout may split them between fields.
   return out
     .flatMap((b) => b.split(/\n\s*\n/))
@@ -379,12 +383,13 @@ export function codedChecks(t: TrajectoryExample): CodedFinding[] {
       severity: 'note'
     });
 
-  // Copy the author may have asked to have rewritten (a rewrite named outside the copy itself) is the judge's to weigh.
-  // Only the spans taken as supplied copy (suppliedText's rule) are left out: a short quote is the author's instruction.
-  const outside = words
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/["“]([^"”\n]{8,})["”]/g, (all, inner: string) => (inner.trim().split(/\s+/).length >= 6 ? ' ' : all));
-  const sure = !REWRITE.test(outside) || AS_WRITTEN.test(outside);
+  // Changed copy is vetoed only when the request is plain about it; any doubt is a note the judge weighs. A rewrite
+  // is looked for outside the copy itself (the spans suppliedText takes, so a short quoted instruction still counts);
+  // "as written" outside every quotation, so a quoted name never reads as one.
+  const unfenced = words.replace(/```[\s\S]*?```/g, ' ');
+  const outsideCopy = unfenced.replace(QUOTED, (all, inner: string) => (isCopy(inner) ? ' ' : all));
+  const unquoted = unfenced.replace(QUOTED, ' ');
+  const sure = !REWRITE.test(outsideCopy) || AS_WRITTEN.test(unquoted);
   const supplied = suppliedText(words);
   if (supplied.length && writes.length) {
     const written = normal(writes.map((w) => w.args).join(' '));

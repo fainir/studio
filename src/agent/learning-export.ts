@@ -292,7 +292,7 @@ export interface TrajectoryExample {
     studentModel: string;
     toolMode: string;
     focused: boolean;
-    /** The open model that taught the run, and the mode it teaches in (`strong` or `fast`, null for one named outright). */
+    /** The open model that taught the run, and the mode that model is listed for on its host (null for one listed for none). */
     teacher: TeacherEndpointId | null;
     teacherMode: TeacherMode | null;
     outcome: string;
@@ -1144,7 +1144,7 @@ function exportRun(file: string, lines: Line[], ambiguous: boolean, schemas: Sch
         studentModel: str(kept[0].teacher.studentModel) ?? studentModel(target),
         toolMode: str(kept[0].teacher.toolMode) ?? '',
         focused: kept[0].teacher.focused === true,
-        // The open model that taught, and the mode it teaches in: a strong model's runs and a fast one's can be told apart.
+        // The open model that taught, and the mode its model is listed for: a strong model's runs and a fast one's apart.
         teacher: isApprovedEndpoint(kept[0].teacher.endpoint)
           ? { host: kept[0].teacher.endpoint.host, model: kept[0].teacher.endpoint.model }
           : null,
@@ -1541,7 +1541,10 @@ export function applyVerdicts(
         JSON.stringify({ verdict: r.model?.verdict, issues: r.model?.issues, wasted_steps: r.model?.wastedSteps, hint: r.model?.hint }),
         t.turns.length
       );
-    const v = all.findLast((r) => r.v === JUDGE_RUBRIC_VERSION && r.digest === digest && !('error' in answer(r)));
+    // Only an approved open model's verdict counts: no other model selects training data.
+    const v = all.findLast(
+      (r) => r.v === JUDGE_RUBRIC_VERSION && r.digest === digest && isApprovedEndpoint(r.judge, 'judge') && !('error' in answer(r))
+    );
     const model = v ? answer(v) : null;
     if (!model || 'error' in model) {
       summary.stale++;

@@ -231,6 +231,7 @@ export interface TeacherCapture {
 export const TEACHER_ENV_PASSED = [
   'SITEORIGIN_TEACHER_BASE_URL',
   'SITEORIGIN_TEACHER_MODEL',
+  'SITEORIGIN_TEACHER_MODE',
   'SITEORIGIN_TEACHER_API_KEY',
   'FIREWORKS_API_KEY',
   'TOGETHER_API_KEY',
@@ -369,6 +370,7 @@ export function sessionLaunch(
       if (TEACHER_KEYS.includes(name)) keys.push(value);
     }
   if (teacher.note) env.SITEORIGIN_TEACHER_NOTE = teacher.note;
+  // The session's own mode wins over the driver's; with neither, the app's default (strong).
   if (teacher.mode) env.SITEORIGIN_TEACHER_MODE = teacher.mode;
   Object.assign(env, {
     SITEORIGIN_LEARNING: '1',

@@ -313,6 +313,16 @@ describe('checks made in code', () => {
       { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
     ]);
     expect(vetoes(pass)).toEqual([]);
+    // Markdown in a quote is weighed as stored: five words are an instruction, not copy.
+    const marked = trajectory('Run a "please shorten *** this text now" edit on: "We bake every loaf by hand before dawn."', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
+    ]);
+    expect(vetoes(marked)).toEqual([]);
+    // A page named "As written" asks for nothing word for word.
+    const named = trajectory('Shorten the intro on the "As written" page: "We bake every loaf by hand before dawn."', [
+      { calls: [{ name: 'apply_operations', args: { operations: [{ value: 'We bake at dawn.' }] }, result: ok }] }
+    ]);
+    expect(vetoes(named)).toEqual([]);
     // "Unchanged" about another part, and "edit" for clarity, ask for a rewrite of the copy given.
     for (const ask of ['Keep the headline unchanged and shorten this for the intro:', 'Edit this paragraph for clarity:']) {
       const t = trajectory(`${ask}\n${request.split('\n').slice(1).join('\n')}`, [
@@ -458,6 +468,32 @@ describe('the export, judged', () => {
     expect(out.routerExamples).toEqual([]);
     expect(out.reruns).toEqual([{ runId: 'r_again', conversationId: 'c_one', request: 'Two', hint: 'Ask first.' }]);
     expect(out.summary).toEqual({ runs: 4, kept: 1, rerun: 1, dropped: 0, unjudged: 1, stale: 1, maskedSteps: 1, withoutTrajectory: 1 });
+  });
+
+  it('takes a verdict only from an approved open model, whatever the row says it decided', () => {
+    const steps: Step[] = [{ calls: [{ name: 'read_page', args: {}, result: ok }] }];
+    const t = trajectory('One', steps, 'Done.', 'r_one');
+    const result = {
+      trajectories: [t],
+      examples: [example('r_one', 1)],
+      routerExamples: [],
+      report: {}
+    } as unknown as ExportResult;
+    for (const judge of [
+      { host: 'openai', model: 'gpt-6.2-sol' },
+      { host: 'fireworks', model: 'accounts/fireworks/models/llama' },
+      undefined
+    ])
+      expect(applyVerdicts(result, [verdict(t, { judge: judge as never })]).summary, JSON.stringify(judge)).toMatchObject({
+        kept: 0,
+        stale: 1
+      });
+    // An approved judge's earlier verdict still counts when a later row is another model's.
+    const out = applyVerdicts(result, [
+      verdict(t),
+      verdict(t, { judge: { host: 'openai', model: 'gpt-6.2-sol' } as never, model: { ...keep, verdict: 'drop' } })
+    ]);
+    expect(out.summary).toMatchObject({ kept: 1 });
   });
 
   it('holds a verdict to its own conversation, and decides from what the judge said rather than the file’s decision', () => {
@@ -717,7 +753,7 @@ describe('judging an export', () => {
   it('imports nothing, so the test driver and teacher scripts load it under plain Node', () => {
     // Plain Node resolves no extensionless import, and the web tsconfig allows no `.ts` one.
     const source = readFileSync(join(import.meta.dirname, '../../src/shared/teacher-endpoints.ts'), 'utf8');
-    expect(source).not.toMatch(/^\s*(import|export)\b[^;]*\bfrom\s/m);
+    expect(source).not.toMatch(/^\s*(import|export)\b[^;]*\bfrom\s|^\s*import\s*['"(]/m);
   });
 
   it('never sends an OpenAI or Anthropic key to an open model’s host', () => {

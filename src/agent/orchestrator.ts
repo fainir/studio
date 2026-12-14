@@ -1295,8 +1295,10 @@ export class Orchestrator extends ConversationStore {
       if (earlier.some(other)) return { ok: false, message: TEACHER_OWN_CONVERSATION };
       // A conversation the request names is told to the model in digest, with its answers: whoever gave them.
       if (conversationMentions(mentions).length) return { ok: false, message: TEACHER_NO_CONVERSATIONS };
-      // The composer promised this computer alone: the teacher is a hosted model, so nothing is sent.
-      if (intended?.onDevice) return { ok: false, message: TEACHER_NOT_ON_DEVICE };
+      // The composer promised this computer, or a server the author named, alone: the teacher is a hosted model, so
+      // nothing is sent.
+      if (intended?.onDevice || (intended?.provider === 'local' && intended.localServer !== teaching.localServer))
+        return { ok: false, message: TEACHER_NOT_ON_DEVICE };
     }
     const routed = !teaching && !!intended?.routed && !delegation && !!this.deps.routes;
     const named = teaching ?? (!intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended);
@@ -1753,6 +1755,8 @@ export class Orchestrator extends ConversationStore {
     const clears = this.clears;
     if (this.switchingNow) await this.switched();
     const unreadable = { ok: false, message: 'Those design directions could not be read. Try again.' };
+    // A teacher launch (#4919) records one conversation a request: nothing is forked for directions.
+    if (this.deps.teacher?.()) return { ok: false, message: TEACHER_NO_DIRECTIONS };
     if (typeof conversationId !== 'string' || typeof messageId !== 'string' || !Array.isArray(directionIds)) return unreadable;
     const ids = [...new Set(directionIds)];
     if (!ids.length || ids.length > MAX_DIRECTIONS || !ids.every((id): id is string => typeof id === 'string')) return unreadable;
@@ -2166,11 +2170,12 @@ export class Orchestrator extends ConversationStore {
     const run = this.runs.get(runId);
     const said = typeof text === 'string' ? text.trim() : '';
     if (!said) return { ok: false, message: 'Write a message first.' };
+    // A teacher launch's run (#4919) takes nothing more: the message carries no model, so it could be one the composer
+    // said would stay on this computer. The editor sends it after the run, through send() and its checks.
+    if (run?.teacher || this.deps.teacher?.()) return { ok: false, message: TEACHER_NO_STEER };
     if (!run || !run.conversationId || !run.steerable || run.abort.signal.aborted || run.status === 'stopping')
       return { ok: false, message: 'The request is finishing, so your message can’t be added to it.' };
     if (run.delegation) return { ok: false, message: 'Only the collaborator who sent this request can add to it.' };
-    // A teacher's run (#4919) takes no other conversation into it, from a message sent into it any more than from its request.
-    if (run.teacher && conversationMentions(messageMentions(said)).length) return { ok: false, message: TEACHER_NO_CONVERSATIONS };
     // One still waiting its turn (#5169) is sent as it was written: the editor queues the message to go after it.
     if (!run.dispatched) return { ok: false, message: 'The request hasn’t started yet, so your message can’t be added to it.' };
     if (run.pendingQuestion || run.status === 'awaiting-input') return { ok: false, message: 'Answer the AI’s question first.' };
@@ -8115,7 +8120,12 @@ const OFFLINE_UNROUTED =
 const TEACHER_ONLY_AUTHOR = 'This launch records teaching chats, so it takes requests only from the author, not from collaborators.';
 /** Teacher mode (#4919): a request the composer said stays on this computer, which the hosted teacher would take. */
 const TEACHER_NOT_ON_DEVICE =
-  'This launch records teaching chats, and sends every chat to its teacher, an open model on a hosted service, never to a model on this computer. Choose another model in the composer to send it there.';
+  'This launch records teaching chats, and sends every chat to its teacher, an open model on a hosted service, never to a model on this computer or a local server. Choose another model in the composer to send it there.';
+/** Teacher mode (#4919): steering, as a message added to a run carries no model of its own to check. */
+const TEACHER_NO_STEER = 'This launch records one request a run, so nothing is added to a run: send it once this one finishes.';
+/** Teacher mode (#4919): design directions, which fork the conversation before any brief is sent. */
+const TEACHER_NO_DIRECTIONS =
+  'This launch records teaching chats one at a time, so it does not compare directions. Send one direction on its own.';
 /** Teacher mode (#4919): variations, which fork the conversation and save its request before any is sent. */
 const TEACHER_NO_VARIATIONS =
   'This launch records teaching chats one at a time, so it does not try variations. Send the request on its own.';

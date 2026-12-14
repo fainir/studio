@@ -173,8 +173,8 @@ export async function readVerdicts(file: string): Promise<VerdictRecord[]> {
       throw new Error(`Line ${i + 1} of ${file} is not JSON: judge the export again, or remove the line.`);
     }
     const r = v as Partial<VerdictRecord>;
-    // Which verdict counts, and whether its answer reads as one, is the export's to decide (applyVerdicts): a row only
-    // has to say which run of which trajectory it is about.
+    // Which verdict counts, and whether its judge and answer do, is the export's to decide (applyVerdicts): a row only
+    // has to say which run of which trajectory it is about, and who judged it, as learning:judge reads a row.
     if (
       !v ||
       typeof v !== 'object' ||
@@ -182,6 +182,8 @@ export async function readVerdicts(file: string): Promise<VerdictRecord[]> {
       typeof r.conversationId !== 'string' ||
       typeof r.digest !== 'string' ||
       typeof r.v !== 'number' ||
+      !r.judge ||
+      typeof r.judge !== 'object' ||
       !r.model ||
       typeof r.model !== 'object'
     )
