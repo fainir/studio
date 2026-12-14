@@ -84,9 +84,10 @@ const TABLES = {
 /**
  * Options read only to rebuild what WordPress's code would, and never kept: the active theme, the category a post
  * filed under none is addressed by, the active plugins (whether an SEO plugin's primary category names an address),
- * and WooCommerce's address for its products.
+ * WooCommerce's address for its products, and the rewrite rules WordPress compiled, which say where each custom post
+ * type is addressed (#6154).
  */
-const WORKING_OPTIONS = new Set(['stylesheet', 'default_category', 'active_plugins', 'woocommerce_permalinks']);
+const WORKING_OPTIONS = new Set(['stylesheet', 'default_category', 'active_plugins', 'woocommerce_permalinks', 'rewrite_rules']);
 
 /** The SEO plugins whose primary category a post's address names while they are active, by their folder, with the meta key each keeps it in. */
 const PRIMARY_CATEGORY_PLUGINS: ReadonlyArray<readonly [string, string]> = [
@@ -637,6 +638,7 @@ function assemble(
     home,
     option('permalink_structure'),
     posts,
+    typeBases(option('rewrite_rules')),
     productBase && !productBase.includes('%') ? productBase : 'product',
     option('show_on_front') === 'page' ? option('page_on_front') : '',
     (id) => {
@@ -678,6 +680,7 @@ function assemble(
       // Its author by their user ID, which `authors` names and gives a slug: their login is never read.
       author: kept.users.has(author) ? author : '',
       link: links.of(p),
+      ...(links.guessed.has(id) ? { guessed: links.guessed.get(id)! } : {}),
       terms: filed.length ? filed.map(({ taxonomy, slug, name }) => ({ taxonomy, slug, name })) : NO_TERMS,
       meta,
       ...(fileUrl ? { attachmentUrl: fileUrl } : {}),
@@ -862,6 +865,89 @@ function attachmentUrl(p: Row, meta: PostMeta, uploads: { url: string; path: str
   return `${uploads.url}/${file.replace(/^\/+/, '')}`;
 }
 
+/**
+ * A rule that asks for one item alone (`index.php?tribe_events=$matches[1]&page=$matches[2]`): by the type's query
+ * variable, or by its type and slug when it has none, with a page number or not, and which match is the item's. Any
+ * other parameter (`&ical=1`, `&embed=true`, `&feed=`) makes it another view of the item, which says nothing of its address.
+ */
+const ITEM_QUERY = /^index\.php\?(?:([\w-]+)|post_type=([\w-]+)&(?:name|pagename))=\$matches\[(\d+)\](&page=\$matches\[(\d+)\])?$/;
+/**
+ * Such a rule's pattern as WordPress compiles one for a custom type (`WP_Post_Type::add_rewrite_rules`), or as a
+ * plugin writes one: the parts before the item's slug, each written out or a group of alternatives (`(?:event|evenement)`),
+ * with the structure's front when the type takes it (`blog/work/`) and `index.php/` on a site addressed through it;
+ * the slug (`([^/]+)`, or `(.+?)` with its parents' for a type whose items nest); then a page number (`(/[0-9]+)?`
+ * before WordPress 4.4) or none.
+ */
+const ITEM_RULE =
+  /^\^?((?:(?:[\w.~%-]+|\(\?:[\w.~%|-]+\)|\([\w.~%|-]+\))\/)*)(\(\[\^\/\]\+\)|\(\.\+\?\))(\(\?:\/\(\[0-9\]\+\)\)\?|\(\/\[0-9\]\+\)\?)?\/\?\$$/;
+
+/** The paths a rule's parts before an item's slug match, each alternative of each group spelled out (at most a few). */
+function rulePaths(parts: string): { paths: string[]; groups: number } | null {
+  let paths = [''];
+  let groups = 0;
+  for (const part of parts.split('/').slice(0, -1)) {
+    const grouped = part.startsWith('(');
+    if (grouped && !part.startsWith('(?:')) groups++;
+    const options = grouped ? part.replace(/^\((?:\?:)?|\)$/g, '').split('|') : [part];
+    if (options.some((o) => !o)) return null;
+    paths = paths.flatMap((p) => options.map((o) => `${p}${o}/`));
+    if (paths.length > 20) return null;
+  }
+  return { paths, groups };
+}
+
+/**
+ * Where each custom post type's items are addressed, as the site's compiled rewrite rules (`rewrite_rules`) say (#6154):
+ * the path before an item's slug, from the site's own address (`event/`), and whether the slug is spelled with its
+ * parents' (`nested`), by the type, read as its query variable (which is the type's name unless it registered another).
+ * A type whose rules for one item name more than one base (a translated one beside it, say), or one in a shape this
+ * can't read, is left out, as is one at the site's root.
+ */
+export function typeBases(rewriteRules: string): Map<string, { base: string; nested: boolean }> {
+  const rules = phpUnserialize(rewriteRules);
+  const found = new Map<string, { bases: Set<string>; nested: Set<boolean>; core: boolean }>();
+  const unsure = new Set<string>();
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) return new Map();
+  for (const [match, query] of Object.entries(rules)) {
+    const asked = typeof query === 'string' ? ITEM_QUERY.exec(query) : null;
+    // Posts' and pages' own (`name`, `pagename`, `p`) and an attachment's are WordPress's, never a custom type's.
+    if (!asked || (asked[1] !== undefined && WORDPRESS_QUERY_VARS.has(asked[1]))) continue;
+    const type = asked[1] ?? asked[2];
+    const rule = ITEM_RULE.exec(match);
+    const read = rule ? rulePaths(rule[1]) : null;
+    // A rule for one of its items in a shape not read here, or whose item (or page) is another match than its own.
+    const paged = !!asked[4] && !!rule?.[3];
+    if (
+      !rule ||
+      !read ||
+      Number(asked[3]) !== read.groups + 1 ||
+      (paged && Number(asked[5]) !== read.groups + 2) ||
+      // A page asked for that the pattern has no match for (one it matches and leaves unused is no matter).
+      (!!asked[4] && !rule[3])
+    ) {
+      unsure.add(type);
+      continue;
+    }
+    const seen = found.get(type) ?? { bases: new Set<string>(), nested: new Set<boolean>(), core: false };
+    for (const path of read.paths) seen.bases.add(path);
+    seen.nested.add(rule[2] === '(.+?)');
+    // The rule WordPress compiles for a post type numbers its pages: one without (a taxonomy term's, a plugin's) can
+    // only say the type is somewhere else too.
+    seen.core ||= paged;
+    found.set(type, seen);
+  }
+  const bases = new Map<string, { base: string; nested: boolean }>();
+  for (const [type, { bases: paths, nested, core }] of found) {
+    const [base] = paths;
+    if (unsure.has(type) || !core || paths.size !== 1 || nested.size !== 1 || !base) continue;
+    bases.set(type, { base, nested: nested.has(true) });
+  }
+  return bases;
+}
+
+/** The query variables WordPress's own rules ask for an item by, which a custom type's never are. */
+const WORDPRESS_QUERY_VARS = new Set(['name', 'pagename', 'p', 'page_id', 'attachment', 'attachment_id', 'post_type']);
+
 /** What PHP's `is_numeric` takes for a number. */
 const PHP_NUMBER = /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?[ \t\n\r\v\f]*$/;
 
@@ -884,11 +970,19 @@ class Permalinks {
   private readonly slash: boolean;
   /** The custom types with an item inside another of its kind: their addresses name their parents. */
   private readonly hierarchical = new Set<string>();
+  /**
+   * The items of a custom type the site's rewrite rules name no base for (#6154), by ID, each with the base WordPress
+   * gives a type registered as most are and what follows it (WordPressItem.guessed): they have no address until the
+   * author confirms one.
+   */
+  readonly guessed = new Map<string, { base: string; path: string }>();
 
   constructor(
     private readonly home: string,
     structure: string,
     private readonly posts: ReadonlyMap<string, Row>,
+    /** Where the site's rewrite rules address each custom type's items (typeBases), from the site's own address. */
+    private readonly bases: ReadonlyMap<string, { base: string; nested: boolean }>,
     /** Where WooCommerce's products are addressed (`product`): from the site's root, as WooCommerce registers them. */
     private readonly productBase: string,
     /** The page shown at the site's own address, when it shows one. */
@@ -992,18 +1086,30 @@ class Permalinks {
     // Attached to another attachment, or to something with no page of its own: by its ID.
     if (parentType === 'attachment' || parentType === 'nav_menu_item') return plain;
     const parentLink = parentType === 'page' ? this.page(parent, false) : this.of(parent);
-    if (parentLink.includes('?')) return plain;
+    // Attached to an item whose own address is not known (#6154): by its ID.
+    if (!parentLink || parentLink.includes('?')) return plain;
     // A slug PHP reads as a number (`12`, `1e3`) would be taken for a page of the parent's: WordPress marks it.
     const name = PHP_NUMBER.test(slug) || this.structure.includes('%category%') ? `attachment/${slug}` : slug;
     return this.trailing(`${untrailed(parentLink)}/${name}`);
   }
 
-  /** `get_post_permalink`, for a custom post type registered as most are: public, its name its address's slug. */
+  /**
+   * `get_post_permalink`: at the base the site's rewrite rules give the type (#6154), or a WooCommerce product at its
+   * shop's. Any other type's base is not known: WordPress's is a guess (its name under the structure's front) that a
+   * type registering its own (`event` for `tribe_events`) proves wrong, so the item has no address until the author
+   * confirms one (`guessed`).
+   */
   private custom(p: Row, type: string): string {
-    const path = this.hierarchical.has(type) ? this.uri(p) : trimmed(p, 'post_name');
+    const known = this.bases.get(type);
+    // Its rule says whether its slug is spelled with its parents': a type no longer nesting keeps the parents its items had.
+    const path = (known ? known.nested : this.hierarchical.has(type)) ? this.uri(p) : trimmed(p, 'post_name');
     const addressed = ADDRESSED.has(this.status(p));
-    if (this.structure && addressed)
-      return this.url(this.trailing(type === 'product' ? `${this.root}${this.productBase}/${path}` : `${this.front}${type}/${path}`));
+    if (this.structure && addressed && known) return this.url(this.trailing(`${known.base}${path}`));
+    if (this.structure && addressed && type === 'product') return this.url(this.trailing(`${this.root}${this.productBase}/${path}`));
+    if (this.structure && addressed) {
+      this.guessed.set(trimmed(p, 'ID'), { base: untrailed(`${this.front}${type}`).replace(/^\/+/, ''), path: this.trailing(path) });
+      return '';
+    }
     if (addressed) return this.url(`?${encodeURIComponent(type)}=${path}`);
     return this.url(`?post_type=${encodeURIComponent(type)}&p=${trimmed(p, 'ID')}`);
   }
@@ -1036,7 +1142,9 @@ export async function readWordPressDump(
   const realRoot = await fs.realpath(root);
   const label = basename(file);
   const read =
-    keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : await readDumpFile(file, label, progress, signal, site);
+    keeping && 'from' in keeping
+      ? await keptSite(keeping.from, progress, keeping.bases)
+      : await readDumpFile(file, label, progress, signal, site);
   if ('sites' in read) return read;
   let kept: WordPressRead['kept'];
   if (keeping && 'keep' in keeping) {

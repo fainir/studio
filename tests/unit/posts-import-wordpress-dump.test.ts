@@ -13,7 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { createStarterState } from '@catalogue/starters';
 import { readDumpSite, readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
 import { archiveStamp } from '../../src/main/posts-import/files';
-import { MAX_NETWORK_SITES } from '../../src/main/posts-import/source';
+import { MAX_NETWORK_SITES, type SourcePost } from '../../src/main/posts-import/source';
 import { DumpPrefixError } from '../../src/main/posts-import/sql-dump';
 import { readWxr } from '../../src/main/posts-import/wxr';
 import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
@@ -25,7 +25,7 @@ import { suggestedParts } from '../../src/main/posts-import/menus';
 import { applyOperations } from '@pipeline/apply';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import type { PostImportSettingKey } from '@shared/api';
+import type { PostImportPreview, PostImportSettingKey } from '@shared/api';
 import { dropPlan, siteFolder, storePlan } from '../../src/main/posts-import/review-store';
 
 /** A dump read for its site: a network's sites (#4438) are not what these tests read. */
@@ -388,6 +388,20 @@ const cols = (spec: string) =>
   spec.split(' ').map((c): [string, 'num' | 'text'] => (c.startsWith('#') ? [c.slice(1), 'num'] : [c, 'text']));
 
 /** The whole database of the site at `at`, its own tables and plugins', with everything private a database holds. */
+/** The rewrite rule WordPress compiles for a custom type's items (`type` at `base`), as its `rewrite_rules` option keeps it. */
+const typeRule = (base: string, type: string, nested = false): Record<string, string> => ({
+  [`${base}/${nested ? '(.+?)' : '([^/]+)'}(?:/([0-9]+))?/?$`]: `index.php?${type}=$matches[1]&page=$matches[2]`
+});
+/** The site's rewrite rules with structure `structure`: its `project` type's under the structure's front, among others. */
+const projectRules = (structure: string) => {
+  const front = structure.slice(0, structure.indexOf('%')).replace(/^\/+/, '');
+  return ser({
+    [`${front}project/[^/]+/attachment/([^/]+)/?$`]: 'index.php?attachment=$matches[1]',
+    ...typeRule(`${front}project`, 'project'),
+    '([^/]+)(?:/([0-9]+))?/?$': 'index.php?name=$matches[1]&page=$matches[2]'
+  });
+};
+
 function database(at: SiteAt, extra: Array<[string, string]> = [], extraPosts: Post[] = []): Table[] {
   const posts = [...items(at), ...DATABASE_ONLY, ...extraPosts];
   const zero = '0000-00-00 00:00:00';
@@ -399,6 +413,8 @@ function database(at: SiteAt, extra: Array<[string, string]> = [], extraPosts: P
     ['admin_email', PRIVATE.email],
     ['mailserver_pass', PRIVATE.option],
     ['permalink_structure', at.structure],
+    // The rules WordPress compiled for them (#6154): the `project` type at its name, under the structure's front.
+    ['rewrite_rules', at.structure ? projectRules(at.structure) : ''],
     ['category_base', 'topics'],
     ['tag_base', ''],
     ['default_category', '1'],
@@ -911,6 +927,53 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       'https://riverside.example/?attachment_id=62'
     ]);
     expect(site.items.find((i) => i.id === '61')!.attachmentUrl).toBe('https://riverside.example/wp-content/uploads/2019/08/n.jpg');
+  });
+
+  it('addresses a custom type at the base its rewrite rules give, not at its name (#6154)', async () => {
+    const at = { home: 'https://quay.example', siteurl: 'https://quay.example', structure: '/blog/%postname%/' };
+    const extra: Post[] = [
+      { id: 70, type: 'tribe_events', status: 'publish', slug: 'wheel-school', title: 'Wheel school', date: '2026-11-01 00:00:00' },
+      { id: 71, type: 'tribe_venue', status: 'publish', slug: 'clay-rooms', title: 'Clay rooms', date: '2026-11-01 00:00:00' },
+      {
+        id: 72,
+        type: 'tribe_organizer',
+        status: 'publish',
+        slug: 'harbour-clay-club',
+        title: 'Harbour clay club',
+        date: '2026-11-01 00:00:00'
+      },
+      // A type registered with the structure's front and its own base (an ACF post type's `rewrite.slug`).
+      { id: 73, type: 'studio_work', status: 'publish', slug: 'tall-jug', title: 'Tall jug', date: '2026-11-01 00:00:00' },
+      // A type whose only rule is not the one WordPress compiles for a type (a taxonomy's, by the same name): no base.
+      { id: 74, type: 'clay_body', status: 'publish', slug: 'stoneware', title: 'Stoneware', date: '2026-11-01 00:00:00' }
+    ];
+    // As The Events Calendar's site keeps them: its own rules first, then the ones WordPress makes for each type.
+    const rules = ser({
+      '(?:events)/(?:page)/(\\d+)/?$': 'index.php?post_type=tribe_events&eventDisplay=list&paged=$matches[1]',
+      '(?:event)/([^/]+)/ical/?$': 'index.php?tribe_events=$matches[1]&ical=1',
+      // A plugin's own rule for the same address, anchored as add_rewrite_rule's examples write them.
+      '^event/([^/]+)/?$': 'index.php?tribe_events=$matches[1]',
+      // One matching a page number it never asks for.
+      '(?:event)/([^/]+)(?:/([0-9]+))?/?$': 'index.php?tribe_events=$matches[1]',
+      // A taxonomy's term, by a query variable no type here has, at a base of its own: it says nothing of a type.
+      'clay/([^/]+)/?$': 'index.php?clay_body=$matches[1]',
+      'event/[^/]+/attachment/([^/]+)/?$': 'index.php?attachment=$matches[1]',
+      'event/([^/]+)/embed/?$': 'index.php?tribe_events=$matches[1]&embed=true',
+      'event/([^/]+)(?:/([0-9]+))?/?$': 'index.php?tribe_events=$matches[1]&page=$matches[2]',
+      'venue/([^/]+)(?:/([0-9]+))?/?$': 'index.php?tribe_venue=$matches[1]&page=$matches[2]',
+      'organizer/([^/]+)(?:/([0-9]+))?/?$': 'index.php?tribe_organizer=$matches[1]&page=$matches[2]',
+      'blog/work/([^/]+)(?:/([0-9]+))?/?$': 'index.php?studio_work=$matches[1]&page=$matches[2]',
+      'blog/([^/]+)(?:/([0-9]+))?/?$': 'index.php?name=$matches[1]&page=$matches[2]'
+    });
+    const site = await readDumpSite(chunks(dumpOf(at, 'wp_', [['rewrite_rules', rules]], extra)));
+    const link = (id: string) => site.items.find((i) => i.id === id)!.link;
+    expect(['70', '71', '72', '73'].map(link)).toEqual([
+      'https://quay.example/event/wheel-school/',
+      'https://quay.example/venue/clay-rooms/',
+      'https://quay.example/organizer/harbour-clay-club/',
+      'https://quay.example/blog/work/tall-jug/'
+    ]);
+    expect(site.items.find((i) => i.id === '74')).toMatchObject({ link: '', guessed: { base: 'blog/clay_body' } });
   });
 
   it('builds each address from the site’s settings: plain addresses, an uploads address of its own, and a structure naming the author', async () => {
@@ -2010,5 +2073,138 @@ describe('Elementor content hidden on every device, from a compressed database d
       readFrom: 'dump'
     });
     expect(JSON.stringify(source.pages!.find((p) => p.title === 'Laptops')!.body)).toContain('Shown on laptops');
+  });
+});
+
+describe('a custom post type’s old addresses, from a dump that may not say where they were (#6154)', () => {
+  const at = { home: 'https://quay.example', siteurl: 'https://quay.example', structure: '/blog/%postname%/' };
+  const event: Post = {
+    id: 70,
+    type: 'tribe_events',
+    status: 'publish',
+    slug: 'wheel-school',
+    title: 'Wheel school',
+    date: '2026-11-01 00:00:00',
+    // Written from its own address: `/event/programme/` on the old site, never the Programme page at `/programme/`.
+    content:
+      '<p>See <a href="../programme/">the rest of the programme</a>, <a href="?print=1">print it</a>, or <a href="https://quay.example/programme/">all events</a>.</p>' +
+      // By ID, which WordPress reads at its home wherever the link is written: one this import brings, one it doesn't.
+      '<p>Read <a href="?page_id=72">the programme</a> and <a href="?p=999">last year’s</a>.</p>'
+  };
+  const extra: Post[] = [
+    event,
+    { id: 71, type: 'attachment', status: 'inherit', slug: 'wheel', title: 'Wheel', date: '2026-11-01 00:00:00', parent: 70 },
+    // A page linking to the event at its address on the old site.
+    {
+      id: 72,
+      type: 'page',
+      status: 'publish',
+      slug: 'programme',
+      title: 'Programme',
+      date: '2026-11-01 00:00:00',
+      content: '<p>Join the <a href="https://quay.example/event/wheel-school/">wheel school</a>.</p>'
+    }
+  ];
+  const link = (site: WordPressSite, id: string) => site.items.find((i) => i.id === id)!;
+
+  it('gives an item of a type its rewrite rules name no base for no address, and WordPress’s guess at one to confirm', async () => {
+    const site = await readDumpSite(chunks(dumpOf(at, 'wp_', [['rewrite_rules', '']], extra)));
+    expect(link(site, '70')).toMatchObject({ link: '', guessed: { base: 'blog/tribe_events', path: 'wheel-school/' } });
+    // What is attached to it is addressed by its ID, never under a guess.
+    expect(link(site, '71').link).toBe('https://quay.example/?attachment_id=71');
+    // A type with no pretty addresses is addressed by its query, which needs no base.
+    const plain = await readDumpSite(chunks(dumpOf({ ...at, structure: '' }, 'wp_', [], extra)));
+    expect(link(plain, '70')).toMatchObject({ link: 'https://quay.example/?tribe_events=wheel-school' });
+    expect(link(plain, '70').guessed).toBeUndefined();
+  });
+
+  it('reads the base of a type whose items nest, one with no query variable, one through index.php, and never one its rules disagree on', async () => {
+    const nested: Post[] = [
+      { id: 80, type: 'studio_work', status: 'publish', slug: 'jugs', title: 'Jugs', date: '2026-11-01 00:00:00' },
+      { id: 81, type: 'studio_work', status: 'publish', slug: 'tall', title: 'Tall', date: '2026-11-01 00:00:00', parent: 80 },
+      { id: 82, type: 'course', status: 'publish', slug: 'glazing', title: 'Glazing', date: '2026-11-01 00:00:00' },
+      { id: 83, type: 'tribe_events', status: 'publish', slug: 'kiln-night', title: 'Kiln night', date: '2026-11-01 00:00:00' },
+      { id: 84, type: 'pot', status: 'publish', slug: 'bowls', title: 'Bowls', date: '2026-11-01 00:00:00' },
+      { id: 85, type: 'pot', status: 'publish', slug: 'deep', title: 'Deep', date: '2026-11-01 00:00:00', parent: 84 },
+      { id: 86, type: 'glaze', status: 'publish', slug: 'celadon', title: 'Celadon', date: '2026-11-01 00:00:00' },
+      { id: 87, type: 'kiln', status: 'publish', slug: 'anagama', title: 'Anagama', date: '2026-11-01 00:00:00' }
+    ];
+    const rules = ser({
+      // Its query variable turned off: asked for by its type and the item's path.
+      'work/(.+?)(?:/([0-9]+))?/?$': 'index.php?post_type=studio_work&pagename=$matches[1]&page=$matches[2]',
+      // Before WordPress 4.4.
+      'index.php/courses/([^/]+)(/[0-9]+)?/?$': 'index.php?course=$matches[1]&page=$matches[2]',
+      // A translated base beside WordPress's own, in a plugin's rule before it: neither is sure.
+      '(?:event|evenement)/([^/]+)/?$': 'index.php?post_type=tribe_events&name=$matches[1]',
+      ...typeRule('event', 'tribe_events'),
+      // A type whose items no longer nest, though they keep the parents they had: its rule spells the slug alone.
+      ...typeRule('pots', 'pot'),
+      // A plugin's own rule for one item, written as a group, naming the base WordPress's does.
+      '(?:glazes)/([^/]+)/?$': 'index.php?glaze=$matches[1]',
+      // A page number asked for from a match the pattern doesn't have.
+      'kilns/([^/]+)(?:/([0-9]+))?/?$': 'index.php?kiln=$matches[1]&page=$matches[3]',
+      ...typeRule('glazes', 'glaze')
+    });
+    const site = await readDumpSite(chunks(dumpOf(at, 'wp_', [['rewrite_rules', rules]], nested)));
+    expect(['80', '81', '82', '85', '86'].map((id) => link(site, id).link)).toEqual([
+      'https://quay.example/work/jugs/',
+      'https://quay.example/work/jugs/tall/',
+      'https://quay.example/index.php/courses/glazing/',
+      'https://quay.example/pots/deep/',
+      'https://quay.example/glazes/celadon/'
+    ]);
+    expect(link(site, '83')).toMatchObject({ link: '', guessed: { base: 'blog/tribe_events', path: 'kiln-night/' } });
+    expect(link(site, '87')).toMatchObject({ link: '', guessed: { base: 'blog/kiln' } });
+  });
+
+  it('counts the old addresses unverified until a base is confirmed, then keeps them working and links to them (#6154)', async () => {
+    const dir = uploadsFolder();
+    const file = join(dir, 'quay.sql.gz');
+    writeFileSync(file, gzipSync(dumpOf(at, 'wp_', [['rewrite_rules', '']], extra)));
+    const keep = await siteFolder(mkdtempSync(join(scratch, 'reviews-')));
+    const first = await readSite(file, pages, undefined, undefined, true, ['tribe_events'], undefined, { keep: keep.file });
+    const eventOf = (source: { posts: SourcePost[] }) => source.posts.find((p) => p.postId === '70')!;
+    expect(first.postTypes?.find((t) => t.type === 'tribe_events')).toMatchObject({
+      address: { base: 'blog/tribe_events', confirmed: false }
+    });
+    expect([eventOf(first).oldPath, eventOf(first).migration?.unverifiedAddress]).toEqual([undefined, true]);
+    // A link written from an address no one knows can't be placed: its words stay, and its note says so.
+    // A link written with an address of its own goes where it went.
+    expect(JSON.stringify(eventOf(first).body).match(/"type":"page"/g)).toHaveLength(2);
+    expect(JSON.stringify(eventOf(first).body)).toContain('"https://quay.example/?p=999"');
+    expect(eventOf(first).notes.filter((n) => n.includes('could not be kept'))).toEqual([
+      expect.stringContaining('“../programme/”'),
+      expect.stringContaining('“?print=1”')
+    ]);
+    const before = postImportPreview('r', planPostImport(state, structuredClone(first)));
+    expect([before.redirectsUnverified, before.postTypes?.find((t) => t.type === 'tribe_events')?.address]).toEqual([
+      1,
+      { base: 'blog/tribe_events', confirmed: false }
+    ]);
+    const unresolved = (p: PostImportPreview) => p.oldSiteLinks.filter((l) => l.url.includes('/event/wheel-school/') && !l.to);
+    expect(unresolved(before)).toHaveLength(1);
+    // Programme's link to the event goes to the old site until its address is known, then to the imported event.
+    const programme = (source: { pages?: unknown[] }) =>
+      JSON.stringify(source.pages?.find((p) => (p as { title: string }).title === 'Programme'));
+    expect([programme(first).includes('https://quay.example/event/wheel-school/'), programme(first).includes('post:wp:70')]).toEqual([
+      true,
+      false
+    ]);
+
+    // The author confirms where the old site put them.
+    const again = await readSite(file, pages, undefined, undefined, true, ['tribe_events'], undefined, {
+      from: { file: keep.file, ...first.kept! },
+      bases: { tribe_events: 'event' }
+    });
+    expect(again.postTypes?.find((t) => t.type === 'tribe_events')?.address).toEqual({ base: 'event', confirmed: true });
+    expect([eventOf(again).oldPath, eventOf(again).migration?.unverifiedAddress]).toEqual(['/event/wheel-school/', undefined]);
+    const after = postImportPreview('r', planPostImport(state, structuredClone(again)));
+    expect(after.redirectsUnverified).toBeUndefined();
+    expect(after.redirects).toBeGreaterThan(before.redirects);
+    // Its own address known, its links are read from it as any item's are.
+    expect(unresolved(after).map((u) => u.url)).toEqual(['https://quay.example/event/wheel-school/?p=999']);
+    expect(programme(again).includes('post:wp:70')).toBe(true);
+    expect(after.posts.find((p) => p.title === 'Wheel school')?.redirectFrom).toBe('/event/wheel-school/');
+    await dropPlan(keep);
   });
 });

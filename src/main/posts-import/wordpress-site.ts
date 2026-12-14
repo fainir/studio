@@ -46,6 +46,13 @@ export interface WordPressItem {
   author: string;
   /** Its address on the old site, when the source knows it; empty otherwise. */
   link: string;
+  /**
+   * A custom type's item whose address its source gives no evidence of (#6154): a database dump whose rewrite rules
+   * name no base for its type. `link` stays empty until the author confirms one in the review: `base` is the one
+   * WordPress gives a type registered as most are (`blog/tribe_events`), or the one confirmed (`confirmed`), and `path`
+   * is what follows it (`wheel-school/`, with its parents' for a type whose items nest).
+   */
+  guessed?: { base: string; path: string; confirmed?: true };
   /** What it is filed under, in the source's order. */
   terms: readonly WordPressItemTerm[];
   meta: PostMeta;

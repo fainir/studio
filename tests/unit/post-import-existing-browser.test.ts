@@ -938,6 +938,49 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.locator('.import-review-icon-blocked').count()).toBe(1);
   });
 
+  it('issue 6154: counts a custom type’s old addresses unverified, and reads the dump again with the base ticked', async () => {
+    const types = (confirmed: boolean, base = 'blog/tribe_events') => [
+      { type: 'post', count: 0, chosen: false },
+      { type: 'tribe_events', count: 2, chosen: true, address: { base, confirmed } }
+    ];
+    const events = [post('Wheel school'), post('Kiln night')];
+    await open(preview(events, { dump: true, postTypes: types(false), redirectsUnverified: 2 }), 'post-import-type-bases');
+    // Nothing kept, nothing lost: the two are unverified, and say where to confirm them.
+    expect(await page.getByRole('button', { name: /2 unverified/ }).count()).toBe(1);
+    expect(await page.getByText('None keep working').count()).toBe(0);
+    expect(await page.getByTestId('post-import-type-bases').textContent()).toContain(
+      'The database doesn’t say where the old site put Tribe events, so their old addresses are unverified.'
+    );
+    // Importing without confirming is still allowed.
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 2 posts');
+    const base = page.getByRole('textbox', { name: 'Where Tribe events were on the old site' });
+    expect(await base.inputValue()).toBe('blog/tribe_events');
+    await base.fill('/event/');
+    // Only ticking it confirms it: then the review must be read again.
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(1);
+    await page.getByRole('checkbox', { name: 'Tribe events were at' }).check();
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+    expect(await page.getByText('Update the review to keep the old addresses at the bases ticked.').count()).toBe(1);
+    // A base that is no path from the site's address can't be sent.
+    await base.fill('https://quay.example/event');
+    expect(await page.getByTestId('post-import-types-apply').isDisabled()).toBe(true);
+    expect(await page.getByText('Write the path alone, such as event.').count()).toBe(1);
+    expect(await page.getByText('Write each base ticked as a path alone, such as event.').count()).toBe(1);
+    await base.fill('/event/');
+    await page.evaluate(
+      `window.__refresh = ${JSON.stringify({ ok: true, preview: preview(events, { id: 'r2', dump: true, postTypes: types(true, 'event'), redirects: 2 }) })}`
+    );
+    await page.getByTestId('post-import-types-apply').click();
+    await page.getByTestId('post-import-types-apply').waitFor({ state: 'detached' });
+    expect(await page.getByRole('checkbox', { name: 'Tribe events were at' }).isChecked()).toBe(true);
+    expect(await base.inputValue()).toBe('event');
+    expect(await page.getByTestId('post-import-type-bases').textContent()).toContain('Their old addresses use the bases ticked.');
+    expect(await page.getByRole('button', { name: /unverified/ }).count()).toBe(0);
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', ['tribe_events'], undefined, false, [], undefined, { typeBases: { tribe_events: 'event' } }]
+    ]);
+  });
+
   it('issue 3879: offers the posts’ custom fields unticked, and reads the export again with those ticked', async () => {
     const fields = [
       { key: 'capacity', name: 'capacity', label: 'Capacity', type: 'number' as const, count: 2, chosen: false },

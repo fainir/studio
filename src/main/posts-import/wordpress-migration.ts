@@ -236,7 +236,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
       target,
       seo,
       ...(shortcodes.length ? { shortcodes } : {}),
-      ...(missing.size ? { missing: [...missing.values()] } : {})
+      ...(missing.size ? { missing: [...missing.values()] } : {}),
+      ...(p.migration?.unverifiedAddress ? { unverifiedAddress: true as const } : {})
     };
   }
 }

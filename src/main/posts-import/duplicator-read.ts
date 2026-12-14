@@ -230,7 +230,7 @@ export async function readDuplicator(
         progress(p.phase === 'file' ? { ...p, done: listed + p.done, ...(p.total === undefined ? {} : { total: listed + p.total }) } : p));
     const wp =
       keeping && 'from' in keeping
-        ? await keptSite(keeping.from, after)
+        ? await keptSite(keeping.from, after, keeping.bases)
         : await readBackupDump(archive, dumps, at, label, listed, !!read.dumpFiles?.length && files.dumpFolder !== undefined, progress);
     let kept: WordPressRead['kept'];
     if (keeping && 'keep' in keeping) {

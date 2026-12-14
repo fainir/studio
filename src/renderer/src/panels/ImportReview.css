@@ -567,6 +567,35 @@
     gap: 8px;
     line-height: 20px;
   }
+  /* The custom post types whose old base the author confirms (#6154): a tick, then the path it stands for. */
+  .post-import-type-bases {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .post-import-type-base {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .post-import-type-base label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 20px;
+  }
+  .post-import-type-base-path {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .post-import-type-base-path .input {
+    width: 16em;
+    max-width: 100%;
+  }
   /* ---------- Missing pictures: the list, then the one way to get them back ---------- */
   .post-import-download-result {
     margin: 0 0 6px;

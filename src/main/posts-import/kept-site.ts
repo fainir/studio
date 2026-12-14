@@ -14,6 +14,16 @@ import { keptAcf, keptItem, keptSiteHeader } from './wordpress-source';
 import type { WordPressItem, WordPressSite } from './wordpress-site';
 import type { ReportProgress } from './source';
 
+/** The base each custom type's items are addressed under on the old site, as the author confirmed it (#6154): `event`, `blog/work`. */
+export type TypeBases = Readonly<Record<string, string>>;
+
+/** Item `item` of a site at `home`, addressed under the base `bases` confirm for its type when its own address was not known. */
+function confirmed(item: WordPressItem, home: string, bases: TypeBases): WordPressItem {
+  if (!item.guessed || !Object.hasOwn(bases, item.type)) return item;
+  const base = bases[item.type];
+  return { ...item, link: `${home.replace(/\/+$/, '')}/${base}/${item.guessed.path}`, guessed: { ...item.guessed, base, confirmed: true } };
+}
+
 /** A site kept by a review's first read: its file, and the size and digest of what was written. */
 export interface KeptSite {
   file: string;
@@ -85,9 +95,11 @@ export async function keepSite(site: WordPressSite, file: string, progress?: Rep
 
 /**
  * The site `kept` holds, or a rejection, saying why, when its file is gone or is not exactly the bytes written.
- * `progress` is told how much of the file is read (#3691), as reading a file is.
+ * `progress` is told how much of the file is read (#3691), as reading a file is. `bases` are the addresses the author
+ * confirmed for custom types whose items' addresses the site gave no evidence of (#6154), by type: each such item is
+ * addressed under its type's.
  */
-export async function keptSite(kept: KeptSite, progress?: ReportProgress): Promise<WordPressSite> {
+export async function keptSite(kept: KeptSite, progress?: ReportProgress, bases?: TypeBases): Promise<WordPressSite> {
   // A regular file, never through a link, and never other than what was written: one that grew is refused unread.
   const { handle, stat } = await openRegularFile(kept.file).catch(() => {
     throw changed();
@@ -127,7 +139,7 @@ export async function keptSite(kept: KeptSite, progress?: ReportProgress): Promi
     // Every byte written, read, none after, and none added since it was opened.
     if (read !== kept.bytes || at !== buf.length || hash.digest('hex') !== kept.sha256 || (await handle.stat()).size !== kept.bytes)
       throw changed();
-    return { ...header, items };
+    return { ...header, items: bases ? items.map((item) => confirmed(item, header.home, bases)) : items };
   } catch {
     // Short, damaged or not what was written: whatever went wrong, it is not the site the review read.
     throw changed();

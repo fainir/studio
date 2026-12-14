@@ -60,6 +60,11 @@ export interface MigrationParity {
   /** Each address once, in the order the imports found them. */
   rows: ParityRow[];
   counts: Record<ParityOutcome, number>;
+  /**
+   * How many items the imports brought with an old address no one confirmed (#6154): it is not among the rows, since
+   * the import never knew it, so none of the rows' counts can say it works. Its latest import says.
+   */
+  unverified: number;
 }
 
 /** Whether the project has a migration scorecard to show: a WordPress import went into it, and it is not dismissed. */
@@ -91,7 +96,15 @@ export function migrationParity(state: ProjectState): MigrationParity | null {
     counts[row.outcome]++;
     return row;
   });
-  return { imports: batches.length, rows, counts };
+  // An item imported again since with its address known is no longer unverified.
+  const unverified = new Set<string>();
+  for (const batch of batches)
+    for (const item of batch.items) {
+      const at = JSON.stringify(item.target);
+      if (item.unverifiedAddress) unverified.add(at);
+      else unverified.delete(at);
+    }
+  return { imports: batches.length, rows, counts, unverified: unverified.size };
 }
 
 type Fate = Omit<ParityRow, 'from' | 'kind' | 'url'>;

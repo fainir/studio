@@ -3638,7 +3638,18 @@ export interface PostImportPreview {
    * A WordPress export's post types the import can bring as posts (#2132): `post` and the site's custom types, each with
    * how many there are to bring and whether this review brings them. The author chooses again with refreshPostImport.
    */
-  postTypes?: Array<{ type: string; count: number; chosen: boolean }>;
+  postTypes?: Array<{
+    type: string;
+    count: number;
+    chosen: boolean;
+    /**
+     * Where its items were addressed on the old site, when the source gave no evidence of it (#6154): a database dump
+     * whose rewrite rules name no base for the type. `base` (`blog/tribe_events`) is WordPress's guess for a type
+     * registered as most are until the author `confirmed` it, or another, with PostImportChoices.typeBases. Until then
+     * its posts' old addresses are unverified, and the import keeps none of them working.
+     */
+    address?: { base: string; confirmed: boolean };
+  }>;
   /**
    * Its post types are still to be chosen, and that is all that stops it (#6143): the review offers them as a choice,
    * with `problems` holding only the prompt to choose, rather than as a failure.
@@ -3722,6 +3733,8 @@ export interface PostImportPreview {
   redirectsPending: number;
   /** Old addresses of the posts that can't keep working (each post's note says why). */
   redirectsLost?: number;
+  /** Posts whose old address is unverified (#6154): their type's base is not confirmed (`postTypes[].address`), so none is kept. */
+  redirectsUnverified?: number;
   /** New posts that bring search settings of their own from the site's SEO plugin (a search title, description, canonical address or noindex). */
   searchSettings: number;
   /** New pages that bring search settings of their own from the site's SEO plugin, the same way (#2775). */
@@ -3869,6 +3882,26 @@ export interface PostImportChoices {
    * (PostImportCustomField.conflict, #6144); every other keeps its kind. Left out, those the review changes; [] for none.
    */
   convertFields?: string[];
+  /**
+   * The base each custom post type's items were addressed under on the old site, as the author confirms it (#6154): a
+   * path from the site's own address (`event`, `blog/work`), by type, for the types whose `postTypes[].address` the
+   * review offers. Left out, those the review confirmed stay so.
+   */
+  typeBases?: Record<string, string>;
+}
+
+/**
+ * A custom post type's base as the author writes it (#6154; PostImportChoices.typeBases): a path from the old site's
+ * own address (`event`, `/blog/work/`), its slashes at either end let go of. Null for anything else: empty, a web
+ * address, a query, or a `.` or `..` part, spelled out or not.
+ */
+export function oldTypeBase(written: string): string | null {
+  const base = written.trim().replace(/^\/+|\/+$/g, '');
+  if (!base || base.length > 200) return null;
+  const parts = base.split('/');
+  // A `.` or `..` spelled out (`%2e`) is one all the same once read as an address.
+  const dots = (part: string) => /^(?:\.|%2e){1,2}$/i.test(part);
+  return parts.every((part) => /^[A-Za-z0-9._~%-]+$/.test(part) && !dots(part)) ? base : null;
 }
 
 /**

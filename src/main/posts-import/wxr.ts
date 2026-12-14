@@ -22,7 +22,7 @@ import {
   type WordPressTerm
 } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
-import { keepSite, keptSite, type KeptSite } from './kept-site';
+import { keepSite, keptSite, type KeptSite, type TypeBases } from './kept-site';
 import { decodeXml } from './xml-encoding';
 
 export { isCustomPostType, wordpressDay } from './wordpress-source';
@@ -240,9 +240,10 @@ function queryId(item: XmlElement, type: string, siteKey: string | undefined): s
 /**
  * What a WordPress read does with the site it reads beyond converting it (#3699): a review's first read keeps it in
  * `keep` (a file that must not exist yet), and each choice after converts the site kept (`from`) instead of reading
- * the export again.
+ * the export again, with the bases the author confirmed for custom types whose addresses the site gave no evidence of
+ * (#6154).
  */
-export type SiteKeeping = { keep: string } | { from: KeptSite };
+export type SiteKeeping = { keep: string } | { from: KeptSite; bases?: TypeBases };
 
 /** A read's posts, and the site it kept when it was asked to keep one. */
 export type WordPressRead = ParsedSource & { kept?: Pick<KeptSite, 'bytes' | 'sha256'> };

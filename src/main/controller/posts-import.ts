@@ -199,6 +199,12 @@ interface PostReviewRead {
    * those types again brings the choice back. One the review showed it couldn't change is let go of.
    */
   convertFields: Record<string, FieldKindChoice[]>;
+  /**
+   * The custom post types whose base the review offers to confirm (#6154), and the bases confirmed (PostImportChoices.typeBases):
+   * kept through every read again, whatever it was for.
+   */
+  unsureTypes: string[];
+  typeBases: Record<string, string>;
 }
 
 /** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
@@ -950,6 +956,11 @@ export class PostsImport {
     // The custom fields ticked (#3879), among those the review offered; left out, the ones it brings.
     const fieldsOffered = new Set([...pending.read.customFields, ...pending.read.chosenFields]);
     if (customFields?.some((k) => !fieldsOffered.has(k))) return { ok: false, message: 'Those custom fields can’t be imported.' };
+    // The bases confirmed for custom post types (#6154), among those the review offered; left out, the ones it has.
+    const unsure = new Set(pending.read.unsureTypes);
+    if (choices.typeBases && Object.keys(choices.typeBases).some((t) => !unsure.has(t)))
+      return { ok: false, message: 'Those addresses can’t be used for those post types.' };
+    const typeBases = choices.typeBases ?? pending.read.typeBases;
     // A tick this review can't show (its post types aren't chosen now) stays as it was.
     const shown = new Set(pending.read.customFields);
     const fields = customFields ? [...customFields, ...pending.read.chosenFields.filter((k) => !shown.has(k))] : pending.read.chosenFields;
@@ -1002,7 +1013,7 @@ export class PostsImport {
       replaceStarter,
       id,
       fields,
-      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null },
+      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, typeBases },
       pending.password
     );
     pending.reading = planned;
@@ -1094,7 +1105,9 @@ export class PostsImport {
     let settled: (() => void) | undefined;
     try {
       let keeping: SiteKeeping | undefined;
-      if (site) keeping = { from: { file: site.file, bytes: site.bytes, sha256: site.sha256 } };
+      // With the bases the author confirmed for the custom post types the site gave none for (#6154).
+      const bases = choices.typeBases && Object.keys(choices.typeBases).length ? { bases: choices.typeBases } : {};
+      if (site) keeping = { from: { file: site.file, bytes: site.bytes, sha256: site.sha256 }, ...bases };
       else if (kind === 'wordpress' && !again) {
         // From here a close waits for this call to make, and let go of, the site it keeps.
         void this.trackReview(new Promise<void>((done) => (settled = done)));
@@ -1448,7 +1461,9 @@ export class PostsImport {
               );
               return kept.length ? [[k, kept]] : [];
             })
-          )
+          ),
+          unsureTypes: (source.postTypes ?? []).flatMap((t) => (t.address ? [t.type] : [])),
+          typeBases: choices.typeBases ?? {}
         },
         own,
         site,
