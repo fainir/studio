@@ -10,7 +10,6 @@ import type {
   StartupChatToolStep,
   StartupChatUserMessage
 } from '@shared/startup-chat';
-import type { NamespaceText } from './i18n';
 
 /**
  * The Welcome screen's startup chat (#5339) as the editor shows it: main's conversation (src/shared/startup-chat.ts),
@@ -138,8 +137,8 @@ export function refuseStartupMessage(view: StartupChatView, text: string, error:
 /** The ended run set aside: the author has moved on (sent again, or read it and closed it). */
 export const clearStartupEnded = (view: StartupChatView): StartupChatView => (view.ended ? { ...view, ended: null } : view);
 
-/** The editor's words for Welcome, as useI18n('welcome') gives them. */
-type WelcomeText = NamespaceText<'welcome'>['t'];
+/** The editor's words for what the assistant does in Studio Help: `t` of useI18n('welcome'). */
+type WelcomeText = (key: `finder.help.${'searching' | 'searched' | 'reading' | 'read'}`) => string;
 
 /** What each startup tool does, as a step of the run says it: while it runs, and once it is done. */
 const TOOL_LABELS: Record<string, { running: string; done: string }> = {

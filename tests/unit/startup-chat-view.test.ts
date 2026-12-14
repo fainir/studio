@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { loadEditorCatalog } from '@shared/i18n/catalogs';
+import { ENGLISH_CATALOGS, loadEditorCatalog } from '@shared/i18n/catalogs';
+import { createTranslator } from '@shared/i18n/translator';
 import type { StartupChatEvent, StartupChatModel, StartupChatState } from '@shared/startup-chat';
 import {
   applyStartupEvent,
@@ -10,12 +11,10 @@ import {
   takeStartupSnapshot,
   type StartupChatView
 } from '../../src/renderer/src/lib/startup-chat-view';
-import { editorI18n, setEditorLocale } from '../../src/renderer/src/lib/i18n';
 
 /** Welcome's words, as useI18n('welcome') reads them. */
-const t = ((key: string, params?: never) => editorI18n.translate(`welcome.${key}` as never, params as never)) as Parameters<
-  typeof startupSteps
->[1];
+const words = createTranslator({ english: ENGLISH_CATALOGS, load: loadEditorCatalog });
+const t: Parameters<typeof startupSteps>[1] = (key) => words.translate(`welcome.${key}`);
 
 const MODEL: StartupChatModel = { source: 'openai', id: 'gpt-a', label: 'GPT A', vision: false, leavesComputer: true };
 const user = (runId: string, text: string) => ({ role: 'user' as const, runId, text });
@@ -203,17 +202,17 @@ describe('startup chat view (#5339)', () => {
     expect(steps('running').map((s) => s.label)).toEqual(['Searching Help', 'Reading Help']);
     expect(steps('done').map((s) => s.label)).toEqual(['Searched Help', 'Read Help']);
     expect(steps('failed').map((s) => s.status)).toEqual(['error', 'error']);
-    const release = editorI18n.retain('welcome');
+    const release = words.retain('welcome');
     try {
       for (const locale of ['ar', 'zh-CN', 'zh-TW'] as const) {
-        await setEditorLocale(locale);
-        const words = await loadEditorCatalog(locale, 'welcome');
-        expect(steps('running').map((s) => s.label)).toEqual([words['finder.help.searching'], words['finder.help.reading']]);
-        expect(steps('done').map((s) => s.label)).toEqual([words['finder.help.searched'], words['finder.help.read']]);
+        await words.setLocale(locale);
+        const said = await loadEditorCatalog(locale, 'welcome');
+        expect(steps('running').map((s) => s.label)).toEqual([said['finder.help.searching'], said['finder.help.reading']]);
+        expect(steps('done').map((s) => s.label)).toEqual([said['finder.help.searched'], said['finder.help.read']]);
         expect(steps('running')[0].label).not.toBe('Searching Help');
       }
     } finally {
-      await setEditorLocale('en');
+      await words.setLocale('en');
       release();
     }
   });
