@@ -699,6 +699,9 @@ export function PostImportReviewModal({
   const heldBack = fresh.filter((p) => p.draft && (preview.kind === 'wordpress' ? p.wasLive : p.draftReason)).length;
   const problems = chosen.problems;
   const blocked = problems.length > 0;
+  // All that stops it is that its post types are still to be chosen (#6143): a choice offered, never told as a failure.
+  // Nothing is imported until one is ticked and the review read again, as for any other block.
+  const choosing = blocked && !!preview.chooseTypes && problems.length === 1;
   // The old site's settings (#3705): those that change something, and pictures chosen that come once downloaded.
   const settingRows = preview.settings ?? [];
   const settingsReady = settingRows.filter((x) => x.chosen && !x.same && !x.problem);
@@ -2413,23 +2416,25 @@ export function PostImportReviewModal({
   return (
     <Modal
       title={
-        blocked
-          ? `These ${withPosts && preview.pages.length ? 'posts and pages' : withPosts || !preview.pages.length ? 'posts' : 'pages'} can’t be imported`
-          : nothing && preview.content === false
-            ? 'Nothing is chosen to import'
-            : nothing
-              ? !withPosts
-                ? pagesHere.length === 1
-                  ? 'This page is already in the project'
-                  : 'These pages are already in the project'
-                : pagesHere.length
-                  ? 'These posts and pages are already in the project'
-                  : already.length === 1
-                    ? 'This post is already in the project'
-                    : 'These posts are already in the project'
-              : confirmLabel
+        choosing
+          ? 'Choose the post types to import'
+          : blocked
+            ? `These ${withPosts && preview.pages.length ? 'posts and pages' : withPosts || !preview.pages.length ? 'posts' : 'pages'} can’t be imported`
+            : nothing && preview.content === false
+              ? 'Nothing is chosen to import'
+              : nothing
+                ? !withPosts
+                  ? pagesHere.length === 1
+                    ? 'This page is already in the project'
+                    : 'These pages are already in the project'
+                  : pagesHere.length
+                    ? 'These posts and pages are already in the project'
+                    : already.length === 1
+                      ? 'This post is already in the project'
+                      : 'These posts are already in the project'
+                : confirmLabel
       }
-      icon={blocked ? <TriangleAlert className="import-review-icon-blocked" /> : <FileDown />}
+      icon={blocked && !choosing ? <TriangleAlert className="import-review-icon-blocked" /> : <FileDown />}
       onClose={cancel}
       busy={busy}
       wide
@@ -2441,8 +2446,9 @@ export function PostImportReviewModal({
               <button className="btn" onClick={cancel}>
                 Close
               </button>
-              {(choiceChanged || readingTypes) && (
+              {(choiceChanged || readingTypes || choosing) && (
                 // Ticked post types wait for the review to be read again: that is the one way on, so it is the primary.
+                // Choosing them, it is there from the start, ready once one is ticked.
                 <button
                   className="btn btn-primary"
                   ref={typesApplyRef}
@@ -2491,7 +2497,7 @@ export function PostImportReviewModal({
         )
       }
     >
-      {blocked && (
+      {blocked && !choosing && (
         // Announced when choosing to update the posts already here is what stops the import.
         <div className="post-import-problems" data-testid="post-import-problems" tabIndex={-1} data-autofocus role="alert">
           {problems.map((p, i) => (
@@ -2503,7 +2509,7 @@ export function PostImportReviewModal({
         </div>
       )}
       <ReviewSummary
-        focusFirst={!blocked}
+        focusFirst={!blocked || choosing}
         rows={summaryGroups(
           [
             // What comes in, and where to.
@@ -2718,6 +2724,8 @@ export function PostImportReviewModal({
           </span>
         ) : fieldsChanged && !readingTypes ? (
           <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span>
+        ) : choosing ? (
+          'Tick the post types to bring in as posts, then update the review.'
         ) : blocked ? (
           'Nothing has been imported.'
         ) : nothing && preview.content === false ? (
@@ -2760,7 +2768,7 @@ export function PostImportReviewModal({
           <ReviewSummary rows={detailRows} />
         </ReviewDisclosure>
       )}
-      {blocked ? (
+      {choosing ? null : blocked ? (
         <ReviewDisclosure
           className="import-review-group"
           summary={`The ${n + updates + newPages.length + pageUpdates ? madeLabel(n + updates, newPages.length + pageUpdates) : madeLabel(preview.posts.length, preview.pages.length)} it would import`}

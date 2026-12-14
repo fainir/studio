@@ -202,15 +202,40 @@ describe('custom post types in a WordPress export (#2132)', () => {
   it('chooses an export’s one custom type when it has no posts, and none of several', async () => {
     const one = await readWordPress(wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i))), {});
     expect(one.posts.map((p) => p.title)).toEqual(['River bridge', 'Old tower']);
-    // An import into Posts, which brings the pages, keeps to posts.
+    // An import that brings the pages chooses it too when the export has no page to bring (#6143): a WordPress site
+    // started from an export of that type alone imports it rather than refusing.
+    const typeOnly = wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i)));
+    const withPages = await readWordPress(typeOnly, {}, undefined, undefined, true);
+    expect(withPages.posts.map((p) => p.title)).toEqual(['River bridge', 'Old tower']);
+    expect(withPages.postTypes).toEqual([{ type: 'jetpack-portfolio', count: 2, chosen: true }]);
+    const started = planPostImport(createStarterState('business', 'Studio', false), withPages, '2026-11-24');
+    expect(started.problems).toEqual([]);
+    expect(started.posts.map((p) => p.title)).toEqual(['River bridge', 'Old tower']);
+    // A page in the trash is not one to bring.
+    const binnedPage = await readWordPress(
+      wxr([
+        ...EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i)),
+        entry(30, 'page', 'Gone', 'gone', 'https://old.example/gone/', '', 'trash')
+      ]),
+      {},
+      undefined,
+      undefined,
+      true
+    );
+    expect(binnedPage.posts.map((p) => p.title)).toEqual(['River bridge', 'Old tower']);
+    // One whose pages come with it keeps to posts: the type waits to be chosen.
     const intoPosts = await readWordPress(
-      wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i))),
+      wxr([
+        ...EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i)),
+        entry(30, 'page', 'About', 'about', 'https://old.example/about/')
+      ]),
       {},
       undefined,
       undefined,
       true
     );
     expect(intoPosts.posts).toEqual([]);
+    expect(intoPosts.pages?.map((p) => p.title)).toEqual(['About']);
     const several = await readWordPress(wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[post\]/.test(i))), {});
     expect(several.posts).toEqual([]);
     // Nothing chosen: the review says to choose.
