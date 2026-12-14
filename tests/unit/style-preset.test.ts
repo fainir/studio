@@ -13,6 +13,7 @@ import { applyOperations } from '@pipeline/apply';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { madeDarkPalette } from '@engine/apply-site';
 import { applyStylePreset, captureStylePreset, previewStylePreset } from '@engine/style-preset';
+import { reusedNote } from '../../src/renderer/src/panels/preset-reused';
 import { presetIsEmpty, readPresetStyles, readSavedStyle, type PresetStyles } from '@shared/style-preset';
 import { ProjectSession } from '../../src/main/project/session';
 import { packsGeneration } from '@catalogue/index';
@@ -688,6 +689,7 @@ describe('applying saved styles', () => {
     const plan = previewStylePreset(renamed, styles);
     expect(plan.changed).toBe(false);
     expect(plan.reused).toEqual([{ id: 'color.custom-action', label: 'Brand pink', savedLabel: 'Action' }]);
+    expect(reusedNote(plan.reused, 'the saved style')).toBe('Already here: “Brand pink” (“Action” in the saved style).');
     // Only the case or the spaces differing is the same name.
     const recased = run(once, { type: 'token.rename', tokenId: 'color.custom-action', label: 'action' });
     expect(previewStylePreset(recased, styles).reused).toEqual([{ id: 'color.custom-action', label: 'action' }]);

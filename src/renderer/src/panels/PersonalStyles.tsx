@@ -26,7 +26,7 @@ import './PersonalStyles.css';
 /** What applying `style` to the site does, as the review lists it. */
 function Review({ style, plan, theme }: { style: SavedSiteStyle; plan: PresetPlan; theme: { id: string; name: string } }) {
   return (
-    <PlanReview plan={plan} testId="saved-style-review">
+    <PlanReview plan={plan} testId="saved-style-review" source="the saved style">
       {style.theme.id !== theme.id && (
         <p className="ps-note">
           Saved from a site on {style.theme.name}. The styles {theme.name} has too take their saved values, and the rest are left out.
