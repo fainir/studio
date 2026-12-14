@@ -934,6 +934,18 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
       { type: 'h3', spans: [{ text: 'x' }], id: '9lives' }
     ])
       expect(() => normalizeRichText([bad], s, 'Body')).toThrow();
+    // The text form the Inspector edits writes the ID after the words, and reads it back as the heading's (#6258).
+    const text = richTextToMarkdown(value, s.pages);
+    expect(text).toContain('### Reception times {#hours}');
+    expect(text).toContain('#### Instrument collection {#pickup}');
+    expect(normalizeRichText(text, s, 'Body')).toEqual(value);
+    // Words that only look like one stay the heading's words, through the text form and back.
+    const literal = normalizeRichText([{ type: 'h3', spans: [{ text: 'Use {#hours} here {#x}' }] }], s, 'Body');
+    expect(richTextToMarkdown(literal, s.pages)).toBe('### Use {#hours} here {\\#x}');
+    expect(normalizeRichText(richTextToMarkdown(literal, s.pages), s, 'Body')).toEqual(literal);
+    // A paragraph's words never give it one.
+    expect(normalizeRichText('Ends {#hours}', s, 'Body')).toEqual([{ type: 'p', spans: [{ text: 'Ends {#hours}' }] }]);
+    expect(() => normalizeRichText([{ type: 'hr', id: 'hours' }], s, 'Body', undefined, { article: true })).toThrow();
     // An edited copy whose heading carries an ID that is not one is read without it.
     expect(blocksFromDom([{ tag: 'h3', id: 'a b', children: ['Words'] }], s.pages).blocks).toEqual([
       { type: 'h3', spans: [{ text: 'Words' }] }

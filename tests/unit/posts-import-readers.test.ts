@@ -124,6 +124,18 @@ describe('the HTML reader', () => {
       // Its own read as written, which a section named `#late` is not.
       ['h2', 'Late', ' late ', false]
     ]);
+    // A subheading's ID another element has too is shared as well, at either level (#6258).
+    const subheadings = htmlToRichText(
+      '<h3 id="hours">Hours</h3><p id="hours">Open.</p><h4 id="pickup">Pickup</h4><h4 id="desk">Desk</h4><p id="desk">At the desk.</p>',
+      opts({ wordpress, headingIds: true })
+    );
+    expect(subheadings.map((b) => [b.type, 'id' in b ? b.id : null, 'shared' in b])).toEqual([
+      ['h3', 'hours', true],
+      ['p', null, false],
+      ['h4', 'pickup', false],
+      ['h4', 'desk', true],
+      ['p', null, false]
+    ]);
     // Not asked: no heading keeps one, as an entry's text never does.
     expect(read({}).some(([, , id, shared]) => id !== null || shared)).toBe(false);
   });

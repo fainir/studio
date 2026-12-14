@@ -154,6 +154,8 @@ export function isRichBlock(v: unknown): v is RichBlock {
     id?: unknown;
   };
   if (typeof b.type !== 'string') return false;
+  // Only a heading renders an ID, and only one a link can name (#6258).
+  if (b.id !== undefined && (!takesHeadingId(b.type) || typeof b.id !== 'string' || !HEADING_ID_RE.test(b.id))) return false;
   // A picture's fields are each what they claim to be: text damaged by a hand edit is no picture, and is reported.
   if (b.type === 'image')
     return (
@@ -177,8 +179,6 @@ export function isRichBlock(v: unknown): v is RichBlock {
     );
   // Only a block of code names a language, and only one a fence could.
   if (b.lang !== undefined && (b.type !== 'pre' || !codeLang(b.lang))) return false;
-  // Only a heading renders an ID, and only one a link can name (#6258).
-  if (b.id !== undefined && (!takesHeadingId(b.type) || typeof b.id !== 'string' || !HEADING_ID_RE.test(b.id))) return false;
   return TEXT_BLOCKS.includes(b.type) && Array.isArray(b.spans);
 }
 
@@ -1189,12 +1189,15 @@ export function parseRichText(input: string | string[], opts: ParseOptions = {})
           ? H2_MARKER
           : LINE_MARKERS.find((m) => m.re.test(line))
         : undefined;
-    const body = plain ? line.slice(SEPARATOR.length) : marker ? line.replace(marker.re, '') : line;
+    let body = plain ? line.slice(SEPARATOR.length) : marker ? line.replace(marker.re, '') : line;
+    // A heading's ID after its words (#6258).
+    const named = marker && takesHeadingId(marker.type) ? HEADING_ID_TEXT.exec(body.trimEnd()) : null;
+    if (named) body = body.trimEnd().slice(0, named.index);
     const spans = parseInline(body, {}, opts);
     const type = marker?.type ?? (plain ? 'p' : (opts.plainAs ?? 'p'));
     if (LIST_BLOCKS.includes(type))
       addItem(type as RichListType, spans, depth, type === 'ol' && marker ? (listNumber(line) ?? undefined) : undefined);
-    else blocks.push({ type: type as RichTextBlockType, spans });
+    else blocks.push({ type: type as RichTextBlockType, spans, ...(named ? { id: named[1] } : {}) });
   };
   const readLines = (s: string) =>
     textLines(s, !!opts.markdown)
@@ -1284,6 +1287,20 @@ export function richTextToPlain(blocks: RichText): string {
 function escapeInline(text: string, cell = false): string {
   const marks = text.replace(/[\\*[\]`]/g, '\\$&');
   return cell ? marks.replace(/\|/g, '\\|').replace(/<br>/g, '\\<br>').replace(/\n/g, '<br>') : marks.replace(/\n/g, '\\\n');
+}
+
+/** A heading's ID as the text form writes it, after its words: `### Reception times {#hours}` (#6258). */
+const HEADING_ID_TEXT = /[^\S\n]+\{#([A-Za-z][\w-]{0,60})\}$/;
+
+/**
+ * A heading's words as the text form writes them, with its ID after them (see HEADING_ID_TEXT). Words that would read as
+ * one keep their `#` literal.
+ */
+function headingMarkdown(b: RichTextBlock, pages: RichPages): string {
+  const words = spansToMarkdown(b.spans, pages);
+  if (b.id) return `${words} {#${b.id}}`;
+  const m = HEADING_ID_TEXT.exec(words);
+  return m ? `${words.slice(0, m.index)}${m[0].replace('{#', '{\\#')}` : words;
 }
 
 /** A line that would read as a block marker keeps its first character literal. */
@@ -1413,11 +1430,11 @@ export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?:
         case 'hr':
           return '---';
         case 'h2':
-          return `## ${spansToMarkdown(b.spans, pages)}`;
+          return `## ${headingMarkdown(b, pages)}`;
         case 'h3':
-          return `### ${spansToMarkdown(b.spans, pages)}`;
+          return `### ${headingMarkdown(b, pages)}`;
         case 'h4':
-          return `#### ${spansToMarkdown(b.spans, pages)}`;
+          return `#### ${headingMarkdown(b, pages)}`;
         case 'blockquote':
           return `> ${spansToMarkdown(b.spans, pages)}`;
         case 'image':
