@@ -449,8 +449,8 @@ export function fieldConversion(
       // Against the settings as any change to the fields leaves them, so tidying what reads no field is no change.
       let before = settings;
       try {
-        before = applyOperations(state, [{ type: 'collection.update', collectionId: id, fields: settings.fields } as EditOperation]).state
-          .collections[id].settings;
+        const same = [{ type: 'collection.update', collectionId: id, fields: { ...settings.fields } }] as EditOperation[];
+        before = applyOperations(state, same).state.collections[id].settings;
       } catch {
         // Settings the engine can't keep as they are: compared as they are.
       }
