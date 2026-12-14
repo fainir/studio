@@ -38,8 +38,8 @@ Recorded on 2026-12-14, for held-out questions. Keyword is the recorded baseline
 | ---------------------------------------------- | ---------------: | ----------------: |
 | Correct section in the first ten               | 10 of 32 (31.3%) |  27 of 32 (84.4%) |
 | Everything needed in the first ten             | 10 of 32 (31.3%) |  26 of 32 (81.3%) |
-| First correct section in first place           |  6 of 32 (18.8%) |  15 of 32 (46.9%) |
-| First correct section in second or third place |  4 of 32 (12.5%) |   9 of 32 (28.1%) |
+| First correct section in first place           |  7 of 32 (21.9%) |  16 of 32 (50.0%) |
+| First correct section in second or third place |   3 of 32 (9.4%) |   8 of 32 (25.0%) |
 | First correct section lower down               |   0 of 32 (0.0%) |    3 of 32 (9.4%) |
 | WordPress                                      |  7 of 15 (46.7%) | 15 of 15 (100.0%) |
 | History                                        |   1 of 7 (14.3%) |    5 of 7 (71.4%) |
@@ -62,11 +62,11 @@ Most keyword misses are whole sentences: unless a question is exactly a heading,
 
 The two shares were chosen on the tuning questions alone. Hybrid finds 16 of those 23 against keyword's 6, and something for 2 of the 12 unsupported ones against none. The held-out questions were first asked of it after that.
 
-**What improved** on held-out questions, among 17 found that were not and 2 that moved up: "bring across my old blog" (third place), "will the photos from my old site come over too" (first), "keep writing in WordPress and have new posts show up in Studio" (first), "how can I save a version before a big change" (first) and "undo what the AI just did" (first).
+**What improved** on held-out questions, among 17 found that were not and 3 that moved up: "bring across my old blog" (third place), "will the photos from my old site come over too" (second), "keep writing in WordPress and have new posts show up in Studio" (first), "how can I save a version before a big change" (first) and "undo what the AI just did" (first).
 
-**What got worse.** No question with an answer lost one or moved down. "merge two projects into one", which Help doesn't cover, now finds two WordPress import sections, and "import my Wix site" still finds five. Five held-out questions are still missed, such as "alt text for blind visitors", and "publish my site and connect my domain" finds only its second half.
+**What got worse.** No question with an answer lost one or moved down. "merge two projects into one", which Help doesn't cover, now finds three WordPress import sections, and "import my Wix site" still finds five. Five held-out questions are still missed, such as "alt text for blind visitors", and "publish my site and connect my domain" finds only its second half.
 
-**What it costs.** The semantic files are 704,460 bytes, already in every package since #5804 and now read. The search thread's code grows by about 22 KB minified, most of it the tokenizer's character classes. The first query that can use meaning takes about 160 ms more on an M-series Mac, once for each search thread, and holds about 2 MB there until the thread ends. Later searches take under 1 ms. #5813 measures this in the packaged app.
+**What it costs.** The semantic files are 705,924 bytes, already in every package since #5804 and now read. The search thread's code grows by about 22 KB minified, most of it the tokenizer's character classes. The first query that can use meaning takes about 160 ms more on an M-series Mac, once for each search thread, and holds about 2 MB there until the thread ends. Later searches take under 1 ms. #5813 measures this in the packaged app.
 
 When the semantic files are missing, damaged or from other Help, or a search with them fails, the thread answers from the keyword ranking until it ends, without trying them again.
 

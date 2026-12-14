@@ -1,7 +1,7 @@
 {
   "ranking": "keyword",
   "inputs": {
-    "articles": "6fa496451e8a9c5cf22499115984cfe10d5af52dfa0d0ccdac225b5883ff73ea",
+    "articles": "f2a9779e3395ff8fa04143f7fd6c350feb117f6a304a7b4abf202a1cb4c840c2",
     "questions": "eb63803914246a95ae4242e761dace8083d31ade571f886db9e3357491129a62"
   },
   "heldOut": {
@@ -9,8 +9,8 @@
     "found": 10,
     "complete": 10,
     "firstHits": [
-      6,
-      3,
+      7,
+      2,
       1,
       0,
       0,
@@ -31,8 +31,8 @@
     ],
     "old-blog": [],
     "import-old-site": [
-      "importing.wordpress",
       "importing.wordpress#new-project",
+      "importing.wordpress",
       "sample.design#old-look",
       "importing.wordpress#existing-project",
       "sample.posts#imported",
@@ -66,7 +66,9 @@
       "importing.wordpress#file-types"
     ],
     "missing-pictures": [],
-    "photos-old-site": [],
+    "photos-old-site": [
+      "importing.wordpress#new-project"
+    ],
     "ongoing-sync": [],
     "sync-automatically": [
       "sample.posts#imported",
@@ -174,7 +176,9 @@
     ],
     "spreadsheet-rows": [],
     "alt-text": [],
-    "new-laptop": [],
+    "new-laptop": [
+      "importing.wordpress#new-project"
+    ],
     "old-links": [
       "sample.search-engines#redirects"
     ],

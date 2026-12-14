@@ -66,6 +66,18 @@ describe('searching the installed Help by meaning', () => {
     expect(await refs('recipe for banana bread')).toEqual([]);
   });
 
+  it('adds nothing to a query in another language of the Latin script, which the model can’t read', async () => {
+    const { search, reads } = await engineAt(install());
+    for (const text of [
+      'importer mon ancien blog depuis WordPress',
+      'wo finde ich die gespeicherten Versionen',
+      'cambiar los colores de mi sitio',
+      'come posso pubblicare il mio sito'
+    ])
+      expect(await search(text), text).toEqual(keyword(text));
+    expect(reads).toHaveLength(ALL.length);
+  });
+
   it('loads the semantic data once, for the first query that can use it', async () => {
     const { search, reads } = await engineAt(install());
     for (const [text, locale] of [
