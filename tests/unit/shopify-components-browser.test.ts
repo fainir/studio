@@ -1013,8 +1013,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
             await add.waitFor();
             // Off in the accessibility tree, with the reason, and still reached by Tab.
             expect(await add.getAttribute('aria-disabled')).toBe('true');
-            expect(await add.evaluate((b) => document.getElementById(b.getAttribute('aria-describedby')!)?.textContent)).toBe(SAMPLE);
-            expect(await add.evaluate((b) => (b as HTMLButtonElement).disabled)).toBe(false);
+            const reason = await add.getAttribute('aria-describedby');
+            expect(await page.locator(`[id="${reason}"]`).textContent()).toBe(SAMPLE);
+            expect(await add.getAttribute('disabled')).toBeNull();
+            expect(await add.getAttribute('tabindex')).toBeNull();
             expect(await page.getByText(SAMPLE).filter({ visible: true }).count()).toBe(0);
             if (act === 'click') await add.click({ force: true });
             else {
@@ -1024,6 +1026,7 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
             // Beside this button only.
             await expect.poll(() => page.getByText(SAMPLE).filter({ visible: true }).count(), { message: `${kind} ${act}` }).toBe(1);
             expect(await page.locator(status).first().innerText()).toBe(SAMPLE);
+            expect(await page.getByRole('status').filter({ hasText: SAMPLE }).count()).toBe(1);
             expect(asked).toEqual([]);
             expect(await page.evaluate('!!window.cartOpen?.()')).toBe(false);
             expect(errors).toEqual([]);
