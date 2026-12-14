@@ -106,6 +106,85 @@ describe('migrationParity', () => {
     expect(fares(first, '/e/')).toMatchObject({ outcome: 'unmapped', reason: 'draft' });
   });
 
+  describe('an address another item now answers (#6100)', () => {
+    const forItem = (s: ProjectState, urls: WordpressMigrationUrl[]) =>
+      run(s, {
+        type: 'wordpressMigration.record',
+        batch: { id: `wm_test${++batches + 1000}`, importedAt: '2026-12-01T10:00:00.000Z', items: [], urls }
+      } as EditOperation);
+    const inscriptions = (s: ProjectState) =>
+      forItem(run(s, { type: 'page.create', pageId: 'pg_inscript1', title: 'Inscriptions', route: '/inscriptions/' }), [
+        { kind: 'page', from: '/inscriptions/', status: 'matched', target: { kind: 'page', pageId: 'pg_inscript1' }, to: '/inscriptions/' }
+      ]);
+
+    it('stays clean for the item itself, renamed with its redirect or retitled', () => {
+      const s = inscriptions(site());
+      expect(rowOf(s, '/inscriptions/')).toEqual({ outcome: 'matched', to: '/inscriptions/', title: 'Inscriptions' });
+      const retitled = run(s, { type: 'page.update', pageId: 'pg_inscript1', title: 'Places' });
+      expect(rowOf(retitled, '/inscriptions/')).toEqual({ outcome: 'matched', to: '/inscriptions/', title: 'Places' });
+      const moved = run(
+        s,
+        { type: 'page.update', pageId: 'pg_inscript1', route: '/places/' },
+        { type: 'redirect.add', from: '/inscriptions/', pageId: 'pg_inscript1' }
+      );
+      expect(rowOf(moved, '/inscriptions/')).toEqual({ outcome: 'redirected', to: '/places/', title: 'Inscriptions', status: 301 });
+      expect(migrationParity(moved)!.replaced).toBe(0);
+    });
+
+    it('names the item imported and where it is when another page takes its address, still counted as working', () => {
+      const moved = run(
+        inscriptions(site()),
+        { type: 'page.update', pageId: 'pg_inscript1', route: '/places/' },
+        { type: 'redirect.add', from: '/inscriptions/', pageId: 'pg_inscript1' }
+      );
+      const taken = run(moved, { type: 'page.update', pageId: 'pg_pricing01', route: '/inscriptions/' });
+      expect(rowOf(taken, '/inscriptions/')).toEqual({
+        outcome: 'matched',
+        to: '/inscriptions/',
+        title: 'Pricing',
+        expected: { title: 'Inscriptions', at: '/places/' }
+      });
+      const parity = migrationParity(taken)!;
+      expect([parity.counts.matched, parity.counts.unmapped, parity.replaced]).toEqual([1, 0, 1]);
+      // Deleted, nothing says where it went.
+      const gone = run(taken, { type: 'page.remove', pageId: 'pg_inscript1' });
+      expect(rowOf(gone, '/inscriptions/')).toMatchObject({ outcome: 'matched', expected: { gone: true } });
+    });
+
+    it('flags a query sent to the home page in place of the draft post it named, and publishes nothing', () => {
+      const base = run(
+        site(),
+        { type: 'collection.create', collectionId: 'posts' },
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft13', title: 'Thirteen', draft: true },
+        { type: 'redirect.add', from: '/newsletter/', to: '/' }
+      );
+      const s = forItem(base, [
+        {
+          kind: 'post',
+          from: '/newsletter/?p=13',
+          status: 'redirect',
+          target: { kind: 'entry', collectionId: 'posts', entryId: 'en_draft13' }
+        },
+        { kind: 'page', from: '/newsletter/?page_id=10', status: 'redirect', target: { kind: 'page', pageId: 'pg_draft0001' } },
+        { kind: 'page', from: '/newsletter/', status: 'redirect', target: { kind: 'page', pageId: base.site.homePageId } }
+      ]);
+      const { collection, entry } = { collection: s.collections.posts, entry: s.collections.posts.entries.en_draft13 };
+      expect(rowOf(s, '/newsletter/?p=13')).toMatchObject({
+        outcome: 'redirected',
+        status: 301,
+        expected: { title: 'Thirteen', at: entryRoute(collection, entry), draft: true }
+      });
+      expect(rowOf(s, '/newsletter/?page_id=10')).toMatchObject({
+        outcome: 'redirected',
+        expected: { title: 'Soon', at: '/soon/', draft: true }
+      });
+      // The home page itself, imported for the old front page, is what it was imported for.
+      expect(rowOf(s, '/newsletter/')).not.toHaveProperty('expected');
+      expect(migrationParity(s)!.replaced).toBe(2);
+      expect([s.collections.posts.entries.en_draft13.draft, s.pages.pg_draft0001.draft]).toEqual([true, true]);
+    });
+  });
+
   it('counts a draft unmapped until it is published, and an address a redirect keeps there as sent on', () => {
     const s = imported(run(site(), { type: 'redirect.add', from: '/later/', to: '/soon/' }), '/soon/', '/later/');
     expect(rowOf(s, '/soon/')).toEqual({ outcome: 'unmapped', reason: 'draft', to: '/soon/', title: 'Soon' });

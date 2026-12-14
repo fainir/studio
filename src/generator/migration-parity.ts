@@ -7,9 +7,9 @@
  * soon or Maintenance) is read as it will be once it is public, since that is when its old addresses come to it.
  */
 import type { ProjectState } from '@shared/types';
-import type { MigrationUrlKind, WordpressMigrationUrl } from '@shared/wordpress-migration';
-import { isScheduledEntry } from '@shared/collections';
-import { isExternalRedirect, splitRedirectTarget } from '@shared/redirects';
+import type { MigrationUrlKind, MigrationUrlTarget, WordpressMigrationUrl } from '@shared/wordpress-migration';
+import { entryRoute, findEntry, isDraftEntry, isScheduledEntry } from '@shared/collections';
+import { isExternalRedirect, splitRedirectTarget, type TraceEnd } from '@shared/redirects';
 import { siteMount } from '@shared/public-url';
 import { holdingMode } from '@shared/site-visibility';
 import { isFileAddress, readablePath } from '@shared/routes';
@@ -52,7 +52,17 @@ export interface ParityRow {
   via?: { first: string; hops: number };
   /** Why it is unmapped. */
   reason?: UnmappedReason;
+  /**
+   * For a working address the import found for one page or post (#6100), when visitors now get something else there: the
+   * item the import brought, its title, where it is now (`at`, the website's folder included) and whether the website
+   * leaves it out (`draft`), or `gone` when the project no longer has it. A deliberate replacement is the author's to
+   * make, so the address still counts as working.
+   */
+  expected?: ExpectedItem;
 }
+
+/** The page or post an old address was imported for, as the project has it now (ParityRow.expected). */
+export type ExpectedItem = { gone: true } | { gone?: undefined; title: string; at?: string; draft?: true };
 
 export interface MigrationParity {
   /** How many imports found them. */
@@ -60,6 +70,8 @@ export interface MigrationParity {
   /** Each address once, in the order the imports found them. */
   rows: ParityRow[];
   counts: Record<ParityOutcome, number>;
+  /** How many working addresses now answer with another item than the page or post they were imported for (ParityRow.expected). */
+  replaced: number;
   /**
    * How many items the imports brought with an old address no one confirmed (#6154): it is not among the rows, since
    * the import never knew it, so none of the rows' counts can say it works. Its latest import says.
@@ -91,9 +103,11 @@ export function migrationParity(state: ProjectState): MigrationParity | null {
   let gap: ReturnType<typeof siteFeedGap> | undefined;
   const feedGap = () => (gap ??= siteFeedGap(state));
   const counts: Record<ParityOutcome, number> = { unmapped: 0, redirected: 0, matched: 0 };
+  let replaced = 0;
   const rows = [...urls.values()].map((url): ParityRow => {
-    const row = { from: url.from, kind: url.kind, url, ...fate(state, trace, mount, url.from, feedGap) };
+    const row = { from: url.from, kind: url.kind, url, ...fate(state, trace, mount, url, feedGap) };
     counts[row.outcome]++;
+    if (row.expected) replaced++;
     return row;
   });
   // An item imported again since with its address known is no longer unverified.
@@ -104,7 +118,7 @@ export function migrationParity(state: ProjectState): MigrationParity | null {
       if (item.unverifiedAddress) unverified.add(at);
       else unverified.delete(at);
     }
-  return { imports: batches.length, rows, counts, unverified: unverified.size };
+  return { imports: batches.length, rows, counts, replaced, unverified: unverified.size };
 }
 
 type Fate = Omit<ParityRow, 'from' | 'kind' | 'url'>;
@@ -113,9 +127,10 @@ function fate(
   state: ProjectState,
   trace: ReturnType<typeof createRedirectTracer>,
   mount: string,
-  from: string,
+  url: WordpressMigrationUrl,
   feedGap: () => ReturnType<typeof siteFeedGap>
 ): Fate {
+  const { from } = url;
   const lost = (reason: UnmappedReason, at: { to?: string; title?: string } = {}): Fate => ({ outcome: 'unmapped', reason, ...at });
   const cut = from.search(/[?#]/);
   const path = cut < 0 ? from : from.slice(0, cut);
@@ -148,14 +163,50 @@ function fate(
   }
   if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
     return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);
-  if (!hops.length) return { outcome: 'matched', ...named };
+  const other = expectedElsewhere(state, mount, url.target, end);
+  const expected = other ? { expected: other } : {};
+  if (!hops.length) return { outcome: 'matched', ...named, ...expected };
   return {
     outcome: 'redirected',
     ...named,
+    ...expected,
     to: t.landing ?? named.to,
     status: t.temporary ? 302 : 301,
     ...(hops.length > 1 ? { via: { first: mount + hops[1].from, hops: hops.length - 1 } } : {})
   };
+}
+
+/**
+ * The page or post an address was imported for, when what visitors get at the end of it (`end`) is something else:
+ * another page or entry, an archive, the feed, a file or another site. Undefined when it is that item, or the import
+ * named no single item for it (an archive's address, or one whose target it never knew).
+ */
+function expectedElsewhere(
+  state: ProjectState,
+  mount: string,
+  target: MigrationUrlTarget | undefined,
+  end: TraceEnd
+): ExpectedItem | undefined {
+  if (target?.kind === 'page') {
+    if (end.kind === 'page' && end.page.id === target.pageId) return undefined;
+    const page = Object.hasOwn(state.pages, target.pageId) ? state.pages[target.pageId] : undefined;
+    if (!page) return { gone: true };
+    // As the website has it: the home page is never left out.
+    const draft = page.draft === true && page.id !== state.site.homePageId;
+    return { title: page.title, at: mount + page.route, ...(draft ? { draft: true as const } : {}) };
+  }
+  if (target?.kind === 'entry') {
+    if (end.kind === 'entry' && end.entry.entry.id === target.entryId) return undefined;
+    const found = findEntry(state, target.entryId);
+    if (!found) return { gone: true };
+    const route = entryRoute(found.collection, found.entry);
+    return {
+      title: found.entry.title,
+      ...(route !== undefined ? { at: mount + route } : {}),
+      ...(isDraftEntry(found.entry) ? { draft: true as const } : {})
+    };
+  }
+  return undefined;
 }
 
 /** An address without its final slash, which the website answers with and without. */
