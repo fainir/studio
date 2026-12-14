@@ -63,12 +63,12 @@ const savingKey = (collectionId: string, entryId: string, column: string) => `${
  * The "wasn't saved" notice standing for each cell (by `savingKey`), kept beyond the table so one left behind by a view
  * switch is still retired when the cell is later saved: a notice about a cell that now holds the author's value is stale.
  */
-const LOST_NOTICES = new Map<string, number>();
+const LOST_NOTICES = new Map<string, number[]>();
 const retireLost = (key: string) => {
-  const id = LOST_NOTICES.get(key);
-  if (id === undefined) return;
+  const ids = LOST_NOTICES.get(key);
+  if (!ids) return;
   LOST_NOTICES.delete(key);
-  dismissToast(id);
+  for (const id of ids) dismissToast(id);
 };
 
 /** The header row's key among the grid's rows. */
@@ -217,9 +217,11 @@ export function EntryTable({
     const said = why ? `${what}: ${why}` : `${what}.`;
     // Words typed are offered back to copy, as any field's going away offers them (a live session ending keeps them too).
     const typed = ed.editor !== 'select' && ed.editor !== 'status' && ed.editor !== 'boolean' && ed.value.trim();
-    const key = `${savingKey(collectionId, ed.entryId, ed.column)}\n${ed.label}`;
-    retireLost(key);
-    LOST_NOTICES.set(key, toastWithId(said, 'error', typed ? copyTextAction(ed.value, `Edit ${ed.label} of ${title}`) : undefined));
+    const key = savingKey(collectionId, ed.entryId, ed.column);
+    LOST_NOTICES.set(key, [
+      ...(LOST_NOTICES.get(key) ?? []),
+      toastWithId(said, 'error', typed ? copyTextAction(ed.value, `Edit ${ed.label} of ${title}`) : undefined)
+    ]);
     // Saving the project or leaving it meanwhile: it hears so, rather than saying all is saved or leaving without asking.
     if (isSettling()) reportRefused(said);
   };
@@ -356,7 +358,7 @@ export function EntryTable({
     const publishing = column === 'status' && input === 'published';
     const p = trySave(entryId, column, input, expected, wanted, ask).then((r) => {
       // The cell now holds what the author gave it: a notice that an earlier change to it wasn't saved no longer holds.
-      if (r.done) retireLost(`${at}\n${columns.find((c) => c.key === column)?.label ?? ''}`);
+      if (r.done) retireLost(at);
       return publishing && !r.done && r.reason ? { ...r, ask: true } : r;
     });
     void p
