@@ -99,6 +99,24 @@ describe('the site’s business details on its pages', () => {
     expect(footerRows(s)[1]).toEqual(['Call the shop', { type: 'tel', target: '+27215550199' }]);
   });
 
+  it('moves the number inside a call button’s label with the number it dials (#6075)', () => {
+    let s = apply(business(), identity({ telephone: '+49 30/1234567' }));
+    const page = { kind: 'page' as const, id: contactPage(s).id };
+    const action = (st: ProjectState) => [contactSection(st).props.actionLabel, contactSection(st).props.actionLink];
+    const call = (label: string, target: string): EditOperation[] => [
+      { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLabel', value: label },
+      { type: 'instance.setProp', owner: page, nodeId: contactSection(s).id, prop: 'actionLink', value: { type: 'tel', target } }
+    ];
+    s = apply(s, ...call('Call +49 30/1234567', '+49301234567'));
+    // Between two numbers of the site's own: the words around the number stay, and the label and link move together.
+    s = apply(s, identity({ telephone: '+27 21 555 0150' }));
+    expect(action(s)).toEqual(['Call +27 21 555 0150', { type: 'tel', target: '+27215550150' }]);
+    // The sample number in a label moves on the first save too.
+    let first = apply(business(), ...call('Call +1 555 0134 today', '+15550134'));
+    first = apply(first, identity({ telephone: '+27 21 555 0199' }));
+    expect(action(first)).toEqual(['Call +27 21 555 0199 today', { type: 'tel', target: '+27215550199' }]);
+  });
+
   it('keeps what an email link adds after the address, and follows a number however it is written', () => {
     let s = business();
     const page = { kind: 'page' as const, id: contactPage(s).id };
