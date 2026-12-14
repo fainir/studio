@@ -495,6 +495,10 @@ describe('reading Elementor layouts', () => {
       container({}, { ...widget('nested-tabs', { tabs: [{ tab_title: 'One' }] }), elements: [container({}, box('In'))] }, box('Out'))
     ];
     expect((elementorParts('builder', JSON.stringify(outside)) as Array<{ widgets: SoWidget[] }>)[0].widgets).toHaveLength(3);
+    // Nor do cards after tabs inside a panel join the cards of the inner panel.
+    const tabs = (...elements: unknown[]) => ({ ...widget('nested-tabs', { tabs: [{ tab_title: 'T' }] }), elements });
+    const within = [container({}, tabs(container({}, tabs(container({}, box('In'))), box('After'))))];
+    expect((elementorParts('builder', JSON.stringify(within)) as Array<{ widgets: SoWidget[] }>)[0].widgets).toHaveLength(4);
     // What a linked container in a panel claimed stays its own: the one around the tabs never links it too.
     const to = (name: string) => ({ html_tag: 'a', link: { url: `https://${name}.example/` } });
     const inner = container(to('inner'), widget('heading', { title: 'A' }), widget('heading', { title: 'B' }));

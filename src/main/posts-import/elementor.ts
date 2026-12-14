@@ -580,6 +580,7 @@ export function elementorParts(
     if (!keepCardLink(card, own, hero, asPage)) unkeptLinks.push(card.href);
   };
   const notes = new Set<string>();
+  let panelsRead = 0;
   /**
    * The widgets of `items`, in the order the page shows them: each element's own, then those inside it. `masked`: the
    * screen sizes an element they are in hides them on.
@@ -620,8 +621,9 @@ export function elementorParts(
               into.push({ type: 'nested-label', widgets: [{ kind: 'text', title: labels[i], html: '', autop: false }], parent: el, at: i });
             } else bare.push(labels[i]);
             // Marked where it is: a linked container knows what it has claimed by the read itself (#6167).
+            const id = ++panelsRead;
             for (const r of panel) {
-              for (const w of r.widgets) w.panel = true;
+              for (const w of r.widgets) w.panel ??= id;
               into.push(r);
             }
             if (cut) return;
