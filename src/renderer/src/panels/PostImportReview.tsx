@@ -2897,12 +2897,12 @@ export function PostImportReviewModal({
                       disabled={busy || reading}
                       onChange={(e) => setStoreKept((was) => ({ ...was, [m.id]: e.target.checked }))}
                       onKeyDown={(e) => enterToggles(e, () => setStoreKept((was) => ({ ...was, [m.id]: !was[m.id] })))}
-                      aria-describedby={`${id}-store`}
+                      aria-describedby={`${id}-title ${id}-store`}
                     />,
                     m.store.links.length === 1
                       ? `Keep its link to the shop, “${m.store.links[0].label}”, going to the old site`
                       : `Keep its ${m.store.links.length} links to the shop going to the old site`,
-                    `${m.store.links.map((l) => `“${l.label}” to ${l.url}`).join(', ')}. ${m.store.links.length === 1 ? 'It works' : 'They work'} only while the old site’s shop stays online at ${m.store.links.length === 1 ? 'that address' : 'those addresses'}. Otherwise leave ${m.store.links.length === 1 ? 'it' : 'them'} out: the pages come as drafts with their titles alone.`,
+                    `${m.store.links.map((l) => `“${l.label}” to ${l.url}`).join('; ')}. ${m.store.links.length === 1 ? 'It works' : 'They work'} only while the old site’s shop stays online at ${m.store.links.length === 1 ? 'that address' : 'those addresses'}. Otherwise ${m.store.links.length === 1 ? 'it is' : 'they are'} left out.`,
                     `${id}-store`
                   )}
                 </span>

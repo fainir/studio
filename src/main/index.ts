@@ -2155,8 +2155,9 @@ function postImportChoices(v: unknown): PostImportChoices {
       : [];
   const kept = read.flatMap(([type, base]) => (base ? [[type, base] as const] : []));
   const bases = written && kept.length === written.length ? Object.fromEntries(kept) : undefined;
-  // The menus whose links to the old site's shop are kept going there (#6177): only the chosen ones matter.
-  const store = m && Array.isArray(m.store) ? [...new Set(m.store.map(id).filter((x): x is string => x !== undefined))].slice(0, 2) : [];
+  // The menus whose links to the old site's shop are kept going there (#6177): only those chosen for a part, each once.
+  const store =
+    m && Array.isArray(m.store) ? [header, footer].filter((x): x is string => x !== undefined && (m.store as unknown[]).includes(x)) : [];
   return {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
     ...(typeof content === 'boolean' ? { content } : {}),

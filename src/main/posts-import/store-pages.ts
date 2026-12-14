@@ -31,30 +31,83 @@ const NAMED: Record<StorePage, string> = {
 };
 
 /** The Cart and Checkout blocks, by their names in the page's block comments. */
-const BLOCK = /<!--\s*wp:woocommerce\/(cart|checkout)(?=[\s/]|-->)/i;
+const BLOCK = /<!--\s*wp:woocommerce\/(cart|checkout)(?=[\s/]|-->)/gi;
 /** The Classic Shortcode block, which shows the cart unless its settings name the checkout. */
-const CLASSIC_BLOCK = /<!--\s*wp:woocommerce\/classic-shortcode(?:\s+(\{[^{}]{0,200}\}))?\s*\/?-->/i;
+const CLASSIC_BLOCK = /<!--\s*wp:woocommerce\/classic-shortcode(?:\s+(\{[^{}]{0,200}\}))?\s*\/?-->/gi;
 /** The classic editor's shortcodes for the cart, the checkout and the account page. */
-const SHORTCODE = /\[woocommerce_(cart|checkout|my_account)(?=[\s\]/])/i;
+const SHORTCODE = /\[woocommerce_(cart|checkout|my_account)(?=[\s\]/])/gi;
+/** Code shown on a page: a shortcode written there is an example, which WordPress never runs. */
+const CODE = /<(pre|code)\b[\s\S]*?<\/\1\s*>/gi;
+/** Any of WooCommerce's blocks, by its name, as it opens. */
+const WOO_BLOCK = /<!--\s*wp:woocommerce\/([a-z][a-z0-9-]*)(?=[\s/]|-->)/gi;
 
 /** Which page of the shop a page's text makes it, if any: the checkout first, as a checkout may also show the cart. */
 export function storePageOfText(content: string): StorePage | null {
   const found = new Set<StorePage>();
-  const block = BLOCK.exec(content);
-  if (block) found.add(block[1].toLowerCase() as StorePage);
-  const classic = CLASSIC_BLOCK.exec(content);
-  if (classic) {
+  for (const m of content.matchAll(BLOCK)) found.add(m[1].toLowerCase() as StorePage);
+  for (const m of content.matchAll(CLASSIC_BLOCK)) {
     let shortcode: unknown;
     try {
-      shortcode = classic[1] ? (JSON.parse(classic[1]) as { shortcode?: unknown }).shortcode : undefined;
+      shortcode = m[1] ? (JSON.parse(m[1]) as { shortcode?: unknown }).shortcode : undefined;
     } catch {
       shortcode = undefined;
     }
     found.add(shortcode === 'checkout' ? 'checkout' : 'cart');
   }
-  const code = SHORTCODE.exec(content);
-  if (code) found.add(code[1].toLowerCase() === 'my_account' ? 'account' : (code[1].toLowerCase() as StorePage));
+  for (const m of content.replace(CODE, '').matchAll(SHORTCODE)) {
+    const name = m[1].toLowerCase();
+    found.add(name === 'my_account' ? 'account' : (name as StorePage));
+  }
   return found.has('checkout') ? 'checkout' : found.has('cart') ? 'cart' : found.has('account') ? 'account' : null;
+}
+
+/** The most of WooCommerce's blocks a note names; the rest are counted. */
+const WOO_NAMED = 3;
+
+/**
+ * What a page or post that is no page of the shop says of WooCommerce's blocks in it (#6177): a product grid, a
+ * featured product, a mini cart. WooCommerce draws each, so none comes: the note names them, the outermost of each
+ * kind (a product grid's own image and price blocks are part of it), so the author can put back what they showed.
+ */
+export function wooBlocksNote(content: string): string[] {
+  if (!content.includes('wp:woocommerce/')) return [];
+  const names: string[] = [];
+  // Each block once, by its name; the blocks inside one of WooCommerce's are its own, never named apart.
+  let depth = 0;
+  const closer = /<!--\s*\/wp:woocommerce\/[a-z][a-z0-9-]*\s*-->/gi;
+  const events = [
+    ...[...content.matchAll(WOO_BLOCK)].map((m) => ({
+      at: m.index,
+      name: m[1].toLowerCase(),
+      self: /\/-->$/.test(lineEnd(content, m.index))
+    })),
+    ...[...content.matchAll(closer)].map((m) => ({ at: m.index, name: '', self: false }))
+  ].sort((a, b) => a.at - b.at);
+  for (const e of events) {
+    if (!e.name) {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (!depth && !names.includes(e.name)) names.push(e.name);
+    if (!e.self) depth++;
+  }
+  if (!names.length) return [];
+  const said = names.slice(0, WOO_NAMED).map((n) => `“${n.replace(/-/g, ' ')}”`);
+  const more = names.length - said.length;
+  const list = more
+    ? `${said.join(', ')} and ${more} more`
+    : said.length > 1
+      ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)}`
+      : said[0];
+  return [
+    `Left out WooCommerce’s ${list} ${names.length === 1 ? 'block' : 'blocks'}: only the old site’s shop can show ${names.length === 1 ? 'it' : 'them'}. Put back what ${names.length === 1 ? 'it' : 'they'} showed, or link to the old shop, before publishing.`
+  ];
+}
+
+/** The rest of a block comment from `at`: where it closes, to tell a block standing alone (`/-->`). */
+function lineEnd(content: string, at: number): string {
+  const close = content.indexOf('-->', at);
+  return close < 0 ? '' : content.slice(Math.max(at, close - 1), close + 3);
 }
 
 /** Whether a page's text shows nothing of its own: no words, picture or embed between its comments and tags. */

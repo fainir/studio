@@ -70,7 +70,7 @@ import {
 } from './wordpress-site';
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
-import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, type StorePage } from './store-pages';
+import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
 const MAX_PANEL_SECTIONS = 4;
@@ -473,6 +473,8 @@ export async function wordpressSource(
   let acfValues = false;
   // Whether an import that brings pages has any to bring: one without has nothing but its custom type to import (#6143).
   let pagesToBring = false;
+  // Whether the site sold anything (#6177): a published WooCommerce product, which an export's shop page is guessed by.
+  let publishedProducts = false;
   // The Events Calendar's venues (#6155), by ID, which an event names whether or not their own type is chosen.
   const venues = new Map<string, string>();
   // The base each custom type's items are addressed under when the site gave no evidence of it (#6154): the author confirms it.
@@ -488,9 +490,11 @@ export async function wordpressSource(
       pagesToBring = !!status && !(postsPageId && item.id === postsPageId && status.live);
     }
     if (type !== 'post' && !isCustomPostType(type)) continue;
-    const live = statusDraft(item.status, item.password) ? 1 : 0;
+    const status = statusDraft(item.status, item.password);
+    const live = status ? 1 : 0;
     available.set(type, (available.get(type) ?? 0) + live);
     if (item.guessed && !unsure.has(type)) unsure.set(type, { base: item.guessed.base, confirmed: !!item.guessed.confirmed });
+    if (type === 'product' && status?.live) publishedProducts = true;
   }
   // Only a type with something to bring is the one there is to choose: another all in the trash is no choice.
   const customs = [...available].filter(([t, count]) => t !== 'post' && count > 0).map(([t]) => t);
@@ -1217,7 +1221,7 @@ export async function wordpressSource(
     const thumbAlt = thumbPicture?.alt.replace(/\s+/g, ' ').trim();
     const login = item.author;
     const { date } = about;
-    const notes = [...(event?.notes ?? []), ...read.notes, ...search.notes, ...shared.notes];
+    const notes = [...(event?.notes ?? []), ...read.notes, ...wooBlocksNote(item.content), ...search.notes, ...shared.notes];
     if (thumbId && !thumbUrl) notes.push(`Its featured picture was left out: ${notIncluded}`);
     add({
       key,
@@ -1268,15 +1272,19 @@ export async function wordpressSource(
     const failed = 'failed' in read;
     // A page of a WooCommerce shop (#6177), which only the shop can show: the database names them; an export's are
     // told by what they hold, and its product list by its usual address alone, empty, in an export with products.
+    // One whose layout is a page builder's, kept apart from its text, shows that layout: it is no empty page.
     const guessed =
       !options &&
-      (available.get('product') ?? 0) > 0 &&
+      !('failed' in read) &&
+      publishedProducts &&
       decodeSlug(item.slug).toLowerCase() === 'shop' &&
       !/^[1-9]\d*$/.test(item.parent) &&
-      emptyText(item.content);
-    const store = failed
-      ? null
-      : ((item.id ? storeIds.get(item.id) : undefined) ?? storePageOfText(item.content) ?? (guessed ? 'shop' : null));
+      emptyText(item.content) &&
+      !read.body.length &&
+      !read.widgets?.length;
+    // The database's word stands even when the page's text could not be read.
+    const store =
+      (item.id ? storeIds.get(item.id) : undefined) ?? (failed ? null : (storePageOfText(item.content) ?? (guessed ? 'shop' : null)));
     const storeUrl = store && url && /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : undefined;
     // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';
@@ -1313,7 +1321,7 @@ export async function wordpressSource(
       ...(search.seo ? { seo: search.seo } : {}),
       ...migrationOf(search, shared, failed ? [] : read.shortcodes, item, oldPath),
       notes: [
-        ...(store ? [storeNote(store, guessed && store === 'shop')] : []),
+        ...(store ? [storeNote(store, guessed && store === 'shop')] : wooBlocksNote(item.content)),
         ...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes),
         ...search.notes,
         ...shared.notes
