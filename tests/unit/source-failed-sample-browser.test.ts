@@ -210,6 +210,19 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(await note()).toContain('The test stopped on record 2.');
     expect(await folds.nth(1).textContent()).toContain('Test stopped here');
     expect(await folds.nth(0).textContent()).not.toContain('Test stopped here');
+    // Closed, then refused again by the next Test: it opens again, as the record that Test stopped on.
+    await folds.nth(1).locator('summary').click();
+    expect(await folds.nth(1).getByText('post-2').isVisible()).toBe(false);
+    await answer({ ...refused(posts), stoppedOn: { index: 1, record: posts[1] } });
+    await testOnce();
+    await expect.poll(() => folds.nth(1).getByText('post-2').isVisible()).toBe(true);
+    // The first few withheld (one holds a secret), the record refused is still shown, on its own.
+    await answer({ ...refused(), stoppedOn: { index: 101, record: { id: 'post-102', published_at: 'date to be set' } } });
+    await testOnce();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    expect(await folds.count()).toBe(1);
+    expect(await note()).toContain('Record 102, which the test stopped on, as the source sent it at this test.');
+    expect(await folds.nth(0).getByText('date to be set').isVisible()).toBe(true);
     expect(errors).toEqual([]);
   });
 

@@ -1476,6 +1476,8 @@ export function SourceDialog({
     raw: unknown[];
     /** The record that Test's mapping refused, which may be past the first few (#6232). */
     stoppedOn?: SourceStoppedOn;
+    /** Which Test (or Save's) read them, counted: a record refused anew is shown open, as it is first. */
+    run: number;
     where: string;
     of: SourceSampleResult;
     passed: boolean;
@@ -1492,6 +1494,7 @@ export function SourceDialog({
   /** The address was left (or the footer sent the person to it): what is wrong with it shows at it from then on, not while it is first typed. */
   const [addressLeft, setAddressLeft] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
+  const rawRuns = useRef(0);
   const replyHead = useRef<HTMLHeadingElement>(null);
   const scriptHandle = useRef<ScriptHandle | null>(null);
   const variablesIssue = useMemo(() => variablesProblem(form?.variables ?? ''), [form?.variables]);
@@ -1874,11 +1877,14 @@ export function SourceDialog({
     keepFeeds('feeds' in result ? result.feeds : undefined);
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
-    const raw = 'raw' in result ? result.raw : undefined;
+    // The record a mapping refused is shown on its own when the first few are not (one of them holds a secret, #6232).
+    const stoppedOn = 'stoppedOn' in result ? result.stoppedOn : undefined;
+    const raw = 'raw' in result ? result.raw : stoppedOn ? [] : undefined;
     if (raw)
       setLastRaw({
         raw,
-        ...(!result.ok && result.stoppedOn ? { stoppedOn: result.stoppedOn } : {}),
+        ...(stoppedOn ? { stoppedOn } : {}),
+        run: ++rawRuns.current,
         where: whereOf(form, secretsRead),
         of: result,
         passed: result.ok,
@@ -1909,12 +1915,13 @@ export function SourceDialog({
     setBusy(null);
     if (!r.ok) {
       // The Test a save runs first may have failed on what the source sends now: those records are shown, as a Test's are.
-      const raw = 'raw' in r ? r.raw : undefined;
+      const stoppedOn = 'stoppedOn' in r ? r.stoppedOn : undefined;
+      const raw = 'raw' in r ? r.raw : stoppedOn ? [] : undefined;
       const result: SourceSampleResult = {
         ok: false,
         message: r.message,
         ...(raw ? { raw } : {}),
-        ...('stoppedOn' in r && r.stoppedOn ? { stoppedOn: r.stoppedOn } : {}),
+        ...(stoppedOn ? { stoppedOn } : {}),
         ...('reply' in r && r.reply ? { reply: r.reply } : {}),
         ...('table' in r && r.table ? { table: r.table } : {}),
         ...('feeds' in r && r.feeds ? { feeds: r.feeds } : {})
@@ -1922,7 +1929,8 @@ export function SourceDialog({
       if (raw)
         setLastRaw({
           raw,
-          ...(result.stoppedOn ? { stoppedOn: result.stoppedOn } : {}),
+          ...(stoppedOn ? { stoppedOn } : {}),
+          run: ++rawRuns.current,
           where: whereOf(form, secretsRead),
           of: result,
           passed: false,
@@ -1979,7 +1987,10 @@ export function SourceDialog({
   /** The records shown are those the failed Test itself read, rather than an earlier one's. */
   const freshRecords = !!sample && !!lastRaw && lastRaw.of === sample.result;
   const showRecords =
-    !!sample && !sample.result.ok && !!lastRaw?.raw.length && (freshRecords || (checkAgainst && form.shape === 'converter'));
+    !!sample &&
+    !sample.result.ok &&
+    (!!lastRaw?.raw.length || !!lastRaw?.stoppedOn) &&
+    (freshRecords || (checkAgainst && form.shape === 'converter'));
   /** The latest Test failed on the script itself (a slip, or a stop): what it is checked against is the records. */
   const scriptFailed = !!sample && !sample.result.ok && sample.shape === 'converter' && !!scriptProblems(sample.result.message);
   /**
@@ -3237,24 +3248,26 @@ export function SourceDialog({
             </div>
             <p className="sd-sample-stale">
               {freshRecords
-                ? `The first ${lastRaw.raw.length === 1 ? 'record' : `${lastRaw.raw.length} records`} the source sent at this test${
-                    stoppedOn && stoppedOn.index >= lastRaw.raw.length
-                      ? `, and record ${stoppedOn.index + 1}, which the test stopped on`
-                      : ''
-                  }, ${
-                    form.shape === 'converter' && !stoppedOn
-                      ? 'as the script was given them. Which one it stopped on isn’t known.'
-                      : `before they were refused.${
-                          stoppedOn && stoppedOn.index < lastRaw.raw.length ? ` The test stopped on record ${stoppedOn.index + 1}.` : ''
-                        } Read each detail from the names they have.`
-                  }`
+                ? !lastRaw.raw.length && stoppedOn
+                  ? `Record ${stoppedOn.index + 1}, which the test stopped on, as the source sent it at this test. The records before it aren’t shown here. Read each detail from the names it has.`
+                  : `The first ${lastRaw.raw.length === 1 ? 'record' : `${lastRaw.raw.length} records`} the source sent at this test${
+                      stoppedOn && stoppedOn.index >= lastRaw.raw.length
+                        ? `, and record ${stoppedOn.index + 1}, which the test stopped on`
+                        : ''
+                    }, ${
+                      form.shape === 'converter' && !stoppedOn
+                        ? 'as the script was given them. Which one it stopped on isn’t known.'
+                        : `before they were refused.${
+                            stoppedOn && stoppedOn.index < lastRaw.raw.length ? ` The test stopped on record ${stoppedOn.index + 1}.` : ''
+                          } Read each detail from the names they have.`
+                    }`
                 : `What the source sent at ${lastRaw.passed ? 'the last test that passed' : 'an earlier test'}. The record the script stopped on may not be among them.`}
               {recordsMoved && ' They were read with earlier settings for the source.'}
             </p>
             <div className="sd-records">
               {shownRecords.map(({ index, raw }) => (
                 <Fold
-                  key={index}
+                  key={index === stoppedOn?.index ? `stopped-${lastRaw.run}` : index}
                   open={stoppedOn ? index === stoppedOn.index : index === 0}
                   summary={
                     <FoldHead

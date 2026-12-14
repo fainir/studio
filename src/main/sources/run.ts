@@ -239,18 +239,20 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   let stoppedAt: number | undefined;
   const fetchedView = (): { raw?: unknown[]; stoppedOn?: StoppedOn } => {
     if (req.mode !== 'sample' || !fetched) return {};
-    let raw: unknown[];
+    const out: { raw?: unknown[]; stoppedOn?: StoppedOn } = {};
+    // Each on its own: a record among the first few that cannot be shown never costs the one refused its place.
     try {
-      raw = fetched.slice(0, SAMPLE_SIZE).map(sampleView);
+      out.raw = fetched.slice(0, SAMPLE_SIZE).map(sampleView);
     } catch {
-      return {};
+      // Not shown.
     }
-    if (stoppedAt === undefined || stoppedAt >= fetched.length) return { raw };
-    try {
-      return { raw, stoppedOn: { index: stoppedAt, record: sampleView(fetched[stoppedAt]) } };
-    } catch {
-      return { raw };
-    }
+    if (stoppedAt !== undefined && stoppedAt < fetched.length)
+      try {
+        out.stoppedOn = { index: stoppedAt, record: sampleView(fetched[stoppedAt]) };
+      } catch {
+        // Not shown.
+      }
+    return out;
   };
   /** The table a sheet's records were read from (#4556), which a sample shows, whether or not they make entries. */
   let table: SourceTable | undefined;
