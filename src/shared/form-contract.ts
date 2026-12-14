@@ -433,6 +433,23 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
 export const NEWSLETTER_PROVIDERS: NewsletterRegistry = newsletterRegistry([]);
 
 /**
+ * The website's newsletter runtime (#5775, generator/newsletter.ts): a module of plain data that a Signup form looks its
+ * provider's destination up in (where it sends, the names it posts the visitor's email address and name under, its hidden
+ * inputs, and whether the page may report a sign-up), and a component that shows a provider's own form, embedded or as
+ * a link to its page. No adapter's code reaches the website: the editor reads each placed form's settings as it
+ * generates the site, and writes what they make.
+ */
+export const NEWSLETTER_RUNTIME_FILE = 'newsletter.js';
+export const NEWSLETTER_FORM_FILE = 'NewsletterForm.svelte';
+/**
+ * How a form imports them. A Signup form offers a newsletter provider only while its code imports the runtime, and one
+ * whose own form takes the sign-up (`provider-form`) only while it imports the component too: an older form, or a copy
+ * of one, has nowhere to send a sign-up.
+ */
+export const NEWSLETTER_IMPORT = `import { newsletterDestination, newsletterNames, newsletterPost, newsletterPreviewNote, newsletterReports } from '../runtime/${NEWSLETTER_RUNTIME_FILE}';`;
+export const NEWSLETTER_FORM_IMPORT = `import SoNewsletterForm from '../runtime/${NEWSLETTER_FORM_FILE}';`;
+
+/**
  * The services a theme's form lists in its Form service menu, as [value, label], for the form whose contract is
  * `contract`: every form service, and for the Signup form every newsletter provider too. A contact form sends a
  * message, not a sign-up, so it never lists a newsletter provider.
@@ -445,18 +462,21 @@ export function formProviders(contract: string, registry: NewsletterRegistry = N
 
 /**
  * The newsletter providers a definition offers: the Signup form, or a copy of it, whose Form service menu lists the
- * provider and which has each of the provider's settings as a text property. A contact form offers none, whatever its
- * menu lists.
+ * provider, which has each of the provider's settings as a text property, and whose code imports the newsletter
+ * runtime (NEWSLETTER_IMPORT), and its component too for a provider whose own form takes the sign-up. A contact form
+ * offers none, whatever its menu lists.
  */
 export function newsletterProvidersOf(
   def: ComponentDefinition | undefined,
   registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
 ): NewsletterProvider[] {
-  if (!def || def.kind !== 'code' || !isSignupForm(def)) return [];
+  if (!def || def.kind !== 'code' || !isSignupForm(def) || typeof def.source !== 'string') return [];
   const menu = def.properties.provider;
-  if (menu?.type !== 'enum') return [];
+  if (menu?.type !== 'enum' || !def.source.includes(NEWSLETTER_IMPORT)) return [];
+  const shows = def.source.includes(NEWSLETTER_FORM_IMPORT);
   return registry.providers.filter(
     (p) =>
+      (p.mode !== 'provider-form' || shows) &&
       menu.options.some((o) => o.value === p.id) &&
       p.settings.every((s) => Object.hasOwn(def.properties, s.prop) && def.properties[s.prop].type === 'string')
   );
@@ -472,7 +492,10 @@ export const NEWSLETTER_WORDS = {
   /** Settings that each read well but together make no address of the provider's. */
   unresolved: (label: string) => `These settings don’t make an address ${label} takes sign-ups at. Copy them again from ${label}.`,
   /** A form that sends its own fields to the provider, with none for the visitor's email address. */
-  email: (label: string) => `${label} signs visitors up by their email address, and this form has no Email field. Add one.`
+  email: (label: string) => `${label} signs visitors up by their email address, and this form has no Email field. Add one.`,
+  /** A field of the form sent under a name the provider reads as something else: its email address, its name or a hidden input. */
+  clash: (label: string, name: string) =>
+    `${label} reads “${name}” as one of its own fields, and another field of this form is sent under it too. Give that field another name.`
 };
 
 /** Why a form can't send with the site's built-in form handler, where it has the service chosen. */
@@ -585,6 +608,24 @@ export type NewsletterSubmission =
   | { provider: string; mode: 'provider-form'; form: NewsletterProviderForm; confirmsDelivery: false };
 
 /**
+ * Where a placed Signup form's newsletter provider takes its sign-ups, from its settings alone (newsletterDestination):
+ * what the website's newsletter runtime holds for it (NEWSLETTER_RUNTIME_FILE), as plain data. A form the site sends
+ * itself (`fetch`, `native-post`) goes to `action`, with the visitor's email address and name under the provider's
+ * `names` and its `hidden` inputs; a provider's own form (`provider-form`) is shown or linked to instead.
+ */
+export type NewsletterDestination =
+  | {
+      provider: string;
+      label: string;
+      mode: 'fetch' | 'native-post';
+      action: string;
+      names: { email: string; name?: string };
+      hidden: Readonly<Record<string, string>>;
+      confirmsDelivery: boolean;
+    }
+  | { provider: string; label: string; mode: 'provider-form'; form: NewsletterProviderForm; confirmsDelivery: false };
+
+/**
  * A placed form's newsletter provider, as far as its settings go: connected, with what it sends; unable to send, with
  * why and the setting to fix (`prop`, absent where the provider itself is the trouble); or not known here, for a
  * setting bound from outside (known only where the form is placed) or a field list that can't be read (which the
@@ -592,6 +633,12 @@ export type NewsletterSubmission =
  */
 type NewsletterResolution =
   { status: 'connected'; submission: NewsletterSubmission } | { status: 'invalid'; prop?: string; message: string } | { status: 'unknown' };
+
+/** The same, from the provider's settings alone: its destination and the text of each setting, as the form holds them. */
+type DestinationResolution =
+  | { status: 'connected'; destination: NewsletterDestination; texts: string[] }
+  | { status: 'invalid'; prop?: string; message: string }
+  | { status: 'unknown' };
 
 /**
  * An address on one of a provider's hosts (NewsletterProviderBase.hosts), written out in full as the browser reads it,
@@ -610,17 +657,18 @@ function onHosts(address: string, hosts: readonly string[]): string | undefined 
   return on ? url.href : undefined;
 }
 
-/** How a placed form (`props`, its own values) sends with the newsletter provider it has chosen, `provider`. */
-function resolveNewsletter(
+/** Where a placed form (`props`, its own values) sends with the newsletter provider it has chosen, `provider`, by its settings alone. */
+function resolveDestination(
   def: ComponentDefinition,
   props: Record<string, unknown>,
   provider: NewsletterProvider,
   registry: NewsletterRegistry
-): NewsletterResolution {
+): DestinationResolution {
   if (!isSignupForm(def)) return { status: 'invalid', message: NEWSLETTER_WORDS.contact(provider.label) };
   if (!newsletterProvidersOf(def, registry).includes(provider))
     return { status: 'invalid', message: NEWSLETTER_WORDS.unsupported(provider.label) };
   const values: Record<string, string> = {};
+  const texts: string[] = [];
   let bound = false;
   for (const s of provider.settings) {
     const value = exported(def, props, s.prop);
@@ -633,19 +681,76 @@ function resolveNewsletter(
     const read = typed ? s.read(typed) : s.optional ? '' : undefined;
     if (read === undefined) return { status: 'invalid', prop: s.prop, message: typed ? s.invalid : s.missing };
     values[s.prop] = read;
+    texts.push(typed);
   }
   if (bound) return { status: 'unknown' };
   const unresolved = { status: 'invalid', prop: provider.settings[0].prop, message: NEWSLETTER_WORDS.unresolved(provider.label) } as const;
+  const { id, label } = provider;
   if (provider.mode === 'provider-form') {
     const form = provider.form(values);
     const url = form && onHosts(form.url, provider.hosts);
-    return form && url
-      ? { status: 'connected', submission: { provider: provider.id, mode: provider.mode, form: { ...form, url }, confirmsDelivery: false } }
-      : unresolved;
+    if (!form || !url) return unresolved;
+    // Plain data, as the website holds it: the embed's own data only where it has some.
+    const shown: NewsletterProviderForm = { kind: form.kind, url, ...(form.data ? { data: { ...form.data } } : {}) };
+    return {
+      status: 'connected',
+      texts,
+      destination: { provider: id, label, mode: 'provider-form', form: shown, confirmsDelivery: false }
+    };
   }
   const made = provider.action(values);
   const action = made && onHosts(made, provider.hosts);
   if (!action) return unresolved;
+  return {
+    status: 'connected',
+    texts,
+    destination: {
+      provider: id,
+      label,
+      mode: provider.mode,
+      action,
+      names: { email: provider.fields.email, ...(provider.fields.name ? { name: provider.fields.name } : {}) },
+      hidden: { ...provider.hidden?.(values) },
+      confirmsDelivery: provider.mode === 'fetch' && provider.confirmsDelivery
+    }
+  };
+}
+
+/**
+ * The fields of a form that sends to a newsletter provider itself that the provider reads (the first Email field, as its
+ * email address; the field sent as `name`, where it takes a name), by their position: the runtime's `newsletterNames`,
+ * exactly. Each other field keeps its own key; one whose key is a name the provider reads as something else is a clash.
+ */
+export function newsletterFieldNames(
+  names: { email: string; name?: string },
+  hidden: Readonly<Record<string, string>>,
+  fields: readonly FormField[]
+): { email?: number; name?: number; sent: string[]; clash?: string } {
+  const keys = fields.map((f, i) => formFieldKey(f ?? {}, i));
+  const email = fields.findIndex((f) => f?.type === 'email');
+  const name = names.name ? keys.findIndex((key, i) => key === 'name' && i !== email) : -1;
+  const sent = keys.map((key, i) => (i === email ? names.email : i === name ? names.name! : key));
+  // Each name the provider reads as one of its own, once: a field of the form's own sent under one of them too is a clash.
+  const own = [names.email, ...(name >= 0 ? [names.name!] : []), ...Object.keys(hidden)];
+  const clash = own.find((n) => sent.filter((s) => s === n).length + (Object.hasOwn(hidden, n) ? 1 : 0) > 1);
+  return { ...(email >= 0 ? { email } : {}), ...(name >= 0 ? { name } : {}), sent, ...(clash !== undefined ? { clash } : {}) };
+}
+
+/** How a placed form (`props`, its own values) sends with the newsletter provider it has chosen, `provider`. */
+function resolveNewsletter(
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  provider: NewsletterProvider,
+  registry: NewsletterRegistry
+): NewsletterResolution {
+  const resolved = resolveDestination(def, props, provider, registry);
+  if (resolved.status !== 'connected') return resolved;
+  const { destination } = resolved;
+  if (destination.mode === 'provider-form')
+    return {
+      status: 'connected',
+      submission: { provider: destination.provider, mode: destination.mode, form: destination.form, confirmsDelivery: false }
+    };
   // The form's own fields go to the provider: its email address field (the first), and its name field where it takes one.
   const list = exported(def, props, 'fields');
   if (isBinding(list)) return { status: 'unknown' };
@@ -655,24 +760,53 @@ function resolveNewsletter(
   } catch {
     return { status: 'unknown' };
   }
-  const keyed = fields.map((f, i) => ({ type: f.type, key: formFieldKey(f, i) }));
-  const email = keyed.find((f) => f.type === 'email');
-  if (!email) return { status: 'invalid', prop: 'fields', message: NEWSLETTER_WORDS.email(provider.label) };
-  const name = provider.fields.name ? keyed.find((f) => f.key === 'name') : undefined;
+  const mapped = newsletterFieldNames(destination.names, destination.hidden, fields);
+  if (mapped.email === undefined) return { status: 'invalid', prop: 'fields', message: NEWSLETTER_WORDS.email(provider.label) };
+  if (mapped.clash !== undefined)
+    return { status: 'invalid', prop: 'fields', message: NEWSLETTER_WORDS.clash(provider.label, mapped.clash) };
+  const key = (i: number) => formFieldKey(fields[i] ?? {}, i);
   return {
     status: 'connected',
     submission: {
-      provider: provider.id,
-      mode: provider.mode,
-      action,
+      provider: destination.provider,
+      mode: destination.mode,
+      action: destination.action,
       fields: {
-        email: { key: email.key, as: provider.fields.email },
-        ...(name ? { name: { key: name.key, as: provider.fields.name! } } : {})
+        email: { key: key(mapped.email), as: destination.names.email },
+        ...(mapped.name !== undefined ? { name: { key: key(mapped.name), as: destination.names.name! } } : {})
       },
-      hidden: provider.hidden?.(values) ?? {},
-      confirmsDelivery: provider.mode === 'fetch' && provider.confirmsDelivery
+      hidden: destination.hidden,
+      confirmsDelivery: destination.confirmsDelivery
     }
   };
+}
+
+/**
+ * Where a placed Signup form's newsletter provider takes its sign-ups, from its settings alone, with the text of each
+ * setting as the form holds it (trimmed, in the provider's order), which the website's newsletter runtime looks it up
+ * by. Undefined for a form that sends with a form service, or whose settings make no destination yet or are bound from
+ * outside. `props` are the instance's own values.
+ */
+export function newsletterDestination(
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
+): { destination: NewsletterDestination; texts: string[] } | undefined {
+  const provider = registry.get(exported(def, props, 'provider'));
+  const resolved = provider && resolveDestination(def, props, provider, registry);
+  return resolved?.status === 'connected' ? { destination: resolved.destination, texts: resolved.texts } : undefined;
+}
+
+/** Whether a placed form's newsletter settings are bound from outside, so only where it renders says where it sends. */
+export function newsletterBound(
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
+): boolean {
+  const provider = exported(def, props, 'provider');
+  if (isBinding(provider)) return newsletterProvidersOf(def, registry).length > 0;
+  const chosen = registry.get(provider);
+  return !!chosen && chosen.settings.some((s) => isBinding(exported(def, props, s.prop)));
 }
 
 /**
@@ -924,10 +1058,39 @@ export interface FormServiceSetup {
   redirect?: string;
   /**
    * The newsletter provider chosen, where it is one the form offers: how its form sends, and its settings, each shown
-   * (`prop` is the one to fix, else the first).
+   * (`prop` is the one to fix, else the first). The setup words, their links and `note` show at the first setting;
+   * `errors` says, beside each setting that holds text the provider can't take, what is wrong with it.
    */
-  newsletter?: { provider: string; mode: NewsletterSubmitMode; props: string[] };
+  newsletter?: { provider: string; mode: NewsletterSubmitMode; props: string[]; errors: Record<string, string>; note?: string };
 }
+
+/**
+ * What the inspector says of how a newsletter provider's form sends (#5775): where a visitor goes, and that the site's
+ * analytics count only a sign-up the page could see the provider take (generator/form-events.ts).
+ */
+export const NEWSLETTER_NOTES = {
+  'native-post': (label: string) =>
+    `Visitors go to ${label}’s own page when they sign up, which says whether it took them. The site can’t tell, so its analytics don’t count these sign-ups. The editor’s preview never sends one.`,
+  embed: (label: string) =>
+    `${label}’s own form takes the sign-up, framed in place of this form’s fields. Visitors load it from ${label} when they press Show, and only once they accept if the site asks for their consent; the editor’s preview doesn’t load it. The site can’t tell whether it took a sign-up, so its analytics don’t count them.`,
+  hosted: (label: string) =>
+    `The button takes visitors to ${label}’s own sign-up page, which takes the sign-up in place of this form’s fields. The site can’t tell whether it took one, so its analytics don’t count them.`,
+  'provider-form': (label: string) =>
+    `${label}’s own form takes the sign-up in place of this form’s fields. The site can’t tell whether it took one, so its analytics don’t count them.`,
+  unconfirmed: (label: string) => `The site can’t tell whether ${label} took a sign-up, so its analytics don’t count them.`
+};
+
+/**
+ * The settings that do nothing while a newsletter provider sends a form's sign-ups: a provider's own page answers the
+ * visitor (`native-post`), so the form says nothing of its own after sending, goes nowhere after it, and reports nothing
+ * under its name; and a provider's own form (`provider-form`) takes the place of the form's fields too, and of its
+ * button where it is embedded.
+ */
+const NEWSLETTER_UNUSED: Record<NewsletterSubmitMode, readonly string[]> = {
+  fetch: [],
+  'native-post': ['formName', 'successMessage', 'errorMessage', 'redirect'],
+  'provider-form': ['formName', 'successMessage', 'errorMessage', 'redirect', 'fields']
+};
 
 /**
  * What the inspector says under a Web3Forms form's page after sending while a visitor without JavaScript can't reach it
@@ -1017,18 +1180,36 @@ export function formServiceSetup(
     const resolved = resolveNewsletter(def, props, newsletter, registry);
     const problem = resolved.status === 'invalid' ? resolved : undefined;
     const own = newsletter.settings.map((s) => s.prop);
+    const shown = newsletterDestination(def, props, registry)?.destination;
+    const kind = shown?.mode === 'provider-form' ? shown.form.kind : undefined;
+    const unused = [...NEWSLETTER_UNUSED[newsletter.mode], ...(kind === 'embed' ? ['submitLabel'] : [])];
+    const note =
+      newsletter.mode === 'native-post'
+        ? NEWSLETTER_NOTES['native-post'](newsletter.label)
+        : newsletter.mode === 'provider-form'
+          ? NEWSLETTER_NOTES[kind ?? 'provider-form'](newsletter.label)
+          : newsletter.confirmsDelivery
+            ? undefined
+            : NEWSLETTER_NOTES.unconfirmed(newsletter.label);
     return {
       prop: problem?.prop ?? own[0],
       // A provider takes no Turnstile token and no file, and its own page answers a visitor without JavaScript.
       hidden: [
         ...SERVICE_SETTINGS.filter((p) => p !== 'formName'),
         ...newsletterProps.filter((p) => !own.includes(p)),
-        ...(asksTurnstile(def) ? [TURNSTILE_PROP] : [])
+        ...(asksTurnstile(def) ? [TURNSTILE_PROP] : []),
+        ...unused.filter((p) => Object.hasOwn(def.properties, p))
       ],
       setup: newsletter.setup,
       links: newsletter.links,
       problem: problem?.message,
-      newsletter: { provider: newsletter.id, mode: newsletter.mode, props: own }
+      newsletter: {
+        provider: newsletter.id,
+        mode: newsletter.mode,
+        props: own,
+        errors: newsletterErrors(def, props, newsletter, problem),
+        ...(note ? { note } : {})
+      }
     };
   }
   if (typeof provider !== 'string' || !Object.hasOwn(FORM_SERVICES, provider)) return undefined;
@@ -1057,6 +1238,30 @@ export function formServiceSetup(
       : {}),
     ...(redirect ? { redirect } : {})
   };
+}
+
+/**
+ * What is wrong with each of a newsletter provider's settings that holds text it can't take, by property, so the
+ * inspector says so beside every one of them and not only the first: the provider's own words for it, and, while each
+ * reads well but together they make no address of the provider's, that, at the setting the form's problem leads to.
+ */
+function newsletterErrors(
+  def: ComponentDefinition,
+  props: Record<string, unknown>,
+  provider: NewsletterProvider,
+  problem: { prop?: string; message: string } | undefined
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const s of provider.settings) {
+    const value = exported(def, props, s.prop);
+    if (isBinding(value) || value === undefined || value === null) continue;
+    const typed = typeof value === 'string' ? value.trim() : undefined;
+    if (typed === '') continue;
+    if (typed === undefined || s.read(typed) === undefined) errors[s.prop] = s.invalid;
+  }
+  // Settings that each read well, but make no address of the provider's together: said at the one the problem leads to.
+  if (problem?.prop && problem.message === NEWSLETTER_WORDS.unresolved(provider.label)) errors[problem.prop] = problem.message;
+  return errors;
 }
 
 /** What is wrong with a placed form's Turnstile site key while its service would verify it, or undefined. */

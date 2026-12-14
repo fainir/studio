@@ -3,7 +3,15 @@
  * folder, named without any secret value, and kept out of the way of `isGeneratedReadme`.
  */
 import { describe, expect, it } from 'vitest';
-import type { OwnerRef, ProjectState, SourceDoc } from '@shared/types';
+import type { EnumProp, OwnerRef, ProjectState, SourceDoc } from '@shared/types';
+import { installComponent, makeInstance } from '@engine/install';
+import {
+  NEWSLETTER_FORM_IMPORT,
+  NEWSLETTER_IMPORT,
+  newsletterRegistry,
+  type PostingNewsletterProvider,
+  type ProviderFormNewsletterProvider
+} from '@shared/form-contract';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { isGeneratedReadme, projectReadme } from '../../src/main/export';
@@ -303,5 +311,88 @@ describe('the handover section of an exported README', () => {
     expect(line()).toBe(
       '- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising, and loads only after a visitor agrees'
     );
+  });
+
+  it('names each newsletter provider a Signup form sends to, by the host of its address and where it is placed (#5775)', () => {
+    const postal: PostingNewsletterProvider = {
+      id: 'postal',
+      label: 'Postal',
+      setup: 'Paste your Postal username.',
+      links: [],
+      hosts: ['*.postal.example'],
+      mode: 'native-post',
+      settings: [
+        {
+          prop: 'postalUsername',
+          label: 'Username',
+          missing: 'Add it.',
+          invalid: 'Not one.',
+          read: (t) => (/^[a-z]+$/.test(t) ? t : undefined)
+        }
+      ],
+      action: (v) => `https://us1.postal.example/subscribe/${v.postalUsername}?id=LIST-SHOULD-NOT-APPEAR`,
+      fields: { email: 'EMAIL' },
+      confirmsDelivery: false
+    };
+    const frame: ProviderFormNewsletterProvider = {
+      id: 'frame',
+      label: 'Frame',
+      setup: 'Paste your Frame form address.',
+      links: [],
+      hosts: ['embeds.frame.example', 'frame.example'],
+      mode: 'provider-form',
+      settings: [
+        {
+          prop: 'frameForm',
+          label: 'Form',
+          missing: 'Add it.',
+          invalid: 'Not one.',
+          read: (t) => (/^https:\/\/\S+$/.test(t) ? t : undefined)
+        }
+      ],
+      form: (v) => ({ kind: v.frameForm.includes('embeds.') ? 'embed' : 'hosted', url: v.frameForm }),
+      confirmsDelivery: false
+    };
+    const registry = newsletterRegistry([postal, frame]);
+    const s = createStarterState('business', 'Harbour Studio', false);
+    const id = installComponent(s, 'block.signup');
+    const def = s.components[id];
+    const menu = def.properties.provider as EnumProp;
+    s.components[id] = {
+      ...def,
+      source: `${NEWSLETTER_IMPORT}\n${NEWSLETTER_FORM_IMPORT}\n${def.source}`,
+      properties: {
+        ...def.properties,
+        provider: { ...menu, options: [...menu.options, { value: 'postal', label: 'Postal' }, { value: 'frame', label: 'Frame' }] },
+        postalUsername: { type: 'string', label: 'Username', default: '' },
+        frameForm: { type: 'string', label: 'Form', default: '' }
+      }
+    };
+    const place = (pageId: string, props: Record<string, unknown>) => {
+      const node = makeInstance(s.components[id], props);
+      s.pages[pageId].nodes[node.id] = node;
+      s.pages[pageId].rootIds.push(node.id);
+    };
+    const [home, about] = s.site.pageOrder;
+    place(home, { provider: 'postal', postalUsername: 'harbour' });
+    place(about, { provider: 'postal', postalUsername: 'harbour' });
+    place(about, { provider: 'frame', frameForm: 'https://embeds.frame.example/f/123' });
+    place(home, { provider: 'frame', frameForm: 'https://frame.example/join/harbour' });
+    place(home, { provider: 'frame', frameForm: 'https://evil.example/join' });
+    const text = projectHandover(s, trees(s), null, null, registry);
+    const titled = (pageId: string) => s.pages[pageId].title;
+    expect(text).toContain('Where each form sends its inquiries or newsletter sign-ups');
+    expect(text).toContain(`- ${titled(home)}, ${titled(about)}: Postal newsletter sign-ups, posted to \`us1.postal.example\``);
+    expect(text).toContain(`- ${titled(about)}: Frame newsletter sign-ups, through its own form embedded from \`embeds.frame.example\``);
+    expect(text).toContain(`- ${titled(home)}: Frame newsletter sign-ups, on its own sign-up page at \`frame.example\``);
+    // One whose settings make no address of the provider's yet.
+    expect(text).toContain(`- ${titled(home)}: Frame newsletter sign-ups (not set up yet)`);
+    // Only the host: the address names someone's list.
+    expect(text).not.toContain('LIST-SHOULD-NOT-APPEAR');
+    expect(text).not.toContain('/f/123');
+    expect(text).not.toContain('/join/');
+    expect(text).not.toContain('harbour?');
+    // Each placement is one line of its provider's, and no other service's.
+    expect(text.split('\n').filter((line) => /^- .*: /.test(line) && /Postal|Frame/.test(line))).toHaveLength(4);
   });
 });

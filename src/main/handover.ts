@@ -9,7 +9,14 @@ import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingTargetKind } 
 import { walkRendered } from '@generator/checks';
 import { publicUrl, siteMount } from '@shared/public-url';
 import { runsOnNode } from '@shared/deploy-target';
-import { isFormContract, turnstileOn } from '@shared/form-contract';
+import {
+  NEWSLETTER_PROVIDERS,
+  isFormContract,
+  newsletterSubmission,
+  turnstileOn,
+  type NewsletterRegistry,
+  type NewsletterSubmission
+} from '@shared/form-contract';
 import { isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { MAP_PROVIDERS, isMapContract, readMap } from '@shared/map';
 import { VIDEO_PROVIDERS, isVideoContract, parseVideoUrl, videoAddress } from '@shared/video';
@@ -62,8 +69,19 @@ function destination(raw: unknown): string | null {
 
 type Use = { where: string; what: string };
 
+/**
+ * Where a Signup form's sign-ups go with its newsletter provider (#5775), by the host of the address its settings make,
+ * never the address itself (it names someone's list): posted there, or the provider's own form, embedded or on a page
+ * of its own.
+ */
+function signupsGo(sent: NewsletterSubmission): string {
+  if (sent.mode !== 'provider-form') return `, ${sent.mode === 'native-post' ? 'posted' : 'sent'} to ${destination(sent.action)}`;
+  const at = destination(sent.form.url);
+  return sent.form.kind === 'embed' ? `, through its own form embedded from ${at}` : `, on its own sign-up page at ${at}`;
+}
+
 /** What each tree's code components reach outside the site, by where they are placed. */
-function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>) {
+function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; label: string }>, registry: NewsletterRegistry) {
   const forms: Use[] = [];
   const embeds: Use[] = [];
   const maps: Use[] = [];
@@ -79,6 +97,18 @@ function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; lab
         const prop = (key: string) => props[key] ?? (Object.hasOwn(def.properties, key) ? def.properties[key].default : undefined);
         if (is(isFormContract)) {
           const provider = text(prop('provider')) || 'endpoint';
+          // A newsletter provider: the account its sign-ups go to, once its settings make one of its addresses.
+          const newsletter = registry.get(provider);
+          if (newsletter) {
+            const sent = newsletterSubmission(def, props, registry);
+            forms.push({
+              where: label,
+              what: sent
+                ? `${newsletter.label} newsletter sign-ups${signupsGo(sent)}`
+                : `${newsletter.label} newsletter sign-ups (not set up yet)`
+            });
+            return;
+          }
           // Its secret key is in the form service's settings; the widget, with its allowed hostnames, in Cloudflare's.
           const checked = turnstileOn(def, props) ? ', after Cloudflare Turnstile’s check' : '';
           if (provider === 'netlify') {
@@ -155,7 +185,8 @@ export function projectHandover(
   state: ProjectState,
   trees: ReadonlyArray<{ tree: NodeTree; label: string }>,
   bound: HandoverHost | null = null,
-  published: HandoverPublication | null = state.handover?.published ?? null
+  published: HandoverPublication | null = state.handover?.published ?? null,
+  registry: NewsletterRegistry = NEWSLETTER_PROVIDERS
 ): string {
   const { site } = state;
   const lines: string[] = [HANDOVER_HEADING, ''];
@@ -185,13 +216,13 @@ export function projectHandover(
     );
   lines.push('');
 
-  const { forms, embeds, maps, videos } = reaches(state, trees);
+  const { forms, embeds, maps, videos } = reaches(state, trees, registry);
   lines.push(
     '### Forms',
     '',
     ...(forms.length
       ? [
-          'Where each form sends its inquiries, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Studio. The service’s account receives them, so it must be handed over too:',
+          'Where each form sends its inquiries or newsletter sign-ups, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Studio. The service’s account receives them, so it must be handed over too:',
           '',
           ...grouped(forms),
           ...(forms.some((f) => f.what.endsWith('’s check'))
@@ -201,7 +232,7 @@ export function projectHandover(
               ]
             : [])
         ]
-      : ['No form on this site sends inquiries to an outside service.']),
+      : ['No form on this site sends inquiries or sign-ups to an outside service.']),
     ''
   );
 

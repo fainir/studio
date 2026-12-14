@@ -6,6 +6,7 @@ import { sha256Hex } from '@shared/sha256';
 import { CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turnstile';
 import { formEventsScript } from './form-events';
 import { placedWidgets, siteBookingHosts } from './embed';
+import { newsletterEmbedHosts } from './newsletter';
 
 /**
  * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The
@@ -38,12 +39,19 @@ export const CONSENT_DAYS = 180;
 
 /**
  * Whether the published website shows the banner: the site asks, and something waits for the visitor's consent, in the
- * head, as a form's Turnstile check (./turnstile), or as an embedded widget (#5511) or booking calendar (#5769, ./embed),
- * which read the choice themselves.
+ * head, as a form's Turnstile check (./turnstile), as an embedded widget (#5511) or booking calendar (#5769, ./embed), or
+ * as a newsletter provider's own embedded form (#5775, ./newsletter), which read the choice themselves.
  */
 export const showsConsent = (state: ProjectState): boolean =>
   asksConsent(state.site) &&
-  (publishedHeadParts(state.site).waits !== '' || showsTurnstile(state) || widgetHosts(state).length > 0 || bookingHosts(state).length > 0);
+  (publishedHeadParts(state.site).waits !== '' ||
+    showsTurnstile(state) ||
+    widgetHosts(state).length > 0 ||
+    bookingHosts(state).length > 0 ||
+    newsletterHosts(state).length > 0);
+
+/** The sites the site's newsletter providers' own embedded forms load from (#5775), each once, in a fixed order (./newsletter). */
+export const newsletterHosts = (state: ProjectState): string[] => newsletterEmbedHosts(state);
 
 /** The sites the site's booking calendars load from (#5769), each once, in a fixed order (./embed bookingHosts). */
 export const bookingHosts = (state: ProjectState): string[] => siteBookingHosts(state);
@@ -84,16 +92,18 @@ export function publishedHeadParts(site: SiteDoc): { now: string; waits: string;
  * forms' site keys: a new key is the same service. Embedded widgets count by the sites their scripts load from
  * (`widgets`, widgetHosts): a widget from a new site asks again, another from the same site does not. Booking calendars
  * count the same way, by the sites they load from (`bookings`, bookingHosts), apart from widgets': a calendar from a
- * site a widget already loads from is still a new thing to ask about.
+ * site a widget already loads from is still a new thing to ask about. So do newsletter providers' own embedded forms
+ * (`newsletters`, newsletterHosts), apart from both.
  */
 export const consentPolicy = (
   waits: string,
   turnstile = false,
   widgets: readonly string[] = [],
-  bookings: readonly string[] = []
+  bookings: readonly string[] = [],
+  newsletters: readonly string[] = []
 ): string =>
   sha256Hex(
-    `${waits}${turnstile ? '\n<!-- Cloudflare Turnstile -->' : ''}${widgets.length ? `\n<!-- Widgets: ${widgets.join(' ')} -->` : ''}${bookings.length ? `\n<!-- Booking calendars: ${bookings.join(' ')} -->` : ''}`
+    `${waits}${turnstile ? '\n<!-- Cloudflare Turnstile -->' : ''}${widgets.length ? `\n<!-- Widgets: ${widgets.join(' ')} -->` : ''}${bookings.length ? `\n<!-- Booking calendars: ${bookings.join(' ')} -->` : ''}${newsletters.length ? `\n<!-- Newsletter forms: ${newsletters.join(' ')} -->` : ''}`
   ).slice(0, 16);
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */

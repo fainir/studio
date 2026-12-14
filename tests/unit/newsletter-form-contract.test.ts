@@ -18,6 +18,9 @@ import {
   BUILTIN_SPEC_SOURCE,
   FORM_DESTINATIONS,
   FORM_PROVIDERS,
+  NEWSLETTER_FORM_IMPORT,
+  NEWSLETTER_IMPORT,
+  NEWSLETTER_NOTES,
   NEWSLETTER_PROVIDERS,
   NEWSLETTER_WORDS,
   formConnected,
@@ -27,6 +30,7 @@ import {
   formServiceSetup,
   formUnsendable,
   isSignupForm,
+  newsletterFieldNames,
   newsletterProvidersOf,
   newsletterRegistry,
   newsletterSubmission,
@@ -132,11 +136,15 @@ const theme = getTheme('foundation');
 const SIGNUP = theme.components.find((c) => c.componentId === 'block.signup')!;
 const CONTACT = theme.components.find((c) => c.componentId === 'contact.form')!;
 
-/** A definition whose Form service menu lists `providers` and which has each of their settings. */
+/**
+ * A definition whose Form service menu lists `providers`, which has each of their settings, and whose code imports the
+ * newsletter runtime and its component for a provider's own form.
+ */
 function offering(def: ComponentDefinition, providers: readonly NewsletterProvider[] = FIXTURES.providers): ComponentDefinition {
   const menu = def.properties.provider as EnumProp;
   return {
     ...def,
+    source: `${NEWSLETTER_IMPORT}\n${NEWSLETTER_FORM_IMPORT}\n${def.source ?? ''}`,
     properties: {
       ...def.properties,
       provider: { ...menu, options: [...menu.options, ...providers.map((p) => ({ value: p.id, label: p.label }))] },
@@ -238,6 +246,21 @@ describe('which forms offer a newsletter provider', () => {
     ).toEqual([]);
     // Foundation's Signup form as it ships lists none yet.
     expect(newsletterProvidersOf(SIGNUP, FIXTURES)).toEqual([]);
+  });
+
+  it('takes one up only where the form’s code imports the newsletter runtime, and its component for a provider’s own form', () => {
+    const without = (...imports: string[]) => ({ ...signup, source: imports.reduce((src, line) => src.replace(line, ''), signup.source!) });
+    // An older form, or a copy of one, has nowhere to send a sign-up, whatever its menu and settings say.
+    expect(newsletterProvidersOf(without(NEWSLETTER_IMPORT, NEWSLETTER_FORM_IMPORT), FIXTURES)).toEqual([]);
+    expect(newsletterProvidersOf(without(NEWSLETTER_IMPORT), FIXTURES)).toEqual([]);
+    // One that posts to its provider needs no component to show the provider's form.
+    expect(newsletterProvidersOf(without(NEWSLETTER_FORM_IMPORT), FIXTURES)).toEqual([POSTAL]);
+    expect(problem({ provider: 'kiosk', kioskPage: 'https://acme.kiosk.example/join' }, without(NEWSLETTER_FORM_IMPORT))).toBe(
+      NEWSLETTER_WORDS.unsupported('Kiosk')
+    );
+    expect(problem({ provider: 'postal', postalUsername: 'acme' }, without(NEWSLETTER_IMPORT))).toBe(
+      NEWSLETTER_WORDS.unsupported('Postal')
+    );
   });
 
   it('never takes one up on a contact form, even a copy whose menu was written to list it', () => {
@@ -373,6 +396,54 @@ describe('a Signup form posting to its newsletter provider', () => {
     expect(problem({ provider: 'postal', postalUsername: { $prop: 'list' }, postalTag: 'two words' })).toBe('A tag is one word.');
   });
 
+  it('refuses a field of the form sent under a name the provider reads as one of its own', () => {
+    const extra = (name: string, type = 'text') => [...NAMED, { id: 'item-9', label: 'Extra', name, type }];
+    // A provider's name for the email address that another field's key is too: Courier reads "email" as the address.
+    const address = [{ id: 'item-1', label: 'Address', name: 'address', type: 'email' }];
+    const courier = (fields: unknown[]) => newsletterFieldNames(COURIER.fields, {}, fields as never);
+    expect(courier(address)).toEqual({ email: 0, sent: ['email'] });
+    expect(courier([...address, { id: 'item-2', label: 'Email', name: 'email', type: 'text' }]).clash).toBe('email');
+    expect(
+      newsletterFieldNames({ email: 'email', name: 'fname' }, {}, [...NAMED, { id: 'item-9', label: 'First', name: 'fname', type: 'text' }])
+        .clash
+    ).toBe('fname');
+    // Its hidden inputs, "embed" and the one its username names, each also a field's.
+    expect(problem({ provider: 'postal', postalUsername: 'acme', fields: extra('embed') })).toBe(NEWSLETTER_WORDS.clash('Postal', 'embed'));
+    expect(submission({ provider: 'postal', postalUsername: 'acme', fields: extra('embed') })).toBeUndefined();
+    expect(problem({ provider: 'postal', postalUsername: 'acme', fields: extra('b_acme') })).toBe(
+      NEWSLETTER_WORDS.clash('Postal', 'b_acme')
+    );
+    expect(formServiceSetup(signup, { provider: 'postal', postalUsername: 'acme', fields: extra('embed') }, STATIC, FIXTURES)?.prop).toBe(
+      'fields'
+    );
+    // A second Email field keeps its own key, which no name of the provider's is.
+    expect(problem({ provider: 'postal', postalUsername: 'acme', fields: extra('work-email', 'email') })).toBeUndefined();
+    // A field sent as "name" that is the Email field itself stays the email address.
+    const named = [{ id: 'item-1', label: 'Name', name: 'name', type: 'email' }];
+    expect(submission({ provider: 'postal', postalUsername: 'acme', fields: named })).toMatchObject({
+      fields: { email: { key: 'name', as: 'EMAIL' } }
+    });
+    expect(newsletterFieldNames({ email: 'EMAIL', name: 'FNAME' }, {}, named)).toEqual({ email: 0, sent: ['EMAIL'] });
+  });
+
+  it('says beside each setting what is wrong with its text, not only the first', () => {
+    const setup = (props: Record<string, unknown>) =>
+      formServiceSetup(signup, { provider: 'postal', ...props }, STATIC, FIXTURES)?.newsletter;
+    expect(setup({ postalUsername: 'not a name', postalTag: 'two words' })?.errors).toEqual({
+      postalUsername: POSTAL.settings[0].invalid,
+      postalTag: POSTAL.settings[1].invalid
+    });
+    // An empty setting is said in the problems above, not beside it; a bound one is known only where the form is placed.
+    expect(setup({ postalTag: 'two words' })?.errors).toEqual({ postalTag: POSTAL.settings[1].invalid });
+    expect(setup({ postalUsername: { $prop: 'list' }, postalTag: 'tag' })?.errors).toEqual({});
+    // Text that reads, but makes no address of the provider's, is said at the setting the problem leads to.
+    expect(
+      formServiceSetup(signup, { provider: 'kiosk', kioskPage: 'https://evil.example/join' }, STATIC, FIXTURES)?.newsletter?.errors
+    ).toEqual({
+      kioskPage: NEWSLETTER_WORDS.unresolved('Kiosk')
+    });
+  });
+
   it('leads to the setting that can’t work', () => {
     const setup = formServiceSetup(signup, { provider: 'postal', postalUsername: 'acme', postalTag: 'two words' }, STATIC, FIXTURES);
     expect([setup?.prop, setup?.problem]).toEqual(['postalTag', 'A tag is one word.']);
@@ -381,11 +452,19 @@ describe('a Signup form posting to its newsletter provider', () => {
   it('shows only the chosen provider’s settings, with its setup words, and none of Turnstile’s', () => {
     expect(formServiceSetup(signup, { provider: 'postal' }, STATIC, FIXTURES)).toEqual({
       prop: 'postalUsername',
-      hidden: ['endpoint', 'accessKey', 'kioskPage', 'turnstileSiteKey'],
+      // The provider's own page answers the visitor: the form's own words after sending, its page after sending and its
+      // name in the site's analytics do nothing either.
+      hidden: ['endpoint', 'accessKey', 'kioskPage', 'turnstileSiteKey', 'formName', 'successMessage', 'errorMessage', 'redirect'],
       setup: POSTAL.setup,
       links: POSTAL.links,
       problem: 'Add your Postal username.',
-      newsletter: { provider: 'postal', mode: 'native-post', props: ['postalUsername', 'postalTag'] }
+      newsletter: {
+        provider: 'postal',
+        mode: 'native-post',
+        props: ['postalUsername', 'postalTag'],
+        errors: {},
+        note: NEWSLETTER_NOTES['native-post']('Postal')
+      }
     });
     // A form service chosen hides every provider's settings, keeping what they hold for a switch back.
     expect(formServiceSetup(signup, { provider: 'endpoint' }, STATIC, FIXTURES)?.hidden).toEqual(
@@ -420,6 +499,36 @@ describe('a Signup form handing over to its newsletter provider’s own form', (
     expect(formUnsendable(custom, { provider: 'kiosk', fields: clashing }, STATIC, FIXTURES)).toBe(
       'two of its fields are sent under the same name'
     );
+  });
+
+  it('says how the provider’s form takes the sign-up, and hides the form’s own fields, words and button where they do nothing', () => {
+    const hosted = formServiceSetup(signup, { provider: 'kiosk', kioskPage: 'https://acme.kiosk.example/join' }, STATIC, FIXTURES);
+    expect(hosted?.newsletter?.note).toBe(NEWSLETTER_NOTES.hosted('Kiosk'));
+    expect(hosted?.hidden).toEqual(expect.arrayContaining(['fields', 'formName', 'successMessage', 'errorMessage', 'redirect']));
+    // A link to the provider's page takes the form's button words; its embedded form takes the button's place too.
+    expect(hosted?.hidden).not.toContain('submitLabel');
+    expect(hosted?.hidden).not.toContain('privacyNotice');
+    const embeds = newsletterRegistry([{ ...LOOSE, hosts: ['embeds.loose.example'] }]);
+    const embedding = offering(SIGNUP, embeds.providers);
+    const embedded = formServiceSetup(embedding, { provider: 'loose', looseEmbed: 'https://embeds.loose.example/f/1' }, STATIC, embeds);
+    expect(embedded?.newsletter?.note).toBe(NEWSLETTER_NOTES.embed('Loose'));
+    expect(embedded?.hidden).toEqual(expect.arrayContaining(['fields', 'submitLabel']));
+    // Until its settings make a form, it can't say which.
+    expect(formServiceSetup(signup, { provider: 'kiosk' }, STATIC, FIXTURES)?.newsletter?.note).toBe(
+      NEWSLETTER_NOTES['provider-form']('Kiosk')
+    );
+    // One the page sends itself and whose answer it reads keeps every setting and says nothing of the analytics.
+    const courier = offering(SIGNUP, EDGES.providers);
+    const confirmed = formServiceSetup(courier, { provider: 'courier', courierList: 'acme' }, STATIC, EDGES);
+    expect(confirmed?.newsletter?.note).toBeUndefined();
+    expect(confirmed?.hidden).not.toEqual(expect.arrayContaining(['formName']));
+    const unconfirmed = newsletterRegistry([
+      { ...COURIER, id: 'parcel', settings: [{ ...COURIER.settings[0], prop: 'parcelList' }], confirmsDelivery: false }
+    ]);
+    expect(
+      formServiceSetup(offering(SIGNUP, unconfirmed.providers), { provider: 'parcel', parcelList: 'acme' }, STATIC, unconfirmed)?.newsletter
+        ?.note
+    ).toBe(NEWSLETTER_NOTES.unconfirmed('Courier'));
   });
 
   it('refuses an address on any host but the provider’s, a lookalike included', () => {

@@ -22,7 +22,7 @@ import { axesOf } from '@shared/variants';
 import { hasConditionalDefaults } from '@shared/prop-rules';
 import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { catalogueComponent, siteTheme } from '@catalogue/index';
-import { namesFormFields } from '@shared/form-contract';
+import { NEWSLETTER_RUNTIME_FILE, namesFormFields } from '@shared/form-contract';
 import { defaultProps, installComponent } from '@engine/install';
 import { isFrozenThrough } from '@engine/draft';
 import { declaredState, stateValueFits } from '@engine/schema';
@@ -45,6 +45,7 @@ import {
 import { defFile } from '@shared/component-paths';
 import { inGenerationRun } from './structured-data';
 import { iconsJs } from './runtime-files';
+import { newsletterJs } from './newsletter';
 
 export { PREVIEW_NODE_ID, previewCtx };
 
@@ -216,6 +217,9 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
     path === icons || path.startsWith(`${FONTS_DIR}/`) || (path.startsWith(`${STYLES_DIR}/`) && path !== PREVIEW_COMPONENT_STYLES);
   const files = importedLibrary(shown, library, [[PREVIEW_MODULE, module]], [PREVIEW_COMPONENT_STYLES], unused);
   files.set(icons, iconsJs(shown, node.props));
+  // A Signup form's sample settings send where they say, as a placement's would.
+  const newsletter = `${RUNTIME_DIR}/${NEWSLETTER_RUNTIME_FILE}`;
+  if (files.has(newsletter)) files.set(newsletter, newsletterJs(shown, true, undefined, node));
   files.set(PREVIEW_MODULE, module);
   if (opts.ownStyles)
     for (const path of OWN_STYLE_FILES) {
