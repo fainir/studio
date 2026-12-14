@@ -163,16 +163,18 @@ describe('removing the page', () => {
     expect(() => remove(draft, { replacementPageId: 'pg_jobs', retireOldAddresses: true, keepAddress: true })).toThrow(
       /"Jobs" is a draft, so \/contributors\/pitch-a-feature\/ cannot send visitors to it/
     );
-    expect(sent(remove(draft, { replacementPageId: 'pg_jobs', retireOldAddresses: true }))).toEqual({});
+    // None is kept for the draft either, to come back once it is published.
+    expect(remove(draft, { replacementPageId: 'pg_jobs', retireOldAddresses: true }).site.redirects).toBeUndefined();
   });
 
   it('lets go of a section the next Home lacks from addresses that name "/"', () => {
     const { s, home, about } = pitch([
       { from: '/people/', to: '/?tab=people#team', custom: true },
       { from: '/top/', to: '/#main', custom: true },
-      { from: '/via/', to: '/people/#main', custom: true }
+      { from: '/via/', to: '/people/#main', custom: true },
+      { from: '/crew/', to: '/top/#staff', custom: true }
     ]);
-    const next = { '/people/': '/?tab=people', '/top/': '/#main', '/via/': '/?tab=people#main' };
+    const next = { '/people/': '/?tab=people', '/top/': '/#main', '/via/': '/?tab=people#main', '/crew/': '/#main' };
     for (const rest of [
       { newHome: true as const },
       { newHome: true as const, retireOldAddresses: true as const },
@@ -180,6 +182,7 @@ describe('removing the page', () => {
     ]) {
       const after = apply(s, { type: 'page.remove', pageId: home, ...rest });
       expect(sent(after)).toMatchObject(next);
+      expect(after.site.redirects).toContainEqual({ from: '/crew/', to: '/top/', custom: true });
       expect(errors(after)).toEqual([]);
     }
   });
