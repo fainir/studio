@@ -1198,6 +1198,19 @@ describe('headings as the generated site renders them', () => {
       [false, null]
     ]);
     expect(headingWarnings(s)).toEqual([]);
+    // A rule for a narrow query container on another part may undo the hide (two parts may name one element): the hero
+    // is then not certainly hidden on phones, and both titles are reported, as before sizes were read.
+    (s.pages[home].nodes[inst.id] as InstanceNode).overrides = {
+      wrap: { phone: { hidden: true } },
+      root: { 'cq-narrow': { layout: 'block' } }
+    } as never;
+    expect(own(s, home).find((h) => h.text === 'Hero')?.sizesUnsure).toBe(true);
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
+    (s.pages[home].nodes[inst.id] as InstanceNode).overrides = { wrap: { phone: { hidden: true } } };
+    // A hand-edited variant axis left empty is read past.
+    hero.variantAxes = { look: null, tone: { label: 'Tone', options: { a: null } } } as never;
+    expect(() => own(s, home)).not.toThrow();
+    delete hero.variantAxes;
 
     // A component placed inside the container: its heading is hidden on phones with the container.
     const inner = projectDef(s, 'p_inner_title', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'Inner' }]);
@@ -1328,10 +1341,19 @@ describe('headings as the generated site renders them', () => {
       ['Narrow', true, null],
       ['R', false, null]
     ]);
-    // Custom CSS whose display the page cannot read, and a disclosure shut until opened, likewise.
-    (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'display: var(--shown);' } };
-    expect(own(s, home)[0].sizesUnsure).toBe(true);
-    (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'display: block;' } };
+    // Custom CSS that sets a display or a visibility, which the page does not read (whether the stylesheet keeps it, and
+    // what wins), and a disclosure shut until opened, likewise; custom CSS that sets neither is read past.
+    for (const customCss of [
+      'display: var(--shown);',
+      'display: block;',
+      'display: none !important;',
+      'display: none; pos: relative',
+      'visibility: hidden'
+    ]) {
+      (s.pages[home].nodes.n_cq as TextNode).styles = { phone: { customCss } };
+      expect(own(s, home)[0].sizesUnsure).toBe(true);
+    }
+    (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'color: red;' } };
     expect(own(s, home)[0].sizesUnsure).toBeUndefined();
     // A display a browser ignores leaves the hide behind it in force.
     (s.pages[home].nodes.n_cq as TextNode).styles = {
@@ -1339,8 +1361,6 @@ describe('headings as the generated site renders them', () => {
       phone: { customCss: 'display: inlineblock;' }
     };
     expect(own(s, home)[0].sizesUnsure).toBe(true);
-    (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'display: inline-block !important;' } };
-    expect(own(s, home)[0].sizesUnsure).toBeUndefined();
     (s.pages[home].nodes.n_cq as TextNode).styles = {
       base: { customCss: 'display: none;' },
       phone: { customCss: 'display: block !bogus;' }
@@ -1448,7 +1468,8 @@ describe('headings as the generated site renders them', () => {
     expect(outline.rows.find((r) => r.heading.text === 'Nested')?.heading).toMatchObject({ sizesUnsure: true, levels: [1, 2] });
     expect(outline.titleFix).toBeUndefined();
 
-    // Custom code, whose headings are not read, may hold the phone's title only where it shows on phones.
+    // Custom code, whose headings are not read, may hold a title at any size: a hide on its placement reaches only the
+    // element the code gives the placement's class.
     s.components.code_banner = {
       ...projectDef(s, 'code_banner', {}, [{ id: 'x', kind: 'divider' }]),
       kind: 'code',
@@ -1460,13 +1481,12 @@ describe('headings as the generated site renders them', () => {
     s.pages[home].rootIds.push(code.id);
     expect(headingWarnings(s)).toEqual([]);
     (s.pages[home].nodes[code.id] as InstanceNode).overrides = { root: { phone: { hidden: true } } };
-    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
-    // With the code's title the only one, a heading shown at every size is not offered for the phone's: the code's
-    // Heading 1 would then show twice from tablets up.
+    expect(headingWarnings(s)).toEqual([]);
+    // With the code's title the only one, no heading is offered as the page's title.
     s.pages[home].nodes.n_intro = { id: 'n_intro', kind: 'text', tag: 'h2', text: 'Intro' } as GraphNode;
     s.pages[home].rootIds = ['n_intro', code.id];
     outline = pageOutline(s, home);
-    expect(outline.review).toMatchObject({ missingTitle: true, titleGaps: ['phone'] });
+    expect(outline.review.missingTitle).toBe(false);
     expect(outline.titleFix).toBeUndefined();
     // With no code and no Heading 1 anywhere, the first heading is offered, as before.
     s.pages[home].rootIds = ['n_intro'];

@@ -204,29 +204,14 @@ const cssOf = (st: object) => {
   return typeof css === 'string' ? css : '';
 };
 
-/** The display keywords a browser applies; any other value (a typo, a variable) it may ignore or resolve unseen. */
-const DISPLAYS = new Set(
-  'none block inline inline-block flex inline-flex grid inline-grid flow-root contents table inline-table list-item table-row table-cell table-caption table-row-group table-header-group table-footer-group table-column table-column-group ruby'.split(
-    ' '
-  )
-);
-
 /**
  * Custom CSS whose effect on whether an element shows the page cannot read: a display that is not one plain keyword a
  * browser applies (a variable, a typo or several values), or a visibility that hides it.
  */
 const opaqueCss = (css: unknown) =>
-  typeof css === 'string' &&
-  ([...css.matchAll(/(?:^|[;{\s])display\s*:\s*([^;}]*)/gi)].some(
-    (m) =>
-      !DISPLAYS.has(
-        m[1]
-          .replace(/\s*!\s*important\s*$/i, '')
-          .trim()
-          .toLowerCase()
-      )
-  ) ||
-    /(?:^|[;{\s])(?:content-)?visibility\s*:/i.test(css));
+  // A display or visibility in custom CSS: what the stylesheet keeps of it, and what wins, is not read here (the generator
+  // drops a record it cannot use, and a browser ignores a value it does not know).
+  typeof css === 'string' && /(?:^|[;{\s])(?:display|(?:content-)?visibility)\s*:/i.test(css);
 
 /** Whether styles hide an element at some size, or could: any visibility setting, or custom CSS that hides it. */
 const mayHide = (styles: unknown) =>
@@ -242,9 +227,10 @@ const mayHide = (styles: unknown) =>
  * Whether styles may hide an element where the page's screen sizes cannot tell: in a width range of the query container
  * around it or an interactive state, or through custom CSS whose effect cannot be read.
  */
-const unreadHide = (styles: unknown): boolean => {
-  if (!styles || typeof styles !== 'object') return false;
-  const records = Object.entries(styles).filter((e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object');
+const unreadHide = (...all: unknown[]): boolean => {
+  const records = all
+    .flatMap((styles) => (styles && typeof styles === 'object' ? Object.entries(styles) : []))
+    .filter((e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object');
   // A rule for a width range of the query container around it, or an interactive state.
   const unsized = ([scope, st]: [string, Record<string, unknown>]) =>
     (isContainerScope(scope.split(':')[0]) || scope.includes(':')) && Object.keys(st).length > 0;
@@ -252,7 +238,7 @@ const unreadHide = (styles: unknown): boolean => {
     // Where it hides at some screen size, a visibility setting beside custom CSS that sets a display, or any rule for a
     // container width or a state (an arrangement there writes a display too): which wins where is the stylesheet's to say.
     (records.some(([, st]) => st.hidden !== undefined) && records.some(([, st]) => /display\s*:/i.test(cssOf(st)))) ||
-    (mayHide(styles) && records.some(unsized)) ||
+    (all.some(mayHide) && records.some(unsized)) ||
     records.some(([scope, st]) => (unsized([scope, st]) && mayHide({ [scope]: st })) || opaqueCss(st.customCss))
   );
 };
@@ -265,7 +251,8 @@ const hidesUnread = (n: GraphNode): boolean =>
   // A tag a binding chooses could be a disclosure too.
   (n.kind === 'element' && (typeof n.tag !== 'string' || n.tag === 'details' || !!n.overlay)) ||
   unreadHide(n.styles) ||
-  (n.kind === 'instance' && Object.values(n.overrides ?? {}).some(unreadHide));
+  // A placement's part overrides together: two parts may name one element, so one's rule may undo another's hide.
+  (n.kind === 'instance' && unreadHide(...Object.values(n.overrides ?? {})));
 
 /**
  * Whether nothing in a design between its root and a node (that node included) hides it at some sizes by itself or
@@ -273,10 +260,10 @@ const hidesUnread = (n: GraphNode): boolean =>
  */
 function plainPath(def: ComponentDefinition, nodeId: string): boolean {
   const nodes = def.tree?.nodes ?? {};
-  const options = Object.values(def.variantAxes ?? {}).flatMap((a) => Object.values(a.options ?? {}));
+  const options = Object.values(def.variantAxes ?? {}).flatMap((a) => Object.values(a?.options ?? {}));
   return pathOut(def, nodeId).every(
     (id) =>
-      Object.hasOwn(nodes, id) && !mayHide(nodes[id].styles) && !hidesUnread(nodes[id]) && !options.some((o) => mayHide(o.styles?.[id]))
+      Object.hasOwn(nodes, id) && !mayHide(nodes[id].styles) && !hidesUnread(nodes[id]) && !options.some((o) => mayHide(o?.styles?.[id]))
   );
 }
 
@@ -527,7 +514,8 @@ function headingsIn(
         if (!which && !isMenuSection(def) && !isScheduleSection(def) && owner.kind !== 'shell') {
           uninspected = true;
           // At the sizes it shows at, or every size where what hides it there cannot all be read.
-          for (const z of around.some((a) => a.container) ? SIZES : showing[showing.length - 1]) uninspectedAt.add(z);
+          // At every size: a hide on its placement reaches only the element the code gives the placement's class.
+          for (const z of SIZES) uninspectedAt.add(z);
         }
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;
