@@ -25,7 +25,7 @@ import {
 } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID, collectionKind, importBlogName, importDestination } from '@shared/collections';
-import { SOURCE_ADAPTERS, freeSourceId, sourceOfCollection } from '@shared/sources';
+import { SOURCE_ADAPTERS, sourceOfCollection } from '@shared/sources';
 import type { ImportPlatform, ImportPlatformId, ImportRoute, RouteWay } from '@shared/import-routes';
 import { importOffer, type ImportFormat } from '@pipeline/content-import';
 import { api, getState, setState, useStore, type ImportTool, type Modal as StoreModal } from '../store';
@@ -35,6 +35,7 @@ import { ImportRoutes, type RouteAction, type RouteHere } from '../components/Im
 import { cancelPostRead, postReadProgressText, withPostRead } from '../lib/post-read';
 import { openImportTool } from '../lib/actions';
 import { viewChoice } from '../lib/workspace';
+import { canConnect, connectDraft, rememberConnect } from '../lib/connect-pending';
 import './ImportDialog.css';
 
 /**
@@ -138,13 +139,7 @@ function takes(formats: ImportFormat[], target: ContentImportTarget, state: Proj
  */
 function connectable(state: ProjectState, articles: boolean): { id: string; name: string }[] {
   return Object.values(state.collections)
-    .filter(
-      (c) =>
-        !Object.keys(c.entries).length &&
-        c.settings.sourceId === undefined &&
-        !sourceOfCollection(state, c.settings.id) &&
-        (!articles || collectionKind(c.settings) !== 'structured')
-    )
+    .filter((c) => canConnect(state, c.settings.id, articles))
     .map((c) => ({ id: c.settings.id, name: c.settings.name }));
 }
 
@@ -385,12 +380,17 @@ export function ImportDialog({
     });
   };
   /** Content, where collections are made and connected: Import gives way to it. */
-  const openContent = () => still() && setState({ modal: null, ...viewChoice(getState(), 'posts') });
+  const openContent = (): boolean => {
+    if (!still()) return false;
+    // Any service a connection was waiting for is let go of: only the route that names one (contentFor) keeps it.
+    setState({ modal: null, pendingConnect: null, ...viewChoice(getState(), 'posts') });
+    return true;
+  };
   /** A collection's Source settings, for `platform`'s kind of source when it has one: Import gives way to them. */
   const connect = (collectionId: string, p: ImportPlatform, adapter: string | undefined) => {
     if (busy.current || !still()) return;
-    const draft = adapter ? { sourceId: freeSourceId(state, collectionId), name: p.name, adapter, collectionId, config: {} } : undefined;
-    setState({ modal: { kind: 'source-settings', collectionId, opening, ...(draft ? { draft } : {}) } });
+    const draft = adapter ? connectDraft(state, collectionId, p.name, adapter) : undefined;
+    setState({ modal: { kind: 'source-settings', collectionId, opening, ...(draft ? { draft } : {}) }, pendingConnect: null });
   };
   /** One of the narrower tools, where it lives: Import gives way to it. */
   const openTool = (tool: ImportTool | 'webflow-paste') => {
@@ -410,6 +410,20 @@ export function ImportDialog({
     }
   ];
   const contentLink = { label: 'Open Content', icon: <LayoutList aria-hidden="true" />, run: openContent };
+  /**
+   * Content, for a connection to `p` that a collection made or chosen there takes (#6235): the service is remembered, so
+   * that collection's Connect external source… opens at it.
+   */
+  const contentFor = (p: ImportPlatform, adapter: string | undefined, articles: boolean) =>
+    adapter
+      ? {
+          ...contentLink,
+          run: () => {
+            if (!openContent()) return;
+            rememberConnect({ opening, name: p.name, adapter, articles });
+          }
+        }
+      : contentLink;
   /**
    * A route this Import can't take, said with where it goes: from a collection, Import for the whole site, open at the
    * platform; for the whole site already, what holds it back, and Content, where that is settled.
@@ -481,8 +495,8 @@ export function ImportDialog({
         const why = ownName && !mine ? connectBlocked(state, own!, ownName, p, !!r.articles) : undefined;
         if (!to.length)
           return {
-            note: `${why ?? 'A connection fills an empty collection.'} Make ${r.articles ? 'a collection of articles' : 'one'} in Content, then choose Connect external source… there.`,
-            actions: [contentLink]
+            note: `${why ?? 'A connection fills an empty collection.'} Make ${r.articles ? 'a collection of articles' : 'one'} in Content, then choose ${adapter ? `Connect to ${p.name}…` : 'Connect external source…'} there.`,
+            actions: [contentFor(p, adapter, !!r.articles)]
           };
         return {
           ...(why ? { note: why } : {}),
@@ -493,7 +507,7 @@ export function ImportDialog({
               disabled: reading,
               run: () => connect(c.id, p, adapter)
             })),
-            ...(to.length > OFFERED ? [contentLink] : [])
+            ...(to.length > OFFERED ? [contentFor(p, adapter, !!r.articles)] : [])
           ]
         };
       }
@@ -811,7 +825,7 @@ export function ImportDialog({
                   ))}
                 {/* None that can take it now (each refused), or more than are offered: Content, where one is chosen or made. */}
                 {next.elsewhere?.to === 'records' && (!recordInto.length || recordInto.length > OFFERED) && (
-                  <button type="button" className="btn btn-sm" disabled={reading} onClick={openContent}>
+                  <button type="button" className="btn btn-sm" disabled={reading} onClick={() => openContent()}>
                     <LayoutList aria-hidden="true" /> Open Content
                   </button>
                 )}

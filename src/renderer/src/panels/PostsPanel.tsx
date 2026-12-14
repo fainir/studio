@@ -45,6 +45,7 @@ import { openContributors } from './ContributorsDialog';
 import { ReviewBadge } from './ReviewInbox';
 import { importOffer } from '@pipeline/content-import';
 import { isImeComposing } from '../lib/ime';
+import { connectLabel, openConnect, pendingConnectFor } from '../lib/connect-pending';
 import {
   POST_LIVE_WORDS,
   inNextPublish,
@@ -976,8 +977,11 @@ export function PostsPanel() {
   /** Connect external source for a collection: the editor's own dialog, which Chat opens too (#1964). */
   const setConnecting = (collectionId: string) => {
     const opening = getState().snapshot?.workspaceKey;
-    if (opening) setState({ modal: { kind: 'source-settings', collectionId, opening } });
+    if (opening) openConnect(collectionId, opening);
   };
+  /** The service Import chose before a collection could take it (#6235): the Connect action of one that can opens at it. */
+  const pendingConnect = useStore((s) => s.pendingConnect);
+  const connectingTo = (collectionId: string) => pendingConnectFor(pendingConnect, snap?.state, snap?.workspaceKey, collectionId);
   /** Held from the moment Import is asked for until it opens, while the entry being written is saved: it opens once. */
   const importing = useRef(false);
   /** The collection whose source is syncing now, however the sync was asked for: said under the head until it is done. */
@@ -1626,7 +1630,7 @@ export function PostsPanel() {
     if (!canDesign) return [];
     return [
       {
-        label: 'Connect external source…',
+        label: connectingTo(collectionId) ? `Connect to ${connectingTo(collectionId)!.name}…` : 'Connect external source…',
         icon: <Plug />,
         description: Object.keys(c.entries).length
           ? 'Only an empty collection can be connected: its first sync brings in every entry.'
@@ -3161,7 +3165,7 @@ export function PostsPanel() {
                   aria-haspopup="dialog"
                   onClick={() => setConnecting(collection.settings.id)}
                 >
-                  <Plug aria-hidden="true" /> Connect external source…
+                  <Plug aria-hidden="true" /> {connectLabel(connectingTo(collection.settings.id))}
                 </button>
               </Tooltip>
             )}

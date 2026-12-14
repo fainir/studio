@@ -167,6 +167,7 @@ import { chosenLeftTab, previewPutsPanelsAway, type PreviewPanels } from './lib/
 import { asksForPanel, focusWritingShown, focusWritingTarget, type FocusWriting } from './lib/focus-writing';
 import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import type { ImportPlatformId, RouteWay } from '@shared/import-routes';
+import type { PendingConnect } from './lib/connect-pending';
 
 import type { NewEntryDraft } from './lib/new-entry';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
@@ -721,6 +722,11 @@ export interface State {
    * shown, once its editor is free (lib/wordpress-start.ts usePlatformStart).
    */
   platformStart: { opening: string; platform: ImportPlatformId } | null;
+  /**
+   * The service Import chose to connect before a collection could take it (#6235): the next connection opened in Content
+   * starts at it (lib/connect-pending.ts).
+   */
+  pendingConnect: PendingConnect | null;
   /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
   removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for
@@ -1514,6 +1520,7 @@ const live = create<State>((set) => ({
   repairedOpen: null,
   wordpressImport: null,
   platformStart: null,
+  pendingConnect: null,
   removedRecent: null,
   openingSince: null,
   openingPage: false,

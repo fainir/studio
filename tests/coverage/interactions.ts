@@ -7057,6 +7057,7 @@ export const INTERACTIONS: Interaction[] = [
     routes: [
       'panel:Posts › External source',
       'item:Posts:Connect external source…',
+      'item:Posts:Connect to *…',
       'item:Posts:Source settings…',
       'item:Posts:Sync now',
       'item:Posts:Syncing…',
