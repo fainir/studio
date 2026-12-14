@@ -633,6 +633,9 @@ function planSwaps(
   place?: { before: Texts; after: Texts }
 ): Plan | { problem: string } {
   const plan: Plan = { writes: [], keeps: [] };
+  // The site's details as they now are: a text that shows one whole (an hours note that mentions the number) is that
+  // detail's, even when the change leaves it as it was.
+  const current = detailTexts(state.site);
   if (place) place = { before: mapPlaceOf(place.before), after: mapPlaceOf(place.after) };
   const moved = !!place && placeChanged(place.before, place.after);
   if (!swaps.length && !moved) return plan;
@@ -678,7 +681,9 @@ function planSwaps(
       (found) => {
         if (refused.problem) return undefined;
         // A text that is a detail whole (hours that mention the number) follows that detail, never the number inside it.
-        const whole = swaps.some((s) => [...s.from, s.to].some((f) => shows(s.detail, found.kind, found.value, f)));
+        const whole =
+          swaps.some((s) => [...s.from, s.to].some((f) => shows(s.detail, found.kind, found.value, f))) ||
+          BUSINESS_DETAILS.some((d) => !!current[d] && shows(d, found.kind, found.value, current[d]!));
         const spot =
           whole || (found.linkAt && keptLinks.has(keepKey('telephone', found.linkAt.key))) ? { ...found, link: undefined } : found;
         for (const s of swaps) {
@@ -840,7 +845,9 @@ export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: 
       (found) => {
         if (own(found)) return undefined;
         // Words beside a link the insert gives keep their number, as the link keeps its own.
-        const whole = swaps.some((s) => s.from.some((f) => shows(s.detail, found.kind, found.value, f)));
+        const whole =
+          swaps.some((s) => s.from.some((f) => shows(s.detail, found.kind, found.value, f))) ||
+          BUSINESS_DETAILS.some((d) => !!site[d] && shows(d, found.kind, found.value, site[d]!));
         const spot = whole || (found.linkAt && own(found.linkAt)) ? { ...found, link: undefined } : found;
         for (const s of swaps) {
           if (spot.kind === 'link' && !linkable(s.detail)) continue;

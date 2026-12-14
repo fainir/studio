@@ -164,7 +164,8 @@ const GAP = '[\\s\\u00a0\\u2007\\u2009\\u202f().\\-/\\u2010-\\u2013\\uff0d]*';
 export function numberAt(text: unknown, value: string): { start: number; end: number } | null {
   if (typeof text !== 'string') return null;
   const digits = value.replace(/\D/g, '');
-  if (digits.length < 3) return null;
+  // Fewer digits may as well be a year or a quantity ("the 2026 intake").
+  if (digits.length < 5) return null;
   const plus = /^\s*\+/.test(value) ? `\\+${GAP}` : '';
   // A digit joined on by one separator ("+49 30/1234567-89") makes a longer number, which isn't this one.
   const joined = '[\\s\\u00a0]*[.\\-/\\u2010-\\u2014]?[\\s\\u00a0]*';
@@ -184,6 +185,11 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   const after = /^\s*\)/.exec(text.slice(end));
   if (opened < 0 && before) start = before.index;
   else if (opened > 0 && after) end += after[0].length;
+  // The number stands on its own: words, brackets or punctuation around it, never an address or a + it leaves out
+  // ("555-0142@example.org", "+(1) 202 …").
+  if (start > 0 && !/[\s\u00a0([:"'\u2018\u201c\u00ab]/.test(text[start - 1])) return null;
+  if (/\+[\s\u00a0(]*$/.test(text.slice(0, start))) return null;
+  if (end < text.length && !/^(?:[\s\u00a0,;:!?)\]"'\u2019\u201d\u00bb]|\.(?:\s|$))/.test(text.slice(end))) return null;
   // Any other digit may be part of another number, in whatever form ("or 01.42.68.53.00", "24/7"): the words are then
   // the author's to change, and a mismatch left is flagged.
   return /\d/.test(text.slice(0, start) + text.slice(end)) ? null : { start, end };

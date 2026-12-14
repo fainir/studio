@@ -313,6 +313,10 @@ describe('numbers among a button’s words (#6075)', () => {
       ['Call reception', '+49 30/1234567'],
       // A + before the digits, even spaced, makes it a longer number.
       ['Call + 1 202 555 0142', '1 202 555 0142'],
+      ['Call +(1) 202 555 0142', '1 202 555 0142'],
+      // A number run into an address, or too short to be told from a year or a quantity.
+      ['Call or email 555-0142@example.org', '555-0142'],
+      ['Call about the 2026 intake', '2026'],
       // Digits inside a word are part of it.
       ['Call reception for SKU ABC5550142XYZ', '5550142']
     ])

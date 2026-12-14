@@ -174,6 +174,27 @@ describe('the site’s business details on its pages', () => {
     s = apply(s, ...callAction(s, note, '2025550142'));
     s = apply(s, identity({ telephone: '+44 20 7946 0018', hoursNote: 'Closed for renovations' }));
     expect(action(s)).toEqual(['Closed for renovations', { type: 'tel', target: '+442079460018' }]);
+    // A change of the number alone leaves the note's words, which are still the note.
+    let only = apply(business(), identity({ kind: 'LocalBusiness', telephone: '202-555-0142', hoursNote: note }));
+    only = apply(only, ...callAction(only, note, '2025550142'));
+    only = apply(only, identity({ telephone: '+44 20 7946 0018' }));
+    expect(action(only)).toEqual([note, { type: 'tel', target: '+442079460018' }]);
+  });
+
+  it('moves the number inside a Contact details row’s words with its link (#6075)', () => {
+    let s = apply(business(), identity({ telephone: '+27 21 555 0199' }));
+    const row = rows(contactSection(s), 'items')[1];
+    s = apply(s, {
+      type: 'instance.setProp',
+      owner: { kind: 'page', id: contactPage(s).id },
+      nodeId: contactSection(s).id,
+      prop: 'items',
+      itemId: row.id,
+      field: 'value',
+      value: 'Front desk: +27 21 555 0199'
+    });
+    s = apply(s, identity({ telephone: '+27 21 555 0150' }));
+    expect(details(s)[1]).toEqual(['Front desk: +27 21 555 0150', { type: 'tel', target: '+27215550150' }]);
   });
 
   it('leaves a call button’s words the new number has no room in, and still saves (#6075)', () => {

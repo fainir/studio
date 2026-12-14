@@ -216,7 +216,7 @@ export function itemSharedTexts(def: ComponentDefinition, listProp: string): Set
       const words = n.kind === 'link' ? n.label : n.kind === 'text' && !n.rich ? n.text : undefined;
       if (!isBinding(words) || !('$item' in words)) continue;
       const to = n.kind === 'link' ? n.link : n.kind === 'text' ? n.link : undefined;
-      if (!to || (isBinding(to) && '$item' in to)) out.add(words.$item);
+      if (to && !(isBinding(to) && '$item' in to)) out.add(words.$item);
       shown.set(words.$item, (shown.get(words.$item) ?? 0) + 1);
     }
     // An item's words read anywhere else in the repeat (handed on to a section inside it) are shown elsewhere too.
