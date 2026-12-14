@@ -198,9 +198,49 @@ describe('migrationParity', () => {
     // Spelled as the redirect is, it would be lost all the same.
     expect(fares(looped, '/Lost/')).toEqual({ outcome: 'unmapped', reason: 'missing', to: '/nowhere/' });
     expect(fares(looped, '/x/')).toEqual({ outcome: 'unmapped', reason: 'loop' });
-    expect(fares(looped, '/feed/')).toEqual({ outcome: 'unmapped', reason: 'pending', to: '/rss.xml' });
+    expect(fares(looped, '/feed/')).toEqual({ outcome: 'unmapped', reason: 'feed-url', to: '/rss.xml' });
     expect(fares(looped, '/Feed/')).toEqual({ outcome: 'unmapped', reason: 'case', to: '/feed/' });
     expect(fares(looped, '/shop/')).toMatchObject({ outcome: 'redirected', to: 'https://shop.example.com/cart', status: 301 });
+  });
+
+  it('names the gap that keeps the feed away from a redirect to it (#6098)', () => {
+    const feed = run(
+      site(),
+      { type: 'redirect.add', from: '/feed/', to: '/rss.xml' },
+      { type: 'collection.create', collectionId: 'posts' }
+    );
+    const posted = run(feed, { type: 'entry.create', collectionId: 'posts', entryId: 'en_levain', title: 'Levain', draft: false });
+    // A published post is there already: only the address is missing.
+    expect(fares(posted, '/feed/')).toEqual({ outcome: 'unmapped', reason: 'feed-url', to: '/rss.xml' });
+    const addressed = { type: 'site.update', baseUrl: 'https://riverside.example.com' } as const;
+    expect(fares(run(posted, addressed), '/feed/')).toMatchObject({ outcome: 'redirected', to: '/rss.xml', status: 301 });
+    // An address and no post the feed lists, though a collection it leaves out has a published one.
+    const unlisted = run(
+      feed,
+      addressed,
+      { type: 'collection.create', collectionId: 'notes' },
+      { type: 'collection.update', collectionId: 'notes', rss: false },
+      { type: 'entry.create', collectionId: 'notes', entryId: 'en_note', title: 'Note', draft: false }
+    );
+    expect(fares(unlisted, '/feed/')).toEqual({ outcome: 'unmapped', reason: 'feed-entries', to: '/rss.xml' });
+    // A folder alone is no address the feed can name its posts by.
+    expect(fares(run(posted, { type: 'site.update', baseUrl: '/handbook' }), '/handbook/feed/')).toMatchObject({ reason: 'feed-url' });
+    // An archive that only a draft is filed under still waits for a post, not for the feed's address.
+    const filed = run(
+      feed,
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Internal' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_secret', title: 'Secret', draft: true },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret', terms: { categories: ['internal'] } },
+      { type: 'redirect.add', from: '/category/internal/', to: '/blog/category/internal/', archiveOf: 'posts' }
+    );
+    expect(fares(filed, '/category/internal/')).toMatchObject({ reason: 'pending' });
+    // Neither a chain on the way nor the query a redirect names hides that it leads to the feed.
+    const asked = run(
+      site(),
+      { type: 'redirect.add', from: '/comments/', to: '/rss.xml?from=old' },
+      { type: 'redirect.add', from: '/older/', to: '/comments/' }
+    );
+    expect(fares(asked, '/older/')).toEqual({ outcome: 'unmapped', reason: 'feed-url', to: '/rss.xml?from=old' });
   });
 
   it('reads escapes as the website does, and takes one that differs in capitals for another address', () => {

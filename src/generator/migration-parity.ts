@@ -9,10 +9,11 @@
 import type { ProjectState } from '@shared/types';
 import type { MigrationUrlKind, WordpressMigrationUrl } from '@shared/wordpress-migration';
 import { isScheduledEntry } from '@shared/collections';
-import { isExternalRedirect } from '@shared/redirects';
+import { isExternalRedirect, splitRedirectTarget } from '@shared/redirects';
 import { siteMount } from '@shared/public-url';
 import { holdingMode } from '@shared/site-visibility';
 import { isFileAddress, readablePath } from '@shared/routes';
+import { RSS_HREF, siteFeedGap } from '@shared/rss-files';
 import { createRedirectTracer } from './redirect-trace';
 
 export const PARITY_OUTCOMES = ['unmapped', 'redirected', 'matched'] as const;
@@ -22,10 +23,13 @@ export type ParityOutcome = (typeof PARITY_OUTCOMES)[number];
  * Why an address is unmapped: it is outside the folder the website is published in (`outside`), it is told apart by its
  * query, which the website's addresses never are (`query`), a draft or a scheduled entry is there or at the end of its
  * redirect (`draft`, `scheduled`), its redirect leads to an address the website has nothing at (`missing`), waits for an
- * archive or the feed (`pending`), goes round in a loop (`loop`) or names no address the site can have (`invalid`), the
- * website's own differs from it in capital letters, which many hosts tell apart (`case`), or nothing is there (`none`).
+ * archive (`pending`), waits for the site's feed, which wants a Public URL (`feed-url`) and then a published entry it
+ * lists (`feed-entries`; siteFeedGap), goes round in a loop (`loop`) or names no address the site can have (`invalid`),
+ * the website's own differs from it in capital letters, which many hosts tell apart (`case`), or nothing is there
+ * (`none`).
  */
-export type UnmappedReason = 'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'loop' | 'invalid' | 'case' | 'none';
+export type UnmappedReason =
+  'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'feed-url' | 'feed-entries' | 'loop' | 'invalid' | 'case' | 'none';
 
 /** One of the old site's addresses, and how it fares. */
 export interface ParityRow {
@@ -78,9 +82,12 @@ export function migrationParity(state: ProjectState): MigrationParity | null {
   }
   const trace = createRedirectTracer(holdingMode(state.site) ? { ...state, site: { ...state.site, visibility: undefined } } : state);
   const mount = siteMount(state.site);
+  // What the feed waits for reads every entry, so it is worked out once, and only when a redirect waits for it.
+  let gap: ReturnType<typeof siteFeedGap> | undefined;
+  const feedGap = () => (gap ??= siteFeedGap(state));
   const counts: Record<ParityOutcome, number> = { unmapped: 0, redirected: 0, matched: 0 };
   const rows = [...urls.values()].map((url): ParityRow => {
-    const row = { from: url.from, kind: url.kind, url, ...fate(state, trace, mount, url.from) };
+    const row = { from: url.from, kind: url.kind, url, ...fate(state, trace, mount, url.from, feedGap) };
     counts[row.outcome]++;
     return row;
   });
@@ -89,7 +96,13 @@ export function migrationParity(state: ProjectState): MigrationParity | null {
 
 type Fate = Omit<ParityRow, 'from' | 'kind' | 'url'>;
 
-function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer>, mount: string, from: string): Fate {
+function fate(
+  state: ProjectState,
+  trace: ReturnType<typeof createRedirectTracer>,
+  mount: string,
+  from: string,
+  feedGap: () => ReturnType<typeof siteFeedGap>
+): Fate {
   const lost = (reason: UnmappedReason, at: { to?: string; title?: string } = {}): Fate => ({ outcome: 'unmapped', reason, ...at });
   const cut = from.search(/[?#]/);
   const path = cut < 0 ? from : from.slice(0, cut);
@@ -115,7 +128,11 @@ function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer
   const asked = readablePath(at);
   const spelled = hops.length ? hops[0].from : end.to;
   if (slashed(spelled) !== slashed(asked)) return lost('case', { to: mount + spelled });
-  if (end.kind === 'pending') return lost('pending', place);
+  if (end.kind === 'pending') {
+    // The feed waits for its own two things, not for a post: say which is missing.
+    if (splitRedirectTarget(end.to).path !== RSS_HREF) return lost('pending', place);
+    return lost(feedGap() === 'public-url' ? 'feed-url' : 'feed-entries', place);
+  }
   if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
     return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);
   if (!hops.length) return { outcome: 'matched', ...named };
