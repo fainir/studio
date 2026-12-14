@@ -12,6 +12,7 @@ import type { DraftField, DraftFieldError } from '@shared/sanity-drafts';
 import type { DraftAction, DraftFailure, DraftPayload } from './sanity-drafts';
 import { ENTRY_TEXT_LIMITS, TEXT_LIMITS } from '@shared/text-limits';
 import { checkCanonicalUrl } from '@shared/seo';
+import { creditKey, creditTextProblem, MAX_ENTRY_AUTHORS } from '@shared/authors';
 import type { Validators } from './transport';
 import { createHash } from 'node:crypto';
 
@@ -51,7 +52,11 @@ export interface NormalizedRecord {
   updatedAt?: string;
   /** Whether the source keeps it unpublished. Absent: it is published. */
   draft?: boolean;
-  author?: string;
+  /**
+   * Its byline (#6184): each name it credits, written out, in the source's order. One line each, no name twice (as
+   * creditKey compares them), at most MAX_ENTRY_AUTHORS. Absent: it credits no one, and its entry's byline is cleared.
+   */
+  authors?: string[];
   excerpt?: string;
   featuredImage?: SourceImageRef;
   /** Term IDs by taxonomy ID, among the collection's own terms. */
@@ -906,7 +911,11 @@ export function recordProblem(r: unknown, fields: FieldKinds = {}): string | nul
   const o = r as Record<string, unknown>;
   if (typeof o.externalId !== 'string' || !o.externalId.trim() || o.externalId.length > 512) return 'a record has no ID';
   if (typeof o.title !== 'string' || !o.title.trim() || o.title.length > 200) return 'a record has no title, or one too long';
-  if (!text(o.slug, 400) || !text(o.author, 80) || !text(o.excerpt, 320)) return 'a record has a detail too long';
+  if (!text(o.slug, 400) || !text(o.excerpt, 320)) return 'a record has a detail too long';
+  if (o.authors !== undefined) {
+    const byline = bylineProblem(o.authors);
+    if (byline) return byline;
+  }
   for (const k of ['publishedAt', 'updatedAt'] as const)
     if (o[k] !== undefined && (typeof o[k] !== 'string' || !DAY.test(o[k] as string))) return 'a record has a date not written YYYY-MM-DD';
   if (o.draft !== undefined && typeof o.draft !== 'boolean') return 'a record says it is published in a way that is not true or false';
@@ -946,6 +955,23 @@ export function recordProblem(r: unknown, fields: FieldKinds = {}): string | nul
   return null;
 }
 
+/**
+ * What is wrong with a record's byline (#6184), or null: a list of one to MAX_ENTRY_AUTHORS names, each one line within
+ * a credit's limit, none twice. No one is credited by leaving it out. Never quotes what it holds.
+ */
+function bylineProblem(authors: unknown): string | null {
+  if (!Array.isArray(authors) || !authors.length) return 'a record’s authors are not a list of names: leave them out for none';
+  if (authors.length > MAX_ENTRY_AUTHORS) return `a record credits more than ${MAX_ENTRY_AUTHORS} authors`;
+  const seen = new Set<string>();
+  for (const a of authors as unknown[]) {
+    if (typeof a !== 'string' || creditTextProblem(a)) return 'a record has an author whose name is not one line of text, or is too long';
+    const key = creditKey(a);
+    if (seen.has(key)) return 'a record credits one author twice';
+    seen.add(key);
+  }
+  return null;
+}
+
 const RECORD_KEYS = new Set([
   'externalId',
   'title',
@@ -953,7 +979,7 @@ const RECORD_KEYS = new Set([
   'publishedAt',
   'updatedAt',
   'draft',
-  'author',
+  'authors',
   'excerpt',
   'featuredImage',
   'terms',

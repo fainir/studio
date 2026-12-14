@@ -16,6 +16,7 @@ import { ENTRY_TEXT_LIMITS } from '@shared/text-limits';
 import { mapRecord } from '../../src/main/sources/mapping';
 import { graphqlReadProblem, sourceDocProblem, sourceSecretNames } from '@shared/sources';
 import { pathSteps, readPath } from '@shared/source-paths';
+import type { SourceMapping } from '@shared/types';
 
 const SECRET = 'tok-5d4c3b2a1f0e9d8c';
 const servers: Server[] = [];
@@ -1915,7 +1916,7 @@ describe('Sanity, Strapi and WordPress sources', () => {
       slug: 'post-1',
       publishedAt: '2026-04-01',
       draft: false,
-      author: 'Ana',
+      authors: ['Ana'],
       excerpt: 'A short excerpt .',
       featuredImage: { $image: { url: 'https://cdn.example/wp1.jpg', alt: 'A café' } }
     });
@@ -1927,7 +1928,7 @@ describe('Sanity, Strapi and WordPress sources', () => {
     expect(reply.records[1]).toMatchObject({
       externalId: '20',
       draft: true,
-      author: 'Ana',
+      authors: ['Ana'],
       featuredImage: { $image: { url: 'https://cdn.example/wp2.jpg' } }
     });
     expect(api.seen.every((r) => r.url.searchParams.get('_embed') === '1')).toBe(true);
@@ -2294,7 +2295,8 @@ describe('a Ghost source (#5361)', () => {
       title: 'Post 1',
       slug: 'post-1',
       publishedAt: '2026-04-01',
-      author: 'Ana Ruiz',
+      // Every author, in Ghost's order: its primary author is only the first it lists (#6184).
+      authors: ['Ben Okafor', 'Ana Ruiz'],
       excerpt: 'Part 1 in short',
       featuredImage: { $image: { url: 'https://blog.example/content/images/p1.jpg', alt: 'Picture 1' } }
     });
@@ -2332,6 +2334,30 @@ describe('a Ghost source (#5361)', () => {
     expect(view).not.toHaveProperty('primaryTag');
     expect(ghostView(ghostPost(1))).toMatchObject({ author: 'Ana Ruiz', primaryTag: 'Travel' });
     expect(ghostView({ id: 'x' })).toMatchObject({ id: 'x', title: '', content: '', tags: [], authors: [] });
+  });
+
+  it('credits every author in Ghost’s order by default, the primary author alone when mapped so, and refuses a byline it cannot read (#6184)', async () => {
+    const answer = (post: Record<string, unknown>) => (_req: unknown, res: ServerResponse) =>
+      send(res, { posts: [ghostPost(1, post)], meta: meta(1, 1, 1) });
+    const read = async (post: Record<string, unknown>, mapping?: SourceMapping) => {
+      const api = await server(answer(post));
+      return run({ adapter: 'ghost', config: ghostConfig(api.origin), secrets: { 'ghost-key': SECRET }, ...(mapping ? { mapping } : {}) });
+    };
+    const authorsOf = (r: SyncReply) => (r.ok ? r.records[0].authors : r);
+    const two = { primary_author: { name: 'Kamal Bose' }, authors: [{ name: 'Kamal Bose' }, { name: 'Chloé Rive' }] };
+    expect(authorsOf(await read(two))).toEqual(['Kamal Bose', 'Chloé Rive']);
+    // The single name, for an editor who wants it.
+    expect(authorsOf(await read(two, { author: 'author' }))).toEqual(['Kamal Bose']);
+    // No one credited is a byline cleared; a site that sends no list credits its primary author.
+    expect(authorsOf(await read({ primary_author: null, authors: [] }))).toBeUndefined();
+    expect(authorsOf(await read({ primary_author: { name: 'Kamal Bose' }, authors: undefined }))).toEqual(['Kamal Bose']);
+    // An author Ghost sent with no name, or a list that is no list, is refused: never a byline cleared or cut short.
+    for (const authors of [[{ name: 'Kamal Bose' }, { name: 42 }], [{ name: 'Kamal Bose' }, null], { name: 'Kamal Bose' }])
+      expect(await read({ authors }), JSON.stringify(authors)).toMatchObject({
+        ok: false,
+        code: 'invalid',
+        detail: expect.stringMatching(/record 1’s author at authors is not a name or a list of names/)
+      });
   });
 
   it('reads its pages instead of its posts when the settings choose them', async () => {

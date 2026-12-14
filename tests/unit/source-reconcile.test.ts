@@ -109,7 +109,7 @@ describe('planning a sync', () => {
   });
 
   it('updates a changed record in place, leaves an unchanged one as it is, and clears what a record no longer says', () => {
-    const first = sync(project(), [rec('1', { author: 'Ana', excerpt: 'Hello' }), rec('2')]).next;
+    const first = sync(project(), [rec('1', { authors: ['Ana'], excerpt: 'Hello' }), rec('2')]).next;
     const ids = Object.keys(first.collections.team.entries).sort();
     const { plan, next } = sync(first, [rec('1', { title: 'Person One' }), rec('2')], LATER);
     expect(plan).toMatchObject({ attach: false, creates: [], unchanged: 1, unpublish: [], remove: [] });
@@ -139,12 +139,12 @@ describe('planning a sync', () => {
     const s = applyOperations(project(), [{ type: 'author.create', authorId: 'au_ana12345', name: 'Ana Ruiz' }]).state;
     const directory = structuredClone(s.authors);
     const id1 = syncedEntryId('people', '1', () => false);
-    const first = sync(s, [rec('1', { author: '  Ana   Ruiz ' }), rec('2', { author: 'Smith, Jane' })]).next;
+    const first = sync(s, [rec('1', { authors: ['  Ana   Ruiz '] }), rec('2', { authors: ['Smith, Jane'] })]).next;
     expect(first.collections.team.entries[id1].authors).toEqual([{ credit: 'Ana Ruiz' }]);
     expect(first.collections.team.entries[syncedEntryId('people', '2', () => false)].authors).toEqual([{ credit: 'Smith, Jane' }]);
     expect(first.authors).toEqual(directory);
     // Synced again, the same records change nothing, and their hashes are those the entries keep.
-    const again = [rec('1', { author: '  Ana   Ruiz ' }), rec('2', { author: 'Smith, Jane' })];
+    const again = [rec('1', { authors: ['  Ana   Ruiz '] }), rec('2', { authors: ['Smith, Jane'] })];
     expect(planIsEmpty(planSourceSync(first, first.sources!.people, again, LATER))).toBe(true);
     expect(knownHashes(first, first.sources!.people)).toEqual({ '1': recordHash(again[0]), '2': recordHash(again[1]) });
     // A byline crediting the site's author (a hand edit: a synced entry is the source's) goes back to the source's
@@ -152,10 +152,47 @@ describe('planning a sync', () => {
     const linked = structuredClone(first);
     linked.collections.team.entries[id1].authors = [{ authorId: 'au_ana12345' }];
     // Its author alone changed at the source is a change to sync.
-    const { plan, next: changed } = sync(linked, [rec('1', { author: ' Ana Ruiz' }), again[1]], LATER);
+    const { plan, next: changed } = sync(linked, [rec('1', { authors: [' Ana Ruiz'] }), again[1]], LATER);
     expect(plan.updates.map((u) => u.record.externalId)).toEqual(['1']);
     expect(changed.collections.team.entries[id1].authors).toEqual([{ credit: 'Ana Ruiz' }]);
     expect(changed.authors).toEqual(directory);
+  });
+
+  it('credits every author a record names, in its order, through a repeat, a new order, a removal, a clear and a detach (#6184)', () => {
+    const id1 = syncedEntryId('people', '1', () => false);
+    const id2 = syncedEntryId('people', '2', () => false);
+    const credits = (s: ProjectState, id = id1) => s.collections.team.entries[id].authors;
+    const both = [rec('1', { authors: ['Kamal Bose', 'Chloé Rive'] }), rec('2', { authors: ['Chloé Rive'] })];
+    const first = sync(project(), both).next;
+    expect(credits(first)).toEqual([{ credit: 'Kamal Bose' }, { credit: 'Chloé Rive' }]);
+    expect(credits(first, id2)).toEqual([{ credit: 'Chloé Rive' }]);
+    expect(validateState(first).filter((d) => d.severity === 'error')).toEqual([]);
+    // The same bylines again change nothing.
+    expect(planIsEmpty(planSourceSync(first, first.sources!.people, structuredClone(both), LATER))).toBe(true);
+    // The same people in another order are a change, made to the same entry.
+    const swapped = sync(first, [rec('1', { authors: ['Chloé Rive', 'Kamal Bose'] }), both[1]], LATER);
+    expect(swapped.plan.updates.map((u) => u.record.externalId)).toEqual(['1']);
+    expect(swapped.plan.unchanged).toBe(1);
+    expect(credits(swapped.next)).toEqual([{ credit: 'Chloé Rive' }, { credit: 'Kamal Bose' }]);
+    // A co-author the source no longer credits is no longer credited; the other stays.
+    const removed = sync(swapped.next, [rec('1', { authors: ['Kamal Bose'] }), both[1]], LATER).next;
+    expect(credits(removed)).toEqual([{ credit: 'Kamal Bose' }]);
+    // A record that credits no one clears the byline, as the source says.
+    const cleared = sync(removed, [rec('1'), both[1]], LATER).next;
+    expect(credits(cleared)).toBeUndefined();
+    expect(credits(cleared, id2)).toEqual([{ credit: 'Chloé Rive' }]);
+    // Detached, the entries keep their bylines, and are the author's to change.
+    const synced = sync(cleared, both, LATER).next;
+    const detached = applyOperations(synced, [
+      { type: 'collection.update', collectionId: 'team', sourceId: null }
+    ] as EditOperation[]).state;
+    expect(detached.collections.team.settings.sourceId).toBeUndefined();
+    expect(credits(detached)).toEqual([{ credit: 'Kamal Bose' }, { credit: 'Chloé Rive' }]);
+    expect(detached.collections.team.entries[id1].source).toBeUndefined();
+    const edited = applyOperations(detached, [
+      { type: 'entry.update', collectionId: 'team', entryId: id1, authors: [{ credit: 'Chloé Rive' }, { credit: 'Kamal Bose' }] }
+    ] as EditOperation[]).state;
+    expect(credits(edited)).toEqual([{ credit: 'Chloé Rive' }, { credit: 'Kamal Bose' }]);
   });
 
   it('gives a field or cell that must have a picture its default for one left out, and a row with none goes without it (#5636)', () => {

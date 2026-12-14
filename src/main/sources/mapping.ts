@@ -10,6 +10,7 @@ import { blockedStep, ITEM_PATH, pathSteps, readItemPath, readPath, type Blocked
 import { isListMapping } from '@shared/sources';
 import { termNameKey } from '@shared/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { creditKey, MAX_ENTRY_AUTHORS } from '@shared/authors';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import {
   contentfulRichText,
@@ -725,6 +726,35 @@ function listRows(item: unknown, field: string, m: SourceListMapping, kind: List
 }
 
 /**
+ * A record's byline as a mapping reads it (#6184): one name, or a list of names in the source's order (Ghost's
+ * `authors`). Nothing there, a blank name or an empty list credits no one, as the source says. Anything else (a number,
+ * an object, a list holding something other than a name) is said, never read as no one: a sync would clear every
+ * entry's byline over a mapping that cannot read it. Each name is one line cut to a credit's limit, and a name given
+ * twice (as creditKey compares them) is credited once, where it first comes.
+ */
+function bylineOf(v: unknown, where: string, path: string): string[] | undefined {
+  if (v === undefined || v === null) return undefined;
+  const listed = Array.isArray(v);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const n of listed ? (v as unknown[]) : [v]) {
+    // A blank name alone is no one; a blank among names is no name.
+    if (typeof n !== 'string' || (listed && !n.trim()))
+      throw new MappingError(`${where}’s author at ${path.slice(0, 60)} is not a name or a list of names`);
+    if (!n.trim()) continue;
+    const name = oneLine(n, TEXT_LIMITS.entryCredit);
+    if (seen.has(creditKey(name))) continue;
+    seen.add(creditKey(name));
+    out.push(name);
+  }
+  if (out.length > MAX_ENTRY_AUTHORS)
+    throw new MappingError(
+      `${where}’s author at ${path.slice(0, 60)} names more than ${MAX_ENTRY_AUTHORS} people, the most an entry credits`
+    );
+  return out.length ? out : undefined;
+}
+
+/**
  * A record as an entry: each detail read where the mapping says, else where the kind of source reads it. `fields` are
  * the collection's custom fields: a value the mapping reads for a field the collection lacks is refused, so a typo is
  * said instead of dropped. `read` is where the record's formatted text was shown, for its relative links, and counts
@@ -773,8 +803,8 @@ export function mapRecord(
   // Anything that says draft, in any of the ways a source writes true, keeps it a draft.
   if (draft !== undefined && draft !== null)
     r.draft = draft === true || draft === 1 || (typeof draft === 'string' && /^(true|1|yes|draft)$/i.test(draft.trim()));
-  const author = text(at('author'));
-  if (author?.trim()) r.author = oneLine(author, 80);
+  const authors = bylineOf(at('author'), where, mapping.author ?? '');
+  if (authors) r.authors = authors;
   const excerpt = text(at('excerpt'));
   if (excerpt?.trim()) r.excerpt = oneLine(excerpt, 320);
   const found = at('featuredImageUrl');
@@ -891,6 +921,8 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return r;
   const o = { ...(r as Record<string, unknown>) };
   if (typeof o.externalId === 'number') o.externalId = String(o.externalId);
+  // No names is no byline, as leaving it out says (#6184).
+  if (Array.isArray(o.authors) && !o.authors.length) delete o.authors;
   // A Contentful asset given whole (#5661) is its picture, or, unpublished, one the sync leaves out and names.
   const pictureOf = (v: unknown) => typeof v === 'string' || isImageRef(v) || isContentfulAsset(v);
   // An asset whose address is no picture's on the web is kept as it was given, and refused as it always was.

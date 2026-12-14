@@ -5,7 +5,6 @@
  * is left alone, its file untouched. An entry whose record the source no longer has is drafted (saved links to it keep
  * their target in the project; the website leaves the draft out), deleted, or kept, as the source says.
  */
-import { writtenCredits } from '@shared/authors';
 import { createHash } from 'node:crypto';
 import type { Collection, EntrySource, ProjectState, PropSchema, SourceDoc } from '@shared/types';
 import { isEmptyPropValue } from '@shared/required';
@@ -357,8 +356,8 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
       ...(r.publishedAt !== undefined ? { publishedAt: r.publishedAt } : {}),
       updatedAt: r.updatedAt ?? null,
       draft: r.draft === true,
-      // The record's author as one name written out (#4327): the source decides its synced entries' bylines.
-      authors: writtenCredits(r.author),
+      // The record's byline as names written out, in its order (#4327, #6184): the source decides its synced entries'.
+      authors: r.authors?.length ? r.authors.map((name) => ({ credit: name.replace(/\s+/g, ' ').trim() })) : null,
       excerpt: r.excerpt ?? null,
       featuredImage: featured,
       // The record's own words for its picture, from the record and never the picture's (two records may show one file
