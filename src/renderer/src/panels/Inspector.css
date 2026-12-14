@@ -357,7 +357,6 @@
     margin: 0;
     background: transparent;
     appearance: none;
-    cursor: pointer;
     --fill: calc((var(--at) - var(--min)) / (var(--max) - var(--min)) * 100%);
   }
   .insp-motion-range::-webkit-slider-runnable-track {
@@ -419,7 +418,6 @@
     position: relative;
     height: 28px;
     touch-action: none;
-    cursor: pointer;
   }
   .insp-range.still .insp-range-track {
     cursor: default;
