@@ -1,10 +1,12 @@
 @layer components {
-  /* Reviewing a saved version: its name under its glyph, when it was saved, then what restoring it changes. */
+  /* A saved version, its pages or its review: its name under its glyph and when it was saved, in one band with what
+     the step needs beside it (#5730), then the step itself. Laid out by the room it has, not the window's. */
   .history-scroll.version-review {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding-top: 18px;
+    gap: 12px;
+    padding-top: 16px;
+    container-type: inline-size;
   }
   .version-review > * {
     margin: 0;
@@ -13,12 +15,54 @@
   .version-review > p {
     overflow-wrap: anywhere;
   }
+  /* Two lines, each pairing what belongs together: the name across from the page shown, when it was saved across
+     from where that page is and how wide. Stacked where the dialog is narrow. */
+  .version-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'name controls'
+      'when facts';
+    /* The same lines in both steps, with or without the page's controls, so the name never moves between them. */
+    grid-template-rows: minmax(30px, auto) minmax(20px, auto);
+    align-items: center;
+    gap: 4px 24px;
+  }
+  .version-head > h3 {
+    grid-area: name;
+  }
+  .version-head > .version-review-when {
+    grid-area: when;
+  }
+  .version-head-controls {
+    grid-area: controls;
+    justify-self: end;
+    min-width: 0;
+  }
+  .version-head-facts {
+    grid-area: facts;
+    justify-self: end;
+    min-width: 0;
+  }
+  @container (max-width: 640px) {
+    .version-head {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      grid-template-areas: 'name' 'when' 'controls' 'facts';
+    }
+    .version-head-controls,
+    .version-head-facts {
+      justify-self: start;
+    }
+  }
   .version-review h3 {
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    font-size: 14px;
+    margin: 0;
+    font-size: 15px;
     font-weight: 600;
+    line-height: 1.35;
     overflow-wrap: anywhere;
     outline-offset: 2px;
   }
@@ -30,38 +74,128 @@
     width: 14px;
     height: 14px;
     flex: none;
-    margin-top: 3px;
+    margin-top: 4px;
     color: var(--text-3);
   }
   .version-review-when {
-    margin-top: -6px !important;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0;
     padding-inline-start: 22px;
     font-size: 12px;
   }
-  .version-review-lead {
-    margin-top: 6px !important;
-    font-weight: 500;
+  /* What restoring the whole version changes (#5730): each kind of change a row, its word and count first, every
+     thing it names beneath, in the panel face History uses for a review, so it is read before any button. */
+  .version-scope {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
-  /* What restoring changes, set apart in the panel face History uses for an AI turn's review, so it is read first. */
-  .version-review .storage-steps {
+  .version-scope h4,
+  .version-items h4 {
     margin: 0;
-    padding-block: 10px;
-    padding-inline: 30px 14px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .version-scope-rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--panel-2);
+  }
+  .version-scope-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 14px 12px;
+  }
+  .version-scope-row + .version-scope-row {
+    border-top: 1px solid var(--border);
+  }
+  .version-scope-what {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .version-scope-count {
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Each name whole, laid apart by spacing: titles hold commas of their own, and may be written right to left. */
+  .version-scope-names {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .version-scope-names li {
+    max-width: 100%;
+    padding: 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    font-size: 12px;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  /* Site-wide changes name no one thing to count: a label of their own, then one line each. */
+  .version-scope-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .version-scope-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+  /* The review's scope, and beside it, where the room allows, what goes back one at a time. */
+  .version-review-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 18px 28px;
+  }
+  .version-review-main {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .version-review-main > p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  /* What a column's actions do, a step below the headings over them. */
+  .version-review-main > p.muted,
+  .version-items > p.muted {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .version-review-body:not(.with-items) {
+    max-width: 760px;
+  }
+  @container (min-width: 760px) {
+    .version-review-body.with-items {
+      grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
+    }
   }
   /* The items of a review that go back one at a time (#4619): what each is and where, then its own Restore. */
   .version-review .version-items {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    margin-top: 6px;
-  }
-  .version-items h4 {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 600;
   }
   .version-items p {
     margin: 0;
@@ -115,41 +249,40 @@
     gap: 8px;
     color: var(--text-2);
   }
-  /* Looking at a saved version's pages (#4062): the dialog grows while its tab shows them, and the page takes the room
-     left under the heading, the note and the page picker. The frame scrolls the page itself. */
-  .modal:has(.history-panel:not([hidden]) .version-view) {
-    width: min(1120px, calc(100vw - 48px));
-    height: min(900px, max(240px, calc(94vh - max(32px, var(--toast-band, 0px)))));
+  /* A saved version's pages and its review (#4062, #5730): the dialog grows while either is shown, to the same size for
+     both, so going from looking to deciding keeps its place. A desktop page gets the room to show at full size where
+     the window allows; a phone or tablet page the narrower one, so it isn't lost in pasteboard. */
+  .modal:has(.history-panel:not([hidden]) :is(.version-view, .version-review)) {
+    width: min(940px, calc(100vw - 48px));
+    /* As tall as a dialog may be (primitives.css .modal), so a page in a small window keeps every pixel it can. */
+    height: min(900px, max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px)))));
+  }
+  .modal:has(.history-panel:not([hidden]) :is(.version-view, .version-review)[data-span='wide']) {
+    width: min(1380px, calc(100vw - 48px));
   }
   .history-scroll.version-view {
     padding-bottom: 14px;
-  }
-  .version-view-note {
-    flex: none;
-  }
-  .version-view-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 12px;
   }
   .version-view-page {
     display: flex;
     align-items: center;
     gap: 8px;
-    flex: 1 1 260px;
     min-width: 0;
     font-weight: 500;
   }
   .version-view-page .select {
-    flex: 1;
+    width: clamp(180px, 24cqi, 300px);
     min-width: 0;
-    max-width: 440px;
   }
-  .version-view-count {
+  .version-view-facts {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
+  .version-view-badge {
+    flex: none;
+  }
+  /* The page on a pasteboard, drawn as the canvas draws one (Canvas.css .canvas, .frame-box): the dotted board, and
+     the page centred on it with its ring and shadow, running off the bottom edge where it scrolls on. */
   .version-view-frame {
     position: relative;
     flex: 1 1 auto;
@@ -157,9 +290,23 @@
     overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--r-md);
-    background: var(--panel-2);
+    background-color: var(--canvas);
+    background-image: radial-gradient(var(--canvas-dots) 1px, transparent 1px);
+    background-size: 16px 16px;
   }
-  .version-view-frame iframe {
+  .version-view-sheet {
+    position: absolute;
+    top: 16px; /* SavedVersionView BOARD_TOP */
+    left: 50%; /* physical: centred, and scaled from its top left */
+    transform: translateX(-50%);
+    overflow: hidden;
+    border-radius: 6px 6px 0 0;
+    background: #fff;
+    box-shadow:
+      0 0 0 1px var(--page-ring),
+      var(--shadow-md);
+  }
+  .version-view-sheet iframe {
     position: absolute;
     top: 0;
     left: 0; /* physical: scaled from the top left */

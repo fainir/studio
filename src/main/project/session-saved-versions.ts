@@ -1585,10 +1585,13 @@ function pageItem(session: SavedVersionsHost, saved: ProjectState, path: string,
   // Only its translation review differs (records of its other versions now, which a restore keeps): nothing to put back.
   if (now && reviewOnlyChange(now, page)) return null;
   const text = session.docs.get(path);
+  const title = page.title?.trim() || 'Untitled page';
+  const titleNow = now?.title?.trim();
   return {
     kind: 'page',
     path,
-    title: page.title?.trim() || 'Untitled page',
+    title,
+    ...(titleNow && titleNow !== title ? { titleNow } : {}),
     detail: page.route,
     status: now ? 'changed' : 'back',
     current: text === undefined ? null : sha(text),
@@ -1612,10 +1615,13 @@ function entryItem(
   const now = col && Object.hasOwn(col.entries, entryId) ? col.entries[entryId] : undefined;
   const text = session.docs.get(path);
   const name = (col ?? was).settings.name?.trim() || collectionId;
+  const title = entry.title?.trim() || 'Untitled entry';
+  const titleNow = now?.title?.trim();
   return {
     kind: 'entry',
     path,
-    title: entry.title?.trim() || 'Untitled entry',
+    title,
+    ...(titleNow && titleNow !== title ? { titleNow } : {}),
     detail: name,
     status: now ? 'changed' : 'back',
     current: text === undefined ? null : sha(text),

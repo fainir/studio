@@ -33,7 +33,7 @@ export function twinsOf(list: SavedVersionInfo[], locale?: string): Map<string, 
   return out;
 }
 
-export { describeReview, fileName, othersOnly, restoredNotice } from '@shared/version-review';
+export { describeReview, fileName, othersOnly, restoredNotice, reviewScope, type ScopeGroup } from '@shared/version-review';
 
 /** Which saved versions the list shows: all of them, those the author named (not saved by the app), pinned ones, or the app's own. */
 export type VersionFilter = 'all' | 'named' | 'pinned' | 'auto';

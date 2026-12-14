@@ -75,6 +75,9 @@
     --bg: #ebeff4;
     --canvas: #e4e8ed;
     --canvas-dots: rgb(28 39 66 / 0.07);
+    /* A page's edge where it sits on the pasteboard (the canvas's frame, a saved version's page): the border here; in
+       dark, a faint light ring, so a dark page section never loses its edge. */
+    --page-ring: var(--border);
     /* The rails recede a step from their panels. The toolbar and status bar frame the workspace. */
     --rail-bg: var(--panel-2);
     --bar-bg: var(--raised);
@@ -213,6 +216,7 @@
     --bg: #111621;
     --canvas: #0f1013;
     --canvas-dots: rgb(255 255 255 / 0.05);
+    --page-ring: rgb(255 255 255 / 0.14);
     --rail-bg: var(--bg);
     --bar-bg: var(--panel-2);
     --panel: #191f2e;
