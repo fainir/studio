@@ -14,7 +14,7 @@ import { GenerationCache } from '@generator/cache';
 import { RSS_PATH } from '@generator/rss';
 import { publishedState } from '@engine/published-state';
 import { validateState } from '@pipeline/validate';
-import { instantMs } from '@shared/dates';
+import { instantMs, scheduledMoment } from '@shared/dates';
 import { validateOperation } from '@shared/ops';
 import { isDraftEntry, isScheduledEntry, scheduleClock } from '@shared/collections';
 import { inGenerationDay, nextScheduledTime } from '@shared/generation-day';
@@ -23,7 +23,9 @@ import { parseRedirectImport } from '@shared/redirect-import';
 import { planRedirectImport } from '@engine/redirect-import';
 import { cellText } from '../../src/renderer/src/lib/entry-table';
 import { entryListView } from '../../src/renderer/src/lib/entry-list';
-import { leaveOutDrafts } from '../../src/main/export';
+import { draftLinksStop, draftSourceNotes, leaveOutDrafts } from '../../src/main/export';
+import { linkableDue, linkableEntries, linkableLabel } from '../../src/renderer/src/lib/linkable-entries';
+import { publicationPlan } from '@generator/checks';
 import { websitePrint } from '../../src/main/later-edits';
 import { ProjectSession } from '../../src/main/project/session';
 import {
@@ -258,6 +260,96 @@ describe('the website around a scheduled time', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('a link to a scheduled entry', () => {
+  const when = scheduledMoment(AT, undefined);
+  const scheduled = `goes to ${TITLE} (/blog/kiln-opening-night/), scheduled for ${when}`;
+
+  /** The scheduled site with a link on its Home page to each of `entries`, the scheduled post alone by default. */
+  function linked(...entries: string[]): ProjectState {
+    const s = scheduledSite();
+    const home = s.site.homePageId;
+    (entries.length ? entries : ['en_kiln']).forEach((target, i) => {
+      s.pages[home].nodes[`n_link00${i}`] = {
+        id: `n_link00${i}`,
+        kind: 'link',
+        label: 'Read more',
+        appearance: 'primary',
+        link: { type: 'entry', target }
+      } as never;
+      s.pages[home].rootIds.push(`n_link00${i}`);
+    });
+    return s;
+  }
+
+  const health = (s: ProjectState) => validateState(s).filter((d) => d.code === 'LINK_TO_DRAFT');
+
+  it('is named as scheduled, with when the website takes it, never as a draft (#6021)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const s = linked();
+    const [found] = health(s);
+    expect(found.message).toContain(scheduled);
+    expect(found.message).toContain('Wait until then to export, or change the link.');
+    expect(found.message).not.toMatch(/draft|publish/i);
+    const stop = draftLinksStop(s)!;
+    expect(stop.message).toBe(
+      `A published page links to ${TITLE}, which is scheduled: the website leaves it out until ${when}. Change the link, or wait until then and export again.`
+    );
+    expect(stop.warnings).toEqual([expect.stringContaining(scheduled)]);
+    expect(draftSourceNotes(s).join(' ')).toContain('export again after the scheduled times');
+    // A second link to it names the one entry and its one time.
+    expect(draftLinksStop(linked('en_kiln', 'en_kiln'))!.message).toBe(
+      `2 links on published pages go to ${TITLE}, which is scheduled: the website leaves it out until ${when}. Change the links, or wait until then and export again.`
+    );
+  });
+
+  it('names a draft apart from it, though the draft has a time too', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(BEFORE);
+    const later = new Date(AFTER + 60_000).toISOString();
+    const s = run(
+      linked('en_kiln', 'en_later', 'en_glaze'),
+      create('en_later', 'Later night', { publishAt: later }),
+      create('en_glaze', 'Glaze notes', { draft: true, publishAt: later })
+    );
+    const messages = health(s).map((d) => d.message);
+    expect(messages).toHaveLength(3);
+    expect(messages[2]).toContain('a draft the website leaves out');
+    expect(messages[2]).not.toContain('scheduled');
+    expect(draftLinksStop(s)!.message).toBe(
+      `3 links on published pages go to drafts and scheduled entries, which the website leaves out. Change the links, or publish the drafts and wait until ${scheduledMoment(later, undefined)}, when the last scheduled entry is due, then export again.`
+    );
+    const bothScheduled = run(s, update('en_glaze', { draft: false }));
+    expect(draftLinksStop(bothScheduled)!.message).toBe(
+      `3 links on published pages go to scheduled entries, which the website leaves out until ${scheduledMoment(later, undefined)}, when the last is due. Change the links, or wait until then and export again.`
+    );
+  });
+
+  it('stops nothing once its time has come', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TIME);
+    const s = linked();
+    expect(publicationPlan(s).draftLinks).toEqual([]);
+    expect(health(s)).toEqual([]);
+    expect(draftLinksStop(s)).toBeNull();
+  });
+
+  it('is marked where an entry is chosen, apart from a draft, until its time', () => {
+    const s = run(scheduledSite(), create('en_glaze', 'Glaze notes', { draft: true }));
+    const label = (id: string, at: number) =>
+      linkableLabel(
+        linkableEntries(s).find((e) => e.id === id)!,
+        at
+      );
+    expect(label('en_kiln', BEFORE)).toMatch(new RegExp(`^Scheduled: ${TITLE} `));
+    expect(label('en_kiln', AFTER)).toMatch(new RegExp(`^${TITLE} `));
+    expect(label('en_glaze', AFTER)).toMatch(/^Draft: Glaze notes /);
+    const kiln = linkableEntries(s).find((e) => e.id === 'en_kiln')!;
+    expect(linkableDue(kiln, undefined, BEFORE)).toContain(`leaves it out until ${when}`);
+    expect(linkableDue(kiln, undefined, AFTER)).toBeUndefined();
   });
 });
 

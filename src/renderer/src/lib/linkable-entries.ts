@@ -1,5 +1,6 @@
 import type { ProjectState } from '@shared/types';
-import { entryPickerLabel, entryTitleCounts, hasDetailPages, orderedEntries } from '@shared/collections';
+import { scheduledMoment } from '@shared/dates';
+import { entryPickerLabel, entryTitleCounts, hasDetailPages, isScheduledEntry, orderedEntries } from '@shared/collections';
 
 /** An entry a link can go to, named as the pickers list it. */
 export interface LinkableEntry {
@@ -7,6 +8,25 @@ export interface LinkableEntry {
   title: string;
   collectionId: string;
   collection: string;
+  /** The entry's own, so its standing is read when it is listed. */
+  draft: boolean;
+  publishAt?: string;
+}
+
+/**
+ * A listed entry's option: one the website leaves out says so first, a draft apart from a scheduled entry (#6021), so a
+ * narrow picker that clips the title never hides it. `now` moves a scheduled entry on to the website at its time.
+ */
+export function linkableLabel(e: LinkableEntry, now?: number): string {
+  if (isScheduledEntry(e, now)) return `Scheduled: ${e.title}`;
+  return e.draft !== false ? `Draft: ${e.title}` : e.title;
+}
+
+/** What a chosen scheduled entry's field says (#6021): when the website takes it, and what a link to it does till then. */
+export function linkableDue(e: LinkableEntry, language: string | undefined, now?: number): string | undefined {
+  return isScheduledEntry(e, now)
+    ? `The website leaves it out until ${scheduledMoment(e.publishAt, language)}. While anything published links to it, the website export stops: wait until then, or change the link.`
+    : undefined;
 }
 
 /**
@@ -33,7 +53,9 @@ function listed(collections: ProjectState['collections']): LinkableEntry[] {
         id: e.id,
         title: entryPickerLabel(collection, e, titles),
         collectionId: id,
-        collection: collection.settings.name
+        collection: collection.settings.name,
+        draft: e.draft,
+        ...(e.publishAt !== undefined ? { publishAt: e.publishAt } : {})
       }));
     });
   cache.set(collections, out);

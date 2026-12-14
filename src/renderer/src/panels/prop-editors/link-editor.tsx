@@ -20,7 +20,8 @@ import { listedInFeed, RSS_HREF } from '@shared/rss-files';
 import { siteFeedGap } from '@generator/rss';
 import { linkIndexes, linkTerms } from '../../lib/link-indexes';
 import { archiveAuthorName, linkShown } from '@shared/archives';
-import { linkableEntries } from '../../lib/linkable-entries';
+import { linkableDue, linkableEntries, linkableLabel } from '../../lib/linkable-entries';
+import { useScheduleTick } from '../../lib/schedule-tick';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { isLibraryDocument, isLinkedFile, documentDetails } from '../../lib/documents';
 import { CountsLinks, DraftStops } from './shared';
@@ -165,6 +166,8 @@ export function LinkEditor({
   // a feed link still waits for before it goes anywhere.
   const anyFeed = useMemo(() => Object.values(state.collections ?? {}).some((c) => listedInFeed(c?.settings)), [state.collections]);
   const feedGap = useMemo(() => (type === 'feed' && !pending ? siteFeedGap(state) : null), [state, type, pending]);
+  // A scheduled entry is marked until its time (#6021), and no longer once that has come.
+  useScheduleTick();
   const lastEntry = useRef<string | null>(null);
   if (v.type === 'entry' && linkable.some((e) => e.id === v.target)) lastEntry.current = v.target;
   const pickType = (t: LinkValue['type']) => {
@@ -263,7 +266,10 @@ export function LinkEditor({
   const destMissing = !pending && v.type === 'collection' && !indexes.some((x) => x.id === v.target);
   // An entry link whose entry is gone, or has no page of its own any more.
   const linkedEntry = v.type === 'entry' ? findEntry(state, v.target) : undefined;
-  const entryMissing = !pending && v.type === 'entry' && !linkable.some((e) => e.id === v.target);
+  const chosenLinkable = !pending && v.type === 'entry' ? linkable.find((e) => e.id === v.target) : undefined;
+  const entryMissing = !pending && v.type === 'entry' && !chosenLinkable;
+  const entryDue = chosenLinkable && linkableDue(chosenLinkable, state.site.language);
+  const dueId = `${pendingId}-due`;
   // A section the newly chosen page doesn't have was let go: said once, quietly, while the link still opens that page's top.
   const droppedNote =
     dropped.current &&
@@ -364,7 +370,7 @@ export function LinkEditor({
                   value={!pending && linkable.some((e) => e.id === v.target) ? v.target : ''}
                   aria-label={named('Entry')}
                   aria-invalid={entryMissing || undefined}
-                  aria-describedby={entryMissing ? missingId : still ? pendingId : undefined}
+                  aria-describedby={entryMissing ? missingId : still ? pendingId : entryDue ? dueId : undefined}
                   data-link-gone={entryMissing || undefined}
                   autoFocus={!!pending}
                   // Escape lets go of a kind of link still waiting for its entry: the saved link stays as it was.
@@ -394,7 +400,7 @@ export function LinkEditor({
                         .filter((e) => e.collectionId === c)
                         .map((e) => (
                           <option key={e.id} value={e.id}>
-                            {e.title}
+                            {linkableLabel(e)}
                           </option>
                         ))}
                     </optgroup>
@@ -560,6 +566,11 @@ export function LinkEditor({
                   {indexName(state, v.target)
                     ? `${indexName(state, v.target)} has no index on the website, so the link shows its words alone. Turn on its index, or choose another destination.`
                     : 'This collection is no longer in the project, so the link goes nowhere. Choose another destination.'}
+                </div>
+              )}
+              {type === 'entry' && entryDue && (
+                <div className="field-hint" id={dueId}>
+                  {entryDue}
                 </div>
               )}
               {entryMissing && (

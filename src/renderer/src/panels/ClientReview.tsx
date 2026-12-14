@@ -22,7 +22,8 @@ import {
   type ReviewWidth
 } from '@shared/review-edition';
 import { publishedState } from '@engine/published-state';
-import { draftTarget, publicationPlan, type DraftLink } from '@generator/checks';
+import { draftTarget, publicationPlan, scheduledTarget, type DraftLink } from '@generator/checks';
+import { useScheduleTick } from '../lib/schedule-tick';
 import { api, confirmDialog, getState, withdrawConfirm } from '../store';
 import { Facts, Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
@@ -206,7 +207,9 @@ export function ClientReview({
   };
   const draftsKey = JSON.stringify(pickedDrafts);
   // The review is built as the website is, with the chosen drafts published: a link to a draft left out stops it.
-  const draftLink = useMemo(() => linkToDraft(state, pickedDrafts), [state, draftsKey]);
+  // Again once a scheduled entry's time comes (#5504): a link to it stops the build no longer.
+  const scheduleTick = useScheduleTick();
+  const draftLink = useMemo(() => linkToDraft(state, pickedDrafts), [state, draftsKey, scheduleTick]);
   const hintId = useId();
   const widths = chosenWidths(widthsTicked, customWidth);
   const widthsError = 'error' in widths ? widths.error : null;
@@ -560,7 +563,7 @@ export function ClientReview({
                   'Check the widths above.'
                 ) : draftLink ? (
                   linkedChoosable ? (
-                    `The website links to ${linked}, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.`
+                    `The website links to ${linked}, ${scheduledTarget(state, draftLink) ? 'a scheduled entry' : 'a draft'} this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.`
                   ) : (
                     `The website links to ${linked}, a draft a review cannot show. Change the link or publish it to capture. Earlier editions can still be saved.`
                   )

@@ -68,7 +68,7 @@ import {
   websiteShellMarks
 } from '@engine/tree';
 import { englishLanguageName, shellLanguages, shellMarkFor } from '@shared/shell-languages';
-import { isCalendarDate } from '@shared/dates';
+import { instantMs, isCalendarDate, scheduledMoment } from '@shared/dates';
 import type { Diagnostic, ExportNote } from '@shared/api';
 import { pageAlternates } from './route-languages';
 import { hasFeedEntries } from '@shared/rss-files';
@@ -5545,7 +5545,38 @@ export function describeDraftLink(state: ProjectState, l: DraftLink): string {
   const where = node && node.kind === 'instance' ? `${displayName(state, node)} on ${place}` : place;
   const draft = draftTarget(state, l);
   const to = draft ? `${draft.title} (${draft.route}${l.anchor ? `#${l.anchor}` : ''})` : 'a draft page';
-  return `${where}: ${l.label ? `“${l.label}”` : l.inText ? 'a link in the text' : 'a link'} goes to ${to}`;
+  const waiting = scheduledTarget(state, l);
+  const due = waiting ? `, scheduled for ${scheduledMoment(waiting.publishAt, state.site.language)}` : '';
+  return `${where}: ${l.label ? `“${l.label}”` : l.inText ? 'a link in the text' : 'a link'} goes to ${to}${due}`;
+}
+
+/**
+ * The entry a link the website leaves out goes to when it is scheduled (#5504) and not a draft (#6021): it waits only
+ * for its time. Read from the entry alone, as the link was found at the moment its time had not come.
+ */
+export function scheduledTarget(state: ProjectState, l: Pick<DraftLink, 'entryId'>): EntryDoc | undefined {
+  const entry = l.entryId !== undefined ? findEntry(state, l.entryId)?.entry : undefined;
+  return entry?.draft === false && entry.publishAt !== undefined ? entry : undefined;
+}
+
+/**
+ * What the links the website leaves out wait for: how many of the pages and entries they go to are drafts, how many are
+ * scheduled entries, and when the last of those is due ('' with none).
+ */
+export function withheldTargets(
+  state: ProjectState,
+  links: Array<Pick<DraftLink, 'pageId' | 'entryId'>>
+): { drafts: number; scheduled: number; until: string } {
+  const drafts = new Set<string>();
+  const scheduled = new Map<string, string>();
+  for (const l of links) {
+    const waiting = scheduledTarget(state, l);
+    if (waiting) scheduled.set(waiting.id, waiting.publishAt!);
+    else drafts.add(l.pageId ?? `entry:${l.entryId}`);
+  }
+  // A stored time that names no moment never arrives, so it is the last.
+  const last = [...scheduled.values()].sort((a, b) => (instantMs(a) ?? Infinity) - (instantMs(b) ?? Infinity)).at(-1);
+  return { drafts: drafts.size, scheduled: scheduled.size, until: last ? scheduledMoment(last, state.site.language) : '' };
 }
 
 /** Whether a collection's stored layout shows one of its link or rich text fields, whose links are each entry's own. */

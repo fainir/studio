@@ -71,7 +71,7 @@ import {
 import { collectionLanguage, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
 import { languageName } from './VisitorText';
 import { formatCalendarDate, instantMs, isCalendarDate, todayDate } from '@shared/dates';
-import { useTickAt } from '../lib/schedule-tick';
+import { useScheduleTick, useTickAt } from '../lib/schedule-tick';
 import { linkRoutes } from '@shared/archives';
 import {
   AUTHOR_LINK_FOLDER,
@@ -89,7 +89,7 @@ import { formerPage, pageAtAddress } from '@shared/former-pages';
 import { isLinkedFile } from '../lib/documents';
 import { linkIndexes } from '../lib/link-indexes';
 import { withScheme } from '../lib/article-links';
-import { linkableEntries as linkablePosts } from '../lib/linkable-entries';
+import { linkableDue, linkableEntries as linkablePosts, linkableLabel } from '../lib/linkable-entries';
 import { relsFromAttribute } from '@shared/link-rel';
 import { newId } from '@shared/ids';
 import { normalizeRichText, withoutUnheldLinks } from '@engine/values';
@@ -4934,6 +4934,8 @@ function LinkDialog({
   const uid = useId();
   const form = useRef<HTMLDivElement>(null);
   const posts = linkablePosts(state, self);
+  // A scheduled entry is marked until its time (#6021).
+  useScheduleTick();
   // Entries by collection, the one being written in first, then by name: a title alone can belong to either.
   const groups = [...new Set(posts.map((p) => p.collectionId))]
     .sort((a, b) =>
@@ -4954,6 +4956,7 @@ function LinkDialog({
   const entry = posts.find((p) => p.id === dialog.entry);
   // A page a redesign left behind is said as such, under a choice still to make (dialog.lost).
   const pageGone = !dialog.lost && !!dialog.page && !Object.hasOwn(state.pages, dialog.page);
+  const due = entry && linkableDue(entry, state.site.language);
   // A kind with nothing to choose (no other entry, no index on the website) has no link to apply.
   const nothing = (dialog.to === 'post' && !posts.length) || (dialog.to === 'index' && !indexes.length);
   const mailOrPhone = dialog.to === 'url' && /^(mailto|tel):/i.test(dialog.url.trim());
@@ -5094,7 +5097,12 @@ function LinkDialog({
         )}
         {dialog.to === 'post' &&
           (posts.length ? (
-            <Field label="Entry" controlId={`${uid}-post`} error={err('dest')} hint={entry ? `In ${entry.collection}` : undefined}>
+            <Field
+              label="Entry"
+              controlId={`${uid}-post`}
+              error={err('dest')}
+              hint={entry ? (due ? `In ${entry.collection}. ${due}` : `In ${entry.collection}`) : undefined}
+            >
               <select
                 id={`${uid}-post`}
                 className="select"
@@ -5111,7 +5119,7 @@ function LinkDialog({
                   <optgroup key={g.id} label={g.name}>
                     {g.posts.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.title}
+                        {linkableLabel(p)}
                       </option>
                     ))}
                   </optgroup>

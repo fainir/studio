@@ -48,6 +48,7 @@ import { displayName, pageShell, shellFor, templateTrees } from '@engine/tree';
 import {
   describeDraftLink,
   draftTarget,
+  withheldTargets,
   emptySections,
   netlifyFormClashes,
   publicationIds,
@@ -2302,10 +2303,26 @@ export function draftLinksStop(state: ProjectState): { message: string; warnings
   // A draft collection entry is named as one; pages as they always were.
   const entries = draftLinks.some((l) => l.entryId !== undefined);
   const one = entries && draftLinks.every((l) => l.entryId !== undefined) ? 'the entry' : 'the page';
-  const message =
-    draftLinks.length === 1
-      ? `${draftLinks[0].owner.kind === 'entry' ? 'A published entry' : draftLinks[0].owner.kind === 'template' || draftLinks[0].owner.kind === 'archive' ? 'A collection layout' : 'A published page'} links to ${drafts[0]}, which is a draft and is left out of the website. Change the link or publish ${one}, then export again.`
-      : `${draftLinks.length} links on published pages go to ${drafts.length === 1 ? `${drafts[0]}, a draft` : 'drafts'} the website leaves out. Change the links or publish ${drafts.length === 1 ? one : entries ? 'those drafts' : 'those pages'}, then export again.`;
+  const from =
+    draftLinks[0].owner.kind === 'entry'
+      ? 'A published entry'
+      : draftLinks[0].owner.kind === 'template' || draftLinks[0].owner.kind === 'archive'
+        ? 'A collection layout'
+        : 'A published page';
+  // Scheduled entries (#6021) are waited for, not published.
+  const waiting = withheldTargets(state, draftLinks);
+  const onlyScheduled = waiting.scheduled > 0 && !waiting.drafts;
+  const to = draftLinks.length === 1 ? `${from} links to` : `${draftLinks.length} links on published pages go to`;
+  const links = draftLinks.length === 1 ? 'the link' : 'the links';
+  const message = onlyScheduled
+    ? waiting.scheduled === 1
+      ? `${to} ${drafts[0]}, which is scheduled: the website leaves it out until ${waiting.until}. Change ${links}, or wait until then and export again.`
+      : `${to} scheduled entries, which the website leaves out until ${waiting.until}, when the last is due. Change ${links}, or wait until then and export again.`
+    : waiting.scheduled
+      ? `${to} drafts and scheduled entries, which the website leaves out. Change ${links}, or publish the drafts and wait until ${waiting.until}, when the last scheduled entry is due, then export again.`
+      : draftLinks.length === 1
+        ? `${from} links to ${drafts[0]}, which is a draft and is left out of the website. Change the link or publish ${one}, then export again.`
+        : `${draftLinks.length} links on published pages go to ${drafts.length === 1 ? `${drafts[0]}, a draft` : 'drafts'} the website leaves out. Change the links or publish ${drafts.length === 1 ? one : entries ? 'those drafts' : 'those pages'}, then export again.`;
   return { message, warnings };
 }
 
@@ -2461,7 +2478,9 @@ export function draftSourceNotes(state: ProjectState): string[] {
   ];
   if (draftLinks.length)
     notes.push(
-      `These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`,
+      withheldTargets(state, draftLinks).scheduled
+        ? `These links on published pages go to drafts or scheduled entries, which the exported project's own build leaves out. Change them, publish the drafts, or export again after the scheduled times, before building it:`
+        : `These links on published pages go to drafts, which the exported project's own build leaves out. Change them or publish the drafts before building it:`,
       ...draftLinks.map((l) => describeDraftLink(state, l))
     );
   return notes;
