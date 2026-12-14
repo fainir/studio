@@ -317,7 +317,10 @@ interface NewsletterProviderBase {
   /** How to connect it, in plain words, and the sites those words name, each a link. */
   setup: string;
   links: readonly FormServiceLink[];
-  /** The hosts its addresses are on, a subdomain of one included: an address its settings make anywhere else is refused. */
+  /**
+   * The hosts its addresses are on, each exactly (`buttondown.com`), or any subdomain of one where written so
+   * (`*.list-manage.com`): an address its settings make anywhere else is refused.
+   */
   hosts: readonly string[];
   settings: readonly NewsletterSetting[];
 }
@@ -391,7 +394,8 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
     if (Object.hasOwn(FORM_SERVICES, p.id) || byId.has(p.id)) throw wrong('another service has the same ID');
     if (!['fetch', 'native-post', 'provider-form'].includes(p.mode)) throw wrong(`it sends in a way the forms don’t know (${p.mode})`);
     if (!p.label.trim() || !p.setup.trim()) throw wrong('it needs a label and setup words');
-    if (!p.hosts.length || p.hosts.some((h) => !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(h))) throw wrong('its hosts must be host names');
+    if (!p.hosts.length || p.hosts.some((h) => !/^(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(h)))
+      throw wrong('its hosts must be host names, or *. and a host name for its subdomains');
     for (const link of p.links) if (!isHttpsEndpoint(link.url)) throw wrong(`its link to ${link.name} must be an https:// address`);
     if (!p.settings.length) throw wrong('it needs a setting');
     for (const s of p.settings) {
@@ -406,6 +410,12 @@ export function newsletterRegistry(providers: readonly NewsletterProvider[]): Ne
     if (p.mode !== 'provider-form' && (!p.fields.email.trim() || p.fields.name?.trim() === ''))
       throw wrong('it needs the names it reads the email address and name under');
     byId.set(p.id, p);
+  }
+  // Fixed once checked: a setting renamed later would be read by the form but protected under its old name.
+  for (const p of providers) {
+    for (const part of [p.hosts, p.links, p.settings, ...p.links, ...p.settings, ...(p.mode === 'provider-form' ? [] : [p.fields])])
+      Object.freeze(part);
+    Object.freeze(p);
   }
   return Object.freeze({
     providers: Object.freeze([...providers]),
@@ -583,14 +593,21 @@ export type NewsletterSubmission =
 type NewsletterResolution =
   { status: 'connected'; submission: NewsletterSubmission } | { status: 'invalid'; prop?: string; message: string } | { status: 'unknown' };
 
-/** Whether an address is https:// on one of a provider's hosts, or a subdomain of one. */
-function onHosts(address: string, hosts: readonly string[]): boolean {
+/**
+ * An address on one of a provider's hosts (NewsletterProviderBase.hosts), written out in full as the browser reads it,
+ * or undefined: one that is not https://, carries a name or password, or is anywhere else. Written out, it can't be read
+ * against the site's own address on the page (`https:host/path` is a path of the site there).
+ */
+function onHosts(address: string, hosts: readonly string[]): string | undefined {
+  let url: URL;
   try {
-    const url = new URL(address);
-    return url.protocol === 'https:' && hosts.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`));
+    url = new URL(address);
   } catch {
-    return false;
+    return undefined;
   }
+  if (url.protocol !== 'https:' || url.username || url.password) return undefined;
+  const on = hosts.some((h) => (h.startsWith('*.') ? url.hostname.endsWith(h.slice(1)) : url.hostname === h));
+  return on ? url.href : undefined;
 }
 
 /** How a placed form (`props`, its own values) sends with the newsletter provider it has chosen, `provider`. */
@@ -621,12 +638,14 @@ function resolveNewsletter(
   const unresolved = { status: 'invalid', prop: provider.settings[0].prop, message: NEWSLETTER_WORDS.unresolved(provider.label) } as const;
   if (provider.mode === 'provider-form') {
     const form = provider.form(values);
-    return form && onHosts(form.url, provider.hosts)
-      ? { status: 'connected', submission: { provider: provider.id, mode: provider.mode, form, confirmsDelivery: false } }
+    const url = form && onHosts(form.url, provider.hosts);
+    return form && url
+      ? { status: 'connected', submission: { provider: provider.id, mode: provider.mode, form: { ...form, url }, confirmsDelivery: false } }
       : unresolved;
   }
-  const action = provider.action(values);
-  if (!action || !onHosts(action, provider.hosts)) return unresolved;
+  const made = provider.action(values);
+  const action = made && onHosts(made, provider.hosts);
+  if (!action) return unresolved;
   // The form's own fields go to the provider: its email address field (the first), and its name field where it takes one.
   const list = exported(def, props, 'fields');
   if (isBinding(list)) return { status: 'unknown' };
@@ -688,7 +707,8 @@ export function formConnected(
   if (newsletter) return resolveNewsletter(def, props, newsletter, registry).status === 'connected';
   if (typeof provider !== 'string' || !Object.hasOwn(FORM_SERVICES, provider)) return false;
   const prop = FORM_SERVICES[provider].prop;
-  return serviceConnected({ provider, [prop]: exported(def, props, prop) }, reachOf(def, site));
+  const value = exported(def, props, prop);
+  return !isBinding(value) && serviceConnected({ provider, [prop]: value }, reachOf(def, site));
 }
 
 /**
@@ -756,7 +776,8 @@ export function formUnsendable(
     if (problem === BUILTIN_FORM_WORDS.files) return 'it asks for a file, which the built-in form handler doesn’t take';
     if (problem) return 'it is not connected to a form service yet';
     // A newsletter provider's own form takes the sign-up with its own fields: the form's are never sent.
-    if (registry.get(exported(def, props, 'provider'))?.mode === 'provider-form') return undefined;
+    const provider = exported(def, props, 'provider');
+    if (newsletterProvidersOf(def, registry).some((p) => p.id === provider && p.mode === 'provider-form')) return undefined;
     if (turnstileProblem(def, props)) return 'its Cloudflare Turnstile site key is not one';
     if (def.properties.fields?.type !== 'list' || isBinding(props.fields)) return undefined;
     const fields = formFieldsAsSent(def, props.fields);

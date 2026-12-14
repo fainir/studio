@@ -14,6 +14,7 @@ import {
   FORM_SERVICES,
   NEWSLETTER_PROVIDERS,
   newsletterProvidersOf,
+  type NewsletterRegistry,
   sendsFormMessages
 } from '@shared/form-contract';
 import { EMPTY_ROUTING, formBearing, formDestinationProps, propDefault, routingText } from './form-destinations';
@@ -71,13 +72,16 @@ export interface FormRoutingChange {
 
 /**
  * Where one of the app's forms sends: its service, and that service's setting (as the form's design labels it) with
- * its value. `prop` names that setting when the placement is the form itself, rather than a design that holds one.
+ * its value. `prop` names that setting when the placement is the form itself, rather than a design that holds one. A
+ * service that reads more than one setting (a newsletter provider) has them all in `settings`, in its own order, so a
+ * form is one entry whatever its service reads.
  */
 export interface FormSends {
   service: string;
   prop?: string;
   setting?: string;
   value?: unknown;
+  settings?: Array<{ prop?: string; setting: string; value: unknown }>;
   /** Why no address can be shown: its code decides it, or the form is set too deep inside designs to follow. */
   unknown?: string;
 }
@@ -309,9 +313,13 @@ const codeOf = (d: ComponentDefinition | undefined) =>
  * different placements. A design's defaults for those settings stay as they were, and a new design has none. Code
  * that places a form, or is one, is never written. Removing a form changes where nothing sends.
  */
-export function formRoutingChanges(before: ProjectState, after: ProjectState): FormRoutingChange[] {
-  const was = formDestinationProps(before);
-  const is = formDestinationProps(after);
+export function formRoutingChanges(
+  before: ProjectState,
+  after: ProjectState,
+  newsletters: NewsletterRegistry = NEWSLETTER_PROVIDERS
+): FormRoutingChange[] {
+  const was = formDestinationProps(before, newsletters);
+  const is = formDestinationProps(after, newsletters);
   if (!was.size && !is.size) return [];
   const out: FormRoutingChange[] = [];
   const seen = new Set<string>();
@@ -363,7 +371,7 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       // A service read from somewhere else (a setting of the design around it) is shown as that.
       if (typeof provider !== 'string') return [{ service: display(provider) }];
       const options = (d.properties.provider as { options?: Array<{ value: string; label: string }> }).options ?? [];
-      const newsletter = NEWSLETTER_PROVIDERS.get(provider);
+      const newsletter = newsletters.get(provider);
       const service =
         newsletter?.label ??
         FORM_PROVIDERS.find(([v]) => v === provider)?.[1] ??
@@ -374,13 +382,17 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
         return typeof label === 'string' && label ? label : prop;
       };
       // A Signup form's newsletter provider sends to where its settings, together, say.
-      if (newsletter && newsletterProvidersOf(d).includes(newsletter))
-        return newsletter.settings.map((s) => ({
-          service,
-          ...(depth ? {} : { prop: s.prop }),
-          setting: labelOf(s.prop),
-          value: value(s.prop)
-        }));
+      if (newsletter && newsletterProvidersOf(d, newsletters).includes(newsletter))
+        return [
+          {
+            service,
+            settings: newsletter.settings.map((s) => ({
+              ...(depth ? {} : { prop: s.prop }),
+              setting: labelOf(s.prop),
+              value: value(s.prop)
+            }))
+          }
+        ];
       const prop = Object.hasOwn(FORM_SERVICES, provider) ? FORM_SERVICES[provider].prop : undefined;
       // A service the form has no way to send with: it sends nothing.
       if (!prop) return [{ service, unknown: 'Nowhere' }];
@@ -744,7 +756,15 @@ export function formRoutingPrompt(
   const service = (s: FormSends[] | undefined) => (s?.length ? [...new Set(s.map((f) => f.service))].join('; ') : 'Not a contact form');
   const to = (s: FormSends[] | undefined) =>
     s?.length
-      ? s.map((f) => (f.setting ? `${display(f.value)} (${f.setting})` : (f.unknown ?? 'Depends on its service'))).join('; ')
+      ? s
+          .map((f) =>
+            f.settings
+              ? f.settings.map((x) => `${display(x.value)} (${x.setting})`).join(', ')
+              : f.setting
+                ? `${display(f.value)} (${f.setting})`
+                : (f.unknown ?? 'Depends on its service')
+          )
+          .join('; ')
       : 'Not a contact form';
   const forms: FormRoutingPrompt['forms'] = [];
   for (const cs of groups.values()) {
@@ -769,13 +789,14 @@ export function formRoutingPrompt(
       rows.push({ label: 'Form service', before: added ? fresh : service(sends.was), after: service(sends.is) });
       rows.push({ label: 'Sends to', before: added ? fresh : to(sends.was), after: to(sends.is) });
     }
-    // A change the rows above already show as it ends up: the service, or the one setting it reads, of the form the
+    // A change the rows above already show as it ends up: the service, or the settings it reads, of the form the
     // placement is. Any other (a setting the new service does not read, one a design passes on) has its own row.
-    const direct = sends?.is?.length === 1 ? sends.is[0].prop : undefined;
+    const only = sends?.is?.length === 1 ? sends.is[0] : undefined;
+    const direct = only ? (only.settings?.flatMap((x) => x.prop ?? []) ?? (only.prop ? [only.prop] : [])) : [];
     for (const c of cs) {
-      if (c.kind === 'design' || (direct && (c.prop === 'provider' || c.prop === direct))) continue;
+      if (c.kind === 'design' || (direct.length && (c.prop === 'provider' || direct.includes(c.prop ?? '')))) continue;
       const row = {
-        label: direct ? `${c.label}, a setting this service doesn’t use` : (c.label ?? c.prop ?? ''),
+        label: direct.length ? `${c.label}, a setting this service doesn’t use` : (c.label ?? c.prop ?? ''),
         before: added ? fresh : Object.hasOwn(c, 'was') ? display(c.was) : 'Not set',
         after: display(c.value)
       };

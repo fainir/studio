@@ -2273,27 +2273,25 @@ export function formConnectionDiagnostic(
   if (owner.kind === 'component' || node.kind !== 'instance') return undefined;
   const def = state.components[node.definitionId];
   if (!def || !readsFormServices(def)) return undefined;
-  // A binding outside a component has nothing to bind to and is exported empty, so the default decides. One to an entry
-  // is refused (COLLECTION_SOURCE) and keeps the site from being exported, so the form is judged without it.
-  const props = Object.fromEntries(Object.entries(node.props).filter(([, v]) => !isBinding(v)));
-  // A Signup form's newsletter provider is named, and what it can't do is a sign-up.
-  const provider = newsletters.get(props.provider ?? def.properties.provider?.default);
-  const newsletter = provider && newsletterProvidersOf(def, newsletters).includes(provider) ? provider : undefined;
-  const found = (problem: string | undefined): Diagnostic | undefined =>
-    problem
-      ? {
-          severity: 'warning',
-          code: 'FORM_UNCONNECTED',
-          message: newsletter
-            ? `${label}: the ${formNoun(def)} is not connected to ${newsletter.label}, so visitors cannot sign up. ${problem}`
-            : `${label}: the ${formNoun(def)} is not connected to a form service, so visitors cannot send it. ${problem}`,
-          owner,
-          nodeId: node.id
-        }
-      : undefined;
   // A setting written by hand that cannot be read as text is not this check's to report, and must not stop the others.
   try {
-    return found(formConnectionProblem(def, props, site, newsletters));
+    // A binding outside a component has nothing to bind to and is exported empty, so the default decides. One to an
+    // entry is refused (COLLECTION_SOURCE) and keeps the site from being exported, so the form is judged without it.
+    const props = Object.fromEntries(Object.entries(node.props).filter(([, v]) => !isBinding(v)));
+    const problem = formConnectionProblem(def, props, site, newsletters);
+    if (!problem) return undefined;
+    // A Signup form's newsletter provider is named, and what it can't do is a sign-up.
+    const provider = newsletters.get(props.provider ?? def.properties.provider?.default);
+    const newsletter = provider && newsletterProvidersOf(def, newsletters).includes(provider) ? provider : undefined;
+    return {
+      severity: 'warning',
+      code: 'FORM_UNCONNECTED',
+      message: newsletter
+        ? `${label}: the ${formNoun(def)} is not connected to ${newsletter.label}, so visitors cannot sign up. ${problem}`
+        : `${label}: the ${formNoun(def)} is not connected to a form service, so visitors cannot send it. ${problem}`,
+      owner,
+      nodeId: node.id
+    };
   } catch {
     return undefined;
   }
