@@ -7,6 +7,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import sharp from 'sharp';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -502,6 +503,71 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
       await page.keyboard.press('Escape');
       await page.mouse.up();
       expect((await preview()).crop).toEqual([60, 60, 316, 201]);
+    });
+
+    it('draws only the crop’s own pixels, the right way round, as it is rotated', async () => {
+      // Magenta all round a 40 × 24 patch of four colours: any of it in the preview is a pixel Apply would cut away.
+      const at = { x: 101, y: 57, width: 40, height: 24 };
+      const patch = (color: string, x: number, y: number) =>
+        `<rect x="${at.x + x}" y="${at.y + y}" width="20" height="12" fill="${color}"/>`;
+      const picture = await sharp(
+        Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" shape-rendering="crispEdges"><rect width="400" height="300" fill="#f0f"/>${patch('#f00', 0, 0)}${patch('#0f0', 20, 0)}${patch('#00f', 0, 12)}${patch('#000', 20, 12)}</svg>`
+        )
+      )
+        .png()
+        .toBuffer();
+      await page.route(`${DEV}/**`, (route) => route.fulfill({ contentType: 'image/png', body: picture }));
+      await open(photo());
+      await set(/^Width/, at.width);
+      await set(/^Height/, at.height);
+      await set(/^Left/, at.x);
+      await set(/^Top/, at.y);
+      /** The colours in the preview's quarters, reading across then down, and how many of its pixels are magenta. */
+      const drawn = async () => {
+        const shot = await page.locator('.crop-dialog-preview-crop').screenshot();
+        const { data, info } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+        const pixel = (x: number, y: number) => [0, 1, 2].map((c) => (data[(y * info.width + x) * 3 + c] > 127 ? 1 : 0)).join('');
+        let outside = 0;
+        // The outermost pixel is shared with the box behind, where the preview's side falls between two.
+        for (let y = 1; y < info.height - 1; y++) for (let x = 1; x < info.width - 1; x++) if (pixel(x, y) === '101') outside++;
+        const across = [0.25, 0.75].map((f) => Math.round(info.width * f));
+        const down = [0.25, 0.75].map((f) => Math.round(info.height * f));
+        return { quarters: down.flatMap((y) => across.map((x) => pixel(x, y))), outside };
+      };
+      const [red, green, blue, black] = ['100', '010', '001', '000'];
+      expect(await drawn()).toEqual({ quarters: [red, green, blue, black], outside: 0 });
+      await page.getByRole('button', { name: 'Rotate right' }).click();
+      expect(await drawn()).toEqual({ quarters: [blue, red, black, green], outside: 0 });
+      await page.getByRole('button', { name: 'Rotate right' }).click();
+      expect(await drawn()).toEqual({ quarters: [black, blue, green, red], outside: 0 });
+    });
+
+    it('rotates the very pixels it shows, when a shape left the crop between two', async () => {
+      await open(photo({ width: 1024, height: 1280 }));
+      await set(/^Width/, 65);
+      await set(/^Height/, 64);
+      await set(/^Left/, 470);
+      await set(/^Top/, 580);
+      await page.getByRole('radio', { name: '1:1' }).click();
+      const [w, h, x, y] = await fields();
+      expect([w, h]).toEqual([64, 64]);
+      await page.getByRole('button', { name: 'Rotate left' }).click();
+      expect(await fields()).toEqual([64, 64, y, 1024 - x - 64]);
+      await page.getByRole('button', { name: 'Rotate right' }).click();
+      expect(await fields()).toEqual([64, 64, x, y]);
+    });
+
+    it('keeps the dialog and a panorama still while the status beside it changes', async () => {
+      await open(photo({ width: 4000, height: 800 }));
+      await page.getByRole('button', { name: 'Rotate right' }).click();
+      await page.getByRole('button', { name: 'Rotate right' }).click();
+      const still = async () => [await page.locator('.modal').boundingBox(), (await boxes()).stage];
+      const before = await still();
+      await set(/^Width/, 1234);
+      expect(await still()).toEqual(before);
+      await page.getByRole('button', { name: 'Start over' }).click();
+      expect(await still()).toEqual(before);
     });
 
     it('holds a sliver and the least crop inside its square, and the square where it is', async () => {

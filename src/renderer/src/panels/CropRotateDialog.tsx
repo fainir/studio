@@ -353,8 +353,10 @@ export function CropRotateDialog({
 
   const turn = (dir: 1 | -1) => {
     finish();
-    setCrop((c) => turnRect(c, turned, dir));
-    if (framed.current) framed.current = turnRect(framed.current, turned, dir);
+    // The pixels shown are the ones rotated: a half pixel left by a held shape would round the other way once rotated,
+    // and take in a different row (#5728).
+    setCrop((c) => turnRect(roundRect(c, turned), turned, dir));
+    if (framed.current) framed.current = turnRect(roundRect(framed.current, turned), turned, dir);
     setRotate((r) => nextTurn(r, dir));
     // A held shape rotates with the picture: a wide crop rotated is a tall one. A direction that follows the picture
     // does that by itself, except on a square one, which has no direction to follow.

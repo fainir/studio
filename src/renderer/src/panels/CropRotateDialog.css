@@ -479,8 +479,11 @@
     color: var(--text-3);
     font-size: 12px;
   }
+  /* Room for its longest, three lines: a wrap during a drag would resize the dialog beside a short picture. */
   .crop-dialog-status {
+    min-height: 54px;
     margin: 0;
+    line-height: 18px;
     font-size: 12px;
     text-wrap: pretty;
     color: var(--text-2);
@@ -534,6 +537,7 @@
   /* Forced colours strip the shade's box-shadow, the guides' borders and the marks' fill: the crop's drawing is colour
      values over a picture, so it opts out (#2264). */
   @media (forced-colors: active) {
+    .crop-dialog-preview-crop,
     .crop-dialog-stage {
       forced-color-adjust: none;
     }
