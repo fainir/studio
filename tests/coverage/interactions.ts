@@ -5243,37 +5243,43 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent:
       'Show a client chosen pages as pictures at desktop and phone widths, in one file they can open from Downloads without SiteOrigin Studio, a server or the internet',
-    start: 'Business site open, the Export dialog’s Client review pages opened',
+    start: 'Business site open, the Client review dialog opened',
     routes: [
       'menu:File > Export…',
       'command:client-review',
       'dialog:Share › Client review › Choose review pages…',
-      'dialog:Export › Client review pages',
-      'dialog:Export › Client review › Select all published',
-      'dialog:Export › Client review › Clear',
-      'dialog:Export › Capture page',
-      'dialog:Export › Save as one file',
-      'dialog:Export › Client review › Delete',
-      'dialog:Export › Client review › Show in folder'
+      'dialog:Export › Open Client review',
+      'dialog:Client review › Add all published',
+      'dialog:Client review › Clear selection',
+      'dialog:Client review › Capture pictures',
+      'dialog:Client review › Save as one file',
+      'dialog:Client review › Use for a new round',
+      'dialog:Client review › Delete round',
+      'dialog:Client review › Show in folder'
     ],
     outcome:
       'Every published page can be chosen or cleared at once; the widths are ticked (Desktop, Tablet, Phone) or typed, and a round name and note to the reviewer are kept with the edition, named in its row, on the sheet and in the file name offered; an edition is deleted only once confirmed; capturing pictures each chosen page at each width and lists the new edition; saving an edition writes one HTML file holding every picture, the pages’ titles, the widths’ names and the edition ID, with a note that links, menus and forms need a live preview, and the file opens from disk with no network and asks for nothing; a changed or missing picture, a link in the edition, or a place inside the project writes nothing',
     scenario: 'Business starter · none',
     proof: [
       {
-        test: 'tests/unit/export-modal-actions-browser.test.ts',
+        test: 'tests/unit/client-review-browser.test.ts',
         kind: 'unit',
-        step: 'captures chosen pages and saves an earlier edition as one file from a folded Client review section (#1134)'
+        step: 'captures chosen pages and saves an earlier round as one file (#1134)'
       },
       {
-        test: 'tests/unit/export-modal-actions-browser.test.ts',
+        test: 'tests/unit/client-review-browser.test.ts',
         kind: 'unit',
         step: 'chooses every published page or none, and captures the widths, round and note chosen (#2138)'
       },
       {
-        test: 'tests/unit/export-modal-actions-browser.test.ts',
+        test: 'tests/unit/client-review-browser.test.ts',
         kind: 'unit',
-        step: 'deletes a captured edition only once the author confirms it (#2138)'
+        step: 'deletes a captured round only once the author confirms it (#2138)'
+      },
+      {
+        test: 'tests/unit/client-review-browser.test.ts',
+        kind: 'unit',
+        step: 'uses a round for a new round, choosing a draft it showed again only when it is the same draft (#5931)'
       },
       {
         test: 'tests/unit/review-edition.test.ts',
