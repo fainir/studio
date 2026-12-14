@@ -1,0 +1,411 @@
+/**
+ * Get started's route to a new site's main visitor action (#5878): a quote request reaching a plumber, a reader
+ * subscribing to a newsletter. Each workflow runs against fake services (example addresses and usernames, nothing
+ * sent): the goal chosen where a site has both kinds of form, every place the form appears (shared parts and a
+ * collection's layout included) flagged until it can send, and the stages from setup through a practice send, an
+ * offline export and an unverified deployment to the owner's own word, which a change of destination takes back.
+ */
+import { describe, expect, it } from 'vitest';
+import type { ComponentDefinition, EnumProp, NodeTree, ProjectState } from '@shared/types';
+import { NEWSLETTER_IMPORT, NEWSLETTER_PROVIDERS } from '@shared/form-contract';
+import { createStarterState } from '@catalogue/starters';
+import { findTheme } from '@catalogue/index';
+import { installComponent, makeInstance } from '@engine/install';
+import { applyOperations } from '@pipeline/apply';
+import {
+  chosenGoal,
+  practiceAt,
+  practisedGoal,
+  untested,
+  visitorConfirmable,
+  visitorGoals,
+  visitorLivePage,
+  visitorPlaces,
+  visitorPrint,
+  visitorPrints,
+  visitorRoute,
+  visitorSetUp,
+  visitorStage,
+  type VisitorHost
+} from '@pipeline/visitor-action';
+import {
+  firstStepsDone,
+  firstStepsFolded,
+  firstStepsStart,
+  readFirstSteps,
+  type FirstStepsRecord,
+  type VisitorActionRecord
+} from '@shared/first-steps';
+import { checkIpcArgs } from '@shared/ipc-contract';
+import { shownFirstSteps } from '../../src/renderer/src/lib/first-steps-shown';
+
+const QUOTES = { provider: 'endpoint', endpoint: 'https://forms.example.com/f/quotes' };
+const ENQUIRIES = { provider: 'web3forms', accessKey: '0b6c1d2e-3f40-4a5b-8c9d-0e1f2a3b4c5d' };
+const list = (username: string) => ({ provider: 'buttondown', buttondownUsername: username });
+const LIVE = 'https://useful-on-fridays.example.net/';
+
+function place(s: ProjectState, tree: NodeTree, component: 'contact.form' | 'block.signup', props: Record<string, unknown> = {}) {
+  const def = s.components[installComponent(s, component)];
+  const node = makeInstance(def, props);
+  tree.nodes[node.id] = node;
+  tree.rootIds.push(node.id);
+  return node;
+}
+
+/** Harbour Plumbing: pages of its own, and a quote form on its Quote page with no service yet. */
+function plumbing(props: Record<string, unknown> = {}) {
+  const s = applyOperations(createStarterState('blank', 'Harbour Plumbing', false), [
+    { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/' },
+    { type: 'page.create', pageId: 'pg_areas', title: 'Areas', route: '/areas/' },
+    { type: 'page.create', pageId: 'pg_quote', title: 'Quote', route: '/quote/' }
+  ]).state;
+  const form = place(s, s.pages.pg_quote, 'contact.form', props);
+  return { s, form };
+}
+
+/**
+ * The Signup form as a version offering the newsletter providers would be: its menu lists them, it has their settings,
+ * and its code reads the newsletter runtime.
+ */
+function offering(def: ComponentDefinition): ComponentDefinition {
+  const menu = def.properties.provider as EnumProp;
+  const providers = NEWSLETTER_PROVIDERS.providers;
+  return {
+    ...def,
+    source: `${NEWSLETTER_IMPORT}\n${def.source ?? ''}`,
+    properties: {
+      ...def.properties,
+      provider: { ...menu, options: [...menu.options, ...providers.map((p) => ({ value: p.id, label: p.label }))] },
+      ...Object.fromEntries(
+        providers.flatMap((p) => p.settings.map((s) => [s.prop, { type: 'string' as const, label: s.label, default: '' }]))
+      )
+    }
+  };
+}
+
+/**
+ * Useful on Fridays: signup forms on Home and Subscribe and in the Editions layout, which six editions show, and a
+ * contact form on Contact for the writer's own inbox.
+ */
+function newsletter() {
+  const s = applyOperations(createStarterState('blank', 'Useful on Fridays', false), [
+    { type: 'page.create', pageId: 'pg_subscribe', title: 'Subscribe', route: '/subscribe/' },
+    { type: 'page.create', pageId: 'pg_contact', title: 'Contact', route: '/contact/' },
+    { type: 'collection.create', collectionId: 'editions', name: 'Editions' },
+    ...[1, 2, 3, 4, 5, 6].map((n) => ({
+      type: 'entry.create' as const,
+      collectionId: 'editions',
+      entryId: `en_edition${n}`,
+      title: `Edition ${n}`,
+      draft: false
+    }))
+  ]).state;
+  const home = place(s, s.pages[s.site.homePageId], 'block.signup');
+  const subscribe = place(s, s.pages.pg_subscribe, 'block.signup');
+  const layout = place(s, s.collections.editions.settings.template!, 'block.signup');
+  const contact = place(s, s.pages.pg_contact, 'contact.form');
+  s.components[home.definitionId] = offering(s.components[home.definitionId]);
+  return { s, home, subscribe, layout, contact };
+}
+
+const record = (s: ProjectState, extra: Partial<FirstStepsRecord> = {}): FirstStepsRecord => ({
+  start: firstStepsStart(
+    s,
+    (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id)
+  ),
+  ...extra
+});
+const stageOf = (s: ProjectState, r: FirstStepsRecord, host: VisitorHost | null = null) =>
+  visitorRoute(s, r.visitor, r.outcome, host).stage;
+
+/** Live at a host, up to date with the project: the live site has each goal's destinations as they are now. */
+const upToDate = (s: ProjectState, extra: Partial<VisitorActionRecord> = {}): VisitorActionRecord => ({
+  live: visitorPrints(s, 'netlify'),
+  ...extra
+});
+const HOST = { provider: 'netlify', url: 'https://harbour-plumbing.example.net/' };
+const at = '2026-12-14T09:00:00.000Z';
+
+describe('the plumber’s quote form (#5878)', () => {
+  it('takes the place of Add a page, so a site that came with its pages isn’t asked for another', () => {
+    const { s } = plumbing();
+    expect(visitorGoals(s)).toEqual(['contact']);
+    expect(shownFirstSteps(s, false, 'offer')).toEqual(['heading', 'style', 'visitors', 'preview', 'publish']);
+    // Put away, it leaves no page to add in its place: the kit came with its pages.
+    expect(shownFirstSteps(s, false, 'dismissed')).toEqual(['heading', 'style', 'preview', 'publish']);
+    // A site with no form keeps the page step.
+    const bare = createStarterState('blank', 'Harbour Plumbing', false);
+    expect(visitorGoals(bare)).toEqual([]);
+    expect(shownFirstSteps(bare, false, null)).toEqual(['heading', 'style', 'page', 'preview', 'publish']);
+    // Content mode keeps where a form sends, which is the site's setup: the route isn't offered there.
+    expect(shownFirstSteps({ ...s, manifest: { ...s.manifest, editingMode: 'content' } }, true, 'offer')).not.toContain('visitors');
+  });
+
+  it('flags the form until it can send, and ticks the step once it can', () => {
+    const { s, form } = plumbing();
+    const r = record(s);
+    const route = visitorRoute(s, r.visitor, r.outcome, null);
+    expect(route.goal).toBe('contact');
+    expect(route.places).toEqual([
+      expect.objectContaining({
+        owner: { kind: 'page', id: 'pg_quote' },
+        nodeId: form.id,
+        direct: true,
+        label: 'Quote',
+        pages: 1,
+        shared: false,
+        problem: 'Not connected yet',
+        setting: 'connection'
+      })
+    ]);
+    expect(route.stage).toBe('setup');
+    expect(firstStepsDone(s, r, visitorSetUp(route.stage)).visitors).toBe(false);
+
+    form.props = { ...form.props, ...QUOTES };
+    const now = visitorRoute(s, r.visitor, r.outcome, null);
+    expect(now.places[0]).toMatchObject({ problem: null, destination: 'forms.example.com/f/quotes' });
+    expect(now.stage).toBe('ready');
+    expect(firstStepsDone(s, r, visitorSetUp(now.stage)).visitors).toBe(true);
+  });
+
+  it('flags a form whose service can’t take messages on the host, leading to its choice of service', () => {
+    const { s } = plumbing({ provider: 'netlify', formName: 'quotes' });
+    expect(visitorPlaces(s, 'contact', 'netlify')[0].problem).toBeNull();
+    expect(visitorPlaces(s, 'contact', 'cloudflare')[0]).toMatchObject({
+      problem: 'Netlify Forms can’t receive messages on Cloudflare',
+      setting: 'service'
+    });
+    expect(stageOf(s, record(s), { provider: 'cloudflare' })).toBe('setup');
+  });
+
+  it('tells a practice send, exported files, an unverified deployment and the owner’s word apart', () => {
+    const { s, form } = plumbing(QUOTES);
+    const r = record(s);
+    const route = visitorRoute(s, undefined, undefined, null);
+    const [dest] = untested(route.places, undefined);
+    expect(stageOf(s, r)).toBe('ready');
+    expect(stageOf(s, { ...r, visitor: { rehearsed: route.print } })).toBe('rehearsed');
+    // An offline export: the files exist, nothing is live, nothing has reached anyone.
+    expect(stageOf(s, { ...r, visitor: { rehearsed: route.print }, online: true, outcome: 'exported' })).toBe('exported');
+    expect(stageOf(s, { ...r, online: true, outcome: 'pushed' })).toBe('pushed');
+    // Live at the host, but its check after publishing failed: a test waits for the site to answer.
+    const unverified = { ...HOST, checkFailed: 'The live site answered HTTP 500 at /.' };
+    expect(stageOf(s, { ...r, visitor: upToDate(s) }, unverified)).toBe('unverified');
+    expect(stageOf(s, { ...r, visitor: upToDate(s), online: true, outcome: 'live' }, HOST)).toBe('live');
+    // The owner's word that a quote request arrived, for the endpoint as it is.
+    const confirmed = upToDate(s, { confirmed: { [dest]: at } });
+    expect(stageOf(s, { ...r, visitor: confirmed, outcome: 'live' }, unverified)).toBe('confirmed');
+    // Sending somewhere else: the live site still sends to the old endpoint until it is published, and no test is taken.
+    form.props = { ...form.props, endpoint: 'https://forms.example.com/f/new-quotes' };
+    expect(stageOf(s, { ...r, visitor: confirmed, outcome: 'live' }, HOST)).toBe('unpublished');
+    expect(visitorConfirmable('unpublished')).toBe(false);
+    // Published: a fresh check is asked for. The editor never sends one itself.
+    expect(stageOf(s, { ...r, visitor: { ...confirmed, live: visitorPrints(s, 'netlify') }, outcome: 'live' }, HOST)).toBe('changed');
+    expect(visitorConfirmable('changed')).toBe(true);
+    // A site on the owner's own hosting, exported: the old confirmation is for another endpoint too.
+    expect(stageOf(s, { ...r, visitor: confirmed, outcome: 'exported' })).toBe('changed');
+    expect(stageOf(s, { ...r, visitor: { rehearsed: route.print } })).toBe('ready');
+  });
+
+  it('asks for a publish before a test while the live site sends elsewhere, or was never seen up to date', () => {
+    const { s } = plumbing(QUOTES);
+    expect(stageOf(s, record(s, { outcome: 'live' }), HOST)).toBe('unpublished');
+    expect(stageOf(s, record(s, { outcome: 'live', visitor: upToDate(s) }), HOST)).toBe('live');
+    // A host bound but never published to: nothing live to compare.
+    expect(stageOf(s, record(s), { provider: 'netlify' })).toBe('ready');
+  });
+
+  it('links to the live page the form is on, and to the live site itself for a form on its home page', () => {
+    const { s } = plumbing(QUOTES);
+    const places = visitorPlaces(s, 'contact');
+    expect(visitorLivePage('contact', places, HOST.url, s.site)).toEqual({
+      form: 'contact',
+      title: 'Quote',
+      url: 'https://harbour-plumbing.example.net/quote/',
+      print: places[0].print
+    });
+    const home = createStarterState('blank', 'Harbour Plumbing', false);
+    place(home, home.pages[home.site.homePageId], 'contact.form', QUOTES);
+    expect(visitorLivePage('contact', visitorPlaces(home, 'contact'), HOST.url, home.site)).toMatchObject({
+      title: home.pages[home.site.homePageId].title,
+      url: HOST.url
+    });
+    // No place that can send: no page to test from.
+    const { s: unset } = plumbing();
+    expect(visitorLivePage('contact', visitorPlaces(unset, 'contact'), HOST.url, unset.site)).toBeNull();
+  });
+});
+
+describe('the newsletter writer’s signup forms (#5878)', () => {
+  it('asks which goal matters when the site has both kinds of form', () => {
+    const { s } = newsletter();
+    expect(visitorGoals(s)).toEqual(['contact', 'signup']);
+    expect(chosenGoal(['contact', 'signup'], undefined)).toBeNull();
+    expect(stageOf(s, record(s))).toBe('choose');
+    expect(chosenGoal(['contact', 'signup'], { goal: 'signup' })).toBe('signup');
+    // A goal whose form has gone from the site falls back to the one kind left.
+    expect(chosenGoal(['contact'], { goal: 'signup' })).toBe('contact');
+  });
+
+  it('shows every place a signup form appears, the shared layout with the pages it reaches, and flags each one not connected', () => {
+    const { s, home, subscribe, layout } = newsletter();
+    const r = record(s, { visitor: { goal: 'signup' } });
+    const route = visitorRoute(s, r.visitor, r.outcome, null);
+    expect(route.places.map((p) => [p.label, p.shared, p.pages, p.problem])).toEqual([
+      [s.pages[s.site.homePageId].title, false, 1, 'Not connected yet'],
+      ['Subscribe', false, 1, 'Not connected yet'],
+      ['Editions layout', true, 6, 'Not connected yet']
+    ]);
+    expect(route.stage).toBe('setup');
+
+    // An interrupted setup: two places connected, the layout's left for later.
+    home.props = { ...home.props, ...list('usefulonfridays') };
+    subscribe.props = { ...subscribe.props, ...list('usefulonfridays') };
+    const partway = visitorRoute(s, r.visitor, r.outcome, null);
+    expect(partway.places.map((p) => p.problem)).toEqual([null, null, 'Not connected yet']);
+    expect(partway.stage).toBe('setup');
+    // Reopening the project reads the choice back as it was kept, and the route picks up where it stopped.
+    const reopened = readFirstSteps(JSON.parse(JSON.stringify(r)))!;
+    expect(reopened.visitor).toEqual({ goal: 'signup' });
+    expect(stageOf(s, reopened)).toBe('setup');
+
+    layout.props = { ...layout.props, ...list('usefulonfridays') };
+    const done = visitorRoute(s, reopened.visitor, reopened.outcome, null);
+    expect(done.stage).toBe('ready');
+    expect(done.places.every((p) => p.destination === 'Buttondown, usefulonfridays')).toBe(true);
+  });
+
+  it('respects a separate contact recipient and an intentionally different list, each tested on its own', () => {
+    const { s, home, subscribe, layout, contact } = newsletter();
+    contact.props = { ...contact.props, ...ENQUIRIES };
+    home.props = { ...home.props, ...list('usefulonfridays') };
+    subscribe.props = { ...subscribe.props, ...list('usefulonfridays') };
+    // The editions go to a list of their own on purpose: connected, not flagged.
+    layout.props = { ...layout.props, ...list('fridayeditions') };
+    const live = upToDate(s, { goal: 'signup' });
+    const signup = visitorRoute(s, live, 'live', HOST);
+    expect(signup.stage).toBe('live');
+    const [main, editions] = untested(signup.places, live);
+    expect([main, editions].every(Boolean)).toBe(true);
+    // The contact form's inbox is no part of the signup route, and the other way round.
+    expect(signup.places.some((p) => p.label === 'Contact')).toBe(false);
+    const enquiries = visitorRoute(s, { ...live, goal: 'contact' }, 'live', HOST);
+    expect(enquiries.places.map((p) => [p.label, p.destination])).toEqual([['Contact', 'Web3Forms, key ending 4c5d']]);
+    expect(enquiries.stage).toBe('live');
+
+    // A sign-up from the Subscribe page reached the main list: the editions' list is still to test, from its own page.
+    const one = { ...live, confirmed: { [main]: at } };
+    expect(visitorRoute(s, one, 'live', HOST).stage).toBe('live');
+    expect(visitorLivePage('signup', signup.places, LIVE, s.site, one)).toMatchObject({ title: 'Edition 1', print: editions });
+    const both = { ...live, confirmed: { [main]: at, [editions]: at } };
+    expect(visitorRoute(s, both, 'live', HOST).stage).toBe('confirmed');
+    // Confirming the sign-ups says nothing about the inbox.
+    expect(visitorRoute(s, { ...both, goal: 'contact' }, 'live', HOST).stage).toBe('live');
+    // A different inbox for the contact form changes nothing the sign-ups were confirmed for.
+    contact.props = { ...contact.props, accessKey: '9e8d7c6b-5a49-4b3c-8d2e-1f0a9b8c7d6e' };
+    expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST).stage).toBe('confirmed');
+    // A new list for the editions does, once it is live.
+    layout.props = { ...layout.props, buttondownUsername: 'editions2027' };
+    expect(visitorRoute(s, both, 'live', HOST).stage).toBe('unpublished');
+    expect(visitorRoute(s, { ...both, live: visitorPrints(s, 'netlify') }, 'live', HOST).stage).toBe('changed');
+  });
+
+  it('opens the Subscribe page on an unverified deployment, before the home page the receipt already opens', () => {
+    const { s, home, subscribe, layout } = newsletter();
+    for (const n of [home, subscribe, layout]) n.props = { ...n.props, ...list('usefulonfridays') };
+    const host = { provider: 'netlify', url: LIVE, checkFailed: 'The live site answered HTTP 500 at /.' };
+    const route = visitorRoute(s, upToDate(s, { goal: 'signup' }), undefined, host);
+    expect(route.stage).toBe('unverified');
+    expect(visitorLivePage('signup', route.places.slice(1), LIVE, s.site)).toMatchObject({
+      form: 'signup',
+      title: 'Subscribe',
+      url: `${LIVE}subscribe/`
+    });
+  });
+
+  it('takes a practice send as the goal’s only where Preview shows its form and not the other kind', () => {
+    const { s, home, subscribe, layout, contact } = newsletter();
+    for (const n of [home, subscribe, layout]) n.props = { ...n.props, ...list('usefulonfridays') };
+    contact.props = { ...contact.props, ...ENQUIRIES };
+    expect(practisedGoal(s, 'signup', { pageId: 'pg_subscribe' }, null)).toBe('signup');
+    expect(practisedGoal(s, 'signup', { collectionId: 'editions' }, null)).toBe('signup');
+    // Contact shows only the contact form: no rehearsal of the sign-ups there, nor on an archive with no form.
+    expect(practisedGoal(s, 'signup', { pageId: 'pg_contact' }, null)).toBeNull();
+    expect(practisedGoal(s, 'signup', { collectionId: 'editions', archive: true }, null)).toBeNull();
+    expect(practisedGoal(s, 'contact', { pageId: 'pg_contact' }, null)).toBe('contact');
+    // A page with both kinds: the send can't be told apart.
+    place(s, s.pages.pg_subscribe, 'contact.form', ENQUIRIES);
+    expect(practisedGoal(s, 'signup', { pageId: 'pg_subscribe' }, null)).toBeNull();
+  });
+
+  it('practices where the form is: its first page, else a layout’s first entry', () => {
+    const { s } = newsletter();
+    const places = visitorPlaces(s, 'signup');
+    expect(practiceAt(s, places)).toEqual({ pageId: s.site.homePageId });
+    expect(
+      practiceAt(
+        s,
+        places.filter((p) => p.owner.kind === 'template')
+      )
+    ).toEqual({
+      collectionId: 'editions',
+      entryId: expect.stringMatching(/^en_edition/)
+    });
+    expect(practiceAt(s, [])).toBeNull();
+  });
+
+  it('fingerprints where each place sends, in any order, so two places swapping lists is a change to publish', () => {
+    const { s, home, subscribe, layout } = newsletter();
+    for (const n of [home, layout]) n.props = { ...n.props, ...list('usefulonfridays') };
+    subscribe.props = { ...subscribe.props, ...list('fridayeditions') };
+    const places = visitorPlaces(s, 'signup');
+    expect(visitorPrint('signup', places)).toBe(visitorPrint('signup', [...places].reverse()));
+    expect(visitorPrint('signup', places)).not.toBe(visitorPrint('signup', places.slice(0, 1)));
+    expect(visitorPrint('signup', places)).not.toBe(visitorPrint('contact', places));
+    // Home and Subscribe swap lists: the same two lists, but the live site's pages send to the other one until published.
+    const live = upToDate(s, { goal: 'signup' });
+    home.props = { ...home.props, buttondownUsername: 'fridayeditions' };
+    subscribe.props = { ...subscribe.props, buttondownUsername: 'usefulonfridays' };
+    expect(new Set(visitorPlaces(s, 'signup').map((p) => p.print))).toEqual(new Set(places.map((p) => p.print)));
+    expect(visitorRoute(s, live, 'live', HOST).stage).toBe('unpublished');
+  });
+});
+
+describe('the route’s record (#5878)', () => {
+  it('reads back only what it keeps, and the workspace file’s contract takes it', () => {
+    const { s } = plumbing();
+    const kept: FirstStepsRecord = {
+      ...record(s),
+      visitor: {
+        goal: 'contact',
+        dismissed: true,
+        rehearsed: '["contact"]',
+        live: { contact: '["contact"]' },
+        confirmed: { '["contact","endpoint","x"]': at }
+      }
+    };
+    expect(readFirstSteps(JSON.parse(JSON.stringify(kept)))?.visitor).toEqual(kept.visitor);
+    expect(
+      readFirstSteps({ ...kept, visitor: { goal: 'quote', dismissed: 'yes', live: { quote: 'x' }, confirmed: { a: 1 } } })?.visitor
+    ).toBeUndefined();
+    expect(readFirstSteps({ ...kept, visitor: { goal: 'signup', confirmed: [] } })?.visitor).toEqual({ goal: 'signup' });
+    expect(checkIpcArgs('project:saveLocalState', [{ firstSteps: kept }, 'w1'])[0]).toEqual({ firstSteps: kept });
+    expect(() => checkIpcArgs('project:saveLocalState', [{ firstSteps: { ...kept, visitor: { goal: 'quote' } } }, 'w1'])).toThrow();
+  });
+
+  it('keeps the list open while a live test waits for the owner, until the owner folds it', () => {
+    const { s } = plumbing(QUOTES);
+    const online = record(s, { online: true, outcome: 'live' });
+    expect(firstStepsFolded(s, online)).toBe(true);
+    expect(firstStepsFolded(s, online, true)).toBe(false);
+    expect(firstStepsFolded(s, { ...online, folded: true }, true)).toBe(true);
+  });
+
+  it('takes the setup from the route, never from a step ticked by hand', () => {
+    const { s } = plumbing(QUOTES);
+    const r = record(s);
+    expect(visitorSetUp(visitorStage({ goal: 'contact', places: [], print: '' }, undefined, undefined, null))).toBe(false);
+    expect(visitorSetUp(visitorStage({ goal: null, places: [], print: '' }, undefined, undefined, null))).toBe(false);
+    expect(firstStepsDone(s, r).visitors).toBe(false);
+  });
+});

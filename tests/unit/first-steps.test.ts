@@ -34,16 +34,22 @@ describe('Get started', () => {
     expect(record.start.heading).toBeDefined();
     expect(record.start.colorIds.length).toBeGreaterThan(0);
     expect(Object.values(firstStepsDone(s, record)).some(Boolean)).toBe(false);
-    expect(FIRST_STEPS).toHaveLength(5);
+    // Adding a page, or making the site's form work in its place (#5878): five steps either way.
+    expect(FIRST_STEPS).toHaveLength(6);
+    expect(shownFirstSteps(s, false)).toHaveLength(5);
+    expect(shownFirstSteps(s, false, 'offer')).toHaveLength(5);
   });
 
   it('shows only the steps Content mode allows (#4957)', () => {
     const state = fresh();
-    expect(shownFirstSteps(state, false)).toEqual(FIRST_STEPS);
+    const all = FIRST_STEPS.filter((id) => id !== 'visitors');
+    expect(shownFirstSteps(state, false)).toEqual(all);
     expect(shownFirstSteps(locked(state), true)).toEqual(['heading', 'preview', 'publish']);
+    // Where a form sends is the site's setup, which Content mode keeps (#5878).
+    expect(shownFirstSteps(locked(state), true, 'offer')).toEqual(['heading', 'preview', 'publish']);
     // A home page with no heading takes no new section in Content mode, so there is none to write.
     const blank = createStarterState('blank', 'Harbour Lane Studio', false);
-    expect(shownFirstSteps(blank, false)).toEqual(FIRST_STEPS);
+    expect(shownFirstSteps(blank, false)).toEqual(all);
     expect(shownFirstSteps(locked(blank), true)).toEqual(['preview', 'publish']);
   });
 

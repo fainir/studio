@@ -8,8 +8,10 @@ import {
   headingTarget,
   type FirstStepId,
   type FirstStepsOutcome,
-  type FirstStepsRecord
+  type FirstStepsRecord,
+  type VisitorGoal
 } from '@shared/first-steps';
+import { visitorSetUp, type VisitorRoute } from '@pipeline/visitor-action';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
 import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
@@ -24,19 +26,23 @@ import type { ProjectSnapshot } from '@shared/api';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
 import { Tooltip } from '../components/Tooltip';
+import { noteLiveDestinations, routeFor } from '../lib/visitor-route';
+import { VisitorRoutePanel, visitorStepHint, visitorStepTitle } from './VisitorRoute';
 
 /**
  * Get started (#951): a new Business or Blank site (#3768) opens with a short list, under its pages, of what a first-time author does
  * first. Each step is a button that takes the author to where it is done, and is ticked once the project has it
  * (shared/first-steps), never by hand. The list folds to its heading, and Hide puts it away for good: in this project,
  * and for the projects made after it. It is not a tour: nothing points at the editor or waits on the author.
- * Content mode shows only the steps it allows, and counts only those (#4957).
+ * Content mode shows only the steps it allows, and counts only those (#4957). A site that shows a contact or signup
+ * form has a route to make it work in place of adding a page (#5878, VisitorRoute), which opens under its step.
  */
 
 const STEPS: Record<FirstStepId, { title: string; hint: string }> = {
   heading: { title: 'Rewrite the main heading', hint: 'Selects the home page heading on the page, ready to type over.' },
   style: { title: 'Choose your brand color', hint: 'Opens Site styles at Brand color.' },
   page: { title: 'Add a page', hint: 'Opens the new page form above your pages.' },
+  visitors: { title: visitorStepTitle(null), hint: 'Shows every place your form appears, and whether each one can send.' },
   preview: { title: 'Preview your site', hint: 'Shows the site as visitors see it, with working links.' },
   publish: { title: 'Publish or export your site', hint: 'Opens Publish to web. Export files has the website for a host of your own.' }
 };
@@ -46,9 +52,42 @@ const NO_HEADING_HINT = 'Opens the home page, to add a section with a heading fr
 /** A step's name. A site that began with no heading on its home page (a Blank site) has one to add, not rewrite: the
  *  step is done once a section with a heading leads the home page (shared/first-steps). Content mode adds no section,
  *  and shows the step only for a heading there to rewrite. */
-function stepTitle(id: FirstStepId, record: FirstStepsRecord, content: boolean): string {
+function stepTitle(id: FirstStepId, record: FirstStepsRecord, content: boolean, goal?: VisitorGoal | null): string {
+  if (id === 'visitors') return visitorStepTitle(goal);
   return id === 'heading' && !record.start.heading && !content ? 'Add a section with a heading' : STEPS[id].title;
 }
+
+/**
+ * The route to the site's main visitor action (#5878), while the list shows: null once it is hidden, in Content mode
+ * (where a form sends is the site's setup, which Content mode keeps), and without a record.
+ */
+function useVisitorRoute(
+  record: FirstStepsRecord | null,
+  state: ProjectSnapshot['state'] | undefined,
+  content: boolean
+): VisitorRoute | null {
+  const provider = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
+  const url = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.url);
+  const checkFailed = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.checkFailed);
+  return useMemo(
+    () =>
+      record && !record.hidden && state && !content
+        ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url, checkFailed } : null)
+        : null,
+    [record, state, content, provider, url, checkFailed]
+  );
+}
+
+/** Whether the list offers the route: the website shows a contact or signup form, and the owner hasn't put it away. */
+const offersRoute = (route: VisitorRoute | null, record: FirstStepsRecord | null): route is VisitorRoute =>
+  !!route && route.goals.length > 0 && !record?.visitor?.dismissed;
+
+/** The site's forms as the shown steps take them (shownFirstSteps): a route offered, one put away, or no form. */
+const formsStep = (route: VisitorRoute | null, record: FirstStepsRecord | null) =>
+  !route?.goals.length ? null : record?.visitor?.dismissed ? 'dismissed' : 'offer';
+
+/** A live test the owner still has to send and confirm: the list stays open for it rather than folding itself. */
+const awaitsTest = (route: VisitorRoute | null) => !!route && ['unpublished', 'live', 'unverified', 'changed'].includes(route.stage);
 
 /** How many steps there are, in words: the list shows two to five. */
 const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five'];
@@ -58,8 +97,8 @@ function update(patch: Partial<FirstStepsRecord>) {
   const now = getState().firstSteps;
   if (!now) return;
   const next = { ...now, ...patch };
-  setState({ firstSteps: next });
   saveLocal({ firstSteps: next });
+  setState({ firstSteps: next });
 }
 
 /** Edit again, for a step taken in Preview: what Edit selects again leaves the list showing. */
@@ -109,6 +148,8 @@ function rewriteHeading(snap: ProjectSnapshot, h: NonNullable<ReturnType<typeof 
  * says it closed by an event (PagesPanel), and the heading step lasts while what it selected stays selected.
  */
 function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: ElementRef | null): boolean | null {
+  // The route opens under its own step: nothing else is opened to wait for.
+  if (id === 'visitors') return null;
   if (id === 'style') return s.dockOpen && s.rightTab === 'styles';
   if (id === 'preview') return s.mode === 'preview';
   if (id === 'publish') return s.modal?.kind === 'export';
@@ -119,7 +160,7 @@ function stepOpen(id: FirstStepId, s: ReturnType<typeof getState>, selected: Ele
 function go(id: FirstStepId) {
   const s = getState();
   const snap = s.snapshot;
-  if (!snap || !s.firstSteps) return;
+  if (!snap || !s.firstSteps || id === 'visitors') return;
   if (id === 'heading') {
     const h = headingTarget(snap.state);
     if (h) return rewriteHeading(snap, h);
@@ -167,6 +208,8 @@ export function useFirstStepsTracking() {
         )
           update({ previewed: true });
         if (!r.outcome && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ online: true, outcome: 'exported' });
+        // What the live site's forms send to, whenever the host is up to date with the project (#5878).
+        if (s.snapshot?.publishStatus?.hostTarget?.state === 'live') noteLiveDestinations();
       }),
     []
   );
@@ -196,7 +239,9 @@ function doneText(outcome: FirstStepsOutcome | undefined, steps: number): string
 
 /** Show Get started again (the command menu): here, and for the projects made after this one. */
 export function showGetStarted() {
-  update({ hidden: false, folded: false });
+  // The route to the site's form comes back with it, if the owner put it away (#5878).
+  const visitor = getState().firstSteps?.visitor;
+  update({ hidden: false, folded: false, ...(visitor?.dismissed ? { visitor: { ...visitor, dismissed: undefined } } : {}) });
   setState({ leftTab: 'pages' });
 }
 
@@ -210,8 +255,10 @@ export function GetStartedStatus() {
   const state = useStore((s) => s.snapshot?.state);
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const content = useStore((s) => contentMode(s.snapshot));
-  const done = record && !record.hidden && state ? firstStepsDone(state, record) : null;
-  const shown = useMemo(() => (state ? shownFirstSteps(state, content) : []), [state, content]);
+  const route = useVisitorRoute(record, state, content);
+  const done = record && !record.hidden && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage)) : null;
+  const forms = formsStep(route, record);
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms) : []), [state, content, forms]);
   const steps = done ? shown : [];
   const [said, setSaid] = useState('');
   const last = useRef<{ opening?: string; done: Record<FirstStepId, boolean> } | null>(null);
@@ -229,7 +276,7 @@ export function GetStartedStatus() {
     setSaid(
       count === steps.length
         ? `Get started: all ${COUNT_WORDS[steps.length]} steps done.`
-        : `${done[changed] ? 'Done' : 'Not done any more'}: ${stepTitle(changed, record!, content)}. ${count} of ${steps.length} steps done.`
+        : `${done[changed] ? 'Done' : 'Not done any more'}: ${stepTitle(changed, record!, content, route?.goal)}. ${count} of ${steps.length} steps done.`
     );
   }, [key, opening]);
   return (
@@ -246,13 +293,19 @@ export function FirstSteps() {
   const held = useStore((s) => !!s.snapshot?.readOnly);
   const content = useStore((s) => contentMode(s.snapshot));
   const listId = useId();
-  const done = record && state ? firstStepsDone(state, record) : null;
-  const shown = useMemo(() => (state ? shownFirstSteps(state, content) : []), [state, content]);
+  const route = useVisitorRoute(record, state, content);
+  const visitors = offersRoute(route, record);
+  const done = record && state ? firstStepsDone(state, record, !!route && visitorSetUp(route.stage)) : null;
+  const forms = formsStep(route, record);
+  const shown = useMemo(() => (state ? shownFirstSteps(state, content, forms) : []), [state, content, forms]);
   const steps = done ? shown : [];
   const count = done ? steps.filter((id) => done[id]).length : 0;
   const allDone = !!done && steps.every((id) => done[id]);
-  // Folded as the author left it or, until they choose, once the site has grown past its start (#5315).
-  const folded = !!record && !!state && firstStepsFolded(state, record);
+  // Folded as the author left it or, until they choose, once the site has grown past its start (#5315); kept open while
+  // a live test of the form waits for the owner (#5878).
+  const folded = !!record && !!state && firstStepsFolded(state, record, visitors && awaitsTest(route));
+  // The route under its step, opened from it (#5878).
+  const [routeOpen, setRouteOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   // The step that finished the list (Preview, pressed from the keyboard) goes with the list: focus lands on Hide this
@@ -370,6 +423,8 @@ export function FirstSteps() {
             {/* A website export or a push to a repository ticks the step too, but neither puts the site where visitors
                 can reach it: said, so nobody sends a client to a site that was never deployed. */}
             <p>{doneText(record.outcome, steps.length)} Hiding this list also hides it in new projects.</p>
+            {/* What is left of the form's route once every step is done: a real test from the live site, confirmed. */}
+            {visitors && <VisitorRoutePanel route={route} id={`${listId}-route`} held={held} dismissable={false} />}
             <button ref={closeRef} type="button" className="btn btn-sm get-started-close" onClick={hide}>
               Hide this list
             </button>
@@ -379,18 +434,21 @@ export function FirstSteps() {
             {steps.map((id) => {
               const isDone = done[id];
               const isNext = id === next;
+              const isRoute = id === 'visitors' && visitors;
               return (
                 <li key={id}>
                   <button
                     type="button"
-                    className={`gs-step${isDone ? ' done' : ''}${isNext ? ' next' : ''}`}
+                    className={`gs-step${isDone ? ' done' : ''}${isNext ? ' next' : ''}${isRoute && routeOpen ? ' open' : ''}`}
                     onClick={() => {
+                      if (isRoute) return setRouteOpen((on) => !on);
                       setUnderway(id);
                       go(id);
                     }}
                     disabled={id === 'page' && held}
                     aria-labelledby={`${listId}-${id}`}
                     aria-describedby={isNext ? `${listId}-${id}-hint` : undefined}
+                    {...(isRoute ? { 'aria-expanded': routeOpen, 'aria-controls': `${listId}-route` } : {})}
                   >
                     <span className="gs-step-mark" aria-hidden="true">
                       {isDone && <Check />}
@@ -398,16 +456,21 @@ export function FirstSteps() {
                     <span className="gs-step-text">
                       <span id={`${listId}-${id}`} className="gs-step-title">
                         {isDone && <span className="sr-only">Done: </span>}
-                        {stepTitle(id, record, content)}
+                        {stepTitle(id, record, content, route?.goal)}
                       </span>
                       {isNext && (
                         <span id={`${listId}-${id}-hint`} className="gs-step-hint">
-                          {id === 'heading' && !headingTarget(state!) ? NO_HEADING_HINT : STEPS[id].hint}
+                          {isRoute ? visitorStepHint(route) : id === 'heading' && !headingTarget(state!) ? NO_HEADING_HINT : STEPS[id].hint}
                         </span>
                       )}
                     </span>
-                    <ChevronRight className="gs-step-go" aria-hidden="true" />
+                    {isRoute ? (
+                      <ChevronDown className="gs-step-go" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="gs-step-go" aria-hidden="true" />
+                    )}
                   </button>
+                  {isRoute && routeOpen && <VisitorRoutePanel route={route} id={`${listId}-route`} held={held} dismissable />}
                 </li>
               );
             })}
