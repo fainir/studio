@@ -21,6 +21,7 @@ import type {
   AssetRecord,
   AuthorImport,
   AuthorProfile,
+  Collection,
   CollectionFieldSchema,
   CollectionTaxonomy,
   EntryAuthorCredit,
@@ -174,9 +175,20 @@ import { isUntouchedStarterPage } from '@catalogue/starters';
 import { pageLinkUses } from '@engine/page-links';
 import { hasLocks } from '@engine/locks';
 import { anchorCapable, anchorsInUse, RESERVED_ANCHORS } from '@engine/tree';
-import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
+import {
+  collectionLanguage,
+  collectionTranslationMembers,
+  isLanguageCode,
+  pageLanguage,
+  sameLanguage,
+  siteLanguage,
+  siteLanguageProblem,
+  translationGroup
+} from '@shared/languages';
 import { planTranslations, type PlannedTranslations } from './plan-translations';
+import { editionRouteFree, planEditionLinks, planEditions, writtenIn, type PlannedEdition, type PlannedEditions } from './plan-editions';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
+import { languageName } from '@shared/translation-copy';
 import { keptLinkNotes, settleNotes, type DraftLinkNotes } from '@shared/kept-page-notes';
 import { clipAtWord } from '@shared/clip-text';
 import type { PostImportComparison, PostImportDifference, PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
@@ -303,6 +315,11 @@ export interface PlannedPost {
   key: string;
   from: string;
   entryId: string;
+  /**
+   * The collection its entry is in, when it isn't the one imported into: that collection's version in the post's
+   * language (#6313, PostImportPlan.editions), or the one a post already here is in.
+   */
+  collectionId?: string;
   title: string;
   slug: string;
   route: string;
@@ -587,6 +604,11 @@ export interface PostImportPlan {
    */
   translations?: PlannedTranslations;
   /**
+   * The collections of their own the posts in other languages than their collection's go to (#6313), one for each
+   * language, when the author leaves that chosen: each post's `collectionId` names its own.
+   */
+  editions?: PlannedEditions;
+  /**
    * The old site's front page, when the import can put it on the Home page: whether this plan does, and how many
    * sections Home has already, which stay.
    */
@@ -654,9 +676,10 @@ export interface PostImportPlan {
    * The old site's category, tag and author archive addresses (`/category/<slug>/`, `/tag/<slug>/`, `/author/<slug>/`, and
    * any other the posts link to), kept working by sending visitors to the new archive (an author's to their profile's
    * archive in the collection, #4339, or its index while it has no author archives): `pending` while no published post
-   * is filed under it, or credits the author, so its archive is not there yet.
+   * is filed under it, or credits the author, so its archive is not there yet. `archiveOf`: the collection whose archive
+   * it is, when it isn't the one imported into: a language's (#6313), whose posts alone bring it.
    */
-  archiveRedirects: Array<{ from: string; to: string; pending?: true }>;
+  archiveRedirects: Array<{ from: string; to: string; pending?: true; archiveOf?: string }>;
   /** The old site's category and tag archive addresses that can't keep working, each with the archive it would have gone to and why. */
   archiveRedirectsLost: Array<{ from: string; to: string; reason: string }>;
   /**
@@ -685,7 +708,7 @@ export interface PostImportPlan {
    * archive: lost, or the archive's own address already (#5961). planOperations sets aside those another folder would
    * change. `keys` are the posts and pages that bring each.
    */
-  archiveAsides?: Array<{ from: string; to: string; keys: string[] }>;
+  archiveAsides?: Array<{ from: string; to: string; keys: string[]; archiveOf?: string }>;
   /** A site in a folder imported before any Public URL says which folder the website is published in. */
   unplaced?: true;
   /**
@@ -812,6 +835,8 @@ export interface ArchiveSeen {
   authorId?: string;
   reason?: string;
   keys: string[];
+  /** The language's collection whose archive it is (#6313), when it isn't the one imported into. */
+  archiveOf?: string;
   /** Its address is in a folder guessed for an export (archiveGuessed, #6294): the migration record leaves it out. */
   unverified?: true;
   /**
@@ -1193,6 +1218,8 @@ function heldBy(o: RouteOwner): string {
  * the WordPress post's ID on the same site, else one at the post's old address (its own, or one kept for it) that came
  * from no other site and no other post of it. Each entry is one post's at most. A Markdown folder's posts are known by
  * their files (#2241): an entry imported from the same file of the same folder, never one only at the same address.
+ * A WordPress site's are known in the collection's versions in other languages too (#6313), where an earlier import
+ * put the posts in those languages.
  */
 function alreadyImported(state: ProjectState, source: ParsedSource, route: string, collectionId: string): Map<string, EntryDoc> {
   const out = new Map<string, EntryDoc>();
@@ -1220,14 +1247,21 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
   // came from.
   const same = (e: EntryDoc | undefined): e is EntryDoc & { imported: { kind: 'wordpress' } } =>
     !!site && e?.imported?.kind === 'wordpress' && e.imported.site === site;
-  for (const e of Object.values(c.entries)) {
-    if (!same(e)) continue;
-    byPost.set(e.imported.postId, e);
-    if (hasDetailPages(c.settings)) byAddress.set(lower(`${route}${e.slug}/`), e);
+  // The collection's own entries first, so a post imported into it and a version of it is known as its own.
+  const places = [c, ...languageVersions(state, collectionId)];
+  for (const place of places) {
+    const at = place === c ? route : pagesPrefix(place);
+    for (const e of Object.values(place.entries)) {
+      if (!same(e)) continue;
+      if (!byPost.has(e.imported.postId)) byPost.set(e.imported.postId, e);
+      if (hasDetailPages(place.settings) && at !== undefined && !byAddress.has(lower(`${at}${e.slug}/`)))
+        byAddress.set(lower(`${at}${e.slug}/`), e);
+    }
   }
   for (const r of redirectRecords(state)) {
-    const e = r.entryId !== undefined && Object.hasOwn(c.entries, r.entryId) ? c.entries[r.entryId] : undefined;
-    if (same(e)) byAddress.set(lower(r.from), e);
+    const place = r.entryId !== undefined ? places.find((x) => Object.hasOwn(x.entries, r.entryId!)) : undefined;
+    const e = place ? place.entries[r.entryId!] : undefined;
+    if (same(e) && !byAddress.has(lower(r.from))) byAddress.set(lower(r.from), e);
   }
   const mount = siteMount(state.site);
   const claimed = new Set<string>();
@@ -1245,6 +1279,20 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
     if (!p.postId && at) claim(p.key, byAddress.get(lower(at)));
   }
   return out;
+}
+
+/**
+ * The versions of collection `collectionId` in other languages (#6313) that posts can go into: where an import puts
+ * the posts in those languages, and finds them again.
+ */
+function languageVersions(state: ProjectState, collectionId: string): Collection[] {
+  const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+  const group = c && translationGroup(c.settings);
+  return group
+    ? collectionTranslationMembers(state, group).filter(
+        (v) => v.settings.id !== collectionId && pagesPrefix(v) !== undefined && !postImportTargetProblem(state, v.settings.id)
+      )
+    : [];
 }
 
 /** Where a new entry made from post `p` of `source` says it came from, so a later import of the source knows it. */
@@ -1304,9 +1352,11 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
       if (from && !Object.hasOwn(out.paths, lower(r.from)))
         out.paths[lower(r.from)] = { entryId: out.ids[from.site]?.[from.postId] ?? r.entryId!, site: from.site };
     }
-  // What the collection imported into holds of each source, known again as alreadyImported knows it (#3652).
+  // What the collection imported into holds of each source, and its versions in other languages (#6313), known again as
+  // alreadyImported knows it (#3652).
   const target = Object.hasOwn(state.collections, into) ? state.collections[into] : undefined;
-  for (const e of Object.values(target?.entries ?? {})) {
+  const held = target ? [target, ...languageVersions(state, into)] : [];
+  for (const e of held.flatMap((c) => Object.values(c.entries))) {
     const i = e.imported;
     if (i?.kind === 'wordpress' && typeof i.site === 'string' && typeof i.postId === 'string')
       (Object.hasOwn(out.here.posts, i.site) ? out.here.posts[i.site] : (out.here.posts[i.site] = [])).push(i.postId);
@@ -1417,7 +1467,7 @@ export function selectPlan(
     if (!numbered) keptFirst.add(lower(r.from));
     const life = lifeOf(source?.life);
     const pending = life ? !archiveLive(life, isUpdated) : existing === 'update' ? !!source?.updatePending : !!r.pending;
-    return [{ from: r.from, to: r.to, ...(pending ? { pending: true as const } : {}) }];
+    return [{ from: r.from, to: r.to, ...(pending ? { pending: true as const } : {}), ...(r.archiveOf ? { archiveOf: r.archiveOf } : {}) }];
   });
   const archiveRedirectsLost = plan.archiveRedirectsLost.filter((r) => (plan.archiveLostSources[r.from] ?? []).some(bringing));
   const archiveAsides = plan.archiveAsides?.filter((r) => r.keys.some(bringing));
@@ -1525,8 +1575,10 @@ function termLinksFor(
     })
   );
   if ([...all].every((k) => live.has(k))) return { posts, pages };
+  // The collection's archives, and those of its languages' collections (#6313).
+  const homes = new Set([plan.collection.id, ...(plan.editions?.editions.map((e) => e.id) ?? [])]);
   const settled = (l: LinkValue | undefined): LinkValue | undefined =>
-    l?.type !== 'collection' || !(l.term || l.authorId) || l.target !== plan.collection.id || !all.has(key(l)) || live.has(key(l))
+    l?.type !== 'collection' || !(l.term || l.authorId) || !homes.has(l.target) || !all.has(key(l)) || live.has(key(l))
       ? undefined
       : { type: 'collection', target: l.target, ...(l.newTab ? { newTab: true } : {}) };
   const settle = (b: RichBlock) =>
@@ -1616,6 +1668,11 @@ export function planPostImport(
     content?: boolean;
     /** False leaves the pages a translation plugin made versions of each other unlinked (#6173): each keeps its language. */
     translations?: boolean;
+    /**
+     * False keeps every post in the collection imported into, in its language, rather than giving the posts in each other
+     * language a collection of their own (#6313).
+     */
+    editions?: boolean;
   } = {}
 ): PostImportPlan {
   const problems: string[] = [];
@@ -1683,6 +1740,50 @@ export function planPostImport(
   // then any the posts bring.
   const taxonomies: Record<string, CollectionTaxonomy> = structuredClone(existing?.settings.taxonomies ?? {});
   const already = alreadyImported(state, source, route, collectionId);
+  // The posts in other languages than the collection's, each language's in a collection of its own (#6313) linked to
+  // this one as its version in that language: offered for a WordPress site's, unless Content mode leaves how the site
+  // is arranged alone. A post already here stays in the collection it is in.
+  const offeredEditions =
+    source.kind === 'wordpress' && withPosts && !target && !contentModeOn(state)
+      ? planEditions(
+          state,
+          source.posts,
+          { id: collectionId, name, route, ...(existing ? { settings: existing.settings } : {}), site: siteAfter, folders },
+          (key) => already.has(key),
+          (r) => editionRouteFree(state, r, owners, route, folders)
+        )
+      : undefined;
+  const editionsChosen = opts.editions !== false;
+  /** The collection each post goes to, when it isn't this one: its language's (#6313), or the one a post already here is in. */
+  const placeOf = new Map<string, { id: string; route: string }>();
+  for (const p of source.posts) {
+    const e = already.get(p.key);
+    const found = e ? findEntry(state, e.id) : undefined;
+    if (found) {
+      const at = pagesPrefix(found.collection);
+      if (found.collection.settings.id !== collectionId && at !== undefined)
+        placeOf.set(p.key, { id: found.collection.settings.id, route: at });
+      continue;
+    }
+    const i = editionsChosen ? offeredEditions?.of.get(p.key) : undefined;
+    if (i !== undefined) placeOf.set(p.key, offeredEditions!.editions[i]);
+  }
+  /** The address a post's entry's address starts with. */
+  const routeOf = (key: string) => placeOf.get(key)?.route ?? route;
+  // A collection the import makes for a language holds its address as this one does, so no page or old address takes it.
+  const placed = new Set(placeOf.values());
+  const newEditions = (offeredEditions?.editions ?? []).filter((e) => e.create && placed.has(e));
+  for (const e of newEditions)
+    taken.set(lower(e.route), { kind: 'collection', route: e.route, collectionId: e.id, label: `the ${e.name} collection` });
+  /** Whether `at` is in the archive folders of a collection the import makes for a language. */
+  const editionArchives = (at: string) => newEditions.some((e) => underArchiveFolder(e.route, at, folders));
+  /** The language's collection a term's (an author's) posts are all in, whose archive is theirs while it has one. */
+  const archivedIn = (keys: readonly string[], author = false) => {
+    const [only, ...more] = new Set(keys.map((k) => placeOf.get(k)?.id ?? collectionId));
+    const at = more.length ? undefined : [...placed].find((e) => e.id === only);
+    const c = at && Object.hasOwn(state.collections, at.id) ? state.collections[at.id] : undefined;
+    return at && (!c || (author ? hasAuthorArchives : hasTermArchives)(c.settings)) && (!c || hasArchivePages(c.settings)) ? at : undefined;
+  };
   const skipped = [...source.skipped];
   const addedTaxonomies: TaxonomyId[] = [];
   const claimedTaxonomies: TaxonomyId[] = [];
@@ -2194,12 +2295,13 @@ export function planPostImport(
     // A device's name ("con") is numbered past, as an address already held is.
     const stem = validateSegment(wanted) && !isDeviceName(wanted) ? 'post' : wanted;
     let slug = stem;
+    const at = routeOf(p.key);
     const free = (s: string) => {
-      const r = lower(`${route}${s}/`);
+      const r = lower(`${at}${s}/`);
       return !isDeviceName(s) && !taken.has(r) && !planned.has(r);
     };
     for (let n = 2; !free(slug); n++) slug = numberedSlug(stem, n);
-    planned.set(lower(`${route}${slug}/`), p.key);
+    planned.set(lower(`${at}${slug}/`), p.key);
     return { slug, wanted: slug !== stem ? stem : undefined };
   };
   const slugByKey = new Map<string, { slug: string; wanted: string | undefined }>();
@@ -2218,7 +2320,7 @@ export function planPostImport(
   const pageRoute = new Map<string, string>();
   // The collection's own address and its archive folders, while the import makes it or files posts in it.
   const forCollection = (r: string) =>
-    withPosts && !target && (lower(r) === lower(route) || (archived && underArchiveFolder(route, r, folders)));
+    withPosts && !target && (lower(r) === lower(route) || (archived && underArchiveFolder(route, r, folders)) || editionArchives(r));
   // Every part of a page's address is a folder of the website, which some computers can't make with a device's name.
   const freeForPage = (r: string, id?: string) =>
     r !== '/' &&
@@ -2762,7 +2864,7 @@ export function planPostImport(
       }
     }
     const { slug, wanted } = slugs[i];
-    const entryRoute = `${route}${slug}/`;
+    const entryRoute = `${routeOf(p.key)}${slug}/`;
     const was = already.get(p.key);
     // A post the import can't record where it came from is never known again (#5559): importing the file again adds it.
     if (!was && source.kind === 'wordpress' && !importedFrom(source, p).imported)
@@ -2890,7 +2992,7 @@ export function planPostImport(
                   ? 'an imported page has that address'
                   : (oldClaims.get(lower(from)) ?? 0) > 1 || redirects.has(lower(from))
                     ? 'another imported post had it too'
-                    : (archived && underArchiveFolder(route, from, folders)) || archiveRouteOwner(state, from)
+                    : (archived && underArchiveFolder(route, from, folders)) || archiveRouteOwner(state, from) || editionArchives(from)
                       ? 'it is kept for a collection’s archive pages'
                       : '';
       if (why === '') {
@@ -2935,7 +3037,7 @@ export function planPostImport(
                         ? 'an imported page has that address'
                         : (oldClaims.get(lower(at)) ?? 0) > 1 || redirects.has(lower(at))
                           ? 'another imported post had it too'
-                          : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
+                          : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at) || editionArchives(at)
                             ? 'it is kept for a collection’s archive pages'
                             : null));
       if (why === null) {
@@ -2950,6 +3052,7 @@ export function planPostImport(
       key: p.key,
       from: p.from,
       entryId: entryIds.get(p.key)!,
+      ...(placeOf.has(p.key) ? { collectionId: placeOf.get(p.key)!.id } : {}),
       title: title.text,
       slug,
       route: entryRoute,
@@ -3248,7 +3351,9 @@ export function planPostImport(
                   ? 'an imported page has that address'
                   : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
                     ? 'another imported post or page had it too'
-                    : (withPosts && archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
+                    : (withPosts && archived && underArchiveFolder(route, at, folders)) ||
+                        archiveRouteOwner(state, at) ||
+                        editionArchives(at)
                       ? 'it is kept for a collection’s archive pages'
                       : device
                         ? `“${device}” can’t be the name of a folder on every computer`
@@ -3299,7 +3404,7 @@ export function planPostImport(
                       ? 'an imported page has that address'
                       : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
                         ? 'another imported post or page had it too'
-                        : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
+                        : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at) || editionArchives(at)
                           ? 'it is kept for a collection’s archive pages'
                           : null));
     if (why === null) {
@@ -3576,10 +3681,12 @@ export function planPostImport(
         sent.set(asked, null);
         if (from !== null) spelled.set(asked, { from, address });
       }
+      // A term whose posts are all in a language's collection is that one's (#6313).
+      const edition = tax ? archivedIn(term.keys) : author ? archivedIn(crediting(term.keys, author), true) : undefined;
       const to = author
-        ? authorArchiveRoute(route, profileSlug.get(author)!, 1)
+        ? authorArchiveRoute(edition?.route ?? route, profileSlug.get(author)!, 1)
         : tax
-          ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1)
+          ? archiveRoute(edition?.route ?? route, { taxonomy: tax, id: term.id }, 1)
           : route;
       // What the migration record says of it (#5770): a term's, an author's, or the old posts page's (no term at all).
       const see = (status: ArchiveSeen['status'], reason?: string, waiting?: Pick<ArchiveSeen, 'pending' | 'updatePending'>) =>
@@ -3593,6 +3700,7 @@ export function planPostImport(
           ...(author ? { authorId: author } : {}),
           ...(reason ? { reason } : {}),
           keys: term.keys,
+          ...(edition ? { archiveOf: edition.id } : {}),
           ...(unverified ? { unverified: true as const } : {}),
           ...waiting
         });
@@ -3603,7 +3711,7 @@ export function planPostImport(
       // Set aside for a Public URL to bring back: saved while none says where the website is, or outside where it is.
       const setAside = () => {
         if (full()) return;
-        archiveAsides.push({ from: address, to, keys: term.keys });
+        archiveAsides.push({ from: address, to, keys: term.keys, ...(edition ? { archiveOf: edition.id } : {}) });
         // As planOperations saves it: one the website's folder takes, spelled as it is kept, is saved only without a
         // Public URL.
         if (!state.site.baseUrl || from === null || !!redirectSourceProblem(from) || lower(normalizeOldAddress(from)) !== lower(from))
@@ -3701,19 +3809,22 @@ export function planPostImport(
       if (tax && k === lower(route).replace(/\/?$/, '/')) return lose(`it is the address of the ${name} collection`);
       // An author's old archive address can stay in the collection's own author folder (#4333): an author's archive
       // there, once one is, takes the address from it.
+      // In a collection's archive folders, only another of that collection's own archive's addresses, which an archive of
+      // another collection (a language's, #6313) can't take.
+      const shelved = [{ id: collectionId, route }, ...placed].find((c) => underArchiveFolder(c.route, from, folders));
       const reserved =
-        underArchiveFolder(route, from, folders) &&
-        // Read at its key, as the engine reads it: an archive's address with its accents typed apart is the archive's.
-        archivePathTail(route, lower(from), folders) !== null &&
-        !(!tax && authorArchiveTail(route, lower(from)));
-      const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
+        !!shelved &&
+        (shelved.id !== (edition?.id ?? collectionId) ||
+          // Read at its key, as the engine reads it: an archive's address with its accents typed apart is the archive's.
+          (archivePathTail(shelved.route, lower(from), folders) !== null && !(!tax && authorArchiveTail(shelved.route, lower(from)))));
+      const holder = taken.get(k) ?? archiveRouteOwner(state, from, edition?.id ?? collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
       if (full()) return lose(tooMany, false);
       sent.set(asked, to);
       if (own) ownArchives.add(k);
       see('redirect');
-      archiveRedirects.push({ from, to, ...waiting() });
+      archiveRedirects.push({ from, to, ...waiting(), ...(edition ? { archiveOf: edition.id } : {}) });
       archiveSources[k] = sourceOf(term.keys);
       keepLaterPages(k);
       return to;
@@ -3810,7 +3921,7 @@ export function planPostImport(
           )
             continue;
           sent.set(key, laterTo);
-          archiveRedirects.push({ from: later, to: laterTo, ...waiting() });
+          archiveRedirects.push({ from: later, to: laterTo, ...waiting(), ...(edition ? { archiveOf: edition.id } : {}) });
           archiveSources[key] = { ...sourceOf(keys), numbered: { series: seriesKey, page: at, ...(first ? { first } : {}) } };
           archiveSeen.push({ ...row, address: `${address}page/${n}/`, route: later, status: 'redirect', to: laterTo, keys });
           archivePageSizes ??= { ...(oldSize !== undefined ? { there: oldSize } : {}), here: size };
@@ -3960,10 +4071,9 @@ export function planPostImport(
         const update = termsOn && liveUpdating(old.taxonomy, term.id);
         if (skip) live.skip.add(`${old.taxonomy}\n${term.id}`);
         if (update) live.update.add(`${old.taxonomy}\n${term.id}`);
+        const target = archivedIn(term.keys)?.id ?? collectionId;
         to =
-          skip || update
-            ? { type: 'collection', target: collectionId, term: { taxonomy: old.taxonomy, id: term.id } }
-            : { type: 'collection', target: collectionId };
+          skip || update ? { type: 'collection', target, term: { taxonomy: old.taxonomy, id: term.id } } : { type: 'collection', target };
       }
       local.set(url, to);
       return to;
@@ -4099,6 +4209,21 @@ export function planPostImport(
   const settings = source.settings ? planSettings(state, source.settings, media, used, missing, opts.settings, opts.starting) : undefined;
   // The languages a translation plugin (Polylang) gives the pages and posts, and the links that make the pages of each of
   // its sets of versions translations of each other (#6173), once every page has its ID and language.
+  // The language each collection a post goes to is in (#6313): a language's own, else as it is here.
+  const sited = { site: { ...state.site, language: siteAfter }, pages: state.pages };
+  const languageOfCollection = (id: string): string => {
+    const edition = offeredEditions?.editions.find((e) => e.id === id);
+    if (edition) return edition.language;
+    if (id === collectionId) return offeredEditions?.language ?? collectionLanguage(sited, existing ? existing.settings : { route });
+    return collectionLanguage(sited, Object.hasOwn(state.collections, id) ? state.collections[id].settings : undefined);
+  };
+  // The posts in a collection of their own language, which keep theirs.
+  const inOwnLanguage = new Set(
+    source.posts.flatMap((p) => {
+      const at = placeOf.get(p.key);
+      return at && p.language && writtenIn(p.language) === writtenIn(languageOfCollection(at.id)) ? [p.key] : [];
+    })
+  );
   const translations =
     source.kind === 'wordpress'
       ? planTranslations(
@@ -4107,9 +4232,53 @@ export function planPostImport(
           { pages, posts },
           { site: siteAfter, collection: existing ? existing.settings : { route } },
           // Content mode never links pages: that changes how the site is arranged.
-          opts.translations !== false && !contentModeOn(state)
+          opts.translations !== false && !contentModeOn(state),
+          inOwnLanguage
         )
       : undefined;
+  // Each language's collection, and the links that make each of the plugin's sets of posts translations of each other
+  // once every post has its entry (#6313), checked against the language the collection imported into is in once the
+  // pages are in too: one that a language section the import makes puts in another language can't have them.
+  // A version already here that holds posts of an earlier import alone is among them, for the terms and fields updating
+  // those posts brings.
+  const held: PlannedEdition[] = [];
+  for (const at of placeOf.values()) {
+    if (offeredEditions?.editions.some((e) => e.id === at.id) || held.some((e) => e.id === at.id)) continue;
+    const c = state.collections[at.id];
+    held.push({
+      id: at.id,
+      name: c.settings.name,
+      route: at.route,
+      language: languageOfCollection(at.id),
+      create: false,
+      posts: 0,
+      own: {
+        taxonomies: structuredClone(c.settings.taxonomies ?? {}),
+        fields: structuredClone(c.settings.fields ?? {}) as Record<string, unknown>
+      }
+    });
+  }
+  let editions: PlannedEditions | undefined;
+  if (offeredEditions || held.length) {
+    const linked = editionsChosen
+      ? planEditionLinks(state, source.posts, posts, collectionId, languageOfCollection)
+      : { links: [], sets: 0 };
+    editions = {
+      editions: [...(offeredEditions?.editions ?? []), ...held],
+      chosen: editionsChosen,
+      language: languageOfCollection(collectionId),
+      taxonomies: structuredClone(taxonomies),
+      ...linked
+    };
+  }
+  if (offeredEditions?.editions.some((e) => placed.has(e)) && translations) {
+    const after = translations.collection;
+    const own = writtenIn(offeredEditions.language);
+    const moved = (language: string) =>
+      `Each language’s posts can’t have a collection of its own: ${name} would be in ${languageName(language)} once the pages are imported, the language of the section its address is under. Keep every post in ${name} instead.`;
+    if (writtenIn(after.skip) !== own) problems.push(moved(after.skip));
+    else if (writtenIn(after.update) !== own) updateProblems.push(moved(after.update));
+  }
   // The menus' links, to the posts, pages and terms as the import makes them (#3706). A menu's link to a term never adds one.
   let earlier: Record<string, string> | undefined;
   const menus = source.menus?.length
@@ -4216,6 +4385,7 @@ export function planPostImport(
     ...(source.siteFiles && content ? { siteFiles: source.siteFiles } : {}),
     ...(content ? brandTokensOf(state, source) : {}),
     ...(translations ? { translations } : {}),
+    ...(editions ? { editions } : {}),
     pageText: textSection ?? {},
     pageGallery: gallerySection
       ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min, opens: gallerySection.opens }
@@ -6763,6 +6933,45 @@ export function planOperations(
     } as EditOperation);
     ops.push(...changedValues((ch, entryId) => ch.values[entryId]));
   }
+  // Each language's collection the posts go to (#6313): one the import makes, linked to this one as its version in that
+  // language, with this one's fields and its groupings holding the terms its posts are filed under; one already here
+  // takes the terms and fields its posts bring that it hasn't.
+  const allFields = { ...(plan.customFields?.existing ?? {}), ...('fields' in fields ? fields.fields : {}) };
+  for (const e of plan.editions?.editions ?? []) {
+    const filed = plan.posts.filter((p) => p.collectionId === e.id);
+    if (!filed.length) continue;
+    const used = new Map<string, Set<string>>();
+    // Every grouping a post names, with no term too, which the engine reads in its collection.
+    for (const p of filed)
+      for (const [tax, ids] of Object.entries(p.terms)) {
+        const set = used.get(tax) ?? used.set(tax, new Set()).get(tax)!;
+        for (const id of ids ?? []) set.add(id);
+      }
+    const valued = Object.keys(allFields).filter((k) => filed.some((p) => p.values && Object.hasOwn(p.values, k)));
+    if (e.create) {
+      ops.push({
+        type: 'collection.create',
+        collectionId: e.id,
+        name: e.name,
+        route: e.route,
+        language: e.language,
+        linkTranslationTo: c.id,
+        taxonomies: editionTaxonomies(plan.editions!.taxonomies, used),
+        ...(Object.keys(allFields).length ? { fields: allFields } : {})
+      } as EditOperation);
+      continue;
+    }
+    const own = e.own ?? { taxonomies: {}, fields: {} };
+    const taxonomies = withTermsUsed(own.taxonomies, plan.editions!.taxonomies, used);
+    const missing = valued.filter((k) => !Object.hasOwn(own.fields, k));
+    if (taxonomies || missing.length)
+      ops.push({
+        type: 'collection.update',
+        collectionId: e.id,
+        ...(taxonomies ? { taxonomies } : {}),
+        ...(missing.length ? { fields: { ...own.fields, ...Object.fromEntries(missing.map((k) => [k, allFields[k]])) } } : {})
+      } as EditOperation);
+  }
   // The author profiles the import makes (#4339), before any post credited to one.
   for (const a of plan.authors ?? [])
     if (a.create)
@@ -6893,7 +7102,7 @@ export function planOperations(
     const values = valuesOf(p, false);
     ops.push({
       type: 'entry.create',
-      collectionId: c.id,
+      collectionId: p.collectionId ?? c.id,
       entryId: p.entryId,
       title: p.title,
       slug: p.slug,
@@ -6923,7 +7132,7 @@ export function planOperations(
       const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
       ops.push({
         type: 'entry.update',
-        collectionId: c.id,
+        collectionId: p.collectionId ?? c.id,
         entryId: p.entryId,
         title: p.title,
         ...(p.dateAssigned ? {} : { publishedAt: p.date }),
@@ -6948,13 +7157,17 @@ export function planOperations(
       if (p.linksEntries || values)
         ops.push({
           type: 'entry.update',
-          collectionId: c.id,
+          collectionId: p.collectionId ?? c.id,
           entryId: p.entryId,
           ...(p.linksEntries ? { body: body(p) } : {}),
           ...(values ? { values } : {})
         } as EditOperation);
     }
   }
+  // The posts a translation plugin made versions of each other, each in its language's collection (#6313), linked once
+  // every one is made: the review checked the sets against the posts here.
+  for (const l of plan.editions?.links ?? [])
+    ops.push({ type: 'entry.update', collectionId: l.collectionId, entryId: l.entryId, linkTranslationTo: l.to } as EditOperation);
   // The pages' text once every entry it may link to exists, a new page's galleries between its text sections (#2230),
   // whose names count only them.
   for (const p of pages) {
@@ -7095,12 +7308,13 @@ export function planOperations(
   for (const p of pagesHere)
     if (p.redirectFrom)
       ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId, ...oldUrl(p.redirectFrom, p.oldPath) } as EditOperation);
-  // Each the collection's own, so it follows the collection's moves, even before its archive is there.
+  // Each the collection's own, so it follows the collection's moves, even before its archive is there: a language's
+  // (#6313) when its posts alone bring it.
   for (const r of plan.archiveRedirects)
-    ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: c.id, ...oldUrl(r.from) } as EditOperation);
+    ops.push({ type: 'redirect.add', from: r.from, to: r.to, archiveOf: r.archiveOf ?? c.id, ...oldUrl(r.from) } as EditOperation);
   for (const p of [...pages, ...pagesHere]) if (p.lostAddress) aside(p.oldPath, { pageId: p.pageId });
   for (const p of plan.posts) if (p.lostAddress || (!p.existing && !p.redirectFrom)) aside(p.oldPath, { entryId: p.entryId });
-  for (const r of plan.archiveAsides ?? []) aside(r.from, { to: r.to, archiveOf: c.id });
+  for (const r of plan.archiveAsides ?? []) aside(r.from, { to: r.to, archiveOf: r.archiveOf ?? c.id });
   if (plan.feedRedirect?.lost) aside(plan.feedRedirect.from, { to: RSS_HREF });
   ops.push(...asides);
   // The old site's feed, to the website's: left out of the website until it has its feed (see resolveRedirects).
@@ -7112,6 +7326,50 @@ export function planOperations(
       ...oldUrl(plan.feedRedirect.from)
     } as EditOperation);
   return ops;
+}
+
+/**
+ * The groupings of a language's collection the import makes (#6313): those of the collection imported into, `all`, each
+ * with only the terms its posts are filed under (`used`, by grouping).
+ */
+function editionTaxonomies(
+  all: Record<string, CollectionTaxonomy>,
+  used: ReadonlyMap<string, ReadonlySet<string>>
+): Record<string, CollectionTaxonomy> {
+  return Object.fromEntries(
+    Object.entries(all).map(([tax, t]) => [
+      tax,
+      { ...t, terms: Object.fromEntries(Object.entries(t.terms).filter(([id]) => used.get(tax)?.has(id))) }
+    ])
+  );
+}
+
+/**
+ * The groupings of a language's collection already here (`own`) with the terms its posts are filed under (`used`) that
+ * it hasn't, as the collection imported into has them (`all`): null when it has every one.
+ */
+function withTermsUsed(
+  own: Record<string, CollectionTaxonomy>,
+  all: Record<string, CollectionTaxonomy>,
+  used: ReadonlyMap<string, ReadonlySet<string>>
+): Record<string, CollectionTaxonomy> | null {
+  let changed = false;
+  const out = structuredClone(own);
+  for (const [tax, ids] of used) {
+    const from = Object.hasOwn(all, tax) ? all[tax] : undefined;
+    if (!from) continue;
+    if (!Object.hasOwn(out, tax)) {
+      out[tax] = { ...from, terms: {} };
+      changed = true;
+    }
+    const into = out[tax];
+    for (const id of ids) {
+      if (Object.hasOwn(into.terms, id) || !Object.hasOwn(from.terms, id)) continue;
+      into.terms[id] = { ...from.terms[id] };
+      changed = true;
+    }
+  }
+  return changed ? out : null;
 }
 
 /**

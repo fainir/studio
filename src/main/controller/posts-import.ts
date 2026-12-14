@@ -232,6 +232,11 @@ interface PostReviewRead {
    * every read of the review after that doesn't link them again.
    */
   translations?: false;
+  /**
+   * False when the author kept every post in the collection rather than giving each other language's a collection of
+   * its own (#6313): kept by every read of the review after that doesn't choose them again.
+   */
+  editions?: false;
 }
 
 /** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
@@ -1040,6 +1045,9 @@ export class PostsImport {
       return { ok: false, message: 'That page can’t be named as the posts page.' };
     // The translation plugin's sets of pages linked or left apart (#6173); left out, as this review has them.
     const translations = choices.translations ?? pending.read.translations !== false;
+    // The posts of each other language in a collection of their own, or every post in this one (#6313); left out, as
+    // this review has them.
+    const editions = choices.editions ?? pending.read.editions !== false;
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
@@ -1054,7 +1062,7 @@ export class PostsImport {
       replaceStarter,
       id,
       fields,
-      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, typeBases, translations, linkFields },
+      { ...choices, ...(settings ? { settings } : {}), postsPage: postsPage ?? null, typeBases, translations, editions, linkFields },
       pending.password
     );
     pending.reading = planned;
@@ -1414,7 +1422,8 @@ export class PostsImport {
         ...(choices.settings ? { settings: choices.settings } : {}),
         starting: this.peers.lifecycle.starterSettings(file),
         ...(choices.content === false ? { content: false } : {}),
-        ...(choices.translations === false ? { translations: false } : {})
+        ...(choices.translations === false ? { translations: false } : {}),
+        ...(choices.editions === false ? { editions: false } : {})
       });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
@@ -1520,6 +1529,7 @@ export class PostsImport {
           customFields: (preview.customFields ?? []).map((f) => f.key),
           chosenFields: customFields,
           ...(choices.translations === false ? { translations: false as const } : {}),
+          ...(choices.editions === false ? { editions: false as const } : {}),
           conflicts: Object.fromEntries(
             (preview.customFields ?? []).flatMap((f) => (f.conflict ? [[f.key, { own: f.conflict.own, kind: f.conflict.kind }]] : []))
           ),

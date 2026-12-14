@@ -210,6 +210,11 @@ export interface SourcePost {
    * its collection's language, so the plan says when that isn't this one.
    */
   language?: string;
+  /**
+   * The set of versions in other languages Polylang puts it in (#6313): the posts of the import that share it are linked
+   * as translations of each other once each is in its language's collection.
+   */
+  translationSet?: string;
   draft: boolean;
   /** Why it arrives as a draft when it isn't one at the source alone (scheduled, private, password-protected...). */
   draftReason?: string;
