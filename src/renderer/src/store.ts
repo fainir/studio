@@ -378,7 +378,7 @@ export type Modal =
   | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string }
   | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string }
   | { kind: 'handover'; opening: string }
-  /** Write missing alt text with AI for many library images, and review it (#4266). */
+  /** Write suggested alt text with AI for many library images, and review it (#4266). */
   | { kind: 'alt-run'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */

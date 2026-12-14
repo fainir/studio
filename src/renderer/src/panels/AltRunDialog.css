@@ -1,5 +1,5 @@
 @layer components {
-  /* ---------- Write missing alt text (#4266) ----------
+  /* ---------- Write suggested alt text (#4266) ----------
    * Each picture beside what was written for it, to accept, edit or discard; the run's progress above them. */
   .alt-run {
     display: flex;
