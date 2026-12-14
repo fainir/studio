@@ -114,7 +114,11 @@ function storedLinks(
   const seen = new Set<object>();
   const pageId = opts.skipPage;
   const isTarget = (v: unknown): v is LinkValue =>
-    !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string' && match(v as LinkValue);
+    !!v &&
+    typeof v === 'object' &&
+    typeof (v as LinkValue).type === 'string' &&
+    typeof (v as LinkValue).target === 'string' &&
+    match(v as LinkValue);
   const add = (link: LinkValue, owner: LinkHolder, where: string, label: string, card?: PageLinkUse['card']) => {
     if (seen.has(link)) return;
     seen.add(link);

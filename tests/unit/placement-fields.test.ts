@@ -413,8 +413,20 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
     const link = (prop: string) => placed(state(), s.site.homePageId, hero).props[prop];
     await host.apply(
       [
-        { type: 'instance.setProp', owner: home(s), nodeId: hero, prop: 'primaryLink', value: { type: 'page', target: plans, anchor: 'pricing' } },
-        { type: 'instance.setProp', owner: home(s), nodeId: hero, prop: 'secondaryLink', value: { type: 'page', target: plans, anchor: 'contact' } }
+        {
+          type: 'instance.setProp',
+          owner: home(s),
+          nodeId: hero,
+          prop: 'primaryLink',
+          value: { type: 'page', target: plans, anchor: 'pricing' }
+        },
+        {
+          type: 'instance.setProp',
+          owner: home(s),
+          nodeId: hero,
+          prop: 'secondaryLink',
+          value: { type: 'page', target: plans, anchor: 'contact' }
+        }
       ],
       0,
       'Links',

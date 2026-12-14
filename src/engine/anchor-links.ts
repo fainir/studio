@@ -71,7 +71,10 @@ export function settleAnchorLinks(state: ProjectState, owner: OwnerRef, nodeId: 
   if (!next && (follow.length || redirects.length)) {
     const n = follow.length + redirects.length;
     fail(
-      `${named(follow, redirects.map((r) => r.from))} ${n === 1 ? 'goes' : 'go'} to this element by its anchor “${prev}”. Choose another section for ${n === 1 ? 'it' : 'them'}, or remove ${n === 1 ? 'it' : 'them'}, before clearing the anchor.`
+      `${named(
+        follow,
+        redirects.map((r) => r.from)
+      )} ${n === 1 ? 'goes' : 'go'} to this element by its anchor “${prev}”. Choose another section for ${n === 1 ? 'it' : 'them'}, or remove ${n === 1 ? 'it' : 'them'}, before clearing the anchor.`
     );
   }
   refuseSyncedHolders(state, follow, `“#${prev}”`);

@@ -39,10 +39,34 @@ function site() {
     { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visiting-hours' },
     { type: 'node.setContent', owner: pageOwner(about), nodeId: team, field: 'anchor', value: 'visiting-hours' },
     { type: 'instance.setProp', owner: pageOwner(home), nodeId: hero, prop: 'primaryLabel', value: 'Plan your visit' },
-    { type: 'instance.setProp', owner: pageOwner(home), nodeId: hero, prop: 'primaryLink', value: { type: 'anchor', target: 'visiting-hours' } },
-    { type: 'instance.setProp', owner: pageOwner(home), nodeId: hero, prop: 'secondaryLink', value: { type: 'page', target: about, anchor: 'visiting-hours' } },
-    { type: 'instance.setProp', owner: pageOwner(about), nodeId: banner, prop: 'primaryLink', value: { type: 'anchor', target: 'visiting-hours' } },
-    { type: 'instance.setProp', owner: pageOwner(about), nodeId: banner, prop: 'secondaryLink', value: { type: 'page', target: home, anchor: 'visiting-hours' } }
+    {
+      type: 'instance.setProp',
+      owner: pageOwner(home),
+      nodeId: hero,
+      prop: 'primaryLink',
+      value: { type: 'anchor', target: 'visiting-hours' }
+    },
+    {
+      type: 'instance.setProp',
+      owner: pageOwner(home),
+      nodeId: hero,
+      prop: 'secondaryLink',
+      value: { type: 'page', target: about, anchor: 'visiting-hours' }
+    },
+    {
+      type: 'instance.setProp',
+      owner: pageOwner(about),
+      nodeId: banner,
+      prop: 'primaryLink',
+      value: { type: 'anchor', target: 'visiting-hours' }
+    },
+    {
+      type: 'instance.setProp',
+      owner: pageOwner(about),
+      nodeId: banner,
+      prop: 'secondaryLink',
+      value: { type: 'page', target: home, anchor: 'visiting-hours' }
+    }
   );
   return { s, home, about, hero, visit, story, team, banner };
 }
@@ -80,10 +104,13 @@ describe('changing a section’s Anchor ID', () => {
       /“Plan your visit” \(Home\).*\(About\) go to this element by its anchor “visiting-hours”\. Choose another section/
     );
     // With the hero's link sent elsewhere, About's link to Home's section still keeps it.
-    const unlinked = run(
-      s,
-      { type: 'instance.setProp', owner: pageOwner(home), nodeId: hero, prop: 'primaryLink', value: { type: 'page', target: home } }
-    );
+    const unlinked = run(s, {
+      type: 'instance.setProp',
+      owner: pageOwner(home),
+      nodeId: hero,
+      prop: 'primaryLink',
+      value: { type: 'page', target: home }
+    });
     expect(() => run(unlinked, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: '' })).toThrow(
       /before clearing the anchor/
     );
@@ -126,7 +153,13 @@ describe('changing a section’s Anchor ID', () => {
       s,
       { type: 'node.setContent', owner: shell, nodeId: footer, field: 'anchor', value: 'find-us' },
       { type: 'instance.setProp', owner: pageOwner(home), nodeId: hero, prop: 'primaryLink', value: { type: 'anchor', target: 'find-us' } },
-      { type: 'instance.setProp', owner: pageOwner(about), nodeId: banner, prop: 'secondaryLink', value: { type: 'page', target: home, anchor: 'find-us' } }
+      {
+        type: 'instance.setProp',
+        owner: pageOwner(about),
+        nodeId: banner,
+        prop: 'secondaryLink',
+        value: { type: 'page', target: home, anchor: 'find-us' }
+      }
     );
     const renamed = run(linked, { type: 'node.setContent', owner: shell, nodeId: footer, field: 'anchor', value: 'directions' });
     expect(prop(renamed, home, hero, 'primaryLink')).toEqual({ type: 'anchor', target: 'directions' });
