@@ -3826,12 +3826,25 @@
   }
 
   /* ---------- Visitor text (VisitorText.tsx) ---------- */
-  /* Each wording is a row of its own: name (with its reset while changed), field, then what it is. Rows stand apart so
-     a note never reads as the next row's. */
+  /* A copy pass over some two hundred wordings: the wordings themselves read down one edge, each name in a column beside
+     its field, and each group's heading stays at the top while its wordings scroll under it. Under a field, closest
+     first: what needs fixing, what an empty field uses (to compare with), then where visitors meet it. */
   .vt-find {
     display: flex;
     flex-direction: column;
     gap: 5px;
+  }
+  .vt-find-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .vt-shown {
+    font-size: 12px;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .vt-tools {
     display: flex;
@@ -3843,37 +3856,120 @@
     min-width: 0;
     margin: 0;
   }
+  .vt-results {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    container: vt-results / inline-size;
+  }
+  /* While filtering, the view keeps a screen's height below the cards, so the find box stays where it was as results
+     shrink, without an empty card under a short list. */
+  .ssv-group:has(.vt-results.filtering) {
+    padding-bottom: 70vh;
+  }
   .vt-group.ss-group {
     gap: 14px;
   }
-  .vt-group > .ss-group-label {
-    padding-bottom: 0;
+  .ssv-group .vt-group.ss-group + .vt-group.ss-group {
+    padding-top: 0;
+    border-top: 0;
   }
-  .vt-label {
+  /* The group's heading, held at the top of the view while its wordings pass under it: opaque, the card's full width,
+     with a rule under it once it is held there. */
+  .ssv-group .vt-group > h4.vt-group-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    container-type: scroll-state;
+    display: block;
+    min-height: 0;
+    margin: 0 -16px;
+    padding: 0;
+    font: inherit;
+  }
+  .vt-group-bar {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 16px 7px;
+    border-bottom: 1px solid var(--border);
+    background: var(--raised);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 20px;
+    color: var(--text);
+  }
+  @container scroll-state(stuck: top) {
+    .vt-group-bar {
+      box-shadow: var(--shadow-sm);
+    }
+  }
+  .vt-group-count {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  /* A wording tabbed to, or reset, comes into view clear of the held heading: the field and the reset are what focus
+     scrolls to, and scroll margins are not inherited. */
+  .vt-results .vt-field,
+  .vt-results .vt-field :is(.vt-input, .reset-dot) {
+    scroll-margin-top: 48px;
+  }
+  .vt-name {
     display: flex;
     align-items: center;
     gap: 2px;
     min-height: 22px;
   }
-  .vt-label .reset-dot {
+  .vt-name .reset-dot {
     margin: -2px 0;
   }
-  .vt-field .field-hint > span {
-    display: block;
-    margin-top: 3px;
+  .vt-field .vt-name .ss-name {
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .vt-field.set .vt-name .ss-name {
+    font-weight: 500;
+    color: var(--text);
+  }
+  .vt-fills {
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--text-3);
   }
   .vt-fills code {
-    margin-inline-start: 4px;
     font-family: var(--mono);
     font-size: 11px;
     color: var(--text-2);
   }
-  /* A single line that wraps: as tall as an input, growing with its text or its built-in wording, never dragged. */
+  /* Far enough below the field that its focus ring (2px, 2px out) clears the first note. */
+  .vt-value {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  /* A single line that wraps: as tall as an input, growing with its text or its built-in wording, never dragged. The
+     built-in wording an empty field shows is read as copy, not as a hint; the author's own is set a step heavier. */
   .textarea.vt-input {
     min-height: 30px;
     padding: 5px 9px;
     line-height: 18px;
     resize: none;
+  }
+  .textarea.vt-input::placeholder {
+    color: var(--text-2);
+    font-weight: 400;
+    opacity: 1;
+  }
+  .vt-field.set .textarea.vt-input {
+    font-weight: 500;
+  }
+  /* A save the field refused (too long) keeps its red edge: that comes first. */
+  .vt-field.warn .textarea.vt-input:not(:focus, [aria-invalid='true']) {
+    border-color: var(--amber);
   }
   /* On the count's side, which the editor's direction sets, whichever way the text inside runs (primitives.css). */
   .vt-field
@@ -3886,18 +3982,67 @@
     > .textarea.vt-input:is(:focus:has(+ .field-count.quiet), :has(+ .field-count:not(.quiet, .field-error))) {
     padding-left: calc(var(--count-ch) * 1ch + 18px); /* physical: the count's side, whichever way the text runs */
   }
-  .vt-fallback-text {
-    color: var(--text-2);
-    overflow-wrap: anywhere;
-  }
-  .vt-results {
+  /* Positioned, so a note set aside in Changed stays inside its row (reset.css .sr-only). */
+  .vt-notes {
+    position: relative;
     display: flex;
     flex-direction: column;
-    gap: 11px;
+    gap: 4px;
+    line-height: 17px;
   }
-  /* While filtering, the list keeps a screen's height, so the find box stays where it was as results shrink. */
-  .vt-results.filtering {
-    min-height: 70vh;
+  .vt-notes .field-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .vt-notes .field-warning > svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+  }
+  /* The wording an empty field uses, set a step above the notes so it reads as the other half of a comparison. */
+  .vt-fallback-text {
+    color: var(--text-2);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  /* In Visitor text's list, the name and its fill-ins in a column of their own beside the field, lined up with its first
+     line; where the list is too narrow for two columns, stacked as the not-found page has them. */
+  @container vt-results (min-width: 440px) {
+    .vt-group .vt-field {
+      display: grid;
+      grid-template-columns: minmax(0, 148px) minmax(0, 1fr);
+      column-gap: 16px;
+      align-items: start;
+    }
+    .vt-group .vt-label {
+      padding-top: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .vt-group .vt-name {
+      min-height: 22px;
+      align-items: flex-start;
+    }
+    .vt-group .vt-name .ss-name {
+      line-height: 18px;
+      padding-top: 2px;
+    }
+  }
+  /* Changed: a review of the author's wordings against what an empty field uses, so where each is used steps back from
+     view (it stays in each field's description). What still shows: the note a search matched, and the title the site
+     adds to wording that leaves it out. */
+  .vt-results.reviewing .vt-field:not(.hint-matched) :is(.vt-hint:not(:has(.vt-optional.applies)), .vt-hint-text),
+  .vt-results.reviewing .vt-optional:not(.applies) {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
   }
   .vt-empty {
     display: flex;
