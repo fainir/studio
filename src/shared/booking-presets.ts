@@ -29,5 +29,8 @@ export interface BookingPreset {
 /** The booking services embeds recognise. */
 export const BOOKING_PRESETS: readonly BookingPreset[] = [
   // Its addresses have rules of their own (shared/embed.ts calendlyAddress).
-  { id: 'calendly', name: 'Calendly', hosts: ['calendly.com'], height: 700, title: 'Book a meeting' }
+  { id: 'calendly', name: 'Calendly', hosts: ['calendly.com'], height: 700, title: 'Book a meeting' },
+  // Its addresses have rules of their own (shared/embed.ts calcomAddress): a link on cal.com is stored as app.cal.com's,
+  // the site its frame loads from, so that is the one site it loads from.
+  { id: 'calcom', name: 'Cal.com', hosts: ['app.cal.com'], height: 700, title: 'Book a meeting' }
 ];
