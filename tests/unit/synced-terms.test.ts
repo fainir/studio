@@ -50,26 +50,36 @@ describe('a synced collection’s terms (#6183)', () => {
     const one = posts.entries.en_one;
     s.collections.news = {
       settings: { ...posts.settings, id: 'news', name: 'News', route: '/news/', sourceId: 'feed', taxonomies: {} },
-      entries: { en_one: { ...structuredClone(one), terms: {}, source: { sourceId: 'feed', externalId: '1', syncedAt: '2026-12-01T00:00:00.000Z', contentHash: 'h' } } }
+      entries: {
+        en_one: {
+          ...structuredClone(one),
+          terms: {},
+          source: { sourceId: 'feed', externalId: '1', syncedAt: '2026-12-01T00:00:00.000Z', contentHash: 'h' }
+        }
+      }
     } as unknown as ProjectState['collections'][string];
     expect([...syncedTermHolds(s, 'posts', 'tags')]).toEqual([['kept', 'linked']]);
   });
 
   it('adds a term to a synced collection, leaving its entries as they are, and refuses to rename or delete a held one', () => {
     const before = site();
-    const added = applyOperations(before, [{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Restoration' }]);
+    const added = applyOperations(before, [
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Restoration' }
+    ]);
     expect(added.state.collections.posts.settings.taxonomies?.tags?.terms.restoration).toEqual({ label: 'Restoration' });
     expect(added.state.collections.posts.entries).toEqual(before.collections.posts.entries);
     for (const termId of ['community', 'kept'])
       expect(() =>
         applyOperations(before, [{ type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'tags', termId, label: 'Other' }])
       ).toThrow(/synced from an external source/);
-    expect(() => applyOperations(before, [{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'kept' }])).toThrow(
-      /synced from an external source/
-    );
+    expect(() =>
+      applyOperations(before, [{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'kept' }])
+    ).toThrow(/synced from an external source/);
     // The engine lets a grouping's values go from synced entries (#2246), but the source still names the term, so its
     // next sync would fail on it: the terms manager holds it (syncedTermHolds) rather than offering that.
-    expect(() => applyOperations(before, [{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'spare' }])).not.toThrow();
+    expect(() =>
+      applyOperations(before, [{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'spare' }])
+    ).not.toThrow();
   });
 
   it('says an empty grouping of a synced collection takes the terms its source names', () => {

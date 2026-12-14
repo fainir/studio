@@ -21,7 +21,15 @@ import type {
 } from '@shared/types';
 import { isBindingRef, isEntryBinding } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { assignedTermIds, collectionKind, entriesWithTerm, isSyncedCollection, isTermId, termIdFor, termNameKey } from '@shared/collections';
+import {
+  assignedTermIds,
+  collectionKind,
+  entriesWithTerm,
+  isSyncedCollection,
+  isTermId,
+  termIdFor,
+  termNameKey
+} from '@shared/collections';
 import {
   codeEntryQueries,
   entryQuery,

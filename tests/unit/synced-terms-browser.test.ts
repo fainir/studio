@@ -43,7 +43,7 @@ const ENTRY = [
   "  try { r = applyOperations(s.state, batch.operations); } catch (e) { return { ok: false, revision: s.revision, error: { code: 'VALIDATION_FAILED', message: e.message } }; }",
   '  const revision = s.revision + 1;',
   '  useStore.setState({ snapshot: { ...s, state: r.state, revision } });',
-  "  return { ok: true, revision, results: r.results };",
+  '  return { ok: true, revision, results: r.results };',
   '};',
   'window.so = {',
   '  snapshot: () => useStore.getState().snapshot,',
@@ -112,7 +112,10 @@ function synced(): ProjectState {
     e.terms = { tags: ['community'] };
   }
   posts.entries.en_two.body = [
-    { type: 'p', spans: [{ text: 'More ' }, { text: 'kept', link: { type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'kept' } } }] }
+    {
+      type: 'p',
+      spans: [{ text: 'More ' }, { text: 'kept', link: { type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'kept' } } }]
+    }
   ] as unknown as (typeof posts.entries)['en_two']['body'];
   s.sources = { ghost: { id: 'ghost', name: 'Ghost', collectionId: 'posts' } } as unknown as ProjectState['sources'];
   return s;
@@ -178,37 +181,69 @@ describe.skipIf(!browserInstalled)('a synced collection’s categories and tags 
     const item = page.getByRole('menuitem', { name: /^Categories and tags…/ });
     await expect.poll(() => item.textContent()).toContain('Add the categories and tags its source names');
     await page.keyboard.press('Escape');
-    expect(await page.locator('.post-bar').getByRole('button', { name: /^Categories and tags…/ }).count()).toBe(1);
+    expect(
+      await page
+        .locator('.post-bar')
+        .getByRole('button', { name: /^Categories and tags…/ })
+        .count()
+    ).toBe(1);
 
     const dialog = await openTags();
     await dialog.getByRole('textbox', { name: 'New tag name' }).fill('Restoration');
     await dialog.getByRole('button', { name: 'Add tag' }).click();
-    await expect.poll(async () => (await project()).collections.posts.settings.taxonomies?.tags?.terms.restoration?.label).toBe('Restoration');
+    await expect
+      .poll(async () => (await project()).collections.posts.settings.taxonomies?.tags?.terms.restoration?.label)
+      .toBe('Restoration');
     const after = await project();
     expect(after.collections.posts.entries).toEqual(before.collections.posts.entries);
     expect(after.collections.posts.settings.sourceId).toBe('ghost');
-    expect(Object.keys(after.collections.posts.settings.taxonomies?.tags?.terms ?? {})).toEqual(['community', 'kept', 'spare', 'restoration']);
+    expect(Object.keys(after.collections.posts.settings.taxonomies?.tags?.terms ?? {})).toEqual([
+      'community',
+      'kept',
+      'spare',
+      'restoration'
+    ]);
   });
 
   it('keeps a term synced posts are filed under, or link to, as it is, and renames and deletes one nothing synced uses', async () => {
     await mount(synced());
     const dialog = await openTags();
     const row = (id: string) => dialog.locator(`.term-row[data-term="${id}"]`);
-    await expect.poll(() => row('community').textContent()).toContain('Synced posts are filed under it, so it can’t be renamed or deleted here.');
+    await expect
+      .poll(() => row('community').textContent())
+      .toContain('Synced posts are filed under it, so it can’t be renamed or deleted here.');
     expect(await row('kept').textContent()).toContain('Synced text links to its archive, so it can’t be renamed or deleted here.');
     for (const id of ['community', 'kept']) {
-      expect(await row(id).getByRole('button', { name: /^Rename/ }).getAttribute('aria-disabled')).toBe('true');
-      expect(await row(id).getByRole('button', { name: /^Delete/ }).getAttribute('aria-disabled')).toBe('true');
+      expect(
+        await row(id)
+          .getByRole('button', { name: /^Rename/ })
+          .getAttribute('aria-disabled')
+      ).toBe('true');
+      expect(
+        await row(id)
+          .getByRole('button', { name: /^Delete/ })
+          .getAttribute('aria-disabled')
+      ).toBe('true');
     }
     // Clicked all the same, they change nothing: the reason is said instead.
-    await row('community').getByRole('button', { name: /^Rename/ }).click({ force: true });
+    await row('community')
+      .getByRole('button', { name: /^Rename/ })
+      .click({ force: true });
     expect(await dialog.locator('.term-name-input').count()).toBe(0);
-    await row('community').getByRole('button', { name: /^Delete/ }).click({ force: true });
+    await row('community')
+      .getByRole('button', { name: /^Delete/ })
+      .click({ force: true });
     await expect.poll(() => so<string[]>('toasts')).toContain('Synced posts are filed under it, so it can’t be renamed or deleted here.');
     expect(await so<unknown[]>('batches')).toEqual([]);
 
-    expect(await row('spare').getByRole('button', { name: /^Rename/ }).getAttribute('aria-disabled')).toBeNull();
-    await row('spare').getByRole('button', { name: /^Rename/ }).click();
+    expect(
+      await row('spare')
+        .getByRole('button', { name: /^Rename/ })
+        .getAttribute('aria-disabled')
+    ).toBeNull();
+    await row('spare')
+      .getByRole('button', { name: /^Rename/ })
+      .click();
     await dialog.locator('.term-name-input').fill('Extra');
     await dialog.getByRole('button', { name: 'Save name' }).click();
     await expect.poll(async () => (await project()).collections.posts.settings.taxonomies?.tags?.terms.extra?.label).toBe('Extra');
