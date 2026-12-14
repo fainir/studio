@@ -198,6 +198,12 @@ function partsAround(def: ComponentDefinition, nodeId: string): string[] {
   return out;
 }
 
+/** A style record's custom CSS, when it is text (a hand-edited file may hold anything there). */
+const cssOf = (st: object) => {
+  const css = (st as Record<string, unknown>).customCss;
+  return typeof css === 'string' ? css : '';
+};
+
 /**
  * Custom CSS whose effect on whether an element shows the page cannot read: a display that is not a plain keyword (a
  * variable, say), or a visibility that hides it.
@@ -214,7 +220,7 @@ const mayHide = (styles: unknown) =>
   Object.values(styles).some((st) => {
     if (!st || typeof st !== 'object') return false;
     const { hidden, customCss } = st as Record<string, unknown>;
-    return hidden !== undefined || /display\s*:\s*none/i.test(String(customCss ?? '')) || opaqueCss(customCss);
+    return hidden !== undefined || (typeof customCss === 'string' && /display\s*:\s*none/i.test(customCss)) || opaqueCss(customCss);
   });
 
 /**
@@ -226,9 +232,7 @@ const unreadHide = (styles: unknown) =>
   typeof styles === 'object' &&
   // A visibility setting beside custom CSS that sets a display: which wins where is the stylesheet's to say.
   ((Object.values(styles).some((st) => !!st && typeof st === 'object' && (st as Record<string, unknown>).hidden !== undefined) &&
-    Object.values(styles).some(
-      (st) => !!st && typeof st === 'object' && /display\s*:/i.test(String((st as Record<string, unknown>).customCss ?? ''))
-    )) ||
+    Object.values(styles).some((st) => !!st && typeof st === 'object' && /display\s*:/i.test(cssOf(st)))) ||
     Object.entries(styles).some(
       ([scope, st]) =>
         ((isContainerScope(scope.split(':')[0]) || scope.includes(':')) && mayHide({ [scope]: st })) ||
@@ -328,11 +332,14 @@ function headingsIn(
       const outer = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
       if (!sizeParts && !h.direct && outer && trail.length > 1 && trail[0] === h.nodeId && !trail[1].includes('['))
         parts = partsAround(outer, trail[1]);
+      let left = sizes;
       for (const part of parts) {
         const off = ownVisibility(state, inst, part).hiddenAt;
-        sizes = sizes.filter((z) => !off.includes(z));
+        left = left.filter((z) => !off.includes(z));
       }
-      if (!sizes.length) return;
+      // Hidden at every size by its parts: as on a page node, kept at the sizes around it, as not certain.
+      if (left.length) sizes = left;
+      else h.sizesUnsure = true;
     }
     if (sizes.length < SIZES.length) h.sizes = [...sizes];
     // Shown through a design's slot: the design around the slot may hide it at sizes the page cannot read.
@@ -376,13 +383,16 @@ function headingsIn(
         // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
         if (n.kind === 'repeat' && mayShowHeadings(tree, n)) breaks.push(out.length);
         const off = ownVisibility(state, n).hiddenAt;
-        const sizes = showing[showing.length - 1].filter((z) => !off.includes(z));
-        showing.push(sizes);
+        const outer = showing[showing.length - 1];
+        const sizes = outer.filter((z) => !off.includes(z));
+        // Left out only where its own styles hide it at every size. Where the sizes read here leave it none otherwise,
+        // the stylesheet may still show it: it keeps the sizes around it, as not certain.
+        const hides = hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
+        showing.push(sizes.length ? sizes : outer);
         around.push({
           ...(n.kind === 'instance' ? { placement: n.id } : {}),
-          container: hidesUnread(n)
+          container: hidesUnread(n) || (!sizes.length && !hides)
         });
-        const hides = !sizes.length || hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
         hiding.push(hides);
         if (hides) hidden++;
       },
@@ -492,7 +502,8 @@ function headingsIn(
         // Other code's headings are not known here: the page's review cannot say it has no title.
         if (!which && !isMenuSection(def) && !isScheduleSection(def) && owner.kind !== 'shell') {
           uninspected = true;
-          for (const z of showing[showing.length - 1]) uninspectedAt.add(z);
+          // At the sizes it shows at, or every size where what hides it there cannot all be read.
+          for (const z of around.some((a) => a.container) ? SIZES : showing[showing.length - 1]) uninspectedAt.add(z);
         }
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;

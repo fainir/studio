@@ -173,18 +173,11 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
     rows[s.index].skip = { after: s.after, suggest: s.suggest };
     if (fixable(outline[s.index], s.suggest)) rows[s.index].fix = s.suggest;
   }
-  // The first of the page's own headings shown where a title is missing, made Heading 1 when that fills every such
-  // size and adds a second title at none.
-  const gaps = review.titleGaps;
-  const firstOwn = rows.find((r) => r.heading.owner.kind !== 'shell' && headingSizes(r.heading).some((z) => gaps.includes(z)));
-  const fills = (h: OutlineHeading) => {
-    const sizes = headingSizes(h);
-    // Where only some sizes lack a title, a heading that may be hidden at one of them might not fill it.
-    // Nor while a title's own sizes are uncertain: the sizes said to lack one may not.
-    if (gaps.length < SIZES.length && (h.sizesUnsure || review.titles.some((i) => outline[i].sizesUnsure))) return false;
-    return !h.repeated && gaps.every((z) => sizes.includes(z)) && sizes.every((z) => gaps.includes(z));
-  };
-  const titleFix = review.missingTitle && firstOwn && fills(firstOwn.heading) && fixable(firstOwn.heading, 1) ? firstOwn : undefined;
+  // A page with no Heading 1 at all: its first heading, made one. Where only some sizes lack one, which heading should
+  // title the page there is the author's to check, so nothing is offered: a heading this outline reads as shown only
+  // there may show elsewhere too (as the stylesheet or the site's own CSS decides), and become a second title.
+  const firstOwn = rows.find((r) => r.heading.owner.kind !== 'shell');
+  const titleFix = review.missingTitle && !review.titles.length && firstOwn && fixable(firstOwn.heading, 1) ? firstOwn : undefined;
   return { rows, review, uninspected, ...(titleFix ? { titleFix } : {}) };
 }
 

@@ -1358,11 +1358,12 @@ describe('headings as the generated site renders them', () => {
     ]);
     let outline = pageOutline(s, home);
     expect(outline.review).toMatchObject({ missingTitle: true, titleGaps: ['phone'] });
-    expect(outline.titleFix?.heading.text).toBe('Intro');
+    // Which heading should title the page there is the author's to check: nothing is offered.
+    expect(outline.titleFix).toBeUndefined();
     const [warning] = headingWarnings(s);
     expect(warning).toMatchObject({ code: 'HEADING_MISSING_H1' });
     expect(warning.message).toContain('no heading shown on phone is a Heading 1');
-    expect(warning.message).toContain('Make a heading shown only on phone Heading 1, or add one.');
+    expect(warning.message).toContain('Check in Preview which heading titles the page on phone');
     // A heading shown at every size would be a second title elsewhere: not offered.
     (s.pages[home].nodes.n_intro as TextNode).styles = {};
     outline = pageOutline(s, home);
@@ -1439,6 +1440,16 @@ describe('headings as the generated site renders them', () => {
     s.pages[home].nodes.n_in = { id: 'n_in', kind: 'text', tag: 'h2', text: 'Inside', styles: { wide: { hidden: true } } } as GraphNode;
     s.pages[home].rootIds.push('s_box');
     expect(own(s, home).find((h) => h.text === 'Inside')?.sizes).toEqual(['tablet', 'desktop']);
+    // Shown only on phones inside a section hidden on phones: the sizes read here leave it none, but its own styles do
+    // not hide it everywhere, so it stays, at the section's sizes, as not certain.
+    s.pages[home].nodes.n_in = {
+      id: 'n_in',
+      kind: 'text',
+      tag: 'h2',
+      text: 'Inside',
+      styles: { base: { hidden: true }, phone: { hidden: false } }
+    } as GraphNode;
+    expect(own(s, home).find((h) => h.text === 'Inside')).toMatchObject({ sizes: ['tablet', 'desktop', 'wide'], sizesUnsure: true });
   });
 
   it('cannot say a page with custom code has no title, since the code’s headings are unknown', () => {
