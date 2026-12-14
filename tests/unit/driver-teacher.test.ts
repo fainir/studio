@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseLearningLabels } from '../../src/main/learning';
 import type { Failure, Reply } from '../driver/protocol.ts';
-import { Session, TEACHER_TARGET, checkTeacherDir, isInside, parseTeacher, sessionLaunch } from '../driver/session.ts';
+import { Session, TEACHER_ENV_PASSED, TEACHER_TARGET, checkTeacherDir, isInside, parseTeacher, sessionLaunch } from '../driver/session.ts';
 import type { SessionPaths, StartPhase, TeacherCapture } from '../driver/session.ts';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'driver-teacher-')));
@@ -81,6 +81,37 @@ describe('launching a session', () => {
       SITEORIGIN_HEADLESS: '1',
       OPENAI_API_KEY: ''
     });
+  });
+});
+
+describe("a teacher session's open model (#4919)", () => {
+  const keyed = { ...ambient, FIREWORKS_API_KEY: 'fw-secret', SITEORIGIN_TEACHER_MODEL: 'accounts/fireworks/models/kimi-k3p1-pro' };
+  const teacher = { dir: '/data/t' };
+
+  it('passes the teacher and its key to the app only with the live opt-in, and names the key as a secret', () => {
+    const off = sessionLaunch(paths, { teacher, base: keyed });
+    for (const name of TEACHER_ENV_PASSED) expect(off.env[name] || undefined, name).toBeUndefined();
+    expect(off.keys).toEqual([]);
+    const on = sessionLaunch(paths, { teacher, base: { ...keyed, SITEORIGIN_DRIVER_LIVE: '1' } });
+    expect(on.env).toMatchObject({ FIREWORKS_API_KEY: 'fw-secret', SITEORIGIN_TEACHER_MODEL: 'accounts/fireworks/models/kimi-k3p1-pro' });
+    expect(on.keys).toEqual(['fw-secret']);
+  });
+
+  it('never passes them to a session that is not a teacher one', () => {
+    const { env, keys } = sessionLaunch(paths, { base: { ...keyed, SITEORIGIN_DRIVER_LIVE: '1' } });
+    for (const name of TEACHER_ENV_PASSED) expect(env[name] || undefined, name).toBeUndefined();
+    expect(keys).toEqual([]);
+  });
+
+  it("gives the teacher a session's note, checked, and nothing for a blank one", () => {
+    const noted = parseTeacher({ ...teacher, note: '  Use the supplied copy word for word.  ' });
+    expect(sessionLaunch(paths, { teacher: noted, base: ambient }).env.SITEORIGIN_TEACHER_NOTE).toBe(
+      'Use the supplied copy word for word.'
+    );
+    expect(
+      sessionLaunch(paths, { teacher: parseTeacher({ ...teacher, note: '  ' }), base: ambient }).env.SITEORIGIN_TEACHER_NOTE
+    ).toBeUndefined();
+    expect(() => parseTeacher({ ...teacher, note: 'x'.repeat(2001) })).toThrow(expect.objectContaining({ code: 'BAD_REQUEST' }));
   });
 });
 
