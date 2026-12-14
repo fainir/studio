@@ -237,6 +237,61 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     expect(await calls()).toEqual([]);
   });
 
+  it.each(['ltr', 'rtl'] as const)('keeps Clear off the preview words, whichever way they run in a %s interface (#5988)', async (ui) => {
+    await open();
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await page.addStyleTag({ content: appCss('panels/AssetsPanel.css') });
+    await page.evaluate(`document.documentElement.dir = '${ui}'`);
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Font library' });
+    const words = dialog.getByRole('textbox', { name: 'Preview text' });
+    const clear = dialog.getByRole('button', { name: 'Clear preview text' });
+    /** Where the words may be drawn and selected (the input's content box), and Clear, in screen pixels. */
+    const boxes = async () => {
+      const field = await words.evaluate((el) => {
+        const { getComputedStyle } = globalThis as unknown as { getComputedStyle(e: unknown): Record<string, string> };
+        const r = (el as unknown as { getBoundingClientRect(): { left: number; right: number } }).getBoundingClientRect();
+        const s = getComputedStyle(el);
+        return {
+          direction: s.direction,
+          left: r.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft),
+          right: r.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight)
+        };
+      });
+      const button = (await clear.boundingBox())!;
+      return { ...field, button };
+    };
+    const check = async (text: string, direction: 'ltr' | 'rtl') => {
+      await expect.poll(() => words.inputValue()).toBe(text);
+      const { left, right, button, direction: runs } = await boxes();
+      expect(runs).toBe(direction);
+      expect(ui === 'ltr' ? button.x - right : left - (button.x + button.width)).toBeGreaterThanOrEqual(0);
+      // A click on the first letters puts the caret there: the words stay.
+      const box = (await words.boundingBox())!;
+      await page.mouse.click(direction === 'ltr' ? left + 2 : right - 2, box.y + box.height / 2);
+      expect(await words.inputValue()).toBe(text);
+    };
+    await words.fill('الطين والخزف');
+    await check('الطين والخزف', 'rtl');
+    await words.fill('Bridge Pottery');
+    await check('Bridge Pottery', 'ltr');
+    // Replacing the first strong letter turns the field round while it is being edited, and back.
+    const replaceFirst = async (letter: string) => {
+      await words.evaluate((el) => (el as unknown as { setSelectionRange(a: number, b: number): void }).setSelectionRange(0, 1));
+      await words.press('Delete');
+      await words.pressSequentially(letter);
+    };
+    await words.fill('a ورشة');
+    await check('a ورشة', 'ltr');
+    await replaceFirst('و');
+    await check('و ورشة', 'rtl');
+    await replaceFirst('a');
+    await check('a ورشة', 'ltr');
+    // Clear keeps a target of its own.
+    await clear.click();
+    expect(await words.inputValue()).toBe('');
+  });
+
   it('narrows the list by kind of font, previews the author’s own words, and knows the shipped and theme families (#2329)', async () => {
     await open();
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();

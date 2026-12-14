@@ -1293,8 +1293,13 @@
   .font-library-words-field .input {
     width: 100%;
   }
-  .font-library-words-field.has-text .input {
-    padding-inline-end: 28px;
+  /* Clear sits at the panel's end while the input runs the way its words do (`dir="auto"`), so the room for it
+     follows the panel's direction: a logical side on the input would follow the words away from it (#5988). */
+  .font-library-words-field.has-text:dir(ltr) .input {
+    padding-right: 28px; /* physical: where Clear is in a left-to-right panel */
+  }
+  .font-library-words-field.has-text:dir(rtl) .input {
+    padding-left: 28px; /* physical: where Clear is in a right-to-left panel */
   }
   .font-library-words-field .icon-btn {
     position: absolute;
