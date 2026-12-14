@@ -215,6 +215,10 @@ describe('a backup ZIP file', () => {
     writeFileSync(join(project, 'static', 'assets', 'kitchen-854c5a0c-480w.png'), PNG);
     const lacking = await writeBackup({ folder, name: 'storefront-backup-a.zip', capture: capture(project), scratch });
     expect(lacking.lacking).toEqual(['static/assets/kitchen-854c5a0c-768w.png', 'static/assets/kitchen-854c5a0c.png']);
+    // The unused yard picture's files are never counted, but recorded as not in it (#6475).
+    expect(lacking.absent).toEqual(
+      [480, 768].map((w) => `static/assets/yard-1a2b3c4d-${w}w.png`).concat('static/assets/yard-1a2b3c4d.png')
+    );
     // Every file there: nothing is said.
     for (const f of ['kitchen-854c5a0c.png', 'kitchen-854c5a0c-768w.png']) writeFileSync(join(project, 'static', 'assets', f), PNG);
     const whole = await writeBackup({ folder, name: 'storefront-backup-b.zip', capture: capture(project), scratch });
@@ -607,6 +611,18 @@ describe('keeping the number of backups set', () => {
     const never = temp('never');
     const lone = [put(never, 'n1.zip', 1), without(put(never, 'n2.zip', 2), late), without(put(never, 'n3.zip', 3), late)];
     expect((await pruneBackups(never, lone, 1)).files.map((f) => f.name)).toEqual(['n1.zip', 'n3.zip']);
+    // A picture out of use while its original was missing is in no backup made then: once used again and still missing,
+    // the older one with it stays, with one or two kept.
+    for (const keep of [1, 2]) {
+      const unused = temp('unused');
+      const files = [
+        put(unused, 'u1.zip', 1),
+        { ...without(put(unused, 'u2.zip', 2), early), absent: [late] },
+        without(put(unused, 'u3.zip', 3), late)
+      ];
+      const r = await pruneBackups(unused, files, keep);
+      expect(r.files.map((f) => f.name)).toEqual(keep === 1 ? ['u1.zip', 'u3.zip'] : ['u1.zip', 'u2.zip', 'u3.zip']);
+    }
   });
 
   it('takes the last recorded as the newest, whatever the clock or its name says', async () => {
@@ -767,7 +783,18 @@ describe('keeping the number of backups set', () => {
       failure: null,
       pruneProblem: null,
       pending: true,
-      files: [{ folder: '/Volumes/Backup', name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+      files: [
+        {
+          folder: '/Volumes/Backup',
+          name: 'a.zip',
+          size: 1,
+          mtime: 1,
+          sha256: 'ab',
+          at: 1,
+          lacking: ['static/a.png'],
+          absent: ['static/b.png']
+        }
+      ]
     };
     await store.update(key, () => record);
     // A copy of the project elsewhere, or another project in the same folder, is another record.

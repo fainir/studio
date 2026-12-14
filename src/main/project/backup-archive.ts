@@ -53,6 +53,8 @@ export interface BackupFile {
    * has them all. One lacking a file never displaces the newest backup made with it (pruneBackups, #6475).
    */
   lacking?: string[];
+  /** The files of library items the site doesn't use it was made without: never said, but never taken to be in it. */
+  absent?: string[];
 }
 
 /** The automatic backups of one project on this computer (its folder and ID: backupKey). */
@@ -249,14 +251,15 @@ async function checkOpens(dir: string): Promise<ProjectState> {
  * damaged file of a library image, document, video, recording or font the site uses, as Project health counts it as a
  * problem, and each project code component's file.
  */
-async function lackingFiles(dir: string, state: ProjectState): Promise<string[]> {
+async function lackingFiles(dir: string, state: ProjectState): Promise<{ lacking: string[]; absent: string[] }> {
   const used = assetUsages(state);
   // Only those the site uses are looked at: an unused picture's copies are never read.
   const assets = Object.fromEntries(Object.entries(state.assets.assets).filter(([id]) => used[id]));
   const missing = await findMissingAssetFiles(dir, assets);
   const paths = new Set<string>();
+  const fileOf = new Map(Object.values(assets).map((a) => [a.id, a.file]));
   for (const m of missing) {
-    const file = state.assets.assets[m.assetId]?.file;
+    const file = fileOf.get(m.assetId);
     if (m.original && typeof file === 'string') paths.add(file);
     for (const v of m.variants) paths.add(v);
   }
@@ -271,7 +274,13 @@ async function lackingFiles(dir: string, state: ProjectState): Promise<string[]>
     }
   };
   for (const c of Object.values(state.components)) if (c.sourcePath && (await gone(c.sourcePath))) paths.add(c.sourcePath);
-  return [...paths].sort();
+  // Those of library items the site doesn't use, only looked at (BackupFile.absent): one used again later is known to
+  // be in no backup made while it was gone (#6475).
+  const absent = new Set<string>();
+  for (const [id, a] of Object.entries(state.assets.assets))
+    for (const rel of used[id] ? [] : [a?.file, ...(a?.variants ?? []).map((v) => v?.file)])
+      if (typeof rel === 'string' && (await gone(rel))) absent.add(rel);
+  return { lacking: [...paths].sort(), absent: [...absent].sort() };
 }
 
 /**
@@ -317,7 +326,7 @@ export async function writeBackup(opts: {
     const check = join(staging, 'check');
     await fs.mkdir(check);
     await extractEntries(zip, read.entries, read.root, check, signal);
-    const lacking = await lackingFiles(check, await checkOpens(check));
+    const { lacking, absent } = await lackingFiles(check, await checkOpens(check));
     signal?.throwIfAborted();
     const digest = await sha256(zip);
     // Into the folder under a name no backup has, then compared with what was checked, then named.
@@ -367,6 +376,7 @@ export async function writeBackup(opts: {
       sha256: digest,
       at: Date.now(),
       ...(lacking.length ? { lacking } : {}),
+      ...(absent.length ? { absent } : {}),
       synced
     };
   } finally {
@@ -507,7 +517,8 @@ export async function pruneBackups(
 }
 
 /** Of `need`, the files `f` was made without too. */
-const lackedBy = (need: ReadonlySet<string>, f: BackupFile) => new Set((f.lacking ?? []).filter((p) => need.has(p)));
+const lackedBy = (need: ReadonlySet<string>, f: BackupFile) =>
+  new Set([...(f.lacking ?? []), ...(f.absent ?? [])].filter((p) => need.has(p)));
 
 /** Whether `f` was made with any of `need`: it lacks fewer than all of them. */
 const hasSome = (f: BackupFile, need: ReadonlySet<string>) => lackedBy(need, f).size < need.size;
@@ -752,7 +763,7 @@ function validRecord(r: unknown): r is BackupRecord {
         typeof f.mtime === 'number' &&
         typeof f.sha256 === 'string' &&
         typeof f.at === 'number' &&
-        (f.lacking === undefined || (Array.isArray(f.lacking) && f.lacking.every((p) => typeof p === 'string')))
+        [f.lacking, f.absent].every((x) => x === undefined || (Array.isArray(x) && x.every((p) => typeof p === 'string')))
     )
   );
 }
