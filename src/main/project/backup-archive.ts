@@ -23,7 +23,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { BACKUP_KEEP_MAX } from '@shared/backup';
+import { BACKUP_KEEP_MAX, isBackupKeep } from '@shared/backup';
 import { slugify } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
 import { zipDirectory } from '../zip';
@@ -450,7 +450,7 @@ export function asWritten(st: { isFile(): boolean; size: number; mtimeMs: number
  * as they are. Only plain files named as written (no folder in the name), each still as written (asWritten), none of
  * them read: one changed, moved or replaced since is no longer this app's, and is forgotten, not removed; one not there
  * (a drive taken out) stays recorded. Newest is last recorded, whatever the clock said; `keep` is asked before each
- * removal, so a number raised meanwhile is kept to. Stops once
+ * removal, so a number raised meanwhile is kept to, and one that can't be kept (isBackupKeep) removes none. Stops once
  * `signal` aborts (backups turned off or moved meanwhile). Returns every file still recorded, and why any couldn't be
  * removed.
  */
@@ -489,7 +489,9 @@ export async function pruneBackups(
   let need: Set<string> | null = null;
   for (const f of [...present].reverse()) {
     const file = join(folder, f.name);
-    const newest = good < keeping() || !!signal?.aborted;
+    // A number that can't be kept (a record damaged since: none, a fraction, one out of range) removes nothing (#6459).
+    const keep = keeping();
+    const newest = !isBackupKeep(keep) || good < keep || !!signal?.aborted;
     if (newest || (need && hasSome(f, need))) {
       if (newest) good++;
       kept.push(f);
@@ -618,7 +620,9 @@ export class BackupStore {
         const records: Record<string, BackupRecord> = {};
         const others: Record<string, unknown> = {};
         for (const [k, r] of Object.entries(projects)) {
-          if (validRecord(r)) records[k] = r;
+          // A number kept that JSON can't write back (`1e400` read as Infinity, written as null) is kept as one that
+          // can't be kept, removing nothing (pruneBackups), so the record outlives the next write (#6459).
+          if (validRecord(r)) records[k] = Number.isFinite(r.keep) ? r : { ...r, keep: 0 };
           else others[k] = r;
         }
         return { records, others };

@@ -351,7 +351,8 @@ export class ProjectBackups {
         ? {
             folder: r.folder,
             intervalHours: r.intervalHours,
-            keep: r.keep,
+            // One that can't be kept is said not to be, never shown as a choice it isn't (#6459).
+            keep: isBackupKeep(r.keep) ? r.keep : null,
             provider: o.folder.provider,
             sameDisk: o.folder.sameDisk,
             lastAt: r.lastAt,
@@ -437,16 +438,22 @@ export class ProjectBackups {
     return { ok: true };
   }
 
-  /** How often backups are made and how many are kept. Fewer kept removes the oldest at the next backup. */
+  /**
+   * How often backups are made and how many are kept. Fewer kept removes the oldest at the next backup. A `keep` of null
+   * leaves the number recorded as it is: one that can't be kept stays so, removing nothing, until one is chosen (#6459).
+   */
   async setSchedule(opening: unknown, intervalHours: unknown, keep: unknown): Promise<BackupResult> {
     const o = this.writable(opening);
     if (typeof o === 'string') return { ok: false, message: o };
-    if (!isBackupInterval(intervalHours) || !isBackupKeep(keep)) return { ok: false, message: 'That schedule can’t be used.' };
+    if (!isBackupInterval(intervalHours) || (keep !== null && !isBackupKeep(keep)))
+      return { ok: false, message: 'That schedule can’t be used.' };
     let next: BackupRecord | null;
     try {
-      next = await this.deps.store.update(o.key, (r) => (r && r.folder !== null ? { ...r, intervalHours, keep } : r), {
-        asked: true
-      });
+      next = await this.deps.store.update(
+        o.key,
+        (r) => (r && r.folder !== null ? { ...r, intervalHours, keep: keep === null ? r.keep : keep } : r),
+        { asked: true }
+      );
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
     }

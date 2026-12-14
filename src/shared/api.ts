@@ -5340,7 +5340,7 @@ export interface BuilderApi {
      */
     chooseBackupFolder(opening: string): Promise<{ ok: true } | { ok: false; message?: string; canceled?: true }>;
     /** How often the project is backed up, in hours (BACKUP_INTERVALS), and how many backups are kept. */
-    setBackupSchedule(opening: string, intervalHours: number, keep: number): Promise<{ ok: true } | { ok: false; message: string }>;
+    setBackupSchedule(opening: string, intervalHours: number, keep: number | null): Promise<{ ok: true } | { ok: false; message: string }>;
     /** Stop the project's automatic backups. The backups already made stay where they are. */
     turnOffBackups(opening: string): Promise<{ ok: true } | { ok: false; message: string }>;
     /** Back the project up now, whatever the interval; resolves once the backup is in its folder, or failed. */

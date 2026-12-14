@@ -38,7 +38,11 @@ export type OffMachineCopy =
 export interface AutomaticBackup {
   folder: string;
   intervalHours: number;
-  keep: number;
+  /**
+   * How many backups are kept in the folder; null when the number this computer recorded isn't one that can be kept
+   * (isBackupKeep: a record damaged since), so none is removed until the owner chooses one (#6459).
+   */
+  keep: number | null;
   /** The cloud drive the folder syncs to, when it is inside one. */
   provider: string | null;
   /** The folder is on the same disk as the project (null: the folder or the project couldn't be looked at). */
@@ -193,7 +197,11 @@ function autoLine(auto: AutomaticBackup): string {
       ? `The last backup was made ${when(auto.lastAt)}. The folder holds ${auto.count} of this project’s backups.`
       : 'No backup has been made yet.';
   const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastWith, auto.unheld)}` : '';
-  return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and the newest ${auto.keep} are kept. ${now}${lacking}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
+  const kept =
+    auto.keep === null
+      ? 'no backup is removed until you choose how many to keep in Backup settings: the number recorded on this computer can’t be used'
+      : `the newest ${auto.keep} are kept`;
+  return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and ${kept}. ${now}${lacking}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
 }
 
 /**
