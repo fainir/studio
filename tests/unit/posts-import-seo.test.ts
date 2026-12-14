@@ -973,6 +973,7 @@ describe('the SEO plugin a database backup names as the site’s active one (#61
     const about = {
       title: 'Home',
       site: 'Orchard Rooms',
+      tagline: '',
       excerpt: '',
       protected: false,
       categories: [],
