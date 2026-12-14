@@ -129,7 +129,12 @@ describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', 
   });
 
   async function open(panel: 'settings' | 'versions', backup: AutomaticBackup | null, list: SavedVersionInfo[] = [version({})]) {
-    const context = await browser.newContext({ viewport: { width: 760, height: 1000 }, reducedMotion: 'reduce', locale: 'en-US' });
+    const context = await browser.newContext({
+      viewport: { width: 760, height: 1000 },
+      reducedMotion: 'reduce',
+      locale: 'en-US',
+      timezoneId: 'UTC'
+    });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
@@ -157,16 +162,18 @@ describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', 
   });
 
   it('says what the number kept leaves to recover', async () => {
-    await open('settings', automatic);
-    expect(await page.locator('#project-backups-row').innerText()).toContain('You can recover the site from any of the newest 7.');
+    await open('settings', { ...automatic, keep: 5 });
+    expect(await page.locator('#project-backups-row').innerText()).toContain('Leaves up to 5 points to recover from in this folder.');
     await page.context().close();
     await open('settings', { ...automatic, keep: 1 });
-    expect(await page.locator('#project-backups-row').innerText()).toContain('You can recover only the latest backup.');
+    expect(await page.locator('#project-backups-row').innerText()).toContain(
+      'Leaves one point to recover from in this folder, the latest backup.'
+    );
   });
 
   it('says beside the saved versions that automatic backups leave them out, while there are any', async () => {
     await open('versions', automatic);
-    expect(await page.getByTestId('versions-not-backed-up').innerText()).toContain('Automatic backups leave out the versions listed here.');
+    expect(await page.getByTestId('versions-not-backed-up').innerText()).toContain('Saved versions aren’t in automatic backups.');
     await page.context().close();
     await open('versions', null);
     expect(await page.getByTestId('versions-not-backed-up').count()).toBe(0);
@@ -176,9 +183,9 @@ describe.skipIf(!browserInstalled)('what an automatic backup recovers (#5898)', 
     await open('versions', null, [RECOVERED]);
     const row = await page.locator('li[data-version="v1"]').innerText();
     expect(row).toContain('Recovered backup');
-    expect(row).toMatch(/From the backup made .*Dec(ember)? 1|From the backup made .*1 Dec/);
+    expect(row).toMatch(/From the backup made Dec 1(,| )/);
     await page.context().close();
-    await open('settings', null, [RECOVERED]);
+    await open('settings', null, [version({ id: 'v2' }), RECOVERED]);
     expect(await page.getByRole('button', { name: 'Restore original handover…' }).count()).toBe(0);
     await page.getByRole('button', { name: 'Restore recovered backup…' }).click();
     expect(await page.evaluate('window.modal()')).toMatchObject({ kind: 'history', tab: 'versions', versionId: 'v1' });

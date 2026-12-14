@@ -204,11 +204,11 @@ export function BackupSettingsCard() {
   );
 }
 
-/** What keeping `n` backups leaves to recover. */
+/** What keeping `n` backups leaves to recover. Older ones go only once a new one is safely in the folder. */
 const keepHint = (n: number) =>
   n === 1
-    ? 'You can recover only the latest backup. The one before it is removed once a new one is safely written.'
-    : `You can recover the site from any of the newest ${n}. The oldest is removed once there are more.`;
+    ? 'Leaves one point to recover from in this folder, the latest backup. The one before it is removed once a new one is safely written.'
+    : `Leaves up to ${n} points to recover from in this folder. The oldest is removed once a new one is safely written.`;
 
 /** The numbers of backups offered to keep, with the one set now among them. */
 function keepChoices(now: number): number[] {

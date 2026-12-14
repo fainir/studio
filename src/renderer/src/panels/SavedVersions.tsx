@@ -767,8 +767,7 @@ export function SavedVersionsPanel({
                 <BackupStatusLine status={snap.backup} held={busy} onOpenSettings={() => setState({ modal: null })} />
                 {snap.backup.automatic && (
                   <p className="field-hint" data-testid="versions-not-backed-up">
-                    Automatic backups leave out the versions listed here. Each one recovers only the site as it was when that backup was
-                    made.
+                    Saved versions aren’t in automatic backups. Each backup recovers only the project as it was when that backup was made.
                   </p>
                 )}
               </div>

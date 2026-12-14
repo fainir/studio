@@ -55,7 +55,9 @@ export async function backupMarked(dir: string): Promise<string | null> {
   const st = await fs.lstat(path).catch(() => null);
   if (!st?.isFile() || st.size > MARK_BYTES) return null;
   const at = BACKUP.exec(await fs.readFile(path, 'utf8'))?.[1];
-  return at && !Number.isNaN(Date.parse(at)) ? at : null;
+  const time = at ? new Date(at) : null;
+  // A day no month has (2026-02-31) is read as another: only a time that reads back as written is one.
+  return time && !Number.isNaN(time.getTime()) && time.toISOString() === at ? at : null;
 }
 
 const STAMP = /^documents: ([a-f0-9]{64})$/m;

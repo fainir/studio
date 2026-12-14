@@ -206,7 +206,7 @@ describe('the first opening of a project recovered from an automatic backup (#58
     const s = await session(dir);
     expect(await s.recordStartingVersion()).toBe(true);
     expect(list(s)).toHaveLength(1);
-    expect(list(s)[0]).toMatchObject({ name: RECOVERED_BACKUP, pinned: true, recovered: made });
+    expect(list(s)[0]).toMatchObject({ name: 'Recovered backup', pinned: true, recovered: made });
     expect(list(s)[0]!.handover).toBeUndefined();
     expect(marked(dir)).toBe(false);
     await s.close();
@@ -242,6 +242,7 @@ describe('the first opening of a project recovered from an automatic backup (#58
       '',
       'backup: yesterday\n',
       'backup: 2026-99-99T00:00:00.000Z\n',
+      'backup: 2026-02-31T00:00:00.000Z\n',
       `backup: 2026-12-14T00:00:00.000Z\n${'x'.repeat(5000)}`
     ]) {
       writeFileSync(join(dir, HANDOVER_MARKER), text);
