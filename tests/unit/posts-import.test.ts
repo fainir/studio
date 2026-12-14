@@ -6951,8 +6951,8 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       const source = await readMarkdownFolder(
         mdFolder({
           'hugo.toml': 'title = "Site"\n',
-          'content/posts/a.md': at('Morning', '2026-12-14T06:00:00+02:00'),
-          'content/posts/b.md': at('Evening', '2026-12-14T21:00:00+02:00'),
+          'content/posts/a-morning.md': at('Morning', '2026-12-14T06:00:00+02:00'),
+          'content/posts/b-evening.md': at('Evening', '2026-12-14T21:00:00+02:00'),
           'content/posts/c.md': at('Tomorrow', '2026-12-15T06:00:00+02:00'),
           // Its day is yesterday where it was written, and its moment still to come.
           'content/posts/d.md': at('West', '2026-12-13T23:00:00-11:00'),
