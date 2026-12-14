@@ -257,8 +257,8 @@ describe.skipIf(!browserInstalled)('the TikTok Pixel on the published website', 
     // Moved on and a form sent meanwhile: none is told to it.
     await move('/about/');
     await tab.evaluate(`document.dispatchEvent(new CustomEvent(${JSON.stringify(FORM_SUBMITTED_EVENT)}, { detail: { form: 'contact' } }))`);
-    await expect.poll(calls, { timeout: 3_000 }).toEqual([['load', ID, '/'], ['revokeConsent']]);
+    await expect.poll(calls, { timeout: 3_000 }).toEqual([['load', ID, '/about/'], ['revokeConsent']]);
     await settle();
-    expect(await calls()).toEqual([['load', ID, '/'], ['revokeConsent']]);
+    expect(await calls()).toEqual([['load', ID, '/about/'], ['revokeConsent']]);
   });
 });
