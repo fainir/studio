@@ -126,9 +126,10 @@ export async function changedDuringCopy(source: string, copy: string, since: num
     if (!st || st.mtimeMs >= since || st.ctimeMs >= since) return true;
     if (e.isDirectory() && (await changedDuringCopy(source, copy, since, inner))) return true;
   }
-  // A file added to a folder since changes the folder's time.
+  // A file added to a folder since changes the folder's time; moving one, the project's own among them (moved out and
+  // back while it was copied, #6449), changes its status time.
   const top = await fs.lstat(join(source, rel)).catch(() => null);
-  return !top || top.mtimeMs >= since;
+  return !top || top.mtimeMs >= since || top.ctimeMs >= since;
 }
 
 export async function sha256(file: string): Promise<string> {

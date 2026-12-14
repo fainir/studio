@@ -104,6 +104,13 @@ export type BackupResult = { ok: true; warning?: string } | { ok: false; message
 const CALLED_OFF = 'The backup was called off: the project closed, or its backups were changed.';
 
 /**
+ * Why no backup was made of a project whose folder was put in another's place while it was copied (#6449): the copy
+ * may be of that one, an older copy of this project among them, and is never counted with its backups and pruned for.
+ */
+export const BACKUP_FOLDER_REPLACED =
+  'This project’s folder was moved or replaced during the backup, so this project wasn’t backed up. The backups already made are kept as they are.';
+
+/**
  * Why no backup is made while a file has two versions to choose between (#6419): a ZIP holds only the one in the
  * folder, and the backups pruned for it may be the only ones left with the other.
  */

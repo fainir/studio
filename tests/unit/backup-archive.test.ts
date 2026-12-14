@@ -1102,6 +1102,21 @@ describe('a copy the project changed during', () => {
     rmSync(join(source, 'siteorigin', 'pages', 'home.json'));
     expect(await changedDuringCopy(source, copy, later)).toBe(true);
   });
+
+  // Another folder may have been read in its place meanwhile (#6449). Windows keeps a folder's change time otherwise.
+  it.skipIf(process.platform === 'win32')('is told by the project folder moved away and back since it began', async () => {
+    const source = temp('source');
+    writeFileSync(join(source, 'site.json'), '{}');
+    const copy = temp('copy');
+    copyTree(source, copy);
+    await new Promise((r) => setTimeout(r, 20));
+    const began = Date.now();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await changedDuringCopy(source, copy, began)).toBe(false);
+    renameSync(source, `${source}-away`);
+    renameSync(`${source}-away`, source);
+    expect(await changedDuringCopy(source, copy, began)).toBe(true);
+  });
 });
 
 function copyTree(from: string, to: string) {
