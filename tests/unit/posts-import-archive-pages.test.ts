@@ -17,6 +17,7 @@ import { folderLookup } from '../../src/main/posts-import/pictures';
 import { checkPlan, planOperations, planPostImport, selectPlan, type PostImportPlan } from '../../src/main/posts-import/plan';
 import { applyOperations } from '@pipeline/apply';
 import type { ParsedSource } from '../../src/main/posts-import/source';
+import { postImportPreview } from '../../src/main/posts-import/preview';
 import { dumpOfSite } from './wordpress-dump-fixture';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-archive-pages-'));
@@ -138,6 +139,8 @@ describe('a WordPress site’s numbered archive pages (#6286)', () => {
     // Twenty a page there: one later page, whose first post (the 21st) is on page 3 here.
     const fewer = planPostImport(state, await fromDump('20'), '2026-12-14');
     expect(later(fewer).filter(([from]) => from.startsWith('/latest/'))).toEqual([['/latest/page/2/', '/blog/page/3/']]);
+    // The review counts them among those kept, and says how many a page each site lists.
+    expect(postImportPreview('p', plan).archiveRedirects.numbered).toEqual({ addresses: 20, there: 5, here: 10 });
     // Every post on one page there: none later.
     const one = planPostImport(state, await fromDump('-1'), '2026-12-14');
     expect(later(one)).toEqual([]);

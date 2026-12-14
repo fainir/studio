@@ -651,7 +651,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     // Only a database names the page that listed the latest posts (#4102): the collection's index is that page here, so
     // it is left out of the pages, its old address kept and the report saying so.
     const journal = 'The page “Journal”: it listed the site’s latest posts, which the collection’s index lists here.';
-    const { postsPage, skipped, ...dumped } = fromDump;
+    const { postsPage, skipped, postsPerPage, ...dumped } = fromDump;
+    // Only a database says how many posts a page the posts page and archives listed (#6286): WordPress's own 10 here.
+    expect([postsPerPage, fromExport.postsPerPage]).toEqual([10, undefined]);
     expect([postsPage, skipped]).toEqual([{ id: '23', oldPath: `${new URL(at.home).pathname.replace(/\/$/, '')}/journal/` }, [journal]]);
     // An export offers its pages to name it from in the review instead (#6127), and takes none unasked.
     const { postsPageOffer, ...exported } = fromExport;
