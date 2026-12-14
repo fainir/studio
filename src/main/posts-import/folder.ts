@@ -10,7 +10,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { AUTHOR_PROFILES_KEY, creditKey, readAuthorProfileNote } from '@shared/authors';
-import { basename, join, posix } from 'node:path';
+import { basename, join, posix, resolve, sep } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import { checkCanonicalUrl } from '@shared/seo';
@@ -70,6 +70,17 @@ const translationOf = (name: string): string | undefined => {
 };
 /** Jekyll names a post's file after its date: `2019-03-01-winter-workshop.md`. */
 const DATED_NAME = /^(\d{4}-\d{2}-\d{2})-(.+)$/;
+
+/** Why each post of a folder in Jekyll's `_drafts` stays a draft: Jekyll keeps them out of the site (#5707). */
+const JEKYLL_DRAFTS_REASON = 'it is in Jekyll’s _drafts folder';
+
+/**
+ * Whether the chosen folder is Jekyll's `_drafts`, or a folder inside it, as chosen or through the links it resolves to.
+ * A site's own `_drafts` is never walked, so its posts arrive only by choosing it.
+ */
+function inJekyllDrafts(root: string, realRoot: string): boolean {
+  return [resolve(root), realRoot].some((path) => path.split(sep).includes('_drafts'));
+}
 
 interface Found {
   /** From the chosen folder: `winter.md` or `winter/index.md`. */
@@ -582,6 +593,7 @@ export async function readMarkdownFolder(
 ): Promise<ParsedSource> {
   const realRoot = await fs.realpath(root);
   const label = basename(root);
+  const drafts = inJekyllDrafts(root, realRoot);
   const skipped: string[] = [];
   const folder = importedFolderId(realRoot);
   // The files of this folder the collection imported into has already (#3652), as the plan knows them again.
@@ -815,6 +827,8 @@ export async function readMarkdownFolder(
     const scriptDate = fm.script?.find((k) => k !== 'published' && (DATE_KEYS as readonly string[]).includes(k));
     if (scriptDate && (!draft || fm.script!.includes('draft') || fm.script!.includes('published')))
       [draft, reason] = [true, cantRead(scriptDate, fm.script)];
+    // Jekyll's _drafts folder makes each of its posts a draft, whatever its date says.
+    if (drafts) [draft, reason] = [true, reason ?? JEKYLL_DRAFTS_REASON];
     const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, date, today, fm.script);
     if (held) [draft, reason] = [true, held];
     const expired = expiryOf(fm.data, fm.unreadable, fm.skipped, today, fm.script);
