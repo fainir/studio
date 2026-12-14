@@ -390,6 +390,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       'Suburb\tEmpty text\tOranjezicht'
     ]);
     expect(await compared.locator('.post-import-compare-more').innerText()).toContain('3 more custom fields differ.');
+    // The rest are there to see, though no paragraph is left out or cut short.
+    expect(await compared.getByRole('button', { name: 'Show all of it' }).count()).toBe(1);
     expect(await page.getByTestId('post-import-compare-fields-rest').innerText()).toBe(
       '14 other custom fields are the same. 2 custom fields aren’t part of this update, so they keep their values.'
     );

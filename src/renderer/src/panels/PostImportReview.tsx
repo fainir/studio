@@ -465,17 +465,22 @@ function DifferRow({
           ))}
         </ul>
       )}
-      {compare.c && (compare.c.fields.length > 0 || compare.c.runs.length > 0 || !!compare.c.more || compare.c.cut) && (
-        <Disclosure
-          className="post-import-compare-toggle"
-          summary="Compare"
-          summaryId={compareId}
-          summaryLabel={`Compare the versions of ${named}`}
-          testId="post-import-compare-toggle"
-        >
-          <Comparison c={compare.c} from={from} more={compare.more} />
-        </Disclosure>
-      )}
+      {compare.c &&
+        (compare.c.fields.length > 0 ||
+          compare.c.runs.length > 0 ||
+          !!compare.c.more ||
+          compare.c.cut ||
+          !!compare.c.customFields?.more) && (
+          <Disclosure
+            className="post-import-compare-toggle"
+            summary="Compare"
+            summaryId={compareId}
+            summaryLabel={`Compare the versions of ${named}`}
+            testId="post-import-compare-toggle"
+          >
+            <Comparison c={compare.c} from={from} more={compare.more} />
+          </Disclosure>
+        )}
     </li>
   );
 }
@@ -2209,7 +2214,7 @@ export function PostImportReviewModal({
               compare={{
                 c: got && got !== 'busy' ? got : p.compare,
                 more:
-                  p.key && (p.compare?.more || p.compare?.cut) && !(got && got !== 'busy')
+                  p.key && (p.compare?.more || p.compare?.cut || p.compare?.customFields?.more) && !(got && got !== 'busy')
                     ? { busy: got === 'busy', show: () => showWhole(p.key!) }
                     : undefined
               }}
