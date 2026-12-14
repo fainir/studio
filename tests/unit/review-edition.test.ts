@@ -187,6 +187,8 @@ async function open(dir: string) {
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
   // The opening's own write, the project's starting version (#1156), is in before the records are read.
   await c.startingVersion;
+  // So is the sweep opening runs behind it, which records the documents as saved (#6376).
+  await c.session!.collectGarbage();
   return c;
 }
 

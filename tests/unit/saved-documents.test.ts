@@ -134,6 +134,24 @@ describe('what the project last saved', () => {
     );
   });
 
+  it('names none once History no longer has the last step the record was written after', () => {
+    // h2, applied as the record was written, was undone and let go since (a crash before the record caught up): what it
+    // made or removed is not known, so nothing is held.
+    const steps = [
+      entry('h1', 4, { [POST]: { before: null, after: h('b') } }),
+      entry('h3', 12, { [DRAFT]: { before: null, after: h('d') } })
+    ];
+    expect(expectedDocuments(record({ applied: ['h1', 'h2'] }), history(steps))).toEqual(new Map());
+    // Steps let go from History's far end while the last stays: the record stands.
+    expect(expectedDocuments(record({ applied: ['h0', 'h1'] }), history(steps))).toEqual(
+      new Map([
+        [PAGE, h('a')],
+        [POST, h('b')],
+        [DRAFT, h('d')]
+      ])
+    );
+  });
+
   it('takes the version an Undo put back over an older step, the post changed outside the app between them', () => {
     // Made as A, changed to B outside the app, edited to C, and that edit undone since the record: B is back.
     const steps = [
@@ -388,6 +406,22 @@ describe('opening a project whose saved posts went missing', () => {
     expect(s.conflicts).toEqual([]);
     expect(s.recoveryNotes).toEqual([]);
     expect(Object.keys(s.state.collections.news.entries)).toEqual([PUBLISHED]);
+  });
+
+  it('opens the folder as it is when a page went with its place in the page order, as a switch of Git branch leaves it', async () => {
+    const dir = await project();
+    let s = await open(dir);
+    expect((await s.apply({ operations: [{ type: 'page.create', pageId: 'pg_menu', title: 'Menu' }] }, { label: 'Add Menu' })).ok).toBe(
+      true
+    );
+    await close(s);
+    const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as { pageOrder: string[] };
+    writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, pageOrder: site.pageOrder.filter((p) => p !== 'pg_menu') }));
+    rmSync(join(dir, 'siteorigin/pages/pg_menu.json'));
+    s = await open(dir);
+    expect(s.conflicts).toEqual([]);
+    expect(s.recoveryNotes).toEqual([]);
+    expect(s.state.pages.pg_menu).toBeUndefined();
   });
 
   it('counts a post missing with no copy left in History until its file is back, though nothing can hold it', async () => {

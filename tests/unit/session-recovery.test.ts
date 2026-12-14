@@ -847,7 +847,11 @@ describe('history retention and garbage collection (spec 18.4)', () => {
     // Pruned to what fits, not to a single group.
     expect(entries.length).toBeGreaterThanOrEqual(2);
     expect(entries[entries.length - 1].label).toBe('Edit 5');
-    expect(blobs(dir).length).toBeLessThanOrEqual(entries.length + 1);
+    // The pruned steps' blobs are gone: what is left is the kept steps' and the documents' as saved (#6376).
+    const saved = Object.values(
+      (JSON.parse(readFileSync(join(dir, '.siteorigin/saved-documents.json'), 'utf8')) as { docs: Record<string, string> }).docs
+    );
+    expect(blobs(dir).filter((b) => !saved.some((h) => b.startsWith(h))).length).toBeLessThanOrEqual(entries.length + 1);
     expect((await s.undo()).ok).toBe(true);
   });
 

@@ -85,13 +85,17 @@ export function readSavedDocuments(text: string | null | undefined): SavedDocume
 /**
  * The recorded documents the project has saved, each with the hash of its text as last saved: those `record` names,
  * taken as History has them wherever a step of History moved since it was written (made or changed since, redone or
- * undone since). With no record, those History has as there.
+ * undone since). With no record, those History has as there. None when History no longer has the last step the record
+ * was written after: undone and let go since (a crash before the record caught up), it took with it what became of its
+ * documents, so nothing can say which are missing.
  */
 export function expectedDocuments(record: SavedDocuments | null, history: HistoryFile): Map<string, string> {
   const out = new Map(Object.entries(record?.docs ?? {}));
   const then = new Set(record?.applied ?? []);
   const since = record?.revision ?? -1;
   const entries = history.entries.filter((e) => !!e && typeof e.docs === 'object' && e.docs !== null);
+  const last = record?.applied.at(-1);
+  if (last !== undefined && !entries.some((e) => e.id === last)) return new Map();
   const cursor = Math.max(0, Math.min(history.cursor, entries.length));
   // Each document as History leaves it now: the version before the first step undone, which Undo put back whatever
   // changed it outside the app before that step, else the last applied step's version (null: not there).
