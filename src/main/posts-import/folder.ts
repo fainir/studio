@@ -481,7 +481,7 @@ const monthOf = (word: string): number => {
 };
 const WEEKDAY = String.raw`(?:(?:mon|tues?|wed(?:nes)?|thur?s?|fri|sat(?:ur)?|sun)(?:day)?\.?,?[ \t]+)?`;
 const WRITTEN_DAY = new RegExp(
-  String.raw`^${WEEKDAY}(?:([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?([A-Za-z]{3,9})\.?),?[ \t]+(\d{4})(?!\d)(.*)$`,
+  String.raw`^${WEEKDAY}(?:([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?([A-Za-z]{3,9})\.?),?[ \t]+(\d{4})(?!\d)([^]*)$`,
   'i'
 );
 /** Whether a setting is written as a day (`Feb 30 2024`), whether or not the calendar has it: the note says so. */
@@ -528,7 +528,10 @@ interface TimeOfDay {
   zone?: { name: string; offset: number };
 }
 
-/** The time of day written after a date, or null when it is none. `24:00` is the end of its day. */
+/**
+ * The time of day written after a date, or null when it is none. `24:00` is the end of its day, and an hour past 12 is of
+ * the 24-hour clock even beside an AM or PM.
+ */
 function timeOf(rest: string): TimeOfDay | null {
   const m = CLOCK.exec(rest);
   if (!m) return null;
@@ -537,7 +540,9 @@ function timeOf(rest: string): TimeOfDay | null {
   const hour = half && written <= 12 ? (written % 12) + (half === 'pm' ? 12 : 0) : written;
   const minute = Number(m[2]);
   const second = Number(m[3] ?? 0);
-  if (minute > 59 || second >= 60 || (hour > 23 && !(hour === 24 && !minute && !second))) return null;
+  // Its whole seconds as written: a long fraction of the last one rounds up to 60.
+  if (minute > 59 || Number(m[3]?.slice(0, 2) ?? 0) > 59) return null;
+  if (hour > 23 && !(hour === 24 && !minute && !second && !half)) return null;
   const two = (n: number) => String(n).padStart(2, '0');
   const time = { clock: `${two(hour)}:${two(minute)}`, second };
   if (m[5]) {
@@ -558,20 +563,20 @@ function timeOf(rest: string): TimeOfDay | null {
  *
  * A date alone is a calendar day, compared with this computer's `today`. One with a time and its offset is a moment,
  * whatever day that is here (#5999). A time without an offset may be UTC (Hugo) or local (Jekyll), so it is still to come
- * while either is; one that can't be read is, until its day has ended everywhere.
+ * while either is; one that can't be read is, until its day has ended at any offset.
  */
 function stillAhead(v: FrontValue | undefined, now: number, today: string): string | undefined {
   const at = dayAndTime(v);
   if (!at) return undefined;
   if (!at.rest) return at.day > today ? at.day : undefined;
   const time = timeOf(at.rest);
-  // The day ends last at UTC-12:00, 36 hours after it starts in UTC.
-  if (!time) return Date.parse(at.day) + 36 * HOUR_MS > now ? `“${String(v).trim().slice(0, 40)}”` : undefined;
+  // A written offset is under a day, so its day has ended 48 hours after it starts in UTC.
+  if (!time) return Date.parse(at.day) + 48 * HOUR_MS > now ? `“${String(v).trim().slice(0, 40)}”` : undefined;
   const { clock, second, zone } = time;
-  const utc = Date.parse(`${at.day}T${clock}:00Z`) + second * 1000;
+  const utc = Date.parse(`${at.day}T${clock}:00Z`) + Math.ceil(second * 1000);
   let moment = utc - (zone?.offset ?? 0);
   if (!zone) {
-    const local = Date.parse(`${at.day}T${clock}:00`) + second * 1000;
+    const local = Date.parse(`${at.day}T${clock}:00`) + Math.ceil(second * 1000);
     // An hour the clocks go through twice is taken the second time.
     const again = new Date(local + HOUR_MS).getHours() === new Date(local).getHours();
     moment = Math.max(utc, again ? local + HOUR_MS : local);
@@ -911,8 +916,7 @@ export async function readMarkdownFolder(
     }
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
     notes.push(...reportNotes(report), ...links.list());
-    const dateKey = DATE_KEYS.find((k) => day(fm.data[k]) !== null);
-    const date = dateKey ? day(fm.data[dateKey]) : dated;
+    const date = DATE_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null) ?? dated;
     const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable, fm.script);
     let { draft, reason }: { draft: boolean; reason?: string } = unread
       ? { draft: true, reason: 'its text could not be read' }
@@ -924,7 +928,7 @@ export async function readMarkdownFolder(
       [draft, reason] = [true, cantRead(scriptDate, fm.script)];
     // Jekyll's _drafts folder makes each of its posts a draft, whatever its date says.
     if (drafts) [draft, reason] = [true, reason ?? JEKYLL_DRAFTS_REASON];
-    const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, dateKey, dated, now, today, fm.script);
+    const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, dated, now, today, fm.script);
     if (held) [draft, reason] = [true, held];
     const expired = expiryOf(fm.data, fm.unreadable, fm.skipped, today, fm.script);
     if (expired?.reason && !draft) [draft, reason] = [true, expired.reason];
@@ -992,14 +996,13 @@ export async function readMarkdownFolder(
 }
 
 /**
- * Why a post is held until a time still to come, or one that can't be told: its date (the setting `dateKey`, or
+ * Why a post is held until a time still to come, or one that can't be told: its date (a setting's, or
  * `dated`, the day its file is named by), or its publication setting, is still ahead (stillAhead). Of the publication
  * settings the first one set decides, as Hugo takes them, even when a later one gives the post its date.
  */
 function scheduleOf(
   data: Record<string, FrontValue>,
   unreadable: string[],
-  dateKey: (typeof DATE_KEYS)[number] | undefined,
   dated: string | null,
   now: number,
   today: string,
@@ -1015,12 +1018,13 @@ function scheduleOf(
     publish = v;
     break;
   }
-  const other = publish !== undefined && (PUBLISH_KEYS as readonly string[]).includes(dateKey ?? '');
-  // A date setting whose time can't be read gives the post no date, but its day still holds it.
-  const key = dateKey ?? DATE_KEYS.find((k) => dayAndTime(data[k]));
-  const written = other ? undefined : ((key && data[key]) ?? dated ?? undefined);
+  // The date as its settings write it, even one whose time can't be read and so dates nothing: the file's day stands beside it.
+  const key = DATE_KEYS.find((k) => dayAndTime(data[k]));
+  const superseded = publish !== undefined && (PUBLISH_KEYS as readonly string[]).includes(key ?? '');
+  const written = key && !superseded ? data[key] : undefined;
+  const named = key && day(data[key]) ? undefined : (dated ?? undefined);
   // The publication time is what holds a post, so it is named ahead of a date the post was written on.
-  const ahead = stillAhead(publish, now, today) ?? stillAhead(written, now, today);
+  const ahead = [publish, written, named].map((v) => stillAhead(v, now, today)).find(Boolean);
   return ahead ? `it was scheduled for ${ahead}, not yet published` : undefined;
 }
 

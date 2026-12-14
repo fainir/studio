@@ -7042,8 +7042,6 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
           'publishDate: 2026-12-14T11:00:00Z[Europe/London]',
           // A zone's name alone gives no offset to read.
           "publishDate: '2026-12-14T10:00:00[America/Los_Angeles]'",
-          // The day has ended everywhere 36 hours after it starts in UTC, as this one has just now.
-          'publishDate: 2026-12-13T21h',
           // The first publication setting decides, though the next one dates the post.
           'publishDate: 2026-12-14T04:00:00Z\npubdate: 2026-12-14T21:00:00Z'
         ])
@@ -7057,16 +7055,22 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
         ['2026-12-14', held('2026-12-14 at 24:00 (UTC+02:00)')],
         ['2026-12-14', 'public'],
         ['2026-12-14', held('“2026-12-14T10:00:00[America/Los_Angeles]”')],
-        ['2026-12-13', 'public'],
         ['2026-12-14', 'public']
       ]);
-      expect(await reasons('UTC', '2026-12-14T11:59:59Z', ['publishDate: 2026-12-13T21h'])).toEqual([
-        ['2026-12-13', held('“2026-12-13T21h”')]
+      // A time that can't be read holds its post until 48 hours after its day starts in UTC, past any offset.
+      const unread = ['publishDate: 2026-12-13T21h', 'publishDate: 2026-12-13T24:00:00-23:59'];
+      expect(await reasons('UTC', '2026-12-14T23:58:59Z', unread)).toEqual([
+        ['2026-12-13', held('“2026-12-13T21h”')],
+        ['2026-12-13', held('2026-12-13 at 24:00 (UTC-23:59)')]
+      ]);
+      expect(await reasons('UTC', '2026-12-15T00:00:00Z', unread)).toEqual([
+        ['2026-12-13', 'public'],
+        ['2026-12-13', 'public']
       ]);
       // A date written out, its time one this can't read, holds a post its file's name would date and publish.
-      const named = async (now: string, date: string) => {
+      const named = async (now: string, date: string, file = '2026-12-10-post.md') => {
         vi.setSystemTime(Date.parse(now));
-        const source = await readMarkdownFolder(mdFolder({ '2026-12-10-post.md': post(`title: Named\ndate: ${date}`) }), {});
+        const source = await readMarkdownFolder(mdFolder({ [file]: post(`title: Named\ndate: ${date}`) }), {});
         return [source.posts[0].date, source.posts[0].draft ? source.posts[0].draftReason : 'public'];
       };
       expect(await named('2026-12-14T21:30:00Z', '14 Dec 2026 24:00 +02:00')).toEqual([
@@ -7076,6 +7080,17 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       expect(await named('2026-12-14T18:30:00Z', '14 Dec 2026 21:00 +02')).toEqual(['2026-12-14', held('2026-12-14 at 21:00 (UTC+02:00)')]);
       expect(await named('2026-12-14T19:00:00Z', '14 Dec 2026 21:00 +02')).toEqual(['2026-12-14', 'public']);
       expect(await named('2026-12-14T18:30:00Z', '14 Dec 2026 21:00 CET')).toEqual(['2026-12-10', held('“14 Dec 2026 21:00 CET”')]);
+      expect(await named('2026-12-16T00:00:00Z', '14 Dec 2026 21:00 CET')).toEqual(['2026-12-10', 'public']);
+      // Nor does a later setting that has come, or a day the date gives that is over, let it out before the other's.
+      expect(await named('2026-12-14T18:30:00Z', '14 Dec 2026 21:00 CET\npublishDate: 2026-12-10')).toEqual([
+        '2026-12-10',
+        held('“14 Dec 2026 21:00 CET”')
+      ]);
+      expect(await named('2026-12-16T13:00:00Z', '13 Dec 2026oops', '2026-12-20-post.md')).toEqual(['2026-12-20', held('2026-12-20')]);
+      expect(await named('2026-12-14T18:30:00Z', '|\n  14 Dec 2026\n  21:00 +02:00')).toEqual([
+        '2026-12-10',
+        expect.stringContaining('14 Dec 2026')
+      ]);
       // A date alone is this computer's day: already the 15th in Auckland, still the 14th in UTC.
       for (const [tz, due] of [
         ['Pacific/Auckland', 'public'],
