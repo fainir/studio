@@ -545,7 +545,7 @@ describe('issue 6121: a page whose old address has an accent', () => {
     const file = join(scratch, 'tags-6120.xml');
     writeFileSync(
       file,
-      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${at}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${at}/</wp:base_site_url><wp:base_blog_url>${at}/</wp:base_blog_url>${post(11, 'caf%c3%a9')}${post(12, 'cafe%cc%81')}</channel></rss>`
+      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${at}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${at}/</wp:base_site_url><wp:base_blog_url>${at}/</wp:base_blog_url>${post(11, 'caf%c3%a9')}${post(12, 'cafe%cc%81').replace('<p>Salt and smoke.</p>', `<p><a href="${at}/tag/cafe%CC%81/">More</a></p>`)}</channel></rss>`
     );
     const state = site();
     const plan = selectPlan(planPostImport(state, await readWordPress(file, {}, () => undefined, undefined, true), '2026-11-24'), 'skip');
@@ -568,6 +568,9 @@ describe('issue 6121: a page whose old address has an accent', () => {
       ['/tag/caf\u00e9/', 'redirect'],
       ['/tag/cafe\u0301/', 'unmapped']
     ]);
+    // Each lost address is the review's once, linked to or not, brought by the post filed under that spelling's tag.
+    expect(plan.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/cafe\u0301/']);
+    expect(plan.archiveLostSources['/tag/cafe\u0301/']).toEqual([plan.posts[1].key]);
     // What the import makes is what saving allows: one redirect, at the first spelling.
     const s = run(state, ...planOperations(plan, new Map()));
     expect((s.site.redirects ?? []).filter((r) => r.from.startsWith('/tag/'))).toMatchObject([{ from: '/tag/caf\u00e9/' }]);
