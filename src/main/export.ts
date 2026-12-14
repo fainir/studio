@@ -3634,7 +3634,7 @@ export function blankPageWarnings(state: ProjectState): string[] {
  */
 const MISSING_ID = /no element with `?id|handleMissingId|prerender_missing_id/i;
 /** The ID and page a build line names as missing, however SvelteKit quotes them: `id="team"` on `/about/`. */
-const MISSING_ID_ON = /no element with `?id="([^"]*)"`? exists on `?([^`\s]+)`?/;
+const MISSING_ID_ON = /no element with `?id="([^"]*)"`? exists on (?:`([^`]+)`|(\S+))/;
 
 export function explainBuildFailure(
   state: ProjectState,
@@ -3669,7 +3669,7 @@ export function explainBuildFailure(
     ...new Set(
       named.flatMap((l) => {
         const found = MISSING_ID_ON.exec(l);
-        return found ? [`A link goes to #${found[1]} on ${found[2]}, but that page has no section with that ID.`] : [];
+        return found ? [`A link goes to #${found[1]} on ${found[2] ?? found[3]}, but that page has no section with that ID.`] : [];
       })
     )
   ];

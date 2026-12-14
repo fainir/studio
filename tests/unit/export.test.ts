@@ -2026,6 +2026,13 @@ describe('links to missing sections', () => {
     expect(r.details).toContain(prerender);
   });
 
+  it('names a page whose address has a space, as SvelteKit 3 quotes it', () => {
+    const line =
+      'Error: [prerender_missing_id] The following pages contain links to `/open house/#gone`, but no element with `id="gone"` exists on `/open house/`:';
+    const r = explainBuildFailure(createStarterState('business', 'Studio', false), build('Prerendering failed', line));
+    expect(r.warnings).toEqual(['A link goes to #gone on /open house/, but that page has no section with that ID.']);
+  });
+
   it('puts the missing ID first, however long the build log', () => {
     const log = [
       ...Array.from({ length: 12 }, (_, i) => `vite warning ${i}`),

@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicUrlNote, publicationIds, withheldTargets, type DraftLink } from '@generator/checks';
 import { publishesBuiltinForms } from '@generator/builtin-forms';
-import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
+import type { OwnerRef, PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import {
   BUILD_FAILED_UNPLACED,
   EXPORT_CANCELLED,
@@ -182,17 +182,21 @@ interface SectionLinkRow {
 
 /**
  * Where a link to a missing section is changed: where Project health leads, the writer for one in an entry's text, or
- * else its element, selected in the inspector as a link to a draft is.
+ * else its element, on a page, entry or collection index that shows it.
  */
 function sectionLinkRow(state: ProjectState, d: Diagnostic): SectionLinkRow {
-  const destination = destinationForDiagnostic(state, d) ?? (d.owner?.kind === 'entry' ? entryTextDestination(state, d.owner.id) : null);
-  if (destination)
-    return { message: d.message, fix: { text: destinationLabel(destination), go: () => openEditorDestination(destination) } };
   const owner = d.owner;
   const nodeId = d.nodeId;
-  if (owner && nodeId && ['page', 'shell', 'template', 'archive'].includes(owner.kind))
-    return { message: d.message, fix: { text: 'Open', go: () => openDraftLink({ owner: owner as DraftLink['owner'], nodeId }) } };
-  return { message: d.message };
+  const destination: EditorDestination | null =
+    destinationForDiagnostic(state, d) ??
+    (owner?.kind === 'entry'
+      ? entryTextDestination(state, owner.id)
+      : owner && nodeId && ['page', 'shell', 'template', 'archive'].includes(owner.kind)
+        ? { kind: 'element', owner: owner as OwnerRef, nodeId }
+        : null);
+  return destination
+    ? { message: d.message, fix: { text: destinationLabel(destination), go: () => openEditorDestination(destination) } }
+    : { message: d.message };
 }
 const NO_SECTION_LINKS: SectionLinkRow[] = [];
 
@@ -333,7 +337,7 @@ function openFailedLayout(target: ExportLayoutTarget) {
 }
 
 /** Select the element that holds a link to a draft, on the page or shared part it is in, so the link can be changed. */
-function openDraftLink(l: Pick<DraftLink, 'owner' | 'nodeId' | 'shownOn'>) {
+function openDraftLink(l: DraftLink) {
   // A collection entry's text is changed in the writer: its row opens that instead (entryTextDestination).
   if (l.owner.kind === 'entry') return;
   const owner = l.owner as { kind: 'page' | 'shell' | 'template' | 'archive'; id: string };
