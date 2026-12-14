@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { VersionStore, VERSIONS_CHANGED, VERSIONS_UNREADABLE, type SavedVersion } from '../../src/main/project/versions';
+import { VersionStore, VERSIONS_RETURNED, VERSIONS_UNREADABLE, type SavedVersion } from '../../src/main/project/versions';
 import { repositoryBytes } from '../../src/main/project/versions-git';
 
 const dirs: string[] = [];
@@ -239,7 +239,7 @@ describe('measuring what saved versions take (#4398)', () => {
     const back = await saveVersion(storeOf(dir), 'Back', ['returned page']);
     const list = join(dir, '.siteorigin', 'versions', 'versions.json');
     const text = readFileSync(list, 'utf8');
-    await expect(saveVersion(store, 'New', ['new page'])).rejects.toThrow(VERSIONS_CHANGED);
+    await expect(saveVersion(store, 'New', ['new page'])).rejects.toThrow(VERSIONS_RETURNED);
     expect(readFileSync(list, 'utf8')).toBe(text);
     expect(store.versions.map((v) => v.id)).toEqual([back.id]);
     // Deleting the version it names frees what only that version held, with what the refused save wrote.
@@ -259,7 +259,7 @@ describe('measuring what saved versions take (#4398)', () => {
     const later = await saveVersion(other, 'Later', ['later page']);
     const list = join(dir, '.siteorigin', 'versions', 'versions.json');
     const text = readFileSync(list, 'utf8');
-    await expect(saveVersion(store, 'Mine', ['my page'])).rejects.toThrow(VERSIONS_CHANGED);
+    await expect(saveVersion(store, 'Mine', ['my page'])).rejects.toThrow(VERSIONS_RETURNED);
     expect(readFileSync(list, 'utf8')).toBe(text);
     expect(store.versions.map((v) => v.id)).toEqual([first.id, later.id]);
     expect(told).toBe(1);

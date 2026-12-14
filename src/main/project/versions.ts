@@ -77,9 +77,8 @@ export const VERSIONS_UNREADABLE =
   'The list of saved versions could not be read, so versions can’t be saved or deleted. It was left as it is.';
 export const VERSIONS_NEWER = 'The saved versions were made by a newer version of SiteOrigin Studio. Update the app to use them.';
 export const VERSION_DAMAGED = 'Part of this saved version is missing or damaged, so it can’t be restored.';
-/** A list changed on disk since it was read, as a sync service brings it back late (#6381): read again, never replaced. */
-export const VERSIONS_CHANGED =
-  'The list of saved versions changed outside SiteOrigin Studio just now (a sync service may have brought it back), so it was read again as it is. Try again.';
+/** A list on disk other than the one read, as a sync service brings it back late (#6381): kept, never replaced. */
+export const VERSIONS_RETURNED = 'The list of saved versions came back just now, so it was kept as it is. Try again.';
 export const VERSIONS_LINKED =
   'The saved versions folder in .siteorigin is a link rather than a folder of its own, so versions can’t be saved there.';
 
@@ -777,7 +776,7 @@ export class VersionStore {
       await this.readIndex();
       for (const v of this.versions) for (const h of localObjectsOf(v)) this.own.add(h);
       this.changed?.();
-      throw new Error(VERSIONS_CHANGED);
+      throw new Error(VERSIONS_RETURNED);
     }
     this.indexText = text;
     // What the list held of this store's own and holds no longer is collected; what was in it only by being reused is not.
