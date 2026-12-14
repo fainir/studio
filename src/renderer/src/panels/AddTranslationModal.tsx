@@ -26,15 +26,21 @@ import { Badge, SafeButton } from './Dialogs';
 /** The language as typed, by name ("Spanish") or code ("es"), as the code the page saves. */
 const codeOf = (typed: string) => languageCodeFor(typed) ?? typed.trim();
 
-/** A title as plain text among the editor's words, inside Unicode's isolate for the way its page runs. */
-const isolate = (title: string, dir: TextDirection) => `${dir === 'rtl' ? '\u2067' : '\u2066'}${title}\u2069`;
+/** A title as plain text among the editor's words, inside Unicode's isolate for the way it runs. */
+const isolate = (title: string, dir?: TextDirection) => `${dir === 'rtl' ? '\u2067' : dir === 'ltr' ? '\u2066' : '\u2068'}${title}\u2069`;
 
-/** A refusal, with each page title it quotes kept in its own order inside the sentence. */
-const isolateTitles = (reason: string, st: ProjectState) =>
-  Object.values(st.pages).reduce(
-    (said, p) => said.replaceAll(`“${p.title}”`, () => `“${isolate(p.title, pageDirection(st.site, p))}”`),
-    reason
-  );
+/**
+ * A refusal, with each page title it quotes kept in its own order inside the sentence. A title that pages running
+ * different ways share is ordered by its own first letter, since the words don't say which page is meant.
+ */
+const isolateTitles = (reason: string, st: ProjectState) => {
+  const runs = new Map<string, TextDirection | undefined>();
+  for (const p of Object.values(st.pages)) {
+    const dir = pageDirection(st.site, p);
+    runs.set(p.title, !runs.has(p.title) || runs.get(p.title) === dir ? dir : undefined);
+  }
+  return [...runs].reduce((said, [title, dir]) => said.replaceAll(`“${title}”`, () => `“${isolate(title, dir)}”`), reason);
+};
 
 /**
  * Add translation (#4164): the page's version in another language, made in one step from the page's options in Pages
