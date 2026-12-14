@@ -3747,7 +3747,7 @@ export async function commitOps(
   coalesceKey?: string,
   expectedRevision?: number,
   opts: { replanStale?: boolean; steps?: string[] } = {}
-): Promise<(ApplyResult & { workspaceKey: string }) | null> {
+): Promise<(ApplyResult & { workspaceKey: string; from?: number }) | null> {
   // Asked for earlier and checked before it is applied (commitIfUnchanged), whose caller follows it until it lands.
   // Only such an edit is saved as steps (`steps`, one History step per operation: BuilderApi.project.apply).
   if (checked) return applyChecked(checked, operations, label, opts.steps ? { steps: opts.steps } : { coalesceKey }, expectedRevision);
@@ -5194,12 +5194,20 @@ function applyChecked(
   label: string,
   history: { coalesceKey?: string; steps?: string[] },
   expectedRevision?: number
-): Promise<(ApplyResult & { workspaceKey: string }) | null> {
+): Promise<(ApplyResult & { workspaceKey: string; from?: number }) | null> {
   // One edit per commit: a second one is never applied, checked or not.
   if (c.outcome) return Promise.resolve(null);
-  let result: (ApplyResult & { workspaceKey: string }) | null = null;
+  // With the revision it was applied at (`from`), which the caller did not choose.
+  let result: (ApplyResult & { workspaceKey: string; from?: number }) | null = null;
   const run = () =>
-    checkAndApply(c, operations, label, history, expectedRevision, (r) => (result = { ...r, workspaceKey: c.base.workspaceKey }));
+    checkAndApply(
+      c,
+      operations,
+      label,
+      history,
+      expectedRevision,
+      (r, from) => (result = { ...r, workspaceKey: c.base.workspaceKey, from })
+    );
   // Takes its turn with the opening's typed saves (inTurn): a post's text saved as its fields save as the author pauses
   // would otherwise refuse them, or be refused by them, as stale until the tries run out (#3138). A check waits its turn
   // too, so it reads the project as the edits committed before it left it. Text waiting its turn is offered back to copy
@@ -5214,7 +5222,7 @@ async function checkAndApply(
   label: string,
   history: { coalesceKey?: string; steps?: string[] },
   expectedRevision: number | undefined,
-  done: (result: ApplyResult) => void
+  done: (result: ApplyResult, from: number) => void
 ): Promise<CheckedOutcome> {
   const { base } = c;
   const reads = readFields(base.state, operations);
@@ -5260,7 +5268,7 @@ async function checkAndApply(
         // The author's own save: a typed save in turn after it reads the project's own copy rather than spend a try.
         latestOwnSave.set(base.workspaceKey, Math.max(r.revision, latestOwnSave.get(base.workspaceKey) ?? -1));
         recordOwnRevision(base.workspaceKey, r.revision);
-        done(r);
+        done(r, snap.revision);
         return { kind: 'applied', where };
       }
       if (r.error?.code === 'BUSY') return { kind: 'busy', message: r.error.message };

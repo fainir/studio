@@ -34,7 +34,7 @@ const ENTRY = [
   '  return h("div", null, h("div", { id: "writer" }, h(PostWriter, { hidden: false }), h(PostInspectorHost)), authors && h(AuthorsManager, { onClose: () => setAuthors(false) }));',
   '}',
   // Main as the editor meets it: each batch applied as the project applies it, or refused with the project's words.
-  'const main = { state: null, revision: 1, sent: [], lag: 0 };',
+  'const main = { state: null, revision: 1, sent: [], held: null };',
   'window.mainApply = (batch) => {',
   '  main.sent.push(batch);',
   "  if (batch.expectedRevision !== undefined && batch.expectedRevision !== main.revision) return Promise.resolve({ ok: false, revision: main.revision, error: { code: 'STALE_REVISION', message: 'stale', recoverable: true } });",
@@ -43,7 +43,9 @@ const ENTRY = [
   '  main.state = next;',
   '  main.revision++;',
   '  const revision = main.revision;',
-  '  setTimeout(() => flushSync(() => { const s = useStore.getState().snapshot; if (s.revision < revision) useStore.setState({ snapshot: { ...s, state: next, revision } }); }), main.lag);',
+  '  const show = () => flushSync(() => { const s = useStore.getState().snapshot; if (s.revision < revision) useStore.setState({ snapshot: { ...s, state: next, revision } }); });',
+  // Held (`held` a list) until the test lets this window hear of it, as main may tell it late while it is busy.
+  '  if (main.held) main.held.push(show); else setTimeout(show, 0);',
   '  return Promise.resolve({ ok: true, revision, results: batch.operations.map(() => ({})) });',
   '};',
   'window.mount = (state) => {',
@@ -126,7 +128,7 @@ const site = (): ProjectState =>
   ] as EditOperation[]).state;
 
 type So = {
-  main: { sent: Array<{ operations: EditOperation[]; expectedRevision?: number }>; revision: number; lag: number };
+  main: { sent: Array<{ operations: EditOperation[]; expectedRevision?: number }>; revision: number; held: Array<() => void> | null };
   last(): EditOperation[] | null;
   elsewhere(arg: [EditOperation[], number?]): void;
   credits(id?: string): unknown;
@@ -471,8 +473,8 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: /^Sam Lee/ }).click();
     await dialog.getByRole('button', { name: 'Remove portrait' }).waitFor();
-    // Each change reaches this window a while after the project took it, as it can while main is busy.
-    await so((s) => void (s.main.lag = 600));
+    // This window hears of each change only once the test lets it: Save comes before the portrait's copy arrives.
+    await so((s) => void (s.main.held = []));
     await dialog.getByLabel('Role').fill('Columnist');
     await dialog.getByRole('switch', { name: 'Retired' }).click();
     await dialog.getByRole('button', { name: 'Remove portrait' }).click();
@@ -491,20 +493,27 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
       expectedRevision: 3
     });
     // A change made elsewhere after the portrait, not yet heard of here, is still never written over.
-    await so((s) => void (s.main.lag = 0));
+    await so((s) => {
+      for (const show of s.main.held ?? []) show();
+      s.main.held = null;
+    });
     await expect.poll(() => dialog.locator('.author-row .post-title').allInnerTexts()).toContain('Sam LeeRetired');
     await dialog.getByRole('button', { name: /^Ana Ruiz/ }).click();
     await dialog.getByRole('button', { name: 'Remove portrait' }).waitFor();
-    await so((s) => void (s.main.lag = 600));
+    await so((s) => void (s.main.held = []));
     await dialog.getByLabel('Role').fill('Managing editor');
     await dialog.getByRole('button', { name: 'Remove portrait' }).click();
     await expect.poll(async () => (await so((s) => s.authors()))['Ana Ruiz'].avatar ?? null).toBeNull();
-    await elsewhere([{ type: 'author.update', authorId: ANA, bio: 'Edits the magazine.' }], 600);
+    await elsewhere([{ type: 'author.update', authorId: ANA, bio: 'Edits the magazine.' }], 60_000);
     await dialog.getByRole('button', { name: 'Save' }).click();
     await expect
       .poll(() => dialog.locator('.field-error').innerText())
       .toBe('It was not saved. The project may have changed meanwhile: check it, then try again.');
-    expect(await so((s) => s.authors())).toMatchObject({ 'Ana Ruiz': { role: 'Editor' } });
+    expect(await so((s) => s.authors())).toMatchObject({ 'Ana Ruiz': { role: 'Editor', bio: 'Edits the magazine.' } });
+    // Sent past its own portrait, and refused only for the change made elsewhere after it.
+    const [anaRemoval, anaRest] = (await so((s) => s.main.sent)).slice(-2);
+    expect(anaRemoval.operations).toEqual([{ type: 'author.update', authorId: ANA, avatar: null }]);
+    expect(anaRest.expectedRevision).toBe(anaRemoval.expectedRevision! + 1);
   });
 
   it('never leaves a name typed and not chosen looking saved: Tab, a click elsewhere, a co-author and another post (#5747)', async () => {

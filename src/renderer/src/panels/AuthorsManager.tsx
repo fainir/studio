@@ -14,8 +14,12 @@ import { Field, Modal, SwitchRow } from '../components/ui';
 import { SiteImageField } from './PropEditors';
 import type { ShowAuthor } from '../lib/open-destination';
 
-/** Save `ops` as one change: why it was not saved, or null and the revision it made. */
-async function commit(ops: EditOperation[], label: string, revision?: number): Promise<{ why: string | null; revision?: number }> {
+/** Save `ops` as one change: why it was not saved, or null, the revision it made and the one it was applied at. */
+async function commit(
+  ops: EditOperation[],
+  label: string,
+  revision?: number
+): Promise<{ why: string | null; revision?: number; from?: number }> {
   let why: string | undefined;
   const r = await claimRefusals(
     (error) => (
@@ -25,7 +29,7 @@ async function commit(ops: EditOperation[], label: string, revision?: number): P
     () => commitOps(ops, label, undefined, revision)
   );
   return r
-    ? { why: null, revision: r.revision }
+    ? { why: null, revision: r.revision, from: r.from ?? revision }
     : { why: why ?? 'It was not saved. The project may have changed meanwhile: check it, then try again.' };
 }
 
@@ -398,14 +402,13 @@ function AuthorForm({
                 onChange={(id) => {
                   // Chosen here, it is sent at the revision this window has, so a portrait saved meanwhile that this window
                   // has not heard of is never replaced unseen. An import placed as it lands is checked for the portrait
-                  // field itself, in its turn.
-                  const from = inCheckedCommit() ? undefined : getState().snapshot?.revision;
+                  // field itself, in its turn, at the revision it reports.
                   const sent = commit(
                     [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
                     `Change ${author.name}’s portrait`,
-                    from
+                    inCheckedCommit() ? undefined : getState().snapshot?.revision
                   ).then(
-                    ({ why, revision: to }): PortraitSave => {
+                    ({ why, revision: to, from }): PortraitSave => {
                       // The same picture again is checked, not written: nothing to say.
                       if (why && id !== author.avatar) setProblem({ field: 'save', message: why });
                       return !why && from !== undefined && to !== undefined ? { from, to } : null;
