@@ -15,7 +15,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getTheme, releasesKeyOf, type ThemePack } from '@catalogue/index';
 import { catalogueEntries, type ThemeCatalogueEntry, type ThemeCatalogueView } from '@catalogue/theme-catalogue';
-import type { SiteType } from '@catalogue/content';
+import type { PackTree, SiteType } from '@catalogue/content';
 import type { CatalogueIndex } from '@catalogue/catalogue-index';
 import { PACK_FORMAT } from '@catalogue/pack';
 import { SCHEMA_VERSION } from '@shared/types';
@@ -78,7 +78,7 @@ const BRIDGE = `
           });
         if (window.__checkView) window.__view = window.__checkView;
         return window.__view;
-      case 'app.packPreview': return picture(args[1]);
+      case 'app.packPreview': return window.__noPreviews ? null : picture(args[1]);
       case 'app.catalogueImage': {
         // A cover never fetched, offline: none kept on disk to serve.
         if ((window.__offlineCovers || []).includes(args[0])) return { state: 'offline', reason: 'The picture could not be fetched.' };
@@ -450,7 +450,8 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     props,
     back = false,
     holdRead = false,
-    refuse = []
+    refuse = [],
+    noPreviews = false
   }: {
     installed?: ThemePack[];
     catalogue?: ThemeCatalogueView;
@@ -467,12 +468,14 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     back?: boolean;
     holdRead?: boolean;
     refuse?: string[];
+    /** The installed themes' thumbnails can't be read. */
+    noPreviews?: boolean;
   } = {}) {
     context = await browser.newContext({ viewport: { width: 1100, height }, reducedMotion: 'reduce' });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    const setup = `window.__dev = ${dev}; window.__hold = ${hold}; window.__held = []; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)}; window.__holdCheck = ${holdCheck}; window.__offlineCovers = ${json(offlineCovers)}; window.__props = ${json(props ?? null)}; window.__back = ${back}; window.__holdRead = ${holdRead}; window.__refuse = ${json(refuse)};`;
+    const setup = `window.__dev = ${dev}; window.__hold = ${hold}; window.__held = []; window.__view = ${json(catalogue)}; window.__checkView = ${json(check ?? null)}; window.__holdCheck = ${holdCheck}; window.__offlineCovers = ${json(offlineCovers)}; window.__props = ${json(props ?? null)}; window.__back = ${back}; window.__holdRead = ${holdRead}; window.__refuse = ${json(refuse)}; window.__noPreviews = ${noPreviews};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -987,6 +990,47 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await card(kit.name).locator('.starter-art').count()).toBe(1);
     expect(await card(kit.name).locator('.kit-cover-card, .kit-cover').count()).toBe(0);
     expect((await calls('app.packPreview')).filter((c) => String(c[2]).startsWith('covers/'))).toEqual([]);
+  });
+
+  it('draws a kit whose Home is built from basic elements as what it holds, never as the empty page (#5895)', async () => {
+    const kit = coverless.siteKits![0];
+    const home = {
+      rootIds: ['story'],
+      nodes: {
+        story: { id: 'story', kind: 'element', tag: 'section', children: ['title', 'photo'] },
+        title: { id: 'title', kind: 'text', tag: 'h1', text: 'Notes on making a home work' },
+        photo: { id: 'photo', kind: 'image', image: {} }
+      }
+    } as unknown as PackTree;
+    const pages = kit.pages.map((p) => (p.route === '/' ? { ...p, layout: undefined, tree: home } : p));
+    await open({ installed: [{ ...coverless, siteKits: [{ ...kit, pages }] }] });
+    const art = card(kit.name).locator('.starter-art');
+    await art.locator('.sheet-sketch b').waitFor();
+    expect(await art.locator('.sheet-sketch b').innerText()).toBe('Notes on making a home work');
+    expect(await art.locator('.sheet-empty').count()).toBe(0);
+    // Its heading and picture stand inside the card, at a size that shows.
+    const seen = await page.evaluate<{ inside: boolean; width: number; height: number }[]>(`(() => {
+      const art = document.querySelector('.sheet-sketch').closest('.starter-art');
+      const frame = art.getBoundingClientRect();
+      return [...art.querySelectorAll('.sheet-sketch b, .sheet-sketch .picture')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { inside: r.left >= frame.left && r.right <= frame.right && r.top < frame.bottom, width: r.width, height: r.height };
+      });
+    })()`);
+    expect(seen).toHaveLength(2);
+    for (const s of seen) {
+      expect(s.inside).toBe(true);
+      expect(Math.min(s.width, s.height)).toBeGreaterThan(8);
+    }
+  });
+
+  it('draws a section whose thumbnail cannot be read as some section, and waits for it no longer (#5895)', async () => {
+    await open({ installed: [coverless], noPreviews: true });
+    const art = card(coverless.siteKits![0].name).locator('.starter-art');
+    await art.locator('.sheet-sketch .text').first().waitFor();
+    await expect.poll(() => art.getAttribute('data-loading')).toBeNull();
+    expect((await calls('app.packPreview')).length).toBeGreaterThan(0);
+    expect(await art.locator('.sheet-empty').count()).toBe(0);
   });
 
   it('pictures a design with no cover in its style by a preview of that style as the site is named, never a sketched page', async () => {
