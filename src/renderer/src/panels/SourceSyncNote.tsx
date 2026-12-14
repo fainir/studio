@@ -1,6 +1,6 @@
 import { AlertTriangle, Plug } from 'lucide-react';
 import type { SourceSyncStatus } from '@shared/api';
-import { missingPicturesText, SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
+import { entriesWithoutPicturesText, SOURCE_SYNC_FAILURES, sourceSyncFailureCode } from '@shared/sources';
 import { Spinner } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { syncCountsText } from '../lib/sources';
@@ -38,20 +38,22 @@ export function SourceStaleBadge({ status, attached }: { status: SourceSyncStatu
   );
 }
 
-/**
- * The pictures the last sync that succeeded left out (#6238), as its notification said them: the records whose entries
- * were written without one, so the editor can find them after the notification has gone, and after the project reopens.
- */
-function MissingPictures({ status }: { status: SourceSyncStatus | undefined }) {
-  const missing = status?.lastMissingPictures;
-  if (!missing) return null;
-  return <span data-testid="source-sync-missing-pictures"> {missingPicturesText(missing)}</span>;
+/** The entries a collection's syncs wrote without a picture (#6238): how many, and the titles of the first few. */
+export interface EntriesWithoutPictures {
+  records: number;
+  titles: readonly string[];
+}
+
+/** The entries synced without a picture (#6238), named after what the last sync changed. */
+function MissingPictures({ missing }: { missing: EntriesWithoutPictures | undefined }) {
+  if (!missing?.records) return null;
+  return <span data-testid="source-sync-missing-pictures"> {entriesWithoutPicturesText(missing)}</span>;
 }
 
 /**
  * The note under a synced collection's head (#1859): where its entries are changed, when the editor last brought them in
- * from the source and what that sync changed (#3064), with the pictures it left out (#6238), which stay until a sync
- * succeeds with none left out, and a failed sync since then, which stays until a sync succeeds, with a way to try again. Syncing again is a button on the note wherever the project can sync. `attached`:
+ * from the source and what that sync changed (#3064), the entries its syncs wrote without a picture (#6238), which stay
+ * until a sync brings the picture or the source no longer shows one, and a failed sync since then, which stays until a sync succeeds, with a way to try again. Syncing again is a button on the note wherever the project can sync. `attached`:
  * the collection holds the source's entries (its first sync landed); before that it is only connected. `orphaned`: it is
  * attached to a source the project no longer has, so it can only be detached.
  */
@@ -62,6 +64,7 @@ export function SourceSyncNote({
   syncing,
   status,
   canSync,
+  missingPictures,
   cooldown = 0,
   onSync
 }: {
@@ -71,6 +74,8 @@ export function SourceSyncNote({
   syncing: boolean;
   status: SourceSyncStatus | undefined;
   canSync: boolean;
+  /** The entries its syncs wrote without a picture (#6238), read from the entries themselves: none while there are none. */
+  missingPictures?: EntriesWithoutPictures;
   /** The whole seconds before it may be synced again (#4558): its button counts them down, and waits. */
   cooldown?: number;
   onSync?: () => void;
@@ -110,7 +115,7 @@ export function SourceSyncNote({
             <>
               The last sync that succeeded was on <SyncTime at={success} />
               {status?.lastCounts ? `: ${syncCountsText(status.lastCounts)}.` : '.'}
-              <MissingPictures status={status} />
+              <MissingPictures missing={attached ? missingPictures : undefined} />
             </>
           ) : attached ? (
             'Its entries are from an earlier sync.'
@@ -121,8 +126,8 @@ export function SourceSyncNote({
         {action}
       </div>
     );
-  // Pictures the last sync left out mark the note as a warning until a sync brings them (#6238).
-  const missing = attached && !!success && !!status?.lastMissingPictures;
+  // Entries synced without a picture mark the note as a warning until a sync brings it (#6238).
+  const missing = attached && !!missingPictures?.records;
   return (
     <div className={missing ? 'posts-source-note is-missing' : 'posts-source-note'}>
       {missing ? <AlertTriangle aria-hidden="true" /> : <Plug aria-hidden="true" />}
@@ -133,10 +138,13 @@ export function SourceSyncNote({
           <>
             Synced from {name ?? 'an external source'}: its entries are changed there. Last synced on <SyncTime at={success} />
             {status?.lastCounts ? `: ${syncCountsText(status.lastCounts)}.` : '.'}
-            <MissingPictures status={status} />
+            <MissingPictures missing={missingPictures} />
           </>
         ) : (
-          `Synced from ${name ?? 'an external source'}: its entries are changed there.`
+          <>
+            Synced from {name ?? 'an external source'}: its entries are changed there.
+            <MissingPictures missing={missingPictures} />
+          </>
         )}
       </span>
       {action}

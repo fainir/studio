@@ -19,6 +19,7 @@ type Props = {
   syncing: boolean;
   status: SourceSyncStatus | undefined;
   canSync: boolean;
+  missingPictures?: { records: number; titles: readonly string[] };
   cooldown?: number;
   onSync?: () => void;
 };
@@ -68,27 +69,37 @@ describe('a synced collection’s note', () => {
     );
   });
 
-  it('keeps naming the entries whose pictures the last sync left out, until a sync brings them (#6238)', () => {
+  it('names the entries synced without a picture, from the entries, until a sync brings it (#6238)', () => {
     const counts = { created: 0, updated: 0, unchanged: 107, unpublished: 0, removed: 0, kept: 0, images: 0 };
-    const missing = { count: 1, records: 1, titles: ['The cafe at No. 17'] };
-    const m = html({ status: { lastSuccessAt: OK, lastCounts: counts, lastMissingPictures: missing } });
+    const one = { records: 1, titles: ['The cafe at No. 17'] };
+    const m = html({ status: { lastSuccessAt: OK, lastCounts: counts }, missingPictures: one });
     expect(m).toContain('is-missing');
     expect(m).toContain('data-testid="source-sync-missing-pictures"');
     expect(text(m)).toMatch(
-      /Last synced on .+: 107 entries unchanged\. A picture in “The cafe at No\. 17” could not be brought in, so its entry was synced without it\. Each sync tries again: .+\.Sync now$/
+      /Last synced on .+: 107 entries unchanged\. “The cafe at No\. 17” was synced without a picture that could not be brought in, and is marked “Missing picture” in the list\. Each sync tries again: if it is still left out, check it loads at the source and is a JPEG, PNG, WebP, GIF or AVIF image\.Sync now$/
+    );
+    // More than it names: how many more, all marked in the list.
+    expect(text(html({ status: { lastSuccessAt: OK }, missingPictures: { records: 5, titles: ['A', 'B', 'C'] } }))).toContain(
+      '“A”, “B”, “C” and 2 more were synced without pictures that could not be brought in, and are marked “Missing picture” in the list.'
     );
     // A failure since keeps them beside the last success.
     const failed = html({
-      status: { lastSuccessAt: OK, lastCounts: counts, lastMissingPictures: missing, lastFailure: { at: FAILED, code: 'network' } }
+      status: { lastSuccessAt: OK, lastCounts: counts, lastFailure: { at: FAILED, code: 'network' } },
+      missingPictures: one
     });
     expect(failed).toContain('is-failed');
     expect(text(failed)).toMatch(
-      /The last sync that succeeded was on .+: 107 entries unchanged\. A picture in “The cafe at No\. 17” could not/
+      /The last sync that succeeded was on .+: 107 entries unchanged\. “The cafe at No\. 17” was synced without/
     );
-    // Without any left out, the note is the plain one.
+    // Opened where no sync has run (the status is this computer's): still named, as the entries say it.
+    expect(text(html({ status: undefined, missingPictures: one }))).toMatch(
+      /^Synced from Stock API: its entries are changed there\. “The cafe at No\. 17” was synced without a picture/
+    );
+    // Without any, the note is the plain one; a collection only connected has no entries to name.
     const plain = html({ status: { lastSuccessAt: OK, lastCounts: counts } });
     expect(plain).not.toContain('is-missing');
-    expect(plain).not.toContain('could not be brought in');
+    expect(plain).not.toContain('Missing picture');
+    expect(html({ attached: false, missingPictures: one })).not.toContain('Missing picture');
   });
 
   it('keeps a failed sync, why it failed and when the last one succeeded, with a way to try again', () => {

@@ -62,6 +62,7 @@ import type { SyncHandle, SyncResult, SyncRunner } from '../../src/main/sources/
 import { spoolFile, type NormalizedRecord, type SyncReply, type SyncRequest } from '../../src/main/sources/protocol';
 import type { EditOperation } from '@shared/ops';
 import { orderedEntries } from '@shared/collections';
+import { syncedWithoutPicture } from '@shared/sources';
 
 const SECRET = 'tok-0a1b2c3d4e5f6a7b';
 let pictures: Record<string, Buffer> = {};
@@ -578,6 +579,12 @@ describe('syncing a source into a project', () => {
       { type: 'p', spans: [{ text: 'After.' }] }
     ]);
     expect(left.source?.contentHash).toMatch(/^incomplete:[0-9a-f]{16}:sha256:/);
+    // The entry itself says it was synced without its picture (#6238), for the collection's note and list to read after
+    // the notification has gone; Ana's and Ben's, written whole, do not.
+    const team = () => s.state.collections.team;
+    expect(syncedWithoutPicture(team(), left)).toBe(true);
+    expect(syncedWithoutPicture(team(), entry('1'))).toBe(false);
+    expect(syncedWithoutPicture(team(), entry('3'))).toBe(false);
     expect(s.state.assets.assets[benPicture].hash).toBe(createHash('sha256').update(pictures['https://cdn.example/ben.png']).digest('hex'));
     expect(spools()).toEqual([]);
 
@@ -595,6 +602,8 @@ describe('syncing a source into a project', () => {
     });
     expect(world.fetched).toEqual(['https://cdn.example/ana.png', 'https://cdn.example/ben.png']);
     expect(s.revision).toBe(unwritten);
+    // Still marked while it is still left out, though the sync changed nothing (#6238).
+    expect(syncedWithoutPicture(team(), entry('2'))).toBe(true);
 
     // Once it loads, Bo is written whole, his pictures the library's own, and stamped as his record is.
     world.missing = [];
@@ -602,6 +611,8 @@ describe('syncing a source into a project', () => {
     expect(whole).toMatchObject({ ok: true, created: 0, updated: 1, unchanged: 2, images: 0 });
     expect(whole).not.toHaveProperty('missingPictures');
     const back = entry('2');
+    // Written whole once it loads: no longer marked (#6238).
+    expect(syncedWithoutPicture(team(), back)).toBe(false);
     expect(back).toMatchObject({
       featuredImage: anaPicture,
       featuredImageAlt: 'Ana in the beds',

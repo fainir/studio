@@ -10,7 +10,7 @@ import type { Collection, EntrySource, ProjectState, PropSchema, SourceDoc } fro
 import { isEmptyPropValue } from '@shared/required';
 import type { EditOperation } from '@shared/ops';
 import { findEntry, orderedEntries } from '@shared/collections';
-import { sourceRemoval } from '@shared/sources';
+import { INCOMPLETE_SYNC as INCOMPLETE, sourceRemoval } from '@shared/sources';
 import { freeEntrySlug } from '@engine/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { recordHash, slugIsStem } from './hash';
@@ -71,14 +71,6 @@ export interface SyncPlan {
    */
   slugStems?: true;
 }
-
-/**
- * What an entry written without a picture its record shows (#5636) is stamped with in place of its record's hash, which
- * it can never be (a hash starts `sha256:`), with the pictures left out: the next sync fetches its pictures again,
- * writes it whole once they come, and says meanwhile, each time, which pictures were left out. While the same ones are
- * left out of the same record, its entry is left as it is.
- */
-export const INCOMPLETE = 'incomplete:';
 
 /** Whether `source`'s records give their slugs as stems: a feed read by its own default mapping. */
 const givesSlugStems = (source: SourceDoc) => slugIsStem(source.adapter, source.converter, source.mapping?.slug);
