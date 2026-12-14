@@ -1379,6 +1379,7 @@ describe('importing a SiteOrigin Image Grid (#6255)', () => {
       }
     ]);
     expect(plan.pages[0].notes.join(' ')).not.toContain('ImageGrid');
+    expect(new Set(galleryImages(after).map((i) => (i.image as { assetId: string }).assetId)).size).toBe(3);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
@@ -1387,20 +1388,25 @@ describe('importing a SiteOrigin Image Grid (#6255)', () => {
     const source = await read(wxr(items(grid([{ image: 50, title: 'Winter strings', url: 'post: 21' }], false)), files), s);
     const { after } = commit(s, source);
     expect(galleryImages(after)).toMatchObject([{ image: { alt: 'Winter strings' }, caption: 'Winter strings', action: 'link' }]);
+    // With alt text too, the title is still its caption.
+    const other = site();
+    const described = commit(other, await read(wxr(items(grid([dates[0]], false)), files), other)).after;
+    expect(galleryImages(described)).toMatchObject([{ image: { alt: 'A string quartet' }, caption: '5 February, Winter strings' }]);
   });
 
-  it('leaves a text link, in its place, for a photo whose file or library entry is missing', async () => {
+  it('leaves a text link after the gallery for a photo whose file or library entry is missing', async () => {
     const s = site();
     const images = [dates[0], dates[1], { image: 99, title: '26 February, Brass', url: 'https://tickets.example/brass' }, dates[2]];
     // The second photo is listed in the export, its file not in the folder; the third is not listed at all.
     const source = await read(wxr(items(grid(images)), [files[0], files[2]]), s);
     const { plan, after } = commit(s, source);
     const shown = sections(after, '/concerts/').slice(1);
-    expect(shown.map((x) => x.componentId)).toEqual(['media.gallery', 'content.text', 'media.gallery']);
+    expect(shown.map((x) => x.componentId)).toEqual(['media.gallery', 'content.text']);
+    expect(galleryImages(after).map((i) => i.caption)).toEqual(['5 February, Winter strings', '19 February, Piano & wind']);
     const body = shown[1].props.body as RichText;
-    expect(body.map((b) => ('spans' in b ? b.spans.map((x) => [x.text, x.link?.target]) : b.type))).toEqual([
-      [['12 February, Songs over supper', 'https://tickets.example/supper']],
-      [['26 February, Brass', 'https://tickets.example/brass']]
+    expect(body).toMatchObject([
+      { spans: [{ text: '12 February, Songs over supper', link: { target: 'https://tickets.example/supper', newTab: true } }] },
+      { spans: [{ text: '26 February, Brass', link: { target: 'https://tickets.example/brass' } }] }
     ]);
     expect(plan.pages[0].notes).toContain('A picture it shows was not found in the chosen folder, so it was left out.');
     expect(plan.pages[0].notes.join(' ')).not.toContain('was dropped from its picture');
@@ -1415,6 +1421,16 @@ describe('importing a SiteOrigin Image Grid (#6255)', () => {
     const shown = (state: ProjectState) =>
       sections(state, '/concerts/').map((x) => [x.componentId, x.componentId === 'content.text' ? x.props.body : null]);
     expect(shown(again)).toEqual(shown(after));
+  });
+
+  it('keeps later text whole however many missing photos are among a gallery’s', async () => {
+    const s = site();
+    const images = Array.from({ length: 15 }, (_, i) => ({ image: i % 2 ? 51 : 50, title: `Evening ${i}`, url: 'post: 21' }));
+    const source = await read(wxr(items(grid(images)), [files[0]]), s);
+    const { plan, after } = commit(s, source);
+    expect(sections(after, '/concerts/').map((x) => x.componentId)).toEqual(['intro.page', 'media.gallery', 'content.text']);
+    expect(galleryImages(after)).toHaveLength(8);
+    expect(plan.pages[0].draft).toBeFalsy();
   });
 
   it('keeps the pictures either side of a missing one in a gallery that shows two or more', async () => {

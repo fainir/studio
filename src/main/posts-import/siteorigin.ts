@@ -812,8 +812,12 @@ function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => st
       const url = (w.file ? (src({ id: w.file, url: '', alt: '' })?.src ?? '') : '') || w.url;
       return (w.heading ?? '') + (url ? `<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '');
     }
-    case 'gallery':
-      return w.heading + w.pictures.map((p) => widgetHtml(p, src, autop, pictureLinks)).join('');
+    case 'gallery': {
+      // A page's pictures stay together as one gallery: the words standing in for any the export lists nowhere follow.
+      const gone = (p: (typeof w.pictures)[number]) => Number(!src(p.picture));
+      const shown = pictureLinks ? [...w.pictures].sort((a, b) => gone(a) - gone(b)) : w.pictures;
+      return w.heading + shown.map((p) => widgetHtml(p, src, autop, pictureLinks)).join('');
+    }
     case 'rule':
       return '<hr>';
     case 'gutenberg':
