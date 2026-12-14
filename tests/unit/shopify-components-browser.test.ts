@@ -1267,7 +1267,10 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
 
   it('leads nowhere from a sample on a site with a store, nothing chosen or the last one cleared, and says what is missing (#6113)', async () => {
     const UNCHOSEN = '[data-so-shop-unchosen]';
-    const links = (page: Page) => page.locator('.shop-card__link').evaluateAll((all) => all.map((a) => a.getAttribute('href')));
+    const links = (page: Page) =>
+      page
+        .locator('.shop-card__link')
+        .evaluateAll((all) => all.map((a) => (a as unknown as { getAttribute(n: string): string | null }).getAttribute('href')));
     const chosen = [{ product: { kind: 'product', connectionId: 'demo', id: NAMES[0].id, handle: NAMES[0].handle } }];
     const answer: Store = (op) => (op === 'GetProductsById' ? { data: { nodes: [NAMES[0]] } } : null);
     const { page, errors } = await open('grid', { source: 'manual', products: [], quickAdd: true }, answer, { script: editorWithStore });
