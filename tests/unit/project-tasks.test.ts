@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
+import type { LiveNote } from '@shared/live/notes';
 import type { ProjectState, ProjectTasksDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 
@@ -15,7 +16,7 @@ const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
 
 const { validateOperation } = await import('@shared/ops');
-const { MAX_TASKS, TASKS_FILE, isTaskOp, newTaskId, notesTickedOff, taskFromNote, taskTargetFound, tasksDocProblem } =
+const { MAX_TASKS, TASKS_FILE, isTaskOp, newTaskId, notesTickedOff, rewrittenSourceNote, taskFromNote, taskTargetFound, tasksDocProblem } =
   await import('@shared/tasks');
 const { TEXT_LIMITS } = await import('@shared/text-limits');
 const { createStarterState } = await import('@catalogue/starters');
@@ -212,8 +213,14 @@ describe('the task operations', () => {
   });
 
   it('keep the note a task was made from for the task’s life, and make a note a task once (#4040)', () => {
-    const s = apply(fresh(), [add(A, 'Swap the hero photo', { sourceNoteId: 'n-photo001' }), add(B, 'Fix the menu')]);
-    expect(s.tasks!.items[0]).toEqual({ id: A, title: 'Swap the hero photo', done: false, sourceNoteId: 'n-photo001' });
+    const s = apply(fresh(), [add(A, 'Swap the hero photo', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' }), add(B, 'Fix the menu')]);
+    expect(s.tasks!.items[0]).toEqual({
+      id: A,
+      title: 'Swap the hero photo',
+      done: false,
+      sourceNoteId: 'n-photo001',
+      sourceNoteText: 'Swap the hero photo'
+    });
     expect(taskFromNote(s, 'n-photo001')?.id).toBe(A);
     expect(taskFromNote(s, 'n-other001')).toBeUndefined();
     // Edits, ticks and moves keep it.
@@ -222,31 +229,57 @@ describe('the task operations', () => {
       { type: 'task.move', taskId: A, anchorId: B, side: 'after' },
       { type: 'task.setDone', taskId: A, done: true }
     ]);
-    expect(edited.tasks!.items[1]).toMatchObject({ id: A, done: true, sourceNoteId: 'n-photo001' });
+    // What the note said goes with it, whatever the task is changed to (#5749).
+    expect(edited.tasks!.items[1]).toMatchObject({ id: A, done: true, sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' });
     // A second task from the same note is refused, its task done or not; removing it frees the note.
     for (const at of [s, edited])
-      expect(() => apply(at, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001' })])).toThrow(/already a task/);
+      expect(() => apply(at, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' })])).toThrow(/already a task/);
     const freed = apply(edited, [{ type: 'task.remove', taskId: A }]);
-    expect(taskFromNote(apply(freed, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001' })]), 'n-photo001')?.id).toBe(C);
-    // Only a note's ID is one.
-    expect(validateOperation(add(C, 'Bad', { sourceNoteId: 'not a note id' })).ok).toBe(false);
+    expect(taskFromNote(apply(freed, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' })]), 'n-photo001')?.id).toBe(C);
+    // Only a note's ID is one, and only a note's words are what it said; the two go together (#5749).
+    expect(validateOperation(add(C, 'Bad', { sourceNoteId: 'not a note id', sourceNoteText: 'Swap it' })).ok).toBe(false);
+    expect(validateOperation(add(C, 'Bad', { sourceNoteId: 'n-photo002', sourceNoteText: '  Swap it ' })).ok).toBe(false);
+    expect(() => apply(fresh(), [add(C, 'Swap it', { sourceNoteId: 'n-photo002' })])).toThrow(/names the note and what it says/);
+    expect(() => apply(fresh(), [add(C, 'Swap it', { sourceNoteText: 'Swap it' })])).toThrow(/names the note and what it says/);
   });
 
   it('name the notes whose tasks a change ticked off, and no others (#4040)', () => {
     const s = apply(fresh(), [
-      add(A, 'Swap the hero photo', { sourceNoteId: 'n-photo001' }),
-      add(B, 'Fix the menu', { sourceNoteId: 'n-menu0001' }),
+      add(A, 'Swap the hero photo', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' }),
+      add(B, 'Fix the menu', { sourceNoteId: 'n-menu0001', sourceNoteText: 'Fix the menu' }),
       add(C, 'Finish the privacy page')
     ]);
     const ticked = apply(s, [
       { type: 'task.setDone', taskId: A, done: true },
       { type: 'task.setDone', taskId: C, done: true }
     ]);
-    expect(notesTickedOff(s, ticked)).toEqual(['n-photo001']);
+    expect(notesTickedOff(s, ticked)).toEqual([{ id: 'n-photo001', text: 'Swap the hero photo' }]);
     // Already done, reopened, or added done in the same change: nothing ticked off by it.
     expect(notesTickedOff(ticked, ticked)).toEqual([]);
     expect(notesTickedOff(ticked, s)).toEqual([]);
     expect(notesTickedOff(fresh(), ticked)).toEqual([]);
+  });
+
+  it('name the note a task was made from as rewritten only while it is open and says something else (#5749)', () => {
+    const [task] = apply(fresh(), [add(A, 'Keep the gallery', { sourceNoteId: 'n-photo001', sourceNoteText: 'Keep the gallery' })]).tasks!
+      .items;
+    const note = (text: string, resolved = false): LiveNote => ({
+      id: 'n-photo001',
+      text,
+      authorName: 'Sam',
+      authorRole: 'host',
+      createdAt: 1,
+      pageId: 'home',
+      target: null,
+      resolved
+    });
+    const rewritten = note('Remove the gallery');
+    expect(rewrittenSourceNote(task, [rewritten])).toBe(rewritten);
+    expect(rewrittenSourceNote(task, [note('Keep the gallery')])).toBeNull();
+    expect(rewrittenSourceNote(task, [note('Remove the gallery', true)])).toBeNull();
+    expect(rewrittenSourceNote(task, [])).toBeNull();
+    expect(rewrittenSourceNote(task, null)).toBeNull();
+    expect(rewrittenSourceNote({ id: B, title: 'Fix the menu', done: false }, [rewritten])).toBeNull();
   });
 });
 
@@ -291,13 +324,16 @@ describe('the to-do list on disk', () => {
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, done: 'yes' }] }, /items\.0\.done/],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, target: { kind: 'page' } }] }, /items\.0\.target/],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, colour: 'red' }] }, /is not a project to-do list/],
-      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'no such id' }] }, /items\.0\.sourceNoteId/],
+      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'no such id', sourceNoteText: 'Fix it' }] }, /items\.0\.sourceNoteId/],
+      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'n-photo001' }] }, /without the note’s ID and its words both/],
+      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteText: 'Fix it' }] }, /without the note’s ID and its words both/],
+      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'n-photo001', sourceNoteText: '' }] }, /items\.0\.sourceNoteText/],
       [
         {
           schemaVersion: SCHEMA_VERSION,
           items: [
-            { ...item, sourceNoteId: 'n-photo001' },
-            { ...item, id: B, done: true, sourceNoteId: 'n-photo001' }
+            { ...item, sourceNoteId: 'n-photo001', sourceNoteText: 'Fix it' },
+            { ...item, id: B, done: true, sourceNoteId: 'n-photo001', sourceNoteText: 'Fix it' }
           ]
         },
         /two tasks made from the note n-photo001/
@@ -309,7 +345,9 @@ describe('the to-do list on disk', () => {
       await expect(readState(dir)).rejects.toThrow(/siteorigin\/tasks\.json/);
     }
     expect(tasksDocProblem({ schemaVersion: SCHEMA_VERSION, items: [item] })).toBeNull();
-    expect(tasksDocProblem({ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'n-photo001' }] })).toBeNull();
+    expect(
+      tasksDocProblem({ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'n-photo001', sourceNoteText: 'Fix it' }] })
+    ).toBeNull();
   });
 });
 

@@ -217,7 +217,7 @@ describe('what waits in a project, on its Welcome card (#5310)', () => {
     id: `task_${id}`,
     title: `Task ${id}`,
     done,
-    ...(sourceNoteId ? { sourceNoteId } : {})
+    ...(sourceNoteId ? { sourceNoteId, sourceNoteText: `Note ${sourceNoteId}` } : {})
   });
   const note = (id: string, resolved: boolean) => ({
     id,
@@ -238,6 +238,12 @@ describe('what waits in a project, on its Welcome card (#5310)', () => {
     // n2 is counted as its open task; n4's task is done, so it is a note open of its own.
     expect(await openWork(dir)).toEqual({ tasks: 2, notes: 2 });
     expect(await openWork(site('empty'))).toEqual({ tasks: 0, notes: 0 });
+    // A note rewritten since its open task was made from it asks for something else, and counts on its own (#5749).
+    const rewritten = site('rewritten', {
+      tasks: { schemaVersion: 1, items: [{ ...task('cccc', false, 'n2'), sourceNoteText: 'What n2 said before' }] },
+      notes: { notes: [note('n2', false)] }
+    });
+    expect(await openWork(rewritten)).toEqual({ tasks: 1, notes: 1 });
     // Files the editor wouldn't read as the project's count nothing.
     expect(await openWork(site('broken', { tasks: { items: 'no' }, notes: { notes: [{ id: 'n1' }] } }))).toEqual({ tasks: 0, notes: 0 });
   });

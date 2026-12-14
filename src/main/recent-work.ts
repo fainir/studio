@@ -38,10 +38,11 @@ export async function openWork(dir: string): Promise<OpenWork> {
   ]);
   const open =
     tasksDoc !== undefined && tasksDocProblem(tasksDoc) === null ? (tasksDoc as ProjectTasksDoc).items.filter((t) => !t.done) : [];
-  const tasked = new Set(open.flatMap((t) => (t.sourceNoteId === undefined ? [] : [t.sourceNoteId])));
+  // A note an open task was made from is that task's work, while it still says what it did then (#5749).
+  const tasked = new Map(open.flatMap((t) => (t.sourceNoteId === undefined ? [] : [[t.sourceNoteId, t.sourceNoteText] as const])));
   const notes = NOTES_FILE.safeParse(notesDoc);
   return {
     tasks: open.length,
-    notes: notes.success ? notes.data.notes.filter((n) => !n.resolved && !tasked.has(n.id)).length : 0
+    notes: notes.success ? notes.data.notes.filter((n) => !n.resolved && tasked.get(n.id) !== n.text).length : 0
   };
 }

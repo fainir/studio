@@ -12,7 +12,7 @@ import type { ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { newId } from './ids';
 import { findEntry } from './collections';
-import { NOTE_ID_RE } from './live/notes';
+import { NOTE_ID_RE, normalizeNoteText, type LiveNote } from './live/notes';
 
 /** Where the to-do list is kept, relative to the project folder. */
 export const TASKS_FILE = 'siteorigin/tasks.json';
@@ -65,6 +65,8 @@ export const TASK_TITLE = limited(TEXT_LIMITS.taskTitle)
 export const TASK_NOTE = limited(TEXT_LIMITS.taskNote);
 /** The pinned note a task was made from (#4040), by its ID. */
 export const TASK_SOURCE_NOTE = z.string().regex(NOTE_ID_RE);
+/** What that note said when the task was made from it (#5749): a note's text, as a note keeps it. */
+export const TASK_SOURCE_NOTE_TEXT = z.string().refine((t) => normalizeNoteText(t) === t, 'A note’s words, as the note keeps them.');
 
 const STORED_TASK = z
   .object({
@@ -74,7 +76,8 @@ const STORED_TASK = z
     note: TASK_NOTE.refine((t) => t !== '', 'An empty note is left out.').optional(),
     target: TASK_TARGET.optional(),
     queued: z.literal(true).optional(),
-    sourceNoteId: TASK_SOURCE_NOTE.optional()
+    sourceNoteId: TASK_SOURCE_NOTE.optional(),
+    sourceNoteText: TASK_SOURCE_NOTE_TEXT.optional()
   })
   .strict();
 
@@ -96,6 +99,8 @@ export function tasksDocProblem(doc: unknown): string | null {
   for (const t of parsed.data.items) {
     if (seen.has(t.id)) return `has two tasks with the ID ${t.id}`;
     seen.add(t.id);
+    if ((t.sourceNoteId === undefined) !== (t.sourceNoteText === undefined))
+      return `has a task (${t.id}) made from a note without the note’s ID and its words both`;
     if (t.sourceNoteId === undefined) continue;
     if (notes.has(t.sourceNoteId)) return `has two tasks made from the note ${t.sourceNoteId}`;
     notes.add(t.sourceNoteId);
@@ -108,12 +113,31 @@ export const taskFromNote = (state: Pick<ProjectState, 'tasks'>, noteId: string)
   projectTasks(state).find((t) => t.sourceNoteId === noteId);
 
 /**
- * The notes whose tasks a change ticked off (#4040): each task made from a note that is done in `after` and was open,
- * or not there, in `before`. Ticking one resolves its note.
+ * The notes whose tasks a change ticked off (#4040): each task made from a note that is done in `after` and was open
+ * in `before`, by the note's ID and what it said when the task was made from it. Ticking one resolves its note, while
+ * the note still says that (#5749).
  */
-export function notesTickedOff(before: Pick<ProjectState, 'tasks'>, after: Pick<ProjectState, 'tasks'>): string[] {
+export function notesTickedOff(
+  before: Pick<ProjectState, 'tasks'>,
+  after: Pick<ProjectState, 'tasks'>
+): Array<{ id: string; text: string }> {
   const was = new Map(projectTasks(before).map((t) => [t.id, t.done]));
-  return projectTasks(after).flatMap((t) => (t.sourceNoteId !== undefined && t.done && was.get(t.id) === false ? [t.sourceNoteId] : []));
+  return projectTasks(after).flatMap((t) =>
+    t.sourceNoteId !== undefined && t.sourceNoteText !== undefined && t.done && was.get(t.id) === false
+      ? [{ id: t.sourceNoteId, text: t.sourceNoteText }]
+      : []
+  );
+}
+
+/**
+ * The note a task was made from, when it is still open and says something other than it did then (#5749): its new
+ * request, which ticking the task off leaves open. Null for a task made from no note, or from one unchanged, resolved
+ * or gone.
+ */
+export function rewrittenSourceNote(task: ProjectTask, notes: readonly LiveNote[] | null | undefined): LiveNote | null {
+  if (task.sourceNoteId === undefined || task.sourceNoteText === undefined) return null;
+  const note = notes?.find((n) => n.id === task.sourceNoteId);
+  return note && !note.resolved && note.text !== task.sourceNoteText ? note : null;
 }
 
 /** The operations that change the to-do list: the editor's, and an AI run's only as its task tool composed them. */

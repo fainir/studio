@@ -2712,6 +2712,11 @@ export interface ProjectTask {
    * alone, and kept for the task's life.
    */
   sourceNoteId?: string;
+  /**
+   * What that note said when the task was made from it (#5749), set and kept with `sourceNoteId`: ticking the task off
+   * resolves the note only while it still says this, so a note rewritten since stays open for its new request.
+   */
+  sourceNoteText?: string;
 }
 
 /**

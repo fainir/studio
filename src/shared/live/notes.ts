@@ -204,11 +204,13 @@ export function isLiveNotes(value: unknown): value is LiveNotes {
 
 /**
  * A change an AI request made to the notes (#2000), kept on its History step so Undo and Redo take it back and put it
- * back with the request's edits: a note it pinned, whole (Redo pins it again), or one it resolved or reopened.
+ * back with the request's edits: a note it pinned, whole (Redo pins it again), or one it resolved or reopened. A
+ * resolve that names the note's words (`text`, a tick of a task made from the note, #5749) is made, and taken back,
+ * only while the note still says them: a note rewritten since asks for something else, and stays as it is.
  */
 export const NOTE_CHANGE_SCHEMA = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('pin'), note: NOTE_SCHEMA }).strict(),
-  z.object({ kind: z.literal('resolve'), id: z.string().regex(NOTE_ID_RE), resolved: z.boolean() }).strict()
+  z.object({ kind: z.literal('resolve'), id: z.string().regex(NOTE_ID_RE), resolved: z.boolean(), text: noteText.optional() }).strict()
 ]);
 export type NoteChange = z.infer<typeof NOTE_CHANGE_SCHEMA>;
 
@@ -233,7 +235,7 @@ export function applyNoteChanges(
         next = next.filter((n) => n.id !== c.note.id);
     } else {
       const from = direction === 'forward' ? !c.resolved : c.resolved;
-      if (next.some((n) => n.id === c.id && n.resolved === from)) next = next.map((n) => (n.id === c.id ? { ...n, resolved: !from } : n));
+      if (next.some((n) => n.id === c.id && n.resolved === from && (c.text === undefined || n.text === c.text))) next = next.map((n) => (n.id === c.id ? { ...n, resolved: !from } : n));
     }
   }
   return next;

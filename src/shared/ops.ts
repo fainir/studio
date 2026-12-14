@@ -61,7 +61,7 @@ import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { integration, type IntegrationId } from './integrations';
 import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from './site-verification';
 import { MAX_CACHE_SECONDS } from './storefront/cache';
-import { TASK_ID, TASK_NOTE, TASK_SOURCE_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
+import { TASK_ID, TASK_NOTE, TASK_SOURCE_NOTE, TASK_SOURCE_NOTE_TEXT, TASK_TARGET, TASK_TITLE } from './tasks';
 import {
   AUTHOR_AVATAR,
   AUTHOR_BIO,
@@ -2782,6 +2782,9 @@ export const OPERATION_SCHEMAS = {
     queued: z.boolean().optional().describe('Internal: added lined up for the AI. Not offered to the model.'),
     sourceNoteId: TASK_SOURCE_NOTE.optional().describe(
       'Internal: the pinned note the task is made from (#4040). Not offered to the model.'
+    ),
+    sourceNoteText: TASK_SOURCE_NOTE_TEXT.optional().describe(
+      'Internal: what that note says as the task is made from it (#5749), given with sourceNoteId. Not offered to the model.'
     ),
     beforeId: TASK_ID.optional().describe('The task the new one goes before; the end of the list without one.')
   }),
