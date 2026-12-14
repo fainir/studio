@@ -540,8 +540,11 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
       },
       title: { type: 'string', label: 'Title', default: 'Hi' }
     };
-    // Declaring from the code can take neither default, so it has nothing to say of them.
-    expect(codePropsSync(rowsFromProperties(properties), (await codePropsTaken(source))!).defaults).toEqual([]);
+    // Declaring from the code can't take the number past its range; a choice the property has, it can (#5954), as the
+    // save would carry it.
+    expect(codePropsSync(rowsFromProperties(properties), (await codePropsTaken(source))!).defaults).toEqual([
+      { name: 'tone', was: 'dark', value: 'light', at: [source.indexOf("'light'"), source.indexOf("'light'") + 7] }
+    ]);
     expect(await write(source, properties)).toBe(script(`minutes = 8, tone = 'dark', title`));
   });
 

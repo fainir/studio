@@ -44,7 +44,7 @@ export interface CheckSnapshot extends Omit<CheckOptions, 'resolve' | 'modules' 
 /** One check for a worker, by the function of codecheck.ts it runs. */
 export type CodecheckTask =
   | { kind: 'check'; source: string; opts: CheckSnapshot }
-  | { kind: 'propsTaken'; source: string; manifest: Pick<CodeManifest, 'variantAxes' | 'designFile'> }
+  | { kind: 'propsTaken'; source: string; manifest: Partial<Pick<CodeManifest, 'variantAxes' | 'designFile' | 'properties'>> }
   | { kind: 'contractNames'; source: string }
   | { kind: 'manifestProblems'; source: string; manifest: CodeManifest; strict: boolean }
   | { kind: 'axisProblems'; source: string; variantAxes: ComponentDefinition['variantAxes'] }

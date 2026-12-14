@@ -1026,7 +1026,7 @@ describe('component packages: export and import (#371)', () => {
     // An AI run's insert holds it to the assistant's policy, which refuses what was only warned about.
     const strict = await importAsRun(await blank('Run'), warned.path);
     expect(strict.ok).toBe(false);
-    expect(strict.error!.message).toMatch(/The code for "Shore window" has problems: .*line 2: The code's default for heading/);
+    expect(strict.error!.message).toMatch(/The code for "Shore window" has problems: .*line 2: “Heading” has different defaults/);
     expect(strict.error!.message).toMatch(/never takes from \$props\(\)/);
     // Fixed, it lands either way.
     ok(

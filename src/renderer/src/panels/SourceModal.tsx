@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type RefObject
 } from 'react';
-import { CircleAlert, CircleCheck, Code, FileCode2, FileText, ListPlus, Lock, PackagePlus, Sparkles } from 'lucide-react';
+import { CircleAlert, CircleCheck, Code, FileCode2, FileText, Lock, PackagePlus, Sparkles } from 'lucide-react';
 import { applyOps, api, markDraft, setState, useStore, confirmDialog, warningsToast, clearWarningsToast, toast } from '../store';
 import { CODE_DRAFT } from '../lib/pending';
 import { Field, Modal, Spinner, Tabs } from '../components/ui';
@@ -35,18 +35,8 @@ import { CODE_STARTER, CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { pageFile } from '@generator/index';
 import { EXTERNAL_SOURCE_REFUSED, type CodePropsTaken, type SourceManifest } from '@shared/api';
 import { CUSTOM_DIR } from '@shared/component-paths';
-import {
-  MAX_PROPERTIES,
-  codePropsSync,
-  declareFromCode,
-  defaultsForCode,
-  removeProperties,
-  sourceDefaults,
-  starterUntouched,
-  unsavedDefaults,
-  writeDefaultsToCode,
-  writePropsToCode
-} from '../lib/prop-schema';
+import { sourceDefaults, starterUntouched, unsavedDefaults } from '../lib/prop-schema';
+import { CodePropsReview } from './CodePropsReview';
 import { CodeWorkspace, type WorkspaceReveal } from './CodeWorkspace';
 import { AiFixButton, AiFixOffer, useAiCodeFix } from './AiCodeFix';
 import { RecoveredCodeOffer, useCodeCopy } from '../components/RecoveredCode';
@@ -452,6 +442,11 @@ export function ComponentSourceEditor({
   const [liveChecking, setLiveChecking] = useState(true);
   // What the code took from $props() when the live check last reported on it, and the code it read.
   const [taken, setTaken] = useState<{ source: string; props: CodePropsTaken | null } | null>(null);
+  // Where the code and Properties differ, marked on Properties' lines, and the property last asked to be shown (#5954).
+  const [marks, setMarks] = useState<Record<string, string>>({});
+  const [fieldReveal, setFieldReveal] = useState<{ key: string; focus: 'default' | 'remove'; at: number } | null>(null);
+  // What the saved code takes: the defaults a save carries into the properties by itself (#2831) are read against it.
+  const [savedTaken, setSavedTaken] = useState<{ source: string; props: CodePropsTaken } | null>(null);
   const editor = useRef<CodeEditorHandle | null>(null);
   // The problems an added package settles go, and the code is checked again with it.
   const addPackage = useAddPackage((name) => {
@@ -550,6 +545,19 @@ export function ComponentSourceEditor({
   useEffect(() => () => toldDefaults.current?.({}), []);
   const code = edit ?? src?.source ?? '';
   const codeDirty = !!src && edit !== null && edit !== src.source;
+  // The saved code read once for each version of it, while the code has edits.
+  const savedSource = src?.editable ? src.source : null;
+  useEffect(() => {
+    if (!savedSource || !codeDirty || savedTaken?.source === savedSource) return;
+    let live = true;
+    void api.project
+      .validateSource(savedSource, { definitionId, properties: JSON.parse(savedProps) as SourceManifest['properties'] })
+      .then((r) => live && r?.props && setSavedTaken({ source: savedSource, props: r.props }))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [savedSource, codeDirty]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!src && (codeDirty || propsDirty || typing);
   // A fix the author asked the AI for: offered to look at, never saved by itself (#4118).
   const aiFix = useAiCodeFix(code, alive, definitionId);
@@ -705,18 +713,24 @@ export function ComponentSourceEditor({
     setCheckedOk(false);
     setErrors((e) => (e.length ? [] : e));
   };
-  /** Declare the properties from the code (or remove those it never reads), then show the result to review. */
+  /**
+   * Settle a difference between the code and Properties in Properties. The tab stays where the author is: the review
+   * says what changed, and links to the field (#5954).
+   */
   const syncRows = (edit: (rows: SchemaRow[]) => SchemaRow[]) => {
     setRows(edit);
     setSaved(false);
     setCheckedOk(false);
     setErrors((e) => (e.length ? [] : e));
-    setTab('manifest');
   };
-  /** Write the properties' defaults into the code, then show the result to review (Undo in the editor takes it back). */
-  const syncCode = (next: string) => {
-    changeCode(next);
-    setTab('source');
+  /** Settle one in the code, Undo in the editor taking it back; the tab stays as it is. */
+  const syncCode = (next: string) => changeCode(next);
+  /** Show a property in Properties, opened on its default or its Remove button. */
+  const showField = (name: string, focus: 'default' | 'remove') => {
+    const row = rows.find((r) => r.name.trim() === name);
+    if (!row) return;
+    setTab('manifest');
+    setFieldReveal((r) => ({ key: row.key, focus, at: Math.max(Date.now(), (r?.at ?? 0) + 1) }));
   };
   /** Settle a code conflict: take the newer code (Undo in the editor brings the edits back), or keep the edits. */
   const takeNewerCode = () => {
@@ -1013,6 +1027,8 @@ export function ComponentSourceEditor({
                       readOnly={saving}
                       onTyping={setTyping}
                       variantAxes={def.variantAxes}
+                      marks={marks}
+                      reveal={fieldReveal}
                     />
                   </div>
                 ) : (
@@ -1093,14 +1109,23 @@ export function ComponentSourceEditor({
           </div>
         )}
         {src?.editable && (
-          <CodePropsNote
+          <CodePropsReview
             rows={rows}
             taken={taken?.props && sameCode(taken.source, code) ? { source: taken.source, props: taken.props } : null}
+            unreadable={!!taken && !taken.props && sameCode(taken.source, code)}
+            saved={
+              savedTaken && src && savedTaken.source === src.source
+                ? { props: savedTaken.props, properties: JSON.parse(savedProps) as Record<string, unknown> }
+                : null
+            }
             // A newer version of the code or the properties on its way, or one refused: settle that first.
             disabled={saving || aiFix.fixing || loading || refreshFailed || !!refused || codeStale || propsStale || behind}
+            draft={dirty}
             onRows={syncRows}
             onCode={syncCode}
-            onReview={() => setTab('manifest')}
+            onLine={(line) => goToLine(line)}
+            onField={showField}
+            onMarks={setMarks}
             stored
           />
         )}
@@ -1115,149 +1140,8 @@ export function ComponentSourceEditor({
   });
 }
 
-/** Names joined for a sentence: “a”, “a and b”, “a, b and c”. */
-const joined = (names: string[]) => {
-  // A long list says how many more there are, so the note never crowds out the editor.
-  const shown = names.length > 6 ? [...names.slice(0, 5), `${names.length - 5} more`] : names;
-  return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
-};
 /** Code as the editor holds it, with its line endings made one, for telling whether a check read this code. */
 const sameCode = (a: string, b: string) => a.replace(/\r\n?/g, '\n') === b.replace(/\r\n?/g, '\n');
-
-/** A default as the note quotes it. */
-const quoted = (v: unknown) =>
-  typeof v === 'string' ? `“${v.length > 40 ? `${v.slice(0, 39)}…` : v}”` : typeof v === 'boolean' ? (v ? 'on' : 'off') : String(v);
-
-/**
- * Where the properties and the props the code takes disagree, with one action that declares the props the code takes
- * (each undeclared one added, each default the code writes taken, and the properties `untouched` says nothing has
- * been done to removed when the code never reads them). The other properties it never reads are removed in the
- * Properties tab, with that tab's Undo, or here for a new component's, which nothing has set yet. Either action shows
- * its result in the Properties tab, to review before saving, and works out what it does from the rows as they are
- * when it is pressed. The other way round, a default the properties have that the code writes otherwise is written
- * into the code (#3152), shown in the Source tab, where Undo takes it back, and so are the properties it never reads,
- * written into its `$props()` with their defaults rather than removed (#5239). `taken` is what the check found in the
- * code as it stands, or null while it has yet to say.
- */
-function CodePropsNote({
-  rows,
-  taken,
-  disabled,
-  onRows,
-  onCode,
-  onReview,
-  untouched,
-  stored
-}: {
-  rows: SchemaRow[];
-  /** What the check found in the code, and the code it read (which the defaults' places in it are offsets into). */
-  taken: { source: string; props: CodePropsTaken } | null;
-  disabled: boolean;
-  onRows: (edit: (rows: SchemaRow[]) => SchemaRow[]) => void;
-  /** Put this code in the editor: the code with the properties' defaults written into it (#3152). */
-  onCode?: (code: string) => void;
-  /** Show the properties to remove the unread ones by hand. */
-  onReview: () => void;
-  /** Properties nothing has been done to yet (a new component's starter ones), which declaring removes when unread. */
-  untouched?: (row: SchemaRow) => boolean;
-  /** The properties are saved ones, which placements may have set: unread ones are removed by hand. */
-  stored?: boolean;
-}) {
-  if (!taken) return null;
-  const plan = (r: SchemaRow[]) => {
-    const sync = codePropsSync(r, taken.props);
-    const declares = sync.add.length > 0 || sync.defaults.length > 0;
-    const drop = declares && untouched ? r.filter((x) => sync.unread.includes(x.name.trim()) && untouched(x)) : [];
-    const unread = sync.unread.filter((n) => !drop.some((x) => x.name.trim() === n));
-    return { sync, declares, drop, unread, fits: r.length - drop.length + sync.add.length <= MAX_PROPERTIES };
-  };
-  const { sync, declares, drop, unread, fits } = plan(rows);
-  // The properties' own defaults, written into the code in place of the ones it writes: also those the properties
-  // could not take from the code (a number outside a property's range, a choice).
-  const writes = onCode ? defaultsForCode(rows, taken.props, taken.source) : [];
-  const toCode = writeDefaultsToCode(taken.source, writes);
-  // The properties it never reads, written into the code's $props() rather than removed (#5239): also a starter one
-  // declaring would remove, which this keeps instead.
-  const propsToCode = onCode && sync.unread.length ? writePropsToCode(taken.source, rows, taken.props, sync.unread) : null;
-  if (sync.ambiguous || (!declares && toCode === null && !sync.manual.length && !sync.invalid.length && !unread.length)) return null;
-  const labelOf = (name: string) => `“${String(rows.find((x) => x.name.trim() === name)?.schema.label || name)}”`;
-  const said: string[] = [];
-  if (sync.add.length)
-    said.push(
-      `The code takes ${joined(sync.add.map((a) => a.name))}, which ${sync.add.length === 1 ? 'is not a property' : 'are not properties'}.`
-    );
-  const differ = [
-    ...sync.defaults,
-    ...(toCode === null
-      ? []
-      : writes.filter((w) => !sync.defaults.some((d) => d.name === w.name)).map((w) => ({ name: w.name, was: w.value, value: w.code })))
-  ];
-  if (differ.length === 1)
-    said.push(
-      `It writes ${quoted(differ[0].value)} as the default for ${labelOf(differ[0].name)}, which has ${differ[0].was === undefined ? 'none' : quoted(differ[0].was)}.`
-    );
-  else if (differ.length) said.push(`It writes other defaults for ${joined(differ.map((d) => labelOf(d.name)))}.`);
-  if (drop.length) said.push(`Declaring removes ${joined(drop.map((x) => labelOf(x.name.trim())))}, which it never reads.`);
-  if (declares && !fits)
-    said.push(`That would make more than ${MAX_PROPERTIES} properties, the most a component can have: take fewer props in the code first.`);
-  if (sync.manual.length)
-    said.push(
-      `Declare ${joined(sync.manual)} by hand: no property declared from ${sync.manual.length === 1 ? 'its default' : 'their defaults'} would hand the code ${sync.manual.length === 1 ? 'it' : 'them'} as written.`
-    );
-  if (sync.invalid.length) said.push(`Rename ${joined(sync.invalid)} in the code: a property can’t have that code name.`);
-  if (unread.length)
-    said.push(`It never reads ${joined(unread.map(labelOf))}${stored ? ': removing a property clears what placements set in it' : ''}.`);
-  return (
-    <div className="scope-note code-props-sync" role="status">
-      <ListPlus aria-hidden="true" />
-      <span className="grow">
-        <strong>The properties don’t match the code.</strong> {said.join(' ')}
-      </span>
-      {declares && (
-        <button
-          className="btn btn-sm"
-          disabled={disabled || !fits}
-          onClick={() =>
-            onRows((r) => {
-              const now = plan(r);
-              return now.sync.ambiguous || !now.fits
-                ? r
-                : declareFromCode(
-                    r,
-                    now.sync,
-                    now.drop.map((x) => x.key)
-                  );
-            })
-          }
-        >
-          Declare from code
-        </button>
-      )}
-      {toCode !== null && (
-        <button className="btn btn-sm" disabled={disabled} onClick={() => onCode?.(toCode)}>
-          {writes.length === 1 ? 'Write default to code' : 'Write defaults to code'}
-        </button>
-      )}
-      {propsToCode && (
-        <button className="btn btn-sm" disabled={disabled} onClick={() => onCode?.(propsToCode.code)}>
-          {propsToCode.names.length === 1
-            ? `Add ${labelOf(propsToCode.names[0])} to code`
-            : `Add ${propsToCode.names.length} properties to code`}
-        </button>
-      )}
-      {unread.length > 0 &&
-        (stored ? (
-          <button className="btn btn-sm" onClick={onReview}>
-            Review properties
-          </button>
-        ) : (
-          <button className="btn btn-sm" disabled={disabled} onClick={() => onRows((r) => removeProperties(r, plan(r).unread))}>
-            {unread.length === 1 ? `Remove ${labelOf(unread[0])}` : `Remove ${unread.length} unread`}
-          </button>
-        ))}
-    </div>
-  );
-}
 
 /** The properties that differ between two schemas, for saying what a stale save would undo. */
 function changedProps(was: Record<string, unknown>, now: Record<string, unknown>): string {
@@ -1362,6 +1246,8 @@ export function NewCodeComponentModal() {
   const [liveChecking, setLiveChecking] = useState(true);
   const [checkedOk, setCheckedOk] = useState(false);
   const [taken, setTaken] = useState<{ source: string; props: CodePropsTaken | null } | null>(null);
+  const [marks, setMarks] = useState<Record<string, string>>({});
+  const [reveal, setReveal] = useState<{ key: string; focus: 'default' | 'remove'; at: number } | null>(null);
   const alive = useAlive();
   // A fix the author asked the AI for: offered to look at, never created by itself (#4118).
   const aiFix = useAiCodeFix(source, alive);
@@ -1611,6 +1497,8 @@ export function NewCodeComponentModal() {
                     }}
                     readOnly={saving}
                     onTyping={setTyping}
+                    marks={marks}
+                    reveal={reveal}
                   />
                 </div>
               )
@@ -1618,23 +1506,31 @@ export function NewCodeComponentModal() {
             ...referenceTab(developer)
           ]}
         />
-        <CodePropsNote
+        <CodePropsReview
           rows={rows}
           taken={taken?.props && sameCode(taken.source, source) ? { source: taken.source, props: taken.props } : null}
+          unreadable={!!taken && !taken.props && sameCode(taken.source, source)}
           disabled={saving || aiFix.fixing}
+          // A component not created yet is all draft.
+          draft
           onCode={(next) => {
             setSource(next);
             setCheckedOk(false);
             setErrors((e) => (e.length ? [] : e));
-            setTab('source');
           }}
           untouched={starterUntouched}
-          onReview={() => setTab('manifest')}
           onRows={(edit) => {
             setRows(edit);
             setErrors((e) => (e.length ? [] : e));
-            setTab('manifest');
           }}
+          onLine={goToLine}
+          onField={(name, focus) => {
+            const row = rows.find((r) => r.name.trim() === name);
+            if (!row) return;
+            setTab('manifest');
+            setReveal((r) => ({ key: row.key, focus, at: Math.max(Date.now(), (r?.at ?? 0) + 1) }));
+          }}
+          onMarks={setMarks}
         />
         {aiFix.offer && <AiFixOffer offer={aiFix.offer} disabled={saving} onUse={takeFix} onDismiss={aiFix.dismiss} />}
         <SaveProblems problems={errors} onGoTo={goToLine} focusRef={problemsList} heading="Not created" addPackage={addPackage} />

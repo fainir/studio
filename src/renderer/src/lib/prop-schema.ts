@@ -586,7 +586,8 @@ export function codePropsSync(rows: SchemaRow[], taken: CodePropsTaken): CodePro
     const value = written?.value;
     const row = byName.get(name);
     if (row) {
-      if (isPrimitive(value) && row.schema.default !== value && takesDefault(row.schema, value))
+      // The test the save uses for a default carried from the code, so no choice offered here makes one it refuses.
+      if (isPrimitive(value) && row.schema.default !== value && takesLiteral(row.schema, value))
         out.defaults.push({ name, was: row.schema.default, value, ...(written?.at ? { at: written.at } : {}) });
       continue;
     }

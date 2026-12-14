@@ -92,11 +92,15 @@ export function checkSvelteSource(source: string, opts: CheckOptions = {}): Prom
 
 export function codePropsTaken(
   source: string,
-  manifest: Pick<CodeManifest, 'variantAxes' | 'designFile'> = {}
+  manifest: Partial<Pick<CodeManifest, 'variantAxes' | 'designFile' | 'properties'>> = {}
 ): Promise<CodecheckValues['propsTaken']> {
   if (manifest.designFile) return here.codePropsTaken(source, manifest);
   return inWorker(
-    () => ({ kind: 'propsTaken', source, manifest: { variantAxes: manifest.variantAxes, designFile: manifest.designFile } }),
+    () => ({
+      kind: 'propsTaken',
+      source,
+      manifest: { variantAxes: manifest.variantAxes, designFile: manifest.designFile, properties: manifest.properties }
+    }),
     () => here.codePropsTaken(source, manifest)
   );
 }

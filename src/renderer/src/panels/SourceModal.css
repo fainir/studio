@@ -694,26 +694,376 @@
   .code-dialog > .source-stale .btn {
     flex: none;
   }
-  /* The properties and the props the code takes disagree: the same strip, neutral, with the actions that settle it. */
+  /* Where the properties and the props the code takes disagree (#5954): a neutral ringed panel, one row to a
+     difference, the code's side and Properties' side each with the choice that keeps it. Its height is bounded so the
+     editor keeps most of the column, and the rows scroll under the heading. */
   .code-dialog > .code-props-sync {
     flex: none;
-    align-items: center;
-    gap: 8px;
-    padding-block: 8px;
-    padding-inline: 12px 8px;
+    display: flex;
+    flex-direction: column;
+    max-height: 45%;
+    min-height: 0;
+    /* A border, not an inset ring, so the stuck headings and the scroll shade never paint over it. */
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
-    box-shadow: inset 0 0 0 1px var(--border);
+    overflow: hidden;
     font-size: 12px;
+    container-type: inline-size;
   }
-  .code-dialog > .code-props-sync > svg {
+  /* On Properties, the list takes the height its rows need and the review grows into what is left, docked at the foot,
+     so no difference waits below the fold while the column stands empty above it. Short of room, both give way, the
+     review four times as fast, so the list keeps most of its rows. */
+  .code-dialog:has(> .code-panel:not([hidden]) > .code-props) > .code-panel:not([hidden]) {
+    flex: 0 1 auto;
+  }
+  .code-dialog:has(> .code-panel:not([hidden]) > .code-props) > .code-props-sync {
+    flex: 0 4 auto;
+    margin-top: auto;
+    max-height: 60%;
+  }
+  .cps-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
+    row-gap: 2px;
+    padding-block: 6px;
+    padding-inline: 6px 12px;
+  }
+  .cps-title {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  /* The heading folds the rows away while the author edits by hand, keeping the count. */
+  .cps-fold {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 6px 2px 2px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+  }
+  button.cps-fold:hover {
+    background: var(--active);
+  }
+  .cps-fold[aria-expanded='true'] > .cps-chevron {
+    transform: rotate(90deg);
+  }
+  .cps-icon {
     width: 15px;
     height: 15px;
-    margin-top: 0;
-    align-self: flex-start;
-    margin-block: 1px;
-  }
-  .code-dialog > .code-props-sync .btn {
     flex: none;
+    color: var(--text-2);
+  }
+  .cps-icon.done {
+    color: var(--green);
+  }
+  .cps-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text-2);
+  }
+  .cps-hint > svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    color: var(--amber);
+  }
+  .cps-hint .spinner {
+    width: 12px;
+    height: 12px;
+  }
+  /* The rows, then what is settled, scroll together under the heading; at least a row shows however short the column. */
+  .cps-scroll {
+    min-height: 64px;
+    overflow: auto;
+    border-top: 1px solid var(--border);
+    /* A shade at the foot while more rows wait below, gone once scrolled to the end (the cover scrolls with them). */
+    background:
+      linear-gradient(transparent, var(--panel) 70%) 0 100% / 100% 28px no-repeat local,
+      radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 22%, transparent), transparent) 0 100% / 100% 10px no-repeat
+        scroll;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
+    /* A row scrolled to, or focused, is never left under the stuck column headings (WCAG 2.4.11). */
+    scroll-padding-top: 36px;
+  }
+  .code-props-sync.done .cps-scroll {
+    min-height: 0;
+    border-top: 0;
+  }
+  .cps-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .cps-table th,
+  .cps-table td {
+    padding-block: 4px;
+    padding-inline: 12px 8px;
+    text-align: start;
+    vertical-align: top;
+    font-weight: 400;
+  }
+  .cps-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-block: 3px;
+    background: var(--panel);
+    box-shadow: inset 0 -1px 0 var(--border);
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: 500;
+  }
+  /* A fixed table reads a plain length, never min() of a percentage: the name column is as wide as a label needs. */
+  .cps-table thead th:first-child {
+    width: 136px;
+  }
+  /* A column's heading, then the choice that takes all its rows' at once, at the column's end like theirs. */
+  /* A column too narrow for its heading and its choice beside it puts the choice under the heading. */
+  .cps-col {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 4px;
+    min-height: 24px;
+  }
+  .cps-col > .cps-bulk {
+    flex: none;
+    max-width: 100%;
+    margin-inline-start: auto;
+    white-space: normal;
+    text-align: start;
+  }
+  .cps-table tbody tr + tr > * {
+    border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  }
+  /* The code's side and Properties' side are told apart by the rule between them as well as by their headings. */
+  .cps-table td + td,
+  .cps-table thead th + th + th {
+    border-inline-start: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  }
+  /* The label and the code name wrap rather than cut, so two alike are never shown the same. */
+  .cps-field,
+  .cps-label {
+    display: block;
+    max-width: 100%;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+  /* The label is a link to its field: underlined as the editor's line links are, in both themes. */
+  .cps-field {
+    padding-bottom: 1px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  }
+  /* The code name, then the line of the code that takes it. */
+  .cps-where {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+    min-width: 0;
+  }
+  .cps-code-name {
+    min-width: 0;
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .cps-line {
+    flex: none;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* A side: its value, then the choice that keeps it at the column's end, so the choices line up down the table. */
+  /* When the value and its choice don't fit side by side, the choice goes under the value, still at the end. */
+  .cps-in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 4px;
+    min-width: 0;
+    min-height: 24px;
+  }
+  .cps-in > :first-child {
+    min-width: 0;
+  }
+  .cps-in > .cps-act {
+    flex: none;
+    margin-inline-start: auto;
+  }
+  /* A value is all there, wrapping onto more lines when the column is narrow, its spaces kept as they are. */
+  .cps-value {
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+  .cps-none {
+    overflow: hidden;
+    color: var(--text-2);
+    font-style: italic;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cps-why,
+  .cps-warn {
+    margin: 2px 0 0;
+    color: var(--text-2);
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+  .cps-warn {
+    color: var(--amber);
+  }
+  .cps-limit {
+    margin: 0;
+    padding-inline: 12px;
+    padding-bottom: 6px;
+  }
+  .cps-settled {
+    flex: none;
+    padding-block: 4px;
+    padding-inline: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .code-props-sync.done .cps-settled {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .cps-settled-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .cps-settled-toggle:hover {
+    background: var(--active);
+    color: var(--text);
+  }
+  .cps-chevron {
+    width: 13px;
+    height: 13px;
+    transition: transform 120ms ease;
+  }
+  .cps-settled-toggle[aria-expanded='true'] .cps-chevron {
+    transform: rotate(90deg);
+  }
+  .cps-settled-list {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
+    column-gap: 8px;
+    row-gap: 2px;
+    margin: 2px 0 4px;
+    padding-inline: 8px 4px;
+    list-style: none;
+  }
+  .cps-settled-list li {
+    display: contents;
+  }
+  .cps-settled-list svg {
+    width: 13px;
+    height: 13px;
+    margin-top: 2px;
+    color: var(--green);
+  }
+  .cps-settled-name {
+    font-weight: 500;
+    color: var(--text);
+  }
+  .cps-settled-what {
+    color: var(--text-2);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cps-chevron {
+      transition: none;
+    }
+  }
+  /* Narrow, each row's two sides stack under its name, each led by which side it is. */
+  @container (max-width: 520px) {
+    /* The column headings stay as one wrapping row for their choices that take a whole column; the name heading goes. */
+    .cps-table thead,
+    .cps-table thead tr {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    /* Out of sight but still heard, so each heading stays over the cells it names. */
+    .cps-table thead th:first-child {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .cps-table thead th {
+      flex: 1 1 auto;
+    }
+    .cps-table,
+    .cps-table tbody,
+    .cps-table tr,
+    .cps-table th,
+    .cps-table td {
+      display: block;
+      width: auto;
+    }
+    .cps-table tbody tr {
+      padding-block: 4px;
+    }
+    .cps-table th,
+    .cps-table td {
+      padding-block: 2px;
+    }
+    .cps-table td + td {
+      border-inline-start: 0;
+    }
+    .cps-table tbody tr + tr > * {
+      border-top: 0;
+    }
+    .cps-table tbody tr + tr {
+      border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+    }
+    .cps-table td::before {
+      display: block;
+      color: var(--text-2);
+      font-size: 11px;
+    }
+    .cps-table td:nth-child(2)::before {
+      content: 'In the code' / '';
+    }
+    .cps-table td:nth-child(3)::before {
+      content: 'In Properties' / '';
+    }
+    .cps-name {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
   }
   .code-problem {
     display: flex;
@@ -898,6 +1248,11 @@
     .code-status-toggle[aria-pressed='true'] {
       box-shadow: none;
       border: 1px solid CanvasText;
+    }
+    /* The stuck column headings keep their rule over the rows scrolling under them. */
+    .cps-table thead th {
+      box-shadow: none;
+      border-bottom: 1px solid CanvasText;
     }
     /* Dots and gutter glyphs are painted fills: keep them, in the system text colour. */
     .code-dot,

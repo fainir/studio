@@ -1,7 +1,8 @@
 /**
  * New code component with pasted code that takes other props than the starter's (#1527), in a real browser: the dialog
- * says the properties don't match the code, one action declares what the code takes (and drops the starter properties
- * it never reads), the result shows in the Properties tab, and creating the component saves those properties.
+ * reviews each difference between the code and the properties (#5954), the column's one choice declares what the code
+ * takes (and drops the starter properties it never reads) without leaving the tab, the review then says they match,
+ * and creating the component saves those properties.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -134,13 +135,22 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
     await page.keyboard.insertText(PRICING);
     await note.waitFor();
-    expect(await note.textContent()).toContain('The code takes monthly and discount, which are not properties.');
-    expect(await note.textContent()).toContain('It writes “Simple pricing” as the default for “Heading”, which has “Hello”.');
-    expect(await note.textContent()).toContain('Declaring removes “Text”, which it never reads.');
-    await note.getByRole('button', { name: 'Declare from code' }).click();
-    // The result is shown to review, and once it matches the code the note goes.
-    await page.getByRole('tab', { name: /Properties \(3\)/, selected: true }).waitFor();
-    await note.waitFor({ state: 'detached' });
+    await note.getByRole('heading', { name: '4 differences between the code and Properties' }).waitFor();
+    const rows = note.locator('tbody tr');
+    expect(await rows.count()).toBe(4);
+    // Each row names its property, then the code's value and Properties' value side by side.
+    const heading = note.locator('tbody tr', { hasText: 'Heading' });
+    expect(await heading.textContent()).toContain('“Simple pricing”');
+    expect(await heading.textContent()).toContain('“Hello”');
+    expect(await note.locator('tbody tr', { hasText: 'Text' }).getByRole('button', { name: 'Remove property, Text' }).count()).toBe(1);
+    // The code's column, all at once, named by its parts.
+    await note.getByRole('button', { name: 'Add 2, update 1 and remove 1 in Properties' }).click();
+    // The tab stays where it was, and the review says they match, with what changed to open.
+    await page.getByRole('tab', { name: /^Svelte source/, selected: true }).waitFor();
+    await page.getByRole('tab', { name: /Properties \(3\)/ }).waitFor();
+    await note.getByRole('heading', { name: 'The code and Properties match' }).waitFor();
+    await note.getByRole('button', { name: 'Show what changed (4)' }).click();
+    expect(await note.locator('.cps-settled-list').textContent()).toContain('Text, Property removed');
     await page.getByLabel('Name', { exact: true }).fill('Pricing');
     await page.locator('button.code-save').click();
     await page.waitForFunction('window.__applied.length > 0');
@@ -185,19 +195,18 @@ describe.skipIf(!browserInstalled)('declaring a new code component’s propertie
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
     await page.keyboard.insertText(code);
     const note = page.locator('.code-props-sync');
-    await note.waitFor();
-    expect(await note.textContent()).toContain('Declaring removes “Text”, which it never reads.');
-    // Pressed from the Properties tab, where properties are added first, it shows the code it wrote.
+    await note.getByRole('heading', { name: '2 differences between the code and Properties' }).waitFor();
+    // Chosen from the Properties tab, it writes the code and stays on the tab.
     await page.getByRole('tab', { name: /^Properties/ }).click();
     await page.getByRole('tab', { name: /^Properties/, selected: true }).waitFor();
-    await note.getByRole('button', { name: 'Add “Text” to code' }).click();
-    await page.getByRole('tab', { name: 'Source', selected: true }).waitFor();
+    await note.getByRole('button', { name: 'Add to the code, Text' }).click();
     const written = code.replace('so_o }', "so_o, text = 'A custom component.' }");
     await page.waitForFunction(`document.querySelector('.cm-content')?.textContent?.includes("text = 'A custom component.'")`);
-    // Text is now read, so declaring keeps it and only adds Subtitle.
-    await page.waitForFunction(`!document.querySelector('.code-props-sync')?.textContent?.includes('Declaring removes')`);
-    await note.getByRole('button', { name: 'Declare from code' }).click();
-    await note.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: /^Properties/, selected: true }).waitFor();
+    // Text is now read: one difference left, and the settled one counted.
+    await note.getByRole('heading', { name: '1 of 2 differences left' }).waitFor();
+    await note.getByRole('button', { name: /^Add to Properties, Subtitle/ }).click();
+    await note.getByRole('heading', { name: 'The code and Properties match' }).waitFor();
     await page.getByLabel('Name', { exact: true }).fill('Card');
     await page.locator('button.code-save').click();
     await page.waitForFunction('window.__applied.length > 0');
