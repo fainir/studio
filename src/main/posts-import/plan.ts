@@ -49,6 +49,7 @@ import {
   pagesPrefix,
   archiveRouteOwner,
   collectionKind,
+  entryRoute as routeOfEntry,
   postImportTargetProblem,
   findEntry,
   hasArchivePages,
@@ -942,8 +943,6 @@ export function newCollectionFor(state: ProjectState, type: string, posts: reado
       .replace(/^[^a-z]+/, '')
       .slice(0, 50)
       .replace(/-+$/, '') || 'records';
-  let id = stem;
-  for (let n = 2; id === POSTS_COLLECTION_ID || Object.hasOwn(state.collections, id); n++) id = `${stem}-${n}`;
   const mount = siteMount(state.site);
   const at = new Set(
     posts.flatMap((p) => {
@@ -954,7 +953,9 @@ export function newCollectionFor(state: ProjectState, type: string, posts: reado
   );
   const [folder] = at;
   const owners = routeOwners(state);
+  // An address a collection may have that nothing here holds: never the website's own (`/assets/`).
   const free = (route: string) =>
+    !validateRoute(route) &&
     !owners.some((o) => lower(o.route) === lower(route) || underArchiveFolder(route, o.route, archiveFolders(undefined))) &&
     !archiveRouteOwner(state, route);
   const fits =
@@ -962,9 +963,12 @@ export function newCollectionFor(state: ProjectState, type: string, posts: reado
     !!folder &&
     // As a collection's address is: lowercase, and a level left for its entries under the four an address may have.
     /^(\/[a-z0-9]+(?:-[a-z0-9]+)*)+\/$/.test(folder) &&
-    !validateRoute(folder) &&
     folder.split('/').filter(Boolean).length <= 3 &&
     free(folder);
+  // An ID no collection has, and where its posts' folder can't be its address, one whose own address is free.
+  let id = stem;
+  for (let n = 2; n < 100 && (id === POSTS_COLLECTION_ID || Object.hasOwn(state.collections, id) || (!fits && !free(`/${id}/`))); n++)
+    id = `${stem}-${n}`;
   return { id, name, ...(plural !== words ? { singularName: words } : {}), route: fits ? folder : `/${id}/` };
 }
 
@@ -1436,7 +1440,13 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
     for (const e of Object.values(c.entries)) {
       const from = origin(e);
       const address = from ? e.imported?.address : undefined;
-      if (from && typeof address === 'string' && !Object.hasOwn(out.paths, lower(address)))
+      // Only while the entry is there still: one moved since left its old address to whatever has it now.
+      if (
+        from &&
+        typeof address === 'string' &&
+        !Object.hasOwn(out.paths, lower(address)) &&
+        lower(routeOfEntry(c, e) ?? '') === lower(address)
+      )
         out.paths[lower(address)] = { entryId: out.ids[from.site]?.[from.postId] ?? e.id, site: from.site };
     }
   // What the collection imported into holds of each source, and its versions in other languages (#6313), known again as
@@ -3685,7 +3695,8 @@ export function planPostImport(
     // Whether the collection has an index page for an author's archive address to go to.
     const indexed = existing ? Object.hasOwn(collectionIndexRoutes(state), collectionId) : withPosts && archived && route !== '/';
     // Whether it has its authors' archives (#4333), where an author's old archive address goes once they have a profile.
-    const authorsOn = archived && (!existing || hasAuthorArchives(existing.settings)) && route !== '/';
+    // One made for a custom type has none, as a collection of records starts (#6142).
+    const authorsOn = archived && !made && (!existing || hasAuthorArchives(existing.settings)) && route !== '/';
     // The profiles of the site's directory each post is credited to once the import is in: a post already here whose
     // byline updating keeps, its own.
     const creditedTo = (p: PlannedPost): string[] =>
@@ -4039,8 +4050,10 @@ export function planPostImport(
     // Every category's and tag's own archive on the old site, under its installation, in the folder its settings put
     // it in: a category under another at its parents' address (`/thema/essen/kuchen/`), and at its own slug alone, which
     // WordPress sends on there.
+    // A collection of records leaves the old site's categories, tags and authors to the blog's import (#6142): their
+    // archives listed its posts.
     if (oldFolders) {
-      for (const tax of ['categories', 'tags'] as const) {
+      for (const tax of records ? [] : (['categories', 'tags'] as const)) {
         const folder = tax === 'categories' ? oldFolders.category : oldFolders.tag;
         if (folder && bySlug[tax]) {
           for (const [slug, term] of bySlug[tax]) {
@@ -4063,7 +4076,7 @@ export function planPostImport(
           keep(`${home}/${folder}${slug}`, tax, term);
         }
       // And each author's, which goes to their archive here, or the collection's index.
-      if (oldFolders.author) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
+      if (oldFolders.author && !records) for (const [slug, author] of byAuthor) keep(`${home}/${oldFolders.author}${slug}`, null, author);
     }
     // The site's own taxonomies whose terms' old addresses aren't known (#6153), whatever its addresses were: the
     // review says so, and why.
@@ -4080,7 +4093,7 @@ export function planPostImport(
     for (const row of oldSiteLinks) {
       const old = oldTermAddress(row.url, home, mount, oldFolders, ownFolders);
       const term = old && bySlug[old.taxonomy]?.get(`/${old.slug}/`);
-      if (!old || !term) continue;
+      if (!old || !term || (records && (old.taxonomy === 'categories' || old.taxonomy === 'tags'))) continue;
       const to = keep(old.address, old.taxonomy, term);
       if (!to) continue;
       row.to = to;
@@ -7081,13 +7094,25 @@ export function planOperations(
   const hidden = new Set(c.records ? added.filter((o) => !shown.has(o.key)).map((o) => o.name) : []);
   const after = (fields.fields ?? existingFields) as Record<string, CollectionFieldSchema>;
   const visible = Object.keys(after).filter((n) => !hidden.has(n));
-  const kept =
-    c.records && hidden.size
-      ? {
-          ...(c.records.follows ? { layoutFields: visible } : {}),
-          ...(c.records.cardFields ? {} : { cardFields: chosenCardFields(after, visible).slice(0, RECORD_CARD_FACTS) })
-        }
-      : {};
+  // Cards the collection chose the facts of take those shown, while they have room for them.
+  const chosenCards = c.records?.cardFields;
+  const cards = chosenCards
+    ? [
+        ...chosenCards,
+        ...chosenCardFields(
+          after,
+          added.filter((o) => shown.has(o.key)).map((o) => o.name)
+        )
+      ].slice(0, RECORD_CARD_FACTS)
+    : hidden.size
+      ? chosenCardFields(after, visible).slice(0, RECORD_CARD_FACTS)
+      : null;
+  const kept = c.records
+    ? {
+        ...(c.records.follows && hidden.size ? { layoutFields: visible } : {}),
+        ...(cards && cards.length !== (chosenCards?.length ?? -1) ? { cardFields: cards } : {})
+      }
+    : {};
   if (c.create)
     ops.push({
       type: 'collection.create',

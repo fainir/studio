@@ -51,6 +51,10 @@ const chosenFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f)
  */
 const showable = (p: PostImportPreview) =>
   p.collection.records && !p.collection.records.edited ? (p.customFields ?? []).filter((f) => f.chosen && !f.existing) : [];
+/** No field shown (#6142). */
+const NONE_SHOWN: ReadonlySet<string> = new Set();
+/** The name of the link a new collection adds to the site's menus: its own, for one made for a custom type (#6142). */
+const menuName = (p: PostImportPreview) => (p.collection.forType ? p.collection.name : undefined);
 /** `set` with `key` in it or not, as `on` says. */
 const toggled = (set: ReadonlySet<string>, key: string, on: boolean): ReadonlySet<string> => {
   const next = new Set(set);
@@ -867,7 +871,10 @@ export function PostImportReviewModal({
   const [bases, setBases] = useState(() => typeBasesOf(first));
   // Into a collection of records, the fields the import adds that its pages show (#6142), by meta key: none until ticked,
   // as importing a field is no consent to publish it. Sent when importing; a field the review doesn't add is left out.
-  const [showFields, setShowFields] = useState<ReadonlySet<string>>(() => new Set());
+  // Kept for the collection they were ticked for alone: another's field of the same key starts unticked.
+  const [shownFor, setShownFor] = useState<{ at: string; keys: ReadonlySet<string> }>(() => ({ at: '', keys: new Set() }));
+  const showFields = shownFor.at === preview.collection.id ? shownFor.keys : NONE_SHOWN;
+  const setShowFields = (keys: ReadonlySet<string>) => setShownFor({ at: preview.collection.id, keys });
   const [reading, setReading] = useState(false);
   // Read again for the ticked post types, rather than for a page choice or a download: only then does Post types say so.
   const [readingTypes, setReadingTypes] = useState(false);
@@ -1733,7 +1740,7 @@ export function PostImportReviewModal({
             : '';
     if (!stays)
       toast(
-        [said, leftOut, wpMenusSaid(r), indexMenuSaid(r, offer)].filter(Boolean).join(' '),
+        [said, leftOut, wpMenusSaid(r), indexMenuSaid(r, offer, menuName(preview))].filter(Boolean).join(' '),
         'info',
         r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined
       );
@@ -1830,7 +1837,7 @@ export function PostImportReviewModal({
     const itsHome = withPagesDone ? 'its post or page' : 'its post';
     const menuSaid = [
       wpMenusSaid(done),
-      done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? indexMenuSaid(done, offer) : ''
+      done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? indexMenuSaid(done, offer, menuName(preview)) : ''
     ]
       .filter(Boolean)
       .join(' ');
@@ -2795,7 +2802,7 @@ export function PostImportReviewModal({
           onChange={(e) => setToMenu(e.target.checked)}
           onKeyDown={(e) => enterToggles(e, () => setToMenu(!toMenu))}
         />{' '}
-        {indexMenuLabel(offer)}
+        {indexMenuLabel(offer, menuName(preview))}
       </label>
     </div>
   );
@@ -3202,7 +3209,11 @@ export function PostImportReviewModal({
               const left = types.map((t) => (t === 'page' ? 'pages' : t === 'post' ? 'posts' : `${typeLabel(t)} items`));
               const none = unfound
                 ? ` ${plural(unfound, 'value names', 'values name')} nothing it brings (${examples.map((v) => `“${v}”`).join(', ')}${unfound > examples.length ? ' and more' : ''}).${
-                    left.length ? ` Some name ${namesAnd(left)}, which this import leaves out.` : ''
+                    left.length
+                      ? forType
+                        ? ` Some name ${namesAnd(left)}: import those first, then these again, to link them.`
+                        : ` Some name ${namesAnd(left)}, which this import leaves out.`
+                      : ''
                   }`
                 : '';
               return (
@@ -3241,7 +3252,9 @@ export function PostImportReviewModal({
                         `Link ${f.label} to the posts it names`,
                         found
                           ? `Each goes in as a link to the post or page it names, wherever this import puts it${unfound ? `, and ${unfound === 1 ? 'the one naming nothing it brings is' : `the ${unfound.toLocaleString()} naming nothing it brings are`} left out` : ''}.`
-                          : 'None of its values names a post or page this import brings: choose the types they name to link to them.',
+                          : forType
+                            ? 'None of its values names a post or page this import brings or the project has: import the types they name first to link to them.'
+                            : 'None of its values names a post or page this import brings: choose the types they name to link to them.',
                         `${id}-link`,
                         !!unfound && chosen
                       )}
@@ -3874,7 +3887,7 @@ export function PostImportReviewModal({
           [
             headerMenu && `Replaces the header menu with “${headerMenu.name}”`,
             footerMenu && `Replaces the footer links with “${footerMenu.name}”`,
-            offersMenu && toMenu && indexMenuLabel(offer).replace(/^Add /, 'Adds ')
+            offersMenu && toMenu && indexMenuLabel(offer, menuName(preview)).replace(/^Add /, 'Adds ')
           ]
             .filter(Boolean)
             .join('. ') || 'Left as they are'

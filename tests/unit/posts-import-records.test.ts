@@ -91,6 +91,16 @@ describe('a collection of records made for a custom post type (#6142)', () => {
     // An address with a capital or a fourth level is never a collection's.
     expect(newCollectionFor(state, 'property', [{ oldPath: '/Property/x/' }]).route).toBe('/properties/');
     expect(newCollectionFor(state, 'property', [{ oldPath: '/a/b/c/d/x/' }]).route).toBe('/properties/');
+    // Nor is one the website keeps for itself, or a page has: the next ID's is.
+    expect(newCollectionFor(state, 'asset', [{ oldPath: '/a/x/' }, { oldPath: '/b/y/' }])).toMatchObject({
+      id: 'assets-2',
+      route: '/assets-2/'
+    });
+    const paged = applyOperations(state, [{ type: 'page.create', title: 'Properties', route: '/properties/' } as EditOperation]).state;
+    expect(newCollectionFor(paged, 'property', [{ oldPath: '/Property/x/' }])).toMatchObject({
+      id: 'properties-2',
+      route: '/properties-2/'
+    });
   });
 
   it('takes the posts of that type alone, at their very addresses, without the site’s pages or menus', async () => {
@@ -195,6 +205,25 @@ describe('a collection of records made for a custom post type (#6142)', () => {
     const guide = Object.values(state.collections.posts.entries).find((e) => e.title === 'Moving to the coast')!;
     expect(JSON.stringify(guide.body)).toContain(`"target":"${lantern.id}"`);
     expect(Object.keys(state.collections.posts.settings.fields ?? {})).toEqual([]);
+
+    // A record moved since is known at its old address no more: whatever has that address now keeps it.
+    const moved = structuredClone(state);
+    moved.collections.agents.entries[jane.id].slug = 'jane';
+    expect(knownPosts(state).paths['/agent/jane-smith/']).toMatchObject({ entryId: jane.id });
+    expect(knownPosts(moved).paths['/agent/jane-smith/']).toBeUndefined();
+  });
+
+  it('leaves the old site’s category archives to the blog’s import', async () => {
+    const filed = SITE.map((i) =>
+      i.replace('</wp:post_name>', '</wp:post_name><category domain="category" nicename="coastal"><![CDATA[Coastal]]></category>')
+    );
+    const state = starter();
+    const from = (into?: string) =>
+      readWordPress(wxr(filed), readerPages(state, true), undefined, knownPosts(state), false, ['property']).then((source) =>
+        planPostImport(state, source, '2026-12-14', into ? { into } : {}).archiveRedirects.map((r) => r.from)
+      );
+    expect(await from()).toContain('/category/coastal/');
+    expect(await from('property')).toEqual([]);
   });
 });
 
@@ -233,6 +262,16 @@ describe('a WordPress import into a collection of records the project has (#6142
     });
     const shown = applyOperations(state, planOperations(plan, new Map(), [], { shownFields: ['email'] })).state.collections.agents;
     expect(layoutFields(shown.settings.template)).toEqual(['email', 'phone']);
+    // Cards whose facts it chose take a field shown while they have room.
+    const carded = withAgents({ cardFields: ['phone'] });
+    const again = planPostImport(carded, await read(carded, ['agent']), '2026-12-14', {
+      collectionId: 'agents',
+      customFields: ['phone', 'email']
+    });
+    expect(ofType(planOperations(again, new Map(), [], { shownFields: ['email'] }), 'collection.update')).toMatchObject({
+      cardFields: ['phone', 'email']
+    });
+    expect(ofType(planOperations(again, new Map()), 'collection.update')).not.toHaveProperty('cardFields');
   });
 
   it('leaves a layout the author edited as it is, and its cards to the facts it had', async () => {
