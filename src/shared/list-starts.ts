@@ -62,3 +62,33 @@ export function wholeNumber(v: string | null | undefined): number | null {
   const m = /^[ \t\r\n\f]*([+-]?\d+)/.exec(v ?? '');
   return m && Number(m[1]);
 }
+
+type ListKind = 'ul' | 'ol' | 'check';
+
+/**
+ * The numbers of a text's numbered lists, followed block by block as a page draws them: a list one level deeper is
+ * inside the last item above it, and the items after it at that level go on in the same list.
+ */
+export class ListNumbers {
+  private open: Array<{ type: ListKind; next: number }> = [];
+  /** The text after this goes on from none of the lists so far. */
+  reset(): void {
+    this.open = [];
+  }
+  /** Whether items of `type` at `depth` go on in a list that is still open. */
+  goesOn(type: ListKind, depth: number): boolean {
+    return this.open[depth]?.type === type;
+  }
+  /** The number the next item of a numbered list at `depth` has, unless its block says where it begins. */
+  next(depth: number): number {
+    return this.goesOn('ol', depth) ? this.open[depth].next : 1;
+  }
+  /** Take in a list block; the number its first item has. */
+  add(b: { type: ListKind; depth?: number; start?: number; items: { length: number } }): number {
+    const depth = Math.min(b.depth ?? 0, this.open.length);
+    const first = b.type === 'ol' ? (b.start ?? this.next(depth)) : 1;
+    this.open.length = Math.min(this.open.length, depth);
+    this.open.push({ type: b.type, next: first + b.items.length });
+    return first;
+  }
+}

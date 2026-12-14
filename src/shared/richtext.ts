@@ -5,6 +5,7 @@ import { linkCount, withCount } from './link-count';
 import { COLLECTION_ID_RE, TERM_ID_RE } from './collections';
 import { RSS_HREF } from './rss-files';
 import { codeLang } from './code-lang';
+import { ListNumbers } from './list-starts';
 import { storefrontPath, storefrontTarget } from './storefront/routes';
 
 /**
@@ -334,34 +335,6 @@ function cleanTable(b: RichTableBlock): RichTableBlock | null {
   const kept = rows.slice(0, Math.max(1, Math.floor(TABLE_SAFETY_CELLS / width)));
   for (const r of kept) while (r.length < width) r.push([]);
   return { type: 'table', rows: kept, ...(b.head ? { head: true as const } : {}) };
-}
-
-/**
- * The numbers of a text's numbered lists, followed block by block as a page draws them: a list one level deeper is
- * inside the last item above it, and the items after it at that level go on in the same list.
- */
-export class ListNumbers {
-  private open: Array<{ type: RichListType; next: number }> = [];
-  /** The text after this goes on from none of the lists so far. */
-  reset(): void {
-    this.open = [];
-  }
-  /** Whether items of `type` at `depth` go on in a list that is still open. */
-  goesOn(type: RichListType, depth: number): boolean {
-    return this.open[depth]?.type === type;
-  }
-  /** The number the next item of a numbered list at `depth` has, unless its block says where it begins. */
-  next(depth: number): number {
-    return this.goesOn('ol', depth) ? this.open[depth].next : 1;
-  }
-  /** Take in a list block; the number its first item has. */
-  add(b: Pick<RichListBlock, 'type' | 'depth' | 'start'> & { items: { length: number } }): number {
-    const depth = Math.min(b.depth ?? 0, this.open.length);
-    const first = b.type === 'ol' ? (b.start ?? this.next(depth)) : 1;
-    this.open.length = Math.min(this.open.length, depth);
-    this.open.push({ type: b.type, next: first + b.items.length });
-    return first;
-  }
 }
 
 /**

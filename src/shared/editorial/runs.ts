@@ -1,4 +1,4 @@
-import { ListNumbers } from '../richtext';
+import { ListNumbers } from '../list-starts';
 import { TEXT_MAX, type EditorialLink, type EditorialRichText, type EditorialRun } from './content';
 
 /**

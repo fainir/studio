@@ -30,6 +30,7 @@ import {
 import { LINK_EVENT_MAX, countable, linkCount } from '@shared/link-count';
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { listFieldRows } from '@shared/list-field';
+import { ListNumbers } from '@shared/list-starts';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import {
@@ -74,7 +75,6 @@ import {
   entryTarget,
   isImageBlock,
   isListBlock,
-  ListNumbers,
   NumberMarks,
   richTextToMarkdown,
   type RichBlock,

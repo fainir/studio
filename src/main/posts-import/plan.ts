@@ -4673,11 +4673,13 @@ export function planOperations(
       } as EditOperation);
   }
   const body = (p: PlannedPost): RichText =>
-    files(p.body).flatMap((b): RichBlock[] => {
-      if (!isImageBlock(b)) return [b];
-      const id = assetIds.get(b.assetId);
-      return id ? [{ ...b, assetId: id }] : [];
-    });
+    cleanBlocks(
+      withListStarts(files(p.body)).flatMap((b): RichBlock[] => {
+        if (!isImageBlock(b)) return [b];
+        const id = assetIds.get(b.assetId);
+        return id ? [{ ...b, assetId: id }] : [];
+      })
+    );
   for (const p of plan.posts) {
     if (p.existing) continue;
     const featured = p.featured ? assetIds.get(p.featured) : undefined;

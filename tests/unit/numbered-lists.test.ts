@@ -9,7 +9,6 @@ import { blocksFromDom } from '@shared/richtext-tree';
 import {
   cleanBlocks,
   isRichBlock,
-  ListNumbers,
   mergeLists,
   parseRichText,
   richTextToMarkdown,
@@ -17,6 +16,7 @@ import {
   type RichListBlock
 } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
+import { ListNumbers } from '@shared/list-starts';
 import { markdownToHtml } from '@shared/markdown-html';
 import { RICH_TEXT_SCHEMA } from '@shared/editorial/content';
 import { diffBlocks, itemNumbers } from '@shared/editorial/diff';
