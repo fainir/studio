@@ -22,7 +22,7 @@ import {
   type ProjectState,
   type RepeatNode
 } from '@shared/types';
-import { ACF_TYPES, MAX_FIELD_CHARS, type CustomFieldType, type SourceField, type SourceFields } from './wordpress-fields';
+import { ACF_TYPES, MAX_FIELD_CHARS, type AcfChoice, type CustomFieldType, type SourceField, type SourceFields } from './wordpress-fields';
 
 export type { CustomFieldType };
 
@@ -44,6 +44,15 @@ export interface CustomFieldOffer {
   multiline?: true;
   /** Text longer than a text field holds unless it says more. */
   long?: true;
+  /**
+   * The choices it offers (#6205), when ACF says every value is one of the same set: a choice field of them, with “None”
+   * first (the field's default, as an entry left without one shows it) and then any value a post keeps that ACF no
+   * longer lists, labelled by itself. `choices` holds ACF's own, which an earlier import's field takes the labels of.
+   */
+  options?: AcfChoice[];
+  choices?: AcfChoice[];
+  /** The import updates the choices of the field an earlier import made for it to this export's (#6205). */
+  relabel?: true;
   /**
    * The field an earlier import made for this key is another kind than this export says it is (#6144): ACF says so
    * (`acf`), or some of its values aren't of the field's kind. `kind` is the export's, `own` the field's and `field` its
@@ -120,6 +129,7 @@ function readsAs(type: CustomFieldType, v: string, time?: boolean): boolean {
     case 'link':
       return webAddress(v);
     default:
+      // A choice is any text: whether it is one of a field's own choices is the field's to say.
       return true;
   }
 }
@@ -130,13 +140,60 @@ const KIND_NAMES: Record<CustomFieldType, string> = {
   number: 'a number',
   boolean: 'yes or no',
   date: 'a date',
-  link: 'a web address'
+  link: 'a web address',
+  enum: 'a choice'
 };
 
-/** The kinds of field an import makes, which a later import may fill again, and may change one into. */
+/**
+ * The kinds of field an import may change (#6144). A choice is never changed back: it takes plain text, so one an
+ * import made, or the author made, is filled with the values that are its options.
+ */
 const KINDS = new Set<string>(['string', 'number', 'boolean', 'date', 'link']);
-/** A choice takes plain text too: one an import made, or the author made, is filled with the values that are its options. */
+/** The kinds of field a later import fills again: those, and a choice. */
 const FILLABLE = new Set<string>([...KINDS, 'enum']);
+/** The most choices one field offers, and the longest value one keeps, as the engine has them. */
+const MAX_OPTIONS = 50;
+const MAX_OPTION_CHARS = 60;
+/** The label of the choice of none, which an entry with no value shows. */
+const NO_CHOICE = 'None';
+
+/**
+ * The choices a field of ACF's `choices` offers (#6205), given the values the posts keep: a choice of none first (an
+ * entry without a value shows the field's first choice), then ACF's in its order, then each value ACF doesn't list,
+ * labelled by itself, so no post's value is lost. Undefined when they are more, or longer, than a choice field holds.
+ */
+function optionsFor(choices: readonly AcfChoice[], values: readonly string[]): AcfChoice[] | undefined {
+  // A choice of none needs a label to be offered by.
+  const blank = choices.find((c) => c.value === '');
+  const none = { value: '', label: blank?.label.trim() ? blank.label : NO_CHOICE };
+  return withValues([none, ...choices.filter((c) => c.value !== '').map((c) => ({ ...c }))], values);
+}
+
+/** `options` with each of `values` they don't offer after them, labelled by itself; undefined past what a choice field holds. */
+function withValues(options: readonly AcfChoice[], values: Iterable<string>): AcfChoice[] | undefined {
+  const out = [...options];
+  const listed = new Set(out.map((o) => o.value));
+  for (const v of values) {
+    if (listed.has(v)) continue;
+    listed.add(v);
+    out.push({ value: v, label: v.replace(/\s+/g, ' ').trim().slice(0, 80) || v });
+  }
+  return out.length <= MAX_OPTIONS && out.every((o) => o.value.length <= MAX_OPTION_CHARS) ? out : undefined;
+}
+
+/**
+ * An earlier import's choice field's choices (`own`) as this export has them (#6205): each it has keeps its value, with
+ * ACF's label for it now when ACF lists it, and each it lacks (ACF's new ones, and values ACF doesn't list) comes after.
+ * Undefined when that is more than a choice field holds.
+ */
+export function mergedOptions(own: readonly AcfChoice[], offer: CustomFieldOffer, add = true): AcfChoice[] | undefined {
+  // A blank label is no label: the field keeps its own.
+  const acf = new Map((offer.choices ?? []).filter((c) => c.label.trim()).map((c) => [c.value, c.label]));
+  const merged = own.map((o) => ({ value: o.value, label: acf.get(o.value) ?? o.label }));
+  const had = new Set(own.map((o) => o.value));
+  if (add) for (const o of offer.options ?? []) if (!had.has(o.value)) merged.push({ ...o });
+  return merged.length <= MAX_OPTIONS ? merged : undefined;
+}
 
 /** A field's settings, as offerCustomFields reads those the collection has. */
 type OwnField = {
@@ -157,6 +214,7 @@ function listKind(f: OwnField): CustomFieldType | undefined {
   if (cells.length !== 1 || cells[0][0] !== LIST_CELL) return undefined;
   const cell = cells[0][1];
   if (cell.type === 'string') return cell.format === 'date' ? 'date' : 'string';
+  if (cell.type === 'enum') return 'enum';
   return cell.type === 'number' || cell.type === 'boolean' || cell.type === 'link' ? cell.type : undefined;
 }
 
@@ -238,6 +296,8 @@ export function offerCustomFields(
       label?: string;
       /** The posts that keep it more than once (#6204), the values after their first, and the first such post's. */
       repeats?: { posts: number; extra: number; example: string[] };
+      /** ACF's choices for every value read so far, or null once one has none or another set (#6205). */
+      choices?: AcfChoice[] | null;
     }
   >();
   for (const p of posts) {
@@ -265,11 +325,27 @@ export function offerCustomFields(
         k.acf.add(f.acf);
         if (f.label && !k.label) k.label = f.label;
       }
+      // Choices only when every value's ACF field offers the same ones: two post types may keep one name as two fields.
+      if (!f.choices) k.choices = null;
+      else if (k.choices === undefined) k.choices = f.choices;
+      // The values of one ACF field share its list: only another field's is compared.
+      else if (k.choices && k.choices !== f.choices && JSON.stringify(k.choices) !== JSON.stringify(f.choices)) k.choices = null;
     }
   }
+  // The choices of each key ACF says every value is one of the same set of (#6205), when a choice field holds them.
+  const choicesOf = new Map<string, AcfChoice[]>();
+  const optionsOf = new Map<string, AcfChoice[]>();
+  for (const [key, k] of found) {
+    if (!k.choices || k.untyped || acfKind(k) !== 'string') continue;
+    choicesOf.set(key, k.choices);
+    const options = optionsFor(k.choices, k.values);
+    if (options) optionsOf.set(key, options);
+  }
   // Each key's kind: ACF's when every value has one of the same kind (two post types may keep the same name as
-  // different fields), else the narrowest every value fits.
-  const typeOf = new Map([...found].map(([key, k]) => [key, acfKind(k) ?? inferType(k.values)]));
+  // different fields), a choice when it says which, else the narrowest every value fits.
+  const typeOf = new Map<string, CustomFieldType>(
+    [...found].map(([key, k]) => [key, optionsOf.has(key) ? 'enum' : (acfKind(k) ?? inferType(k.values))])
+  );
   const baseOf = new Map(
     [...found.keys()].map((key) => {
       const base = fieldName(key);
@@ -286,8 +362,8 @@ export function offerCustomFields(
   /**
    * Key `key` fills the collection's field `name`, whatever kind this export says it is (#6144): one key is never two
    * fields. Its values are read as the field's own kind. ACF saying it is another, or a value that isn't one of the
-   * field's, is the author's to settle: the field keeps its kind, or becomes the export's. A kind an import never makes
-   * (a choice) takes the values as text, as the field allows them, and is never changed.
+   * field's, is the author's to settle: the field keeps its kind, or becomes the export's (a choice, when ACF offers one:
+   * #6205). A choice takes the values as text, as the field allows them, and is never changed.
    */
   const fill = (key: string, name: string) => {
     names.set(key, name);
@@ -301,7 +377,8 @@ export function offerCustomFields(
     }
     // A field of one value takes each post's first (#6204), which alone say what kind they are.
     lists.delete(key);
-    if (k.repeats) typeOf.set(key, acfKind(k) ?? inferType(k.firsts));
+    // A choice an earlier import made keeps being one (#6205), whatever the repeats.
+    if (k.repeats) typeOf.set(key, fields[name].type === 'enum' && optionsOf.has(key) ? 'enum' : (acfKind(k) ?? inferType(k.firsts)));
     const kind = typeOf.get(key)!;
     const own = fields[name].type;
     if (own === kind) return;
@@ -363,6 +440,10 @@ export function offerCustomFields(
   }
   return [...found].map(([key, { values, posts, acf, label, repeats }]) => {
     const type = typeOf.get(key)!;
+    const options = optionsOf.get(key);
+    // ACF's own choices, which an earlier import's choice field takes the labels of even when they are more than a new
+    // field could offer.
+    const choices = choicesOf.get(key);
     const name = names.get(key)!;
     const conflict = conflicts.get(key);
     // What text keeps of its values, for a text field it is or may become.
@@ -377,6 +458,8 @@ export function offerCustomFields(
       ...(Object.hasOwn(fields, name) ? { existing: true as const } : {}),
       ...(text && (acf.has('textarea') || values.some((v) => v.includes('\n'))) ? { multiline: true as const } : {}),
       ...(text && values.some((v) => v.length > TEXT_FIELD_CHARS) ? { long: true as const } : {}),
+      ...(options ? { options } : {}),
+      ...(choices ? { choices } : {}),
       ...(conflict ? { conflict } : {}),
       // A field of one value is warned of only when a post has values it leaves out.
       ...(lists.has(key) ? { list: true as const } : repeats?.extra ? { firstOnly: repeats } : {})
@@ -391,7 +474,9 @@ export function offerCustomFields(
 export function customFieldSchema(offer: CustomFieldOffer): Record<string, unknown> {
   const text = {
     ...(offer.type === 'string' && offer.multiline ? { multiline: true } : {}),
-    ...(offer.type === 'string' && offer.long ? { maxLength: MAX_FIELD_CHARS } : {})
+    ...(offer.type === 'string' && offer.long ? { maxLength: MAX_FIELD_CHARS } : {}),
+    // A choice keeps each post's value and offers ACF's label for it (#6205); “None” first is what an entry without one shows.
+    ...(offer.type === 'enum' ? choiceSettings(offer.options ?? []) : {})
   };
   if (offer.list) {
     const cell =
@@ -399,7 +484,9 @@ export function customFieldSchema(offer: CustomFieldOffer): Record<string, unkno
         ? { type: 'string', format: 'date', label: offer.label, default: '' }
         : offer.type === 'string'
           ? { type: 'string', label: offer.label, default: '', ...text }
-          : newFieldSchema(offer.type, offer.label, '');
+          : offer.type === 'enum'
+            ? { type: 'enum', label: offer.label, ...choiceSettings(offer.options ?? []) }
+            : newFieldSchema(offer.type, offer.label, '');
     return {
       type: 'list',
       label: offer.label,
@@ -411,6 +498,11 @@ export function customFieldSchema(offer: CustomFieldOffer): Record<string, unkno
     };
   }
   return { type: offer.type, label: offer.label, description: sourceNote(offer.key), ...text };
+}
+
+/** A choice field's options and its default: the choice of none, wherever it is, else the first. */
+function choiceSettings(options: readonly AcfChoice[]): { options: AcfChoice[]; default: string } {
+  return { options: options.map((o) => ({ ...o })), default: options.some((o) => o.value === '') ? '' : (options[0]?.value ?? '') };
 }
 
 /** A post's value for `offer`, as the collection field keeps it; undefined when it can't be one. */
@@ -477,6 +569,8 @@ export interface FieldChange {
   schema: CollectionFieldSchema;
   /** Each entry's value that changes kind with it, by entry ID. */
   values: Record<string, unknown>;
+  /** Only its choices change, to the export's labels and those it lacks (#6205): its kind and values stay. */
+  relabel?: true;
 }
 
 /**
@@ -512,8 +606,17 @@ export function fieldConversion(
       return undefined;
     }
   };
+  // A choice offers, after ACF's, each value an entry already keeps that ACF doesn't list (#6205), as one a post brings
+  // would be: an entry's code the export has dropped is no reason to refuse the change.
+  const ownDefault = JSON.stringify(was.default) !== JSON.stringify(newFieldSchema(was.type, was.label, id).default);
+  const kept = [
+    // A default of its own too, which entries without a value show.
+    ownDefault ? storedText(was.default) : undefined,
+    ...Object.values(collection.entries).map((e) => (Object.hasOwn(e.values ?? {}, name) ? storedText(e.values[name]) : undefined))
+  ].filter((t): t is string => !!t);
+  const options = kind === 'enum' ? (withValues(offer.options ?? [], kept) ?? offer.options) : offer.options;
   // Its own settings that every kind has; the rest are the old kind's, and the new one's start as a new field's.
-  const base = customFieldSchema({ ...offer, type: kind, label: was.label });
+  const base = customFieldSchema({ ...offer, type: kind, label: was.label, ...(options ? { options } : {}) });
   const schema = {
     ...base,
     ...(was.description !== undefined ? { description: was.description } : {}),
@@ -521,7 +624,6 @@ export function fieldConversion(
     ...(was.required !== undefined ? { required: was.required } : {})
   } as CollectionFieldSchema;
   const fresh = newFieldSchema(kind, was.label, id).default;
-  const ownDefault = JSON.stringify(was.default) !== JSON.stringify(newFieldSchema(was.type, was.label, id).default);
   let blocked: string | undefined;
   if (ownDefault) {
     // A default of its own is changed with it, when it can be.
@@ -550,7 +652,9 @@ export function fieldConversion(
       continue;
     }
     values[e.id] = next;
-    example ??= { from: shown(v), to: shown(next) };
+    // A choice is shown by its label (#6205): what an editor picks it by.
+    const picked = schema.type === 'enum' ? schema.options.find((o) => o.value === next)?.label : undefined;
+    example ??= { from: shown(v), to: picked ?? shown(next) };
   }
   // Anything on the site that reads the field from the collection's entries: its layout and archive layout, a loop of
   // them, or a list or a question's choices filled from them, whether it shows the field, passes it on, compares it,

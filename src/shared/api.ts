@@ -3656,6 +3656,11 @@ export interface PostImportCustomField {
    */
   firstOnly?: { posts: number; extra: number; example: string[] };
   /**
+   * The choice field an earlier import made for this key takes this export's ACF labels and the choices it lacks
+   * (#6205), whether the posts already here are updated or not.
+   */
+  relabel?: true;
+  /**
    * The field an earlier import made for this key is another kind than this export says it is (#6144): ACF says so
    * (`acf`), or some of its values aren't of the field's kind. `kind` is the export's; `own` the field's kind and `field`
    * its label, as the project has them. While
@@ -3682,8 +3687,8 @@ export interface PostImportCustomField {
   };
 }
 
-/** The kinds of field a WordPress import's custom fields become (#3879). */
-export type PostImportFieldKind = 'string' | 'number' | 'boolean' | 'date' | 'link';
+/** The kinds of field a WordPress import's custom fields become (#3879): a choice where ACF offers one (#6205). */
+export type PostImportFieldKind = 'string' | 'number' | 'boolean' | 'date' | 'link' | 'enum';
 
 export interface PostImportPreview {
   /** Names this review: only it can be imported, and only once. */

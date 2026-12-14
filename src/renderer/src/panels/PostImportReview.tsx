@@ -74,7 +74,8 @@ const FIELD_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]
   number: 'Number',
   boolean: 'Yes or no',
   date: 'Date',
-  link: 'Link'
+  link: 'Link',
+  enum: 'Choice'
 };
 /** What a list of each kind of custom field holds (#6204), as the review names it. */
 const LIST_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
@@ -82,7 +83,8 @@ const LIST_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number][
   number: 'List of numbers',
   boolean: 'List of yes or no',
   date: 'List of dates',
-  link: 'List of links'
+  link: 'List of links',
+  enum: 'List of choices'
 };
 /** What a value of each kind of custom field is, as the review says a field is one (#6144). */
 const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
@@ -90,7 +92,8 @@ const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number
   number: 'a number',
   boolean: 'yes or no',
   date: 'a date',
-  link: 'a web address'
+  link: 'a web address',
+  enum: 'a choice'
 };
 /** The custom fields a review changes to the kind the export says (#6144), by meta key. */
 const convertedFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f) => f.conflict?.conversion?.chosen).map((f) => f.key);
@@ -1157,7 +1160,9 @@ export function PostImportReviewModal({
   const settingsOnly = !n && !updates && !pageUpdates && !newPages.length && (settingsReady.length > 0 || homePosts);
   // The fields an earlier import made that the import changes to the kind the export says (#6144): done whether the
   // posts already here are updated or not.
-  const fieldChanges = convertedFields(preview).length;
+  // And the choice fields that take the export's choices (#6205), likewise.
+  const relabels = (preview.customFields ?? []).filter((f) => f.chosen && f.relabel).length;
+  const fieldChanges = convertedFields(preview).length + relabels;
   // Only the fields change: nothing else comes.
   const fieldsOnly =
     !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu && !toStyles && fieldChanges > 0;
@@ -1470,7 +1475,9 @@ export function PostImportReviewModal({
           ? ''
           : 'Nothing was imported: the project has these settings already.'
       : fieldsOnly
-        ? `Changed ${plural(fieldChanges, 'field', 'fields')} of ${preview.collection.name} to the kind the export says.`
+        ? relabels
+          ? `Updated ${plural(fieldChanges, 'field', 'fields')} of ${preview.collection.name} from the export.`
+          : `Changed ${plural(fieldChanges, 'field', 'fields')} of ${preview.collection.name} to the kind the export says.`
         : !broughtAny && toStyles && !r.menus
           ? 'Applied the colors and fonts the site’s stylesheets declare.'
           : broughtAny || !r.menus
@@ -2642,7 +2649,7 @@ export function PostImportReviewModal({
                   }
                 />{' '}
                 {f.label}{' '}
-                <span className="muted">{`${(f.list ? LIST_KINDS : FIELD_KINDS)[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}`}</span>
+                <span className="muted">{`${(f.list ? LIST_KINDS : FIELD_KINDS)[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}${f.chosen && f.relabel ? ', takes the export’s choices' : ''}`}</span>
               </label>
             </Tooltip>
           ))}
