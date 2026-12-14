@@ -62,6 +62,10 @@ are left out of search and the reader.
 `help:importing.wordpress`. Every link must reach an English article, and the section it names in that article. Web pages are linked with `https:`
 (not `http:`), email with `mailto:`.
 
+**Search.** Help search prefers a section's heading, then the article's title and aliases, then words set apart in
+bold (control labels, like **Saved versions**) or code (file names, like `.wpress`), over its running text. Name a
+control in bold exactly as Studio shows it.
+
 **Left out.** Help is plain CommonMark: no HTML (comments other than destination markers included), images, tables,
 reference-style links, MDX or scripts.
 

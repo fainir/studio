@@ -37,6 +37,8 @@ describe('a Help article', () => {
       ['importing.wordpress#new-project', 'Start a new project from WordPress', ['welcome.wordpress'], 12],
       ['importing.wordpress#existing-project', 'Import into this project', ['import.wordpress', 'history.versions'], 23]
     ]);
+    // Bold labels and code are set apart for search; italics, headings and fenced code stay running text.
+    expect(article!.sections.map((s) => s.terms)).toEqual([['export file'], ['Welcome', '.xml'], []]);
 
     const [opening, steps, existing] = article!.sections;
     expect(opening.text).toBe('Studio reads a WordPress export file (WXR), so nothing on your old site changes.');
@@ -102,6 +104,14 @@ describe('a Help article', () => {
       expect(s.text.replace(/--- id: not[\s\S]*-->/, '')).not.toMatch(/destination:|\{#|<!--/);
       expect(s.heading).not.toMatch(/\{#/);
     }
+  });
+
+  it('sets apart bold labels, and code on its own even inside bold', () => {
+    expect(parseHelpArticle(FILE, article('Fill in **the `ID` field**, then `.wpress`.')).article!.sections[0].terms).toEqual([
+      'the ID field',
+      'ID',
+      '.wpress'
+    ]);
   });
 
   it('reads the same with a byte order mark and Windows line endings', () => {
