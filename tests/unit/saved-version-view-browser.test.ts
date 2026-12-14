@@ -51,10 +51,11 @@ const BRIDGE = `
       if (window.hold) await new Promise((r) => (window.release = r));
       if (window.answer) return window.answer;
       const k = 'k' + String(++made).padStart(23, '0');
-      return { ok: true, key: k, path: '/__siteorigin/component/' + k + '/', pageId: pageId ?? 'p_home', pages };
+      return { ok: true, key: k, path: '/__siteorigin/component/' + k + '/', pageId: pageId ?? 'p_home', pages: window.pages ?? pages };
     },
     releaseComponentPreview: async (key) => void window.calls.push(['release', key]),
-    reviewVersion: (id) => (window.calls.push(['review', id]), new Promise(() => {}))
+    // A review the test sets (window.review) is answered; otherwise it is still being worked out.
+    reviewVersion: (id) => (window.calls.push(['review', id]), window.review ? Promise.resolve({ ok: true, review: window.review }) : new Promise(() => {}))
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) =>
@@ -258,6 +259,114 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
         ['prepare', 'v1', null, 'w1'],
         ['release', key(2)]
       ]);
+  });
+
+  it('shows an entry from its review row as saved, and goes back to that same review with nothing worked out again (#5897)', async () => {
+    const CHAIR = 'entry:journal/en_chair';
+    const none = { back: [], gone: [], changed: [] };
+    const row = (n: number) => ({
+      kind: 'page',
+      path: `siteorigin/pages/p_${n}.json`,
+      title: `Page ${n}`,
+      detail: `/page-${n}/`,
+      status: 'changed',
+      current: 'a'.repeat(64),
+      design: true
+    });
+    const review = {
+      revision: 1,
+      pages: { ...none, changed: Array.from({ length: 12 }, (_, i) => `Page ${i}`) },
+      entries: { ...none, changed: ['Start with the chair'] },
+      collections: none,
+      sources: none,
+      site: false,
+      styles: false,
+      components: 0,
+      library: false,
+      tasks: false,
+      authors: false,
+      other: false,
+      documents: true,
+      files: [],
+      replaced: [],
+      left: [],
+      others: [],
+      missing: [],
+      unchanged: false,
+      items: [],
+      restorable: [
+        // A page the version's view has no page for offers no View.
+        ...Array.from({ length: 12 }, (_, i) => row(i)),
+        {
+          kind: 'entry',
+          path: 'siteorigin/collections/journal/entries/en_chair.json',
+          title: 'Start with the chair',
+          titleNow: 'Start with the sofa',
+          detail: 'Journal',
+          status: 'changed',
+          current: 'c'.repeat(64),
+          design: false,
+          view: CHAIR
+        }
+      ]
+    };
+    const listed = [
+      { id: 'p_home', title: 'Home', route: '/' },
+      { id: 'p_about', title: 'About', route: '/about/' },
+      { id: CHAIR, title: 'Start with the chair', route: '/journal/start-with-the-chair/', collection: { id: 'journal', name: 'Journal' } },
+      { id: 'entry:journal/en_light', title: 'Light first', route: '/journal/light-first/', collection: { id: 'journal', name: 'Journal' } }
+    ];
+    await open();
+    await run(`window.review = ${JSON.stringify(review)}; window.pages = ${JSON.stringify(listed)};`);
+    await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
+    const items = page.getByTestId('version-items');
+    await items.locator('li').first().waitFor();
+    expect(await items.getByTestId('view-item').count()).toBe(1);
+    // Scrolled down to the entry, as the author would be.
+    const scroller = page.getByTestId('version-review');
+    const viewEntry = items.getByRole('button', { name: 'View entry “Start with the chair” as saved' });
+    await viewEntry.scrollIntoViewIfNeeded();
+    const top = await scroller.evaluate((el) => el.scrollTop);
+    expect(top).toBeGreaterThan(0);
+    await viewEntry.click();
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    await expect.poll(focused).toBe('Before launch');
+    expect(await calls()).toEqual([
+      ['review', 'v1'],
+      ['prepare', 'v1', CHAIR, 'w1']
+    ]);
+    expect(await frame().locator('iframe').getAttribute('title')).toBe('“Start with the chair” as saved in “Before launch”, 1280 px wide');
+    // The entry is chosen among the version's pages, its collection's entries under its name.
+    const pick = view().getByRole('combobox', { name: 'Page' });
+    expect(await pick.inputValue()).toBe(CHAIR);
+    expect(await pick.locator('optgroup').getAttribute('label')).toBe('Journal');
+    expect(await pick.locator('optgroup option').allTextContents()).toEqual([
+      'Start with the chair (/journal/start-with-the-chair/)',
+      'Light first (/journal/light-first/)'
+    ]);
+    expect(await pick.locator(':scope > option').allTextContents()).toEqual(['Home (/)', 'About (/about/)']);
+    // The review is kept, out of sight, to go back to.
+    expect(await scroller.isHidden()).toBe(true);
+    expect((await foot().getByRole('button').allTextContents()).map((t) => t.trim())).toEqual(['All saved versions', 'Back to review']);
+    await foot().getByRole('button', { name: 'Back to review' }).click();
+    await scroller.waitFor();
+    expect(await view().count()).toBe(0);
+    // The same review, scrolled where it was, with focus back on the View that opened the entry: nothing asked again.
+    await expect.poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('aria-label') ?? null")).toBe(
+      'View entry “Start with the chair” as saved'
+    );
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBe(top);
+    await expect.poll(calls).toEqual([
+      ['review', 'v1'],
+      ['prepare', 'v1', CHAIR, 'w1'],
+      ['release', key(1)]
+    ]);
+    // Its pages again from the review open on the entry last looked at.
+    await foot().getByRole('button', { name: 'View pages' }).click();
+    await frame().and(page.locator('[data-state="ready"]')).waitFor();
+    expect((await calls()).at(-1)).toEqual(['prepare', 'v1', CHAIR, 'w1']);
+    await foot().getByRole('button', { name: 'Back to review' }).click();
+    await expect.poll(async () => (await focused())?.trim()).toBe('View pages');
   });
 
   it('says why a page can’t be shown, keeps the version’s other pages to choose from, and tries again', async () => {

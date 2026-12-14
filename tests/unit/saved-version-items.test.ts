@@ -289,12 +289,12 @@ describe('restoring one item of a saved version (#4619)', () => {
       s,
       'Team',
       { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: false, archive: false } } as EditOperation,
-      { type: 'entry.create', collectionId: 'team', entryId: 'en_ana', title: 'Ana', publishedAt: '2026-11-01', body: [] }
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_anaka', title: 'Ana', publishedAt: '2026-11-01', body: [] }
     );
     const saved = await ok(s.saveVersion('V1'));
-    await edit(s, 'Rename', { type: 'entry.update', collectionId: 'team', entryId: 'en_ana', title: 'Ana B' });
+    await edit(s, 'Rename', { type: 'entry.update', collectionId: 'team', entryId: 'en_anaka', title: 'Ana B' });
     const { review } = await ok(s.reviewVersion(saved.id!));
-    const row = item(review, entryPath('team', 'en_ana'))!;
+    const row = item(review, entryPath('team', 'en_anaka'))!;
     expect(row).toMatchObject({ kind: 'entry', status: 'changed', title: 'Ana' });
     expect(row.view).toBeUndefined();
   });

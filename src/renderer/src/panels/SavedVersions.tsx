@@ -622,7 +622,7 @@ export function SavedVersionsPanel({
   const keptReview = !!viewing && open?.version.id === viewing.id;
   const footer = viewing ? (
     <>
-      <button className="btn" onClick={() => back(viewing.id, keptReview ? 'restore' : 'view')} disabled={busy}>
+      <button className="btn" onClick={() => back(viewing.id, 'view')} disabled={busy}>
         <ArrowLeft /> All saved versions
       </button>
       <span className="spacer" />
