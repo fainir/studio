@@ -2126,12 +2126,13 @@ const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
  */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content, menus, brandTokens, keepPosts } = v as {
+  const { settings, content, menus, brandTokens, keepPosts, postsPage } = v as {
     settings?: unknown;
     content?: unknown;
     menus?: unknown;
     brandTokens?: unknown;
     keepPosts?: unknown;
+    postsPage?: unknown;
   };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
@@ -2141,6 +2142,9 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
     ...(typeof content === 'boolean' ? { content } : {}),
     ...(typeof brandTokens === 'boolean' ? { brandTokens } : {}),
+    // A WordPress page's ID (#6127), which the controller takes only when the review offered it, or null for none.
+    // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
+    ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),
     ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {}),
     ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {})
   };

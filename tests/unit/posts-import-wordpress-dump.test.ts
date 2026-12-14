@@ -629,13 +629,24 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const journal = 'The page “Journal”: it listed the site’s latest posts, which the collection’s index lists here.';
     const { postsPage, skipped, ...dumped } = fromDump;
     expect([postsPage, skipped]).toEqual([{ id: '23', oldPath: `${new URL(at.home).pathname.replace(/\/$/, '')}/journal/` }, [journal]]);
+    // An export offers its pages to name it from in the review instead (#6127), and takes none unasked.
+    const { postsPageOffer, ...exported } = fromExport;
+    expect(postsPageOffer?.pages.map((p) => p.title)).toContain('Journal');
+    expect(postsPageOffer?.chosen).toBeUndefined();
+    expect(fromDump.postsPageOffer).toBeUndefined();
     expect({ ...dumped, menus: fromDump.menus!.map((m) => ({ ...m, locations: [] })) }).toEqual({
-      ...fromExport,
+      ...exported,
       pages: fromExport.pages!.filter((p) => p.title !== 'Journal'),
       settings: undefined,
       skipped: undefined
     });
     expect(fromExport.pages!.map((p) => p.title)).toContain('Journal');
+    // Named, the export's Journal is what the database's is: left out of the pages, its menu links to the index.
+    const named = await wordpressSource(readWxr(wxrOf(at), 'export.xml'), { ...opts, chosenPostsPage: '23' });
+    expect([named.postsPage, named.postsPageOffer?.chosen]).toEqual([postsPage, '23']);
+    expect(named.skipped).toContain(journal);
+    expect(named.pages).toEqual(dumped.pages);
+    expect(named.menus).toEqual(fromDump.menus!.map((m) => ({ ...m, locations: [] })));
 
     // Read for what the site holds, not as one empty source matching another.
     const paths = PATHS[at.structure];
@@ -1786,7 +1797,7 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
     const source = await sourceOf([], [linking, menuItem]);
     expect(source.menus?.[0].items.map((it) => [it.label, it.target])).toEqual([
       ['About us', expect.objectContaining({ kind: 'page' })],
-      ['Journal', { kind: 'index', postType: 'post' }]
+      ['Journal', { kind: 'index', postType: 'post', postsPage: true }]
     ]);
     const plan = planPostImport(blank, source, '2026-12-07');
     const post = plan.posts.find((p) => p.title === 'All the news')!;
@@ -1869,7 +1880,7 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
       ]
     };
     const source = await sourceOf([], [linking, custom]);
-    expect(source.menus?.[0].items.find((it) => it.label === 'News')?.target).toEqual({ kind: 'index', postType: 'post' });
+    expect(source.menus?.[0].items.find((it) => it.label === 'News')?.target).toEqual({ kind: 'index', postType: 'post', postsPage: true });
     const post = planPostImport(blank, source, '2026-12-07').posts.find((p) => p.title === 'By ID')!;
     expect(JSON.stringify(post.body)).toContain('"link":{"type":"collection","target":"posts"}');
   });

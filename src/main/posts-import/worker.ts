@@ -63,7 +63,18 @@ port.on(
                         undefined,
                         m.dump === true ? undefined : m.dump
                       )
-                    : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
+                    : await readWordPress(
+                        m.path,
+                        m.pages,
+                        emit,
+                        m.known,
+                        !!m.withPages,
+                        m.postTypes,
+                        progress,
+                        m.keeping,
+                        m.zip,
+                        m.postsPage
+                      );
         // A network's backup or dump read for its sites (#3710, #4438): those, to choose one from.
         port.postMessage(
           'sites' in source
