@@ -2860,20 +2860,17 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * that field in view and focused (the excerpt's text box, else the featured image's button).
    */
   const showMissingDetails = () =>
-    showInInspector(
-      (meta) => {
-        // The control to focus, else (a field locked or read-only) its place, so its group still opens and is brought into view.
-        for (const f of detailsMissing) {
-          const field = `[data-entry-field="${f}"]`;
-          const control = meta.querySelector<HTMLElement>(
-            f === 'excerpt' ? `${field} textarea:enabled, ${field} input:enabled` : `${field} button:enabled`
-          );
-          if (control) return control;
-        }
-        return detailsMissing.map((f) => meta.querySelector<HTMLElement>(`[data-entry-field="${f}"]`)).find((el) => !!el) ?? null;
-      },
-      revealHeld
-    );
+    showInInspector((meta) => {
+      // The control to focus, else (a field locked or read-only) its place, so its group still opens and is brought into view.
+      for (const f of detailsMissing) {
+        const field = `[data-entry-field="${f}"]`;
+        const control = meta.querySelector<HTMLElement>(
+          f === 'excerpt' ? `${field} textarea:enabled, ${field} input:enabled` : `${field} button:enabled`
+        );
+        if (control) return control;
+      }
+      return detailsMissing.map((f) => meta.querySelector<HTMLElement>(`[data-entry-field="${f}"]`)).find((el) => !!el) ?? null;
+    }, revealHeld);
   const liveNote =
     liveMissing.length > 0 ? (
       <div className="post-live-note scope-note" role="note" data-testid="post-live-note">

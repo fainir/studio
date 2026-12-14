@@ -46,7 +46,7 @@ const ENTRY = [
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', { id: 'writer' }, h(PostWriter, { hidden: false }))));",
   '};',
   // The Inspector, where the entry's details are drawn (#5309), beside the writer.
-  'window.mountInspector = () => flushSync(() => createRoot(document.getElementById(\'inspector\')).render(h(PostInspectorHost)));',
+  "window.mountInspector = () => flushSync(() => createRoot(document.getElementById('inspector')).render(h(PostInspectorHost)));",
   'const land = (ops) => {',
   '  const s = useStore.getState().snapshot;',
   '  const r = applyOperations(s.state, ops);',
