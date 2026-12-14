@@ -734,15 +734,13 @@ function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => st
       return (
         heading(2, w.title) +
         w.items
-          .map(
-            (t) => {
-              // Its portrait, and its link on its name (#6254), or on its address when it has no name.
-              const shown = img(t.picture);
-              const name = t.href ? anchor({ label: t.name, href: t.href, newTab: false }) : esc(t.name);
-              const who = [name, esc(t.role)].filter(Boolean).join(', ');
-              return `${shown ? `<p>${shown}</p>` : ''}<blockquote>${text(t.html)}</blockquote>${who ? `<p>${who}</p>` : ''}`;
-            }
-          )
+          .map((t) => {
+            // Its portrait, and its link on its name (#6254), or on its address when it has no name.
+            const shown = img(t.picture);
+            const name = t.href ? anchor({ label: t.name, href: t.href, newTab: false }) : esc(t.name);
+            const who = [name, esc(t.role)].filter(Boolean).join(', ');
+            return `${shown ? `<p>${shown}</p>` : ''}<blockquote>${text(t.html)}</blockquote>${who ? `<p>${who}</p>` : ''}`;
+          })
           .join('')
       );
     case 'prices':
@@ -950,7 +948,11 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       // The site's quotes link nowhere (#6254): text under them keeps each quote's link, on its name, beside its role.
       const linked = w.items.filter((t) => t.href);
       const links = linked.length
-        ? r.rich(linked.map((t) => `<p>${anchor({ label: t.name, href: t.href, newTab: false })}${t.role ? `, ${esc(t.role)}` : ''}</p>`).join(''))
+        ? r.rich(
+            linked
+              .map((t) => `<p>${anchor({ label: t.name, href: t.href, newTab: false })}${t.role ? `, ${esc(t.role)}` : ''}</p>`)
+              .join('')
+          )
         : [];
       if (!links) return null;
       return [
