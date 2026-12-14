@@ -955,7 +955,8 @@ export function pasteClipboard(
   state: ProjectState,
   devUrl: string | null,
   command: (edit: () => void) => void,
-  say: (message: string) => void
+  say: (message: string) => void,
+  onLink: (words: string | RichSpan[]) => (() => void) | null = () => null
 ): void {
   const leftOut = { captions: 0, nothingElse: false };
   let pasted = pastedClipboard(html, plain, state, devUrl, leftOut);
@@ -973,7 +974,19 @@ export function pasteClipboard(
   if (cells === 'words' && isTableBlock(pasted[0])) pasted = [{ type: 'p', spans: pasted[0].rows[0][0] }];
   else if (typeof cells === 'string') return void (root.isContentEditable && say(cells));
   else if (cells) return command(() => (cells(), tell()));
+  // Words pasted over a link's label stay on it, with their marks; words that bring a link of their own, or more than a
+  // paragraph of them, go in as they are. Unmarked words are the clipboard's own, its spaces at either end kept.
+  const line = pasted.length === 1 && pasted[0].type === 'p' ? pasted[0].spans : null;
+  const unmarked =
+    !!line &&
+    !line.some((s) => s.link || s.strong || s.em || s.code) &&
+    line
+      .map((s) => s.text)
+      .join('')
+      .trim() === plain.trim();
+  const into = !pasted.length || unmarked ? onLink(plain.replace(/[\r\n]+$/, '')) : line && !line.some((s) => s.link) ? onLink(line) : null;
   command(() => {
+    if (into) return void (into(), tell());
     if (pasted.length && pasteArticle(root, pasted, state, devUrl, plain)) return tell();
     if (plain) root.ownerDocument.execCommand('insertText', false, plain);
   });

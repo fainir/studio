@@ -173,6 +173,7 @@ import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { LinkCountControls } from '../components/LinkCountControls';
 import { LINK_EVENT_ATTR, countProblem } from '@shared/link-count';
+import { composingInLink, endRetype, retypeInput, retypeKey, retypeWords } from '../lib/link-retype';
 import { anchorCount, clearLostLink, coveredText, heldLink, linkedWords, linkParts } from '../lib/post-dom';
 import { entrySeoSummary } from '../lib/sharing';
 import { shortcutLabel } from '../lib/shortcut-keys';
@@ -1317,7 +1318,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const onBeforeInput = (e: InputEvent) => {
       // Words typed where code was just started or left go into it or after it, typed as ever (one undo step with the
       // typing after them).
-      const typing = draft.isComposing || !el.isContentEditable ? null : codeTyping(el, e);
+      // So are words typed over a link's label: they stay on the link.
+      const typing = draft.isComposing || !el.isContentEditable ? null : (codeTyping(el, e) ?? retypeInput(el, e));
       if (typing) {
         e.preventDefault();
         typing();
@@ -1663,6 +1665,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!el.contains(document.getSelection()?.anchorNode ?? null)) el.focus();
     // The typing before it is saved with the command's own step, in one save (#2222).
     draft.checkpoint(false, false);
+    endRetype();
     commanding.current = true;
     try {
       run();
@@ -1709,8 +1712,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           at.endContainer === was.endContainer &&
           at.endOffset === was.endOffset;
         if (!text || !same || root.current !== el || !el.contains(document.activeElement)) return;
-        if (!pasteCells(el, text, getState().snapshot?.state ?? state, command, (message) => toast(message, 'info')))
-          command(() => document.execCommand('insertText', false, text));
+        if (!pasteCells(el, text, getState().snapshot?.state ?? state, command, (message) => toast(message, 'info'))) {
+          const into = retypeWords(el, text);
+          command(into ?? (() => document.execCommand('insertText', false, text)));
+        }
       },
       () => undefined
     );
@@ -2331,6 +2336,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (isImeComposing(e)) return;
+    retypeKey(e.key);
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();
     // Undo and Redo are the project's: each saved change of the text is a step, kept with the project.
@@ -4276,7 +4282,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                       else onTyped(input);
                     }}
                     onCompositionStart={(e) => {
-                      composed.current = composingAfter(e.currentTarget);
+                      composed.current = composingAfter(e.currentTarget) ?? composingInLink(e.currentTarget);
                       draft.compositionStart();
                     }}
                     onCompositionEnd={(e) => {
@@ -4288,6 +4294,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                     onFocus={() => draft.newStep()}
                     onBlur={() => void draft.flush()}
                     onKeyDown={onKeyDown}
+                    // A click or a drag puts the caret where the author means it.
+                    onPointerDown={endRetype}
                     onPaste={(e) => {
                       // Formatting the text can hold comes in with the words (headings, quotes, lists, bold, italic, links);
                       // anything else keeps only its words, and pictures come from the library. One undo step, either way.
@@ -4302,7 +4310,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
                           now,
                           devUrl,
                           command,
-                          (message) => toast(message, 'info')
+                          (message) => toast(message, 'info'),
+                          (words) => (root.current ? retypeWords(root.current, words) : null)
                         );
                     }}
                     // Image files from the desktop are imported and offered in the picture dialog, to go in where they were dropped,
