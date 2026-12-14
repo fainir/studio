@@ -217,7 +217,15 @@ const DISPLAYS = new Set(
  */
 const opaqueCss = (css: unknown) =>
   typeof css === 'string' &&
-  ([...css.matchAll(/(?:^|[;{\s])display\s*:\s*([^;!}]*)/gi)].some((m) => !DISPLAYS.has(m[1].trim().toLowerCase())) ||
+  ([...css.matchAll(/(?:^|[;{\s])display\s*:\s*([^;}]*)/gi)].some(
+    (m) =>
+      !DISPLAYS.has(
+        m[1]
+          .replace(/\s*!\s*important\s*$/i, '')
+          .trim()
+          .toLowerCase()
+      )
+  ) ||
     /(?:^|[;{\s])(?:content-)?visibility\s*:/i.test(css));
 
 /** Whether styles hide an element at some size, or could: any visibility setting, or custom CSS that hides it. */
@@ -234,17 +242,20 @@ const mayHide = (styles: unknown) =>
  * Whether styles may hide an element where the page's screen sizes cannot tell: in a width range of the query container
  * around it or an interactive state, or through custom CSS whose effect cannot be read.
  */
-const unreadHide = (styles: unknown) =>
-  !!styles &&
-  typeof styles === 'object' &&
-  // A visibility setting beside custom CSS that sets a display: which wins where is the stylesheet's to say.
-  ((Object.values(styles).some((st) => !!st && typeof st === 'object' && (st as Record<string, unknown>).hidden !== undefined) &&
-    Object.values(styles).some((st) => !!st && typeof st === 'object' && /display\s*:/i.test(cssOf(st)))) ||
-    Object.entries(styles).some(
-      ([scope, st]) =>
-        ((isContainerScope(scope.split(':')[0]) || scope.includes(':')) && mayHide({ [scope]: st })) ||
-        (!!st && typeof st === 'object' && opaqueCss((st as Record<string, unknown>).customCss))
-    ));
+const unreadHide = (styles: unknown): boolean => {
+  if (!styles || typeof styles !== 'object') return false;
+  const records = Object.entries(styles).filter((e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object');
+  // A rule for a width range of the query container around it, or an interactive state.
+  const unsized = ([scope, st]: [string, Record<string, unknown>]) =>
+    (isContainerScope(scope.split(':')[0]) || scope.includes(':')) && Object.keys(st).length > 0;
+  return (
+    // Where it hides at some screen size, a visibility setting beside custom CSS that sets a display, or any rule for a
+    // container width or a state (an arrangement there writes a display too): which wins where is the stylesheet's to say.
+    (records.some(([, st]) => st.hidden !== undefined) && records.some(([, st]) => /display\s*:/i.test(cssOf(st)))) ||
+    (mayHide(styles) && records.some(unsized)) ||
+    records.some(([scope, st]) => (unsized([scope, st]) && mayHide({ [scope]: st })) || opaqueCss(st.customCss))
+  );
+};
 
 /** Whether a node may hide what is inside it in a way its styles at each screen size do not say: a disclosure or dialog shut until opened, or styles read above. */
 const hidesUnread = (n: GraphNode): boolean =>
@@ -347,14 +358,17 @@ function headingsIn(
         const off = ownVisibility(state, inst, part).hiddenAt;
         left = left.filter((z) => !off.includes(z));
       }
-      // Hidden at every size by its parts: as on a page node, kept at the sizes around it, as not certain.
+      // Hidden at every size by its parts: as on a page node, kept, as not certain.
       if (left.length) sizes = left;
       else h.sizesUnsure = true;
     }
-    if (sizes.length < SIZES.length) h.sizes = [...sizes];
     // Shown through a design's slot: the design around the slot may hide it at sizes the page cannot read.
     const inSlot = around.some((a) => a.placement && a.placement !== h.nodeId);
     if (listed || !known || inSlot || around.some((a) => a.container) || scope.slots?.length || scope.shownIn) h.sizesUnsure = true;
+    // Sizes are given only where they are certain. A heading whose sizes are not is read as shown at every size, as
+    // before sizes were read at all: what hides it may show it more widely than the page can tell, so it is never
+    // read as missing where another title shows, and never counted as the title left at a size.
+    if (!h.sizesUnsure && sizes.length < SIZES.length) h.sizes = [...sizes];
     // Slot content a design shows inside a list renders once per item; a code component's is taken as shown once.
     if (scope.multiple && !scope.codeSlot) h.repeated = true;
     for (const slot of scope.slots ?? []) {

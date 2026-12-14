@@ -1216,11 +1216,18 @@ describe('headings as the generated site renders them', () => {
     delete s.pages[home].nodes[inst.id];
     s.pages[home].nodes[nestInst.id] = nestInst;
     s.pages[home].rootIds[0] = nestInst.id;
-    expect(own(s, home).map((h) => [h.text, h.sizes])).toEqual([
-      ['Inner', ['tablet', 'desktop', 'wide']],
-      ['P', ['phone']]
+    // A heading in a nested component, which its own design may show or hide at any size: read as shown at every size,
+    // as before sizes were read, so the phone's two titles are reported, and neither is offered as the one to change.
+    expect(own(s, home).map((h) => [h.text, h.sizes, h.sizesUnsure ?? false])).toEqual([
+      ['Inner', undefined, true],
+      ['P', ['phone'], false]
     ]);
-    expect(headingWarnings(s)).toEqual([]);
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MULTIPLE_H1']);
+    expect(
+      pageOutline(s, home)
+        .rows.filter((r) => r.fix)
+        .map((r) => r.heading.text)
+    ).toEqual([]);
 
     // A hand-edited design whose detached node lists itself and the title as children still reads, once.
     const looped = projectDef(
@@ -1333,6 +1340,17 @@ describe('headings as the generated site renders them', () => {
     };
     expect(own(s, home)[0].sizesUnsure).toBe(true);
     (s.pages[home].nodes.n_cq as TextNode).styles = { base: { customCss: 'display: inline-block !important;' } };
+    expect(own(s, home)[0].sizesUnsure).toBeUndefined();
+    (s.pages[home].nodes.n_cq as TextNode).styles = {
+      base: { customCss: 'display: none;' },
+      phone: { customCss: 'display: block !bogus;' }
+    };
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    // Hidden on phones, with an arrangement for a narrow query container, which writes a display there that may win.
+    (s.pages[home].nodes.n_cq as TextNode).styles = { phone: { hidden: true }, 'cq-narrow': { layout: 'block' } } as never;
+    expect(own(s, home)[0].sizesUnsure).toBe(true);
+    // The same arrangement with no hide shows nothing the sizes don't.
+    (s.pages[home].nodes.n_cq as TextNode).styles = { 'cq-narrow': { layout: 'block' } } as never;
     expect(own(s, home)[0].sizesUnsure).toBeUndefined();
     s.pages[home].nodes.n_details = { id: 'n_details', kind: 'element', tag: 'details', children: ['n_cq'] } as GraphNode;
     s.pages[home].rootIds[0] = 'n_details';
@@ -1477,7 +1495,7 @@ describe('headings as the generated site renders them', () => {
     s.pages[home].rootIds.push('s_box');
     expect(own(s, home).find((h) => h.text === 'Inside')?.sizes).toEqual(['tablet', 'desktop']);
     // Shown only on phones inside a section hidden on phones: the sizes read here leave it none, but its own styles do
-    // not hide it everywhere, so it stays, at the section's sizes, as not certain.
+    // not hide it everywhere, so it stays, as not certain, read as shown at every size.
     s.pages[home].nodes.n_in = {
       id: 'n_in',
       kind: 'text',
@@ -1485,7 +1503,8 @@ describe('headings as the generated site renders them', () => {
       text: 'Inside',
       styles: { base: { hidden: true }, phone: { hidden: false } }
     } as GraphNode;
-    expect(own(s, home).find((h) => h.text === 'Inside')).toMatchObject({ sizes: ['tablet', 'desktop', 'wide'], sizesUnsure: true });
+    const inside = own(s, home).find((h) => h.text === 'Inside')!;
+    expect([inside.sizes, inside.sizesUnsure]).toEqual([undefined, true]);
   });
 
   it('cannot say a page with custom code has no title, since the code’s headings are unknown', () => {
