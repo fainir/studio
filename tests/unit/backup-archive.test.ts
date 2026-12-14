@@ -801,6 +801,13 @@ describe('the records of every project’s backups', () => {
     await store.forgetFolder('/sites/storefront');
     for (const k of here) expect(await new BackupStore(() => file).get(k)).toBeNull();
     for (const k of kept) expect(await new BackupStore(() => file).get(k)).toEqual(record);
+    // In turn with every other change: one asked for just before it is kept.
+    const other = backupKey('p555', '/sites/other');
+    const adding = store.update(other, () => record);
+    await store.forgetFolder('/sites/storefront-2');
+    await adding;
+    expect(await new BackupStore(() => file).get(other)).toEqual(record);
+    expect(await new BackupStore(() => file).get(kept[0]!)).toBeNull();
     // None there: nothing written.
     const before = statSync(file).mtimeMs;
     await new Promise((r) => setTimeout(r, 20));

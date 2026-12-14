@@ -19,7 +19,6 @@ import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBacku
 import {
   asWritten,
   backupKey,
-  backupKeyFolder,
   clearStaging,
   backupName,
   filesIn,
@@ -231,9 +230,10 @@ export class ProjectBackups {
    * never counts or removes those: they stay in their folder as they are. Throws when the records can't be written.
    */
   async forgetFolder(dir: string): Promise<void> {
-    // A write of the project that was there, landing late, never marks a record this copy sets up.
-    if (this.closed && backupKeyFolder(this.closed.key) === dir) this.closed = null;
-    await this.deps.store.forgetFolder(dir);
+    // Said as the app's own record, never as the folder chosen (an error's code would be read as that folder's).
+    await this.deps.store.forgetFolder(dir).catch((e: unknown) => {
+      throw new Error(`SiteOrigin Studio couldn’t update its record of automatic backups. ${e instanceof Error ? e.message : String(e)}`);
+    });
   }
 
   /** The website was published: as a save, a backup follows once it is due. */

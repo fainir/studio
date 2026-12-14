@@ -657,6 +657,16 @@ describe('automatic backups', () => {
     expect((await t.record())!.pending).toBe(true);
   });
 
+  it('say a record of backups that couldn’t be forgotten for a folder as the app’s own, never the folder’s (#6439)', async () => {
+    const t = setUp();
+    // Can't be read: a folder where the file is.
+    mkdirSync(t.storeFile);
+    const e = await t.backups.forgetFolder(t.project).catch((x: unknown) => x);
+    expect((e as Error).message).toMatch(/^SiteOrigin Studio couldn’t update its record of automatic backups\. ./);
+    // No code a ZIP file's unpacking would read as the chosen folder's (a disk full, a permission missing).
+    expect((e as NodeJS.ErrnoException).code).toBeUndefined();
+  });
+
   it('remove older backups only once the newest one’s folder could be synced', async () => {
     const t = setUp();
     await t.backups.attach(t.session, 'o1');

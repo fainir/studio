@@ -488,7 +488,7 @@ export async function pruneBackups(
 export const backupKey = (projectId: string, dir: string) => `${projectId}\n${dir}`;
 
 /** The project folder a record's key (backupKey) is for. */
-export const backupKeyFolder = (key: string) => key.slice(key.indexOf('\n') + 1);
+const backupKeyFolder = (key: string) => key.slice(key.indexOf('\n') + 1);
 
 /**
  * This computer's records of every project's automatic backups, in one file of the app's own (`project-backups.json`
