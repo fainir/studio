@@ -9,6 +9,7 @@ import { isCalendarDate } from '@shared/dates';
 import { isImageBlock, linkFromTarget, type RichPages } from '@shared/richtext';
 import { CONVERTED_PICTURE_EXTENSIONS } from '@shared/picture-formats';
 import { decodeEntities } from '@shared/html-entities';
+import { addressKey } from '@shared/routes';
 import {
   MAX_POST_GALLERY_PICTURES,
   autop,
@@ -786,7 +787,7 @@ export async function wordpressSource(
             : undefined
           : selected || route === null
             ? undefined
-            : earlierPath(route.toLowerCase());
+            : earlierPath(addressKey(route));
       if (earlier) return entryLink(earlier, t, query, section, newTab, links);
       // A page an earlier import of this site brought, still in the project, by its ID: wherever it is now.
       const earlierPage = p !== null && siteKey && inSite(url) && atHome(url) ? importedPageId(siteKey, p) : undefined;

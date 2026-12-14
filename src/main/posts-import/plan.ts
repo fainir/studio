@@ -619,7 +619,9 @@ export interface ArchiveSeen {
   updatePending?: true;
 }
 
-const lower = (s: string) => s.toLowerCase();
+// Addresses as the engine compares them (addressKey): capitals and two spellings of one accent are one address (#6120),
+// so the review plans only what saving allows.
+const lower = addressKey;
 
 /**
  * An old site's address the imported text still links to, with how many posts (and pages) link to it. `to` is where
@@ -1871,8 +1873,7 @@ export function planPostImport(
     const claims = new Set(
       [...(p.oldPath ? [p.oldPath] : []), ...(p.oldAddresses ?? [])].flatMap((old) => {
         const at = onWebsite(mount, old);
-        // Counted as the engine compares addresses (addressKey): two spellings of one are one claim (#6120).
-        return at && (old === p.oldPath || !unfitAddress(at)) ? [addressKey(at)] : [];
+        return at && (old === p.oldPath || !unfitAddress(at)) ? [lower(at)] : [];
       })
     );
     for (const at of claims) oldClaims.set(at, (oldClaims.get(at) ?? 0) + 1);
@@ -2113,7 +2114,7 @@ export function planPostImport(
                 ? 'another imported post has that address'
                 : pageRoutes.has(lower(from))
                   ? 'an imported page has that address'
-                  : (oldClaims.get(addressKey(from)) ?? 0) > 1 || redirects.has(lower(from))
+                  : (oldClaims.get(lower(from)) ?? 0) > 1 || redirects.has(lower(from))
                     ? 'another imported post had it too'
                     : (archived && underArchiveFolder(route, from, folders)) || archiveRouteOwner(state, from)
                       ? 'it is kept for a collection’s archive pages'
@@ -2158,7 +2159,7 @@ export function planPostImport(
                       ? 'another imported post has that address'
                       : pageRoutes.has(lower(at))
                         ? 'an imported page has that address'
-                        : (oldClaims.get(addressKey(at)) ?? 0) > 1 || redirects.has(lower(at))
+                        : (oldClaims.get(lower(at)) ?? 0) > 1 || redirects.has(lower(at))
                           ? 'another imported post had it too'
                           : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
                             ? 'it is kept for a collection’s archive pages'
@@ -5039,7 +5040,8 @@ export function planOperations(
   for (const p of [...plan.pages, ...plan.posts]) if (p.oldPath) claims.set(lower(p.oldPath), (claims.get(lower(p.oldPath)) ?? 0) + 1);
   const aside = (path: string | undefined, target: AsideTarget) => {
     if (!inFolder || !path || (claims.get(lower(path)) ?? 0) > 1) return;
-    const under = lower(path).startsWith(`${lower(home)}/`) ? path.slice(0, home.length) : '';
+    // Matched in lowercase alone, so the folder's length is the length cut from the path.
+    const under = path.toLowerCase().startsWith(`${home.toLowerCase()}/`) ? path.slice(0, home.length) : '';
     const rest = path.slice(under.length);
     const canBe = (at: string) => !redirectSourceProblem(at) && lower(normalizeOldAddress(at)) === lower(at);
     // In the old site's folder, or at the domain's root, where that folder is part of it.

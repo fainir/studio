@@ -379,11 +379,11 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
   for (const c of Object.values(state.collections ?? {}))
     for (const e of Object.values(c?.entries ?? {})) {
       const route = e?.draft === false && typeof e.slug === 'string' ? entryRoute(c, e) : undefined;
-      if (route !== undefined) out.set(route.toLowerCase(), { entryId: e.id, old: false });
+      if (route !== undefined) out.set(addressKey(route), { entryId: e.id, old: false });
     }
   // With the addresses an export delivered for an entry that has left them since, which the site keeps working (#1888).
   for (const r of [...keptAddresses(state), ...keptPublishedAddresses(state)])
-    if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
+    if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(addressKey(r.from), { entryId: r.entryId, old: true });
   return out;
 }
 
@@ -436,7 +436,7 @@ function keepsAddress(
     held.entryId === entryId &&
     !keptAddresses(state).some((r) => typeof r?.from === 'string' && r.from.toLowerCase() === from.toLowerCase());
   if (held && !delivered) return false;
-  return atStart ? atStart.get(from.toLowerCase())?.entryId === entryId : published;
+  return atStart ? atStart.get(addressKey(from))?.entryId === entryId : published;
 }
 
 /**
@@ -2566,7 +2566,7 @@ export function entryRemove(
   // The address it answers at now, when that was an old address of its own as the batch began (taken back during it):
   // visitors' bookmarks to it go on to the replacement like the old addresses it still keeps.
   const current = entryRoute(c, entry);
-  const start = current !== undefined ? atStart?.get(current.toLowerCase()) : undefined;
+  const start = current !== undefined ? atStart?.get(addressKey(current)) : undefined;
   const reclaimed = start?.entryId === entry.id && start.old;
   const handed = keptAddresses(state)
     .filter((r) => r?.entryId === entry.id && typeof r.from === 'string')
@@ -2641,7 +2641,7 @@ export function entryRemove(
     // Nothing else of the batch reaches it through this ID, even created again; a replacement entry keeps what it
     // was handed as its own for the rest of the batch.
     for (const [key, a] of [...atStart]) if (a.entryId === entry.id) atStart.delete(key);
-    if (heir && 'entryId' in heir) for (const from of handed) atStart.set(from.toLowerCase(), { entryId: heir.entryId, old: true });
+    if (heir && 'entryId' in heir) for (const from of handed) atStart.set(addressKey(from), { entryId: heir.entryId, old: true });
   }
   return { collectionId: c.settings.id, entryId: entry.id, referencesRepointed: uses.length + refs.length };
 }

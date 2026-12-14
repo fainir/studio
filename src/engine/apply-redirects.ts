@@ -462,7 +462,7 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   if (!same) dropAddress(state, was.from, recorded);
   // For the rest of the batch it is an old address of the entry it now sends visitors to, or of none.
   if (target.entryId === undefined) forgetEntryAddress(entriesAtStart, was.from);
-  else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
+  else entriesAtStart?.set(addressKey(was.from), { entryId: target.entryId, old: true });
   refuseRedirectLoop(state, was.from);
   refuseAuthorAliasLoop(state, was.from, target.to);
   return { from: was.from, ...target, ...temporary };
@@ -470,7 +470,7 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
 
 /** An address the batch began with as an old address of an entry's, forgotten as one: it keeps nothing for it later. */
 function forgetEntryAddress(entriesAtStart: Map<string, EntryAddress> | undefined, address: string) {
-  const key = address.toLowerCase();
+  const key = addressKey(address);
   if (entriesAtStart?.get(key)?.old) entriesAtStart.delete(key);
 }
 
