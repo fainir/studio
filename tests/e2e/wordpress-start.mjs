@@ -79,10 +79,10 @@ assert.ok(!Object.values(kept.state.collections.posts?.entries ?? {}).some((e) =
 
 step('a second project from the same export imports its posts and pages');
 await win.evaluate(() => window.builder.projects.close());
-await startFrom(wxr, 'Riverside Bakery');
+await startFrom(wxr, 'Riverside Breads');
 await review.waitFor({ timeout: 60000 });
 const dir = (await snapshot()).dir;
-assert.match(dir, /riverside-bakery$/);
+assert.match(dir, /riverside-breads$/);
 // The tagline and language the export gives are ticked in a project just made from it, over the design's own (#5966).
 const settings = review.getByRole('group', { name: 'The old site’s settings' });
 assert.ok(await settings.getByRole('checkbox', { name: 'Tagline: “Bread and cakes”' }).isChecked(), 'the old tagline is ticked');
@@ -107,7 +107,7 @@ await eventually(async () => {
   assert.ok(titles.includes('About us'), `the export’s page is a page of the site: ${titles}`);
   assert.deepEqual(
     [s.site.name, s.site.description, s.site.language],
-    ['Riverside Bakery', 'Bread and cakes', 'en-US'],
+    ['Riverside Breads', 'Bread and cakes', 'en-US'],
     'the site has the name given it, and the export’s tagline and language'
   );
 });

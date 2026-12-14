@@ -1788,6 +1788,7 @@ export class PostsImport {
             message: `The posts were not imported: ${(r.error?.message ?? 'they could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}`
           };
         }
+        this.peers.lifecycle.wordpressStartImported();
         // Whether the blog's link joined the header menu, when one was asked for.
         const made = r.results?.[operations.findIndex((o) => o.type === 'collection.create')];
         const joined = chosen.header ? undefined : made?.addedToNavigation;

@@ -130,7 +130,8 @@ export interface WordPressSite {
   name: string;
   /** Its language (`en-US`); empty when the source doesn't say. */
   language: string;
-  /** Its tagline (`blogdescription`), as an export's channel describes the site; a database keeps it among `options`. */
+  /** Its tagline (`blogdescription`), as an export's channel describes the site, empty when it has
+   *  none; a database keeps it among `options`. */
   description?: string;
   /** What the review says of how the export's text was read, when some of its letters may have come out wrong (#5582). */
   readNote?: string;

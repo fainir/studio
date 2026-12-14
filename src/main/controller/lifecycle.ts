@@ -1091,7 +1091,7 @@ export class ProjectLifecycle {
 
   /**
    * The tagline and language the starter gave the project last made from a WordPress site (`source`) on Welcome (#5966),
-   * while that opening is the one open. Unlike wordpressMade, for one made in the author's own empty folder too.
+   * until something is first imported into that opening (wordpressStartImported). Unlike wordpressMade, for one made in the author's own empty folder too.
    */
   private wordpressStarter: { opening: string; source: string; description?: string; language?: string } | null = null;
 
@@ -1108,6 +1108,11 @@ export class ProjectLifecycle {
       ...(site.description === made.description ? (['tagline'] as const) : []),
       ...(site.language === made.language ? (['language'] as const) : [])
     ];
+  }
+
+  /** An import into the open project went through: what it left of its starter's settings is the author's choice (#5966). */
+  wordpressStartImported(): void {
+    this.wordpressStarter = null;
   }
 
   /**

@@ -1051,8 +1051,8 @@ export async function wordpressSource(
   // The site's icon and its theme's logo (#3705), after every post's and page's pictures, so theirs keep their keys.
   const settings: SourceSettings | undefined = options
     ? { ...(siteName ? { name: siteName } : {}), ...(tagline ? { tagline } : {}), ...(language ? { language } : {}), front }
-    : withPages && (tagline || language)
-      ? { offered: true, ...(tagline ? { tagline } : {}), ...(language ? { language } : {}) }
+    : withPages && (site.description !== undefined || language)
+      ? { offered: true, ...(site.description !== undefined ? { tagline } : {}), ...(language ? { language } : {}) }
       : undefined;
   const lostPictures: string[] = [];
   for (const [option, setting, said] of [
@@ -1190,7 +1190,7 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}),
     name: site.name,
     language: site.language,
-    ...(site.description ? { description: site.description } : {}),
+    ...(site.description !== undefined ? { description: site.description } : {}),
     ...(site.readNote ? { readNote: site.readNote } : {}),
     terms: site.terms
       .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))

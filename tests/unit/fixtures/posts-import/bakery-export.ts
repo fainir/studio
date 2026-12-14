@@ -3,6 +3,7 @@ const item = (id: number, type: string, title: string, path: string, text: strin
 <title>${title}</title>
 <link>https://pain.example${path}</link>
 <description>La description d’un article, jamais celle du site.</description>
+<language>de-DE</language>
 <content:encoded><![CDATA[<p>${text}</p>]]></content:encoded>
 <wp:post_id>${id}</wp:post_id>
 <wp:post_date>2024-03-0${id} 10:00:00</wp:post_date>

@@ -343,14 +343,15 @@ describe('the tagline and language of the export a project was made from (#5966)
   const ticked = (p: PostImportPreview) => p.settings?.map((x) => [x.key, x.chosen]);
 
   it('come with its posts and pages into the new project, which keeps its name, and go again with one undo', async () => {
-    const { c, key, review, site } = await started();
+    const { c, file, key, review, site } = await started();
     const before = site();
     const p = await review();
     expect(p.settings).toEqual([
       { key: 'tagline', value: TAGLINE, now: before.description, chosen: true },
       { key: 'language', value: 'fr-FR', now: before.language ?? '', chosen: true }
     ]);
-    // Replace Home reads the review again, with what is ticked.
+    // Replace Home reads the review again, with what is ticked, from the site kept rather than the export.
+    writeFileSync(file, bakeryExport({ description: 'Autre chose.', language: 'de-DE' }));
     const again = await c.refreshPostImport(p.id, key, ['post'], undefined, 'replace', [], undefined, {
       settings: ['tagline', 'language']
     });
@@ -374,6 +375,24 @@ describe('the tagline and language of the export a project was made from (#5966)
     expect(ticked(await review())).toEqual([
       ['tagline', false],
       ['language', true]
+    ]);
+  });
+
+  it('are the author’s to keep: one left out stays so, and an import of the same export after it ticks neither', async () => {
+    const { c, key, review, site } = await started();
+    const before = site();
+    const p = await review();
+    const again = await c.refreshPostImport(p.id, key, ['post'], undefined, false, [], undefined, { settings: ['language'] });
+    if (!again.ok) throw new Error(again.message);
+    expect(ticked(again.preview)).toEqual([
+      ['tagline', false],
+      ['language', true]
+    ]);
+    expect((await c.commitPostImport(again.preview.id, key, false)).ok).toBe(true);
+    expect(site()).toEqual({ ...before, language: 'fr-FR' });
+    expect((await review()).settings).toEqual([
+      expect.objectContaining({ key: 'tagline', now: before.description, chosen: false }),
+      expect.objectContaining({ key: 'language', same: true, chosen: false })
     ]);
   });
 

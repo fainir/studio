@@ -3326,6 +3326,16 @@ const SETTING_LABELS: Record<PostImportSettingKey, string> = {
   logo: 'Logo'
 };
 
+/** Why the site can't take `description`, as the engine says it (a footer's tagline that shows it may hold less); null when it can. */
+function descriptionProblem(state: ProjectState, description: string): string | null {
+  try {
+    applyOperations(state, [{ type: 'site.update', description }]);
+    return null;
+  } catch (e) {
+    return (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '');
+  }
+}
+
 /**
  * The old site's settings `settings` beside the project's (#3705), each chosen as `chosen` says (absent: those that
  * change something and can, an export's only where the project's own is still its starter's, `starting`, #5966). A picture found is used (`used`); one not found is named in `missing`, which can offer to
@@ -3358,7 +3368,13 @@ function planSettings(
     text('name', clipAtWord(settings.name, TEXT_LIMITS.siteName).text, site.name);
   }
   if (settings.tagline) {
-    text('tagline', clipAtWord(settings.tagline, TEXT_LIMITS.siteDescription).text, site.description ?? '');
+    const value = clipAtWord(settings.tagline, TEXT_LIMITS.siteDescription).text;
+    const now = site.description ?? '';
+    text('tagline', value, now, value === now ? null : descriptionProblem(state, value));
+  } else if (settings.tagline === '' && site.description && starting.includes('tagline')) {
+    // A site with no tagline (#5966) has nothing to offer an established one, but the starter's sample description is
+    // none of a new project's.
+    text('tagline', '', site.description);
   }
   if (settings.language) {
     // As the project spells it when it is the same: `en-us` is `en-US`.

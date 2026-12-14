@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
+import { taglinePlacements } from '@shared/site-name';
 import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { checkPlan, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
@@ -38,7 +39,10 @@ describe('the tagline and language of a WordPress export (#5966)', () => {
     expect(await written('Pain &amp; caf&#233;\n  du Cap')).toBe('Pain & café du Cap');
     expect(await written('<![CDATA[Pain &amp; café]]>')).toBe('Pain & café');
     // An export that gives neither offers neither, though its post has a description of its own.
-    expect((await read(bakeryExport({ description: ' ', language: '' }))).settings).toBeUndefined();
+    // Each comes without the other, and a blank tagline says the site has none.
+    expect((await read(bakeryExport({ language: '' }))).settings).toEqual({ offered: true, tagline: TAGLINE });
+    expect((await read(bakeryExport({ description: null }))).settings).toEqual({ offered: true, language: 'fr-FR' });
+    expect((await read(bakeryExport({ description: ' ' }))).settings).toEqual({ offered: true, tagline: '', language: 'fr-FR' });
     expect((await read(bakeryExport({ description: null, language: null }))).settings).toBeUndefined();
     // Into one collection, the site's settings are not what is being imported.
     expect((await read(bakeryExport(), false)).settings).toBeUndefined();
@@ -81,6 +85,36 @@ describe('the tagline and language of a WordPress export (#5966)', () => {
     ]);
     checkPlan(starter(), plan);
     expect(plan.problems).toEqual([]);
+    const { site } = applyOperations(starter(), planOperations(plan, new Map())).state;
+    expect([site.description, site.language]).toEqual([TAGLINE, starter().site.language]);
+  });
+
+  it('clears a new project’s sample description when the old site has no tagline, and offers an established one nothing', async () => {
+    const state = starter();
+    const source = await read(bakeryExport({ description: '', language: null }));
+    const plan = planPostImport(state, structuredClone(source), '2026-12-14', { starting: STARTING });
+    expect(plan.settings).toEqual([{ key: 'tagline', value: '', now: state.site.description, chosen: true }]);
+    expect(applyOperations(state, planOperations(plan, new Map())).state.site.description).toBe('');
+    expect(planPostImport(state, structuredClone(source), '2026-12-14').settings).toEqual([]);
+  });
+
+  it('says why a footer that shows the description can’t hold the tagline, and brings the rest without it', async () => {
+    const state = starter();
+    const [footer] = taglinePlacements(state);
+    footer.node.props.tagline = state.site.description!;
+    (footer.def.properties.tagline as { maxLength?: number }).maxLength = TAGLINE.length - 1;
+    const plan = planPostImport(state, await read(), '2026-12-14', { starting: STARTING });
+    expect(plan.settings).toEqual([
+      expect.objectContaining({
+        key: 'tagline',
+        chosen: false,
+        problem: expect.stringContaining('The footer’s tagline shows the site’s description')
+      }),
+      expect.objectContaining({ key: 'language', chosen: true })
+    ]);
+    checkPlan(state, plan);
+    expect(plan.problems).toEqual([]);
+    expect(planOperations(plan, new Map()).filter((o) => o.type === 'site.update')).toEqual([{ type: 'site.update', language: 'fr-FR' }]);
   });
 
   it('still says an export has nothing to import, unless its settings are chosen on their own', async () => {
@@ -105,7 +139,7 @@ describe('the tagline and language of a WordPress export (#5966)', () => {
     const feed = files.get('static/rss.xml');
     expect(feed).toContain('<language>fr-FR</language>');
     expect(feed).toContain(`<description>${TAGLINE}</description>`);
-    expect(files.get('src/routes/+page.svelte')).toContain(TAGLINE);
+    expect(files.get('src/routes/+page.svelte')).toContain(`<meta name="description" content={${JSON.stringify(TAGLINE)}} />`);
     expect([...files].filter(([, text]) => typeof text === 'string' && text.includes('interior design studio')).map(([f]) => f)).toEqual(
       []
     );

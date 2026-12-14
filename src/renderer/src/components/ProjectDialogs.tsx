@@ -1870,8 +1870,8 @@ function NewProjectForm({
         <p className="np-wordpress" data-testid="new-project-wordpress">
           <Import aria-hidden="true" />
           <span>
-            Starts from <b>{wordpress.file}</b>. Once the project is made, its posts, pages and site settings are shown for review before
-            anything is imported.
+            Starts from <b>{wordpress.file}</b>. Once the project is made, its posts and pages, and any site settings it gives, are shown
+            for review before anything is imported.
           </span>
         </p>
       )}

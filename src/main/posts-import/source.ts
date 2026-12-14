@@ -424,7 +424,7 @@ export interface SourceSettings {
   offered?: true;
   /** Its name (`blogname`). */
   name?: string;
-  /** Its tagline (`blogdescription`). */
+  /** Its tagline (`blogdescription`); empty when an export says the site has none, as a new WordPress site hasn't. */
   tagline?: string;
   /** Its language (`WPLANG`), as a code (`de-DE`). */
   language?: string;

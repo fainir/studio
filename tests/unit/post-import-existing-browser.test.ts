@@ -807,6 +807,18 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 5966: says a blank tagline clears the project’s, and that nothing is chosen when neither settings nor content are', async () => {
+    const review = (chosen: boolean): PostImportPreview =>
+      preview([], { settings: [{ key: 'tagline', value: '', now: 'A calm studio.', chosen }], content: false, update: undefined });
+    await open(review(true), 'post-import-settings');
+    expect(await page.getByRole('checkbox', { name: 'Tagline: none' }).isChecked()).toBe(true);
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import site settings');
+    await open(review(false), 'post-import-settings');
+    expect(await page.getByRole('heading', { name: 'Nothing is chosen to import' }).count()).toBe(1);
+    expect(await page.getByText('Choose a setting, or the posts and pages, to import.').count()).toBe(1);
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
+  });
+
   it('issue 3705: lists the old site’s settings beside the project’s, keeps each choice through a read again, and imports them alone', async () => {
     const rows = (tagline: boolean): PostImportSetting[] => [
       { key: 'name', value: 'Riverside & Co', now: 'Test Studio', chosen: true },

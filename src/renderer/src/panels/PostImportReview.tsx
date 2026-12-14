@@ -242,14 +242,15 @@ const settingsSaid = (labels: string[]) => {
 };
 const isPicture = (key: PostImportSettingKey) => key === 'icon' || key === 'logo';
 /** A setting's value as the review shows it: text in quotes, a language or a picture's file as it is. */
-const settingShown = (key: PostImportSettingKey, value: string) => (key === 'name' || key === 'tagline' ? `“${value}”` : value);
+const settingShown = (key: PostImportSettingKey, value: string) =>
+  !value ? 'none' : key === 'name' || key === 'tagline' ? `“${value}”` : value;
 
 /** What a setting's choice says of it, beside its box: what the project has now, or why it can't come as it is. */
 function settingNote(x: PostImportSetting, offered: boolean): string {
   if (x.same) return 'The project has this already.';
   if (x.problem && isPicture(x.key)) return `It was not found: ${x.problem}.${offered ? ' Download it below to bring it.' : ''}`;
   if (x.problem) return `It can’t come: ${x.problem}`;
-  const now = x.now ? settingShown(x.key, x.now) : 'none';
+  const now = settingShown(x.key, x.now);
   return `${x.key === 'icon' ? 'It becomes the favicon. ' : x.key === 'logo' ? 'It becomes the publisher’s logo. ' : ''}Now: ${now}${/[.!?]”$/.test(now) ? '' : '.'}`;
 }
 
@@ -1584,7 +1585,9 @@ export function PostImportReviewModal({
               data-testid="post-import-content"
             />,
             'Its posts and pages',
-            preview.content !== false ? 'They come in with the settings chosen.' : 'Only the settings chosen come in.',
+            preview.content !== false
+              ? 'They come in with the settings chosen.'
+              : `Only the settings${headerMenu || footerMenu ? ' and menus' : ''} chosen come in.`,
             `post-import-setting-${preview.id}-content`
           )}
         </span>
@@ -2005,17 +2008,19 @@ export function PostImportReviewModal({
       title={
         blocked
           ? `These ${withPosts && preview.pages.length ? 'posts and pages' : withPosts || !preview.pages.length ? 'posts' : 'pages'} can’t be imported`
-          : nothing
-            ? !withPosts
-              ? pagesHere.length === 1
-                ? 'This page is already in the project'
-                : 'These pages are already in the project'
-              : pagesHere.length
-                ? 'These posts and pages are already in the project'
-                : already.length === 1
-                  ? 'This post is already in the project'
-                  : 'These posts are already in the project'
-            : confirmLabel
+          : nothing && preview.content === false
+            ? 'Nothing is chosen to import'
+            : nothing
+              ? !withPosts
+                ? pagesHere.length === 1
+                  ? 'This page is already in the project'
+                  : 'These pages are already in the project'
+                : pagesHere.length
+                  ? 'These posts and pages are already in the project'
+                  : already.length === 1
+                    ? 'This post is already in the project'
+                    : 'These posts are already in the project'
+              : confirmLabel
       }
       icon={blocked ? <TriangleAlert className="import-review-icon-blocked" /> : <FileDown />}
       onClose={cancel}
@@ -2365,6 +2370,8 @@ export function PostImportReviewModal({
           <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span>
         ) : blocked ? (
           'Nothing has been imported.'
+        ) : nothing && preview.content === false ? (
+          'Choose a setting, or the posts and pages, to import.'
         ) : nothing ? (
           `Nothing new to import. ${offersTypes && preview.postTypes!.some((t) => !t.chosen && t.count) ? 'Tick another post type, or choose' : 'Choose'} to update what is already here to bring in its changes.`
         ) : (
