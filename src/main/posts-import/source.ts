@@ -73,6 +73,12 @@ export interface SourceTaxonomy {
    * here, which the review says, since the old site may never have served them. A private one is never a SourceTaxonomy.
    */
   unsure?: string;
+  /**
+   * The Dates grouping (#6288): the old site's date archives the posts and pages link to, each a term filed on the posts
+   * of its day, month or year, by its date (`2026-03-01`, `2018-01`, `2024`), at the address `paths` gives it under
+   * `folder`, which is "" for the installation itself. Never one of the site's own taxonomies.
+   */
+  dates?: true;
 }
 
 /**
@@ -156,6 +162,11 @@ export interface SourcePost {
   slug: string;
   /** YYYY-MM-DD, or null when the source has no date the import can read. */
   date: string | null;
+  /**
+   * A WordPress item of a custom type (`portfolio`, #2132) rather than an ordinary post, by its type: WordPress's date
+   * archives (#6288) list ordinary posts alone.
+   */
+  postType?: string;
   /**
    * The language a WordPress translation plugin (Polylang) files it under (#6173), as a code (`fr-FR`): an entry is in
    * its collection's language, so the plan says when that isn't this one.
@@ -554,6 +565,11 @@ export interface WordPressFolders {
   category: string | null;
   tag: string | null;
   author: string | null;
+  /**
+   * The folder its date archives are in (#6288, dateArchiveFolder): "" for the installation itself (`/2026/03/01/`), and
+   * null for addresses the import doesn't read. Absent: the installation itself, as WordPress's own are.
+   */
+  date?: string | null;
 }
 
 export interface ParsedSource {
