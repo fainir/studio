@@ -282,9 +282,17 @@ function folderList(route: string, folders: readonly string[]): string {
 
 /**
  * Refuses archive `folders` under collection `collectionId`'s address `route` that already hold a page, an old address
- * or another collection or its pages, saying `then` for what to do about it.
+ * or another collection or its pages, saying `then` for what to do about it. A term's old address the collection keeps
+ * (a renamed term's, #5734) is its own in folders it has (`termAliases`), never in one a new grouping takes.
  */
-function refuseFolderClash(state: ProjectState, route: string, collectionId: string, folders: readonly string[], then: string) {
+function refuseFolderClash(
+  state: ProjectState,
+  route: string,
+  collectionId: string,
+  folders: readonly string[],
+  then: string,
+  termAliases = true
+) {
   if (!folders.length) return;
   const key = route.toLowerCase();
   const mine = (o: RouteOwner) =>
@@ -294,7 +302,7 @@ function refuseFolderClash(state: ProjectState, route: string, collectionId: str
       o.archiveOf === collectionId &&
       (archivePathTail(route, o.route, folders) === null ||
         authorArchiveTail(route, o.route) !== null ||
-        isTermArchiveAddress(route, o.route, folders)));
+        (termAliases && isTermArchiveAddress(route, o.route, folders))));
   // Another collection may not sit at an archive folder itself either: its entries would be in it.
   const inFolder = (o: RouteOwner) =>
     underArchiveFolder(route, o.route, folders) ||
@@ -1516,7 +1524,7 @@ export function collectionUpdate(
       const added = archiveFolders({ taxonomies }).filter((f) => !had.has(f));
       // Old addresses of its own archive pages there (kept when it moved away and the grouping went) are taken back.
       if (added.length) releaseArchiveAddresses(state, c.settings.id, c.settings.route, archiveFolders({ taxonomies }), added);
-      refuseFolderClash(state, c.settings.route, c.settings.id, added, 'Choose another ID for the grouping, or move that first.');
+      refuseFolderClash(state, c.settings.route, c.settings.id, added, 'Choose another ID for the grouping, or move that first.', false);
     }
     // Read against the groupings it will have: a default's text may link to a term this very change adds (#2278).
     const had = c.settings.taxonomies;
