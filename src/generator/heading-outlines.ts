@@ -214,7 +214,7 @@ const opaqueCss = (css: unknown) =>
   typeof css === 'string' && /(?:^|[;{\s])(?:display|(?:content-)?visibility)\s*:/i.test(css);
 
 /** Whether styles hide an element at some size, or could: any visibility setting, or custom CSS that hides it. */
-const mayHide = (styles: unknown) =>
+export const mayHide = (styles: unknown) =>
   !!styles &&
   typeof styles === 'object' &&
   Object.values(styles).some((st) => {
@@ -227,7 +227,7 @@ const mayHide = (styles: unknown) =>
  * Whether styles may hide an element where the page's screen sizes cannot tell: in a width range of the query container
  * around it or an interactive state, or through custom CSS whose effect cannot be read.
  */
-const unreadHide = (...all: unknown[]): boolean => {
+export const unreadHide = (...all: unknown[]): boolean => {
   const records = all
     .flatMap((styles) => (styles && typeof styles === 'object' ? Object.entries(styles) : []))
     .filter((e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object');

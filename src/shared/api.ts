@@ -535,6 +535,8 @@ export interface Diagnostic {
   assetId?: string;
   /** For links a redesign left going to a page of the earlier site: that page (see the engine's Diagnostic). */
   formerPageId?: string;
+  /** For a link to a section hidden where the link shows: the element that hides the section (see the engine's Diagnostic). */
+  related?: { owner: { kind: string; id: string }; nodeId: string };
   /** The severity its check reported, when the project's Project health rules show it as another (shared/health-rules.ts). */
   ruled?: 'warning' | 'info';
 }

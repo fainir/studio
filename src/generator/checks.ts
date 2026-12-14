@@ -72,7 +72,7 @@ import { instantMs, isCalendarDate, scheduledMoment } from '@shared/dates';
 import type { Diagnostic, ExportNote } from '@shared/api';
 import { pageAlternates } from './route-languages';
 import { hasFeedEntries } from '@shared/rss-files';
-import { collectionLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { contentFieldsHolding, type ContentField } from '@engine/content-field';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
@@ -104,7 +104,7 @@ import { isScheduleSection, scheduleSection } from './schedule-section';
 import { COMPARE_PLANS, comparePlanValue } from './compare-plans';
 import { shippedButtonsOutline, shippedOutline } from './shipped-outlines';
 import { labelKeyFor } from '@shared/component-props';
-import { SIZES, showsAt, hiddenEverywhere } from './heading-outlines';
+import { SIZES, showsAt, hiddenEverywhere, mayHide, unreadHide } from './heading-outlines';
 export {
   SIZES as HEADING_SIZES,
   headingOutline,
@@ -4520,6 +4520,162 @@ export function pageTrees(state: ProjectState, page: PageDoc): Array<{ owner: Ow
   return [...shell('header'), { owner: { kind: 'page', id: page.id }, tree: page }, ...shell('footer')];
 }
 
+/** A node a walk went down through: the node, its scope, and the definition it belongs to (none for the tree's own). */
+interface WalkStep {
+  n: GraphNode;
+  scope: Scope;
+  def: ComponentDefinition | undefined;
+}
+
+const NO_SIZES: ReadonlySet<Size> = new Set();
+const ALL_SIZES: ReadonlySet<Size> = new Set(SIZES);
+
+const PLAIN_DISPLAY = /(^|[;{\s])display\s*:\s*(?:inline-)?(?:block|flex|grid)\s*(?=;|$)/gi;
+/** Whether styles may hide an element in a way unreadHide can't settle, a plain display that shows it aside (a button's `inline-flex`). */
+function mayHideUnread(...layers: Array<Array<ResponsiveStyles | undefined>>): boolean {
+  const all = layers.flat();
+  // Beside a visibility setting any display counts: which of the two wins is the stylesheet's to say.
+  if (all.some((rs) => Object.values(rs ?? {}).some((st) => (st as { hidden?: unknown } | undefined)?.hidden !== undefined)))
+    return unreadHide(...all);
+  return unreadHide(
+    ...all.map((rs) =>
+      Object.fromEntries(
+        Object.entries(rs ?? {}).map(([scope, st]) => {
+          const css = (st as { customCss?: unknown } | undefined)?.customCss;
+          return [scope, typeof css === 'string' ? { ...st, customCss: css.replace(PLAIN_DISPLAY, '$1') } : st];
+        })
+      )
+    )
+  );
+}
+
+/**
+ * The sizes at which a node hides itself and all it holds. Where that can't be told (an option its design binds to a
+ * value, a rule for a container's width, custom CSS), `doubt` decides: with it the node counts as hidden, as a link
+ * must be surely shown to be worth a warning, and without it as shown, as a section must be surely hidden.
+ */
+function stepHides({ n, scope, def }: WalkStep, doubt: boolean): ReadonlySet<Size> {
+  // A list and a slot have no element of their own: what they show is in the one around them.
+  if (n.kind === 'repeat' || n.kind === 'slot') return NO_SIZES;
+  const inst = scope.instance;
+  const itemId = typeof scope.item?.id === 'string' ? scope.item.id : undefined;
+  const part = def && Object.entries(def.parts).find(([, p]) => p.nodeId === n.id)?.[0];
+  const chosen = def ? (scope.chosen ?? inst?.variants) : undefined;
+  const placed = [n.styles, n.kind === 'instance' ? n.overrides?.root : undefined];
+  const own = def && part && inst ? [inst.overrides?.[part], itemId ? itemStylesOf(def, inst, part, itemId) : undefined] : [];
+  const selected = def ? selectedVariantStyles(def, chosen, n.id) : [];
+  // An option bound to a value the walk doesn't follow: any of its axis's options may be the one chosen.
+  const bound =
+    !!def &&
+    Object.entries(selectedVariants(def, chosen)).some(
+      ([axis, v]) => typeof v !== 'string' && Object.values(def.variantAxes?.[axis]?.options ?? {}).some((o) => mayHide(o?.styles?.[n.id]))
+    );
+  if (bound) return doubt ? ALL_SIZES : NO_SIZES;
+  const hides = hiddenSizes([...placed, ...selected, ...own]);
+  return doubt && mayHideUnread(placed, selected, own) ? ALL_SIZES : hides;
+}
+
+const union = (a: ReadonlySet<Size>, b: ReadonlySet<Size>): ReadonlySet<Size> => (b.size ? new Set([...a, ...b]) : a);
+
+/** The sizes at which a placement hides, or may hide, one of a code component's parts (all but its root), for `itemId` too. */
+function codePartsHide(
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  parts: readonly string[] = Object.keys(def.parts ?? {}),
+  itemId?: string
+): ReadonlySet<Size> {
+  let out = NO_SIZES;
+  for (const part of parts) {
+    if (part === 'root') continue;
+    const layers = [inst.overrides?.[part], itemId ? itemStylesOf(def, inst, part, itemId) : undefined];
+    if (mayHideUnread(layers)) return ALL_SIZES;
+    out = union(out, hiddenSizes(layers));
+  }
+  return out;
+}
+
+/**
+ * The sizes at which what a walk reached through `path` is hidden (see stepHides for `doubt`). What a code component's
+ * slots hold sits inside some of its parts, which only its markup says, so in doubt any of them may hide it.
+ */
+const pathHides = (state: ProjectState, path: readonly WalkStep[], doubt: boolean): ReadonlySet<Size> =>
+  path.reduce((out, step) => {
+    const { n } = step;
+    const def =
+      doubt && n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+    const hides = union(out, stepHides(step, doubt));
+    return n.kind === 'instance' && def?.kind === 'code' ? union(hides, codePartsHide(def, n)) : hides;
+  }, NO_SIZES);
+
+/**
+ * The sizes at which a link a code component renders is hidden, or may be: by what is around the placement (`path`,
+ * the placement last), and by the part that shows the link with the parts around it. Where its markup doesn't say which
+ * part that is (a list's links, links in text), any part that hides may be the one.
+ */
+function codeLinkHides(
+  state: ProjectState,
+  path: readonly WalkStep[],
+  def: ComponentDefinition,
+  inst: InstanceNode,
+  prop: string | undefined,
+  itemId: string | undefined
+): ReadonlySet<Size> {
+  const around = union(pathHides(state, path.slice(0, -1), true), stepHides(path[path.length - 1], true));
+  const showing = prop === undefined ? [] : Object.keys(def.parts ?? {}).filter((p) => codePartLinkProps(def, p).includes(prop));
+  return union(
+    around,
+    showing.length ? codePartsHide(def, inst, withEnclosingParts(def, showing)) : codePartsHide(def, inst, undefined, itemId)
+  );
+}
+
+/** Where an ID of a tree is hidden: the sizes every element with it is surely hidden at, and the element to show for it. */
+interface TargetHiding {
+  sizes: ReadonlySet<Size>;
+  /** The tree's own element that hides it, else the one that holds it. */
+  nodeId: string;
+}
+
+/**
+ * Every ID a tree renders, with the sizes it is surely hidden at. One in a panel its component's state hides, and one
+ * shown again through another slot, count as shown: their own styles alone don't say when a visitor can reach them.
+ */
+function targetHidings(state: ProjectState, tree: NodeTree): Map<string, TargetHiding> {
+  interface Use extends TargetHiding {
+    id: string;
+  }
+  const uses: Use[] = [];
+  const path: WalkStep[] = [];
+  const bySlot = new Map<string, Use[]>();
+  const add = (id: string, reportId: string) => {
+    const scope = path[path.length - 1]?.scope;
+    const sizes = scope?.keptHidden ? NO_SIZES : pathHides(state, path, false);
+    const by = sizes.size ? path.findLast((s) => !s.def && stepHides(s, false).size) : undefined;
+    const use: Use = { id, sizes, nodeId: by?.n.id ?? reportId };
+    uses.push(use);
+    for (const slot of scope?.slots ?? []) bySlot.set(slot, [...(bySlot.get(slot) ?? []), use]);
+  };
+  walkRendered(state, tree, {
+    kept: true,
+    node: (n, scope, _reportId, _inDef, def) => void path.push({ n, scope, def }),
+    done: () => void path.pop(),
+    id: add,
+    code: (def, _props, reportId) => literalIds(def).forEach((id) => add(id, reportId)),
+    again: (slot) => {
+      for (const use of bySlot.get(slot) ?? []) use.sizes = NO_SIZES;
+    }
+  });
+  const out = new Map<string, TargetHiding>();
+  for (const { id, sizes, nodeId } of uses) {
+    const had = out.get(id);
+    out.set(id, had ? { ...had, sizes: new Set([...had.sizes].filter((z) => sizes.has(z))) } : { sizes, nodeId });
+  }
+  return out;
+}
+
+/** The section ID a link jumps to, on its own page or another; empty for a link to anywhere else. */
+const linkFragment = (link: LinkValue): string =>
+  link.type === 'anchor' ? (link.target ?? '').replace(/^#/, '') : link.type === 'page' ? (link.anchor ?? '') : '';
+
 /** A link that renders, with what a person would call it. */
 interface RenderedLink {
   link: LinkValue;
@@ -4535,6 +4691,8 @@ interface RenderedLink {
   unnamed?: boolean;
   /** In a cell of a table its component shows in full, named by the cell's own words. */
   inTable?: boolean;
+  /** For a link to a section: the sizes it is hidden at, or may be. Absent when it surely shows at every size. */
+  hiddenAt?: ReadonlySet<Size>;
 }
 
 const isLinkValue = (v: unknown): v is LinkValue =>
@@ -4653,11 +4811,29 @@ function codeLinks(
 function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, kept = false): RenderedLink[] {
   const out: RenderedLink[] = [];
   const hidden = (scope: Scope) => (scope.keptHidden ? { hidden: true } : {});
+  // The nodes on the way down, whose styles decide the sizes a link shows at.
+  const path: WalkStep[] = [];
+  const bySlot = new Map<string, RenderedLink[]>();
+  /** Adds the sizes the links from `from` on are hidden at, now the walk is where they are. */
+  const sized = (from: number, scope: Scope, hides: (l: RenderedLink) => ReadonlySet<Size> = () => pathHides(state, path, true)) => {
+    for (const l of out.slice(from)) {
+      if (!linkFragment(l.link)) continue;
+      const at = hides(l);
+      if (at.size) l.hiddenAt = at;
+      for (const slot of scope.slots ?? []) bySlot.set(slot, [...(bySlot.get(slot) ?? []), l]);
+    }
+  };
   const at = (n: GraphNode, scope: Scope) => `${scope.trail ?? ''}:${n.id}:${String(scope.item?.id ?? '')}`;
   walkRendered(state, tree, {
     everyState,
     kept,
+    done: () => void path.pop(),
+    // Shown again through another slot, which may show it at other sizes: where it shows is not known.
+    again: (slot) => {
+      for (const l of bySlot.get(slot) ?? []) l.hiddenAt = ALL_SIZES;
+    },
     link: (n, scope, reportId) => {
+      const from = out.length;
       const link = evaluate(n.link, scope);
       if (isLinkValue(link))
         out.push({
@@ -4668,8 +4844,10 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
           inText: false,
           ...hidden(scope)
         });
+      sized(from, scope);
     },
     text: (n, scope, reportId) => {
+      const from = out.length;
       if (n.rich)
         richLinks(evaluate(n.text, scope)).forEach((sp, i) =>
           out.push({ link: sp.link!, label: sp.text.trim(), reportId, key: `${at(n, scope)}:${i}`, inText: true, ...hidden(scope) })
@@ -4681,14 +4859,18 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
         const label = linkWords(n.text, evaluate(n.text, scope));
         if (isLinkValue(link) && label) out.push({ link, label, reportId, key: at(n, scope), inText: false, ...hidden(scope) });
       }
+      sized(from, scope);
     },
     // A card links the whole container. One with an action follows its destination only while that action is `link`.
-    node: (n, scope, reportId) => {
+    node: (n, scope, reportId, _inDef, inside) => {
+      path.push({ n, scope, def: inside });
       if (n.kind !== 'element' || n.link === undefined) return;
       if (n.action !== undefined && n.action !== null && (!actionWraps(n) || evaluate(n.action, scope) !== 'link')) return;
+      const from = out.length;
       const link = evaluate(n.link, scope);
       if (isLinkValue(link))
         out.push({ link, label: n.name ?? '', reportId, key: at(n, scope), inText: false, unnamed: true, ...hidden(scope) });
+      sized(from, scope);
     },
     code: (def, props, reportId, placement, n, scope, inDef) => {
       const from = out.length;
@@ -4699,6 +4881,11 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
       };
       codeLinks(def, props, reportId, placement, out, shippedCode(state, def), tableAt);
       if (scope.keptHidden) for (const l of out.slice(from)) l.hidden = true;
+      sized(from, scope, (l) => {
+        // Keyed by its property, then its list item (see codeLinks); a table's cell is keyed otherwise.
+        const [prop, item] = l.key.startsWith(`${placement}:`) ? l.key.slice(placement.length + 1).split(':') : [];
+        return codeLinkHides(state, path, def, n, prop, item);
+      });
       // What the project's own code shows on a link is up to its markup: its settings are no proof of the words.
       // A table it shows in full is the exception: its cells' words are what visitors read.
       if (def.owner !== 'theme') for (const l of out.slice(from)) if (!l.inTable) l.unnamed = true;
@@ -4756,6 +4943,30 @@ export interface SectionLinkIssue {
   archives?: string[];
 }
 
+/** Where a link to a section shows while the section is hidden, and the sizes that is so at. */
+export interface HiddenSectionPlace {
+  sizes: Size[];
+  /** The pages, entries and archive pages (by address) with the section, as SectionLinkIssue names those without it. */
+  pages: string[];
+  entries: string[];
+  archives: string[];
+}
+
+/**
+ * A link visitors see at a size where the section it goes to is hidden: its ID is in the page, so the build and the
+ * browser both find it, but there is nothing there to scroll to.
+ */
+export interface HiddenSectionLink extends Pick<SectionLinkIssue, 'owner' | 'nodeId' | 'label' | 'inText' | 'fragment' | 'pageId' | 'key'> {
+  /** Grouped by their sizes. */
+  places: HiddenSectionPlace[];
+  /** The section: the element that hides it (itself, or one around it), and its name. */
+  section: { owner: OwnerRef; nodeId: string; name: string };
+  /** On a page or the shared header or footer: the content field of its node that holds the link, when one does. */
+  at?: ContentField;
+  /** For a link in a collection's layout: the first published entry whose page shows it so. */
+  shownOn?: string;
+}
+
 /**
  * Where the not-found page sends the shared header and footer's "on this page" links. It shows the header and
  * footer but none of a page's sections, and a static build refuses a link to a section its page does not have, so a
@@ -4797,6 +5008,16 @@ export function notFoundSectionRoutes(state: ProjectState): Record<string, strin
  * render, the published entries and the archive pages' addresses are kept between states (CheckParts).
  */
 export function missingSectionLinks(state: ProjectState, parts?: CheckParts): SectionLinkIssue[] {
+  return sectionLinkIssues(state, parts).missing;
+}
+
+/**
+ * The links to sections that don't work: those to a section the page will not have (see missingSectionLinks), drafts'
+ * included, and those the published website shows at a size where the section they go to is hidden. The second are only
+ * those surely so: a link hidden wherever its section is (a pair made for one size, say) is not one, nor is one to an
+ * ID that another element shown at that size has too.
+ */
+export function sectionLinkIssues(state: ProjectState, parts?: CheckParts): { missing: SectionLinkIssue[]; hidden: HiddenSectionLink[] } {
   const pages = state.site.pageOrder.map((id) => state.pages[id]).filter(Boolean);
   const shell = shellIds(state);
   // Only published entries are pages of the website a build has to follow links on.
@@ -4929,6 +5150,78 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
         entry: a
       }))
   ];
+  // Where each ID is hidden, read only for the pages a link to a section shows on or goes to.
+  type Hiding = TargetHiding & { owner: OwnerRef };
+  const treeHidings = new Map<string, Map<string, TargetHiding>>();
+  const hidingsOf = (key: string, owner: OwnerRef, tree: () => NodeTree) => {
+    let found = treeHidings.get(key);
+    if (!found) {
+      const t = tree();
+      const read = () => targetHidings(state, t);
+      treeHidings.set(key, (found = parts ? parts.tree({ owner, tree: t, label: '' }, 'sectionHidings', read) : read()));
+    }
+    return { owner, found };
+  };
+  /** Where an ID is hidden on a page made of these trees: where every one that has it hides it. */
+  const hidingAmong = (trees: Array<ReturnType<typeof hidingsOf>>, fragment: string): Hiding | undefined => {
+    let out: Hiding | undefined;
+    for (const { owner, found } of trees) {
+      const at = found.get(fragment);
+      if (!at) continue;
+      const before: ReadonlySet<Size> | undefined = out?.sizes;
+      out = before ? { ...out!, sizes: new Set([...before].filter((z) => at.sizes.has(z))) } : { ...at, owner };
+    }
+    return out;
+  };
+  const shellHidings = (part: ShellPart, language: string) => {
+    const mark = shellMarkFor(marks[part], language, site);
+    return hidingsOf(`${part}:${mark}`, { kind: 'shell', id: part }, () => shellFor(state.site.shell[part], language, site));
+  };
+  const pageHiding = (page: PageDoc, fragment: string) =>
+    LAYOUT_IDS.includes(fragment)
+      ? undefined
+      : hidingAmong(
+          [
+            hidingsOf(`page:${page.id}`, { kind: 'page', id: page.id }, () => page),
+            ...partsShown(page).map((part) => shellHidings(part, pageLanguage(state.site, page)))
+          ],
+          fragment
+        );
+  const collectionShell = (collectionId: string) => SHELL_PARTS.map((part) => shellHidings(part, languageOf(collectionId)));
+  const entryHiding = (a: (typeof articles)[number], fragment: string) => {
+    const id = a.collection.settings.id;
+    if (LAYOUT_IDS.includes(fragment)) return undefined;
+    const owner = { kind: 'template' as const, id };
+    const template = storedLayout(state, id);
+    // The entry's own page is read only for an ID its layout has.
+    const inLayout = !!template?.nodes && hidingsOf(`template:${id}`, owner, () => template).found.has(fragment);
+    return hidingAmong(
+      [...collectionShell(id), ...(inLayout ? [hidingsOf(JSON.stringify(['entry', id, a.entry.id]), owner, () => a.article())] : [])],
+      fragment
+    );
+  };
+  const hiddenLinks = new Map<string, HiddenSectionLink>();
+  /** Notes that a link shown at some size goes to a section hidden there, on the page, entry or archive page named. */
+  const clash = (
+    id: string,
+    link: () => Omit<HiddenSectionLink, 'places' | 'section'>,
+    shownTo: ReadonlySet<Size> | undefined,
+    target: Hiding | undefined,
+    place: Partial<Omit<HiddenSectionPlace, 'sizes'>>
+  ) => {
+    const sizes = target ? SIZES.filter((z) => target.sizes.has(z) && !shownTo?.has(z)) : [];
+    if (!target || !sizes.length) return;
+    let found = hiddenLinks.get(id);
+    if (!found) {
+      const { owner, nodeId } = target;
+      const l = link();
+      hiddenLinks.set(id, (found = { ...l, places: [], section: { owner, nodeId, name: sectionNamed(state, target, l.fragment) } }));
+    }
+    let group = found.places.find((p) => p.sizes.join() === sizes.join());
+    if (!group) found.places.push((group = { sizes, pages: [], entries: [], archives: [] }));
+    for (const k of ['pages', 'entries', 'archives'] as const) for (const v of place[k] ?? []) if (!group[k].includes(v)) group[k].push(v);
+  };
+  const onWebsite = (p: PageDoc) => !isDraftPage(state, p);
   const out: SectionLinkIssue[] = [];
   const seen = new Map<string, SectionLinkIssue>();
   // A layout link's entries lacking its section, gathered across the entries' pages before they are written once.
@@ -4949,7 +5242,49 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
     return entryLinks.get(key)!;
   };
   for (const src of sources)
-    for (const { link, label, reportId, key, inText, hidden } of linksOf(src)) {
+    for (const { link, label, reportId, key, inText, hidden, hiddenAt } of linksOf(src)) {
+      const id = JSON.stringify([src.owner, reportId, key, link.type, link.target, link.anchor ?? '']);
+      const jump = linkFragment(link);
+      // A link in a panel shut until a visitor opens it says nothing of the sizes it is seen at.
+      if (jump && !hidden) {
+        const found = () => {
+          const node = src.owner.kind === 'page' || src.owner.kind === 'shell' ? src.tree.nodes[reportId] : undefined;
+          const keyed = node?.kind === 'instance' && state.components[node.definitionId]?.kind === 'code';
+          const fields = contentFieldsHolding(state, node, (x) => sameLink(x, link) && linkFragment(x as LinkValue) === jump);
+          const at = keyed ? linkField(fields, key) : fields[0];
+          return {
+            owner: src.owner,
+            nodeId: reportId,
+            label,
+            key,
+            inText,
+            fragment: jump,
+            ...(link.type === 'page' ? { pageId: link.target } : {}),
+            ...(at ? { at } : {}),
+            ...(src.entry ? { shownOn: src.entry.entry.id } : {})
+          };
+        };
+        const note = (target: Hiding | undefined, place: Partial<HiddenSectionPlace>) => clash(id, found, hiddenAt, target, place);
+        const shownBy = src.shownBy;
+        // A link only drafts show is on no page of the website.
+        const shows =
+          src.on.some(onWebsite) ||
+          !!src.entry ||
+          (!!shownBy && (published.some((e) => shownBy(e.collection.settings.id)) || archived.some((a) => shownBy(a.collectionId))));
+        if (link.type === 'page') {
+          const page = Object.hasOwn(state.pages, link.target) ? state.pages[link.target] : undefined;
+          if (page && onWebsite(page) && shows) note(pageHiding(page, jump), { pages: [page.id] });
+        } else {
+          for (const p of src.on) if (onWebsite(p)) note(pageHiding(p, jump), { pages: [p.id] });
+          if (src.entry) note(entryHiding(src.entry, jump), { entries: [src.entry.entry.id] });
+          if (shownBy) {
+            for (const a of articles) if (shownBy(a.collection.settings.id)) note(entryHiding(a, jump), { entries: [a.entry.id] });
+            for (const a of archived)
+              if (shownBy(a.collectionId) && !LAYOUT_IDS.includes(jump))
+                note(hidingAmong(collectionShell(a.collectionId), jump), { archives: [a.route] });
+          }
+        }
+      }
       let issue: SectionLinkIssue | null = null;
       if (link.type === 'page' && link.anchor && Object.hasOwn(state.pages, link.target)) {
         if (!idsOf(link.target, hidden).has(link.anchor))
@@ -4983,7 +5318,6 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
       // A link the walk reaches twice (a repeated slot, say) is reported once; one in a layout, once for all the
       // entries that lack its section. A layout's link that goes somewhere else on another entry's page (a link field
       // it shows) is another.
-      const id = JSON.stringify([src.owner, reportId, key, link.type, link.target, link.anchor ?? '']);
       if (!issue) continue;
       const had = seen.get(id);
       if (had) {
@@ -5001,6 +5335,24 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
     const key = JSON.stringify([a.collection.settings.id, a.entry.id]);
     if (!showsTextOf.has(key)) showsTextOf.set(key, indexShowsText(a.collection.settings) || showsBody(a.collection, a.article()));
     return showsTextOf.get(key)!;
+  };
+  // The sizes a collection's layout hides its entries' text at, or may; every size where no element of it shows the text.
+  const textHides = new Map<string, ReadonlySet<Size>>();
+  const textHiddenAt = (collectionId: string) => {
+    if (!textHides.has(collectionId)) {
+      const tree = storedLayout(state, collectionId);
+      const holders = Object.values(tree?.nodes ?? {}).filter((n) => JSON.stringify(n).includes('"$entry":"body"'));
+      const path: WalkStep[] = [];
+      for (const holder of holders)
+        for (let n: GraphNode | undefined = holder, seen = new Set<string>(); tree && n && !seen.has(n.id);) {
+          seen.add(n.id);
+          path.push({ n, scope: { props: {} }, def: undefined });
+          const parent: string | null | undefined = findParent(tree, n.id)?.parentId;
+          n = parent ? tree.nodes[parent] : undefined;
+        }
+      textHides.set(collectionId, holders.length ? pathHides(state, path, true) : ALL_SIZES);
+    }
+    return textHides.get(collectionId)!;
   };
   const textLinks = parts
     ? parts.shared('entryTextLinks', () => published.map((e) => entryTextLinks(e.entry.body)))
@@ -5020,9 +5372,29 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
         const fragment = link.target.replace(/^#/, '');
         if (lacks(a, fragment)) out.push({ owner, nodeId: '', key, label, inText: true, fragment, entries: [entry.id] });
       }
+      const jump = linkFragment(link);
+      if (!jump) return;
+      const page = link.type === 'page' && Object.hasOwn(state.pages, link.target) ? state.pages[link.target] : undefined;
+      if (link.type === 'page' && !(page && onWebsite(page))) return;
+      clash(
+        JSON.stringify([owner, key]),
+        () => ({ owner, nodeId: '', key, label, inText: true, fragment: jump, ...(page ? { pageId: page.id } : {}) }),
+        textHiddenAt(a.collection.settings.id),
+        page ? pageHiding(page, jump) : entryHiding(a, jump),
+        page ? { pages: [page.id] } : { entries: [entry.id] }
+      );
     });
   }
-  return out;
+  return { missing: out, hidden: [...hiddenLinks.values()] };
+}
+
+/** What to call the section a link goes to: its heading as the page's sections are listed, else the element's name. */
+function sectionNamed(state: ProjectState, { owner, nodeId }: { owner: OwnerRef; nodeId: string }, fragment: string): string {
+  const listed = owner.kind === 'page' ? pageSections(state, owner.id).find((x) => x.anchor === fragment) : undefined;
+  if (listed?.label) return listed.label;
+  const tree = owner.kind === 'shell' ? state.site.shell[owner.id as ShellPart] : owner.kind === 'page' ? state.pages[owner.id] : undefined;
+  const node = (tree ?? storedLayout(state, owner.id))?.nodes?.[nodeId];
+  return node ? displayName(state, node) : '';
 }
 
 /** The collection entries the website publishes, in the order the site lists them. */

@@ -133,12 +133,12 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     const at = requiredSite(d.site, d.owner as OwnerRef, d.nodeId);
     return at ? { kind: 'prop', owner: d.owner as OwnerRef, nodeId: d.nodeId, ...at } : null;
   }
-  // A link to a draft, or an image with no picture, that no field of a placement holds, in a collection's layout or a
+  // A link to a draft or a hidden section, or an image with no picture, that no field of a placement holds, in a collection's layout or a
   // published entry's text: the layout (on the entry whose page shows the link), the index, or the entry in the writer.
   // On a page or a shared part, the row shows the element itself.
-  if ((d.code === 'LINK_TO_DRAFT' || d.code === 'IMAGE_UNFILLED') && d.owner) {
+  if ((d.code === 'LINK_TO_DRAFT' || d.code === 'LINK_SECTION_HIDDEN' || d.code === 'IMAGE_UNFILLED') && d.owner) {
     const { kind, id } = d.owner;
-    if (kind === 'entry') return d.code === 'LINK_TO_DRAFT' ? entryTextDestination(state, id) : null;
+    if (kind === 'entry') return d.code === 'IMAGE_UNFILLED' ? null : entryTextDestination(state, id);
     if ((kind === 'template' || kind === 'archive') && d.nodeId) {
       return {
         kind: 'element',
@@ -187,6 +187,7 @@ const FIELD_CODES = new Set([
   'BUTTON_UNLINKED',
   'SOCIAL_LINK_UNLINKED',
   'LINK_TO_DRAFT',
+  'LINK_SECTION_HIDDEN',
   'IMAGE_UNFILLED',
   HEADER_NOTICE_EXPIRED,
   LOCAL_URL_CODE,
@@ -216,7 +217,7 @@ function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination
     node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
   const schema = def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   const inText =
-    d.code === 'LINK_TO_DRAFT' &&
+    (d.code === 'LINK_TO_DRAFT' || d.code === 'LINK_SECTION_HIDDEN') &&
     itemId === undefined &&
     field === undefined &&
     ((node.kind === 'text' && !!node.rich) || schema?.type === 'richtext');
@@ -247,6 +248,11 @@ export function diagnosticTarget(state: ProjectState, d: Diagnostic): ElementRef
   const tree = treeFor(state, owner);
   if (!tree || !Object.hasOwn(tree.nodes, d.nodeId)) return null;
   return { owner, instancePath: [], nodeId: d.nodeId };
+}
+
+/** The other element a finding is settled at (Diagnostic.related): what hides the section a link goes to, when it can be selected. */
+export function relatedTarget(state: ProjectState, d: Diagnostic): ElementRef | null {
+  return d.related ? diagnosticTarget(state, { ...d, ...d.related }) : null;
 }
 
 /** Whether a collection's index layout can be opened (only while the index is shown); any other place, true. */
