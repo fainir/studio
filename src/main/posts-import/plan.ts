@@ -5658,7 +5658,7 @@ export function planOperations(
   const fileLink = (l: LinkValue): LinkValue => {
     if (l.type !== 'document') return l;
     const id = assetIds.get(l.target);
-    if (id) return { type: 'document', target: id };
+    if (id) return { type: 'document', target: id, ...(l.open ? { open: true, ...(l.newTab ? { newTab: true } : {}) } : {}) };
     const old = byKey.get(l.target)?.fallback;
     return old ? { type: 'url', target: old, ...(l.newTab ? { newTab: true } : {}) } : { type: 'none', target: '' };
   };

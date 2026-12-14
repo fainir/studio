@@ -71,6 +71,7 @@ import {
   COLLECTION_LINK_PREFIX,
   STOREFRONT_LINK_PREFIX,
   DOCUMENT_LINK_PREFIX,
+  DOCUMENT_OPEN_SUFFIX,
   ENTRY_LINK_PREFIX,
   entryTarget,
   isImageBlock,
@@ -184,7 +185,7 @@ const FIELD_VALUE = z.union([
   z.null()
 ]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none), or for a date field with time: true also "YYYY-MM-DDTHH:MM" (24-hour, the local time where it happens, no time zone); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>"), "/rss.xml" (the site\'s RSS feed) or "document:<assetId>", or { link, newTab? (not for a document), rel?, count? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none), or for a date field with time: true also "YYYY-MM-DDTHH:MM" (24-hour, the local time where it happens, no time zone); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (a category\'s or tag\'s archive "collection:<ID>/<grouping>/<termId>"), "/rss.xml" (the site\'s RSS feed) or "document:<assetId>", or { link, newTab? (not for a download), rel?, count? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); a list field every row in order, each { id?, cells?: [{ field, value }] } with each cell\'s value as its own type takes it (a row sent with its id keeps its place and every cell not sent; one without an id is new; null for a cell keeps it; [] for no rows); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
@@ -498,7 +499,7 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
     case 'storefront':
       return `${STOREFRONT_LINK_PREFIX}${l.target}`;
     case 'document':
-      return `${DOCUMENT_LINK_PREFIX}${l.target}`;
+      return `${DOCUMENT_LINK_PREFIX}${l.target}${l.open ? DOCUMENT_OPEN_SUFFIX : ''}`;
     case 'email':
       return `mailto:${l.target}`;
     case 'tel':
@@ -1321,7 +1322,7 @@ function linkWithOptions(
       return undefined;
     }
   }
-  if (v.newTab && link.type === 'document')
+  if (v.newTab && link.type === 'document' && !link.open)
     issues.push({ field: `${at}.newTab`, message: 'a document downloads, so it opens no tab: leave newTab out' });
   if (v.rel?.length && link.type !== 'url')
     issues.push({ field: `${at}.rel`, message: 'only a web address (https://…) says what it is with rel' });

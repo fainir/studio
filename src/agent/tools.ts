@@ -5379,7 +5379,7 @@ async function runTool(
       const beyond = matched.length - list.length;
       const { assets, omitted } = fitAssets(list);
       const documents = list.some((x) => x.kind === 'document')
-        ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.'
+        ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"; "document:<assetId>?open", or open: true, opens it in the browser instead of downloading it). Text links cannot go to a document.'
         : '';
       const videos = list.some((x) => x.kind === 'video')
         ? ' A video is an MP4 or WebM file the site plays: set a video property (the url of a Video section or a Compact video) to its assetId. It is never an image or an attachment.'

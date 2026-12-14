@@ -1661,6 +1661,7 @@ function linksAround(el: HElement, around: HElement | undefined, out = new Map<H
   return out;
 }
 const isLink = (el: HElement) => el.tag === 'a' && el.attrs.href !== undefined;
+const isLinkNode = (n: HNode | undefined) => typeof n === 'object' && isLink(n);
 
 /**
  * A picture as it stands in the tree. One with a link around it has, for its asset ID, its place in `linked`, which
@@ -1707,7 +1708,11 @@ function convert(
   within: Within = {}
 ): RichDomNode[] {
   const out: RichDomNode[] = [];
+  let previous: HNode | undefined;
   for (const node of nodes) {
+    // A File block's two links go to the one file with nothing between them: a space keeps their words two links.
+    if (within.fileBlock && isLinkNode(previous) && isLinkNode(node)) out.push(' ');
+    previous = node;
     if (typeof node === 'string') {
       if (!pre) out.push(node);
       else node.split('\n').forEach((line, k) => (k && out.push({ tag: 'br', children: [] }), line && out.push(line)));
@@ -1722,7 +1727,8 @@ function convert(
       heading: within.heading || HEADINGS.includes(tag),
       list: within.list ?? list ?? undefined,
       link: isLink(node) ? node : within.link,
-      linked: within.linked
+      linked: within.linked,
+      fileBlock: within.fileBlock || hasClass(node, 'wp-block-file')
     };
     const convertKids = (children: HNode[]) => convert(children, opts, report, pre || node.tag === 'pre', places, inside);
     const kids = () => convertKids(node.children);
@@ -1816,6 +1822,8 @@ function convert(
         tag: 'a',
         ...(href !== undefined ? { href } : {}),
         ...(node.attrs.target === '_blank' ? { newTab: true } : {}),
+        // A File block's title opens its file and its button, with `download`, saves it (#6191).
+        ...(within.fileBlock && node.attrs.download === undefined ? { open: true } : {}),
         ...(rel.length ? { rel } : {}),
         children: kids()
       });
@@ -1930,6 +1938,7 @@ interface Within {
   link?: HElement;
   linked?: LinkedPictures;
   heading?: boolean;
+  fileBlock?: boolean;
 }
 
 /** `node` with every picture within it taken out, each put in `pictures` in the order it was read, and nothing else changed. */

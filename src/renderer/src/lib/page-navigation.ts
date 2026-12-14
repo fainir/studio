@@ -287,18 +287,19 @@ const linkKey = (v: unknown, saved: boolean): string => {
       l.newTab === true,
       linkRels(l),
       termKey(l.term) || authorKey(l.authorId),
-      linkCount(l) ?? null
+      linkCount(l) ?? null,
+      ...(l.open === true ? ['open'] : [])
     ]);
   }
   if (v === null || v === undefined || v === '') return JSON.stringify(['none', '', '', false, [], '', null]);
   if (typeof v !== 'object') return JSON.stringify({ shorthand: v });
   const l = v as Record<string, unknown>;
-  // Saved, as normalizeLink writes it: no link has nothing else; a download has no section and opens no tab of its own.
+  // Saved, as normalizeLink writes it: no link has nothing else; a file has no section, and a download opens no tab.
   const type = typeof l.type === 'string' ? l.type : 'none';
   if (type === 'none') return JSON.stringify(['none', '', '', false, [], '', null]);
   const target = String(l.target ?? '').trim();
   const count = linkCount({ type, target, count: l.count } as LinkValue) ?? null;
-  if (type === 'document') return JSON.stringify([type, target, '', false, [], '', count]);
+  if (type === 'document') return JSON.stringify([type, target, '', !!(l.open && l.newTab), [], '', count, ...(l.open ? ['open'] : [])]);
   return JSON.stringify([
     type,
     type === 'anchor' ? target.replace(/^#/, '') : target,

@@ -276,7 +276,8 @@ export function comparePost(
   const fileHere: FileLink = (l) => `document\n${pic.here(l.target)}\n${optionsKey(l, ['type', 'target'])}`;
   const fileIncoming: FileLink = (l) => {
     const named = pic.incoming(l.target);
-    if (named !== null) return `document\n${named}\n[]`;
+    // Its new tab is written only with a link that opens the file (planOperations).
+    if (named !== null) return `document\n${named}\n${l.open ? optionsKey(l, ['type', 'target', 'count']) : '[]'}`;
     const old = ctx.media(l.target)?.fallback;
     return old ? { type: 'url', target: old, ...(l.newTab ? { newTab: true } : {}) } : { type: 'none', target: '' };
   };

@@ -11,10 +11,10 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { AssetRecord, LinkValue, ProjectState, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { normalizeRichText } from '@engine/values';
+import { normalizeLink, normalizeRichText } from '@engine/values';
 import { validateState } from '@pipeline/validate';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { linkFromTarget, spanRuns } from '@shared/richtext';
+import { linkFromTarget, linkToTarget, spanRuns } from '@shared/richtext';
 import { linkRoutes } from '@shared/archives';
 import { resolveLink } from '../../src/generator/index';
 import { readWordPress } from '../../src/main/posts-import/wxr';
@@ -428,5 +428,162 @@ describe('links to library files in text (#3876)', () => {
     });
     // A picture's file is no download.
     expect(linkFromTarget('/assets/pic-1a2b3c4d.jpg', {}, false, undefined, {}, linkRoutes(s))).toBeNull();
+  });
+});
+
+describe('a WordPress File block’s two actions (#6191)', () => {
+  const fileBlock = (file: string, title: string, button?: string) =>
+    `<!-- wp:file {"id":7,"href":"${UP}/${file}"} --><div class="wp-block-file"><a id="wp-block-file--media-7" href="${UP}/${file}">${title}</a>${
+      button
+        ? `<a href="${UP}/${file}" class="wp-block-file__button wp-element-button" download aria-describedby="wp-block-file--media-7">${button}</a>`
+        : ''
+    }</div><!-- /wp:file -->`;
+
+  it('keeps the title and the download button as two links, each with its own name and action', async () => {
+    const path = exportWith(fileBlock('guide.pdf', 'Pier listening guide (PDF)', 'Save guide'), { 'guide.pdf': PDF });
+    const source = await readWordPress(path, {});
+    const key = source.media.find((m) => m.ref.endsWith('guide.pdf'))!.key;
+    expect(links(source.posts[0].body)).toEqual([
+      ['Pier listening guide (PDF)', { type: 'document', target: key, open: true }],
+      ['Save guide', { type: 'document', target: key }]
+    ]);
+  });
+
+  it('keeps a title with the download button off opening its file', async () => {
+    const path = exportWith(fileBlock('guide.pdf', 'Pier listening guide (PDF)'), { 'guide.pdf': PDF });
+    const source = await readWordPress(path, {});
+    const key = source.media.find((m) => m.ref.endsWith('guide.pdf'))!.key;
+    expect(links(source.posts[0].body)).toEqual([['Pier listening guide (PDF)', { type: 'document', target: key, open: true }]]);
+  });
+});
+
+describe('what the site does with a File block’s two actions (#6191)', () => {
+  const block = (file: string, title: string, button: string) =>
+    `<div class="wp-block-file"><a id="wp-block-file--media-7" href="${UP}/${file}">${title}</a><a href="${UP}/${file}" class="wp-block-file__button wp-element-button" download aria-describedby="wp-block-file--media-7">${button}</a></div>`;
+  const asset = (id: string): AssetRecord => ({
+    id,
+    name: 'guide',
+    file: 'static/assets/guide-1a2b3c4d.pdf',
+    mime: 'application/pdf',
+    bytes: PDF.length,
+    hash: 'h1',
+    kind: 'document',
+    originalName: 'guide.pdf',
+    createdAt: '2026-01-01T00:00:00.000Z'
+  });
+  const imported = async (files: Record<string, Buffer>) => {
+    const s = site();
+    const source = await readWordPress(exportWith(block('guide.pdf', 'Pier guide', 'Save guide'), files), {});
+    const plan = planPostImport(s, source, '2026-12-14');
+    const ops = planOperations(
+      plan,
+      new Map(Object.keys(files).length ? [[source.media[0].key, 'a_guide']] : []),
+      Object.keys(files).length ? [asset('a_guide')] : []
+    ).map((op) => (validateOperation(op) as { op: EditOperation }).op);
+    const { state } = applyOperations(s, ops);
+    return { state, body: Object.values(state.collections.posts.entries)[0].body as RichText };
+  };
+
+  it('opens the file from its title and downloads it from its button', async () => {
+    const { state, body } = await imported({ 'guide.pdf': PDF });
+    const [title, button] = links(body);
+    expect([title, button]).toEqual([
+      ['Pier guide', { type: 'document', target: 'a_guide', open: true }],
+      ['Save guide', { type: 'document', target: 'a_guide' }]
+    ]);
+    const ctx = { state } as Parameters<typeof resolveLink>[1];
+    expect(resolveLink(title[1], ctx)).toEqual({ href: '/assets/guide-1a2b3c4d.pdf', mime: 'application/pdf' });
+    expect(resolveLink(button[1], ctx)).toEqual({ href: '/assets/guide-1a2b3c4d.pdf', download: 'guide.pdf' });
+    expect(validateState(state).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);
+  });
+
+  it('keeps both names when the file is not found and both go to the old site', async () => {
+    const { body } = await imported({});
+    expect(body).toEqual([
+      {
+        type: 'p',
+        spans: [
+          { text: 'Pier guide', link: { type: 'url', target: `${UP}/guide.pdf` } },
+          { text: ' ' },
+          { text: 'Save guide', link: { type: 'url', target: `${UP}/guide.pdf` } }
+        ]
+      }
+    ]);
+  });
+
+  it('keeps an opening link through its text form and a stored edit, with its new tab', async () => {
+    const state = (await imported({ 'guide.pdf': PDF })).state;
+    const link: LinkValue = { type: 'document', target: 'a_guide', open: true, newTab: true };
+    expect(linkToTarget(link, state.pages)).toBe('document:a_guide?open');
+    expect(linkFromTarget('document:a_guide?open', state.pages, true)).toEqual(link);
+    const spans = [{ type: 'p', spans: [{ text: 'Guide', link }] }];
+    expect(normalizeRichText(spans, state, 'Body')).toEqual(spans);
+    expect(normalizeRichText('[Guide](document:a_guide?open)', state, 'Body')).toEqual([
+      { type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide', open: true } }] }
+    ]);
+    expect(normalizeLink('document:a_guide?open', state, 'Link')).toEqual({ type: 'document', target: 'a_guide', open: true });
+    expect(resolveLink(link, { state } as Parameters<typeof resolveLink>[1])).toMatchObject({ newTab: true, mime: 'application/pdf' });
+    // A download still takes no tab of its own.
+    expect(
+      normalizeRichText(
+        [{ type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide', newTab: true } }] }],
+        state,
+        'Body'
+      )
+    ).toEqual([{ type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide' } }] }]);
+  });
+});
+
+describe('a File block however its markup is written (#6191)', () => {
+  const opts = {
+    image: () => null,
+    link: () => ({ type: 'document' as const, target: 'a_guide' }),
+    wordpress: { footnotes: [] }
+  };
+
+  it('opens any kind of file from its title, and keeps a space between links inside a paragraph', () => {
+    const html = `<div class="wp-block-file"><p><a href="${UP}/pack.zip">Pack</a><a href="${UP}/pack.zip" download>Save</a></p></div>`;
+    const body = htmlToRichText(html, opts);
+    expect(links(body)[0]).toEqual(['Pack', { type: 'document', target: 'a_guide', open: true }]);
+    expect(
+      spanRuns(body[0])
+        .flat()
+        .map((s) => s.text)
+    ).toEqual(['Pack', ' ', 'Save']);
+  });
+
+  it('keeps both actions when the classic editor wraps them in a paragraph, and a named download downloads', () => {
+    const html = `<div class="wp-block-file"><p><a href="${UP}/guide.pdf" target="_blank">Guide</a><a href="${UP}/guide.pdf" download="visitor.pdf">Save</a></p></div>`;
+    expect(links(htmlToRichText(html, opts))).toEqual([
+      ['Guide', { type: 'document', target: 'a_guide', open: true, newTab: true }],
+      ['Save', { type: 'document', target: 'a_guide' }]
+    ]);
+  });
+
+  it('keeps a new tab on the opening link when the import gives it its file', async () => {
+    const s = site();
+    const source = await readWordPress(
+      exportWith(`<div class="wp-block-file"><a href="${UP}/guide.pdf" target="_blank">Guide</a></div>`, { 'guide.pdf': PDF }),
+      {}
+    );
+    const plan = planPostImport(s, source, '2026-12-14');
+    const asset: AssetRecord = {
+      id: 'a_guide',
+      name: 'guide',
+      file: 'static/assets/guide-1a2b3c4d.pdf',
+      mime: 'application/pdf',
+      bytes: PDF.length,
+      hash: 'h1',
+      kind: 'document',
+      originalName: 'guide.pdf',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
+    const ops = planOperations(plan, new Map([[source.media[0].key, 'a_guide']]), [asset]).map(
+      (op) => (validateOperation(op) as { op: EditOperation }).op
+    );
+    const { state } = applyOperations(s, ops);
+    expect(links(Object.values(state.collections.posts.entries)[0].body as RichText)).toEqual([
+      ['Guide', { type: 'document', target: 'a_guide', open: true, newTab: true }]
+    ]);
   });
 });

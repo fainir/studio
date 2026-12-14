@@ -484,6 +484,7 @@ function richBuild(copy) {
     if (tag === 'a' && typeof n.href === 'string' && n.href.length <= 2100 && linkable(n.href)) {
       el.setAttribute('href', n.href);
       if (n.newTab === true) el.setAttribute('target', '_blank');
+      if (n.open === true && typeof n.mime === 'string') el.setAttribute('type', n.mime.slice(0, 100));
       if (Array.isArray(n.rel)) {
         const rel = n.rel.filter((r) => typeof r === 'string' && /^[a-z]{1,20}$/.test(r));
         if (rel.length) el.setAttribute('rel', rel.join(' '));
@@ -804,6 +805,11 @@ function richCopy(root) {
       out.href = n.getAttribute('href');
       if (out.href.length > 2100) throw new Error('too large');
       if (n.getAttribute('target') === '_blank') out.newTab = true;
+      // A link that opens a library file rather than downloading it names the file's type.
+      if (n.hasAttribute('type') && !n.hasAttribute('download')) {
+        out.open = true;
+        out.mime = n.getAttribute('type').slice(0, 100);
+      }
       const rel = authoredRels(n);
       if (rel.length) out.rel = rel;
       if (n.hasAttribute(LINK_EVENT_ATTR)) out.event = n.getAttribute(LINK_EVENT_ATTR).slice(0, 200);

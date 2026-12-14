@@ -9,6 +9,7 @@ import { pageContentLanguage } from '../../lib/content-language';
 import { ltrPath } from '../../lib/ltr-path';
 import { isImeComposing } from '../../lib/ime';
 import { linkFieldProblem } from '../../lib/link-problems';
+import { OPEN_FILE_LABEL } from '../../lib/article-links';
 import { DraftInput, SwitchRow } from '../../components/ui';
 import { LINK_REL_LABELS, LinkRelControls } from '../../components/LinkRelControls';
 import { withRels, canonicalRels } from '@shared/link-rel';
@@ -446,7 +447,18 @@ export function LinkEditor({
                   invalid={!pending && !linkedDocument && !!v.target}
                   describedBy={!pending && !linkedDocument && v.target ? missingId : still ? pendingId : undefined}
                   // Another document in place of this one is still counted as it was.
-                  onPick={(id) => onChange(withCount({ type: 'document', target: id }, v.type === 'document' ? v.count : undefined))}
+                  onPick={(id) =>
+                    onChange(
+                      withCount(
+                        {
+                          type: 'document',
+                          target: id,
+                          ...(v.type === 'document' && v.open ? { open: true, ...(v.newTab ? { newTab: true } : {}) } : {})
+                        },
+                        v.type === 'document' ? v.count : undefined
+                      )
+                    )
+                  }
                   // A file on a connected media host is linked by its public address, as a web address, keeping what
                   // the link said about the site and whether its clicks are counted.
                   onPickAddress={(url) => {
@@ -461,7 +473,9 @@ export function LinkEditor({
                   }}
                   details={
                     pending ? null : linkedDocument ? (
-                      <p className="insp-link-file">{documentDetails(linkedDocument)}. Visitors download it.</p>
+                      <p className="insp-link-file">
+                        {documentDetails(linkedDocument)}. Visitors {v.type === 'document' && v.open ? 'open' : 'download'} it.
+                      </p>
                     ) : v.target ? (
                       <div className="field-error" id={missingId}>
                         This document is no longer in Assets, so the link goes nowhere. Choose another, or import it again.
@@ -742,10 +756,14 @@ export function LinkEditor({
           </>
         )}
       </div>
-      {/* A new tab only means something for pages and web addresses; mail and phone links open their own apps. */}
+      {!pending && !sameTab && v.type === 'document' && linkedDocument && (
+        <SwitchRow checked={!!v.open} onChange={(open) => onChange({ ...v, open, newTab: open && v.newTab })} label={OPEN_FILE_LABEL} />
+      )}
+      {/* A new tab only means something for pages, web addresses and opened files; mail and phone links open their own apps. */}
       {!pending &&
         !sameTab &&
-        (v.type === 'page' ||
+        ((v.type === 'document' && v.open) ||
+          v.type === 'page' ||
           v.type === 'url' ||
           v.type === 'collection' ||
           v.type === 'entry' ||
@@ -1037,7 +1055,7 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
   }
   if (v.type === 'document')
     return Object.hasOwn(state.assets.assets, v.target) && isLinkedFile(state.assets.assets[v.target])
-      ? `downloads ${state.assets.assets[v.target].name}`
+      ? `${v.open ? 'opens' : 'downloads'} ${state.assets.assets[v.target].name}`
       : 'goes nowhere';
   if (v.type === 'feed') return siteFeedGap(state) ? 'goes nowhere' : 'goes to the RSS feed';
   if (v.type === 'storefront') return hasStorefront(state.site) ? `goes to ${storefrontPath(v.target) ?? v.target}` : 'goes nowhere';

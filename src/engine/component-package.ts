@@ -158,7 +158,7 @@ function mapAssetRefs(def: ComponentDefinition, visit: (assetId: string, asIcon:
 }
 
 const SITE_LINKS = new Set(['page', 'entry', 'document', 'collection']);
-const LINK_KEYS = new Set(['type', 'target', 'anchor', 'newTab', 'rel', 'count']);
+const LINK_KEYS = new Set(['type', 'target', 'anchor', 'newTab', 'open', 'rel', 'count']);
 /** An entry's link may carry a query wherever it is (#2764), and a page's too (#6136). */
 const ENTRY_LINK_KEYS = new Set([...LINK_KEYS, 'query']);
 /** A collection's link may go to one of its terms' archive wherever it is (#2278, #3140). */
@@ -173,6 +173,8 @@ const isSiteLink = (v: unknown, inText = false): boolean =>
   typeof v.target === 'string' &&
   (v.rel === undefined || Array.isArray(v.rel)) &&
   (v.count === undefined || isRecord(v.count)) &&
+  // And its `open` is a yes or no: an object with any other is the author's own settings.
+  (v.open === undefined || typeof v.open === 'boolean') &&
   (v.term === undefined || (isRecord(v.term) && typeof v.term.taxonomy === 'string' && typeof v.term.id === 'string')) &&
   Object.keys(v).every((k) =>
     (inText

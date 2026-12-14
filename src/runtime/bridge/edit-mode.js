@@ -13,6 +13,9 @@ import { commitEdit, textAt } from './inline-text.js';
 import { pointerOnPage } from './cursor.js';
 import { ownUi } from './chrome.js';
 
+/** A library file's address in the site, which loaded in the preview's frame would leave it with no page to show. */
+const LIBRARY_FILE = /\/assets\/[^/]+-[a-f0-9]{8}\.(?:pdf|docx?|xlsx?|pptx?|od[tsp]|txt|csv|zip|mp3|m4a|ogg|opus|wav|mp4|webm)$/i;
+
 /** The double-clicks so far: each is named by its count, so the edit the editor starts knows which it answers. */
 let hitCount = 0;
 
@@ -108,6 +111,10 @@ export function installEditMode() {
           // The preview downloads nothing; the editor says what visitors get instead.
           e.preventDefault();
           send('download', { name: String(a.getAttribute('download') || '').slice(0, 300) });
+        } else if (a && LIBRARY_FILE.test(a.pathname)) {
+          // A library file the link opens: loaded here it would leave the preview with no page to show.
+          e.preventDefault();
+          send('openFile', { name: String(a.pathname.split('/').pop() || '').slice(0, 300) });
         } else if (a && /^\/rss(?:\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*)?\.xml$/.test(a.pathname)) {
           // One of the site's feeds (#3139, generator/rss.ts) is XML for a feed reader, not a page: loaded here it would
           // leave the preview with no page to show, so it stays, and the editor says what visitors get instead.

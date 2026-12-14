@@ -42,6 +42,9 @@ function keptLink(json: string, state: ProjectState): LinkValue | null {
 export const withScheme = (address: string): string =>
   /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(address) ? `https://${address}` : address;
 
+/** The switch a link to a library file offers (LinkValue.open), wherever its destination is chosen. */
+export const OPEN_FILE_LABEL = 'Open in the browser instead of downloading';
+
 /** How the writer reads a link it shows: a page or post of this project, or an address of anywhere else. */
 export function articleLinks(state: ProjectState): ArticleRead {
   // A page of the storefront by its address, as the store's links are pasted (#3219).

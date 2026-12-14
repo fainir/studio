@@ -1457,6 +1457,12 @@ export function useBridgeMessages(ctx: BridgeContext): void {
           toast(`Visitors download ${name} from this link. The preview doesn’t download files; export the website to try it.`, 'info');
           break;
         }
+        case 'openFile': {
+          // Previewing: a link that opens one of the site's files, which the preview's frame stays out of.
+          const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'the file';
+          toast(`Visitors open ${name} from this link. The preview shows pages; export the website to try it.`, 'info');
+          break;
+        }
         case 'feed': {
           // Previewing: a link to one of the site's RSS feeds (#3139), which feed readers read: the preview shows pages.
           const path = typeof p.path === 'string' ? p.path.slice(0, 100) : '/rss.xml';

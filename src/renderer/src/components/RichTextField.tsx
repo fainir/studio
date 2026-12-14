@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, Bold, Heading3, Heading4, Italic, Link, List, ListO
 import type { RichListType, RichPages } from '@shared/richtext';
 import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
 import { countable, countProblem, sameCount } from '@shared/link-count';
-import { linkFromTarget, parseRichText, sameRichText } from '@shared/richtext';
+import { OPEN_FILE_LABEL } from '../lib/article-links';
+import { linkFromTarget, linkToTarget, parseRichText, sameRichText } from '@shared/richtext';
 import {
   addItem,
   applyTextEdit,
@@ -276,10 +277,16 @@ interface LinkDraft {
   notice?: string;
 }
 
-/** Whether a link can open a new tab: one that takes a visitor to a page. Mail and phone links open their own apps. */
+/** Whether a link can open a new tab: one that takes a visitor to a page or opens a file. Mail and phone links open their own apps. */
 const tabbed = (l: LinkValue | null): boolean =>
   !!l &&
-  (l.type === 'page' || l.type === 'url' || l.type === 'collection' || l.type === 'entry' || l.type === 'feed' || l.type === 'storefront');
+  ((l.type === 'document' && !!l.open) ||
+    l.type === 'page' ||
+    l.type === 'url' ||
+    l.type === 'collection' ||
+    l.type === 'entry' ||
+    l.type === 'feed' ||
+    l.type === 'storefront');
 
 /**
  * A rich text field: its text form in a textarea, with buttons for bold, italic, links, subheadings, quotes and lists, so none needs typed
@@ -739,8 +746,9 @@ export function RichTextField({
   const site = useStore((s) => s.snapshot?.state.site);
   // Pages to choose from while the destination could be one.
   const listed = pageChoices.length > 0 && (!typed || typed.type === 'page');
-  // Where the link would go if applied now, as Apply reads it: offered a new tab only when that is a page.
-  const opensTab = !!link && tabbed(destination(link.target));
+  // Where the link would go if applied now, as Apply reads it: offered a new tab only when that is a page or an opened file.
+  const goes = link ? destination(link.target) : null;
+  const opensTab = tabbed(goes);
 
   return (
     <div className="rich-field" ref={root}>
@@ -866,6 +874,15 @@ export function RichTextField({
             </div>
           )}
           {/* Only a web address says anything about the site it goes to. */}
+          {goes?.type === 'document' && (
+            <SwitchRow
+              checked={!!goes.open}
+              onChange={(open) =>
+                setLinkDraft({ ...link, target: linkToTarget({ ...goes, open }, pages), error: undefined, notice: undefined })
+              }
+              label={OPEN_FILE_LABEL}
+            />
+          )}
           {opensTab && (
             <SwitchRow
               checked={link.newTab}

@@ -499,8 +499,8 @@ export function linkFromTarget(
   }
   // A download of a library file by its asset ID (#3876): whether the library has it is the project's to say too.
   if (t.startsWith(DOCUMENT_LINK_PREFIX)) {
-    const id = t.slice(DOCUMENT_LINK_PREFIX.length);
-    return /^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(id) ? { type: 'document', target: id, ...tab } : null;
+    const to = documentTarget(t.slice(DOCUMENT_LINK_PREFIX.length));
+    return /^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/.test(to.target) ? { type: 'document', ...to, ...tab } : null;
   }
   if (/^https?:/i.test(t)) {
     if (!URL_RE.test(t)) return null;
@@ -575,7 +575,7 @@ export function linkToTarget(link: LinkValue, pages: RichPages): string {
     case 'storefront':
       return `${STOREFRONT_LINK_PREFIX}${link.target}`;
     case 'document':
-      return `${DOCUMENT_LINK_PREFIX}${link.target}`;
+      return `${DOCUMENT_LINK_PREFIX}${link.target}${link.open ? DOCUMENT_OPEN_SUFFIX : ''}`;
     default:
       return link.target;
   }
@@ -613,6 +613,13 @@ export const STOREFRONT_LINK_PREFIX = 'storefront:';
 
 /** How a download of a library document is written where a link is text (a focused tool's link field): `document:` and its asset ID. */
 export const DOCUMENT_LINK_PREFIX = 'document:';
+/** What follows the ID in the text form of a link that opens the file rather than downloading it: `document:ID?open`. */
+export const DOCUMENT_OPEN_SUFFIX = '?open';
+
+/** What follows "document:" in the text form: the file's asset ID, then `?open` when the link opens it. */
+export function documentTarget(text: string): { target: string; open?: true } {
+  return text.endsWith(DOCUMENT_OPEN_SUFFIX) ? { target: text.slice(0, -DOCUMENT_OPEN_SUFFIX.length), open: true } : { target: text };
+}
 
 // ---------------------------------------------------------------------------
 // Text input
