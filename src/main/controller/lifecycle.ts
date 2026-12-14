@@ -190,7 +190,15 @@ import {
   untrust,
   recentUnavailable
 } from '../settings';
-import { isProjectFolderName, MAX_COPY_NAME, packageNameFor, projectDisplayName, projectFolder, projectFolderName, redesignFolderName } from '@shared/project-name';
+import {
+  isProjectFolderName,
+  MAX_COPY_NAME,
+  packageNameFor,
+  projectDisplayName,
+  projectFolder,
+  projectFolderName,
+  redesignFolderName
+} from '@shared/project-name';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { newId } from '@shared/ids';
 import { packFileInfo, readPackFile } from '../packs/files';

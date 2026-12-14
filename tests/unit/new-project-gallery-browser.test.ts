@@ -1222,7 +1222,11 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
   it('starts a redesigned copy in a free folder beside the original, with the site’s name kept and no error (#5929)', async () => {
     await open({
       props: { redesign: { themeId: foundation.id, opening: 'w1' } },
-      project: { dir: '/Users/test/Clients/the-monday-loaf', workspaceKey: 'w1', state: { site: { name: 'The Monday Loaf', themeId: 'cruet' } } },
+      project: {
+        dir: '/Users/test/Clients/the-monday-loaf',
+        workspaceKey: 'w1',
+        state: { site: { name: 'The Monday Loaf', themeId: 'cruet' } }
+      },
       title: 'Redesign with another theme'
     });
     await card(kitNames[0]).click();

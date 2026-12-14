@@ -1459,8 +1459,7 @@ function NewProjectForm({
   const liveProblem = checked?.target === target && name.trim() && parent ? checked.problem : null;
   // A folder that is already there stays the problem while the name still leads to it, and goes when it doesn't; it
   // comes back if the name returns to it. Choosing a folder again asks afresh, in case it was emptied meanwhile.
-  const attemptProblem =
-    (problem?.about === 'name' || problem?.taken) && problem.target && problem.target !== target ? null : problem;
+  const attemptProblem = (problem?.about === 'name' || problem?.taken) && problem.target && problem.target !== target ? null : problem;
   // What a failed Create said and whether the destination now in the form can be used are apart: a problem with the
   // destination, found by the last attempt or by the check since, is the one shown, blocks Create and opens the folder,
   // over anything else the last attempt said (a theme that couldn't be downloaded, a canceled setup). That stays the
