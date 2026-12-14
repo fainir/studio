@@ -15,6 +15,7 @@ import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
 import type { SeoDescriptionSource } from './seo';
 import { STOREFRONT_LINK_PREFIX, type RichRoutes } from './richtext';
 import { isLinkedFileKind } from './document-files';
+import { formerPage } from './former-pages';
 import { isShopifyConnection } from './shopify/connection';
 import {
   ARCHIVE_FOLDERS,
@@ -546,7 +547,7 @@ export function linkRoutes(state: ProjectState): RichRoutes {
 
 /**
  * Whether a page shows a link as one, reading it back by its address (see linkRoutes): false for a link to an entry
- * with no page of its own, to a term's archive the website has not got, to a storefront without a store, or to a feed it has not got (as `hasFeed` says: generator/rss.ts siteFeedGap), which the page shows as words alone.
+ * with no page of its own, to a page a redesign left behind (shared/former-pages.ts), to a term's archive the website has not got, to a storefront without a store, or to a feed it has not got (as `hasFeed` says: generator/rss.ts siteFeedGap), which the page shows as words alone.
  */
 export function linkShown(state: ProjectState, hasFeed: () => boolean = () => true): (link: LinkValue) => boolean {
   const routes = Object.values(linkRoutes(state));
@@ -567,7 +568,7 @@ export function linkShown(state: ProjectState, hasFeed: () => boolean = () => tr
             ? (feed ??= hasFeed())
             : l.type === 'storefront'
               ? isShopifyConnection(state.site.shopify)
-              : true;
+              : l.type !== 'page' || !formerPage(state, l.target);
 }
 
 /** The collections a link can go to the index of, by ID, each with its name and its index's address. */

@@ -158,7 +158,7 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
       ? snap.state.collections[dest.collectionId]
       : undefined;
     if (!collection || !Object.hasOwn(collection.entries, dest.entryId)) return toast('That post is no longer on the site.', 'info');
-    return void openEntryField(dest.collectionId, dest.entryId, dest.field, dest.picture);
+    return void openEntryField(dest.collectionId, dest.entryId, dest.field, dest.picture, undefined, dest.value);
   }
   if (dest.kind === 'collection') {
     if (!Object.hasOwn(snap.state.collections ?? {}, dest.collectionId)) return toast('That collection is no longer in the site.', 'info');

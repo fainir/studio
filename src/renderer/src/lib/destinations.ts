@@ -149,6 +149,12 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     }
     return null;
   }
+  // A link that goes nowhere in an entry: its text, or the field that holds it, in the writer.
+  if (d.code === 'LINK_BROKEN' && d.owner?.kind === 'entry') {
+    const text = entryTextDestination(state, d.owner.id);
+    const value = d.site?.startsWith('values|') ? d.site.split('|')[1] : undefined;
+    return text?.kind === 'entry' && value ? { ...text, value } : text;
+  }
   // An accessibility finding, or a heading to review, in a collection's layout: the element, in that layout.
   if (
     (ACCESSIBILITY_CODES.has(d.code) || d.code.startsWith('HEADING_')) &&

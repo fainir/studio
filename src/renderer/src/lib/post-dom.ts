@@ -42,6 +42,7 @@ import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
 import { collectionIndexRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
+import { formerPage } from '@shared/former-pages';
 import { entryRoute } from '@shared/collections';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink } from '@engine/values';
 import { pastedMarkdownHtml } from '@shared/markdown-html';
@@ -165,7 +166,15 @@ export function coveredText(range: Range, t: Node): string {
   return text.slice(t === range.startContainer ? range.startOffset : 0, t === range.endContainer ? range.endOffset : text.length);
 }
 
+/** Take off what marks a link as having nowhere to go since a redesign, once it goes somewhere. */
+export function clearLostLink(a: HTMLElement) {
+  if (a.dataset.linkLost === undefined) return;
+  delete a.dataset.linkLost;
+  a.removeAttribute('title');
+}
+
 function keepLink(a: HTMLElement, link: LinkValue, href: string) {
+  clearLostLink(a);
   a.dataset.link = JSON.stringify(link);
   a.dataset.href = href;
 }
@@ -178,6 +187,12 @@ function appendSpans(parent: HTMLElement, spans: RichSpan[], state: ProjectState
       const href = linkHref(s.link, state);
       a.setAttribute('href', href);
       keepLink(a, s.link, href);
+      // A link a redesign left with nowhere to go (#5933), marked as the website's plain words are not.
+      const former = s.link.type === 'page' ? formerPage(state, s.link.target) : undefined;
+      if (former) {
+        a.dataset.linkLost = '';
+        a.title = `This went to “${former.title}” at ${former.route} before the redesign. The website shows these words without a link until you choose a page for it.`;
+      }
       if (s.link.newTab) a.setAttribute('target', '_blank');
       const rels = linkRels(s.link);
       if (rels.length) a.setAttribute('rel', rels.join(' '));

@@ -1967,6 +1967,8 @@ export type EditorDestination =
       entryId: string;
       field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body';
       picture?: number;
+      /** One of the collection's own fields, by name, in place of `field`. */
+      value?: string;
     }
   /**
    * A collection, listed in Content with its entries, whose options hold its settings (the switch for its index page

@@ -47,6 +47,11 @@ export interface Diagnostic {
    * fix it, not what the problem is: no part of telling it apart.
    */
   assetId?: string;
+  /**
+   * For a link a redesign left with no page to go to (shared/former-pages.ts): the ID it keeps of the page it went to,
+   * so Project health offers another page for it. Where to fix it, not what the problem is: no part of telling it apart.
+   */
+  formerPageId?: string;
 }
 
 /** A sample finding's short name (Diagnostic.sample). */

@@ -5,6 +5,7 @@ import type { LinkValue, ProjectState } from '@shared/types';
 import { hasStorefront } from '@engine/storefront-templates';
 import { ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, entryTarget, linkFromTarget, type RichRoutes } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
+import { formerPage } from '@shared/former-pages';
 import { isLinkedFileKind } from '@shared/document-files';
 import { withRels } from '@shared/link-rel';
 import type { ArticleRead } from '@shared/richtext-tree';
@@ -27,7 +28,8 @@ function keptLink(json: string, state: ProjectState): LinkValue | null {
   if (!l || typeof l !== 'object') return null;
   const { type, target } = l as LinkValue;
   if (typeof target !== 'string') return null;
-  if (type === 'page') return Object.hasOwn(state.pages, target) ? (l as LinkValue) : null;
+  // One to a page of the site this was redesigned from is kept until the author chooses another (#5933).
+  if (type === 'page') return Object.hasOwn(state.pages, target) || formerPage(state, target) ? (l as LinkValue) : null;
   if (type === 'entry') return findEntry(state, target) ? (l as LinkValue) : null;
   if (type === 'collection') return Object.hasOwn(state.collections ?? {}, target) ? (l as LinkValue) : null;
   if (type === 'document')

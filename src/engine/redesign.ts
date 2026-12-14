@@ -5,14 +5,17 @@
  *
  * - the site's details: its name, description, languages, address, identity and business details, search, privacy and
  *   publishing settings, redirects, head code and site-wide text;
- * - every collection and its entries (blog posts, projects, team members), with layouts made fresh for the new theme;
+ * - every collection and its entries (blog posts, projects, team members), with layouts made fresh for the new theme, and
+ *   their links to the old site's pages pointed at the new site's pages at the same addresses (#5933);
  * - every file in the library (the editor copies the files): pictures, documents, fonts, video and audio.
  *
  * The old project's pages stay in the old project, untouched: their sections are the old theme's components.
  */
-import type { AssetRecord, CollectionDoc, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
+import type { AssetRecord, CollectionDoc, FormerPage, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
 import { clone } from './install';
 import { routeOwners } from '@shared/collections';
+import { formerPage } from '@shared/former-pages';
+import { formerPageLinkUses } from './page-links';
 import { defaultLayout, installLayoutComponents } from './collection-layouts';
 
 /** The site settings that say what the site is, not how it looks (SiteDoc): copied to the redesigned site. */
@@ -97,9 +100,35 @@ export function carryOver(to: ProjectState, from: ProjectState): RedesignCarried
     else if (sid !== undefined) delete settings.sourceId;
     entries += Object.keys(c.entries).length;
   }
-  site.redirects = carriedRedirects(to, from);
+  const pageAt = pagesByAddress(to);
+  carryPageLinks(to, from, pageAt);
+  site.redirects = carriedRedirects(to, from, pageAt);
   if (!(site.redirects as unknown[]).length) delete site.redirects;
   return { collections: collections.length, entries, assets, files: [...new Set(files)] };
+}
+
+/** The new site's pages by address, which is how one of the old site's pages finds its match there. */
+const pagesByAddress = (to: ProjectState) => new Map(Object.values(to.pages).map((p) => [p.route.toLowerCase(), p.id]));
+
+/**
+ * Point the carried links to the old site's pages at the new site's page at the same address: Home goes to Home. A link
+ * whose page has no match keeps the ID it has, and the manifest keeps what that page was, so Project health can say
+ * where the link went and offer another page. One carried through an earlier redesign is matched by the address it had.
+ */
+function carryPageLinks(to: ProjectState, from: ProjectState, pageAt: ReadonlyMap<string, string>): void {
+  const old = new Map<string, FormerPage>(Object.values(from.pages).map((p) => [p.id, { title: p.title, route: p.route }]));
+  for (const id of Object.keys(from.manifest.formerPages ?? {})) {
+    const page = formerPage(from, id);
+    if (page) old.set(id, page);
+  }
+  const unmatched: Record<string, FormerPage> = {};
+  for (const { link } of formerPageLinkUses(to, new Set(old.keys()))) {
+    const page = old.get(link.target)!;
+    const match = pageAt.get(page.route.toLowerCase());
+    if (match) link.target = match;
+    else unmatched[link.target] = page;
+  }
+  if (Object.keys(unmatched).length) to.manifest.formerPages = unmatched;
 }
 
 /**
@@ -107,8 +136,7 @@ export function carryOver(to: ProjectState, from: ProjectState): RedesignCarried
  * the new site's page there, if it has one; one to an entry or a collection's archive keeps it when it came over. A
  * redirect from an address the new site now uses for a page of its own is dropped, since that page answers there.
  */
-function carriedRedirects(to: ProjectState, from: ProjectState): SiteRedirect[] {
-  const pageAt = new Map(Object.values(to.pages).map((p) => [p.route.toLowerCase(), p.id]));
+function carriedRedirects(to: ProjectState, from: ProjectState, pageAt: ReadonlyMap<string, string>): SiteRedirect[] {
   // Every address the new site answers itself: its pages, collections and entries.
   const held = to.site.redirects;
   to.site.redirects = [];

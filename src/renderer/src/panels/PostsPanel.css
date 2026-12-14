@@ -745,6 +745,11 @@
     color: var(--accent-text);
     text-decoration: underline;
   }
+  /* A link with nowhere to go since a redesign: plain words on the website, so not in a link's colour here. */
+  .post-body a[data-link-lost] {
+    color: inherit;
+    text-decoration: underline wavy var(--danger);
+  }
   /* Code within a line, and a block of code: each in the house mono on a quiet surface. A block keeps its long lines
      whole and scrolls sideways inside the column, never past it. */
   .post-body code {
