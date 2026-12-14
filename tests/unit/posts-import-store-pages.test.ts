@@ -202,6 +202,17 @@ describe('the pages of a WooCommerce shop in a WordPress export (#6177)', () => 
       `${cdata('<!-- wp:woocommerce/product-collection {"queryId":0} /-->')}</content:encoded><wp:post_id>40</wp:post_id>`
     );
     expect(lone).not.toBe(shopExport());
+    // An empty paragraph with settings, or a layout left behind empty, leaves the page empty: it is still the shop.
+    for (const [content, extra] of [
+      ['<!-- wp:paragraph {"align":"center"} --><p class="has-text-align-center"></p><!-- /wp:paragraph -->', ''],
+      ['', `<wp:postmeta><wp:meta_key>${cdata('panels_data')}</wp:meta_key><wp:meta_value>${cdata('a:0:{}')}</wp:meta_value></wp:postmeta>`]
+    ]) {
+      const xml = shopExport().replace(
+        `${cdata('')}</content:encoded><wp:post_id>40</wp:post_id>`,
+        `${cdata(content)}</content:encoded><wp:post_id>40</wp:post_id>${extra}`
+      );
+      expect(byTitle(await source(fresh(), readWxr(xml, 'export.xml')), 'Shop').store?.page, content || extra).toBe('shop');
+    }
     const shop = byTitle(await source(fresh(), readWxr(lone, 'export.xml')), 'Shop');
     expect(shop.store).toBeUndefined();
     expect(shop.notes).toEqual([expect.stringMatching(/^Left out WooCommerce’s “product collection” block/)]);

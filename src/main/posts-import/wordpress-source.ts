@@ -1282,8 +1282,7 @@ export async function wordpressSource(
       emptyText(item.content) &&
       !read.body.length &&
       !read.widgets?.length &&
-      !meta.get('panels_data')?.trim() &&
-      !meta.get('_elementor_data')?.trim();
+      !hasLayout(meta.get('panels_data'), meta.get('_elementor_data'));
     // The database's word stands even when the page's text could not be read.
     const store =
       (item.id ? storeIds.get(item.id) : undefined) ?? (failed ? null : (storePageOfText(item.content) ?? (guessed ? 'shop' : null)));
@@ -1323,7 +1322,9 @@ export async function wordpressSource(
       ...(search.seo ? { seo: search.seo } : {}),
       ...migrationOf(search, shared, failed ? [] : read.shortcodes, item, oldPath),
       notes: [
-        ...(store ? [storeNote(store, guessed && store === 'shop', !failed && read.body.length > 0)] : wooBlocksNote(item.content)),
+        ...(store
+          ? [storeNote(store, guessed && store === 'shop', !failed && (read.body.length > 0 || !!read.widgets?.length))]
+          : wooBlocksNote(item.content)),
         ...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes),
         ...search.notes,
         ...shared.notes
@@ -1558,6 +1559,16 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
       : {}),
     ...(options ? { options: new Map(options) } : {})
   };
+}
+
+/**
+ * Whether a page has a page builder's layout with anything in it (#6177): Page Builder's widgets (`panels_data`, as JSON
+ * or PHP's serialized form) or Elementor's elements. An empty one left behind (`a:0:{}`, `[]`) is no layout.
+ */
+function hasLayout(panels: string | undefined, elementor: string | undefined): boolean {
+  const p = panels?.trim() ?? '';
+  const e = elementor?.trim() ?? '';
+  return /"widgets"\s*:\s*\[\s*\{|s:7:"widgets";a:[1-9]/.test(p) || /^\[\s*\{/.test(e);
 }
 
 /**

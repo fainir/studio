@@ -109,7 +109,7 @@ export function wooBlocksNote(content: string): string[] {
 export function emptyText(content: string): boolean {
   return (
     content
-      .replace(/<!--\s*\/?wp:paragraph\s*\/?-->/g, '')
+      .replace(/<!--\s*\/?wp:paragraph(?:\s+\{[^{}]{0,400}\})?\s*\/?-->/g, '')
       .replace(/<\/?p\b[^>]*>/gi, '')
       .replace(/<br\s*\/?>/gi, '')
       .replace(/&nbsp;|&#160;|\s/g, '') === ''
