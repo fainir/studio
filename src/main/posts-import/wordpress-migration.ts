@@ -165,9 +165,11 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   for (const p of reviewed.posts) if (p.existing && !brought.has(p.key)) itemUrl('post', p, postTarget(p), () => false, true);
   for (const p of reviewed.pages) if (p.existing && !brought.has(p.key)) itemUrl('page', p, pageTarget(p), () => false, true);
 
-  // The category, tag, author and posts-page archives, each as the import decided.
+  // The category, tag, author and posts-page archives, each as the import decided: one in a folder the import guessed
+  // for an export (#6294) is not known to be one of the old site's addresses, so the record names none of them.
   const archived = new Map(plan.archiveRedirects.map((r) => [lower(r.from), r]));
   for (const a of plan.archiveSeen ?? []) {
+    if (a.unverified) continue;
     const target = {
       kind: 'collection' as const,
       collectionId,

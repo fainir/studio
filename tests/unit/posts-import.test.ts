@@ -999,7 +999,17 @@ describe('planning an import', () => {
       source: 'export.xml',
       pictures: 3,
       redirects: 2,
-      archiveRedirects: { kept: 4, pending: 0, lost: [] },
+      // The author's archive keeps working. The export names no folder for its categories and tags, and no link shows
+      // one, so theirs are WordPress's own: kept, but counted apart as unverified (#6294).
+      archiveRedirects: {
+        kept: 1,
+        pending: 0,
+        lost: [],
+        unverified: [
+          { grouping: 'categories', folder: '/category/', addresses: 2 },
+          { grouping: 'tags', folder: '/tag/', addresses: 1 }
+        ]
+      },
       newTerms: { categories: ['News', 'Workshops'], tags: ['Bread'] },
       problems: []
     });
@@ -2856,7 +2866,7 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
   });
 
-  it('issue 1512: keeps every category’s and tag’s old archive address working, counted with the posts’ own', async () => {
+  it('issue 1512: keeps every category’s and tag’s old archive address working, counted apart while the export shows no folder', async () => {
     const s = applyOperations(site(), [{ type: 'page.create', pageId: 'pg_rye', title: 'Rye', route: '/tag/rye/' }]).state;
     const term = (domain: string, slug: string, label: string) =>
       `<category domain="${domain}" nicename="${slug}"><![CDATA[${label}]]></category>`;
@@ -2890,10 +2900,19 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
     // A page already at an old tag's address keeps it.
     expect(plan.archiveRedirectsLost).toEqual([{ from: '/tag/rye/', to: '/blog/tag/rye/', reason: 'it is the address of the page “Rye”' }]);
+    // No post links to an archive, so their folders are WordPress's own, a guess: counted apart as unverified (#6294).
     expect(postImportPreview('r', plan)).toMatchObject({
       redirects: 3,
       redirectsPending: 1,
-      archiveRedirects: { kept: 4, pending: 1, lost: [{ from: '/tag/rye/', reason: 'it is the address of the page “Rye”' }] }
+      archiveRedirects: {
+        kept: 0,
+        pending: 0,
+        lost: [{ from: '/tag/rye/', reason: 'it is the address of the page “Rye”' }],
+        unverified: [
+          { grouping: 'categories', folder: '/category/', addresses: 1 },
+          { grouping: 'tags', folder: '/tag/', addresses: 3 }
+        ]
+      }
     });
     const live = (state: ProjectState) => resolveRedirects(state, 'website').live.flatMap((r) => ('to' in r.rule ? [[r.from, r.to]] : []));
     expect(live(after)).toEqual([
@@ -3048,10 +3067,20 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(plan.oldSiteLinks).toEqual([]);
     expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual([]);
     expect(selectPlan(plan, 'update').oldSiteLinks).toEqual([]);
+    // The post's one link names a category under another the export doesn't define, so `events` may be the folder's
+    // or a parent's: the folders are WordPress's own, and their addresses counted apart as unverified (#6294).
     expect(postImportPreview('r', plan)).toMatchObject({
       redirects: 1,
       redirectsLost: 0,
-      archiveRedirects: { kept: 3, pending: 0, lost: [] }
+      archiveRedirects: {
+        kept: 0,
+        pending: 0,
+        lost: [],
+        unverified: [
+          { grouping: 'categories', folder: '/reading/category/', addresses: 2 },
+          { grouping: 'tags', folder: '/reading/tag/', addresses: 1 }
+        ]
+      }
     });
     const rules = generateHostRedirects(publishedState(after))!;
     const route = plan.posts[0].route;
@@ -3225,10 +3254,15 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(froms.at(-1)).toBe('/news/category/farming/soil/');
     expect(froms).not.toContain('/category/soil/');
 
-    // Imported again: one post already here gains a category a new draft has too.
+    // Imported again: one post already here gains a category a new draft has too, and links to its archive, which shows
+    // the folder the old site served categories from (#6294).
     const { after: first } = commit(s, await readWordPress(wxr([post(1, 'Soil', '')], installed), pages(s)));
+    const toLoam = '<p><a href="https://old.example/news/category/loam/">Loam</a>.</p>';
     const again = await readWordPress(
-      wxr([post(1, 'Soil', term('category', 'loam', 'Loam')), post(3, 'Draft', term('category', 'loam', 'Loam'), 'draft')], installed),
+      wxr(
+        [post(1, 'Soil', term('category', 'loam', 'Loam'), 'publish', toLoam), post(3, 'Draft', term('category', 'loam', 'Loam'), 'draft')],
+        installed
+      ),
       pages(first)
     );
     const both = planPostImport(first, again, '2026-11-24');
@@ -3338,7 +3372,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const fresh = planPostImport(site(), source, '2026-11-24');
     expect(fresh.archiveRedirects.filter((r) => r.from === '/tag/rye/')).toEqual([{ from: '/tag/rye/', to: '/blog/tag/rye/' }]);
     // With the term whose archive it waits for, whichever posts already here are updated (#5708).
-    expect(fresh.archiveSources['/tag/rye/']).toEqual({ keys: ['wp:1'], life: 'tags\nrye' });
+    // Its folder is WordPress's own, which no link shows (#6294).
+    expect(fresh.archiveSources['/tag/rye/']).toEqual({ keys: ['wp:1'], life: 'tags\nrye', unverified: 'tags' });
     // A name no ID can be falls back as it always has: only a device's name is numbered.
     expect(plan.newTermIds.tags).toEqual(['rye', 'rye-grain', 'term']);
     // A site installed at a path no route can spell has no archive addresses to keep.
@@ -8244,7 +8279,9 @@ describe('updating the posts and pages of a WordPress export imported before (#2
 
   it('gives an old category address a post already here now has to the category’s archive, skipping or updating it', async () => {
     const s = site();
-    const filed = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';
+    // Another post's link to a category's archive shows where the old site served them (#6294).
+    const filed =
+      '<category domain="category" nicename="soil"><![CDATA[Soil]]></category><category domain="category" nicename="clay"><![CDATA[Clay]]></category>';
     const first = commit(s, await read(wxr([news('publish')]), s)).after;
     const again = await read(
       wxr([
@@ -8252,7 +8289,7 @@ describe('updating the posts and pages of a WordPress export imported before (#2
         item(
           2,
           { title: 'Dirt', link: 'https://old.example/2020/dirt/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' },
-          '<p>Dirt.</p>'
+          '<p><a href="https://old.example/category/clay/">Clay</a>.</p>'
         ) + filed
       ]),
       first
@@ -8263,7 +8300,7 @@ describe('updating the posts and pages of a WordPress export imported before (#2
       'Its old address (/category/soil/) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.'
     ]);
     for (const mode of ['skip', 'update'] as const)
-      expect(selectPlan(plan, mode).archiveRedirects.map((r) => r.from)).toEqual(['/category/soil/']);
+      expect(selectPlan(plan, mode).archiveRedirects.map((r) => r.from)).toEqual(['/category/soil/', '/category/clay/']);
     commit(first, again, 'update');
   });
 
@@ -8276,15 +8313,17 @@ describe('updating the posts and pages of a WordPress export imported before (#2
         { title: 'News', 'wp:post_name': 'news', link, 'wp:status': 'publish', 'wp:post_date': '2030-01-01 00:00:00' },
         '<p>One.</p><!--nextpage--><p>Two.</p><!--nextpage--><p>Three.</p>'
       );
-    // Its address now the parent of a category's: page two of it is the archive's address too.
-    const filed = '<category domain="category" nicename="2"><![CDATA[Two]]></category>';
+    // Its address now the parent of a category's: page two of it is the archive's address too. Another post's link to a
+    // category's archive shows where the old site served them (#6294).
+    const filed =
+      '<category domain="category" nicename="2"><![CDATA[Two]]></category><category domain="category" nicename="clay"><![CDATA[Clay]]></category>';
     const again = await read(
       wxr([
         broken('https://old.example/category/'),
         item(
           2,
           { title: 'Dirt', link: 'https://old.example/2020/dirt/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' },
-          '<p>Dirt.</p>'
+          '<p><a href="https://old.example/category/clay/">Clay</a>.</p>'
         ) + filed
       ]),
       first

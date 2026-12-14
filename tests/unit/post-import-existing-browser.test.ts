@@ -1156,6 +1156,50 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 6294: counts an export’s archive addresses in guessed folders as unverified, apart from those that keep working', async () => {
+    const unverified = [
+      { grouping: 'categories' as const, folder: '/category/', addresses: 4 },
+      { grouping: 'tags' as const, folder: '/tag/', addresses: 1 }
+    ];
+    // A page builder's links stay the old site's, and say which lead to an unverified address.
+    const oldSiteLinks = [
+      { url: 'https://old.example/category/ferry/', posts: 0, pages: 1, to: '/blog/category/ferry/', unverified: true as const },
+      {
+        url: 'https://old.example/tag/tides/',
+        posts: 0,
+        pages: 1,
+        to: '/blog/tag/tides/',
+        pending: true as const,
+        unverified: true as const
+      },
+      { url: 'https://old.example/author/sam/', posts: 0, pages: 1, to: '/blog/author/sam/' }
+    ];
+    await open(
+      preview([post('Ferry')], { redirects: 1, archiveRedirects: { kept: 1, pending: 0, lost: [], unverified }, oldSiteLinks }),
+      'post-import-archives-unverified'
+    );
+    expect(await page.getByTestId('post-import-old-links').locator('li').allTextContents()).toEqual([
+      'https://old.example/category/ferry/, linked from 1 page, kept but unverified: it sends visitors to /blog/category/ferry/',
+      'https://old.example/tag/tides/, linked from 1 page, kept but unverified: it sends visitors to /blog/tag/tides/ once a post in that archive is published',
+      'https://old.example/author/sam/, linked from 1 page, kept working: it sends visitors to /blog/author/sam/'
+    ]);
+    const said = page.getByTestId('post-import-archives-unverified');
+    // The post's address and the one archive known keep working; the five guessed are counted apart.
+    expect(await said.locator('..').textContent()).toContain('2 keep working, 5 unverified');
+    expect(await said.locator('li').allTextContents()).toEqual([
+      'The export doesn’t say where the old site served its category archives, and no link in its posts and pages shows it, so 4 old addresses are kept in WordPress’s usual folder, /category/, unverified. If the old site used another folder, add a redirect in Site settings, under Redirects, for each one you know.',
+      'The export doesn’t say where the old site served its tag archives, and no link in its posts and pages shows it, so one old address is kept in WordPress’s usual folder, /tag/, unverified. If the old site used another folder, add a redirect in Site settings, under Redirects, for each one you know.'
+    ]);
+    await page.context().close();
+    // With none known, nothing is said to keep working, nor that none does.
+    await open(
+      preview([post('Ferry')], { archiveRedirects: { kept: 0, pending: 0, lost: [], unverified } }),
+      'post-import-archives-unverified'
+    );
+    expect(await page.getByTestId('post-import-archives-unverified').locator('..').textContent()).toMatch(/^5 unverified/);
+    expect(await page.getByText('None keep working').count()).toBe(0);
+  });
+
   it('issue 3879: offers the posts’ custom fields unticked, and reads the export again with those ticked', async () => {
     const fields = [
       { key: 'capacity', name: 'capacity', label: 'Capacity', type: 'number' as const, count: 2, chosen: false },

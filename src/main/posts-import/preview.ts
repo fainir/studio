@@ -7,6 +7,7 @@ import type {
   PostImportPreview
 } from '@shared/api';
 import { isConvertedPicture } from '@shared/picture-formats';
+import { addressKey } from '@shared/routes';
 import { isImageBlock } from '@shared/richtext';
 import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 import { pictureFile } from './source';
@@ -100,17 +101,27 @@ const authors = (plan: PostImportPlan) =>
         authors: { created: plan.authors.filter((a) => a.create).map((a) => a.name), matched: plan.authors.filter((a) => !a.create).length }
       }
     : {};
-const archiveRedirects = (plan: PostImportPlan) => ({
-  kept: plan.archiveRedirects.length,
-  pending: plan.archiveRedirects.filter((r) => r.pending).length,
-  // The old site's feed among them when it can't keep working, with its reason (#3660).
-  lost: [
-    ...plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason })),
-    ...(plan.feedRedirect?.lost ? [{ from: plan.feedRedirect.from, reason: plan.feedRedirect.lost }] : [])
-  ],
-  ...(plan.feedRedirect && !plan.feedRedirect.lost ? { feed: plan.feedRedirect.from } : {}),
-  ...unknownArchives(plan)
-});
+const archiveRedirects = (plan: PostImportPlan) => {
+  // Those in a folder guessed for an export (#6294) are counted apart: none is known to be the old site's.
+  const guessedIn = (r: { from: string }) => plan.archiveSources[addressKey(r.from)]?.unverified;
+  const known = plan.archiveRedirects.filter((r) => !guessedIn(r));
+  const unverified = (plan.archiveGuessed ?? []).flatMap(({ taxonomy, folder }) => {
+    const addresses = plan.archiveRedirects.filter((r) => guessedIn(r) === taxonomy).length;
+    return addresses ? [{ grouping: taxonomy, folder, addresses }] : [];
+  });
+  return {
+    kept: known.length,
+    pending: known.filter((r) => r.pending).length,
+    // The old site's feed among them when it can't keep working, with its reason (#3660).
+    lost: [
+      ...plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason })),
+      ...(plan.feedRedirect?.lost ? [{ from: plan.feedRedirect.from, reason: plan.feedRedirect.lost }] : [])
+    ],
+    ...(plan.feedRedirect && !plan.feedRedirect.lost ? { feed: plan.feedRedirect.from } : {}),
+    ...unknownArchives(plan),
+    ...(unverified.length ? { unverified } : {})
+  };
+};
 
 /**
  * The groupings of a WordPress site's own taxonomies whose terms' old archive addresses aren't known (#6153), each with
