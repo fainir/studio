@@ -330,13 +330,14 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
             const one = button(inner.text, inner.url, inner.new_window);
             return one ? [one] : [];
           });
-          // A frame that is a link as a whole (#6254), the Hero's on its background and the Slider's on the frame, with no
-          // button of its own: a button to the same place, named by the frame's heading, keeps it.
+          // A frame that is a link as a whole (#6254), the Hero's on its background and the Slider's on the frame: a click
+          // on it, or on a button of its with no link of its own, goes there. With no button, one named by its heading does.
           const whole = soHref(bg.url) ? button('', bg.url, bg.new_window) : button('', frame.url, frame.new_window);
-          if (!buttons.length && whole?.href) buttons.push({ ...whole, label: plainText(headingOf(html).heading) });
+          const linked = whole?.href ? buttons.map((b) => (b.href ? b : { ...whole, label: b.label })) : buttons;
+          if (whole?.href && !linked.length) linked.push({ ...whole, label: plainText(headingOf(html).heading) });
           return {
             html,
-            buttons,
+            buttons: linked,
             picture: picture(
               bg.image || frame.foreground_image || frame.background_image,
               bg.image_fallback || frame.foreground_image_fallback || frame.background_image_fallback,
@@ -895,7 +896,7 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
                 text: r.plain(f.html),
                 ...(image ? { image } : {}),
                 side: j % 2 ? 'start' : 'end',
-                ...(f.more ? action({ ...f.more, label: f.more.label || f.title }, 'linkLabel', 'link') : {})
+                ...(f.more ? action({ ...f.more, label: f.more.label || f.title || f.more.href }, 'linkLabel', 'link') : {})
               };
             })
           }
@@ -911,7 +912,7 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
               title: f.title,
               description: r.plain(f.html),
               ...(image ? { image } : {}),
-              ...(f.more ? action({ ...f.more, label: f.more.label || f.title }, 'linkLabel', 'link') : {})
+              ...(f.more ? action({ ...f.more, label: f.more.label || f.title || f.more.href }, 'linkLabel', 'link') : {})
             };
           })
         }

@@ -531,7 +531,9 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
           icon_link: 'on',
           features: [
             { title: 'Piano lessons', text: 'Weekly.', icon_image: 51, more_url: 'post: 21', more_text: '' },
-            { title: 'Guitar club', text: 'Saturdays.', icon_image: 52, more_url: 'https://guitar.example/', more_text: '' }
+            { title: 'Guitar club', text: 'Saturdays.', icon_image: 52, more_url: 'https://guitar.example/', more_text: '' },
+            // With no title either, its address names it.
+            { text: 'Drop in any time.', more_url: 'https://drop.example/' }
           ]
         }
       ],
@@ -541,7 +543,17 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
       ],
       [
         'SiteOrigin_Widget_Hero_Widget',
-        { frames: [{ content: '<h2>Spring concert</h2><p>Open this banner to reserve your seat.</p>', background: { url: 'post: 22' } }] }
+        {
+          frames: [
+            { content: '<h2>Spring concert</h2><p>Open this banner to reserve your seat.</p>', background: { url: 'post: 22' } },
+            // A button with no link of its own inside a linked frame goes where the frame does.
+            {
+              content: '<h2>Summer camp</h2>',
+              buttons: [{ button: { text: 'Book a place' } }],
+              background: { url: 'https://camp.example/' }
+            }
+          ]
+        }
       ]
     ];
     const export_ = (type: 'page' | 'post', body: string, ...more: string[]) =>
@@ -562,8 +574,15 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     const piano = pageAt(after, '/piano/');
     const booking = pageAt(after, '/booking/');
     const shown = sections(after, '/lessons/');
-    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'features.grid', 'testimonials.grid', 'content.text', 'hero.centered']);
-    const [, features, quotes, links, hero] = shown;
+    expect(shown.map((x) => x.componentId)).toEqual([
+      'intro.page',
+      'features.grid',
+      'testimonials.grid',
+      'content.text',
+      'hero.centered',
+      'hero.centered'
+    ]);
+    const [, features, quotes, links, hero, camp] = shown;
     expect(features.props.items).toMatchObject([
       {
         title: 'Piano lessons',
@@ -576,7 +595,8 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
         image: { assetId: expect.stringMatching(/^a_so/) },
         linkLabel: 'Guitar club',
         link: { type: 'url', target: 'https://guitar.example/' }
-      }
+      },
+      { title: '', linkLabel: 'https://drop.example/', link: { type: 'url', target: 'https://drop.example/' } }
     ]);
     // A testimonial keeps its portrait and quote, and its link, which the site's quotes can't hold, is on its name under them.
     expect(quotes.props.items).toMatchObject([
@@ -591,6 +611,11 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
       primaryLabel: 'Spring concert',
       primaryLink: { type: 'page', target: booking.id }
     });
+    expect(camp.props).toMatchObject({
+      heading: 'Summer camp',
+      primaryLabel: 'Book a place',
+      primaryLink: { type: 'url', target: 'https://camp.example/' }
+    });
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
 
     // As a classic post's text: the same pictures and links, each on its title, name or heading.
@@ -603,18 +628,23 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
       expect.stringMatching(/^\[/),
       'h3:Guitar club',
       'p:Saturdays.',
+      'p:Drop in any time.',
+      'p:https://drop.example/',
       expect.stringMatching(/^\[/),
       'blockquote:Come and play.',
       'p:Dev Nolan, Tutor',
       'h2:Spring concert',
       'p:Open this banner to reserve your seat.',
-      'p:Spring concert'
+      'p:Spring concert',
+      'h2:Summer camp',
+      'p:Book a place'
     ]);
     const { after: classic } = commit(c, source);
     const story = JSON.stringify(Object.values(classic.collections.posts.entries).find((e) => e.title === 'Lessons')!.body);
     expect(story.match(new RegExp(`\\{"type":"page","target":"${pageAt(classic, '/piano/').id}"\\}`, 'g'))).toHaveLength(2);
     expect(story).toContain(`{"type":"page","target":"${pageAt(classic, '/booking/').id}"}`);
     expect(story).toContain('https://guitar.example/');
+    expect(story).toContain('https://camp.example/');
   });
 
   it('puts a widget a section can’t hold into the page’s text, and a hero whose picture is missing shows its words alone', async () => {
