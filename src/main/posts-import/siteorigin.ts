@@ -431,30 +431,28 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
       return p ? { kind: 'image', title: plain(w.title), picture: p, href: soHref(w.url), newTab: truthy(w.new_window) } : null;
     }
     case 'SiteOrigin_Widgets_ImageGrid_Widget': {
-      const titled = truthy(obj(w.display).title_display);
-      const pictures = list(w.images)
-        .slice(0, MAX_LAYOUT_WIDGETS)
-        .flatMap((i) => {
-          const o = obj(i);
-          // One with no picture named at all is one WordPress never shows.
-          const p = picture(o.image, o.image_fallback, o.alt);
-          if (!p) return [];
-          // Its title may hold markup, as WordPress shows it.
-          const raw = typeof o.title === 'string' ? o.title.slice(0, FIELD_CHARS) : '';
-          const title = raw.includes('<') ? htmlToPlain(raw, { autop: false }) : plain(o.title);
-          const href = soHref(o.url);
-          return [
-            {
-              kind: 'image' as const,
-              title: '',
-              picture: p,
-              href,
-              newTab: truthy(o.new_window),
-              ...(titled && title ? { caption: title } : {}),
-              words: title || p.alt || href
-            }
-          ];
-        });
+      // Every one: what a page or post can't hold of them, the import says.
+      const pictures = list(w.images).flatMap((i) => {
+        const o = obj(i);
+        // One with no picture named at all is one WordPress never shows.
+        const p = picture(o.image, o.image_fallback, o.alt);
+        if (!p) return [];
+        // Its title may hold markup, as WordPress shows it. It comes as the caption whether or not the grid showed it.
+        const raw = typeof o.title === 'string' ? o.title.slice(0, FIELD_CHARS) : '';
+        const title = raw.includes('<') ? htmlToPlain(raw, { autop: false }) : plain(o.title);
+        const href = soHref(o.url);
+        return [
+          {
+            kind: 'image' as const,
+            title: '',
+            picture: p,
+            href,
+            newTab: truthy(o.new_window),
+            ...(title ? { caption: title } : {}),
+            words: title || p.alt || href
+          }
+        ];
+      });
       return pictures.length ? { kind: 'gallery', heading: '', pictures } : null;
     }
     case 'WP_Widget_Media_Image': {

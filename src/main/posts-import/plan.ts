@@ -5259,6 +5259,9 @@ function planPageText(
   const filesGone = new Map<string, string>();
   /** Where the pictures not shown at all went. */
   const unshown: LinkValue[] = [];
+  /** The words standing in for linked pictures that could not be brought (#6255), and where each went, as read. */
+  const stoodIn = new Set<RichBlock>();
+  const worded: LinkValue[] = [];
   /** The heading over the pictures being taken, until the first of them kept starts a run of its own under it. */
   let held: RichBlock | null = null;
   const take = (b: RichBlock) => {
@@ -5268,16 +5271,18 @@ function planPageText(
       const kept = pictures?.keep(b);
       const link = pictureLink(b);
       if (!kept) {
-        if (!link || updating) return;
-        // Its link stays, in words in its place (#6255): its caption, else its description.
-        const words = b.caption || b.alt;
-        // A link to a file is the file's own to bring.
-        if (!words || link.type === 'document') unshown.push(link);
-        else {
+        if (!link) return;
+        // Its link stays, in words in its place (#6255): its caption, else its description. Updating too, so the text
+        // parts where it did when the page was made.
+        const text = b.caption || b.alt;
+        if (text) {
+          const words: RichBlock = { type: 'p', spans: [{ text, link }] };
+          stoodIn.add(words);
+          worded.push(link);
           // A gallery's heading still waiting for its first picture stays above the words.
           release();
-          take({ type: 'p', spans: [{ text: words, link }] });
-        }
+          take(words);
+        } else if (!updating) unshown.push(link);
         return;
       }
       if (link !== undefined && !updating) {
@@ -5370,6 +5375,16 @@ function planPageText(
   });
   release();
   widgetsBefore(Infinity);
+  // A gallery that shows two pictures or more is never parted by those words, which would leave out the pictures either
+  // side: they follow it.
+  if (gallery && gallery.min > 1)
+    for (let i = 1; i + 1 < runs.length;) {
+      const [before, words, after] = [runs[i - 1], runs[i], runs[i + 1]];
+      if ('pictures' in before && 'text' in words && words.text.every((b) => stoodIn.has(b)) && 'pictures' in after && !after.heading) {
+        before.pictures.push(...after.pictures);
+        runs.splice(i + 1, 1);
+      } else i++;
+    }
   place?.noted(notes);
   if (leftAsIs)
     notes.push(
@@ -5645,7 +5660,7 @@ function planPageText(
   const headed =
     headingMax === null ? { sections, gaps, widgets: filled } : headedSections(sections, gaps, filled, texts, headingMax, notes);
   const sectionsCut = unfilled > 0 || spareLeft.length > 0;
-  return { ...headed, pictureLinks: goesTo, cut: cut || sectionsCut, textCut: cut, sectionsCut };
+  return { ...headed, pictureLinks: [...goesTo, ...worded], cut: cut || sectionsCut, textCut: cut, sectionsCut };
 }
 
 /**

@@ -6,7 +6,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { ProjectState, RichText } from '@shared/types';
+import type { ListProp, ProjectState, RichText } from '@shared/types';
+import { catalogueComponent } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
@@ -83,11 +84,11 @@ function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'u
     .map((m) => ({
       id: `a_so${pictures}`,
       name: m.key,
-      file: `static/assets/so${pictures}-1a2b3c4d.jpg`,
-      mime: 'image/jpeg',
+      file: `static/assets/so${pictures}-1a2b3c4d.${m.file ? 'pdf' : 'jpg'}`,
+      mime: m.file ? 'application/pdf' : 'image/jpeg',
       bytes: 10,
       hash: `so${pictures++}`,
-      kind: 'image' as const,
+      kind: m.file ? ('document' as const) : ('image' as const),
       createdAt: '2026-01-01T00:00:00.000Z'
     }));
   const ids = new Map(plan.media.filter((m) => m.path).map((m, i) => [m.key, assets[i].id]));
@@ -1381,11 +1382,11 @@ describe('importing a SiteOrigin Image Grid (#6255)', () => {
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
-  it('shows no titles the old grid hid, and describes a photo with no alt text by its title', async () => {
+  it('brings the titles of a grid that showed none, and describes a photo with no alt text by its title', async () => {
     const s = site();
     const source = await read(wxr(items(grid([{ image: 50, title: 'Winter strings', url: 'post: 21' }], false)), files), s);
     const { after } = commit(s, source);
-    expect(galleryImages(after)).toMatchObject([{ image: { alt: 'Winter strings' }, caption: '', action: 'link' }]);
+    expect(galleryImages(after)).toMatchObject([{ image: { alt: 'Winter strings' }, caption: 'Winter strings', action: 'link' }]);
   });
 
   it('leaves a text link, in its place, for a photo whose file or library entry is missing', async () => {
@@ -1405,6 +1406,38 @@ describe('importing a SiteOrigin Image Grid (#6255)', () => {
     expect(plan.pages[0].notes.join(' ')).not.toContain('was dropped from its picture');
   });
 
+  it('puts the same words between the same galleries when a page is updated', async () => {
+    const s = site();
+    const images = [dates[0], dates[1], dates[2]];
+    const file = () => wxr(items(grid(images)), [files[0], files[2]]);
+    const { after } = commit(s, await read(file(), s));
+    const { after: again } = commit(after, await read(file(), after), 'update');
+    const shown = (state: ProjectState) =>
+      sections(state, '/concerts/').map((x) => [x.componentId, x.componentId === 'content.text' ? x.props.body : null]);
+    expect(shown(again)).toEqual(shown(after));
+  });
+
+  it('keeps the pictures either side of a missing one in a gallery that shows two or more', async () => {
+    const s = site();
+    const def = catalogueComponent(s, 'media.gallery')!;
+    const list = def.properties.images as ListProp;
+    s.components[def.id] = { ...def, properties: { ...def.properties, images: { ...list, min: 2 } } };
+    const source = await read(wxr(items(grid(dates)), [files[0], files[2]]), s);
+    const { after } = commit(s, source);
+    expect(galleryImages(after).map((i) => i.caption)).toEqual(['5 February, Winter strings', '19 February, Piano & wind']);
+    expect(sections(after, '/concerts/').map((x) => x.componentId)).toEqual(['intro.page', 'media.gallery', 'content.text']);
+  });
+
+  it('links a missing photo’s words to the file it went to, which comes in', async () => {
+    const s = site();
+    const sheet = 'https://old.example/wp-content/uploads/2020/01/programme.pdf';
+    const images = [{ image: 51, title: 'Programme', url: sheet }];
+    const source = await read(wxr(items(grid(images)), ['2020/01/programme.pdf']), s);
+    const { after } = commit(s, source);
+    const body = sections(after, '/concerts/')[1].props.body as RichText;
+    expect(body).toMatchObject([{ spans: [{ text: 'Programme', link: { type: 'document', target: expect.stringMatching(/^a_so/) } }] }]);
+  });
+
   it('gives a post’s grid a text link under each photo, a post’s pictures holding none', async () => {
     const s = site();
     const source = await read(wxr(items(grid(dates.slice(0, 2)), 'post'), [files[0]]), s);
@@ -1419,7 +1452,7 @@ describe('importing a SiteOrigin Image Grid (#6255)', () => {
     const links = body.flatMap((b) => ('spans' in b ? b.spans.flatMap((x) => (x.link ? [x.link] : [])) : []));
     expect(links).toMatchObject([
       { type: 'page', target: pageAt(after, '/strings/').id },
-      { type: 'url', target: 'https://tickets.example/supper' }
+      { type: 'url', target: 'https://tickets.example/supper', newTab: true }
     ]);
     expect(plan.posts[0].notes.join(' ')).not.toContain('pictures hold no links');
   });
