@@ -440,7 +440,8 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
   it('gives focus back to the Add to cart button that opened the drawer, by Escape or Close cart, and to the Cart button once that has gone (#6111)', async () => {
     const store = memoryStorefront();
     const { page, problems } = await open(store);
-    const focused = () => page.evaluate('document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName');
+    const focused = () =>
+      page.evaluate('document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName');
     try {
       await settled(page, 0);
       await page.evaluate('window.go("product")');

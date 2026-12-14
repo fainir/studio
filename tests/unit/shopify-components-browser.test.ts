@@ -434,7 +434,8 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         expect(made).toEqual(said.startsWith('Added') ? [[{ merchandiseId: PRODUCT.variants.nodes[0].id, quantity: 2 }]] : []);
         expect(await page.evaluate('!!window.cartOpen?.()')).toBe(said.startsWith('Added'));
         // The button pressed, disabled while the add was on its way, is what the drawer gives focus back to (#6111).
-        if (said.startsWith('Added')) expect(await page.evaluate("window.cartOpener() === document.querySelector('.shop-buy__button')")).toBe(true);
+        if (said.startsWith('Added'))
+          expect(await page.evaluate("window.cartOpener() === document.querySelector('.shop-buy__button')")).toBe(true);
       } finally {
         await page.close();
       }
