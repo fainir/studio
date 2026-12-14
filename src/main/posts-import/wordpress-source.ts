@@ -1396,11 +1396,7 @@ function oldPathOf(linkUrl: string, siteOrigin: string | undefined): string | un
   try {
     const url = new URL(linkUrl, siteOrigin ? `${siteOrigin}/` : undefined);
     // An address longer than a site's addresses can be is no old address to keep (and never worth reading whole).
-    if (!url.search && (!siteOrigin || url.origin === siteOrigin) && url.pathname.length <= MAX_OLD_PATH) {
-      // Decoded, an escaped slash would read as two parts, another address: left as written, which no old address can be.
-      if (/%2f/i.test(url.pathname)) return url.pathname.endsWith('/') ? url.pathname : `${url.pathname}/`;
-      return sitePath(url.pathname);
-    }
+    if (!url.search && (!siteOrigin || url.origin === siteOrigin) && url.pathname.length <= MAX_OLD_PATH) return sitePath(url.pathname);
   } catch {
     // No address at all.
   }

@@ -518,15 +518,19 @@ describe('issue 6121: a page whose old address has an accent', () => {
 
   const cafePage = (link: string) => item(4, 'page', link, 'Café du Port', '<wp:post_name>cafe-du-port</wp:post_name>');
 
-  it('still warns about an escaped slash, which is one part of the address and not two', async () => {
+  const warns = (address: string) => expect.stringContaining(`Its old address (${address}) can’t keep working`);
+
+  it('still warns about an address no rule can hold', async () => {
     const state = site();
-    const more = cafePage(`${OLD}/caf%C3%A9%2Fdu-port/`);
+    const more = cafePage(`${OLD}/caf%C3%A9-%26-co/`);
     const plan = selectPlan(planPostImport(state, await source(OLD, undefined, undefined, more), '2026-11-24'), 'skip');
     const page = plan.pages.find((p) => p.title === 'Café du Port')!;
     expect(page.redirectFrom).toBeUndefined();
-    expect(page.lostAddress).toBe('/newsletter/caf%C3%A9%2Fdu-port/');
+    expect(page.lostAddress).toBe('/newsletter/café-&-co/');
+    expect(page.notes).toContainEqual(warns('/newsletter/café-&-co/'));
+    expect(postImportPreview('review', plan).pageAddresses).toEqual({ kept: 1, pending: 0, lost: 1 });
     const s = run(state, ...planOperations(plan, new Map()));
-    expect((s.site.redirects ?? []).filter((r) => r.from.includes('du-port'))).toEqual([]);
+    expect((s.site.redirects ?? []).filter((r) => r.from.includes('-co'))).toEqual([]);
   });
 
   it('keeps an accented address a page already here has been given since', async () => {
@@ -542,5 +546,19 @@ describe('issue 6121: a page whose old address has an accent', () => {
     expect(page.lostAddress).toBeUndefined();
     const s = run(state, ...planOperations(plan, new Map()));
     expect(traceRedirect(publish(s, at), `${at}/le-caf%C3%A9/`)?.end).toMatchObject({ kind: 'page', to: page.route });
+  });
+
+  it('still warns about an address no rule can hold that a page already here has been given since', async () => {
+    const at = 'https://harbourkitchen.example';
+    const first = selectPlan(planPostImport(site(), await source(at, undefined, undefined, cafePage(`${at}/cafe/`)), '2026-11-24'), 'skip');
+    const state = run(site(), ...planOperations(first, new Map()));
+    const plan = selectPlan(
+      planPostImport(state, await source(at, undefined, undefined, cafePage(`${at}/caf%C3%A9-%26-co/`)), '2026-11-25'),
+      'update'
+    );
+    const page = plan.pages.find((p) => p.title === 'Café du Port')!;
+    expect(page.redirectFrom).toBeUndefined();
+    expect(page.notes).toContainEqual(warns('/café-&-co/'));
+    expect(() => run(state, ...planOperations(plan, new Map()))).not.toThrow();
   });
 });
