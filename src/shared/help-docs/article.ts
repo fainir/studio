@@ -19,7 +19,7 @@ export interface HelpProblem {
   message: string;
 }
 
-/** A `help:` link: an article, and one of its sections or (`section: null`) its opening. */
+/** A `help:` link: one section of an article, or (`section: null`) the article itself, read from its top. */
 export interface HelpReference {
   article: string;
   section: string | null;
@@ -108,7 +108,7 @@ interface Node {
 
 const MARKER = /^<!--[ \t]*destination:[ \t]*(\S*)[ \t]*-->$/;
 /** An explicit ID closing a heading, set off by a space; an escaped or encoded brace is text. */
-const HEADING_ID = /[ \t]\{#([^{}\s]*)\}$/;
+const HEADING_ID = /(?:^|[ \t])\{#([^{}\s]*)\}$/;
 const PROTOCOL = /^([a-z][a-z0-9+.-]*):/i;
 
 export type ParsedHelpArticle = { article: HelpArticle | null; draft: boolean; problems: HelpProblem[] };
@@ -140,10 +140,20 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
     return failed();
   }
   const yaml = lines.slice(1, close);
-  /** The line a metadata setting is written on, or the opening `---` when it is missing. */
-  const keyLine = (key: PropertyKey | undefined) => {
-    const at = typeof key === 'string' ? yaml.findIndex((l) => l.startsWith(key) && /^[ \t]*:/.test(l.slice(key.length))) : -1;
-    return at < 0 ? 1 : at + 2;
+  /**
+   * The line a metadata setting is written on (quoted or not), or for an item of a list written one per line the item's
+   * own line; the opening `---` when the setting is missing.
+   */
+  const keyLine = (path: readonly PropertyKey[]) => {
+    const [key, index] = path;
+    const at = typeof key === 'string' ? yaml.findIndex((l) => /^(["']?)(.*?)\1[ \t]*:/.exec(l)?.[2] === key) : -1;
+    if (at < 0) return 1;
+    if (typeof index === 'number') {
+      let item = -1;
+      for (let i = at + 1; i < yaml.length && !/^[^\s#]/.test(yaml[i]); i++)
+        if (/^[ \t]*-(?:[ \t]|$)/.test(yaml[i]) && ++item === index) return i + 2;
+    }
+    return at + 2;
   };
 
   let raw: unknown;
@@ -162,7 +172,7 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
   if (!meta.success) {
     for (const issue of meta.error.issues) {
       if (issue.code === 'unrecognized_keys') {
-        for (const key of issue.keys) fail(keyLine(key), 1, `its metadata has an unknown setting "${key}"`);
+        for (const key of issue.keys) fail(keyLine([key]), 1, `its metadata has an unknown setting "${key}"`);
         continue;
       }
       const key = issue.path[0];
@@ -176,14 +186,14 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
             : key === 'draft'
               ? 'must be true or false'
               : issue.message;
-      fail(keyLine(key), 1, `${name} ${message}`);
+      fail(keyLine(issue.path), 1, `${name} ${message}`);
     }
     return failed();
   }
   const { id, title, summary } = meta.data;
   const aliases = meta.data.aliases ?? [];
   if (new Set(aliases.map((a) => a.toLowerCase())).size !== aliases.length)
-    fail(keyLine('aliases'), 1, '"aliases" lists the same name twice');
+    fail(keyLine(['aliases']), 1, '"aliases" lists the same name twice');
 
   // The body, with its metadata replaced by as many empty lines, so every position the parser gives is the file's own.
   const body = '\n'.repeat(close + 1) + lines.slice(close + 1).join('\n');
@@ -227,7 +237,7 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
         else report(n, `links to "${url}", which is not a reference like help:importing.wordpress#existing-project`);
       } else {
         const external = externalLink(url);
-        if (!external || external.kind === 'phone')
+        if (!external || external.kind === 'phone' || (external.kind === 'web' && !external.href.startsWith('https:')))
           report(n, `links to "${url}": link to another article with help:article.id#section-id, or to a web page with https:`);
       }
     }
@@ -267,7 +277,10 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
       const parts = headingParts(n);
       heading = parts.text;
       for (const kid of n.children ?? []) check(kid, false, references);
-      if (body[from(n)] !== '#') report(n, `section "${heading}" is underlined: write it as ## ${heading} {#section-id}`);
+      // The reader shows a section's heading as plain text, so a link there would be lost.
+      if (hasLink(n)) report(n, `section "${heading}" has a link in its heading: put the link in the text under it`);
+      if (!/^##(?:[ \t]|$)/.test(body.slice(from(n), from(n) + 3)))
+        report(n, `section "${heading}" is underlined: write it as ## ${heading} {#section-id}`);
       else if (written.endsWith('#')) report(n, `section "${heading}" ends with closing #s: end it with its ID, {#section-id}, instead`);
       else if (parts.id === undefined) report(n, `section "${heading}" needs an ID, like ## ${heading} {#${slug(heading)}}`);
       else if (!HELP_SECTION_ID.test(parts.id))
@@ -298,7 +311,8 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
     const markdown = body
       .slice(startAt, span.end)
       .replace(/^(?:[ \t]*\n)+/, '')
-      .trimEnd();
+      // Only the blank lines at the end go: spaces closing the last line may be part of a code example.
+      .replace(/(?:\n[ \t]*)+$/, '');
 
     if (!searchText) {
       if (span.heading) report(span.heading, `section "${heading}" has no text under its heading`);
@@ -322,7 +336,7 @@ export function parseHelpArticle(file: string, source: string): ParsedHelpArticl
 
   return problems.length
     ? failed()
-    : { article: { file, locale: place.locale, id, idLine: keyLine('id'), title, summary, aliases, sections }, draft: false, problems };
+    : { article: { file, locale: place.locale, id, idLine: keyLine(['id']), title, summary, aliases, sections }, draft: false, problems };
 }
 
 /** `importing.wordpress#existing-project` (without `help:`) as its parts, or null when it isn't one. */
@@ -341,6 +355,8 @@ const slug = (text: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'section-id';
+
+const hasLink = (n: Node): boolean => n.type === 'link' || (n.children ?? []).some(hasLink);
 
 /** The plain text of inline content, its parts run together as they read. */
 function inline(nodes: Node[]): string {

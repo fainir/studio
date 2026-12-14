@@ -8,10 +8,12 @@ line and column.
 
 ## What is read
 
-- Every `.md` file under a locale folder that Studio has (`en`, `ar`, `zh-CN`, `zh-TW`), at any depth. The file's
-  name and folder are only for writers: moving or renaming a file changes nothing a reader or a link sees.
-- Left out: this README and any other `README.md`, any file or folder whose name starts with `_` (templates, `_drafts/`)
-  or `.`, and files that aren't Markdown. Markdown in a folder that isn't a Studio locale is an error.
+- Every Markdown file (`.md`, in any case) under a locale folder that Studio has (`en`, `ar`, `zh-CN`, `zh-TW`, spelled
+  exactly so), at any depth. The file's name and folder are only for writers: moving or renaming a file changes nothing
+  a reader or a link sees.
+- Left out: files at the top of this folder (this README included), any `README.md` in any case, any file or folder
+  whose name starts with `_` (templates, `_drafts/`) or `.`, and files that aren't Markdown. Markdown in a folder that
+  isn't a Studio locale is an error.
 
 ## An article
 
@@ -40,24 +42,25 @@ addressed as `importing.wordpress#existing-project`.
 | --------- | -------- | ---------------------------------------------------------------------------------- |
 | `id`      | yes      | Lowercase words joined by hyphens, in dot-separated parts. Never change it.        |
 | `title`   | yes      | The article's title. Don't repeat it as a `#` heading.                             |
-| `summary` | yes      | One sentence, at most 200 characters.                                              |
+| `summary` | yes      | A short sentence, at most 200 characters.                                          |
 | `aliases` | no       | Other names people use for the topic, for search.                                  |
 | `draft`   | no       | `true` leaves the article out entirely. Unfinished metadata belongs in `_drafts/`. |
 
 **Sections.** Each `##` heading starts a section and ends with its ID: `## Heading {#section-id}`, lowercase words
 joined by hyphens, unique within the article. Change the visible words freely and keep the ID, and every link to the
-section keeps working. `###` and deeper headings stay inside their section and take no ID. A section needs text under
-its heading.
+section keeps working. A section heading is plain text: no links. `###` and deeper headings stay inside their section
+and take no ID. A section needs text under its heading.
 
-**Destinations.** A section can name an editor action with a marker on its own, straight under its heading:
+**Destinations.** A section can name an editor action with a marker on its own, straight under its heading (or, for
+the opening, above its first text):
 `<!-- destination: import.wordpress -->`. The names are fixed in `src/shared/help-docs/destinations.ts`
 (`import.wordpress`, `welcome.wordpress`, `history.versions`); Studio supplies what each one does and its label. Markers
 are left out of search and the reader.
 
 **Links.** Link to another article or section with `help:`, as in
-`[import into a project](help:importing.wordpress#existing-project)`, or to the article's opening with
-`help:importing.wordpress`. Every link must reach an English article and section. Web pages are linked with `https:`,
-email with `mailto:`.
+`[import into a project](help:importing.wordpress#existing-project)`, or to a whole article, read from its top, with
+`help:importing.wordpress`. Every link must reach an English article and section. Web pages are linked with `https:`
+(not `http:`), email with `mailto:`.
 
 **Left out.** Help is plain CommonMark: no HTML (comments other than destination markers included), images, tables,
 reference-style links, MDX or scripts.

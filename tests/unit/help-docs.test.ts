@@ -127,6 +127,16 @@ describe('a Help article', () => {
     expect(a!.sections[0]).toMatchObject({ ref: 'test.article#links', heading: 'Use help: links!', text: 'Text.', markdown: 'Text.' });
   });
 
+  it('keeps code exactly as written in the reader text, indentation and trailing spaces included', () => {
+    const { article: a, problems: found } = parseHelpArticle(
+      'en/test.md',
+      article('    opening code  \n\n## Example {#example}\n\n\n    indented  \n    code  \n\n\n## Next {#next}\n\nText.\n\n')
+    );
+    expect(found).toEqual([]);
+    expect(a!.sections.map((s) => s.markdown)).toEqual(['    opening code  ', '    indented  \n    code  ', 'Text.']);
+    expect(a!.sections.map((s) => s.text)).toEqual(['opening code', 'indented code', 'Text.']);
+  });
+
   it('leaves a draft out without checking its body', () => {
     const draft = parseHelpArticle('en/test.md', article('# Anything <b>goes</b>', 'id: Not Valid\ndraft: true'));
     expect(draft).toEqual({ article: null, draft: true, problems: [] });
@@ -153,6 +163,14 @@ describe('a Help article', () => {
     expect(problems(article('Text.', 'id: a\ntitle: T\nsummary: s\naliases: [one, One]'))).toEqual([
       '5:1 "aliases" lists the same name twice'
     ]);
+    expect(problems(article('Text.', '"id": Not Valid\ntitle: T\nsummary: s\n\'colour\': red\naliases:\n  - one\n  - 42\n  - ""'))).toEqual(
+      [
+        '2:1 "id" must be lowercase words joined by hyphens, in dot-separated parts, like importing.wordpress',
+        '5:1 its metadata has an unknown setting "colour"',
+        expect.stringMatching(/^8:1 "aliases.1" /),
+        '9:1 "aliases.2" must not be empty'
+      ]
+    );
     expect(problems(article('Text.', '- a list'))).toEqual(['1:1 its metadata must be a list of settings']);
     expect(problems('---\n---\n\nText.')).toEqual(['1:1 "id" is required', '1:1 "title" is required', '1:1 "summary" is required']);
   });
@@ -199,6 +217,19 @@ describe('a Help article', () => {
         '',
         '## Empty {#empty}',
         '',
+        '##Glued {#glued}',
+        '---',
+        '',
+        'Text.',
+        '',
+        '## {#no-words}',
+        '',
+        'Text.',
+        '',
+        '## See [importing](help:importing.wordpress) {#linked}',
+        '',
+        'Text.',
+        '',
         '## Last {#last}',
         '',
         'Text.'
@@ -214,7 +245,10 @@ describe('a Help article', () => {
       '36:1 section ID "same" is already used on line 32',
       '40:1 gives an ID to a heading that does not start a section: only ## headings outside lists and quotes do',
       '42:3 gives an ID to a heading that does not start a section: only ## headings outside lists and quotes do',
-      '44:1 section "Empty" has no text under its heading'
+      '44:1 section "Empty" has no text under its heading',
+      '46:1 section "##Glued" is underlined: write it as ## ##Glued {#section-id}',
+      '51:1 section "no-words" has an ID but no heading text',
+      '55:1 section "See importing" has a link in its heading: put the link in the text under it'
     ]);
   });
 
@@ -269,7 +303,9 @@ describe('a Help article', () => {
         '',
         '[Script](javascript:alert(1)) [Encoded](jav&#x61;script:alert(1)) [File](file:///etc/passwd) [Relative](../other.md) [Phone](tel:5551234)',
         '',
-        '[Not a reference](help:Importing/WordPress) [Empty section](help:importing.wordpress#) [Mail](mailto:help@example.com) [Web](https://example.com) <https://example.com/auto>'
+        '[Not a reference](help:Importing/WordPress) [Empty section](help:importing.wordpress#) [Mail](mailto:help@example.com) [Web](https://example.com) <https://example.com/auto>',
+        '',
+        '[Plain web](http://example.com) [Shouting](HTTPS://example.com) [Help](HELP:importing.wordpress) [Protocol-relative](//example.com) [Data](data:text/html,x)'
       ].join('\n')
     );
     expect(problems(source)).toEqual([
@@ -286,7 +322,13 @@ describe('a Help article', () => {
       '17:94 links to "../other.md": link to another article with help:article.id#section-id, or to a web page with https:',
       '17:118 links to "tel:5551234": link to another article with help:article.id#section-id, or to a web page with https:',
       '19:1 links to "help:Importing/WordPress", which is not a reference like help:importing.wordpress#existing-project',
-      '19:45 links to "help:importing.wordpress#", which is not a reference like help:importing.wordpress#existing-project'
+      '19:45 links to "help:importing.wordpress#", which is not a reference like help:importing.wordpress#existing-project',
+      '21:1 links to "http://example.com": link to another article with help:article.id#section-id, or to a web page with https:',
+      '21:98 links to "//example.com": link to another article with help:article.id#section-id, or to a web page with https:',
+      '21:133 links to "data:text/html,x": link to another article with help:article.id#section-id, or to a web page with https:'
+    ]);
+    expect(parseHelpArticle('en/test.md', article('[Help](HELP:importing.wordpress)')).article!.sections[0].references).toEqual([
+      { article: 'importing.wordpress', section: null, line: 7, column: 1 }
     ]);
   });
 
@@ -300,10 +342,14 @@ describe('Help paths', () => {
   it('leaves templates, drafts, contributor notes and other files out of the corpus', () => {
     expect(classifyHelpPath('en/importing/wordpress.md')).toEqual({ kind: 'article', locale: 'en' });
     expect(classifyHelpPath('zh-CN/importing/wordpress.md')).toEqual({ kind: 'article', locale: 'zh-CN' });
+    expect(classifyHelpPath('en/guide.MD')).toEqual({ kind: 'article', locale: 'en' });
+    expect(classifyHelpPath('EN/guide.md')).toMatchObject({ kind: 'misplaced' });
     for (const path of [
       'README.md',
       'en/README.md',
       'en/guide/readme.md',
+      'en/Readme.MD',
+      'guide.md',
       'en/_template.md',
       'en/_drafts/history.md',
       '_shared/en/a.md',

@@ -24,24 +24,27 @@ describe('the Help corpus', () => {
   it('reads every article, leaving templates, drafts and contributor notes out', () => {
     const corpus = readHelpCorpus([
       { path: 'en/importing/wordpress.md', source: WORDPRESS },
-      { path: 'en/history/versions.md', source: versions },
+      { path: 'en/a-versions.md', source: versions },
       // Each of these would be a problem if it were read.
       { path: 'README.md', source: '# How to write Help' },
       { path: 'en/README.md', source: '<div>notes</div>' },
       { path: 'en/_template.md', source: '---\nid: TEMPLATE\n---\n# Title' },
       { path: 'en/_drafts/half-done.md', source: '---\nid: [\n---' },
-      { path: 'en/history/undo.md', source: doc({ id: 'history.undo', draft: 'true' }, '[Broken](help:nowhere)') }
+      { path: 'en/history/undo.md', source: doc({ id: 'history.undo', draft: 'true' }, '[Broken](help:nowhere)') },
+      // Listed by ID, not by path: this sorts first by path and last by ID.
+      { path: 'en/0-zebra.md', source: doc({ id: 'zebra', title: 'Zebra', summary: 'Last by ID.' }, 'Text.') }
     ]);
     expect(corpus.problems).toEqual([]);
     expect(corpus.skipped).toEqual(['README.md', 'en/README.md', 'en/_drafts/half-done.md', 'en/_template.md', 'en/history/undo.md']);
     expect([...corpus.locales.keys()]).toEqual(['en']);
-    expect([...corpus.locales.get('en')!.keys()]).toEqual(['history.versions', 'importing.wordpress']);
+    expect([...corpus.locales.get('en')!.keys()]).toEqual(['history.versions', 'importing.wordpress', 'zebra']);
     expect(resolveHelpSections(corpus, 'en').map((s) => s.ref)).toEqual([
       'history.versions',
       'history.versions#restore',
       'importing.wordpress',
       'importing.wordpress#new-project',
-      'importing.wordpress#existing-project'
+      'importing.wordpress#existing-project',
+      'zebra'
     ]);
   });
 
@@ -56,7 +59,19 @@ describe('the Help corpus', () => {
     ]);
     expect(after.problems).toEqual([]);
     const refs = (c: typeof before) => resolveHelpSections(c, 'en').map((s) => s.ref);
+    expect(refs(before)).toHaveLength(5);
     expect(refs(after)).toEqual(refs(before));
+    expect(resolveHelpSections(after, 'en').map((s) => s.heading)).toEqual([
+      'Versions',
+      'Go back',
+      'Import a WordPress site',
+      'Start a new project from WordPress',
+      'Add to an open project'
+    ]);
+    // The link from Versions into the renamed WordPress section still resolves (no problem above), and still names it.
+    expect(resolveHelpSections(after, 'en')[1].references.map((r) => `${r.article}#${r.section}`)).toEqual([
+      'importing.wordpress#existing-project'
+    ]);
   });
 
   it('reports duplicate IDs and broken references with their file and position', () => {
@@ -78,6 +93,12 @@ describe('the Help corpus', () => {
       'en/links.md 9:1 links to help:history.undo, but there is no article "history.undo"',
       'en/other/copy.md 3:1 uses the article ID "importing.wordpress", which en/importing/wordpress.md already uses'
     ]);
+    // The first file by path keeps the ID, whatever order the files arrive in.
+    const kept = readHelpCorpus([
+      { path: 'en/other/copy.md', source: copy },
+      { path: 'en/importing/wordpress.md', source: WORDPRESS }
+    ]);
+    expect(kept.locales.get('en')!.get('importing.wordpress')!.file).toBe('en/importing/wordpress.md');
   });
 
   it('reports translations with no English article or with sections English does not have', () => {
@@ -89,9 +110,18 @@ describe('the Help corpus', () => {
           path: 'ar/importing/wordpress.md',
           source: doc({ id: 'importing.wordpress', title: 'ووردبريس', summary: 'استيراد.' }, 'نص.\n\n## قسم إضافي {#extra}\n\nنص.')
         },
-        { path: 'english/importing.md', source: WORDPRESS }
+        { path: 'english/importing.md', source: WORDPRESS },
+        {
+          path: 'en/history/versions.md',
+          source: doc({ id: 'history.versions', title: 'Versions', summary: 'Versions.' }, '## Restore {#restore}\n\nText.')
+        },
+        {
+          path: 'ar/history/versions.md',
+          source: doc({ id: 'history.versions', title: 'الإصدارات', summary: 'العودة.' }, 'مقدمة.\n\n## استعادة {#restore}\n\nنص.')
+        }
       ])
     ).toEqual([
+      'ar/history/versions.md 7:1 has opening text that en/history/versions.md does not',
       'ar/importing/wordpress.md 9:1 has the section "extra", which en/importing/wordpress.md does not',
       'ar/orphan.md 2:1 translates "importing.joomla", which has no English article',
       'english/importing.md 1:1 is not an article: "english" is not one of Studio\'s locales'
@@ -130,8 +160,8 @@ describe('the Help corpus', () => {
     expect(arabic.map((s) => [s.ref, s.locale, s.articleTitle, s.heading])).toEqual([
       ['history.versions', 'en', 'Versions', 'Versions'],
       ['history.versions#restore', 'en', 'Versions', 'Restore a version'],
-      ['importing.wordpress', 'en', 'Import a WordPress site', 'Import a WordPress site'],
-      ['importing.wordpress#new-project', 'en', 'Import a WordPress site', 'Start a new project from WordPress'],
+      ['importing.wordpress', 'en', 'استيراد موقع ووردبريس', 'Import a WordPress site'],
+      ['importing.wordpress#new-project', 'en', 'استيراد موقع ووردبريس', 'Start a new project from WordPress'],
       ['importing.wordpress#existing-project', 'ar', 'استيراد موقع ووردبريس', 'الاستيراد إلى هذا المشروع']
     ]);
     expect(new Set(arabic.map((s) => s.ref)).size).toBe(arabic.length);
@@ -157,5 +187,14 @@ describe('the Help corpus', () => {
     const corpus = readHelpCorpus([]);
     expect(corpus.problems).toEqual([]);
     expect(resolveHelpSections(corpus, 'en')).toEqual([]);
+  });
+
+  it('refuses to read a corpus that has problems', () => {
+    const broken = readHelpCorpus([
+      { path: 'en/importing/wordpress.md', source: WORDPRESS },
+      { path: 'en/links.md', source: doc({ id: 'links', title: 'Links', summary: 'Links.' }, '[Gone](help:importing.wordpress#gone)') }
+    ]);
+    expect(broken.problems).toHaveLength(1);
+    expect(() => resolveHelpSections(broken, 'en')).toThrow(/1 problem/);
   });
 });

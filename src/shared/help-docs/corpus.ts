@@ -28,7 +28,8 @@ export interface HelpCorpus {
 export interface ResolvedHelpSection extends HelpSection {
   article: string;
   articleTitle: string;
-  /** The locale asked for when this section is translated, otherwise the base locale. */
+  /** The locale asked for when this section is translated, otherwise the base locale. `articleTitle` follows the
+   *  article: translated whenever the article is, even where this section is read in English. */
   locale: EditorLocale;
 }
 
@@ -121,9 +122,12 @@ export function readHelpCorpus(files: readonly HelpSourceFile[]): HelpCorpus {
 
 /**
  * Every section a reader of `locale` sees: one per English section, in English order, each in `locale` when it is
- * translated and in English otherwise. A section is never listed twice.
+ * translated and in English otherwise. A section is never listed twice, and a translated article keeps its translated
+ * title throughout. Only a corpus with no problems can be read: anything built from one with problems would carry its
+ * broken links and missing articles, so this throws instead.
  */
 export function resolveHelpSections(corpus: HelpCorpus, locale: EditorLocale): ResolvedHelpSection[] {
+  if (corpus.problems.length) throw new Error(`The Help corpus has ${corpus.problems.length} problem(s); fix them before reading it`);
   const base = corpus.locales.get(HELP_BASE_LOCALE) ?? new Map<string, HelpArticle>();
   const local = locale === HELP_BASE_LOCALE ? undefined : corpus.locales.get(locale);
   const out: ResolvedHelpSection[] = [];
@@ -131,8 +135,12 @@ export function resolveHelpSections(corpus: HelpCorpus, locale: EditorLocale): R
     const translated = local?.get(english.id);
     for (const section of english.sections) {
       const own = translated?.sections.find((s) => s.id === section.id);
-      const from = own ? translated! : english;
-      out.push({ ...(own ?? section), article: english.id, articleTitle: from.title, locale: own ? locale : HELP_BASE_LOCALE });
+      out.push({
+        ...(own ?? section),
+        article: english.id,
+        articleTitle: (translated ?? english).title,
+        locale: own ? locale : HELP_BASE_LOCALE
+      });
     }
   }
   return out;
