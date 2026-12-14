@@ -302,6 +302,8 @@ describe('what the status says', () => {
     count: 3,
     failure: null,
     pruneProblem: null,
+    lacking: 0,
+    lastComplete: null,
     running: false,
     ...over
   });

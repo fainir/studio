@@ -52,6 +52,10 @@ export interface AutomaticBackup {
   failure: { message: string; at: number } | null;
   /** Why older backups couldn't be removed after the last one was written. */
   pruneProblem: string | null;
+  /** How many files the site uses the newest backup was made without (missing or damaged in the project then). */
+  lacking: number;
+  /** While the newest backup lacks files, the name of the newest one recorded that has them all, which is kept too. */
+  lastComplete: string | null;
   /** A backup is being made now. */
   running: boolean;
 }
@@ -94,6 +98,12 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
         .filter(Boolean)
         .join(' ')
     };
+  if (auto?.lacking && !auto.running)
+    return {
+      tone: 'warn',
+      title: 'The newest backup is missing files the site uses.',
+      detail: [autoLine(auto), ...places].join(' ')
+    };
   if (backupsOffMachine(auto)) {
     // A cloud drive's folder is off this computer; another disk is only as far from it as the disk is kept.
     if (auto!.provider || places.length)
@@ -135,5 +145,18 @@ function autoLine(auto: AutomaticBackup): string {
     : auto.lastAt !== null
       ? `The last backup was made ${when(auto.lastAt)}. The folder holds ${auto.count} of this project’s backups.`
       : 'No backup has been made yet.';
-  return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and the newest ${auto.keep} are kept. ${now}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
+  const lacking = auto.lacking && !auto.running ? ` ${lackingNote(auto.lacking, auto.lastComplete)}` : '';
+  return `${intervalLabel(auto.intervalHours)}, a ZIP file of the project goes to ${where}, and the newest ${auto.keep} are kept. ${now}${lacking}${auto.pruneProblem ? ` ${auto.pruneProblem}` : ''}`;
+}
+
+/**
+ * What is said of a backup made without `lacking` files the site uses, and of `complete`, the newest backup recorded
+ * that has them all (kept past the number set), if there is one (#6349).
+ */
+export function lackingNote(lacking: number, complete: string | null): string {
+  const files = lacking === 1 ? 'a file the site uses' : `${lacking} files the site uses`;
+  const what = `The newest backup was made without ${files}: ${lacking === 1 ? 'it is' : 'they are'} missing or damaged in the project. Open Project health to put ${lacking === 1 ? 'it' : 'them'} back.`;
+  return complete
+    ? `${what} The last backup that has every file, ${complete}, is kept as well until a backup has them again.`
+    : `${what} No backup this computer made in the folder has ${lacking === 1 ? 'it' : 'them all'}.`;
 }

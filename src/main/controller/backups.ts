@@ -15,7 +15,7 @@
 import { promises as fs } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AutomaticBackup, BackupStatus, OffMachineCopy } from '@shared/backup';
-import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBackupKeep } from '@shared/backup';
+import { DEFAULT_BACKUP_INTERVAL, DEFAULT_BACKUP_KEEP, isBackupInterval, isBackupKeep, lackingNote } from '@shared/backup';
 import {
   asWritten,
   backupKey,
@@ -87,7 +87,8 @@ export const BACKUP_WAIT_MS = 60_000;
 export const BACKUP_RECHECK_MS = 15 * 60_000;
 const HOUR = 3_600_000;
 
-export type BackupResult = { ok: true } | { ok: false; message: string };
+/** `warning`: the backup was made, but without files the site uses (lackingNote). */
+export type BackupResult = { ok: true; warning?: string } | { ok: false; message: string };
 
 const CALLED_OFF = 'The backup was called off: the project closed, or its backups were changed.';
 const INSIDE = 'Choose a folder outside the project: a backup inside it would be copied into every backup after it.';
@@ -239,6 +240,8 @@ export class ProjectBackups {
             count: Math.min(o.present, files.length),
             failure: r.failure,
             pruneProblem: r.pruneProblem,
+            lacking: files.at(-1)?.lacking ?? 0,
+            lastComplete: files.at(-1)?.lacking ? (files.findLast((f) => !f.lacking)?.name ?? null) : null,
             running: !!o.running
           }
         : null;
@@ -555,6 +558,11 @@ export class ProjectBackups {
         );
       }
       if (abort.signal.aborted) result = { ok: false, message: CALLED_OFF };
+      else if (file.lacking) {
+        const now = (await this.deps.store.get(o.key).catch(() => null)) ?? added;
+        const complete = now ? filesIn(now, folder).findLast((f) => !f.lacking) : undefined;
+        result = { ok: true, warning: lackingNote(file.lacking, complete?.name ?? null) };
+      }
     } catch (e) {
       if (abort.signal.aborted || this.current !== o || (e instanceof Error && e.message === CALLED_OFF))
         result = { ok: false, message: CALLED_OFF };
