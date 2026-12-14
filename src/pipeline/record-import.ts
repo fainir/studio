@@ -1229,6 +1229,8 @@ export function planRecordImport(
   // Each record's Webflow item (#6271), by the IDs its export gives it: what names it whatever its slug has become,
   // within its Webflow collection and locale. Only a Webflow export's records have one, never another file's.
   const items = new Map<number, WebflowItem>();
+  // Each record's Item ID alone, read even where its other IDs can't be: enough to say an entry is another item.
+  const itemIds = new Map<number, string>();
   if (webflow && csv) {
     const first = (name: string) => table.columns.findIndex((c) => c.trim() === name);
     const collectionAt = first('Collection ID');
@@ -1240,6 +1242,7 @@ export function planRecordImport(
       const item = id(cells[itemAt]);
       const localeCell = localeAt >= 0 ? cells[localeAt] : undefined;
       const locale = localeCell === undefined || isBlank(localeCell) ? undefined : id(localeCell);
+      if (item) itemIds.set(row, item);
       if (collection && item && (locale || localeCell === undefined || isBlank(localeCell)))
         items.set(row, { kind: 'webflow', collection, item, ...(locale ? { locale } : {}) });
     });
@@ -1281,6 +1284,9 @@ export function planRecordImport(
   for (const [row, e] of byItem) itemRow.set(e.id, row);
   // The records whose item is an entry here at another slug: each updates that entry, at its new slug.
   const moves = new Map<number, EntryDoc>();
+  // The new slugs of the items skipping leaves where they are: never made for another record from its title, though
+  // nothing goes there yet (the item takes it once updated).
+  const reserved = new Set<string>();
   if (slugAt >= 0)
     table.rows.forEach((cells, row) => {
       // As the file has it: a slug names an entry exactly, so nothing is taken off it (not even a formula's apostrophe).
@@ -1311,6 +1317,7 @@ export function planRecordImport(
       // An entry here from another Webflow item: the slug alone doesn't make it this one.
       const was = here && !item ? webflowOrigin(here) : undefined;
       const mine = items.get(row);
+      const mineId = itemIds.get(row);
       if (moving && here)
         conflicts.set(
           row,
@@ -1321,7 +1328,7 @@ export function planRecordImport(
           row,
           `${at(row, slugAt)}: “${slug}” is the slug of ${whereIs(here)}, which ${recordName(table, other).toLowerCase()} already names by its Webflow item. Compare the two, then correct the file or match by slug alone.`
         );
-      else if (was && mine && itemKey(was) !== itemKey(mine) && !conflicts.has(row))
+      else if (was && (mine ? itemKey(was) !== itemKey(mine) : mineId !== undefined && mineId !== was.item) && !conflicts.has(row))
         conflicts.set(
           row,
           `${at(row, slugAt)}: “${slug}” is the slug of ${whereIs(here!)}, which came from another Webflow item (Item ID ${was.item}). Compare the two, then correct the file or match by slug alone.`
@@ -1329,7 +1336,7 @@ export function planRecordImport(
       else if (moving) moves.set(row, item);
       if (matchItems && conflicts.has(row)) return refuse(conflicts.get(row)!);
       // Skipped, the entry stays where it is: its new slug is never taken.
-      if (matchItems && moving && existing === 'skip') return;
+      if (matchItems && moving && existing === 'skip') return void reserved.add(lower(slug));
       if (here && !(matchItems && moving)) return;
       // A new entry's slug is its address too, while the collection has pages: one nothing else may have. An entry
       // moving to it may have it already, as an old address of its own it comes back to.
@@ -1401,7 +1408,7 @@ export function planRecordImport(
     return termId;
   };
   const free = (slug: string) => {
-    if (planned.has(lower(slug)) || bySlug.has(lower(slug))) return false;
+    if (planned.has(lower(slug)) || bySlug.has(lower(slug)) || reserved.has(lower(slug))) return false;
     if (prefix === undefined) return true;
     const route = `${prefix}${slug}/`;
     return !taken.has(lower(route)) && !archiveRouteOwner(state, route);

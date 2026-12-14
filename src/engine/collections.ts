@@ -2473,8 +2473,13 @@ export function entryUpdate(
   const entry = getEntry(c, op.entryId);
   refuseSynced(c, 'changed', sync);
   applyEntryFields(state, c, entry, op, atStart);
-  // A Webflow item's record names the item it is (#6271), so a later export finds it whatever its slug becomes.
-  if (op.imported !== undefined) setImported(entry, op.imported);
+  // A Webflow item's record names the item it is (#6271), so a later export finds it whatever its slug becomes. Only
+  // an entry that remembers no origin takes one: where a post or another item came from is never replaced.
+  if (op.imported !== undefined) {
+    if (entry.imported !== undefined && JSON.stringify(entry.imported) !== JSON.stringify(op.imported))
+      fail(`“${entry.title}” already remembers where it was imported from, which an update never replaces.`);
+    setImported(entry, op.imported);
+  }
   applyEntryTranslation(state, entry, op.linkTranslationTo);
   return entryResult(c, entry);
 }

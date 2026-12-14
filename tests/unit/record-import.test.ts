@@ -1988,6 +1988,46 @@ describe('a Webflow CMS export (#5393)', () => {
       expect(op.imported).toBeUndefined();
     });
 
+    it('tells another item at an entry’s slug by its Item ID alone when its other IDs can’t be read', () => {
+      const rows = parseRows();
+      rows[0][3] = 'not-a-locale';
+      rows[0][4] = '6571d2b8e4b0c1a2f3d4e6aa';
+      expect(plannedWith(imported(), file(rows), 'update').problems).toEqual([
+        'Row 2, Slug: “planting-a-winter-garden” is the slug of “Planting a winter garden” at /journal/planting-a-winter-garden/, which came from another Webflow item (Item ID 6571d2b8e4b0c1a2f3d4e601). Compare the two, then correct the file or match by slug alone.'
+      ]);
+    });
+
+    it('never replaces where an entry came from, by the import or by hand', () => {
+      const s = imported();
+      const soil = entry(s, 'soil-compost-and-you').id;
+      s.collections.journal.entries[soil].imported = { kind: 'wordpress', site: 'https://example.com', postId: '12' };
+      const rows = parseRows();
+      rows[1][11] = 'Notes on soil, finished.';
+      const op = plannedWith(s, file(rows), 'update').records.find((r) => r.row === 1)!.op as { imported?: unknown };
+      expect(op.imported).toBeUndefined();
+      expect(() =>
+        applyOperations(s, [
+          {
+            type: 'entry.update',
+            collectionId: 'journal',
+            entryId: soil,
+            imported: { kind: 'webflow', collection: COLLECTION, item: '6571d2b8e4b0c1a2f3d4e602' }
+          }
+        ] as EditOperation[])
+      ).toThrow(/already remembers where it was imported from/);
+    });
+
+    it('keeps a skipped item’s new slug from a new entry’s title', () => {
+      const rows = corrected();
+      const fresh = [...rows[1]];
+      fresh[0] = 'Winter garden';
+      fresh[1] = '';
+      fresh[4] = '6571d2b8e4b0c1a2f3d4e6bb';
+      const p = plannedWith(imported(), file([fresh, ...rows]), 'skip');
+      expect(p.problems).toEqual([]);
+      expect(p.records.map((r) => (r.op as { slug?: string }).slug)).toEqual(['winter-garden-2']);
+    });
+
     it('takes no new slug while skipping, so a page there stops nothing', () => {
       const s = applyOperations(imported(), [
         { type: 'page.create', title: 'Winter garden', route: '/journal/winter-garden/' }
