@@ -89,8 +89,10 @@ export interface NumberSpan {
  */
 const DAY = '(?:0?[1-9]|[12]\\d|3[01])';
 const MONTH = '(?:0?[1-9]|1[0-2])';
+/** A date's separator: a hyphen or a typeset dash, a stop or a slash. */
+const SEP = '[-./\\u2010-\\u2013\\uff0d]';
 const DATE = new RegExp(
-  `^(?:\\d{4}[-./]${MONTH}[-./]${DAY}|${DAY}[-./]${MONTH}[-./](?:\\d{4}|\\d{2})|${MONTH}[-./]${DAY}[-./](?:\\d{4}|\\d{2}))$`
+  `^(?:\\d{4}${SEP}${MONTH}${SEP}${DAY}|${DAY}${SEP}${MONTH}${SEP}(?:\\d{4}|\\d{2})|${MONTH}${SEP}${DAY}${SEP}(?:\\d{4}|\\d{2}))$`
 );
 const DATE_AT = new RegExp(`${DATE.source.slice(0, -1)}\\s+\\d{1,2}$`);
 
@@ -194,7 +196,7 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   if (/^["'\u2019\u201d]?@/.test(text.slice(end)) || DATE.test(text.slice(start, end).trim())) return null;
   // Any other digit may be part of another number, in whatever form ("or 01.42.68.53.00", "24/7"): the words are then
   // the author's to change, and a mismatch left is flagged.
-  return /\d/.test(text.slice(0, start) + text.slice(end)) ? null : { start, end };
+  return /\p{N}/u.test(text.slice(0, start) + text.slice(end)) ? null : { start, end };
 }
 
 /** The address or number visible text shows, or null when the text is a label rather than an address or number. */

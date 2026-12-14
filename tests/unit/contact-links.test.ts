@@ -320,6 +320,9 @@ describe('numbers among a button’s words (#6075)', () => {
       ['Call or email "555-0142"@example.org', '555-0142'],
       // A site number written like a date never rewrites a date.
       ['Bookings open 2026-12-14', '20 26 12 14'],
+      ['Call about the 2026\u201312\u201314 booking', '20261214'],
+      // The same number in other digits beside it.
+      ['Call 020 7946 0018 (\u0660\u0662\u0660 \u0667\u0669\u0664\u0666 \u0660\u0660\u0661\u0668)', '020 7946 0018'],
       // Digits inside a word are part of it.
       ['Call reception for SKU ABC5550142XYZ', '5550142']
     ])

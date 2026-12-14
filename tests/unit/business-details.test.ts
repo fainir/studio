@@ -187,6 +187,14 @@ describe('the site’s business details on its pages', () => {
     hours = apply(hours, ...callAction(hours, note, '2025550142'));
     hours = apply(hours, identity({ telephone: '+44 20 7946 0018' }));
     expect(action(hours)).toEqual([note, { type: 'tel', target: '+442079460018' }]);
+    // And when the note itself is replaced in the same save, the words copied from the old note stay.
+    let replaced = apply(
+      business(),
+      identity({ kind: 'LocalBusiness', telephone: '202-555-0142', hoursNote: note, openingHours: ['Mo-Fr 09:00-17:00'] })
+    );
+    replaced = apply(replaced, ...callAction(replaced, note, '2025550142'));
+    replaced = apply(replaced, identity({ telephone: '+44 20 7946 0018', hoursNote: 'Closed for renovations' }));
+    expect(action(replaced)).toEqual([note, { type: 'tel', target: '+442079460018' }]);
   });
 
   it('moves the number inside a Contact details row’s words with its link (#6075)', () => {

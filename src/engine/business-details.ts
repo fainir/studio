@@ -62,7 +62,8 @@ const SAMPLES: Record<BusinessDetail, string> = {
 };
 
 /** The site's details as its sections show them, and its map position (`latitude`, `longitude`) as a map stores it. */
-type Texts = Partial<Record<BusinessDetail | 'latitude' | 'longitude', string>>;
+/** `hoursNote`: the note on its own, which a button may copy, as the opening hours join it to a schedule otherwise. */
+type Texts = Partial<Record<BusinessDetail | 'latitude' | 'longitude' | 'hoursNote', string>>;
 
 /**
  * The details an identity patch names: a field given a value, or cleared. The hours note is said as part of the
@@ -88,6 +89,7 @@ export function detailTexts(site: SiteDoc): Texts {
     .filter(Boolean)
     .join('; ');
   if (hours) out.openingHours = hours;
+  if (p.hoursNote) out.hoursNote = p.hoursNote;
   if (p.geo) {
     out.latitude = coordinateText(p.geo.latitude);
     out.longitude = coordinateText(p.geo.longitude);
@@ -639,7 +641,7 @@ function planSwaps(
   // The words of each detail as it was or now is, the hours note on its own too (a schedule joins it otherwise).
   const wholes = [
     ...BUSINESS_DETAILS.flatMap((d) => [current[d], place?.before[d]].filter((v): v is string => !!v).map((v) => ({ d, v }))),
-    ...[sitePublisher(state.site, () => true).hoursNote].filter((v): v is string => !!v).map((v) => ({ d: 'openingHours' as const, v }))
+    ...[current.hoursNote, place?.before.hoursNote].filter((v): v is string => !!v).map((v) => ({ d: 'openingHours' as const, v }))
   ];
   if (place) place = { before: mapPlaceOf(place.before), after: mapPlaceOf(place.after) };
   const moved = !!place && placeChanged(place.before, place.after);
