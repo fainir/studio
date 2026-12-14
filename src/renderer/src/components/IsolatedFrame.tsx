@@ -12,6 +12,9 @@
  * again as late pictures and fonts settle, and while the pointer or the keyboard is in it (an accordion opened, a tab
  * chosen), with the frame itself kept at its whole height, so a component as tall as the window still measures (and
  * scrolls) as it would.
+ *
+ * `crop` draws only a band of the page's width, still laid out at the editor's width: the board frames every option
+ * round the component's own edges (#5924), so a narrow design is not drawn small inside a page of margin.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
@@ -25,8 +28,9 @@ import { Spinner } from './ui';
 
 /** How long a frame's preview gets to be prepared before it says it could not be. */
 const PREPARE_MS = 15_000;
-/** A fitted frame's least height, and its height until the component is measured. */
-const FIT_FLOOR = 96;
+/** A fitted frame's least height once its component is measured: as short as it is, never a strip of page under it. */
+const FIT_LEAST = 24;
+/** A fitted frame's height while it says it is preparing (or could not be), before its component is measured. */
 const FIT_WAIT = 240;
 /** How often a fitted frame is measured again while the author tries the component in it. */
 const TRY_MEASURE_MS = 1200;
@@ -47,6 +51,7 @@ export function IsolatedFrame({
   interactive = false,
   fit = false,
   grow = false,
+  crop,
   onMeasured
 }: {
   spec: ComponentPreviewSpec;
@@ -74,8 +79,16 @@ export function IsolatedFrame({
    * studioBoardFrameHeight), so none of it is cut off: the tallest the preview on screen has measured at this width.
    */
   grow?: boolean;
-  /** Told how tall the component is at the editor's width, each time a `fit` frame measures it. */
-  onMeasured?: (height: number) => void;
+  /**
+   * The band of the page shown across, in the page's own pixels from its start: the rest of its width is laid out but
+   * not drawn. Unset shows the page's whole width.
+   */
+  crop?: { x: number; width: number };
+  /**
+   * Told how tall the component is at the editor's width, each time a `fit` frame measures it, with how far across the
+   * page it reaches (`x` to `x + width`) and the page width it was laid out at (null when the page did not say).
+   */
+  onMeasured?: (height: number, across: { x: number; width: number; at: number | null }) => void;
 }) {
   const loads = useMemo(() => new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined)), []);
   useEffect(() => () => loads.end(), [loads]);
@@ -184,7 +197,7 @@ export function IsolatedFrame({
       if (m.type === 'inspectResult' && (m.payload as { requestId?: unknown }).requestId === measure) {
         const report = (m.payload as { report?: { viewportWidth?: unknown; preview?: { bounds?: { y: number; height: number } | null } } })
           .report;
-        const b = report?.preview?.bounds;
+        const b = (report?.preview?.bounds ?? null) as { x?: number; y: number; width?: number; height: number } | null;
         // Counted towards the page's growth only when the page was laid out at the frame's width now: a page measured
         // before a new width reached it (Desktop to Phone) says nothing of the new width's height. The page's own width
         // has no scrollbar (the preview bridge hides them in these frames), so it is the frame's, give or take a pixel's
@@ -195,7 +208,7 @@ export function IsolatedFrame({
           setContent(Math.max(0, b.y) + b.height);
           if (at !== null && Math.abs(at - now) <= 1 && askedWide === now && askedAt === base.current)
             setTallest((was) => studioBoardMeasured(was, `${session}@${now}`, Math.max(0, b.y) + b.height, base.current, askedOn));
-          told.current?.(Math.max(0, b.y) + b.height);
+          told.current?.(Math.max(0, b.y) + b.height, { x: b.x ?? 0, width: b.width ?? now, at });
         }
         return;
       }
@@ -259,13 +272,19 @@ export function IsolatedFrame({
     };
   }, [fit, viewport, height, page]);
 
-  // Fitted: the component's own height, never under a floor that keeps the frame's state readable, never over the room.
+  // Fitted: the component's own height, never over the room. While it prepares (or says it could not), a floor that
+  // keeps what the frame says readable; once measured, only a target's least, so the page under a short component never
+  // shows as a strip of its design.
+  // Rounded to the nearer pixel, and the page cut off at the component's foot (`clipPath`), so no sliver of the page
+  // under it shows as a line along the foot of a dark design (#5924).
   const whole = page * scale;
+  const fitted = fit && !!content && ready && !problem;
   const shownHeight = fit
-    ? content && ready && !problem
-      ? Math.min(whole, Math.max(FIT_FLOOR, Math.ceil(content * scale)))
+    ? fitted
+      ? Math.min(whole, Math.max(FIT_LEAST, Math.round(content * scale)))
       : Math.min(whole, FIT_WAIT)
     : whole;
+  const shift = crop ? Math.round(crop.x * scale) : 0;
   return (
     <div
       className={`${prefix}-frame`}
@@ -289,7 +308,13 @@ export function IsolatedFrame({
           src={shown.src}
           tabIndex={interactive ? undefined : -1}
           sandbox={forms ? 'allow-scripts allow-same-origin allow-forms' : 'allow-scripts allow-same-origin'}
-          style={{ width: viewport, height: page, transform: `scale(${scale})`, colorScheme: scheme }}
+          style={{
+            width: viewport,
+            height: page,
+            transform: shift ? `translateX(${-shift}px) scale(${scale})` : `scale(${scale})`,
+            clipPath: fitted && content! < page ? `inset(0 0 ${page - content!}px 0)` : undefined,
+            colorScheme: scheme
+          }}
         />
       )}
       {problem ? (

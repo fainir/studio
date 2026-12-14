@@ -6,9 +6,14 @@
  * replaces it, as the board closes or the component changes: they live in the editor's dev cache only, never in the
  * site.
  *
- * Frames are laid out to be read, not only told apart: fitted ("Fit all"), as many to a row as stay at least MIN_SCALE
- * of the editor's width (a desktop component stacks one under another at a laptop's canvas, phones sit three abreast),
- * each only as tall as the component, and the board scrolls down past what fits. The board's own zoom bar (#4534),
+ * Frames are laid out to be read, not only told apart (#5924). Each page is laid out at the editor's width, so its
+ * breakpoints are the real ones, and framed round the component's own edges with a strip of the page either side (the
+ * same band across every frame, so they keep one scale and their real differences in width): a 680 px feature is not
+ * drawn small inside a 1280 px page of margin. "Whole page" shows the page's full width instead. Fitted ("Fit all"),
+ * the frames take the arrangement that shows the most options whole in the board's room, then the largest scale, never
+ * under MIN_SCALE (fewer to a row rather than smaller), each only as tall as the component; the board scrolls past
+ * what does not fit. While the board shows, the side panels are put away (lib/preview-panels) so the designs get the
+ * window. The board's own zoom bar (#4534),
  * floating over its foot, draws every frame at a scale the author sets instead, without changing the canvas's zoom. The
  * option the canvas shows carries a ring and the words "On canvas"; the header keeps its close button at the end of its
  * first line, whatever the room.
@@ -27,6 +32,7 @@ import type { ComponentDefinition } from '@shared/types';
 import type { PaletteScheme } from '@shared/color-scheme';
 import { axesOf } from '@shared/variants';
 import { getState, setState, useStore } from '../store';
+import { studioBoardCrop, studioBoardFit, type StudioBoardBox } from '../lib/studio-board-fit';
 import { Segmented } from '../components/ui';
 import { setStudioView } from '../lib/actions';
 import {
@@ -43,20 +49,32 @@ import { IsolatedFrame } from '../components/IsolatedFrame';
 import { Tooltip } from '../components/Tooltip';
 import './StudioBoard.css';
 import { useEditorDirection } from '../lib/i18n';
-import { boardZoomStep, holdBoardZoom, type BoardZoom } from '../lib/board-zoom';
+import { boardZoomStep, holdBoardZoom, wheelZoom, type BoardZoom } from '../lib/board-zoom';
 
-/** The narrowest a frame is drawn on screen. */
-const MIN_CARD = 180;
+type MeasuredBoxes = { at: number; of: Record<string, StudioBoardBox> };
+/** What the board last measured of each component's frames, by the component's ID, for the board opened on it again. */
+const measuredBoxes = new Map<string, MeasuredBoxes>();
+
+/**
+ * The narrowest a frame is drawn on screen: a Phone page at about 41%, so a grid of Phone frames shows two of its rows
+ * whole in an ordinary window rather than one (#5924).
+ */
+const MIN_CARD = 160;
 /** The smallest scale a frame is drawn at, so its words stay readable: fewer frames to a row rather than smaller ones. */
 const MIN_SCALE = 0.3;
 /** The room between frames, and round them. */
 const GAP = 16;
-/** An option's name over its frame, and the room under it. */
+/** An option's name over its frame, and the room under it (in rows; a grid's frames are named by its rows and columns). */
 const LABEL = 30;
+/**
+ * The gap between a grid's rows: room over each frame for the On canvas badge, set outside the frame's ring, without a
+ * line of its own for every frame (#5924).
+ */
+const GRID_ROW_GAP = 32;
+/** A grid's column names, over its first row of frames, and the gap under them. */
+const COLUMN_HEAD = 24 + GRID_ROW_GAP;
 /** The room a grid's row names take, at the start of each row. */
 const ROW_HEAD = 112;
-/** The room kept free under the last frames for the zoom bar floating over the board's foot. */
-const BAR_ROOM = 52;
 /** The backdrops the board offers (StudioView.boardSurface), by name, after "studio": what the canvas shows (unset). */
 const SURFACES: ReadonlyArray<[StudioBoardSurface, string]> = [
   ['site', 'Site default'],
@@ -201,8 +219,41 @@ export function StudioBoard({
   const styled = useStore((s) => s.variantStyle);
   // The board's own zoom, Fit as it opens: the canvas's stays as the author left it, and the zoom keys are the board's
   // while it shows (lib/board-zoom), stepping from the scale it draws at now.
-  const [zoom, setZoom] = useState<BoardZoom>('fit');
+  const [zoom, setZoomNow] = useState<BoardZoom>('fit');
   const drawn = useRef(1);
+  // A trackpad's pinch and a Ctrl/Cmd+wheel (#5408), as Design Variations takes them: a burst gathered into one change
+  // a frame, each step taken from the scale drawn (Fit's, while it is Fit) or the one the last set.
+  const wheeled = useRef<Array<readonly [deltaY: number, deltaMode: number]>>([]);
+  const wheelFrame = useRef(0);
+  /** A pinch's run of steps is drawn at once, each, not eased (`data-wheeling`), until it pauses: no lag behind the fingers. */
+  const wheelRest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [zoomByWheel] = useState(() => (deltaY: number, deltaMode: number) => {
+    const list = rowRef.current;
+    if (list) {
+      list.setAttribute('data-wheeling', '');
+      clearTimeout(wheelRest.current);
+      wheelRest.current = setTimeout(() => list.removeAttribute('data-wheeling'), 150);
+    }
+    wheeled.current.push([deltaY, deltaMode]);
+    if (wheelFrame.current) return;
+    wheelFrame.current = requestAnimationFrame(() => {
+      wheelFrame.current = 0;
+      const steps = wheeled.current;
+      wheeled.current = [];
+      setZoomNow((was) => {
+        const from = was === 'fit' ? drawn.current : was;
+        const to = steps.reduce((at, [d, m]) => wheelZoom(at, d, m), from);
+        return to === from ? was : to;
+      });
+    });
+  });
+  /** A zoom the author set by the bar or the keys: what a pinch had gathered but not yet drawn gives way to it. */
+  const [setZoom] = useState(() => (next: BoardZoom) => {
+    cancelAnimationFrame(wheelFrame.current);
+    wheelFrame.current = 0;
+    wheeled.current = [];
+    setZoomNow(next);
+  });
   useEffect(
     () =>
       holdBoardZoom('studio', (command) => {
@@ -211,8 +262,33 @@ export function StudioBoard({
         const next = boardZoomStep(drawn.current, command === 'zoom-in' ? 1 : -1);
         if (next !== null) setZoom(next);
       }),
+    [setZoom]
+  );
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(wheelFrame.current);
+      clearTimeout(wheelRest.current);
+    },
     []
   );
+  /**
+   * What each frame's component measured, by its frame's key, at the width named: a new width (Desktop to Phone) starts
+   * again, so nothing measured at another width frames or fits this one. The board opened again on the same component
+   * starts from what it last measured (`measuredBoxes`), so it opens framed and fitted as it closed, not on the whole
+   * page until every frame has answered again; each frame's new measure still replaces it.
+   */
+  const [boxes, setBoxes] = useState<MeasuredBoxes>(() => measuredBoxes.get(def.id) ?? { at: viewport, of: {} });
+  const measured = (key: string, height: number, across: { x: number; width: number; at: number | null }) => {
+    if (across.at !== null && Math.abs(across.at - viewport) > 1) return;
+    setBoxes((was) => {
+      const of = was.at === viewport ? was.of : {};
+      const had = of[key];
+      if (had && had.height === height && had.x === across.x && had.width === across.width && was.at === viewport) return was;
+      const next = { at: viewport, of: { ...of, [key]: { height, x: across.x, width: across.width } } };
+      measuredBoxes.set(def.id, next);
+      return next;
+    });
+  };
   const project = useStore((s) => s.snapshot?.state);
   const revision = useStore((s) => s.snapshot?.revision);
   // A placement's content is read from the project as it is now; with none chosen, the project does not change a frame's request.
@@ -296,28 +372,53 @@ export function StudioBoard({
     el.addEventListener('focusout', lost);
     return () => el.removeEventListener('focusout', lost);
   }, [shown]);
+  // A pinch or Ctrl/Cmd+wheel anywhere on the board zooms its frames, never the editor (#5408): its own listener, as
+  // React's are passive. The frames take no pointer, so the board has the wheel over them too.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      zoomByWheel(e.deltaY, e.deltaMode);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [shown, zoomByWheel]);
   if (!view || !board) return null;
   const n = board.frames.length;
   const grid = board.grid;
   const inner = Math.max(MIN_CARD, size.w - GAP * 2);
-  // Fitted ("Fit all"): in rows, as many frames to a row as stay readable, all one width, the row's split evenly; in a
-  // grid, every column across the board's width, after the rows' names, but never below that same readable width
-  // (#5237): a grid wider than the board scrolls sideways under its sticky names instead. Never wider than the editor's
-  // width drawn at full size. At a zoom the author set (100% to read the small print), every frame is drawn at that zoom, and the
-  // frames scroll as one, both ways, so the same part of each option stays side by side.
-  const least = Math.max(MIN_CARD, Math.round(viewport * MIN_SCALE));
-  const fitColumns = grid ? grid.columns.length : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (least + GAP))));
-  const across = grid ? inner - ROW_HEAD - GAP : inner;
-  const fitCard = Math.min(
-    viewport,
-    Math.max(
-      grid ? Math.max(MIN_CARD, Math.ceil(viewport * MIN_SCALE)) : MIN_CARD,
-      Math.floor((across - GAP * (fitColumns - 1)) / fitColumns)
-    )
-  );
-  const fitScale = Math.min(1, fitCard / viewport);
-  const card = zoom === 'fit' ? fitCard : Math.round(viewport * zoom);
-  const columns = grid || zoom === 'fit' ? fitColumns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));
+  const label = grid ? 0 : LABEL;
+  // The band of the page every frame shows (#5924): round the components' edges, once every frame has measured its own
+  // at this width, with a strip of the page either side; the page's whole width while any has not, for a component as
+  // wide as the page, or when the author asks for it.
+  const keys = board.frames.map((f) => frameKey(board.axis, f, grid?.axis));
+  const known = boxes.at === viewport ? keys.map((k) => boxes.of[k]) : keys.map(() => undefined);
+  const band = studioBoardCrop(viewport, known);
+  const wholePage = !!view.boardWhole;
+  const crop = wholePage ? null : band;
+  const page = crop ? crop.width : viewport;
+  // Fitted ("Fit all"): the arrangement that shows the most frames whole in the board's room, then the largest scale
+  // (studioBoardFit), never under the readable least, nor wider than the band drawn at full size. A grid keeps its
+  // columns, scrolling sideways under its sticky names when they are wider than the board (#5237). At a zoom the author
+  // set (100% to read the small print), every frame is drawn at that zoom, and the frames scroll as one, both ways, so
+  // the same part of each option stays side by side.
+  const least = Math.max(MIN_CARD, Math.ceil(page * MIN_SCALE)) / page;
+  const fit = studioBoardFit({
+    width: inner,
+    height: size.h - GAP * 2,
+    page,
+    heights: known.map((b) => b?.height ?? null),
+    least,
+    gap: GAP,
+    label,
+    grid: grid ? { columns: grid.columns.length, head: COLUMN_HEAD, rowHead: ROW_HEAD, rowGap: GRID_ROW_GAP } : undefined
+  });
+  const fitCard = Math.max(1, Math.floor(page * fit.scale));
+  const fitScale = Math.min(1, fitCard / page);
+  const card = zoom === 'fit' ? fitCard : Math.round(page * zoom);
+  const columns = grid || zoom === 'fit' ? fit.columns : Math.max(1, Math.min(n, Math.floor((inner + GAP) / (card + GAP))));
   const scale = zoom === 'fit' ? fitScale : zoom;
   const percent = Math.round(scale * 100);
 
@@ -327,7 +428,7 @@ export function StudioBoard({
   // as the component fills (IsolatedFrame's fit), so a short component is not lost at the top of an empty page. Zoomed
   // in, the page stays that tall: a card then runs past the board's height, and the board scrolls down through it, so
   // nothing Fit showed is cut off at a closer look.
-  const frameH = Math.max(160, size.h - GAP * 2 - LABEL - BAR_ROOM) / Math.min(scale, fitScale);
+  const frameH = Math.max(160, size.h - GAP * 2 - label) / Math.min(scale, fitScale);
   const close = () => setStudioView({ board: undefined });
   // Another run of options: the list back at its first row (where it was panned sideways stays), and focus, when the
   // arrow pressed is now at its end and unavailable, on the other one.
@@ -349,15 +450,24 @@ export function StudioBoard({
   const studioShowsPage = !!studioSurround(view, palette);
   const surface = view.boardSurface ?? 'studio';
   const choose = (f: StudioBoardFrame) => {
-    chosenAxis.current = board.axis;
+    // Focus goes back to the select of the axis the choice changed: across, for a grid's frame in the row on the canvas.
+    const acrossOnly =
+      grid &&
+      f.across !== undefined &&
+      grid.rows.some((r) => r.option === f.option && r.current) &&
+      !grid.columns.some((c) => c.option === f.across && c.current);
+    chosenAxis.current = acrossOnly ? grid.axis : board.axis;
     chooseBoardFrame(def.id, board.axis, f.option, grid && f.across !== undefined ? { axis: grid.axis, option: f.across } : undefined);
   };
-  const frame = (f: StudioBoardFrame) => (
+  const frame = (f: StudioBoardFrame, i: number) => (
     <li
-      key={frameKey(board.axis, f, grid?.axis)}
+      key={keys[i]}
       className={`studio-board-card${f.current ? ' current' : ''}`}
       data-studio-board-option={f.option}
       data-studio-board-across={f.across}
+      // Its place in a grid, so its row's and column's names answer the pointer and keyboard on it (StudioBoard.css).
+      data-grid-row={grid ? Math.floor(i / grid.columns.length) : undefined}
+      data-grid-column={grid ? i % grid.columns.length : undefined}
     >
       <BoardFrame
         frame={f}
@@ -368,6 +478,8 @@ export function StudioBoard({
         scale={scale}
         height={frameH}
         scheme={scheme}
+        crop={crop ?? undefined}
+        onMeasured={(h, across) => measured(keys[i], h, across)}
         onChoose={() => choose(f)}
       />
     </li>
@@ -379,6 +491,7 @@ export function StudioBoard({
       tabIndex={-1}
       role="region"
       aria-labelledby={headingId}
+      aria-describedby={`${uid}-note`}
       data-testid="studio-board"
       style={bottom ? { bottom } : undefined}
     >
@@ -395,7 +508,7 @@ export function StudioBoard({
                   Compare options
                   <span className="sr-only">
                     {' '}
-                    of {board.label}, on {def.name}
+                    of {grid ? `${board.label} and ${grid.label}` : board.label}, on {def.name}
                   </span>
                 </>
               ) : (
@@ -526,9 +639,11 @@ export function StudioBoard({
             <X aria-hidden="true" />
           </button>
         </Tooltip>
-        {/* Its own line under them all, the board's full width. */}
-        <p className="studio-board-note">
-          {viewport} px wide at {Math.round(scale * 100)}%, with the same content. Choose one to show it on the canvas.
+        {/* What every frame is drawn at, for a screen reader: the eye has the toolbar's width, the zoom bar's scale and
+            the frames themselves, so the board's own room goes to the designs (#5924). */}
+        <p id={`${uid}-note`} className="sr-only">
+          {viewport} px wide at {percent}%, {crop ? 'framed round the component' : 'the whole page'}, with the same content. Choose one to
+          show it on the canvas.
         </p>
       </div>
       <BoardDrawn columns={columns} grid={!!grid} scale={scale} row={rowRef} drawn={drawn} />
@@ -536,12 +651,20 @@ export function StudioBoard({
         className={`studio-board-row${grid ? ' studio-board-grid' : ''}`}
         ref={rowRef}
         data-zoomed={zoom === 'fit' ? undefined : ''}
+        // Which way the list is scrolled from its start, for the grid's names to take a backing only then (StudioBoard.css).
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          el.toggleAttribute('data-scrolled-x', Math.abs(el.scrollLeft) > 0);
+          el.toggleAttribute('data-scrolled-y', el.scrollTop > 0);
+        }}
         style={{
-          gap: GAP,
-          scrollPaddingBottom: BAR_ROOM,
-          // A grid's sticky names cover the top and the start of the list: a frame focused under them scrolls clear.
-          ...(grid ? { scrollPaddingTop: LABEL + GAP + 8, scrollPaddingLeft: ROW_HEAD + GAP * 2 } : {}),
-          padding: `${GAP}px ${GAP}px ${GAP + BAR_ROOM}px`,
+          columnGap: GAP,
+          rowGap: grid ? GRID_ROW_GAP : GAP,
+          scrollPaddingBottom: GAP,
+          // A grid's sticky names cover the top and the start of the list: a frame focused under them scrolls clear. In
+          // rows, the focus ring (outside the card) stays clear of the board's edge.
+          ...(grid ? { scrollPaddingTop: COLUMN_HEAD + 8, scrollPaddingLeft: ROW_HEAD + GAP * 2 } : { scrollPaddingTop: GAP }),
+          padding: GAP,
           gridTemplateColumns: grid ? `${ROW_HEAD}px repeat(${columns}, ${card}px)` : `repeat(${columns}, ${card}px)`
         }}
       >
@@ -550,24 +673,35 @@ export function StudioBoard({
             {/* The variant across names its options over the columns, the one down the side each row's, both staying in
                 view as the grid scrolls (#5237): for the eye, so a frame's own button shows only whether the canvas
                 shows it, and names both for the keyboard and screen readers. */}
-            <li className="studio-board-corner" aria-hidden="true">
-              {board.label} by {grid.label}
-            </li>
-            {grid.columns.map((c) => (
-              <li key={`head:${c.option}`} className={`studio-board-colhead${c.current ? ' current' : ''}`} aria-hidden="true">
+            {/* Empty: the Down and Across pickers already say which variant is which; it covers what passes under it. */}
+            <li className="studio-board-corner" aria-hidden="true" />
+            {grid.columns.map((c, j) => (
+              <li
+                key={`head:${c.option}`}
+                data-grid-column={j}
+                className={`studio-board-colhead${c.current ? ' current' : ''}`}
+                aria-hidden="true"
+              >
                 <span className="studio-board-name">{c.label}</span>
               </li>
             ))}
             {/* One flat list, so a frame keeps its preview when swapping the variants moves it to another row. */}
             {grid.rows.flatMap((r, i) => [
-              <li key={`row:${r.option}`} className={`studio-board-rowhead${r.current ? ' current' : ''}`} aria-hidden="true">
+              <li
+                key={`row:${r.option}`}
+                data-grid-row={i}
+                className={`studio-board-rowhead${r.current ? ' current' : ''}`}
+                aria-hidden="true"
+              >
                 <span className="studio-board-name">{r.label}</span>
               </li>,
-              ...board.frames.slice(i * grid.columns.length, (i + 1) * grid.columns.length).map(frame)
+              ...board.frames
+                .slice(i * grid.columns.length, (i + 1) * grid.columns.length)
+                .map((f, j) => frame(f, i * grid.columns.length + j))
             ])}
           </>
         ) : (
-          board.frames.map(frame)
+          board.frames.map((f, i) => frame(f, i))
         )}
       </ul>
       {/* The board's zoom, floating over its foot: a step out, the scale (back to 100% from anywhere), a step in, and
@@ -584,11 +718,11 @@ export function StudioBoard({
             <Minus aria-hidden="true" />
           </button>
         </Tooltip>
-        <Tooltip label="Reset to 100%">
+        <Tooltip label={percent === 100 ? 'Shown at full size' : 'Reset to 100%'}>
           <button
             type="button"
             className="studio-board-zoom-level"
-            aria-label={`${percent}%, reset to 100%`}
+            aria-label={percent === 100 ? '100%' : `${percent}%, reset to 100%`}
             data-studio-board-zoom-level
             onClick={() => setZoom(1)}
           >
@@ -606,15 +740,37 @@ export function StudioBoard({
             <Plus aria-hidden="true" />
           </button>
         </Tooltip>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost studio-board-zoom-fit"
-          aria-pressed={zoom === 'fit'}
-          data-studio-board-fit
-          onClick={() => setZoom('fit')}
-        >
-          Fit all
-        </button>
+        {/* Named as the design board's is (DesignVariations): as many whole options as the board holds, as large as they
+            fit, so a grid too tall for the board shows its first rows whole rather than all of them too small to read. */}
+        <Tooltip state="As many whole options as the board holds, as large as they fit">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost studio-board-zoom-fit"
+            aria-pressed={zoom === 'fit'}
+            data-studio-board-fit
+            onClick={() => setZoom('fit')}
+          >
+            Fit
+          </button>
+        </Tooltip>
+        {/* The frames show the band round the components' edges; this shows each page's whole width instead, its margins
+            as a visitor sees them. Only while there is a band to widen (a component narrower than the page). */}
+        {band && (
+          <>
+            <span className="studio-board-zoom-rule" aria-hidden="true" />
+            <Tooltip state={wholePage ? `Each ${viewport} px page, all of it` : `All ${viewport} px of each page, not only the component`}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost studio-board-zoom-fit"
+                aria-pressed={wholePage}
+                data-studio-board-whole
+                onClick={() => setStudioView({ boardWhole: !wholePage || undefined })}
+              >
+                Whole page
+              </button>
+            </Tooltip>
+          </>
+        )}
       </div>
     </div>
   );
@@ -671,6 +827,8 @@ function BoardFrame({
   scale,
   height,
   scheme,
+  crop,
+  onMeasured,
   onChoose
 }: {
   frame: StudioBoardFrame;
@@ -681,6 +839,8 @@ function BoardFrame({
   scale: number;
   height: number;
   scheme?: PaletteScheme;
+  crop?: { x: number; width: number };
+  onMeasured: (height: number, across: { x: number; width: number; at: number | null }) => void;
   onChoose: () => void;
 }) {
   // In a grid, both options: the row's and the column's. Its names beside and over it show them, so its button shows
@@ -693,18 +853,20 @@ function BoardFrame({
         type="button"
         className="studio-board-choose"
         onClick={onChoose}
-        // Sticky past the rows' names, the button stays in view while its card is panned off: at Fit, keyboard focus
-        // brings the card, and its ring, clear of the names (the list's scroll padding). Not a press of the pointer,
-        // which would move the button from under its click, nor at a set zoom, where the ring is on the button itself.
-        onFocus={
-          inGrid
-            ? (e) => {
-                const button = e.currentTarget;
-                if (button.matches(':focus-visible') && !button.closest('[data-zoomed]'))
-                  button.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-              }
-            : undefined
-        }
+        // Keyboard focus brings the card into view, its ring clear of the board's edges and a grid's sticky names (the
+        // list's scroll padding), in rows as in a grid (#5924): the whole card when the board holds it; at a set zoom,
+        // where a card in rows runs past the board, its top, so the name with the ring and its frame under it. Not a
+        // press of the pointer, which would move the button from under its click.
+        onFocus={(e) => {
+          const button = e.currentTarget;
+          if (!button.matches(':focus-visible')) return;
+          const card = button.parentElement;
+          const list = button.closest<HTMLElement>('.studio-board-row');
+          if (!card || !list) return;
+          // Taller than the board (a set zoom in rows): its top, the name and as much of the frame as the board holds.
+          const tall = !inGrid && list.hasAttribute('data-zoomed') && card.offsetHeight > list.clientHeight - GAP * 2;
+          card.scrollIntoView({ block: tall ? 'start' : 'nearest', inline: 'nearest' });
+        }}
         aria-label={frame.current ? `${named}, on the canvas now` : `Show ${named} on the canvas`}
       >
         {!inGrid && <span className="studio-board-label">{named}</span>}
@@ -722,6 +884,8 @@ function BoardFrame({
         height={height}
         scheme={scheme}
         grow
+        crop={crop}
+        onMeasured={onMeasured}
         prefix="studio-board"
         onClick={onChoose}
         forms

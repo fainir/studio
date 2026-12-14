@@ -5,6 +5,10 @@
  * meanwhile (opened a panel, or closed one): that choice stays. The AI column stays while a request runs or waits on a
  * question. Component Studio's Preview keeps its Inspector beside the component, so it puts nothing away.
  *
+ * Component Studio's Compare board (#5924) does the same while it shows over the canvas: it is a place for choosing
+ * between designs side by side, and the designs get the window's width rather than the room between the library and
+ * the Inspector. Closing the board, or choosing a frame on it, gives the panels back as leaving Preview does.
+ *
  * The record is the editor's own, never saved: the author's saved layout is what it held before Preview
  * (`chosenLeftTab`), and a project opening starts without one. Pure, for the store and the tests.
  */
@@ -22,7 +26,7 @@ export interface PreviewPanels {
 export type PreviewPanelState = Parameters<typeof activeWorkspace>[0] & {
   screen: string;
   snapshot: { workspaceKey: string } | null;
-  definitionMode: { studio?: unknown } | null;
+  definitionMode: { studio?: { board?: string } } | null;
   leftTab: string | null;
   dockOpen: boolean;
   aiOpen: boolean;
@@ -45,6 +49,15 @@ export const sitePreviewShown = (
   s: Parameters<typeof activeWorkspace>[0] & Pick<PreviewPanelState, 'screen' | 'snapshot' | 'definitionMode'>
 ): boolean =>
   s.screen === 'editor' && !!s.snapshot && s.mode === 'preview' && !s.definitionMode?.studio && !canvasCovered(activeWorkspace(s));
+
+/** Whether Component Studio's Compare board shows over the canvas, which it does only while editing (#5924). */
+export const studioBoardShown = (
+  s: Parameters<typeof activeWorkspace>[0] & Pick<PreviewPanelState, 'screen' | 'snapshot' | 'definitionMode'>
+): boolean =>
+  s.screen === 'editor' && !!s.snapshot && s.mode === 'edit' && !!s.definitionMode?.studio?.board && !canvasCovered(activeWorkspace(s));
+
+/** Whether the canvas shows something that puts the side panels away: site Preview, or Component Studio's board. */
+const panelsAwayShown = (s: Parameters<typeof sitePreviewShown>[0]): boolean => sitePreviewShown(s) || studioBoardShown(s);
 
 /** The sidebar's list as the author last chose it: while Preview has it put away, the one it put away. */
 export const chosenLeftTab = (s: Pick<PreviewPanelState, 'leftTab' | 'previewPanels'>): string | null =>
@@ -77,7 +90,7 @@ export function previewPutsPanelsAway<P extends Partial<PreviewPanelState>>(
     runStatus: at('runStatus'),
     remoteAi: at('remoteAi')
   };
-  const shown = sitePreviewShown(after);
+  const shown = panelsAwayShown(after);
   const opening = after.snapshot?.workspaceKey;
   const named = { left: o.named.left && !o.layout, right: o.named.right && !o.layout };
   // Another project, or this one opened again, starts from its own panels: nothing is owed from the last.

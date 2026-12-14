@@ -43,6 +43,11 @@ export interface StudioView {
    */
   board?: string;
   /**
+   * The axis the board showed when it last closed (#5924): Compare opens on it again, so a grid comes back as the
+   * author left it rather than as rows of the first axis. Ignored once that axis is gone or has one option.
+   */
+  boardWas?: string;
+  /**
    * Which run of the board's axis's options the board shows, counted from 0, STUDIO_BOARD_MAX to a run; unset (as the
    * board opens), the run holding the option on the canvas.
    */
@@ -58,6 +63,11 @@ export interface StudioView {
    * shows (a page's surroundings while it has them). The board's alone: the canvas keeps its own.
    */
   boardSurface?: StudioBoardSurface;
+  /**
+   * Whether the board's frames show each page's whole width (#5924), its margins as a visitor sees them, rather than
+   * the band round the components' edges. Kept through choosing an option and opening the board again.
+   */
+  boardWhole?: boolean;
   /**
    * The surroundings of the placement the studio was opened from (#4533): what its page gives it (a dark band's
    * colours, a section's type), taken from the page as the studio opened, or the request for them while the page is
@@ -740,8 +750,12 @@ export function studioBoardChoice(
   axis: string,
   option: string,
   across?: { axis: string; option: string }
-): Pick<StudioView, 'variants' | 'board'> {
-  return { variants: { ...view.variants, [axis]: option, ...(across ? { [across.axis]: across.option } : {}) }, board: undefined };
+): Pick<StudioView, 'variants' | 'board' | 'boardWas'> {
+  return {
+    variants: { ...view.variants, [axis]: option, ...(across ? { [across.axis]: across.option } : {}) },
+    board: undefined,
+    boardWas: axis
+  };
 }
 
 /** How long a quick run of changes in Component Studio must pause before its preview is prepared (ms). */

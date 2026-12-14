@@ -27,6 +27,7 @@ const store = (await load('../../src/renderer/src/store')) as Store & {
 const actions = (await load('../../src/renderer/src/lib/actions')) as {
   openComponentStudio: (id: string) => boolean;
   setMode: (mode: 'edit' | 'preview') => void;
+  setStudioView: (patch: Record<string, unknown>) => void;
 };
 const smallWindow = (await load('../../src/renderer/src/lib/small-window-pages')) as { followSmallWindowEdits: () => () => void };
 const { chosenLeftTab } = (await load('../../src/renderer/src/lib/preview-panels')) as {
@@ -264,5 +265,44 @@ describe('site Preview and the editor panels', () => {
     expect(store.getState().previewPanels).toBeNull();
     actions.setMode('edit');
     expect(panels()).toEqual(before);
+  });
+});
+
+describe('Component Studio’s Compare board and the editor panels (#5924)', () => {
+  beforeEach(() => {
+    expect(actions.openComponentStudio(def.id)).toBe(true);
+    store.setState({ leftTab: 'layers', dockOpen: true, rightTab: 'inspect', aiOpen: false });
+  });
+
+  it('puts both side panels away while the board compares the options, and gives them back as it closes', () => {
+    actions.setStudioView({ board: 'tone' });
+    expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: false });
+    // Another axis on the board keeps them away.
+    actions.setStudioView({ board: 'layout' });
+    expect(panels()).toEqual({ leftTab: null, dockOpen: false, aiOpen: false });
+    actions.setStudioView({ board: undefined });
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: true, aiOpen: false });
+    expect(store.getState().previewPanels).toBeNull();
+  });
+
+  it('keeps a panel the author opens while comparing', () => {
+    actions.setStudioView({ board: 'tone' });
+    store.setState({ dockOpen: true });
+    actions.setStudioView({ board: undefined });
+    expect(panels()).toEqual({ leftTab: 'layers', dockOpen: true, aiOpen: false });
+    actions.setStudioView({ board: 'tone' });
+    store.setState({ leftTab: 'pages' });
+    actions.setStudioView({ board: undefined });
+    expect(panels()).toEqual({ leftTab: 'pages', dockOpen: true, aiOpen: false });
+  });
+
+  it('remembers the axis the board showed, however it closed, for Compare to open on again', () => {
+    actions.setStudioView({ board: 'layout' });
+    actions.setStudioView({ board: undefined });
+    expect(store.getState().definitionMode.studio.boardWas).toBe('layout');
+    // A patch that names the axis itself keeps its own.
+    actions.setStudioView({ board: 'tone' });
+    actions.setStudioView({ board: undefined, boardWas: 'layout' });
+    expect(store.getState().definitionMode.studio.boardWas).toBe('layout');
   });
 });

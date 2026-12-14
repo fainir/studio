@@ -2784,7 +2784,9 @@ export function openComponentStudio(definitionId: string, opts: { keepList?: boo
 export function setStudioView(patch: Partial<StudioView>) {
   const dm = getState().definitionMode;
   if (!dm?.studio) return;
-  setState({ definitionMode: { ...dm, studio: { ...dm.studio, ...patch } } });
+  // The board closing, however it closes, remembers its axis: Compare opens on it again (#5924).
+  const closing = 'board' in patch && patch.board === undefined && dm.studio.board && !('boardWas' in patch);
+  setState({ definitionMode: { ...dm, studio: { ...dm.studio, ...patch, ...(closing ? { boardWas: dm.studio.board } : {}) } } });
 }
 
 /**

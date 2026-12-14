@@ -16,16 +16,16 @@
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
-  /* The heading's first line is the title, the axis's pickers (with several axes), the pager (with more options than
-     the board holds), the layout and the backdrop, and at its end whatever the room, in a column of its own, the close
-     button; what the frames are drawn at is the line under it. */
+  /* One line while the room allows (#5924): the title, the axis's pickers (with several axes), the pager (with more
+     options than the board holds), the layout and the backdrop, and at its end whatever the room, in a column of its
+     own, the close button. What the frames are drawn at is said to screen readers; the eye has the zoom bar. */
   /* A straight divider under it: frames scrolled up pass under the line, never into the note. */
   .studio-board-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
     gap: 4px 12px;
-    padding-block: 10px 8px;
+    padding-block: 7px;
     padding-inline: 16px 10px;
     border-bottom: 1px solid var(--border);
     background: var(--canvas);
@@ -85,16 +85,6 @@
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  .studio-board-note {
-    grid-column: 1 / -1;
-    margin: 0;
-    font-size: 12px;
-    color: var(--text-2);
-  }
-  .studio-board-note strong {
-    font-weight: 600;
-    color: var(--text);
-  }
   /* The frames in rows of as many as stay readable (StudioBoard), scrolling down past what fits; at a set zoom wider
      than the board, sideways too, all frames together. */
   .studio-board-row {
@@ -108,6 +98,8 @@
     overflow: auto;
     scrollbar-width: thin;
     scrollbar-gutter: stable;
+    /* Frames narrower than the board sit in its middle (#5924); wider ones start at its edge and scroll. */
+    justify-content: safe center;
   }
   /* One option: its name and the frame under it, one target. The pointer over either strengthens both; keyboard focus
      on its name rings the whole card. */
@@ -120,7 +112,7 @@
   }
   .studio-board-card:has(.studio-board-choose:focus-visible) {
     outline: 2px solid var(--focus);
-    outline-offset: 4px;
+    outline-offset: 6px;
   }
   /* At a set zoom a card runs past the board's edges: the ring goes on the name, which stays in view. */
   .studio-board-row[data-zoomed] .studio-board-card:has(.studio-board-choose:focus-visible) {
@@ -129,6 +121,24 @@
   .studio-board-row[data-zoomed] .studio-board-choose:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: -2px;
+  }
+  /* A grid's frame has no name to carry the ring: it goes just inside the frame's edge, on a layer over the page drawn
+     in it, so whatever part of the frame is in view shows it at any zoom, clear of the On canvas badge and the plum
+     ring outside the frame. */
+  .studio-board-grid .studio-board-card:has(.studio-board-choose:focus-visible),
+  .studio-board-grid .studio-board-choose:focus-visible {
+    outline: none;
+  }
+  .studio-board-grid .studio-board-card:has(.studio-board-choose:focus-visible) .studio-board-frame::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border: 2px solid var(--focus);
+    border-radius: inherit;
+    /* A halo of the board's own colour inside it, so the ring holds its contrast over a dark or blue design. */
+    box-shadow: inset 0 0 0 2px var(--canvas);
+    pointer-events: none;
   }
   /* The name's text lines up with its frame's edge; its hover tile reaches past it. Panned sideways at a set zoom, it
      stays at the board's left edge, so every frame keeps its name and the current one its badge. The offset counts
@@ -169,11 +179,47 @@
   .studio-board-badge {
     flex: none;
   }
-  /* A grid's frame is named by its row and column, which stay in view: its button shows only the On canvas badge,
-     kept clear of the rows' names as the grid pans (past ROW_HEAD and a GAP), and passes under them with its card. */
+  /* A grid's frame is named by its row and column, which stay in view (#5237), so it takes no line of its own for a
+     name (#5924): its button lies over the whole card, the target for the keyboard as the frame is for the pointer, and
+     shows only the On canvas badge, set on the plum ring's top edge like a tab. */
+  /* Each card its own layer, so what is left of it in view passes under the sticky names, as the frame does, when the
+     grid scrolls. */
+  .studio-board-grid .studio-board-card {
+    position: relative;
+    isolation: isolate;
+    gap: 0;
+  }
   .studio-board-grid .studio-board-choose {
-    inset-inline-start: calc(112px + 16px - 6px);
+    position: absolute;
+    inset: 0;
     z-index: auto;
+    align-items: flex-start;
+    margin: 0;
+    padding: 0;
+    max-width: none;
+    border-radius: var(--r-md);
+  }
+  .studio-board-grid .studio-board-card:hover .studio-board-choose {
+    background: none;
+  }
+  /* Over the frame's top edge, its foot on the outside of the plum ring, so it covers nothing of the design: in the
+     gap between rows (StudioBoard's GRID_ROW_GAP), never the frame's own padding when spacing is what is compared.
+     Panned sideways, it stays where it rests, clear of the rows' names (past the list's padding, ROW_HEAD, a GAP and
+     its own 8 px), for as long as any of its frame is in view (#5237); only with the last of the frame does it pass
+     under them. Raised by translate, not an offset, so its stickiness is across only. */
+  .studio-board-grid .studio-board-badge {
+    position: sticky;
+    inset-inline-start: calc(112px + 16px + 8px);
+    z-index: 1;
+    margin-inline-start: 8px;
+    translate: 0 calc(-100% - 4px);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+  /* The option on the canvas: its badge in the mode's plum, the colour of its ring, so the two read as one mark. */
+  .studio-board-card.current .studio-board-badge {
+    background: var(--plum);
+    color: var(--canvas);
   }
   /* A grid's names: the variant across over its columns, the one down the side at the start of each row (#5237).
      They stay in view as a grid wider or taller than the board scrolls, the column names along its top and the row
@@ -191,13 +237,18 @@
     white-space: nowrap;
     font-size: 12px;
     color: var(--text-2);
+  }
+  /* Backed by the board's colour only once frames can pass under them, so at rest the dots run unbroken round the grid:
+     the column names once it scrolls down, the row names once it scrolls across, the corner either way. */
+  .studio-board-grid[data-scrolled-y] :is(.studio-board-corner, .studio-board-colhead),
+  .studio-board-grid[data-scrolled-x] :is(.studio-board-corner, .studio-board-rowhead) {
     background: var(--canvas);
   }
   .studio-board-corner {
     top: -16px;
     inset-inline-start: -16px;
     z-index: 3;
-    align-self: end;
+    align-self: stretch;
     margin-block: -16px -8px;
     margin-inline: -16px -8px;
     padding-block: 16px 8px;
@@ -207,8 +258,8 @@
     top: -16px;
     z-index: 2;
     align-self: end;
-    margin: -16px -8px -8px;
-    padding: 16px 8px 8px;
+    margin: -16px -8px -4px;
+    padding: 16px 8px 4px;
     font-weight: 600;
     color: var(--text);
   }
@@ -216,9 +267,10 @@
     inset-inline-start: -16px;
     z-index: 1;
     align-self: stretch;
-    margin-block: -8px;
+    /* Over half the gap either side (GRID_ROW_GAP), so frames panned under the names never show between them. */
+    margin-block: -16px;
     margin-inline: -16px -8px;
-    padding-block: calc(30px + 4px + 8px) 8px;
+    padding-block: 16px;
     padding-inline: 16px 8px;
     font-weight: 600;
     color: var(--text);
@@ -245,6 +297,52 @@
   .studio-board-colhead.current,
   .studio-board-rowhead.current {
     color: var(--plum);
+  }
+  /* The names answer the frame under the pointer or the keyboard (#5924): its row's and its column's take the hover
+     tile, so a frame far from both is still read as the pair it is. A grid is at most three by three. */
+  .studio-board-colhead .studio-board-name,
+  .studio-board-rowhead .studio-board-name {
+    margin-inline: -4px;
+    padding-inline: 4px;
+    border-radius: var(--r-sm);
+  }
+  .studio-board-grid:has(
+      .studio-board-card[data-grid-column='0']:hover,
+      .studio-board-card[data-grid-column='0'] .studio-board-choose:focus-visible
+    )
+    .studio-board-colhead[data-grid-column='0']
+    .studio-board-name,
+  .studio-board-grid:has(
+      .studio-board-card[data-grid-column='1']:hover,
+      .studio-board-card[data-grid-column='1'] .studio-board-choose:focus-visible
+    )
+    .studio-board-colhead[data-grid-column='1']
+    .studio-board-name,
+  .studio-board-grid:has(
+      .studio-board-card[data-grid-column='2']:hover,
+      .studio-board-card[data-grid-column='2'] .studio-board-choose:focus-visible
+    )
+    .studio-board-colhead[data-grid-column='2']
+    .studio-board-name,
+  .studio-board-grid:has(
+      .studio-board-card[data-grid-row='0']:hover,
+      .studio-board-card[data-grid-row='0'] .studio-board-choose:focus-visible
+    )
+    .studio-board-rowhead[data-grid-row='0']
+    .studio-board-name,
+  .studio-board-grid:has(
+      .studio-board-card[data-grid-row='1']:hover,
+      .studio-board-card[data-grid-row='1'] .studio-board-choose:focus-visible
+    )
+    .studio-board-rowhead[data-grid-row='1']
+    .studio-board-name,
+  .studio-board-grid:has(
+      .studio-board-card[data-grid-row='2']:hover,
+      .studio-board-card[data-grid-row='2'] .studio-board-choose:focus-visible
+    )
+    .studio-board-rowhead[data-grid-row='2']
+    .studio-board-name {
+    background: var(--hover);
   }
   .studio-board-frame {
     position: relative;
@@ -275,7 +373,8 @@
   .studio-board-card.current .studio-board-frame,
   .studio-board-card.current:hover .studio-board-frame {
     box-shadow:
-      0 0 0 2px var(--plum),
+      0 0 0 2px var(--canvas),
+      0 0 0 4px var(--plum),
       var(--shadow-md);
   }
   /* Drawn at the editor's width and scaled to the card: nothing in it takes the pointer, which chooses the card. */
@@ -298,7 +397,10 @@
   }
   .studio-board-row[data-reflow],
   .studio-board-row[data-reflow] .studio-board-frame,
-  .studio-board-row[data-reflow] .studio-board-frame iframe {
+  .studio-board-row[data-reflow] .studio-board-frame iframe,
+  .studio-board-row[data-wheeling],
+  .studio-board-row[data-wheeling] .studio-board-frame,
+  .studio-board-row[data-wheeling] .studio-board-frame iframe {
     transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -308,14 +410,14 @@
       transition: none;
     }
   }
-  /* The board's zoom bar, floating over its foot in the middle, clear of the scrollbar; the frames keep room under
-     their last row (StudioBoard's BAR_ROOM), so it never covers one scrolled to the end. */
+  /* The board's zoom bar, in the middle of a foot of its own under the frames (#5924): raised as if floating, but the
+     frames end above it, so it never covers a design, scrolled or not. */
   .studio-board-zoom {
-    position: absolute;
-    bottom: 12px;
-    left: 50%; /* physical: centred with translateX */
+    position: relative;
     z-index: 3;
-    translate: -50% 0;
+    flex: none;
+    align-self: center;
+    margin-block: 2px 10px;
     display: flex;
     align-items: center;
     gap: 2px;
@@ -354,6 +456,12 @@
   }
   .studio-board-zoom-fit[aria-pressed='true'] {
     background: var(--hover);
+  }
+  .studio-board-zoom-rule {
+    align-self: stretch;
+    width: 1px;
+    margin: 4px 4px;
+    background: var(--border);
   }
   .studio-board-state {
     position: absolute;

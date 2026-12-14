@@ -405,7 +405,7 @@ await board.locator('.studio-board-row').evaluate((el) => (el.scrollLeft = 360))
 await pause(600);
 await rest();
 await shot('studio-board-zoom-1280-window', ['Pricing panel in Component Studio'], { themes: ['light'], keepPointer: true });
-await board.getByRole('button', { name: 'Fit all' }).click();
+await board.getByRole('button', { name: 'Fit', exact: true }).click();
 await pause(600);
 await win.setViewportSize(WIDE);
 await pause(800);
