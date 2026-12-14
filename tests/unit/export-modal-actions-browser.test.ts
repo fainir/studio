@@ -1323,6 +1323,23 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.waitForFunction('window.__modal === null');
   });
 
+  it('says once that the shop has no store connected, leading to its settings, without stopping the export (#5881)', async () => {
+    const state = createStarterState('showcase', 'Shop', false, 'foundation');
+    await open(1480, 920, { quiet: true, state });
+    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toContain('the shop has no store connected');
+    await openChecks(page);
+    const box = page.getByTestId('export-shop-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('The shop has no store connected');
+    const row = box.getByTestId('export-shop-note');
+    expect(await row.count()).toBe(1);
+    expect(await row.locator('.export-review-what').innerText()).toMatch(
+      /^The site is not connected to a Shopify store, so visitors will see no products in the 5 shop sections on Pricing\./
+    );
+    expect(await inReach()).toEqual([true, true]);
+    await row.getByRole('button', { name: 'Go to Shopify store' }).click();
+    await page.waitForFunction('window.__modal === null');
+  });
+
   it('names a collection whose source’s last sync failed on both tabs, without stopping either, until a sync succeeds (#2812)', async () => {
     const blank = createStarterState('blank', 'Test Studio', false);
     const made = applyOperations(blank, [{ type: 'collection.create', collectionId: 'catalog', name: 'Catalog' } as EditOperation]).state;

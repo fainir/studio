@@ -20,6 +20,10 @@ function fixedSince(note: ExportNote, state: 'fixed' | 'gone', by: 'export' | 'p
     return `${dest.from === undefined ? 'The rule fits' : 'The old address is answered'} since ${since}. ${again(update)}`;
   if (dest?.kind === 'site')
     return `Public URL set since ${since}. ${by === 'export' ? 'Export again to publish with the new address.' : 'Publish again to use the new address.'}`;
+  if (dest?.kind === 'siteSection' && dest.section === 'site-shopify')
+    return state === 'gone'
+      ? `The website no longer has a shop section. ${again(update)}`
+      : `Shopify store connected since ${since}. ${again('so visitors see its products.')}`;
   if (state === 'gone') return `This form is no longer on the website. ${again(update)}`;
   if (dest?.kind === 'form' && dest.setting === 'formName') return `The form name is no longer shared. ${again(update)}`;
   return `Connected since ${since}. ${again('so visitors can send it.')}`;

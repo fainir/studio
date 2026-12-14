@@ -13,6 +13,7 @@ import {
   paymentLinkDiagnostics,
   protectedPageDiagnostics,
   searchSocketNote,
+  shopUnconnectedNote,
   websiteFormNotes
 } from '@pipeline/validate';
 import { hostFormNotes, pagesRunsForms, withHostFormNotes } from '@pipeline/website-forms';
@@ -40,6 +41,8 @@ export interface WebsiteReadiness {
   formNotes: ExportNote[];
   /** A Site search visitors can't use (searchSocketNote). */
   searchNote: ExportNote | null;
+  /** The website's shop sections with no Shopify store to read (#5881), said once, leading to the store's settings. */
+  shopNote: ExportNote | null;
   /** The starter's sample contact details the website would publish, kept or not. */
   samples: SampleContactGroup[];
   /** The header notices shown past their end date on this computer's `today` (#2136), each leading to its End date. */
@@ -74,6 +77,7 @@ export function websiteReadiness(state: ProjectState, today: string, host?: Host
         )
       : websiteFormNotes(state, { ruled: true }),
     searchNote: searchSocketNote(state),
+    shopNote: shopUnconnectedNote(state),
     samples: off('SAMPLE_CONTACT') ? [] : sampleGroups(state),
     noticeNotes: off('HEADER_NOTICE_EXPIRED')
       ? []
@@ -189,6 +193,7 @@ export type PublishFocus =
   | 'draft-links'
   | 'forms'
   | 'search'
+  | 'shop'
   | 'local-urls'
   | 'api-actions'
   | 'payment-links'
@@ -223,6 +228,8 @@ export interface ReadinessFacts {
   draftsStopWebsite: boolean;
   forms: number;
   search: boolean;
+  /** The website has shop sections and no Shopify store to read (#5881). */
+  shop: boolean;
   /** Code component properties using a local address (#3042). */
   localUrls: number;
   /** Buttons that call the site's API on a site built without its server (#5392). */
@@ -249,6 +256,7 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
   add(f.draftsStopWebsite, 'draft-links', 'blocker');
   add(f.forms > 0, 'forms', 'review');
   add(f.search, 'search', 'review');
+  add(f.shop, 'shop', 'review');
   add(f.localUrls > 0, 'local-urls', 'review');
   add(f.apiActions > 0, 'api-actions', 'review');
   add(f.paymentLinks > 0, 'payment-links', 'review');
@@ -262,7 +270,7 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
 /** The first thing that stops a publish, leaving what is only worth checking (#2898). */
 export const firstBlocker = (stops: readonly PublishStop[]): PublishStop | undefined => stops.find((s) => s.kind === 'blocker');
 
-/** What is worth checking, one per kind (forms, search, local addresses, sample details, notices, a failed source sync), in the dialog's order. */
+/** What is worth checking, one per kind (forms, search, the shop, local addresses, sample details, notices, a failed source sync), in the dialog's order. */
 export const worthChecking = (stops: readonly PublishStop[]): PublishStop[] => stops.filter((s) => s.kind === 'review');
 
 /** The facts the dialog reads from the store, as it reads them: an AI question that changes nothing doesn't count. */
@@ -285,6 +293,7 @@ export type ReadinessContent = Pick<
   | 'draftsStopWebsite'
   | 'formNotes'
   | 'searchNote'
+  | 'shopNote'
   | 'samples'
   | 'noticeNotes'
   | 'localUrlNotes'
@@ -295,7 +304,7 @@ export type ReadinessContent = Pick<
 
 /**
  * The facts of the website's content, with the sample details kept on purpose (`kept`) left out. While Coming soon or
- * Maintenance is on (#2616) visitors get the holding page alone, so the whole site's forms, search, notices and code
+ * Maintenance is on (#2616) visitors get the holding page alone, so the whole site's forms, search, shop, notices and code
  * components aren't
  * published: only its contact details, which the holding page can show, are still to review.
  */
@@ -307,6 +316,7 @@ export function contentFacts(
   | 'draftsStopWebsite'
   | 'forms'
   | 'search'
+  | 'shop'
   | 'localUrls'
   | 'apiActions'
   | 'paymentLinks'
@@ -321,6 +331,7 @@ export function contentFacts(
       draftsStopWebsite: false,
       forms: 0,
       search: false,
+      shop: false,
       localUrls: 0,
       apiActions: 0,
       paymentLinks: 0,
@@ -333,6 +344,7 @@ export function contentFacts(
     draftsStopWebsite: r.draftsStopWebsite,
     forms: r.formNotes.length,
     search: !!r.searchNote,
+    shop: !!r.shopNote,
     localUrls: r.localUrlNotes.length,
     apiActions: r.apiActionNotes.length,
     paymentLinks: r.paymentLinkNotes.length,

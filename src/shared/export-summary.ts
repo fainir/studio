@@ -355,7 +355,7 @@ export function sampleContactsLine(values: string[]): string {
   return `${values.length} sample contact details from the starter are on the website.`;
 }
 
-/** The same form problem, however its message names the form's page. */
+/** The same problem of a form or shop section, however its message names the page it is on. */
 const formKey = (d: Diagnostic) => `${d.code}|${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}|${d.nodeId ?? ''}`;
 
 /** What the Export dialog's one line counts of what Project health lists, beside the forms and sample details it shows itself. */
@@ -394,7 +394,7 @@ export interface HealthNotes {
 
 /**
  * Count what Project health lists for the Export dialog's line, each once: a diagnostic that is also a search finding
- * is counted with the search findings, a form the dialog already names (`shown`) is not counted again, and conflicts
+ * is counted with the search findings, a form or shop section the dialog already names (`shown`) is not counted again, and conflicts
  * and links to drafts (which stop the export, and the dialog lists) are left out.
  */
 export function healthNotes({
@@ -726,6 +726,8 @@ export interface PublishChecks {
   sampleContacts: number;
   /** A Site search visitors can't use. */
   search: boolean;
+  /** The website has shop sections and no Shopify store to read, so they show visitors no products (#5881). */
+  shop?: boolean;
   /** Code component properties using a local address no visitor can reach (#3042). */
   localUrls?: number;
   /** Buttons that call the site's API on a site built without its server (#5392). */
@@ -778,6 +780,7 @@ export function publishChecksText(c: PublishChecks): {
     c.forms ? `${count(c.forms, 'form')} visitors can’t send yet` : '',
     c.sampleContacts ? `visitors using ${count(c.sampleContacts, 'starter contact detail')} won’t reach you` : '',
     c.search ? 'site search doesn’t work yet' : '',
+    c.shop ? 'the shop has no store connected' : '',
     c.localUrls
       ? `${c.localUrls === 1 ? '1 code component setting uses a local address' : `${c.localUrls} code component settings use local addresses`} visitors can’t reach`
       : '',

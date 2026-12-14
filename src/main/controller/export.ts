@@ -51,7 +51,7 @@ import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { PAGE_PASSWORD_MISSING, PAGE_PASSWORD_MISSING_PUBLISH, protectedRoutes } from '@shared/route-protection';
 import { todayDate } from '@shared/dates';
 import { exportDay, onExportDay } from '../export-day';
-import { apiActionButtons, formNameNotes, searchSocketNote, websiteFormNotes } from '@pipeline/validate';
+import { apiActionButtons, formNameNotes, searchSocketNote, shopUnconnectedNote, websiteFormNotes } from '@pipeline/validate';
 import { hostFormNotes, withHostFormNotes } from '@pipeline/website-forms';
 import { builtStore, emptyCollectionIndexes, exportedCounts, siteOwnRoutes } from '@shared/export-summary';
 import { holdingState, HOLDING_PAGE_CLASS } from '@generator/holding';
@@ -1295,6 +1295,9 @@ export class ExportCoordinator {
       // A Site search the published site shows that would ask SearchSocket with no address that works (#1903).
       const searchFails = searchSocketNote(snap.state);
       if (searchFails) notes.push(searchFails);
+      // The published site's shop sections, which show visitors no products without a Shopify store (#5881).
+      const shop = shopUnconnectedNote(snap.state);
+      if (shop) notes.push(shop);
       warn(...hostRuleMessages(live));
       // A check the project turned off in Project health (#4553) is not said here either.
       const on = (code: string) => !isRuleOff(live.manifest, code);
@@ -2971,13 +2974,15 @@ export class ExportCoordinator {
       return { ok: false, message: nodeUncleanedMessage(unrewritten, host ? SERVER_HOST_NAMES[host] : undefined), warnings: warnings() };
     // A form visitors cannot send leads the notes: enquiries that fail are what the author most needs to know about.
     // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
-    // Held, the website has neither (#2616).
+    // And a shop with no Shopify store, which shows visitors no products (#5881). Held, the website has none of them (#2616).
     const searchFails = holding ? null : searchSocketNote(state);
+    const shop = holding ? null : shopUnconnectedNote(state);
     notes.unshift(
       ...(holding
         ? []
         : withHostFormNotes(websiteFormNotes(state, { ruled: true, pagesForms }), hostFormNotes(state, opts.deploy?.provider))),
-      ...(searchFails ? [searchFails] : [])
+      ...(searchFails ? [searchFails] : []),
+      ...(shop ? [shop] : [])
     );
     const noPublicUrl = publicUrlNote(state);
     if (noPublicUrl) notes.push(noPublicUrl);

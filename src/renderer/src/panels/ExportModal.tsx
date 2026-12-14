@@ -76,6 +76,7 @@ import {
   PAYMENT_LINK_CODE,
   websiteFormNotes,
   websiteFormProblems,
+  websiteShopProblems,
   websiteTrees
 } from '@pipeline/validate';
 import { hostFormNotes, pagesRunsForms, withHostFormNotes } from '@pipeline/website-forms';
@@ -172,6 +173,7 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   'draft-links': '[data-testid="export-draft-links"]',
   forms: '[data-testid="export-form-note"]',
   search: '[data-testid="export-search-note"]',
+  shop: '[data-testid="export-shop-review"]',
   'local-urls': '[data-testid="export-local-url-review"]',
   'api-actions': '[data-testid="export-api-action-review"]',
   'payment-links': '[data-testid="export-payment-link-review"]',
@@ -193,6 +195,7 @@ const EMPTY_READINESS: ReadinessContent = {
   draftsStopWebsite: false,
   formNotes: NO_NOTES,
   searchNote: null,
+  shopNote: null,
   samples: NO_SAMPLES,
   noticeNotes: NO_NOTES,
   localUrlNotes: NO_NOTES,
@@ -205,6 +208,7 @@ const EMPTY_READINESS: ReadinessContent = {
 const IN_CHECKS: ReadonlySet<PublishFocus> = new Set<PublishFocus>([
   'forms',
   'search',
+  'shop',
   'local-urls',
   'api-actions',
   'payment-links',
@@ -1092,7 +1096,7 @@ function healthNotesOf(
     // A report that came back failed is not a clean one: said as unchecked, never counted as nothing found.
     seoUnchecked: !!audit && !audit.ok,
     diagnostics: applyHealthRules(diagnostics, healthRulesOf(state.manifest)),
-    shown: websiteFormProblems(state),
+    shown: [...websiteFormProblems(state), ...websiteShopProblems(state)],
     review: (d) => reviewBeforePublishing(d, state, unpublished)
   });
 }
@@ -1338,6 +1342,9 @@ export function ExportModal() {
   const formNotes = readiness?.formNotes ?? NO_NOTES;
   // A Site search visitors can't use: SearchSocket chosen with no address that works, as the website export names it.
   const searchNote = readiness?.searchNote ?? null;
+  // The website's shop sections with no Shopify store to read (#5881), said once: none while the holding page is all the
+  // website shows.
+  const shopNotes = useMemo(() => (readiness?.shopNote && !readiness.held ? [readiness.shopNote] : NO_NOTES), [readiness]);
   // The header notices shown past their end date on this computer's today (#2136), each leading to its End date.
   const noticeNotes = readiness?.noticeNotes ?? NO_NOTES;
   // Code component properties that use a local address (#3042), each leading to its field: none while the holding
@@ -1996,6 +2003,7 @@ export function ExportModal() {
     forms: visitorForms.length,
     sampleContacts: samplesToReview.length,
     search: !!searchNote,
+    shop: shopNotes.length > 0,
     localUrls: localUrlNotes.length,
     apiActions: apiActionNotes.length,
     paymentLinks: paymentLinkNotes.length,
@@ -3090,6 +3098,14 @@ export function ExportModal() {
                 onSettle={() => firstControl()?.focus()}
               />
             )}
+            <ReviewNotes
+              notes={shopNotes}
+              heading="The shop has no store connected"
+              testId="export-shop-review"
+              noteTestId="export-shop-note"
+              disabled={locked}
+              flat
+            />
             <ReviewNotes
               notes={localUrlNotes}
               heading={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'}
