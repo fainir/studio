@@ -308,17 +308,15 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     // An href or a click handler of its own decides where the link goes instead.
     if ([...tag.attrs.keys()].some((k) => k === 'href' || /^on(:|[a-z])/i.test(k))) continue;
     // `<SoLink data-so-text={so_text?.('actionLabel')} link={actionLink}>{actionLabel}</SoLink>`: two of the design's own
-    // properties, unless the markup makes a value of the same name (`{@const}`, `{#each … as name}`).
+    // properties, outside every block and unless the markup makes a value of the same name (`{@const}`).
     const word = content && content[1] === undefined ? PROP_NAME.exec(content[3]) : null;
     const prop = marker && PROP_TEXT_HOOK.exec(marker);
     const dest = to && PROP_NAME.exec(to);
     if (word && prop && dest && prop[2] === word[1]) {
-      const open = openBlocks(source, at);
-      const made = (name: string) => {
-        const named = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`);
-        // A block around the link that names it (`{#each … as name}`, `{#snippet s(name)}`), or a value the markup makes.
-        return open.some((h) => named.test(h)) || new RegExp(`\\{@const\\s+${name.replace(/\$/g, '\\$')}\\b`).test(source);
-      };
+      // Inside an each or snippet block the names may be the block's own (`{#each rows as actionLink}`), so only a link
+      // outside every block pairs; a value the markup makes (`{@const}`) is its own anywhere.
+      const made = (name: string) => new RegExp(`\\{@const\\s+${name.replace(/\$/g, '\\$')}\\b`).test(source);
+      if (inBlock(source, at)) continue;
       if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
       continue;
     }
@@ -332,62 +330,22 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
 }
 
 /**
- * The heads of the `{#each}` and `{#snippet}` blocks still open at `at` in a source (`each items as item`), whose names
- * the markup inside them means instead of the design's properties.
+ * Whether an `{#each}` or `{#snippet}` block is still open at `at` in a source. A block tag in a script, a style or a
+ * comment opens or closes nothing; the script goes first, so a string in it that reads like a comment's start can't
+ * hide the markup after it.
  */
-function openBlocks(source: string, at: number): string[] {
-  const open: Array<{ kind: string; head: string }> = [];
-  // A block tag in a script, a style or a comment opens or closes nothing; the script goes first, so a string in it
-  // that reads like a comment's start can't hide the markup after it.
+function inBlock(source: string, at: number): boolean {
   const blank = (c: string) => ' '.repeat(c.length);
   const before = source
     .slice(0, at)
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, blank)
     .replace(/<!--[\s\S]*?-->/g, blank);
-  for (const m of before.matchAll(/\{([#/])(each|snippet)\b([^}]*)\}/g)) {
-    if (m[1] === '#') open.push({ kind: m[2], head: m[3] });
-    else {
-      const last = open.map((b) => b.kind).lastIndexOf(m[2]);
-      if (last >= 0) open.splice(last, 1);
-    }
+  const open = { each: 0, snippet: 0 };
+  for (const m of before.matchAll(/\{([#/])(each|snippet)\b/g)) {
+    const kind = m[2] as 'each' | 'snippet';
+    open[kind] = Math.max(0, open[kind] + (m[1] === '#' ? 1 : -1));
   }
-  // What each names: an each block's item and index after its last `as`, a snippet's parameters.
-  return open.map((b) => {
-    if (b.kind !== 'each') return /\(([\s\S]*)\)/.exec(b.head)?.[1] ?? '';
-    // A keyed block's key, in brackets at its end, names nothing; the names follow the first `as` outside the list's own
-    // brackets and strings, so a cast inside the binding (`[link, kind = x as Kind]`) is still the binding's.
-    const head = withoutKey(b.head);
-    const at = bindingAt(head);
-    return at < 0 ? '' : head.slice(at);
-  });
-}
-
-/** Where an each block's names start: just after its first `as` outside brackets and strings, or -1. */
-function bindingAt(head: string): number {
-  let depth = 0;
-  for (let i = 0; i < head.length; i++) {
-    const c = head[i];
-    if (c === '"' || c === "'" || c === '`') {
-      const q = head.indexOf(c, i + 1);
-      if (q < 0) return -1;
-      i = q;
-    } else if (c === '(' || c === '[' || c === '{') depth++;
-    else if (c === ')' || c === ']' || c === '}') depth--;
-    else if (depth === 0 && /^as(?![\w$])/.test(head.slice(i)) && (i === 0 || !/[\w$.]/.test(head[i - 1]))) return i + 2;
-  }
-  return -1;
-}
-
-/** An each block's head without its key (`items as item, i (item.id)`), whose brackets may hold more brackets. */
-function withoutKey(head: string): string {
-  const t = head.trimEnd();
-  if (!t.endsWith(')')) return t;
-  let depth = 0;
-  for (let i = t.length - 1; i >= 0; i--) {
-    if (t[i] === ')') depth++;
-    else if (t[i] === '(' && --depth === 0) return t.slice(0, i);
-  }
-  return t;
+  return open.each > 0 || open.snippet > 0;
 }
 
 /**

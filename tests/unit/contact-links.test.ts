@@ -430,14 +430,14 @@ describe('contact details keep their link with the visible address or number', (
     const code = (source: string) => ({ ...shipped, source }) as ComponentDefinition;
     const marked = `<SoLink link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`;
     expect(propLinkPairs(code(marked))).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
-    // A block elsewhere that names the same property means its own value only inside it.
+    // A block that closes before the link leaves it outside, whatever the block names.
     for (const source of [
       `{#snippet caption(actionLabel)}<p>{actionLabel}</p>{/snippet}${marked}`,
-      `{#each rows as actionLink}x{/each}${marked}`,
-      `{#each rowsFor(actionLabel) as row}${marked}{/each}`
+      `{#each rows as actionLink}x{/each}${marked}`
     ])
       expect(propLinkPairs(code(source)), source).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
-    // A marker naming another field, a value the markup makes itself, or an href of its own pairs nothing.
+    // A marker naming another field, a value the markup makes itself, a link inside a loop or snippet, or an href of its
+    // own pairs nothing.
     for (const source of [
       `<SoLink link={actionLink} data-so-text={so_text?.('heading')}>{actionLabel}</SoLink>`,
       `{@const actionLabel = 'Call'}${marked}`,
@@ -447,6 +447,8 @@ describe('contact details keep their link with the visible address or number', (
       `{#each rows as actionLabel}<!-- {/each} -->${marked}{/each}`,
       `{#each routes as actionLink, i ('route as ' + i)}${marked}{/each}`,
       `{#each routes as [actionLink, kind = fallback as Kind] (actionLink.target)}${marked}{/each}`,
+      // Inside any loop, whatever it names.
+      `{#each rowsFor(actionLabel) as row}${marked}{/each}`,
       `<script>const opener = '<!--';</script>{#each routes as actionLink}<!-- note -->${marked}{/each}`,
       `<SoLink href="/x" link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
     ])
