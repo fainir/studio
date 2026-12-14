@@ -217,7 +217,7 @@ export function EntryTable({
     const said = why ? `${what}: ${why}` : `${what}.`;
     // Words typed are offered back to copy, as any field's going away offers them (a live session ending keeps them too).
     const typed = ed.editor !== 'select' && ed.editor !== 'status' && ed.editor !== 'boolean' && ed.value.trim();
-    const key = savingKey(collectionId, ed.entryId, ed.column);
+    const key = `${savingKey(collectionId, ed.entryId, ed.column)}\n${ed.label}`;
     retireLost(key);
     LOST_NOTICES.set(key, toastWithId(said, 'error', typed ? copyTextAction(ed.value, `Edit ${ed.label} of ${title}`) : undefined));
     // Saving the project or leaving it meanwhile: it hears so, rather than saying all is saved or leaving without asking.
@@ -356,7 +356,7 @@ export function EntryTable({
     const publishing = column === 'status' && input === 'published';
     const p = trySave(entryId, column, input, expected, wanted, ask).then((r) => {
       // The cell now holds what the author gave it: a notice that an earlier change to it wasn't saved no longer holds.
-      if (r.done) retireLost(at);
+      if (r.done) retireLost(`${at}\n${columns.find((c) => c.key === column)?.label ?? ''}`);
       return publishing && !r.done && r.reason ? { ...r, ask: true } : r;
     });
     void p
