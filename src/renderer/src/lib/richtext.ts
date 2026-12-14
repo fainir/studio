@@ -94,6 +94,8 @@ export function richDom(v: unknown): RichDomNode[] | null {
       (e.check === undefined || typeof e.check === 'boolean') &&
       (e.start === undefined || isListStart(e.start)) &&
       (e.newTab === undefined || typeof e.newTab === 'boolean') &&
+      (e.open === undefined || typeof e.open === 'boolean') &&
+      (e.mime === undefined || (typeof e.mime === 'string' && e.mime.length <= 100)) &&
       (e.rel === undefined || (Array.isArray(e.rel) && e.rel.length <= 3 && e.rel.every((t) => typeof t === 'string' && t.length <= 20))) &&
       (e.event === undefined || (typeof e.event === 'string' && e.event.length <= 200)) &&
       (e.href === undefined || (typeof e.href === 'string' && e.href.length <= MAX_HREF)) &&

@@ -151,7 +151,10 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
       // The file itself, from the site's own folder, saved under the name it was imported with.
       const doc = Object.hasOwn(ctx.state.assets.assets, link.target) ? ctx.state.assets.assets[link.target] : undefined;
       if (!doc || !isLinkedFileKind(doc.kind) || typeof doc.file !== 'string' || !doc.file.startsWith('static/')) return null;
-      return counted({ href: '/' + doc.file.slice('static/'.length), download: downloadName(doc) }, link);
+      const href = '/' + doc.file.slice('static/'.length);
+      // One that opens its file (#6191) has no download name: the browser shows the file, or saves one it can't show.
+      if (link.open) return counted({ href, mime: doc.mime, ...(link.newTab ? { newTab: true } : {}) }, link);
+      return counted({ href, download: downloadName(doc) }, link);
     }
     case 'page': {
       const page = ctx.state.pages[link.target];

@@ -92,6 +92,7 @@ export const LINK_SCHEMA = z
     term: z.strictObject({ taxonomy: PROJECT_KEY_SCHEMA, id: PROJECT_KEY_SCHEMA }).optional(),
     authorId: PROJECT_KEY_SCHEMA.optional(),
     newTab: z.boolean().optional(),
+    open: z.boolean().optional(),
     rel: z
       .array(z.enum(['nofollow', 'sponsored', 'ugc']))
       .max(3)

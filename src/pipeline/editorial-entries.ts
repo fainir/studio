@@ -122,6 +122,7 @@ function linkOut(l: unknown): Out<EditorialLink | null> {
     ...(v.term !== undefined ? { term: { taxonomy: v.term.taxonomy, id: v.term.id } } : {}),
     ...(v.authorId !== undefined ? { authorId: v.authorId } : {}),
     ...(v.newTab ? { newTab: true } : {}),
+    ...(v.open ? { open: true } : {}),
     ...(v.rel?.length ? { rel: [...v.rel] } : {}),
     ...(v.count ? { count: v.count.event !== undefined ? { event: v.count.event } : {} } : {})
   };
@@ -139,6 +140,7 @@ function linkIn(l: EditorialLink | null): LinkValue {
     ...(l.term ? { term: { taxonomy: l.term.taxonomy, id: l.term.id } } : {}),
     ...(l.authorId ? { authorId: l.authorId } : {}),
     ...(l.newTab ? { newTab: true } : {}),
+    ...(l.open ? { open: true } : {}),
     ...(l.rel?.length ? { rel: [...l.rel] } : {}),
     ...(l.count ? { count: l.count.event !== undefined ? { event: l.count.event } : {} } : {})
   };

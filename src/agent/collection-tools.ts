@@ -71,6 +71,7 @@ import {
   COLLECTION_LINK_PREFIX,
   STOREFRONT_LINK_PREFIX,
   DOCUMENT_LINK_PREFIX,
+  DOCUMENT_OPEN_SUFFIX,
   ENTRY_LINK_PREFIX,
   entryTarget,
   isImageBlock,
@@ -498,7 +499,7 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
     case 'storefront':
       return `${STOREFRONT_LINK_PREFIX}${l.target}`;
     case 'document':
-      return `${DOCUMENT_LINK_PREFIX}${l.target}`;
+      return `${DOCUMENT_LINK_PREFIX}${l.target}${l.open ? DOCUMENT_OPEN_SUFFIX : ''}`;
     case 'email':
       return `mailto:${l.target}`;
     case 'tel':
@@ -1321,7 +1322,7 @@ function linkWithOptions(
       return undefined;
     }
   }
-  if (v.newTab && link.type === 'document')
+  if (v.newTab && link.type === 'document' && !link.open)
     issues.push({ field: `${at}.newTab`, message: 'a document downloads, so it opens no tab: leave newTab out' });
   if (v.rel?.length && link.type !== 'url')
     issues.push({ field: `${at}.rel`, message: 'only a web address (https://…) says what it is with rel' });

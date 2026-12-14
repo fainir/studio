@@ -186,6 +186,7 @@ export function linkText(link: EditorialLink): string {
   if (link.anchor) parts.push(`at section ${link.anchor}`);
   if (link.query) parts.push(`with ${link.query}`);
   if (link.term) parts.push(`for ${link.term.taxonomy} ${link.term.id}`);
+  if (link.open) parts.push('opens the file instead of downloading it');
   if (link.newTab) parts.push('opens in a new tab');
   if (link.rel?.length) parts.push(`marked ${link.rel.join(' and ')}`);
   if (link.count) parts.push(link.count.event ? `counted as ${link.count.event}` : 'counted');

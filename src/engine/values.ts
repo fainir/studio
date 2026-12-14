@@ -36,6 +36,7 @@ import {
   type ArticleLinesState,
   COLLECTION_LINK_PREFIX,
   DOCUMENT_LINK_PREFIX,
+  documentTarget,
   ENTRY_LINK_PREFIX,
   STOREFRONT_LINK_PREFIX,
   linkQuery,
@@ -224,7 +225,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       return normalizeLink({ type: 'collection', target, term: { taxonomy, id: term } }, state, label, scope);
     }
     if (v.startsWith(DOCUMENT_LINK_PREFIX))
-      return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
+      return normalizeLink({ type: 'document', ...documentTarget(v.slice(DOCUMENT_LINK_PREFIX.length)) }, state, label);
     // An entry's page by the entry's ID, with an optional ?query.
     if (v.startsWith(ENTRY_LINK_PREFIX))
       return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
@@ -324,8 +325,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     case 'document':
       if (!isLinkedFileKind(own(state.assets.assets, target)?.kind))
         fail(`${label}: document "${target.slice(0, 60)}" is not in the library.`);
-      // A download goes nowhere else: it has no section and opens no tab of its own.
-      return withCount({ type, target }, count);
+      // A file has no section. A download goes nowhere else, so only a link that opens its file takes a new tab.
+      return withCount({ type, target, ...(l.open ? { open: true, ...(l.newTab ? { newTab: true } : {}) } : {}) }, count);
     case 'collection': {
       const c = own(state.collections ?? {}, target);
       if (!c) fail(`${label}: collection "${target.slice(0, 60)}" does not exist.`);
@@ -554,7 +555,8 @@ export function normalizeRichText(
   const writtenLink = (target: string, newTab: boolean, rel: LinkRel[]): LinkValue | null => {
     const t = target.trim();
     // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
-    if (t.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink(t, state, label);
+    if (t.startsWith(DOCUMENT_LINK_PREFIX))
+      return normalizeLink({ type: 'document', ...documentTarget(t.slice(DOCUMENT_LINK_PREFIX.length)), newTab }, state, label);
     // An entry by its ID, refused where entry links are not kept, so it never stays behind as plain text.
     if (t.startsWith(ENTRY_LINK_PREFIX))
       return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);

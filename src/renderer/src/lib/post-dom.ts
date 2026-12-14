@@ -734,6 +734,8 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: Pa
     // Only an address: the writer's own stored destinations are never taken from a copy.
     if (href !== null && !href.trim().startsWith(KEPT_LINK)) out.href = previewPath(href, preview);
     if (el.getAttribute('target') === '_blank') out.newTab = true;
+    // A link the preview shows opening a library file, which names its type: it stays one.
+    if (el.getAttribute('type')?.includes('/')) out.open = true;
     const rel = relsFromAttribute(el.getAttribute('rel'));
     if (rel.length) out.rel = rel;
   }

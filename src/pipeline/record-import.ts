@@ -277,7 +277,6 @@ export function suggestMapping(collection: Pick<Collection, 'settings'>, columns
 /** A link as a cell holds it: its address, `entry:` or `document:` and an ID, as the editor's link fields write them. */
 function linkText(state: ProjectState, link: LinkValue): string {
   if (link.type === 'none') return '';
-  if (link.type === 'document') return `${DOCUMENT_LINK_PREFIX}${link.target}`;
   return linkToTarget(link, state.pages);
 }
 

@@ -33,6 +33,8 @@ export type RichDomNode =
       start?: number;
       href?: string;
       newTab?: boolean;
+      /** A library file link that opens its file rather than downloading it (LinkValue.open). */
+      open?: boolean;
       rel?: string[];
       event?: string;
       image?: RichDomImage;
@@ -273,7 +275,10 @@ export function blocksFromDom(
       const rel = Array.isArray(n.rel) ? n.rel : [];
       const found = article ? article.link(n.href, !!n.newTab, rel) : linkFromTarget(n.href, pages, !!n.newTab, rel, indexes, routes);
       // Counted as it was, while it is still a link that can be.
-      const link = found && withCount(found, typeof n.event === 'string' ? { event: n.event } : undefined);
+      const counted = found && withCount(found, typeof n.event === 'string' ? { event: n.event } : undefined);
+      // Only a link to a library file opens one; a new tab of its own goes with it.
+      const link =
+        counted?.type === 'document' && n.open ? { ...counted, open: true as const, ...(n.newTab ? { newTab: true } : {}) } : counted;
       if (link) inner.link = link;
       else droppedLinks++;
     }

@@ -32,7 +32,7 @@ export function linkSvelte(instrument = false): string {
 	 * whole container: an anchor around everything inside it, or that tag when there is nowhere to go. With \`inline\`,
 	 * it is the words of a text (a linked heading): a bare anchor inside the text's own tag, so the theme's heading link
 	 * styles reach it, or the words alone when there is nowhere to go. A link to one
-	 * of the site's documents downloads it under its own file name. A link whose clicks the site's analytics count
+	 * of the site's documents downloads it under its own file name, unless it opens it (\`mime\`). A link whose clicks the site's analytics count
 	 * (\`event\`: a name, or empty for the link's own words) says so in data-siteorigin-event, which the site's click listener reads.
 	 * A hosted payment link with a price label (\`price\`) shows it after its words, in brackets, on a button or a link.
 	 */
@@ -44,6 +44,8 @@ export function linkSvelte(instrument = false): string {
 	// code ({ ...link, newTab: true }) still gets them.
 	const rel = $derived([...new Set([...(link?.newTab ? ['noopener', 'noreferrer'] : []), ...(typeof link?.rel === 'string' ? link.rel.split(/\\s+/) : [])].filter(Boolean))].join(' ') || undefined);
 	const download = $derived(href && safe.startsWith('/') && typeof link?.download === 'string' && link.download ? link.download : undefined);
+	// A file the link opens rather than downloads: its MIME type.
+	const mime = $derived(href && safe.startsWith('/') && typeof link?.mime === 'string' && link.mime ? link.mime : undefined);
 	// A link whose clicks the site's analytics count: the event's name, or empty for the link's own words.
 	const event = $derived(typeof link?.event === 'string' ? link.event : undefined);
 	// A payment link's price label (\`USD 50\`), shown after the link's words, so the button says what checkout costs.
@@ -58,6 +60,7 @@ export function linkSvelte(instrument = false): string {
 		<a
 			{href}
 			{download}
+			type={mime}
 			class={['so-card-link', className]}
 			target={link?.newTab ? '_blank' : undefined}
 			{rel}
@@ -72,6 +75,7 @@ export function linkSvelte(instrument = false): string {
 		<a
 			{href}
 			{download}
+			type={mime}
 			target={link?.newTab ? '_blank' : undefined}
 			{rel}
 			data-siteorigin-event={event}
@@ -84,6 +88,7 @@ export function linkSvelte(instrument = false): string {
 	<a
 		{href}
 		{download}
+		type={mime}
 		class={[kind, className]}
 		target={link?.newTab ? '_blank' : undefined}
 		{rel}

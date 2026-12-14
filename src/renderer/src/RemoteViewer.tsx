@@ -241,6 +241,11 @@ function ViewerPreview({ follow, onPath }: { follow: boolean; onPath: (path: str
           toast(`Visitors download ${name} from this link. The preview doesn’t download files.`, 'info');
           break;
         }
+        case 'openFile': {
+          const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'the file';
+          toast(`Visitors open ${name} from this link. The preview shows pages, so it stays here.`, 'info');
+          break;
+        }
         case 'feed':
           toast('Visitors open the site’s RSS feed from this link. The preview shows pages, so it stays here.', 'info');
           break;

@@ -37,6 +37,7 @@ function linkRun(anchor) {
     n.tagName === 'A' &&
     n.getAttribute('href') === anchor.getAttribute('href') &&
     n.getAttribute('target') === anchor.getAttribute('target') &&
+    n.getAttribute('type') === anchor.getAttribute('type') &&
     authoredRels(n).join() === authoredRels(anchor).join() &&
     n.getAttribute(LINK_EVENT_ATTR) === anchor.getAttribute(LINK_EVENT_ATTR) &&
     marks(n) !== marks(beside);
@@ -365,6 +366,7 @@ export function linkChecked(payload) {
       (a) =>
         a.getAttribute('href') === was.getAttribute('href') &&
         a.getAttribute('target') === was.getAttribute('target') &&
+        a.getAttribute('type') === was.getAttribute('type') &&
         authoredRels(a).join() === authoredRels(was).join() &&
         a.getAttribute(LINK_EVENT_ATTR) === was.getAttribute(LINK_EVENT_ATTR)
     );
@@ -372,16 +374,19 @@ export function linkChecked(payload) {
   const web = one && /^https?:/i.test(href) && /^https?:/i.test(was.getAttribute('href'));
   const rels = web ? authoredRels(was) : [];
   const event = web ? was.getAttribute(LINK_EVENT_ATTR) : null;
+  // A link to a file left at its address still opens it: a new address is read as a download, as typed.
+  const type = one && was.getAttribute('href') === href ? was.getAttribute('type') : null;
   closeLinkEditor(true);
   document.execCommand('createLink', false, href);
   const sel = getSelection();
-  const now = (newTab || rels.length || event !== null) && sel.rangeCount ? sel.getRangeAt(0) : null;
+  const now = (newTab || rels.length || event !== null || type !== null) && sel.rangeCount ? sel.getRangeAt(0) : null;
   if (now)
     for (const a of bridge.editing.el.querySelectorAll('a[href]')) {
       // A new link the browser joined to a neighbour going to the same place holds that neighbour's words too: it is
       // left as it is rather than changing them.
       if (a.getAttribute('href') !== href || !now.intersectsNode(a) || !coversAll(now, a)) continue;
       if (newTab) a.setAttribute('target', '_blank');
+      if (type !== null) a.setAttribute('type', type);
       if (rels.length) a.setAttribute('rel', rels.join(' '));
       if (event !== null) a.setAttribute(LINK_EVENT_ATTR, event);
     }

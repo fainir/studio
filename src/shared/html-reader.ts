@@ -1809,6 +1809,8 @@ function convert(
     } else if (tag === 'a' && opts.pictureLinks && !textBesideCaptions(node).trim() && descendants(node, 'img').length) {
       // A link around pictures alone is theirs (see pictureIn): it has no words to be a link.
       out.push({ tag: 'span', children: kids() });
+    } else if (tag === 'div' && hasClass(node, 'wp-block-file')) {
+      out.push({ tag: 'div', children: fileBlock(node, convertKids) });
     } else if (tag === 'a') {
       const href = node.attrs.href;
       const rel = relsFromAttribute(node.attrs.rel);
@@ -1871,6 +1873,23 @@ function convert(
       pushAll(out, withoutPictures(read, pictures));
       pushAll(out, pictures);
     }
+  }
+  return out;
+}
+
+/**
+ * A WordPress File block's two actions (#6191): its title opens the file and its button, with `download`, saves it.
+ * Both go to the one file with nothing between them, so a space keeps their words two links.
+ */
+function fileBlock(node: HElement, read: (children: HNode[]) => RichDomNode[]): RichDomNode[] {
+  const out: RichDomNode[] = [];
+  let after = false;
+  for (const child of node.children) {
+    const link = typeof child !== 'string' && isLink(child) ? child : null;
+    if (link && after) out.push(' ');
+    after = !!link;
+    for (const n of read([child]))
+      out.push(link && typeof n !== 'string' && n.tag === 'a' && link.attrs.download === undefined ? { ...n, open: true } : n);
   }
   return out;
 }

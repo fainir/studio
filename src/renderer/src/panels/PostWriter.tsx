@@ -77,6 +77,7 @@ import {
   AUTHOR_LINK_FOLDER,
   COLLECTION_LINK_PREFIX,
   DOCUMENT_LINK_PREFIX,
+  documentTarget,
   ENTRY_LINK_PREFIX,
   STOREFRONT_LINK_PREFIX,
   entryTarget,
@@ -88,7 +89,7 @@ import {
 import { formerPage, pageAtAddress } from '@shared/former-pages';
 import { isLinkedFile } from '../lib/documents';
 import { linkIndexes } from '../lib/link-indexes';
-import { withScheme } from '../lib/article-links';
+import { OPEN_FILE_LABEL, withScheme } from '../lib/article-links';
 import { linkableDue, linkableEntries as linkablePosts, linkableLabel } from '../lib/linkable-entries';
 import { relsFromAttribute } from '@shared/link-rel';
 import { newId } from '@shared/ids';
@@ -1910,7 +1911,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           : 'Enter the web address the link goes to.';
       // A download of a file in the library (#3876), as an imported post's link is, or by the address the site shows it at.
       else if (link.type === 'document') {
-        if (isLinkedFile(state.assets.assets[link.target])) href = `${DOCUMENT_LINK_PREFIX}${link.target}`;
+        if (isLinkedFile(state.assets.assets[link.target])) href = linkToTarget(link, state.pages);
         else dest = 'That file is not in the library.';
         // A download's clicks are counted as a web address's are.
         count = d.count;
@@ -1947,7 +1948,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         }
       });
     // A link that opened a new tab still does, to a page, a post or a web address: an email or a call opens its app.
-    const newTab = d.newTab && !/^(mailto|tel):/i.test(href) && !href.startsWith(DOCUMENT_LINK_PREFIX);
+    const downloads = href.startsWith(DOCUMENT_LINK_PREFIX) && !documentTarget(href.slice(DOCUMENT_LINK_PREFIX.length)).open;
+    const newTab = d.newTab && !/^(mailto|tel):/i.test(href) && !downloads;
     afterDialog(d.range, () => {
       if (words) {
         const a = document.createElement('a');
@@ -4981,7 +4983,8 @@ function LinkDialog({
       : null;
   const counts = !dialog.url.trim() || typed?.type === 'url' || typed?.type === 'document';
   // A download is saved by the browser, never opened in a tab.
-  const download = typed?.type === 'document';
+  const file = typed?.type === 'document' ? typed : null;
+  const download = !!file && !file.open;
   // A failed Apply puts focus on the field that says what is wrong.
   const tried = useRef(0);
   const apply = () => {
@@ -5173,6 +5176,13 @@ function LinkDialog({
               onChange={(e) => set({ url: e.target.value }, ['dest'])}
             />
           </Field>
+        )}
+        {dialog.to === 'url' && file && (
+          <SwitchRow
+            checked={!!file.open}
+            onChange={(open) => set({ url: linkToTarget({ ...file, open }, state.pages) }, ['dest'])}
+            label={OPEN_FILE_LABEL}
+          />
         )}
         {/* An email or a call opens its own app, and goes to no site to say anything about. */}
         {!nothing && !mailOrPhone && !download && (

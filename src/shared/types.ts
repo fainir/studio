@@ -211,6 +211,11 @@ export interface LinkValue {
   authorId?: string;
   newTab?: boolean;
   /**
+   * On a `document` link only: the file opens in the visitor's browser, as a WordPress File block's title does (#6191).
+   * Without it the link downloads the file under its own name. Only a link that opens can take a new tab.
+   */
+  open?: boolean;
+  /**
    * What a web address link says about where it goes (a paid placement, an untrusted citation): kept on `url` links
    * only, each token once, in LINK_RELS order, and left out when there are none. The site adds `noopener noreferrer`
    * itself when the link opens a new tab; those are never stored.
@@ -753,6 +758,11 @@ export interface ResolvedLink {
   newTab?: boolean;
   rel?: string;
   download?: string;
+  /**
+   * A library file's MIME type, on a `document` link that opens it rather than downloading it (LinkValue.open). A
+   * component that draws its own anchor gives it as `type={link.mime}`, which is how the preview knows the link.
+   */
+  mime?: string;
   /**
    * Present when each click is counted in the site's analytics (LinkValue.count): the event's name, or "" for the
    * link's own words. A component that draws its own anchor gives it as `data-siteorigin-event={link.event}`.

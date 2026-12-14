@@ -252,10 +252,13 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
       if (href) {
         inner.href = href;
         inner.newTab = n.getAttribute('target') === '_blank';
+        // A copied link that opens a library file names the file's type, and stays one that opens it.
+        inner.type = n.getAttribute('type') || '';
         inner.rel = authoredRels(n).join(' ');
       } else {
         delete inner.href;
         delete inner.rel;
+        delete inner.type;
       }
     }
     if (n.tagName === 'PRE') inner.pre = true;
@@ -300,7 +303,8 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
         (tag !== 'A' ||
           (last.getAttribute('href') === m.href &&
             last.hasAttribute('target') === !!m.newTab &&
-            (last.getAttribute('rel') || '') === (m.rel || '')));
+            (last.getAttribute('rel') || '') === (m.rel || '') &&
+            (last.getAttribute('type') || '') === (m.type || '')));
       if (same) host = last;
       else {
         const w = document.createElement(tag);
@@ -308,6 +312,7 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
           w.setAttribute('href', m.href);
           if (m.newTab) w.setAttribute('target', '_blank');
           if (m.rel) w.setAttribute('rel', m.rel);
+          if (m.type) w.setAttribute('type', m.type);
         }
         host.appendChild(w);
         host = w;
