@@ -4812,16 +4812,7 @@ function LinkDialog({
             label="Page"
             controlId={`${uid}-page`}
             error={err('dest')}
-            hint={
-              [
-                dialog.section?.page === dialog.page ? `Goes to its #${dialog.section.id} section.` : '',
-                Object.hasOwn(state.pages, dialog.page) && isDraftPage(state, state.pages[dialog.page])
-                  ? 'This page is a draft, so the website export stops while a published post links to it.'
-                  : ''
-              ]
-                .filter(Boolean)
-                .join(' ') || undefined
-            }
+            hint={dialog.section?.page === dialog.page ? `Goes to its #${dialog.section.id} section.` : undefined}
             extra={
               dialog.section?.page === dialog.page ? (
                 <button type="button" className="btn btn-sm btn-ghost post-link-top" onClick={() => set({ section: null })}>
