@@ -808,9 +808,17 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(one.props.heading).toBe('Firing');
     expect(questions(one.props)).toEqual([['Cone 1', 'p:Fired at 1.']]);
 
+    const [six] = await shown(tabs(6));
+    expect(six.componentId).toBe('tabs.showcase');
+
     const [seven] = await shown(tabs(7));
     expect(seven.componentId).toBe('faq.list');
     expect(questions(seven.props)).toEqual(Array.from({ length: 7 }, (_, i) => [`Cone ${i + 1}`, `p:Fired at ${i + 1}.`]));
+
+    // Every one of them, however many: two lists of thirty and one of the last.
+    const many = await shown(tabs(61));
+    expect(many.map((x) => x.componentId)).toEqual(['faq.list', 'faq.list', 'faq.list']);
+    expect(many.flatMap((x) => questions(x.props)).map((q) => q[0])).toEqual(Array.from({ length: 61 }, (_, i) => `Cone ${i + 1}`));
 
     // A panel with a picture is one no section holds: the page's text keeps each heading and body, in order.
     const [prose] = await shown([
@@ -818,7 +826,7 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
       {
         tabs: [
           { title: 'Bisque', content_text: '<p>Low.</p><img src="https://old.example/kiln.jpg" alt="Kiln">' },
-          { title: 'Glaze', content_text: '<p>See <a href="https://files.example/cones.pdf">cones</a>.</p>' }
+          { title: 'Glaze', content_text: '<p>See <a href="https://old.example/kiln/">cones</a>.</p>' }
         ]
       }
     ]);
@@ -829,14 +837,13 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
       'h3:Glaze',
       'p:See cones.'
     ]);
-    expect(JSON.stringify(prose.props.body)).toContain('https://files.example/cones.pdf');
+    // The panel's link to a page of the same import goes to that page.
+    expect(JSON.stringify(prose.props.body)).toContain('"link":{"type":"page"');
   });
 
   it('brings a post’s Tabs widget as headings and text (#6170)', async () => {
-    const settings = JSON.stringify({ instance: { tabs: [{ title: 'Weekdays', content_text: 'Order by noon.' }] } }).replace(
-      /"/g,
-      '&quot;'
-    );
+    const instance = { title: 'Breakfast options', tabs: [{ title: 'Weekdays', content_text: 'Order by noon.' }] };
+    const settings = JSON.stringify({ instance }).replace(/"/g, '&quot;');
     const source = await read(
       wxr([
         entry(
@@ -849,7 +856,7 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
       ]),
       site()
     );
-    expect(text(source.posts[0].body)).toEqual(['h3:Weekdays', 'p:Order by noon.']);
+    expect(text(source.posts[0].body)).toEqual(['h2:Breakfast options', 'h3:Weekdays', 'p:Order by noon.']);
   });
 
   it('updating a page brought before leaves its Page Builder sections as they are and puts its text over its own', async () => {

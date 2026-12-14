@@ -360,8 +360,9 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
     case 'SiteOrigin_Widget_Accordion_Widget':
     case 'SiteOrigin_Widget_Tabs_Widget': {
       const tabs = cls === 'SiteOrigin_Widget_Tabs_Widget';
+      // Every panel: its words are the page's own, and the sections and text that hold them take any number.
       const items = list(tabs ? w.tabs : w.panels)
-        .slice(0, MAX_ITEMS)
+        .slice(0, MAX_LAYOUT_WIDGETS)
         .map((p) => ({ title: plain(obj(p).title), html: rich(obj(p).content_text) }))
         .filter((p) => p.title || p.html.trim());
       return items.length ? { kind: 'accordion', title: plain(w.title), items, ...(tabs ? { tabs: true as const } : {}) } : null;
