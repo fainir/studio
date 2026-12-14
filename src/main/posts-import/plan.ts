@@ -1777,8 +1777,7 @@ export function planPostImport(
       named.find((x) => x && isTermId(x)) ||
       [term.slug ? lower(term.slug) : '', slugify(label).slice(0, 50)].find((x) => x && isDeviceName(x)) ||
       'term';
-    // A category's parent filed through its children (#6285) joins a term already here only where that term is its own:
-    // made by this import, or with the ID its slug gives. Another of its name is another category's, so it is left out.
+    // A category's parent filed through its children (#6285) joins only a term of its own here: made now, or of its slug.
     const ownId = (id: string) => newTermIds[tax].includes(id) || id === stem || id.replace(/-\d+$/, '') === stem.slice(0, 50);
     if (found && term.inherited && !ownId(found)) return null;
     if (found || !make) return found ?? null;
@@ -2396,13 +2395,8 @@ export function planPostImport(
     const terms: PlannedPost['terms'] = {};
     for (const g of filing) {
       const read = sourceTerms(p, g.source);
-      const list: string[] = [];
-      for (const t of read) {
-        // A category's parents filed through its children (#6285) take a term only while the post has room for one.
-        if (t.inherited && new Set(list).size >= MAX_ASSIGNED) continue;
-        const id = termId(g.id, t);
-        if (id) list.push(id);
-      }
+      // A category's parents filed through its children (#6285), after its own, take a term only where the post has room.
+      const list = read.flatMap((t, k) => (t.inherited && k >= MAX_ASSIGNED ? [] : [termId(g.id, t)])).filter((x): x is string => !!x);
       // An update none of whose terms of one of the site's own taxonomies has room (#6153) leaves the post's as they are.
       if (e && g.own && read.length && !list.length) {
         if (e.terms?.[g.id]?.length) terms[g.id] = [...e.terms[g.id]];
