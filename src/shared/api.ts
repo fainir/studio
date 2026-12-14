@@ -4211,7 +4211,16 @@ export interface CollectionCsvResult {
   ok: boolean;
   path?: string;
   entries?: number;
+  /** What the entries hold that the file doesn't, absent when it holds everything (#6274). */
+  leftOut?: SheetOmission[];
   message?: string;
+}
+
+/** A field or detail a collection's spreadsheet leaves out, and how much of it the entries hold (`entry`: how many have some). */
+export interface SheetOmission {
+  label: string;
+  unit: 'picture' | 'photo' | 'recording' | 'entry';
+  count: number;
 }
 
 /** A post (an entry of the import's collection) or page an import made or updated, to open from its result (#3779). */

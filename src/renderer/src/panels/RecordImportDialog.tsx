@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, FileDown, TriangleAlert } from 'lucide-react';
 import type { RecordTable } from '@shared/record-table';
-import type { RecordImportProblem } from '@shared/api';
+import type { CollectionCsvResult, RecordImportProblem, SheetOmission } from '@shared/api';
 import { columnName, recordName } from '@shared/record-table';
 import { clipAtWord } from '@shared/clip-text';
 import { viewAsRole } from '../lib/view-as';
@@ -20,7 +20,9 @@ import {
   type RecordMapping,
   type RecordTarget
 } from '@pipeline/record-import';
-import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
+import { api, commitOps, getState, setState, toast, toastHere, undoAction, useStore } from '../store';
+import { activeWorkspace } from '../lib/workspace';
+import { listOf } from '../lib/list-of';
 import { Modal } from '../components/ui';
 import { entryNounLower, pluralNoun } from '@shared/content';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewOption, ReviewSummary, summaryGroups } from './ImportReview';
@@ -64,9 +66,10 @@ function withPictureProblems(plan: RecordImportPlan, problems: RecordImportProbl
 /** Save collection `collectionId` of the project open as `opening` as a spreadsheet, and say where it went. */
 export async function exportCollectionCsv(collectionId: string, opening: string): Promise<void> {
   if (getState().snapshot?.workspaceKey !== opening) return;
+  const at = activeWorkspace(getState());
   const r = await api.project
     .exportCollectionCsv(opening, collectionId)
-    .catch((e: Error) => ({ ok: false, message: e.message, path: undefined, entries: undefined }));
+    .catch((e: Error): CollectionCsvResult => ({ ok: false, message: e.message }));
   // Said in the project it was asked in, never over the next one.
   if (getState().snapshot?.workspaceKey !== opening) return;
   if (!r.ok) {
@@ -74,8 +77,32 @@ export async function exportCollectionCsv(collectionId: string, opening: string)
     return;
   }
   const file = r.path?.split(/[\\/]/).pop() ?? 'the file';
-  toast(`Exported ${counted(r.entries ?? 0, 'entry', 'entries')} to ${file}.`, 'info');
+  const said = `Exported ${counted(r.entries ?? 0, 'entry', 'entries')} to ${file}.`;
+  if (!r.leftOut) {
+    toast(said, 'info');
+    return;
+  }
+  // What the file doesn't hold is read at the author's pace: the notice stays until dismissed or they leave (#6274).
+  const left = `${said} Not in the file, and kept in this project: ${leftOutText(r.leftOut)}.`;
+  // A read-only project has no editable project to export.
+  if (getState().snapshot?.readOnly) {
+    toastHere(left, at, 'info');
+    return;
+  }
+  toastHere(`${left} To hand those over too, export the editable project.`, at, 'info', {
+    label: 'Export files…',
+    opening,
+    run: () => setState({ modal: { kind: 'export', tab: 'files' } })
+  });
 }
+
+/** "Portrait (11 pictures) and Body text (in 3 entries)". */
+const leftOutText = (leftOut: SheetOmission[]) =>
+  listOf(
+    leftOut.map(({ label, unit, count }) =>
+      unit === 'entry' ? `${label} (in ${counted(count, 'entry', 'entries')})` : `${label} (${counted(count, unit, `${unit}s`)})`
+    )
+  );
 
 /**
  * A column's first value, as the review shows it beside the column's name: its text as the import reads it (without

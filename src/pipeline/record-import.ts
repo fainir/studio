@@ -22,6 +22,7 @@
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { AUTHOR_ID_RE, authorWithSlug, entryCreditsProblem, isProfileCredit, projectAuthors } from '@shared/authors';
 import { WEBFLOW_ID_RE } from '@shared/types';
+import type { SheetOmission } from '@shared/api';
 import type {
   Collection,
   CollectionFieldSchema,
@@ -29,6 +30,7 @@ import type {
   EntryAuthorCredit,
   EntryDoc,
   EntryImport,
+  ImageValue,
   LinkValue,
   ProjectState,
   ReferenceFieldSchema,
@@ -42,6 +44,7 @@ import { validateOperation } from '@shared/ops';
 import {
   archiveRouteOwner,
   assignedTermIds,
+  isScheduledEntry,
   collectionKind,
   entryNounLower,
   isDraftEntry,
@@ -63,7 +66,8 @@ import {
   richTextToMarkdown,
   asPlainLine,
   isImageBlock,
-  withoutArticleForms
+  withoutArticleForms,
+  richTextToPlain
 } from '@shared/richtext';
 import { htmlToRichText, type HtmlImage } from '@shared/html-reader';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
@@ -462,6 +466,54 @@ const sameCredits = (a: readonly unknown[], b: readonly unknown[]): boolean =>
   a.length === b.length && a.every((c, i) => JSON.stringify(c) === JSON.stringify(b[i]));
 
 /**
+ * Whether a collection's own spreadsheet has a column for a field: one a file can fill, but a picture. A picture is a
+ * file in the project's library, which no cell holds: a column of addresses fills one (#5394), and the collection's own
+ * file leaves its pictures out, so importing it back keeps them.
+ */
+const sheetCarries = (f: CollectionFieldSchema) => RECORD_FIELD_TYPES.has(f.type) && f.type !== 'image';
+
+/** Whether a link field's value holds more than the address its spreadsheet cell gives. */
+function hasLinkSettings(v: unknown): boolean {
+  if (!v || typeof v !== 'object') return false;
+  const link = v as LinkValue;
+  return link.type === 'payment' || !!(link.newTab || link.rel?.length || link.count || link.price);
+}
+
+/**
+ * What collection `collectionId`'s entries hold that its spreadsheet leaves out (#6274), for an export to name: each
+ * field with no column that any entry has filled in (a field left at its default holds nothing of the entry's own),
+ * then the entry's own details with none.
+ */
+export function sheetOmissions(state: ProjectState, collectionId: string): SheetOmission[] {
+  const c = own(state.collections, collectionId);
+  if (!c) return [];
+  const entries = Object.values(c.entries);
+  const out: SheetOmission[] = [];
+  const add = (label: string, unit: SheetOmission['unit'], held: (e: EntryDoc) => number) => {
+    const count = entries.reduce((n, e) => n + held(e), 0);
+    if (count) out.push({ label, unit, count });
+  };
+  for (const [name, f] of Object.entries(c.settings.fields ?? {})) {
+    const value = (e: EntryDoc): unknown => own(e.values ?? {}, name);
+    // A link's cell holds its address alone, so what else was chosen for it stays behind.
+    if (f.type === 'link') add(`${f.label} link settings`, 'entry', (e) => (hasLinkSettings(value(e)) ? 1 : 0));
+    if (sheetCarries(f)) continue;
+    if (f.type === 'image') add(f.label, 'picture', (e) => ((value(e) as ImageValue | undefined)?.assetId ? 1 : 0));
+    else if (f.type === 'gallery') add(f.label, 'photo', (e) => ((v) => (Array.isArray(v) ? v.length : 0))(value(e)));
+    // A recording is a library file or a web address.
+    else if (f.type === 'audio') add(f.label, 'recording', (e) => (Object.values(value(e) ?? {}).some(Boolean) ? 1 : 0));
+    else add(f.label, 'entry', (e) => ((v) => (Array.isArray(v) && v.length ? 1 : 0))(value(e)));
+  }
+  add('Featured image', 'picture', (e) => (e.featuredImage ? 1 : 0));
+  // An empty paragraph is what a body no one wrote in holds; any other block (a picture, a table) is writing.
+  add('Body text', 'entry', (e) => (Array.isArray(e.body) && e.body.some((b) => b.type !== 'p' || richTextToPlain([b]).trim()) ? 1 : 0));
+  add('Language links', 'entry', (e) => (e.translationGroup ? 1 : 0));
+  add('Search settings', 'entry', (e) => (Object.values(e.seo ?? {}).some(Boolean) ? 1 : 0));
+  add('Scheduled release time', 'entry', (e) => (isScheduledEntry({ draft: false, publishAt: e.publishAt }) ? 1 : 0));
+  return out;
+}
+
+/**
  * Collection `collectionId`'s entries as a spreadsheet's rows: a header row (`slug`, `title`, `excerpt`, `status`,
  * `publishedAt`, `updatedAt`, `author`, then each grouping, then each field a file can fill but a picture), then one row per entry,
  * drafts too, in the collection's order. A field an entry has no value of its own for is blank, so it keeps showing the
@@ -471,9 +523,7 @@ export function collectionSheet(state: ProjectState, collectionId: string): stri
   const c = own(state.collections, collectionId);
   if (!c) return [];
   const taxonomies = recordTaxonomies(c);
-  // A picture is a file in the project's library, which no cell holds: a column of addresses fills one (#5394), and the
-  // collection's own file leaves its pictures out, so importing it back keeps them.
-  const fields = recordFields(c).filter(([, f]) => f.type !== 'image');
+  const fields = recordFields(c).filter(([, f]) => sheetCarries(f));
   const header = [
     ...BUILT_IN,
     ...taxonomies.map(([id]) => exportHeader(c, `terms:${id}`)),
