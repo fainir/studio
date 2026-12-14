@@ -562,13 +562,26 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await toTable();
     const status = cell(id(1), await colOf('Status'));
     expect(await status.locator('time').textContent()).toContain('2999');
-    // The whole of the badge and time, never cut short at the cell's end.
-    expect(
-      await status.evaluate((td) => {
-        const el = td as unknown as { scrollWidth: number; clientWidth: number };
-        return el.scrollWidth <= el.clientWidth;
-      })
-    ).toBe(true);
+    // The whole of the badge and time, never cut short at the cell's end, even where the time runs far longer.
+    const whole = () =>
+      status.locator('.entry-cell-text').evaluate((text) => {
+        type Box = { bottom: number; right: number };
+        type El = {
+          scrollWidth: number;
+          clientWidth: number;
+          getBoundingClientRect(): Box;
+          querySelector(s: string): El;
+          closest(s: string): El;
+        };
+        const el = text as unknown as El;
+        const [time, box] = [el.querySelector('time').getBoundingClientRect(), el.closest('td').getBoundingClientRect()];
+        return el.scrollWidth <= el.clientWidth && time.right <= box.right && time.bottom <= box.bottom;
+      });
+    expect(await whole()).toBe(true);
+    await status.locator('time').evaluate((time) => {
+      (time as unknown as { textContent: string }).textContent += ' Australian Eastern Daylight Time';
+    });
+    expect(await whole()).toBe(true);
   });
 
   it('lets go of a date cell whose column comes to mean another date, as the collection becomes articles', async () => {
