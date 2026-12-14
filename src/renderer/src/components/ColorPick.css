@@ -616,9 +616,6 @@
     font-size: 12px;
     color: var(--text-2);
   }
-  .gradient-picker > summary {
-    cursor: pointer;
-  }
   .gradient-picker[open] > summary {
     margin-block-end: 8px;
   }
