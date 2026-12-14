@@ -13,8 +13,6 @@ import { createStarterState } from '@catalogue/starters';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://share-open-notes.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
-const MISMATCH =
-  'The live session relay runs an older version of live sessions than this copy of SiteOrigin Studio. Try again later, once the relay has been updated.';
 
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
