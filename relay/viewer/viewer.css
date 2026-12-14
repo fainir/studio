@@ -972,8 +972,11 @@ label[for='name'] {
   display: inline-grid;
 }
 
-/* While viewer.js measures the full bar, View options stays rendered, out of its flow, so focus on it is kept. */
-:where(.app[data-measuring='true']) .bar-more {
+/*
+ * While viewer.js measures the full bar, View options stays rendered, out of its flow, so focus on it is kept: over the
+ * dot's own position: relative too, or the button would take room the full bar does not give it.
+ */
+.app[data-measuring='true'] .bar-more {
   display: inline-grid;
   position: absolute;
   right: 0;

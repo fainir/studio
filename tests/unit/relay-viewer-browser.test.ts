@@ -753,6 +753,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
 
   it('folds the bar until its full controls leave the site’s name room, whatever the name, role and timer (#5821)', async () => {
     type Box = { x: number; width: number };
+    /** The sweep's step: the first width the bar unfolds at leaves it less room to spare than this. */
+    const STEP = 2;
     /** The bar as laid out at `width`, a frame after the window got there. */
     const barAt = async (s: Scene, width: number) => {
       await s.tab.setViewportSize({ width, height: 800 });
@@ -762,6 +764,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         folded: await s.tab.isVisible('#bar-more'),
         role: await box('#role'),
         pill: (await box('#connection'))!,
+        titleBox: (await box('.bar-title'))!,
         title: (await box('#site-title'))!,
         // The whole name's width, however much of it shows.
         name: await s.tab.evaluate<number>(`document.getElementById('site-title').scrollWidth`)
@@ -781,6 +784,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         const guestId = await ask(s);
         await admit(s, guestId, role, own ? Date.now() + 90 * 60_000 : null);
         const list = await s.host.next('rpc:request');
+        expect(list.method).toBe('notes.list');
         s.host.send('host-to-relay', {
           type: 'rpc:response',
           guestId,
@@ -801,9 +805,16 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
             guestNotes: true
           }
         });
-        if (notes) await poll(async () => (await s.tab.textContent('#notes-count')) === String(notes), 'the note count');
+        if (notes) {
+          await poll(async () => (await s.tab.textContent('#notes-count')) === String(notes), 'the note count');
+          expect(await s.tab.isVisible('#notes-count')).toBe(true);
+        }
+        expect(await s.tab.getAttribute('#time', 'data-own')).toBe(String(own));
+        // A copy editor's View options carries a dot, which takes no room in the full bar.
+        if (role === 'copy-editor') expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBe('true');
         let unfoldedAt = 0;
-        for (const width of [960, 961, 970, 982, 1000, 1024, 1060, 1100, 1200, 1400]) {
+        const widths = Array.from({ length: 221 }, (_, i) => 960 + i * STEP);
+        for (const width of widths) {
           const bar = await barAt(s, width);
           const what = `${projectName} as ${role} at ${width}px`;
           if (width <= 960) expect(bar.folded, what).toBe(true);
@@ -812,9 +823,15 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
             expect(unfoldedAt, `${what}: folded again after unfolding at ${unfoldedAt}px`).toBe(0);
             continue;
           }
-          unfoldedAt ||= width;
           expect(bar.pill.x + bar.pill.width, `${what}: the connection pill clears the role badge`).toBeLessThanOrEqual(bar.role!.x);
-          expect(bar.title.width, `${what}: the site’s name has room`).toBeGreaterThanOrEqual(Math.min(bar.name, 120) - 0.5);
+          const room = bar.title.width - Math.min(bar.name, 120);
+          expect(room, `${what}: the site’s name has room`).toBeGreaterThanOrEqual(-0.5);
+          if (!unfoldedAt) {
+            unfoldedAt = width;
+            // Unfolded no later than it fits: a step narrower, the name or the pill would not have had their room.
+            const spare = room + (bar.titleBox.x + bar.titleBox.width - (bar.pill.x + bar.pill.width));
+            expect(spare, `${what}: the first width the bar unfolds at`).toBeLessThan(STEP + 1);
+          }
         }
         expect(unfoldedAt, `${projectName} as ${role}: the full controls show on a wide window`).toBeGreaterThan(0);
         unfolded.push(unfoldedAt);
@@ -824,6 +841,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
           // Focus follows the controls between the two: from View options into the bar, and back.
           await s.tab.click('#bar-more');
           expect(await s.tab.getAttribute('#bar', 'data-open')).toBe('true');
+          expect(await s.tab.isVisible('#bar-controls')).toBe(true);
           await s.tab.focus('#bar-more');
           await barAt(s, 1400);
           expect(await s.tab.getAttribute('#bar', 'data-open')).toBe('false');
@@ -839,7 +857,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
     // Where the bar unfolds follows what it holds: a short name unfolds it sooner than a long one.
     expect(unfolded[2]).toBeLessThan(unfolded[0]);
-  });
+  }, 120_000);
 
   it('marks the way to edit, without announcing a change, for a guest let in as a copy editor (#2183)', async () => {
     const s = await scene();

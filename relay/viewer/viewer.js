@@ -2339,7 +2339,10 @@ new ResizeObserver(() => layout()).observe(ui.stage);
 const TITLE_ROOM = 120;
 /** @type {number | undefined} */
 let barFitFrame;
-/** What the bar held and how wide it was when last measured: the countdown redraws every second, mostly unchanged. */
+/**
+ * What the bar held, how wide it was and its text size when last measured: the countdown redraws every second, mostly
+ * unchanged, and a text-only zoom changes no width the observers see.
+ */
 let barFitted = '';
 
 function fitBar() {
@@ -2347,7 +2350,7 @@ function fitBar() {
   const was = root.dataset.compact === 'true';
   let compact = midsize.matches;
   if (!compact && !ui.bar.hidden) {
-    const seen = `${ui.bar.clientWidth}|${ui.bar.dataset.state}|${ui.bar.innerHTML}`;
+    const seen = `${ui.bar.clientWidth}|${getComputedStyle(ui.bar).fontSize}|${ui.bar.dataset.state}|${ui.bar.innerHTML}`;
     if (seen === barFitted) return;
     barFitted = seen;
     root.dataset.measuring = 'true';
@@ -2375,13 +2378,17 @@ function scheduleFitBar() {
 }
 
 fitBar();
-new ResizeObserver(scheduleFitBar).observe(ui.bar);
+// A new width is measured before it is painted: the observer runs between layout and paint.
+new ResizeObserver(() => {
+  if (barFitFrame !== undefined) cancelAnimationFrame(barFitFrame);
+  fitBar();
+}).observe(ui.bar);
 new MutationObserver(scheduleFitBar).observe(ui.bar, {
   subtree: true,
   childList: true,
   characterData: true,
   attributes: true,
-  attributeFilter: ['hidden', 'data-state', 'data-own', 'aria-pressed']
+  attributeFilter: ['hidden', 'data-state', 'data-own', 'data-sent', 'aria-pressed']
 });
 midsize.addEventListener('change', scheduleFitBar);
 /** Measure again even with the bar unchanged: a font that came in, or a page back from the back/forward cache. */
