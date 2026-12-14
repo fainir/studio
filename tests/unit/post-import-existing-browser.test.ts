@@ -701,7 +701,11 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // Any other problem with it is still the failure it is.
     await page.context().close();
     await open(
-      preview([], { postTypes: types, chooseTypes: true, problems: ['The Projects collection holds records rather than articles.', prompt] }),
+      preview([], {
+        postTypes: types,
+        chooseTypes: true,
+        problems: ['The Projects collection holds records rather than articles.', prompt]
+      }),
       'post-import-problems'
     );
     await page.getByRole('heading', { name: 'These posts can’t be imported' }).waitFor();

@@ -8,7 +8,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
-import { isCustomPostType, readWordPress } from '../../src/main/posts-import/wxr';
+import { readFileSync } from 'node:fs';
+import { isCustomPostType, readWordPress, readWxr } from '../../src/main/posts-import/wxr';
+import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
+import { folderLookup } from '../../src/main/posts-import/pictures';
 import { planPostImport } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 
@@ -236,11 +239,47 @@ describe('custom post types in a WordPress export (#2132)', () => {
     );
     expect(intoPosts.posts).toEqual([]);
     expect(intoPosts.pages?.map((p) => p.title)).toEqual(['About']);
+    // A site whose one page listed its posts brings that page as the collection's index, not as a page: the type is
+    // still all there is to bring.
+    const listing = readWxr(
+      readFileSync(
+        wxr([
+          ...EXPORT.filter((i) => !/post_type><!\[CDATA\[(post|tribe_events)\]/.test(i)),
+          entry(31, 'page', 'News', 'news', 'https://old.example/news/')
+        ]),
+        'utf8'
+      ),
+      'export.xml'
+    );
+    const read = (options: Array<[string, string]>) =>
+      wordpressSource(
+        { ...listing, items: [...listing.items], options: new Map(options) },
+        { label: 'export.xml', pictures: folderLookup('/nowhere', '/nowhere'), pages: {}, withPages: true, readFrom: 'dump' }
+      );
+    const listed = await read([
+      ['show_on_front', 'page'],
+      ['page_on_front', '0'],
+      ['page_for_posts', '31']
+    ]);
+    expect(listed.posts.map((p) => p.title)).toEqual(['River bridge', 'Old tower']);
+    // The same page with no such setting is a page of its own to bring.
+    expect((await read([])).posts).toEqual([]);
     const several = await readWordPress(wxr(EXPORT.filter((i) => !/post_type><!\[CDATA\[post\]/.test(i))), {});
     expect(several.posts).toEqual([]);
     // Nothing chosen: the review says to choose.
     const plan = planPostImport(createStarterState('business', 'Studio', false), several, '2026-11-24');
-    expect(plan.problems).toContain('Choose the post types to import from export.xml.');
+    expect(plan.problems).toEqual(['Choose the post types to import from export.xml.']);
+    // A choice the review offers, not a failure (#6143).
+    expect(plan.chooseTypes).toBe(true);
+    expect(postImportPreview('r', plan).chooseTypes).toBe(true);
+    // Into a collection no longer there, that stops it first, and the review says so as the failure it is.
+    const refused = planPostImport(createStarterState('business', 'Studio', false), several, '2026-11-24', { collectionId: 'gone' });
+    expect(refused.problems).toEqual([
+      'That collection is no longer in the project. Choose Import… in the collection to import into.',
+      'Choose the post types to import from export.xml.'
+    ]);
+    expect(refused.chooseTypes).toBeUndefined();
+    expect(postImportPreview('r', refused).chooseTypes).toBeUndefined();
     expect(postImportPreview('r', plan).postTypes).toEqual([
       { type: 'jetpack-portfolio', count: 2, chosen: false },
       { type: 'tribe_events', count: 1, chosen: false }
