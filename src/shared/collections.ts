@@ -298,7 +298,8 @@ export function isEntryPath(collection: Collection, entry: EntryDoc): boolean {
  */
 export function siteEntries(state: ProjectState): SiteEntry[] {
   countWalk?.();
-  const used = new Set(Object.values(state.pages).map((p) => p.route.toLowerCase()));
+  // A page whose address a hand edit damaged holds none (validation names it).
+  const used = new Set(Object.values(state.pages).flatMap((p) => (typeof p?.route === 'string' ? [p.route.toLowerCase()] : [])));
   const out: SiteEntry[] = [];
   for (const id of Object.keys(state.collections ?? {}).sort()) {
     const collection = state.collections[id];

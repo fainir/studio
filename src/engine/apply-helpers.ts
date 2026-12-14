@@ -23,6 +23,7 @@ import { isSafeCssValue } from '@shared/styles';
 import { slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { collectionRouteOwner, keptPublishedAddresses, findEntry, archiveRouteOwner } from '@shared/collections';
 import { type AddressOwner, keptOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
+import { withoutAddress } from '@shared/redirects';
 import { findVariant } from '@shared/variants';
 import { fontAssetUsages, familyUses, sameFontFamily, dropFontFamily, stackLeadsWith, withoutFamily } from '@shared/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
@@ -629,7 +630,9 @@ export function refuseCollectionRoute(state: ProjectState, route: string) {
 export function claimRoute(state: ProjectState, route: string) {
   const i = redirectIndex(state, route);
   if (i < 0) return;
-  state.site.redirects!.splice(i, 1);
+  // An imported old site's is only set aside: it works again once the page leaves, or the website's folder changes (#5961).
+  const list = state.site.redirects!;
+  state.site.redirects = [...list.slice(0, i), ...withoutAddress(list[i]), ...list.slice(i + 1)];
   if (!state.site.redirects!.length) delete state.site.redirects;
 }
 

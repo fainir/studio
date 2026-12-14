@@ -61,6 +61,8 @@ import {
   redirectRecord,
   VIA_SHOWN,
   redirectSourceProblem,
+  isParkedRedirect,
+  parkedReason,
   redirectTargetKey,
   resolveRedirects,
   type RedirectProblem
@@ -410,32 +412,35 @@ export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT
     const row: Record<string, unknown> = {
       from: rule.from,
       ...(rule.pageId !== undefined ? { pageId: rule.pageId } : rule.entryId !== undefined ? { entryId: rule.entryId } : { to: rule.to }),
-      source: kept ? 'published' : rule.custom ? 'author' : 'move',
+      source: kept ? 'published' : rule.oldUrl !== undefined ? 'import' : rule.custom ? 'author' : 'move',
       ...(rule.temporary ? { temporary: true } : {}),
       ...(rule.archiveOf !== undefined ? { archiveOf: rule.archiveOf } : {})
     };
     // Left out as resolveRedirects leaves it out, in its order: the first one it keeps at an address wins it, so one
     // before it that leads to nothing leaves the address to the next.
-    const bad = redirectSourceProblem(rule.from);
-    const inactive = bad
-      ? `not an old address the website can keep: ${bad}`
-      : libraryFileAt(state, rule.from)
-        ? 'a file in Assets has this address, so visitors get the file'
-        : pageAt.has(key)
-          ? 'a page has this address now, so visitors get the page'
-          : entryAt.has(key)
-            ? isDraftEntry(entryAt.get(key)!.entry)
-              ? 'a draft entry has this address, and the website leaves this redirect out with it'
-              : 'an entry has this address now, so visitors get the entry'
-            : held.has(key)
-              ? 'an earlier redirect has this address (update and remove change the first one kept at an address)'
-              : rule.pageId !== undefined && !Object.hasOwn(state.pages, rule.pageId)
-                ? 'the page it leads to is gone'
-                : rule.entryId !== undefined && !entryIds.has(rule.entryId)
-                  ? 'the entry it leads to is gone or has no page of its own'
-                  : rule.to !== undefined && (archiveAt ??= new Set(archivePages(state).map((p) => p.route.toLowerCase()))).has(key)
-                    ? "a collection's archive page has this address, so visitors get that page"
-                    : null;
+    const parked = isParkedRedirect(rule);
+    const bad = parked ? null : redirectSourceProblem(rule.from);
+    const inactive = parked
+      ? `an address of the imported WordPress site the website can't answer now: ${parkedReason(state.site, rule)}. It works again by itself once the website can`
+      : bad
+        ? `not an old address the website can keep: ${bad}`
+        : libraryFileAt(state, rule.from)
+          ? 'a file in Assets has this address, so visitors get the file'
+          : pageAt.has(key)
+            ? 'a page has this address now, so visitors get the page'
+            : entryAt.has(key)
+              ? isDraftEntry(entryAt.get(key)!.entry)
+                ? 'a draft entry has this address, and the website leaves this redirect out with it'
+                : 'an entry has this address now, so visitors get the entry'
+              : held.has(key)
+                ? 'an earlier redirect has this address (update and remove change the first one kept at an address)'
+                : rule.pageId !== undefined && !Object.hasOwn(state.pages, rule.pageId)
+                  ? 'the page it leads to is gone'
+                  : rule.entryId !== undefined && !entryIds.has(rule.entryId)
+                    ? 'the entry it leads to is gone or has no page of its own'
+                    : rule.to !== undefined && (archiveAt ??= new Set(archivePages(state).map((p) => p.route.toLowerCase()))).has(key)
+                      ? "a collection's archive page has this address, so visitors get that page"
+                      : null;
     if (inactive) row.inactive = inactive;
     else {
       held.add(key);

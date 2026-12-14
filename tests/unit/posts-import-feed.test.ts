@@ -143,13 +143,19 @@ describe('the old WordPress feed address', () => {
       from: '/blog/category/feed/',
       lost: "it is the address of the Posts collection's archive pages"
     });
-    expect(feedRules(made.after)).toEqual([]);
+    // Set aside, so nothing is exported for it, until the Public URL says the website is in that folder (#5961).
+    const old = 'https://riverside.example/blog/category';
+    expect(feedRules(made.after)).toEqual([`${old}/feed/`]);
+    expect(generateHostRedirects(publishedState(made.after)) ?? '').not.toContain('/feed/');
+    const placed = run(made.after, { type: 'site.update', baseUrl: old });
+    expect(generateHostRedirects(publishedState(placed))).toContain('/blog/category/feed/ /blog/category/rss.xml 301');
     const there = commit(
       run(site(), { type: 'collection.create', collectionId: 'posts' }),
       await wordpress('https://riverside.example/blog/category')
     );
     expect(there.plan.feedRedirect?.lost).toBeDefined();
-    expect(feedRules(there.after)).toEqual([]);
+    expect(feedRules(there.after)).toEqual([`${old}/feed/`]);
+    expect(generateHostRedirects(publishedState(there.after)) ?? '').not.toContain('/feed/');
     // A collection at /feed/ with no archive pages holds only its entries' addresses: the old feed still goes to the feed.
     const plain = run(site(), {
       type: 'collection.create',

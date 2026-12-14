@@ -1666,10 +1666,13 @@ describe('an imported post keeps its old address (#399)', () => {
   it('refuses an old address the site cannot have, Home, its own, or one something holds', () => {
     expect(() => create(blog(), '/?p=12')).toThrow(EngineError);
     expect(() => create(blog(), '/?p=12/')).toThrow(
-      /can’t be part of an address: start it with a letter or number, and use only letters, numbers and hyphens/
+      /can’t be part of an old address: use only letters, numbers, spaces, hyphens, underscores and tildes/
     );
     expect(() => create(blog(), '/')).toThrow(/the Home page keeps its own address/);
-    expect(() => create(blog(), '/2019/03/01/a/b/')).toThrow(/four levels/);
+    // Deeper than an address of the website's own can be, as a dated permalink in a folder is (#5961), but never past any old one's.
+    expect(create(blog(), '/2019/03/01/a/b/').state.site.redirects).toEqual([{ from: '/2019/03/01/a/b/', entryId: 'en_import' }]);
+    expect(create(blog(), '/2019/03/01/a/b/c/d/').state.site.redirects).toHaveLength(1);
+    expect(() => create(blog(), '/2019/03/01/a/b/c/d/e/')).toThrow(/levels/);
     expect(() => create(blog(), '/blog/winter-workshop/')).toThrow(/its own address/);
     expect(() => create(blog(), '/about/')).toThrow(/already the address of the page/);
     expect(() => create(blog(), '/blog/spring-open-studio/')).toThrow(/already the address of the entry/);

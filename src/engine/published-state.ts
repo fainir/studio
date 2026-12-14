@@ -1,7 +1,7 @@
 import type { PageDoc, ProjectState, Collection, EntryDoc, SiteRedirect } from '@shared/types';
-import { redirectRecords, resolveRedirects, type OverruledRedirect } from '@shared/redirects';
+import { isParkedRedirect, redirectRecords, redirectTargetKey, resolveRedirects, type OverruledRedirect } from '@shared/redirects';
 import { archivePages } from '@shared/archives';
-import { isDraftEntry } from '@shared/collections';
+import { findEntry, isDraftEntry, siteEntries } from '@shared/collections';
 import { liveShell } from './tree';
 import { creditedAuthorIds, projectAuthors } from '@shared/authors';
 
@@ -37,7 +37,10 @@ export function publishedState(state: ProjectState): ProjectState {
   // One that sends visitors on with a query or a section keeps them, so it names the address rather than what is there.
   const redirects = resolveRedirects(state, 'website').live.flatMap((r): SiteRedirect[] => {
     if (r.page ? drafts.has(r.page.id) : r.entry && unpublished(r.entry.entry)) return [];
-    const temporary = r.temporary ? { temporary: true as const } : {};
+    const temporary = {
+      ...(r.temporary ? { temporary: true as const } : {}),
+      ...(r.rule.oldUrl !== undefined ? { oldUrl: r.rule.oldUrl } : {})
+    };
     if (!r.query && !r.hash && r.page) return [{ from: r.from, pageId: r.page.id, ...temporary }];
     if (!r.query && !r.hash && r.entry) return [{ from: r.from, entryId: r.entry.entry.id, ...temporary }];
     return [
@@ -50,6 +53,26 @@ export function publishedState(state: ProjectState): ProjectState {
       }
     ];
   });
+  // An imported old address set aside (#5961) is no redirect of the website, but goes with the project while what it
+  // leads to does.
+  const parked = redirectRecords(state).filter(isParkedRedirect);
+  // One naming a draft's address says what is not published yet, unless a redirect there answers until it is.
+  const draftAt = new Set(
+    !parked.length
+      ? []
+      : [
+          ...[...drafts].map((id) => state.pages[id].route.toLowerCase()),
+          ...siteEntries(state).flatMap((e) => (unpublished(e.entry) ? [e.route.toLowerCase()] : []))
+        ]
+  );
+  for (const r of redirects) draftAt.delete(r.from.toLowerCase());
+  for (const r of parked)
+    if (
+      !(r.to !== undefined && draftAt.has(redirectTargetKey(r.to))) &&
+      (r.pageId === undefined || (Object.hasOwn(state.pages, r.pageId) && !drafts.has(r.pageId))) &&
+      (r.entryId === undefined || !unpublished(findEntry(state, r.entryId)?.entry))
+    )
+      redirects.push(r);
   const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)), ...(shell ? { shell } : {}) };
   if (redirects.length) site.redirects = redirects;
   else delete site.redirects;

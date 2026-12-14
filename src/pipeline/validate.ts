@@ -71,11 +71,15 @@ import {
 } from '@shared/types';
 import { conditionShapeValid, entryBindingProblems, plainBinding } from '@engine/entry-bindings';
 import { validateRoute } from '@shared/routes';
+import { siteMount } from '@shared/public-url';
 import {
   libraryFileAt,
   loopText,
   redirectRecord,
   redirectSourceProblem,
+  isParkedRedirect,
+  oldUrlOnSite,
+  oldUrlPath,
   redirectTargetProblem,
   resolveRedirects,
   type RedirectProblem
@@ -348,6 +352,13 @@ const sortedJson = (v: unknown): string =>
 
 /** Where a finding about an old address is fixed: that address's row in Site settings, under Redirects. */
 export const redirectPlace = (from: string) => `redirect:${from}`;
+
+/** What Project health says of the old addresses of an imported site the website can't answer from its folder (#5961). */
+function outsideFolderMessage(count: number, mount: string): string {
+  const [what, it] =
+    count === 1 ? ['One old address of the imported website is', 'it'] : [`${count} old addresses of the imported website are`, 'them'];
+  return `${what} outside ${mount}/, the folder in the Public URL, so the website can’t keep ${it} working. Publish the website in the folder the old one was in, or at the root of its domain, or remove ${it} in Site settings, under Redirects.`;
+}
 
 /** What keeps an old address from sending visitors straight on, said as Project health and the Redirects list say it. */
 export function redirectDiagnostic(p: Exclude<RedirectProblem, { kind: 'invalid' | 'pending' }>): Diagnostic {
@@ -623,6 +634,7 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
   const redirects: unknown = state.site.redirects;
   if (redirects !== undefined && !Array.isArray(redirects))
     out.push({ severity: 'error', code: 'REDIRECT_INVALID', message: 'The list of old page addresses is damaged.' });
+  let outsideFolder = 0;
   for (const r of Array.isArray(redirects) ? (redirects as unknown[]) : []) {
     const record = redirectRecord(r);
     if (!record) {
@@ -630,7 +642,14 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
       continue;
     }
     const { from, pageId, entryId, to } = record;
-    const err = redirectSourceProblem(from);
+    if (record.oldUrl !== undefined && oldUrlPath(record.oldUrl) === null) {
+      out.push({ severity: 'error', code: 'REDIRECT_INVALID', message: `The old address ${from} is damaged.` });
+      continue;
+    }
+    // An imported one set aside (#5961) is no address of the website: it holds none, and only where it leads is checked.
+    const parked = isParkedRedirect(record);
+    if (parked && oldUrlOnSite(state.site, record.oldUrl) === null) outsideFolder++;
+    const err = parked ? null : redirectSourceProblem(from);
     if (err) out.push({ severity: 'error', code: 'ROUTE_INVALID', message: `Old address ${from}: ${err}` });
     const asset = libraryFileAt(state, from);
     if (asset)
@@ -656,11 +675,20 @@ function siteDiagnostics(state: ProjectState): Diagnostic[] {
         message: `The old address ${from} sends visitors to ${to}, which is not an address of the site: ${toErr} The website leaves it out until it is corrected in Site settings, under Redirects.`,
         site: redirectPlace(from)
       });
+    if (parked) continue;
     const key = from.toLowerCase();
     if (routes.has(key) && !draftOnly.delete(key))
       out.push({ severity: 'error', code: 'ROUTE_DUPLICATE', message: `${routes.get(key)} and the old address ${from} share ${from}.` });
     routes.set(key, `The old address ${from}`);
   }
+  // One finding for them all, as they are left out together and come back together (#5961).
+  if (outsideFolder)
+    out.push({
+      severity: 'warning',
+      code: 'REDIRECT_OUTSIDE_FOLDER',
+      message: outsideFolderMessage(outsideFolder, siteMount(state.site)),
+      site: 'redirect:'
+    });
   // Where each leads as the website has it, followed through other old addresses (one kept at a draft's address too):
   // one that never arrives is left out of the website. One that is not an address of the site is named above.
   // One waiting for a term's archive to have a published post is no fault, as one leading to a draft is not (#2784).

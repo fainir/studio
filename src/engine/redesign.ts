@@ -16,6 +16,7 @@ import { clone } from './install';
 import { routeOwners } from '@shared/collections';
 import { formerPage } from '@shared/former-pages';
 import { formerPageLinkUses } from './page-links';
+import { withoutAddress } from '@shared/redirects';
 import { defaultLayout, installLayoutComponents } from './collection-layouts';
 
 /** The site settings that say what the site is, not how it looks (SiteDoc): copied to the redesigned site. */
@@ -166,16 +167,18 @@ function carriedRedirects(to: ProjectState, from: ProjectState, pageAt: Readonly
   const entries = new Set(Object.values(to.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
   const out: SiteRedirect[] = [];
   for (const r of from.site.redirects ?? []) {
-    if (taken.has(r.from.toLowerCase())) continue;
+    // An imported old site's is set aside instead (withoutAddress), for its page in the new site, if it has one.
+    const [left] = taken.has(r.from.toLowerCase()) ? withoutAddress(r) : [r];
+    if (!left) continue;
     if (r.archiveOf !== undefined && !Object.hasOwn(to.collections ?? {}, r.archiveOf)) continue;
     if (r.pageId !== undefined) {
       const route = Object.hasOwn(from.pages, r.pageId) ? from.pages[r.pageId].route : undefined;
       const id = route ? pageAt.get(route.toLowerCase()) : undefined;
-      if (id) out.push({ ...clone(r), pageId: id });
+      if (id) out.push({ ...clone(left), pageId: id } as SiteRedirect);
       continue;
     }
     if (r.entryId !== undefined && !entries.has(r.entryId)) continue;
-    out.push(clone(r));
+    out.push(clone(left));
   }
   return out;
 }

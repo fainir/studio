@@ -141,6 +141,7 @@ import {
 } from '@engine/apply-site';
 import { authorOp } from '@engine/apply-authors';
 import { wordpressMigrationOp } from '@engine/apply-wordpress-migration';
+import { settleOldUrls } from '@engine/old-urls';
 import {
   componentCreate,
   copyDefinition,
@@ -451,8 +452,12 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return stylePresetRename(state, op);
     case 'stylePreset.remove':
       return stylePresetRemove(state, op);
-    case 'site.update':
-      return siteUpdate(state, op);
+    case 'site.update': {
+      const result = siteUpdate(state, op);
+      // What comes after it in the batch finds the imported old addresses where the new Public URL has them.
+      if (op.baseUrl !== undefined) settleOldUrls(state);
+      return result;
+    }
     case 'redirect.add':
       return redirectAdd(state, op);
     case 'redirect.update':
@@ -820,6 +825,7 @@ export function applyOperations(
   const checks = span('apply.batchChecks');
   // A sync attaches its collection and says where each entry it wrote came from.
   if (ctx.sourceSync) finishSourceSync(working, ctx.sourceSync, state);
+  settleOldUrls(working);
   const draft = finished(working);
   recordCreator(state, draft, ctx.author ?? 'user');
   // What the batch changed on a page linked to versions in other languages marks those for review (#2127).

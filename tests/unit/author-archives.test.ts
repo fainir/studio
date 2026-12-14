@@ -711,6 +711,21 @@ describe("an author's archive's old addresses", () => {
     expect(sent(left)).toMatchObject({ '/blog/author/ana/': '/blog/author/sam-lee/' });
   });
 
+  it('keep an imported site’s bookmark for the author it was kept for, whoever the address was delivered for since (#5961)', () => {
+    const oldUrl = 'https://old.example/blog/author/ana/';
+    const renamed = run(exported(blog()), rename('ana-ruiz'));
+    renamed.site.redirects = renamed.site.redirects!.map((r) => (r.from === '/blog/author/ana/' ? { ...r, oldUrl } : r));
+    const taken = exported(run(renamed, rename('ana', 'au_sam1')));
+    const bookmark = (s: ProjectState) => s.site.redirects!.filter((r) => r.oldUrl !== undefined);
+    const left = run(taken, rename('sam-lee', 'au_sam1'));
+    expect(sent(left)).toMatchObject({ '/blog/author/ana/': '/blog/author/sam-lee/' });
+    expect(bookmark(left)).toEqual([{ from: oldUrl, to: '/blog/author/ana-ruiz/', archiveOf: 'posts', oldUrl }]);
+    // The same as the collection moves.
+    const moved = run(taken, { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
+    expect(sent(moved)).toMatchObject({ '/blog/author/ana/': '/journal/author/ana/' });
+    expect(bookmark(moved)).toEqual([{ from: oldUrl, to: '/journal/author/ana-ruiz/', archiveOf: 'posts', oldUrl }]);
+  });
+
   it('follow the collection when it moves, its slug and all, and stay with the author when it moves back', () => {
     const moved = run(exported(blog()), { type: 'collection.update', collectionId: 'posts', route: '/journal/' } as EditOperation);
     expect(sent(moved)).toMatchObject({

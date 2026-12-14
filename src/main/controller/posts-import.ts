@@ -48,7 +48,7 @@ import { shownAddress } from '../posts-import/web-page';
 import type { SafeFetch } from '../safe-fetch';
 import { BackupLocked } from '../posts-import/source';
 import type { SiteKeeping } from '../posts-import/wxr';
-import { redirectRecords } from '@shared/redirects';
+import { isParkedRedirect, redirectRecords } from '@shared/redirects';
 import {
   checkPlan,
   fileLinks,
@@ -1806,7 +1806,7 @@ export class PostsImport {
         if (batch) operations.push({ type: 'wordpressMigration.record', batch } as EditOperation);
         // The redirects Site settings lists before the import, so the result counts those it added (#3779), a page's
         // published address it brought back included.
-        const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.from));
+        const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.oldUrl ?? x.from));
         const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         if (!r.ok) {
           if (r.error?.code === 'STALE_REVISION') return stale;
@@ -1822,7 +1822,8 @@ export class PostsImport {
         const footer = chosen.footer ? undefined : made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
         // The redirects this import added to Site settings (#3779): some start working only once their post is published.
-        const redirects = redirectRecords(s.state).filter((x) => !hadRedirects.has(x.from)).length;
+        // One set aside for another Public URL (#5961) is none yet.
+        const redirects = redirectRecords(s.state).filter((x) => !isParkedRedirect(x) && !hadRedirects.has(x.oldUrl ?? x.from)).length;
         return {
           ok: true,
           imported: n,
