@@ -68,6 +68,14 @@ const status = () => view.locator('.seo-doc-status');
 const card = (name = 'Facebook') => view.getByRole('group', { name: `${name} link preview`, exact: true }).locator('.share-card');
 /** The link card with the note under it, beside the settings in the SEO view. */
 const sharePreview = () => view.locator('.share-preview');
+/** Bring a platform's card up in the stage, from its tab in the strip of all five (#5951). */
+const choosePlatform = async (name) => {
+  await sharePreview()
+    .locator('.share-picks')
+    .getByRole('tab', { name: new RegExp(`^${name}\\b`) })
+    .click();
+  await card(name).waitFor();
+};
 const picker = () => section().locator('.insp-image');
 const chooser = () => picker().locator('.insp-image-top .btn', { hasText: /Choose image…|Choose for this page…|Change…/ });
 const back = () => picker().locator('.insp-image-top .btn:not([aria-expanded])', { hasText: /Use the site’s image|Remove image/ });
@@ -147,6 +155,7 @@ for (const [name, platform, ratio] of [
   ['Slack', 'chat', null],
   ['Facebook', 'feed', 1.91]
 ]) {
+  await choosePlatform(name);
   await eventually(async () => assert.equal((await shape(name)).platform, platform));
   assert.equal(await card(name).count(), 1, `${name}’s card shows`);
   await loaded(card(name).locator('.share-card-image img'), /kitchen/);
@@ -267,10 +276,12 @@ assert.equal(await imageName().innerText(), 'No sharing image', 'About has none,
 assert.equal(await card().locator('.share-card-image').count(), 0, 'the card has no picture');
 assert.equal(await sharePreview().locator('.share-preview-image').innerText(), 'No sharing image.', 'and the preview says there is none');
 // Without a picture X draws its small card: a square placeholder beside the text, with a description.
+await choosePlatform('X');
 assert.equal(await card('X').getAttribute('data-platform'), 'x');
 const placeholder = await card('X').locator('.share-card-image.empty').boundingBox();
 assert.ok(Math.abs(placeholder.width - placeholder.height) < 1, 'a square placeholder');
 assert.equal(await card('X').locator('.share-card-desc').count(), 1, 'with a description');
+await choosePlatform('Facebook');
 await choose('Bedroom');
 await eventually(() => assert.equal(pageFile(about).seo.socialImage, sampleAsset('bedroom'), 'About is saved with the Bedroom photo'));
 await eventually(async () => assert.equal(await imageName().innerText(), 'Bedroom'));
