@@ -947,96 +947,109 @@ label[for='name'] {
   text-align: center;
 }
 
-/* ---------- Narrow windows: the bar folds its view options away ---------- */
+/* ---------- Narrow bars: the bar folds its view options away ---------- */
 
-@media (max-width: 960px) {
-  #role {
-    display: none;
-  }
+/*
+ * Folded wherever the window is 960px or narrower, and wherever the bar's full controls would leave the site's name too
+ * little room (#5821): viewer.js measures that and sets data-compact, since where the controls fit depends on the
+ * name, the role, the timer, the note count and the font.
+ */
+:where(.app[data-compact='true']) #role {
+  display: none;
+}
 
-  /* The countdown shows its clock and digits; its words stay for screen readers and in the options panel. */
-  .time-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+/* The countdown shows its clock and digits; its words stay for screen readers and in the options panel. */
+:where(.app[data-compact='true']) .time-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 
-  .bar-more {
-    display: inline-grid;
-  }
+:where(.app[data-compact='true']) .bar-more {
+  display: inline-grid;
+}
 
-  .site-role:not([hidden]) {
-    display: block;
-  }
+/*
+ * While viewer.js measures the full bar, View options stays rendered, out of its flow, so focus on it is kept: over the
+ * dot's own position: relative too, or the button would take room the full bar does not give it.
+ */
+.app[data-measuring='true'] .bar-more {
+  display: inline-grid;
+  position: absolute;
+  right: 0;
+}
 
-  .time[data-own='true'] .time-short {
-    display: inline;
-  }
+:where(.app[data-compact='true']) .site-role:not([hidden]) {
+  display: block;
+}
 
-  /* With the preview unavailable, the pill needs the room; the card carrying Try again says the time instead. */
-  .bar[data-state='failed'] .time {
-    display: none;
-  }
+:where(.app[data-compact='true']) .time[data-own='true'] .time-short {
+  display: inline;
+}
 
-  .notice .veil-time {
-    display: block;
-  }
+/* With the preview unavailable, the pill needs the room; the card carrying Try again says the time instead. */
+:where(.app[data-compact='true']) .bar[data-state='failed'] .time {
+  display: none;
+}
 
-  /* The view options drop down over the site instead of stacking rows above it. */
-  .bar-controls {
-    display: none;
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 8px;
-    width: 20rem;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-    padding: 12px 16px 16px;
-    border-radius: var(--r-md);
-    background: var(--raised);
-    box-shadow: var(--card-ring), var(--shadow-lg);
-  }
+:where(.app[data-compact='true']) .notice .veil-time {
+  display: block;
+}
 
-  .bar[data-open='true'] .bar-controls {
-    display: flex;
-  }
+/* The view options drop down over the site instead of stacking rows above it. */
+:where(.app[data-compact='true']) .bar-controls {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 8px;
+  width: 20rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 12px 16px 16px;
+  border-radius: var(--r-md);
+  background: var(--raised);
+  box-shadow: var(--card-ring), var(--shadow-lg);
+}
 
-  .panel-role {
-    display: block;
-    padding-bottom: 6px;
-    color: var(--text-2);
-  }
+:where(.app[data-compact='true']) .bar[data-open='true'] .bar-controls {
+  display: flex;
+}
 
-  .control {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
-    padding: 4px 0;
-  }
+:where(.app[data-compact='true']) .panel-role {
+  display: block;
+  padding-bottom: 6px;
+  color: var(--text-2);
+}
 
-  .control-label {
-    font-size: 13px;
-    font-weight: 600;
-  }
+:where(.app[data-compact='true']) .control {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 4px 0;
+}
 
-  .segmented {
-    display: flex;
-  }
+:where(.app[data-compact='true']) .control-label {
+  font-size: 13px;
+  font-weight: 600;
+}
 
-  .segmented button {
-    flex: 1;
-    height: 30px;
-  }
+:where(.app[data-compact='true']) .segmented {
+  display: flex;
+}
 
-  .switch-row {
-    flex-direction: row-reverse;
-    justify-content: space-between;
-    min-height: 36px;
-  }
+:where(.app[data-compact='true']) .segmented button {
+  flex: 1;
+  height: 30px;
+}
+
+:where(.app[data-compact='true']) .switch-row {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  min-height: 36px;
 }
 
 /* ---------- Phones ---------- */

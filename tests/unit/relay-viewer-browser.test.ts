@@ -77,8 +77,8 @@ interface Scene {
 }
 
 /** A room, its host serving `site`, and a guest's tab open on the invite link; `init` runs first in each of its pages. */
-async function scene(options: { site?: Site; duration?: '2h' | '30m'; init?: string } = {}): Promise<Scene> {
-  const room = await openRoom(relay, { projectName: 'Acme Bakery', duration: options.duration });
+async function scene(options: { site?: Site; duration?: '2h' | '30m'; init?: string; projectName?: string } = {}): Promise<Scene> {
+  const room = await openRoom(relay, { projectName: options.projectName ?? 'Acme Bakery', duration: options.duration });
   const site =
     options.site ??
     new Map([
@@ -750,6 +750,114 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.done();
     }
   });
+
+  it('folds the bar until its full controls leave the site’s name room, whatever the name, role and timer (#5821)', async () => {
+    type Box = { x: number; width: number };
+    /** The sweep's step: the first width the bar unfolds at leaves it less room to spare than this. */
+    const STEP = 2;
+    /** The bar as laid out at `width`, a frame after the window got there. */
+    const barAt = async (s: Scene, width: number) => {
+      await s.tab.setViewportSize({ width, height: 800 });
+      await s.tab.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+      const box = async (selector: string) => (await s.tab.locator(selector).boundingBox()) as Box | null;
+      return {
+        folded: await s.tab.isVisible('#bar-more'),
+        role: await box('#role'),
+        pill: (await box('#connection'))!,
+        titleBox: (await box('.bar-title'))!,
+        title: (await box('#site-title'))!,
+        // The whole name's width, however much of it shows.
+        name: await s.tab.evaluate<number>(`document.getElementById('site-title').scrollWidth`)
+      };
+    };
+    const cases: Array<{ projectName: string; role: 'viewer' | 'copy-editor'; own: boolean; notes: number }> = [
+      // As reported: four open notes on the Notes button.
+      { projectName: 'Signal Hill Design Office', role: 'viewer', own: false, notes: 4 },
+      // A longer role and a timer of the guest's own, which says whose time it is.
+      { projectName: 'Signal Hill Design Office', role: 'copy-editor', own: true, notes: 0 },
+      { projectName: 'Ox', role: 'viewer', own: false, notes: 0 }
+    ];
+    const unfolded: number[] = [];
+    for (const { projectName, role, own, notes } of cases) {
+      const s = await scene({ projectName });
+      try {
+        const guestId = await ask(s);
+        await admit(s, guestId, role, own ? Date.now() + 90 * 60_000 : null);
+        const list = await s.host.next('rpc:request');
+        expect(list.method).toBe('notes.list');
+        s.host.send('host-to-relay', {
+          type: 'rpc:response',
+          guestId,
+          requestId: list.requestId,
+          method: 'notes.list',
+          ok: true,
+          result: {
+            notes: Array.from({ length: notes }, (_, i) => ({
+              id: `n${i}`,
+              text: 'Check this',
+              authorName: 'Bo',
+              authorRole: 'collaborator',
+              createdAt: Date.now(),
+              pageId: 'p_home',
+              target: null,
+              resolved: false
+            })),
+            guestNotes: true
+          }
+        });
+        if (notes) {
+          await poll(async () => (await s.tab.textContent('#notes-count')) === String(notes), 'the note count');
+          expect(await s.tab.isVisible('#notes-count')).toBe(true);
+        }
+        expect(await s.tab.getAttribute('#time', 'data-own')).toBe(String(own));
+        // A copy editor's View options carries a dot, which takes no room in the full bar.
+        if (role === 'copy-editor') expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBe('true');
+        let unfoldedAt = 0;
+        const widths = Array.from({ length: 221 }, (_, i) => 960 + i * STEP);
+        for (const width of widths) {
+          const bar = await barAt(s, width);
+          const what = `${projectName} as ${role} at ${width}px`;
+          if (width <= 960) expect(bar.folded, what).toBe(true);
+          expect(bar.folded, `${what}: one of the role badge and the view options button`).toBe(bar.role === null);
+          if (bar.folded) {
+            expect(unfoldedAt, `${what}: folded again after unfolding at ${unfoldedAt}px`).toBe(0);
+            continue;
+          }
+          expect(bar.pill.x + bar.pill.width, `${what}: the connection pill clears the role badge`).toBeLessThanOrEqual(bar.role!.x);
+          const room = bar.title.width - Math.min(bar.name, 120);
+          expect(room, `${what}: the site’s name has room`).toBeGreaterThanOrEqual(-0.5);
+          if (!unfoldedAt) {
+            unfoldedAt = width;
+            // Unfolded no later than it fits: a step narrower, the name or the pill would not have had their room.
+            const spare = room + (bar.titleBox.x + bar.titleBox.width - (bar.pill.x + bar.pill.width));
+            expect(spare, `${what}: the first width the bar unfolds at`).toBeLessThan(STEP + 1);
+          }
+        }
+        expect(unfoldedAt, `${projectName} as ${role}: the full controls show on a wide window`).toBeGreaterThan(0);
+        unfolded.push(unfoldedAt);
+        // Back to narrow, the bar folds again.
+        expect((await barAt(s, 960)).folded).toBe(true);
+        if (projectName === 'Ox') {
+          // Focus follows the controls between the two: from View options into the bar, and back.
+          await s.tab.click('#bar-more');
+          expect(await s.tab.getAttribute('#bar', 'data-open')).toBe('true');
+          expect(await s.tab.isVisible('#bar-controls')).toBe(true);
+          await s.tab.focus('#bar-more');
+          await barAt(s, 1400);
+          expect(await s.tab.getAttribute('#bar', 'data-open')).toBe('false');
+          expect(await s.tab.evaluate<boolean>(`document.getElementById('bar-controls').contains(document.activeElement)`)).toBe(true);
+          await barAt(s, 960);
+          expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('bar-more');
+          // What was open does not open again by itself.
+          expect(await s.tab.isVisible('#bar-controls')).toBe(false);
+        }
+      } finally {
+        await s.done();
+      }
+    }
+    // Where the bar unfolds follows what it holds: a short name unfolds it sooner than a long one.
+    expect(unfolded[2]).toBeLessThan(unfolded[0]);
+  }, 120_000);
 
   it('marks the way to edit, without announcing a change, for a guest let in as a copy editor (#2183)', async () => {
     const s = await scene();
