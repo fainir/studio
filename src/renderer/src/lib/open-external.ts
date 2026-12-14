@@ -17,7 +17,8 @@ export function confirmOpenExternal(link: ExternalLink, key?: string): void {
     cancelLabel: editorI18n.translate('app.outside.cancel'),
     closeLabel: editorI18n.translate('app.outside.close')
   };
-  void confirmDialog({ ...ask, subject: link.target, subjectKind: link.kind, icon: link.kind, key, confirmExternal: link.kind === 'web' }).then(
+  const web = link.kind === 'web' ? { confirmExternal: true } : {};
+  void confirmDialog({ ...ask, ...web, subject: link.target, subjectKind: link.kind, icon: link.kind, key }).then(
     (ok) => ok === true && void api.app.openExternal(link.href)
   );
 }

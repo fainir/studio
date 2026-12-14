@@ -166,7 +166,6 @@
     background: none;
     font: inherit;
     color: var(--text-2);
-    cursor: pointer;
   }
   .pages-review-filter:hover {
     background: var(--hover);
