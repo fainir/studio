@@ -699,13 +699,13 @@ function assemble(
       .filter((f) => list.some((a) => a.startsWith(f)))
       .join();
   const activeSeo = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => runs(folder));
-  const unsure =
+  const seoUnsure =
     networked ||
     (runs('wordpress-seo-premium/') && !runs('wordpress-seo/')) ||
     (!!option('active_plugins') && !(listed && typeof listed === 'object')) ||
     (!!listed && typeof listed === 'object' && fromDump.length !== Object.keys(listed).length) ||
     (!left && active.plugins !== undefined && seoOf(active.plugins) !== seoOf(fromDump));
-  const seoPlugin = !unsure && activeSeo.length === 1 ? activeSeo[0][2] : undefined;
+  const seoPlugin = !seoUnsure && activeSeo.length === 1 ? activeSeo[0][2] : undefined;
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network, addresses.uploads);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
   const shop = phpUnserialize(option('woocommerce_permalinks'));
