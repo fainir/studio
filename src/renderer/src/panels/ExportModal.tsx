@@ -17,7 +17,7 @@ import {
   TriangleAlert,
   Upload
 } from 'lucide-react';
-import { describeDraftLink, expiredHeaderNotices, publicUrlNote, publicationIds, type DraftLink } from '@generator/checks';
+import { describeDraftLink, expiredHeaderNotices, publicUrlNote, publicationIds, withheldTargets, type DraftLink } from '@generator/checks';
 import { publishesBuiltinForms } from '@generator/builtin-forms';
 import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import {
@@ -1325,7 +1325,18 @@ export function ExportModal() {
   // Coming soon or Maintenance (#2616): the website is the holding page alone, so nothing on the whole site's pages stops it.
   const held = readiness?.held ?? null;
   const draftsStopWebsite = !!readiness?.draftsStopWebsite;
-  const draftTargets = new Set(draftLinks.map((l) => l.pageId ?? `entry:${l.entryId}`)).size;
+  // Drafts are published, scheduled entries waited for (#6021), so each is named as what it is.
+  const withheld = state ? withheldTargets(state, draftLinks) : { drafts: 0, scheduled: 0, until: '' };
+  const draftTargets = withheld.drafts + withheld.scheduled;
+  const linkedTo = !withheld.scheduled
+    ? draftTargets === 1
+      ? 'a draft'
+      : 'drafts'
+    : withheld.drafts
+      ? 'drafts and scheduled entries'
+      : draftTargets === 1
+        ? 'a scheduled entry'
+        : 'scheduled entries';
   // The starter's sample contact details the website would publish: reviewed, apart from those kept on purpose.
   const keptValues = useStore((s) => s.keptSamples);
   // Export builds from the project folder and needs its lock, so a read-only project exports nothing (controller.ts).
@@ -1738,6 +1749,9 @@ export function ExportModal() {
   // Said once when it changes: a note that simply appears or disappears is not reliably announced.
   // With something else also in the way, the AI's note can't promise an export once it finishes: it says the export
   // waits, and the other note says what else to do.
+  // What the links to change go to, and the other way past links that only await their times (#6021).
+  const linksTo = withheld.scheduled ? linkedTo : 'drafts';
+  const orDue = withheld.scheduled && !withheld.drafts ? ', or until the scheduled time has come' : '';
   // Links to drafts stop the website (unless it is held) and the editable project with published content only.
   const draftsShown = draftsStopWebsite || (publishedOnly && draftLinks.length > 0);
   const otherBlocker = heldBack || draftsShown || toolsSettingUp;
@@ -1758,10 +1772,10 @@ export function ExportModal() {
           : 'A project file changed outside SiteOrigin Studio. Resolve it in Project health before exporting.'
         : draftsStopWebsite
           ? publishedOnly
-            ? 'Neither the website nor the published content can be exported until the links to drafts are changed.'
-            : 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.'
+            ? `Neither the website nor the published content can be exported until the links to ${linksTo} are changed${orDue}.`
+            : `The website cannot be exported until its links to ${linksTo} are changed${orDue}. The editable project can still be exported.`
           : draftsShown
-            ? 'The published content cannot be exported until the links to drafts are changed. The website can still be exported.'
+            ? `The published content cannot be exported until the links to ${linksTo} are changed${orDue}. The website can still be exported.`
             : toolsSettingUp
               ? TOOLS_NOTE
               : 'Both exports are available.');
@@ -2414,13 +2428,10 @@ export function ExportModal() {
       lines.push({
         key: 'draft-links',
         danger: true,
-        text:
-          draftLinks.length === 1
-            ? `A link to a draft stops ${what}.`
-            : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop ${what}.`,
+        text: draftLinks.length === 1 ? `A link to ${linkedTo} stops ${what}.` : `${draftLinks.length} links to ${linkedTo} stop ${what}.`,
         fix: only
           ? { text: only.text, name: `${only.text} to fix: ${only.said}`, go: only.go }
-          : { text: 'Show links', name: 'Show links to drafts', go: showDraftLinks }
+          : { text: 'Show links', name: `Show links to ${linksTo}`, go: showDraftLinks }
       });
     }
     // The website's own waits, which a link to a draft that stops it outlasts.
@@ -3456,11 +3467,16 @@ export function ExportModal() {
                     <span className="export-blocker-text" id="export-draft-links-summary">
                       <strong>
                         {draftLinks.length === 1
-                          ? `A link to a draft stops the ${held ? 'editable project with published content only' : tab === 'publish' ? 'website being published' : 'website export'}.`
-                          : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the ${held ? 'editable project with published content only' : tab === 'publish' ? 'website being published' : 'website export'}.`}
+                          ? `A link to ${linkedTo} stops the ${held ? 'editable project with published content only' : tab === 'publish' ? 'website being published' : 'website export'}.`
+                          : `${draftLinks.length} links to ${linkedTo} stop the ${held ? 'editable project with published content only' : tab === 'publish' ? 'website being published' : 'website export'}.`}
                       </strong>{' '}
                       <span>
-                        Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.
+                        Change {draftLinks.length === 1 ? 'it' : 'them'}, or{' '}
+                        {!withheld.scheduled
+                          ? `publish ${draftTargets === 1 ? 'the draft' : 'those drafts'}.`
+                          : withheld.drafts
+                            ? `publish ${withheld.drafts === 1 ? 'the draft' : 'those drafts'} and wait until ${withheld.until}, when the last scheduled entry is due.`
+                            : `wait until ${withheld.until}${draftTargets === 1 ? '.' : ', when the last scheduled entry is due.'}`}
                         {!blocked &&
                           !held &&
                           (publishedOnly

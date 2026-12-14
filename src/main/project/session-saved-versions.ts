@@ -41,7 +41,7 @@ import { pageLinkUses } from '@engine/page-links';
 import { foreignSyncedEntry, strandedSyncedEntry, syncedEntryChange } from '@engine/collections';
 import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
 import { codeNeeds } from '@engine/definitions';
-import { publicationPlan } from '@generator/checks';
+import { publicationPlan, scheduledTarget } from '@generator/checks';
 import {
   type CoreValidation,
   type Diagnostic,
@@ -4032,7 +4032,9 @@ export async function aiTurnReview(
     (l) => !stranded.has(where(l))
   );
   if (draft)
-    return problem(`a published page would link to a draft${draft.label ? ` (“${draft.label}”)` : ''}, which stops the website export.`);
+    return problem(
+      `a published page would link to ${scheduledTarget(next, draft) ? 'a scheduled entry' : 'a draft'}${draft.label ? ` (“${draft.label}”)` : ''}, which stops the website export.`
+    );
   // Code that needs a component the turn added, which nothing above reads.
   for (const id of Object.keys(session.state.components)) {
     if (next.components[id]) continue;

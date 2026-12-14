@@ -20,7 +20,15 @@ import {
 } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { listFieldRows } from '@shared/list-field';
-import { formatCalendarDate, instantMs, instantText, isCalendarDate, isCalendarDateTime } from '@shared/dates';
+import {
+  formatCalendarDate,
+  formatScheduledTime,
+  instantMs,
+  instantText,
+  isCalendarDate,
+  isCalendarDateTime,
+  scheduledMoment
+} from '@shared/dates';
 import { fold, folded } from '@shared/fold';
 import { richTextToPlain } from '@shared/richtext';
 import { featuredPicture } from '@shared/entry-fields';
@@ -91,29 +99,7 @@ export function scheduledTimeOf(value: string): string | undefined {
   return Number.isFinite(ms) && localTimeValue(instantText(ms)) === value.slice(0, 16) ? instantText(ms) : undefined;
 }
 
-/**
- * A scheduled time (#5504) as the author reads it, on this computer's clock ("3 March 2027, 9:00 am"), or '' for none.
- * `compact` shortens the month, for a list's row.
- */
-export function formatScheduledTime(publishAt: string | undefined, language: string | undefined, compact = false): string {
-  const ms = instantMs(publishAt);
-  if (ms === undefined) return '';
-  const opts: Intl.DateTimeFormatOptions = { dateStyle: compact ? 'medium' : 'long', timeStyle: 'short' };
-  try {
-    return new Intl.DateTimeFormat([language?.trim() || 'en', 'en'], opts).format(ms);
-  } catch {
-    return new Intl.DateTimeFormat('en', opts).format(ms);
-  }
-}
-
-/**
- * A scheduled entry's time (#5504) as it is named where what happens then is said: the website leaves it out until
- * then, and the first publish after that includes it, as the writer says. "its scheduled time" for a stored time that
- * names no moment.
- */
-export function scheduledMoment(publishAt: string | undefined, language: string | undefined): string {
-  return formatScheduledTime(publishAt, language) || 'its scheduled time';
-}
+export { formatScheduledTime, scheduledMoment };
 
 /** A scheduled entry whose time has come but which the site published to last doesn't have yet (#5504, dueEntries). */
 export interface DueEntry {

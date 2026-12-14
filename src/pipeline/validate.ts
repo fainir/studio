@@ -132,6 +132,7 @@ import { darkValue } from '@shared/color-scheme';
 import {
   blankPages,
   describeDraftLink,
+  scheduledTarget,
   emptySectionMessage,
   emptySections,
   layoutPinProblems,
@@ -2014,7 +2015,10 @@ export function draftLinkDiagnostics(state: ProjectState, parts?: CheckParts): D
   return publicationPlan(state, parts).draftLinks.map((l) => ({
     severity: 'error',
     code: 'LINK_TO_DRAFT',
-    message: `${describeDraftLink(state, l)}, a draft the website leaves out. The website export stops until the link is changed or the ${l.entryId !== undefined ? 'entry' : 'page'} is published.`,
+    // A scheduled entry (#6021) needs no publishing, only its time.
+    message: scheduledTarget(state, l)
+      ? `${describeDraftLink(state, l)}. The website leaves it out until then, so the website export stops. Wait until then to export, or change the link.`
+      : `${describeDraftLink(state, l)}, a draft the website leaves out. The website export stops until the link is changed or the ${l.entryId !== undefined ? 'entry' : 'page'} is published.`,
     owner: l.owner,
     ...(l.nodeId ? { nodeId: l.nodeId } : {}),
     site: draftLinkSite(l),
