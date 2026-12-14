@@ -8,7 +8,13 @@ import type { SeoSubject } from '@shared/seo';
 import type { ProjectState } from '@shared/types';
 import { runSeoAudit } from '@pipeline/seo-audit';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
-import { lengthFinding, seoOverview, seoOverviewProblems, seoTextStatus, type SeoOverviewRow } from '../../src/renderer/src/lib/seo-overview';
+import {
+  lengthFinding,
+  seoOverview,
+  seoOverviewProblems,
+  seoTextStatus,
+  type SeoOverviewRow
+} from '../../src/renderer/src/lib/seo-overview';
 import { lengthMeter, previewDocument } from '../../src/renderer/src/lib/seo-preview';
 import { copy, run, auditSite, POST_BODY } from './fixtures/seo-site';
 import { cpuTime } from './cpu-time';
@@ -385,13 +391,20 @@ describe('seoOverview', () => {
     const { state, services } = auditSite();
     const set = run(
       state,
-      { type: 'page.update', pageId: services, title: 'Little light fittings list still in little city', seoTitle: '', description: narrow },
+      {
+        type: 'page.update',
+        pageId: services,
+        title: 'Little light fittings list still in little city',
+        seoTitle: '',
+        description: narrow
+      },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: narrow }
     );
     const rows = seoOverview(set).filter((r) => r.subject.kind !== 'archive');
     for (const r of rows)
       for (const field of ['title', 'description'] as const)
-        if (r[field].status === 'long') expect(r[field].cutOn).toEqual(lengthMeter(field, previewDocument(set, r.subject as SeoSubject)!).cutOn);
+        if (r[field].status === 'long')
+          expect(r[field].cutOn).toEqual(lengthMeter(field, previewDocument(set, r.subject as SeoSubject)!).cutOn);
     expect(rows.find((r) => r.subject.kind === 'page' && r.subject.pageId === services)).toMatchObject({
       title: { status: 'long', cutOn: [], fallback: true },
       description: { status: 'long', cutOn: [] }

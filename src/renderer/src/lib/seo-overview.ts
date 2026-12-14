@@ -246,8 +246,7 @@ export function seoTextStatus(
 export function lengthFinding(t: Pick<SeoOverviewText, 'text' | 'chars' | 'status' | 'cutOn'>, field: 'title' | 'description'): string {
   const at = `Its ${field === 'title' ? 'search title' : 'description'} is ${t.status === 'short' ? 'short' : 'long'} at ${t.chars} character${t.chars === 1 ? '' : 's'}`;
   if (t.status !== 'long') return `${at}.`;
-  if (t.cutOn?.length)
-    return `${at}, so it may be cut on ${t.cutOn.map((d) => (d === 'desktop' ? 'computers' : 'phones')).join(' and ')}.`;
+  if (t.cutOn?.length) return `${at}, so it may be cut on ${t.cutOn.map((d) => (d === 'desktop' ? 'computers' : 'phones')).join(' and ')}.`;
   const reads = rangeFor(RANGES[field], serpLength(t.text));
   return `${at}. It fits in results, but ${reads.min} to ${reads.max} reads best.`;
 }
@@ -392,7 +391,13 @@ function describedText(
   duplicates: number
 ): SeoOverviewText {
   const from = meta.descriptionSource === 'own' ? undefined : meta.descriptionSource;
-  return { ...seoTextStatus(meta.description, 'description', resultDate(meta.published, meta.language)), fallback: !!from, from, duplicates, peers: [] };
+  return {
+    ...seoTextStatus(meta.description, 'description', resultDate(meta.published, meta.language)),
+    fallback: !!from,
+    from,
+    duplicates,
+    peers: []
+  };
 }
 
 /**

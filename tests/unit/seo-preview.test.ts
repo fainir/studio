@@ -264,7 +264,12 @@ describe('lengthMeter', () => {
       label: 'Too wide for results (50 characters)'
     });
     // A default title says the same of itself.
-    const named = run(state, { type: 'page.update', pageId: PAGE.pageId, title: 'Little light fittings list still in little city', seoTitle: '' });
+    const named = run(state, {
+      type: 'page.update',
+      pageId: PAGE.pageId,
+      title: 'Little light fittings list still in little city',
+      seoTitle: ''
+    });
     const fallback = lengthMeter('title', preview(named, PAGE));
     expect(fallback).toMatchObject({ tone: 'good', cutOn: [] });
     expect(fallback.label).toBe(`Default: fits in results, but long (${fallback.chars} characters, aim for 15–60)`);

@@ -235,7 +235,9 @@ describe('baseline rules', () => {
     expect([24, 25, 48, 80, 81].map((n) => description(n).length)).toEqual([1, 0, 0, 0, 1]);
     expect(description(24)[0].message).toMatch(/ has a description of 24 characters; 25 to 80 reads best\.$/);
     expect(description(24)[0].explanation).toMatch(/this short says little/);
-    expect(description(81)[0].explanation).toMatch(/^Search results may cut a description this long short\. Its search preview shows whether it fits\.$/);
+    expect(description(81)[0].explanation).toMatch(
+      /^Search results may cut a description this long short\. Its search preview shows whether it fits\.$/
+    );
     // An entry's title, with the site's name after it, is judged the same way: 20 full-width letters and 40 others are
     // 60 characters but 80 units.
     const mixed = only(
