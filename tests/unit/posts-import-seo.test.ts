@@ -817,6 +817,8 @@ describe('the SEO plugin a database backup names as the site’s active one (#61
       'Left behind',
       meta('_yoast_wpseo_title', 'An old campaign'),
       meta('_yoast_wpseo_meta-robots-noindex', '2'),
+      meta('_yoast_wpseo_meta-robots-nofollow', '1'),
+      meta('_yoast_wpseo_meta-robots-adv', 'noarchive'),
       meta('_yoast_wpseo_twitter-title', 'Old words for X'),
       meta('_yoast_wpseo_opengraph-image', 'https://old.example/wp-content/uploads/old-campaign.jpg')
     ),
@@ -875,8 +877,11 @@ describe('the SEO plugin a database backup names as the site’s active one (#61
     expect(yoast.posts.map((p) => [p.seo, p.notes])).toEqual([
       [{ description: 'Join a small group on Saturday.', canonical: 'https://arts.example.test/winter/tide-kiln/', noindex: false }, []],
       [
-        { title: 'An old campaign', noindex: false },
-        ['Its title for X differs, and one sharing title is used for every network. It read: “Old words for X”']
+        { title: 'An old campaign', noindex: false, nofollow: true },
+        [
+          'Its title for X differs, and one sharing title is used for every network. It read: “Old words for X”',
+          'Its SEO plugin’s “noarchive” robots setting was left out: pages here have no setting for it.'
+        ]
       ]
     ]);
     expect(yoast.pages!.map((p) => p.seo)).toEqual([{ description: 'Join a small group on Saturday.', socialTitle: 'Saturday groups' }]);
@@ -905,7 +910,7 @@ describe('the SEO plugin a database backup names as the site’s active one (#61
         disagree('canonical address'),
         'Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.'
       ]);
-      expect(source.posts[1].seo).toEqual({ title: 'An old campaign', noindex: false });
+      expect(source.posts[1].seo).toEqual({ title: 'An old campaign', noindex: false, nofollow: true });
     }
   });
 
