@@ -523,7 +523,11 @@ describe('what the site does with a File block’s two actions (#6191)', () => {
     ]);
     // A download still takes no tab of its own.
     expect(
-      normalizeRichText([{ type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide', newTab: true } }] }], state, 'Body')
+      normalizeRichText(
+        [{ type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide', newTab: true } }] }],
+        state,
+        'Body'
+      )
     ).toEqual([{ type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide' } }] }]);
   });
 });
