@@ -150,26 +150,21 @@ export function guestEditProblem(before: ProjectState, after: ProjectState): str
  * anchor takes the site's redirects to it along, and the site's redirects are the host's.
  */
 function guestRedirectSectionChange(before: ProjectState, after: ProjectState): string | null {
-  const list = (s: ProjectState): Array<{ to?: unknown }> => (Array.isArray(s.site?.redirects) ? s.site.redirects : []);
-  const base = (to: string) => to.split('#')[0];
-  const moved = (old: unknown, to: unknown) => typeof old === 'string' && typeof to === 'string' && old !== to && base(old) === base(to);
-  const message = (to: string) =>
-    `A redirect sends visitors to ${base(to)} with a section, and only the host can change which. Leave the anchor as it is.`;
-  const was = list(before);
-  const now = list(after);
-  // Rule by rule where the list keeps its order, and by how many send visitors to each place, so a redirect a page in the
-  // same batch sets aside under its old address counts too.
-  if (was.length === now.length)
-    for (let i = 0; i < now.length; i++) if (moved(was[i]?.to, now[i]?.to)) return message(now[i].to as string);
-  const counts = (l: Array<{ to?: unknown }>) => {
-    const out = new Map<string, number>();
-    for (const r of l) if (r && typeof r.to === 'string') out.set(r.to, (out.get(r.to) ?? 0) + 1);
+  // A rule is the same rule by its old address: an imported one's whole old address, kept when a page sets it aside.
+  const rules = (s: ProjectState) => {
+    const out = new Map<string, string>();
+    for (const r of Array.isArray(s.site?.redirects) ? s.site.redirects : [])
+      if (r && typeof r === 'object' && typeof r.to === 'string' && typeof r.from === 'string')
+        out.set((typeof r.oldUrl === 'string' ? r.oldUrl : r.from).toLowerCase(), r.to);
     return out;
   };
-  const a = counts(was);
-  const b = counts(now);
-  for (const [to, n] of b)
-    if (n > (a.get(to) ?? 0) && [...a].some(([old, m]) => m > (b.get(old) ?? 0) && moved(old, to))) return message(to);
+  const base = (to: string) => to.split('#')[0];
+  const now = rules(after);
+  for (const [key, old] of rules(before)) {
+    const to = now.get(key);
+    if (to !== undefined && to !== old && base(to) === base(old))
+      return `A redirect sends visitors to ${base(to)} with a section, and only the host can change which. Leave the anchor as it is.`;
+  }
   return null;
 }
 

@@ -170,12 +170,20 @@ describe('changing a section’s Anchor ID', () => {
       { from: '/team-hours/', to: '/about/#visiting-hours' },
       { from: '/gallery/', to: '/#top' }
     ]);
-    // An address that is no page's may lead here through another redirect: it is not moved blindly.
     // One through an address that leads to another page goes to that page's section, and is left.
     const other = structuredClone(t);
-    other.site.redirects.push({ from: '/staff/', to: '/old-about/#visiting-hours' }, { from: '/old-about/', pageId: about });
-    expect(run(other, rename).site.redirects.slice(3)).toEqual(other.site.redirects.slice(3));
-    t.site.redirects.push({ from: '/opening/', to: '/old-home/#visiting-hours' }, { from: '/old-home/', pageId: home });
+    const via = [
+      { from: '/staff/', to: '/old-about/#visiting-hours' },
+      { from: '/old-about/', pageId: about }
+    ];
+    other.site.redirects = [...(other.site.redirects ?? []), ...via];
+    expect(run(other, rename).site.redirects?.slice(3)).toEqual(via);
+    // An address that is no page's may lead here through another redirect: it is not moved blindly.
+    t.site.redirects = [
+      ...(t.site.redirects ?? []),
+      { from: '/opening/', to: '/old-home/#visiting-hours' },
+      { from: '/old-home/', pageId: home }
+    ];
     expect(() => run(t, rename)).toThrow(/^the old address \/opening\/ goes to “#visiting-hours” from more than this page/);
   });
   it('leaves an anchor in the shared footer, and what goes to it, as they were', () => {
@@ -190,6 +198,22 @@ describe('changing a section’s Anchor ID', () => {
     const renamed = run(linked, { type: 'node.setContent', owner: shell, nodeId: footer, field: 'anchor', value: 'directions' });
     expect(renamed.site.shell.footer.nodes[footer].anchor).toBe('directions');
     expect(prop(renamed, home, hero, 'primaryLink')).toEqual({ type: 'anchor', target: 'find-us' });
+  });
+
+  it('refuses an anchor a design already shows on the page, so the links never move to it', () => {
+    const { s, home, hero, visit } = site();
+    const made = applyOperations(s, [{ type: 'component.create', name: 'Menu' }]);
+    const def = made.results[0].definitionId as string;
+    const root = made.state.components[def].tree!.rootIds[0];
+    const t = run(
+      made.state,
+      { type: 'node.setContent', owner: { kind: 'component', id: def }, nodeId: root, field: 'anchor', value: 'menu' },
+      { type: 'node.insert', owner: pageOwner(home), parentId: null, index: 0, newNodeId: 'n_menu', definitionId: def }
+    );
+    expect(() => run(t, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'menu' })).toThrow(
+      /^“#menu” is already shown on this page by Menu/
+    );
+    expect(prop(t, home, hero, 'primaryLink')).toEqual({ type: 'anchor', target: 'visiting-hours' });
   });
 
   it('refuses a change a link held in a design would miss', () => {
@@ -257,5 +281,15 @@ describe('changing a section’s Anchor ID', () => {
       { from: '/story/', to: '/#visiting-hours' }
     ];
     expect(guestEditProblem(both, traded)).toMatch(/only the host/);
+    // Also when a page in the same batch takes over another old address, and the list is one shorter.
+    both.site.redirects.unshift({ from: '/menu/', to: '/about/' });
+    expect(guestEditProblem(both, traded)).toMatch(/only the host/);
+    // A rule that goes, and one that comes for the address a page leaves, change no section.
+    expect(
+      guestEditProblem(both, {
+        ...both,
+        site: { ...both.site, redirects: [{ from: '/old/', pageId: home }, ...both.site.redirects.slice(1)] }
+      })
+    ).toBeNull();
   });
 });

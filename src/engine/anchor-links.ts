@@ -84,22 +84,37 @@ export function anchorFollowers(state: ProjectState, owner: OwnerRef, prev: stri
   const redirects: SectionRedirect[] = [];
   const stuckRedirects: SectionRedirect[] = [];
   const elsewhere: SectionRedirect[] = [];
+  const drafted: SectionRedirect[] = [];
   for (const r of state.site.redirects ?? []) {
     if (typeof r.to !== 'string' || isExternalRedirect(r.to)) continue;
     const { path, hash } = splitRedirectTarget(r.to);
     if (fragmentOf(hash) !== prev) continue;
     const key = pathKey(path);
-    if (key === route) (draft ? stuckRedirects : redirects).push(r as SectionRedirect);
+    if (key === route) (draft ? drafted : redirects).push(r as SectionRedirect);
     // One that names another page goes to that page's own element; any other address may lead here through others.
     else if (!pageRoutes.has(key)) elsewhere.push(r as SectionRedirect);
   }
-  if (elsewhere.length) {
+  if (elsewhere.length || drafted.length) {
     const here = new Set<string>();
+    const away = new Set<string>();
     for (const view of ['preview', 'website'] as const)
-      for (const live of resolveRedirects(state, view).live) if (live.page?.id === page.id) here.add(live.from.toLowerCase());
+      for (const live of resolveRedirects(state, view).live) (live.page?.id === page.id ? here : away).add(live.from.toLowerCase());
     for (const r of elsewhere) if (here.has(r.from.toLowerCase())) stuckRedirects.push(r);
+    // A draft's own: followed, unless the website still sends that address on to somewhere else.
+    for (const r of drafted) (away.has(r.from.toLowerCase()) ? stuckRedirects : redirects).push(r);
   }
 
+  if (next && (follow.length || redirects.length)) {
+    // An ID a design shows here without one of its own is taken too, though the page's own IDs don't list it.
+    for (const tree of [page, ...shells.values()])
+      for (const n of Object.values(tree.nodes)) {
+        if (n.kind !== 'instance' || n.anchor) continue;
+        const design = state.components[n.definitionId]?.tree;
+        const root = design?.rootIds.length === 1 ? design.nodes[design.rootIds[0]] : undefined;
+        if (root?.anchor === next)
+          fail(`“#${next}” is already shown on this page by ${state.components[n.definitionId].name}. Choose another anchor.`);
+      }
+  }
   if (stuck.length || stuckRedirects.length) {
     const n = stuck.length + stuckRedirects.length;
     fail(
