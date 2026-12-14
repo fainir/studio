@@ -230,11 +230,9 @@ describe('the first opening of a project recovered from an automatic backup (#58
     expect(list(again)).toMatchObject([{ name: RECOVERED_COPY, pinned: true, recovered: made }]);
   });
 
-  it.skipIf(process.platform === 'win32')('still knows it is a backup when its mark could not be stamped either', async () => {
+  it('says it can’t try again when its mark could not be stamped, and never calls a later state the copy', async () => {
     const { dir } = await recovered();
-    const made = await backupMarked(dir);
     const s = await session(dir);
-    const before = readFileSync(join(dir, HANDOVER_MARKER), 'utf8');
     vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(new Error('The disk is full.'));
     const rename = fsp.rename.bind(fsp);
     const refused = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
@@ -242,13 +240,17 @@ describe('the first opening of a project recovered from an automatic backup (#58
       return rename(from, to);
     });
     expect(await s.recordStartingVersion()).toBe(false);
-    expect(refused.mock.calls.some(([, to]) => String(to).endsWith(HANDOVER_MARKER))).toBe(true);
     refused.mockRestore();
-    expect(readFileSync(join(dir, HANDOVER_MARKER), 'utf8')).toBe(before);
+    expect(marked(dir)).toBe(false);
+    const said = s.recoveryNotes.join(' ');
+    expect(said).toContain('opened from a backup, could not be saved');
+    expect(said).toContain('can’t try again in this copy. Keep the backup ZIP file');
+    expect(said).not.toContain('tries again');
     await s.close();
     const again = await session(dir);
     expect(await again.recordStartingVersion()).toBe(true);
-    expect(list(again)).toMatchObject([{ name: 'Recovered copy', pinned: true, recovered: made }]);
+    expect(list(again)).toMatchObject([{ name: STARTING_VERSION }]);
+    expect(list(again)[0]!.recovered).toBeUndefined();
   });
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
@@ -269,24 +271,37 @@ describe('the first opening of a project recovered from an automatic backup (#58
     }
   );
 
-  it('is left for the next opening while its mark can’t be looked at', async () => {
+  it.each(['EIO', 'ENOENT'])('is left for the next attempt when its mark goes out of reach part way (%s)', async (code) => {
     const { dir } = await recovered();
     const made = await backupMarked(dir);
     const s = await session(dir);
     const lstat = fsp.lstat.bind(fsp);
     let looks = 0;
-    // The first look finds it, as a share that drops for a moment does; the next one can't tell.
+    // The first look finds it; the next one fails, as a share that drops or a sync client replacing it does.
     const spy = vi.spyOn(fsp, 'lstat').mockImplementation((async (path: string, ...rest: []) => {
-      if (String(path).endsWith(HANDOVER_MARKER) && ++looks === 2) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+      if (String(path).endsWith(HANDOVER_MARKER) && ++looks === 2) throw Object.assign(new Error(code), { code });
       return lstat(path, ...rest);
     }) as typeof fsp.lstat);
     expect(await s.recordStartingVersion()).toBe(false);
     spy.mockRestore();
-    expect(looks).toBeGreaterThanOrEqual(2);
     expect(list(s)).toEqual([]);
-    expect(await backupMarked(dir)).toBe(made);
     expect(await s.recordStartingVersion()).toBe(true);
     expect(list(s)).toMatchObject([{ name: 'Recovered copy', recovered: made }]);
+  });
+
+  it('is never a copy edited outside the app after a first attempt failed', async () => {
+    const { dir } = await recovered();
+    const s = await session(dir);
+    vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(new Error('The disk is full.'));
+    expect(await s.recordStartingVersion()).toBe(false);
+    expect(s.recoveryNotes.join(' ')).toContain('tries again at the next opening, as long as nothing has been changed by then.');
+    await s.close();
+    const file = join(dir, 'siteorigin/site.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), name: 'Edited outside' }, null, 2));
+    const again = await session(dir);
+    expect(await again.recordStartingVersion()).toBe(true);
+    expect(list(again)).toMatchObject([{ name: STARTING_VERSION }]);
+    expect(marked(dir)).toBe(false);
   });
 
   it('says which backup a copy edited outside the app before its first opening came from', async () => {
@@ -306,7 +321,7 @@ describe('the first opening of a project recovered from an automatic backup (#58
     const large = `documents: ${digest}\n${'x'.repeat(5000)}`;
     // Read, its digest would not match, and this would be false.
     writeFileSync(join(dir, HANDOVER_MARKER), large);
-    expect(await stampHandover(dir, [])).toBe(true);
+    expect(await stampHandover(dir, [])).toEqual({ original: true, backup: null, again: true });
     expect(statSync(join(dir, HANDOVER_MARKER)).size).toBeLessThan(4096);
     if (process.platform === 'win32') return;
     const elsewhere = join(temp(), 'elsewhere');
@@ -314,7 +329,7 @@ describe('the first opening of a project recovered from an automatic backup (#58
     rmSync(join(dir, HANDOVER_MARKER));
     symlinkSync(elsewhere, join(dir, HANDOVER_MARKER));
     expect(await backupMarked(dir)).toBeNull();
-    expect(await stampHandover(dir, [])).toBe(true);
+    expect(await stampHandover(dir, [])).toEqual({ original: true, backup: null, again: true });
   });
 
   it('calls one changed before it could be saved neither', async () => {

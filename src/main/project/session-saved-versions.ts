@@ -117,7 +117,7 @@ import {
   heldAsMedia,
   newVersionId
 } from './versions';
-import { backupMarked, clearHandoverMark, handoverMarked, stampHandover } from './handover-marker';
+import { clearHandoverMark, handoverMarked, stampHandover } from './handover-marker';
 import { type VersionsGit, gitSaveProblem, keptOutOfGit, versionsGit, writeVersionCommit } from './versions-git';
 import { HashMemo } from './hash-memo';
 import { GENERATED_MANIFEST, MAX_SNAPSHOT_FILE, captureSnapshotInventory, foldName, listSnapshotFiles } from './snapshot-inventory';
@@ -945,6 +945,7 @@ export function recordStartingVersion(session: SavedVersionsHost): Promise<boole
     }
     let handover = false;
     let recovered: string | null = null;
+    let again = true;
     // Only a project in a settled state, as an edit would find it: never one waiting for a format update, a save to
     // finish on reopening, or a choice between versions of a file.
     if (session.unsettled || session.pending.size || session.conflicts.length || session.activeRun) return false;
@@ -953,8 +954,9 @@ export function recordStartingVersion(session: SavedVersionsHost): Promise<boole
       // A change outside the app not loaded yet: the next opening saves it, loaded.
       if (await session.unloadedEdit(new Set())) return false;
       if (marked) {
-        recovered = await backupMarked(session.dir);
-        handover = (await stampHandover(session.dir, await session.handoverContents())) && !session.history.entries.length;
+        const delivered = await stampHandover(session.dir, await session.handoverContents());
+        ({ backup: recovered, again } = delivered);
+        handover = delivered.original && !session.history.entries.length;
       }
       const name = !handover ? STARTING_VERSION : recovered ? RECOVERED_COPY : ORIGINAL_HANDOVER;
       const captured = await session.captureAuto(name, {
@@ -971,11 +973,18 @@ export function recordStartingVersion(session: SavedVersionsHost): Promise<boole
     } catch (e) {
       if (session.leaving || e instanceof CaptureStopped) return false;
       session.recoveryNotes.push(
-        handover && recovered
-          ? `This copy of the project, opened from a backup, could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} SiteOrigin Studio tries again at the next opening, as long as nothing has been changed by then. Keep the backup ZIP file.`
-          : handover
-            ? `The original handover of this project could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} SiteOrigin Studio tries again at the next opening, as long as nothing has been changed by then. Keep the files you were sent.`
-            : `The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`
+        handover
+          ? [
+              recovered
+                ? 'This copy of the project, opened from a backup, could not be saved, so it isn’t in Saved versions yet:'
+                : 'The original handover of this project could not be saved, so it isn’t in Saved versions yet:',
+              (e as Error).message,
+              again
+                ? 'SiteOrigin Studio tries again at the next opening, as long as nothing has been changed by then.'
+                : 'SiteOrigin Studio can’t try again in this copy.',
+              recovered ? 'Keep the backup ZIP file: opening it again makes a new copy.' : 'Keep the files you were sent.'
+            ].join(' ')
+          : `The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`
       );
       session.emit('history');
       return false;
