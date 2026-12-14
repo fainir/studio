@@ -95,8 +95,9 @@ export async function exportComponentFile(def: Pick<ComponentDefinition, 'id' | 
  * Undo (#6053). Says whether it went.
  */
 export async function removeFromLibrary(entry: Pick<SavedComponent, 'id' | 'digest' | 'name'>): Promise<boolean> {
-  const r = await api.project.removeSavedComponent(entry.id, entry.digest).catch(() => 'gone' as const);
+  const r = await api.project.removeSavedComponent(entry.id, entry.digest).catch((e: Error) => e);
   libraryChanged();
+  if (r instanceof Error) toast(`${entry.name} couldn’t be removed from your library: ${r.message}`, 'error');
   if (r === 'removed')
     toast(`Removed ${entry.name} from your library. Projects it was inserted into keep their copies.`, 'info', {
       label: 'Undo',
@@ -113,7 +114,13 @@ async function restoreToLibrary(entry: Pick<SavedComponent, 'id' | 'digest' | 'n
   libraryChanged();
   if (r === 'restored') toast(`Put ${entry.name} back in your library.`, 'info');
   else if (r === 'changed') toast(`${entry.name} was saved to your library again since, so that copy was kept.`, 'info');
-  else toast(`${entry.name} couldn’t be put back in your library${r instanceof Error ? `: ${r.message}` : '.'}`, 'error');
+  else if (r === 'gone') toast(`${entry.name} couldn’t be put back in your library.`, 'error');
+  // The copy is still kept, so the failure (a full disk, say) can be put right and tried again.
+  else
+    toast(`${entry.name} couldn’t be put back in your library: ${r.message}`, 'error', {
+      label: 'Try again',
+      run: () => void restoreToLibrary(entry)
+    });
 }
 
 /**

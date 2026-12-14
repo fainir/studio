@@ -36,7 +36,9 @@ beforeEach(() => {
 /** Remove the entry, press its notice's Undo, and wait for what that says. */
 async function removeAndUndo() {
   project.removeSavedComponent.mockResolvedValue('removed');
+  const before = getState().libraryVersion;
   expect(await removeFromLibrary(entry)).toBe(true);
+  expect(getState().libraryVersion).toBe(before + 1);
   const notice = last();
   expect(notice).toMatchObject({ kind: 'info', action: { label: 'Undo' } });
   // About the library, in no project: it holds whichever project is open, and whatever that project undoes.
@@ -64,12 +66,27 @@ describe('removing a component from the personal library', () => {
     project.restoreSavedComponent.mockReset().mockResolvedValue('gone');
     expect(await removeAndUndo()).toMatchObject({ kind: 'error', text: 'Museum invitation couldn’t be put back in your library.' });
     project.restoreSavedComponent.mockReset().mockRejectedValue(new Error('disk full'));
-    expect(await removeAndUndo()).toMatchObject({ kind: 'error', text: expect.stringMatching(/disk full/) });
+    expect(await removeAndUndo()).toMatchObject({
+      kind: 'error',
+      text: expect.stringMatching(/disk full/),
+      action: { label: 'Try again' }
+    });
+    // Tried again once there is room, it goes back.
+    project.restoreSavedComponent.mockReset().mockResolvedValue('restored');
+    const failed = last();
+    failed.action!.run();
+    await vi.waitFor(() => expect(last()).not.toBe(failed));
+    expect(project.restoreSavedComponent).toHaveBeenCalledExactlyOnceWith(entry.id, entry.digest);
+    expect(last().text).toBe('Put Museum invitation back in your library.');
   });
 
   it('offers no Undo when nothing was removed', async () => {
     project.removeSavedComponent.mockResolvedValue('changed');
     expect(await removeFromLibrary(entry)).toBe(false);
+    expect(last().action).toBeUndefined();
+    project.removeSavedComponent.mockRejectedValue(new Error('read-only disk'));
+    expect(await removeFromLibrary(entry)).toBe(false);
+    expect(last()).toMatchObject({ kind: 'error', text: expect.stringMatching(/couldn’t be removed.*read-only disk/) });
     expect(last().action).toBeUndefined();
   });
 });

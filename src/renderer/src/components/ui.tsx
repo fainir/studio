@@ -4185,10 +4185,28 @@ export function Toasts() {
       {actionable(t) && !t.action!.copies && (
         <button
           className="btn btn-sm btn-ghost"
-          onClick={() => {
-            times.forget(t);
-            t.action!.run();
-            dismissToast(t.id);
+          // Enter acts as it is let go, as Dismiss's does: focus moves on, and a held key's repeats would press what took it.
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            if (!e.repeat) pressed.current = e.currentTarget;
+          }}
+          onKeyUp={(e) => {
+            if (e.key !== 'Enter' || pressed.current !== e.currentTarget) return;
+            pressed.current = null;
+            e.currentTarget.click();
+          }}
+          onClick={(e) => {
+            const at = [...stack.current!.querySelectorAll('.toast')].indexOf(e.currentTarget.closest('.toast')!);
+            const keyed = e.detail === 0 && document.activeElement === e.currentTarget;
+            flushSync(() => {
+              times.forget(t);
+              t.action!.run();
+              dismissToast(t.id);
+            });
+            // From the keyboard, focus goes on as it does from Dismiss, unless the action put it somewhere (a dialog, say):
+            // on the page, the next Delete would remove what is selected there.
+            if (keyed && (!document.activeElement || document.activeElement === document.body)) focusOn(at);
           }}
         >
           {t.action!.label}

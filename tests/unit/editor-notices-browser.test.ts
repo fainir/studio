@@ -268,6 +268,27 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     expect(await focus()).toBe('First');
   });
 
+  it('moves focus back where it was when its action is pressed from the keyboard, and not from the pointer (#6053)', async () => {
+    await page.locator('#behind').focus();
+    await say('Removed Hero', 'info', 'Undo');
+    await notice('Removed Hero').getByRole('button', { name: 'Undo' }).focus();
+    // A held key presses it once, as it is let go.
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    expect(await page.evaluate('window.ran')).toEqual([]);
+    await page.keyboard.up('Enter');
+    expect(await shown()).toEqual([]);
+    expect(await page.evaluate('window.ran')).toEqual(['Undo']);
+    expect(await focus()).toBe('behind');
+
+    // Pressed with the pointer beside another notice, focus goes into none: it would hold that one there.
+    await say('Saved Hero', 'info');
+    await say('Removed Band', 'info', 'Undo');
+    await notice('Removed Band').getByRole('button', { name: 'Undo' }).click();
+    expect(await page.evaluate("!!document.activeElement.closest('.toast')")).toBe(false);
+    expect(await shown()).toEqual(['Saved Hero']);
+  });
+
   it('shows a focused error once when it is raised again', async () => {
     await say('The project could not be read');
     await dismiss('The project could not be read').focus();

@@ -427,6 +427,35 @@ describe('the personal library on disk', () => {
     await s.close();
   });
 
+  it('leaves a removal that failed, or an Undo that did, to try again (#6053)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const card = (await store.saveToLibrary(root, await saveInput(s, rootId))).card;
+    const file = join(root, `${card.id}.card.json`);
+    const rmFile = fsp.rm.bind(fsp);
+    /** The card's removal fails, after it has gone when `gone`, as a folder that can't be flushed makes it. */
+    const failing = (gone: boolean) =>
+      vi.spyOn(fsp, 'rm').mockImplementation((async (path: Parameters<typeof fsp.rm>[0], o?: Parameters<typeof fsp.rm>[1]) => {
+        if (String(path) !== file || gone) await rmFile(path, o);
+        if (String(path) === file) throw new Error('EIO');
+      }) as typeof fsp.rm);
+    const refused = failing(false);
+    await expect(store.removeSaved(root, card.id, card.digest)).rejects.toThrow('EIO');
+    refused.mockRestore();
+    expect((await store.listSaved(root)).map((c) => c.id)).toEqual([card.id]);
+    const unflushed = failing(true);
+    expect(await store.removeSaved(root, card.id, card.digest)).toBe('removed');
+    unflushed.mockRestore();
+    // The card couldn't be written: nothing is back, and the copy is still kept for the next try.
+    const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(new Error('ENOSPC'));
+    await expect(store.restoreSaved(root, card.id, card.digest)).rejects.toThrow('ENOSPC');
+    rename.mockRestore();
+    expect(await store.listSaved(root)).toEqual([]);
+    expect(await store.restoreSaved(root, card.id, card.digest)).toBe('restored');
+    expect((await store.listSaved(root)).map((c) => c.id)).toEqual([card.id]);
+    await s.close();
+  });
+
   it('never puts a removed component back over one saved again since (#6053)', async () => {
     const root = join(tmp('so-lib-'), 'saved-components');
     const { s, rootId } = await pricingCard();

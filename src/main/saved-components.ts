@@ -27,7 +27,7 @@ import { COMPONENT_PACKAGE_SUFFIX, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEFINITIONS, d
 import { readLineage, type ComponentLineage } from '@shared/component-lineage';
 import { COMPONENT_CATEGORIES, type ComponentCategory } from '@shared/types';
 import { readRegularFile } from './packs/files';
-import { atomicWrite, removeDurable, sha } from './project/fsutil';
+import { WriteNotDurable, atomicWrite, removeDurable, sha } from './project/fsutil';
 
 const CARD_SUFFIX = '.card.json';
 /** A saved component's ID: also the start of its file names, so nothing else is ever accepted as one. */
@@ -376,7 +376,12 @@ export function removeSaved(root: string, id: string, digest?: string): Promise<
       return 'gone';
     }
     if (digest !== undefined && card.digest !== digest) return 'changed';
-    await removeDurable(cardPath(root, id));
+    try {
+      await removeDurable(cardPath(root, id));
+    } catch (e) {
+      // Gone, though the folder couldn't be flushed: a power loss could only bring it back. One still there wasn't removed.
+      if (await fs.lstat(cardPath(root, id)).catch(() => null)) throw e;
+    }
     removed.set(removedKey(root, id), card);
     return 'removed';
   });
@@ -393,7 +398,10 @@ export function restoreSaved(root: string, id: string, digest: string): Promise<
     if (await fs.lstat(cardPath(root, id)).catch(() => null)) return (await cardOf(root, id))?.digest === digest ? 'restored' : 'changed';
     const card = removed.get(removedKey(root, id));
     if (card?.digest !== digest || !(await hasPackage(root, card))) return 'gone';
-    await atomicWrite(cardPath(root, id), `${JSON.stringify(card, null, 2)}\n`);
+    // In place but not flushed is back: only a write that put nothing there leaves it to try again.
+    await atomicWrite(cardPath(root, id), `${JSON.stringify(card, null, 2)}\n`).catch((e: unknown) => {
+      if (!(e instanceof WriteNotDurable)) throw e;
+    });
     removed.delete(removedKey(root, id));
     return 'restored';
   });
