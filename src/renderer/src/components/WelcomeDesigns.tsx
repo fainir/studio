@@ -16,8 +16,10 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
-  type MouseEvent
+  type MouseEvent,
+  type RefObject
 } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { setState } from '../store';
@@ -186,6 +188,25 @@ export function browseDesigns(e: MouseEvent<HTMLButtonElement>, design?: ChosenD
 }
 
 /**
+ * Welcome's Sort, which marks `handOff` if it goes while it has focus (a catalogue that answers with one order only
+ * takes it away), for the way to all the designs to take focus instead. Its cleanup runs before it leaves the page.
+ */
+function WelcomeSort({ handOff, ...facet }: { handOff: RefObject<boolean> } & ComponentProps<typeof DesignSortFacet>) {
+  const box = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(
+    () => () => {
+      if (box.current?.contains(document.activeElement)) handOff.current = true;
+    },
+    [handOff]
+  );
+  return (
+    <span ref={box} className="welcome-designs-sort">
+      <DesignSortFacet {...facet} />
+    </span>
+  );
+}
+
+/**
  * Over Welcome's designs, at their end: the order they are in, the Themes view's Sort (which of the whole catalogue's
  * designs Home shows, and the order the Themes view opens in), and the way to all of them, counted once Home can't show
  * them all. Shown while the catalogue is read too, so nothing moves when it answers.
@@ -208,12 +229,22 @@ export function WelcomeDesignsTools({
   disabled?: boolean;
 }) {
   const { t } = useI18n('welcome');
+  const showSort = sorts.length > 1 || pending;
+  // The Sort gone with focus on it: the way to all the designs beside it takes focus, never the page.
+  const browse = useRef<HTMLButtonElement>(null);
+  const handOff = useRef(false);
+  useLayoutEffect(() => {
+    const handing = handOff.current;
+    handOff.current = false;
+    if (!showSort && handing) browse.current?.focus();
+  }, [showSort]);
   return (
     <div className="welcome-designs-tools">
-      {(sorts.length > 1 || pending) && <DesignSortFacet value={sort} options={sorts} onChange={setDesignSort} />}
+      {showSort && <WelcomeSort handOff={handOff} value={sort} options={sorts} onChange={setDesignSort} />}
       {/* The whole catalogue from its start, in the order chosen: the way on from the designs at the foot carries on
           after the ones shown instead. */}
       <button
+        ref={browse}
         type="button"
         className="btn welcome-browse"
         disabled={disabled}

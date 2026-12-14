@@ -157,5 +157,6 @@ export default {
   'siteType.community': 'مجتمع ومنظمات غير ربحية',
   'siteType.personal': 'شخصي',
   'siteType.product': 'منتج وتطبيق',
-  'siteType.other': 'أخرى'
+  'siteType.other': 'أخرى',
+  'siteTypeSearch.hospitality': 'مطاعم ومقاهٍ وأماكن الفعاليات'
 } satisfies Translation<typeof english>;

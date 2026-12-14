@@ -4,7 +4,8 @@ import type { Catalog } from '../../types';
 /**
  * Welcome: its ways to start or open a project, and its list of recent projects (Welcome.tsx), what its assistant does
  * in Studio Help (`finder.help.*`, startup-chat-view.ts), and the label of each kind of site a site kit is for
- * (`siteType.<id>`, one for every ID of SITE_TYPES in catalogue/content.ts).
+ * (`siteType.<id>`, one for every ID of SITE_TYPES in catalogue/content.ts), with the words a search finds a kind by
+ * beyond its label (`siteTypeSearch.<id>`), where its label sums them up.
  */
 export default {
   'actions.newProject': 'New project…',
@@ -114,5 +115,7 @@ export default {
   'siteType.community': 'Community and nonprofit',
   'siteType.personal': 'Personal',
   'siteType.product': 'Product and app',
-  'siteType.other': 'Other'
+  'siteType.other': 'Other',
+  // The words a search still finds the kind by that its label sums up: a café or restaurant is a place to eat.
+  'siteTypeSearch.hospitality': 'Restaurants, cafés and venues'
 } as const satisfies Catalog & Record<`siteType.${SiteType}`, string>;

@@ -102,5 +102,6 @@ export default {
   'siteType.community': '社区与非营利组织',
   'siteType.personal': '个人',
   'siteType.product': '产品与应用',
-  'siteType.other': '其他'
+  'siteType.other': '其他',
+  'siteTypeSearch.hospitality': '餐厅、咖啡馆与场地'
 } satisfies Translation<typeof english>;

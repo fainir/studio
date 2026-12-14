@@ -1864,6 +1864,10 @@
     justify-content: flex-end;
     gap: 8px 16px;
   }
+  /* The Sort's own box only watches where focus is (WelcomeSort): its facet is laid out as the tools' item. */
+  .welcome-designs-sort {
+    display: contents;
+  }
   .welcome-designs-tools > .welcome-browse {
     height: 30px;
     padding-inline: 12px 10px;
@@ -2014,7 +2018,7 @@
     font-size: 16px;
     line-height: 22px;
   }
-  /* The kind of site wraps rather than losing its end: "Restaurants, cafés and venues" is read whole. */
+  /* The kind of site wraps rather than losing its end: "Places to eat, stay and visit" is read whole. */
   .welcome-design-kind {
     min-width: 0;
     overflow-wrap: anywhere;

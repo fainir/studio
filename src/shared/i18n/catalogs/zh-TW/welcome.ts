@@ -102,5 +102,6 @@ export default {
   'siteType.community': '社群與非營利組織',
   'siteType.personal': '個人',
   'siteType.product': '產品與應用程式',
-  'siteType.other': '其他'
+  'siteType.other': '其他',
+  'siteTypeSearch.hospitality': '餐廳、咖啡館與場地'
 } satisfies Translation<typeof english>;
