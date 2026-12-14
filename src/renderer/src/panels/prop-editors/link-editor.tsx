@@ -26,6 +26,7 @@ import { archiveAuthorName, linkShown } from '@shared/archives';
 import { linkableDue, linkableEntries, linkableLabel } from '../../lib/linkable-entries';
 import { useScheduleTick } from '../../lib/schedule-tick';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
+import { documentMode } from '@shared/richtext';
 import { isLibraryDocument, isLinkedFile, documentDetails } from '../../lib/documents';
 import { CountsLinks, DraftStops } from './shared';
 import { DocumentPicker, SectionPicker } from './media-editors';
@@ -446,17 +447,20 @@ export function LinkEditor({
                   importFor={base && base.toLowerCase() !== 'link' ? base.toLowerCase() : 'this link'}
                   invalid={!pending && !linkedDocument && !!v.target}
                   describedBy={!pending && !linkedDocument && v.target ? missingId : still ? pendingId : undefined}
-                  // Another document in place of this one is still counted as it was.
+                  // Another document in place of this one is still counted as it was, and still opens if this one did;
+                  // the place in this one it went to (#6192) is no place in another.
                   onPick={(id) =>
                     onChange(
-                      withCount(
-                        {
-                          type: 'document',
-                          target: id,
-                          ...(v.type === 'document' && v.open ? { open: true, ...(v.newTab ? { newTab: true } : {}) } : {})
-                        },
-                        v.type === 'document' ? v.count : undefined
-                      )
+                      v.type === 'document' && v.target === id
+                        ? v
+                        : withCount(
+                            {
+                              type: 'document',
+                              target: id,
+                              ...(v.type === 'document' && v.open ? { open: true as const, ...(v.newTab ? { newTab: true } : {}) } : {})
+                            },
+                            v.type === 'document' ? v.count : undefined
+                          )
                     )
                   }
                   // A file on a connected media host is linked by its public address, as a web address, keeping what
@@ -474,7 +478,20 @@ export function LinkEditor({
                   details={
                     pending ? null : linkedDocument ? (
                       <p className="insp-link-file">
-                        {documentDetails(linkedDocument)}. Visitors {v.type === 'document' && v.open ? 'open' : 'download'} it.
+                        {documentDetails(linkedDocument)}.{' '}
+                        {v.type === 'document' && v.open ? (
+                          <>
+                            Visitors open it in their browser
+                            {v.fragment ? (
+                              <>
+                                , at <code>#{v.fragment}</code>
+                              </>
+                            ) : null}
+                            .
+                          </>
+                        ) : (
+                          'Visitors download it.'
+                        )}
                       </p>
                     ) : v.target ? (
                       <div className="field-error" id={missingId}>
@@ -757,7 +774,14 @@ export function LinkEditor({
         )}
       </div>
       {!pending && !sameTab && v.type === 'document' && linkedDocument && (
-        <SwitchRow checked={!!v.open} onChange={(open) => onChange({ ...v, open, newTab: open && v.newTab })} label={OPEN_FILE_LABEL} />
+        <SwitchRow
+          checked={!!v.open}
+          onChange={(open) => {
+            const { newTab: _tab, ...rest } = v;
+            onChange(open ? documentMode(v, true) : documentMode(rest, false));
+          }}
+          label={OPEN_FILE_LABEL}
+        />
       )}
       {/* A new tab only means something for pages, web addresses and opened files; mail and phone links open their own apps. */}
       {!pending &&

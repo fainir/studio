@@ -4,7 +4,7 @@ import type { RichListType, RichPages } from '@shared/richtext';
 import type { LinkCount, LinkRel, LinkValue } from '@shared/types';
 import { countable, countProblem, sameCount } from '@shared/link-count';
 import { OPEN_FILE_LABEL } from '../lib/article-links';
-import { linkFromTarget, linkToTarget, parseRichText, sameRichText } from '@shared/richtext';
+import { documentMode, linkFromTarget, linkToTarget, parseRichText, sameRichText } from '@shared/richtext';
 import {
   addItem,
   applyTextEdit,
@@ -277,16 +277,19 @@ interface LinkDraft {
   notice?: string;
 }
 
-/** Whether a link can open a new tab: one that takes a visitor to a page or opens a file. Mail and phone links open their own apps. */
+/**
+ * Whether a link can open a new tab: one that takes a visitor to a page, or a file opened in the browser (#6192). Mail
+ * and phone links open their own apps, and a download opens nothing.
+ */
 const tabbed = (l: LinkValue | null): boolean =>
   !!l &&
-  ((l.type === 'document' && !!l.open) ||
-    l.type === 'page' ||
+  (l.type === 'page' ||
     l.type === 'url' ||
     l.type === 'collection' ||
     l.type === 'entry' ||
     l.type === 'feed' ||
-    l.type === 'storefront');
+    l.type === 'storefront' ||
+    (l.type === 'document' && !!l.open));
 
 /**
  * A rich text field: its text form in a textarea, with buttons for bold, italic, links, subheadings, quotes and lists, so none needs typed
@@ -878,7 +881,7 @@ export function RichTextField({
             <SwitchRow
               checked={!!goes.open}
               onChange={(open) =>
-                setLinkDraft({ ...link, target: linkToTarget({ ...goes, open }, pages), error: undefined, notice: undefined })
+                setLinkDraft({ ...link, target: linkToTarget(documentMode(goes, open), pages), error: undefined, notice: undefined })
               }
               label={OPEN_FILE_LABEL}
             />

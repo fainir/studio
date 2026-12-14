@@ -1015,7 +1015,7 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     // The site's own file comes into the library with the post (#3876), its link keeping the address until it does.
     const file = listed.media.find((m) => m.fallback === 'https://old.example/wp-content/uploads/2020/01/tour.mp4')!;
     expect(file).toMatchObject({ file: true });
-    expect(JSON.stringify(listed.posts[0].body)).toContain(`{"type":"document","target":"${file.key}"}`);
+    expect(JSON.stringify(listed.posts[0].body)).toContain(`{"type":"document","target":"${file.key}","open":true}`);
     const unlisted = await read(wxr([entry('post', 1, 'Tour', 'tour', '', meta('panels_data', ser(video)))]), site());
     expect(JSON.stringify(unlisted.posts[0].body)).toContain('https://stale.example/tour.mp4');
   });

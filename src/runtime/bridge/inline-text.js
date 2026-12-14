@@ -491,6 +491,7 @@ function richBuild(copy) {
       }
       // Empty counts clicks under the link's words.
       if (typeof n.event === 'string') el.setAttribute(LINK_EVENT_ATTR, n.event.slice(0, 200));
+      if (n.download === true) el.setAttribute('download', '');
     }
     for (const c of Array.isArray(n.children) ? n.children : []) el.appendChild(build(c, depth + 1));
     return el;
@@ -813,6 +814,8 @@ function richCopy(root) {
       const rel = authoredRels(n);
       if (rel.length) out.rel = rel;
       if (n.hasAttribute(LINK_EVENT_ATTR)) out.event = n.getAttribute(LINK_EVENT_ATTR).slice(0, 200);
+      // A link to a file of the site's downloads it, or opens it in the browser without the attribute (#6192).
+      out.download = n.hasAttribute('download');
     }
     for (const c of n.childNodes) {
       const v = copy(c, depth + 1);

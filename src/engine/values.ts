@@ -37,6 +37,8 @@ import {
   COLLECTION_LINK_PREFIX,
   DOCUMENT_LINK_PREFIX,
   documentTarget,
+  linkFragment,
+  MAX_LINK_FRAGMENT,
   ENTRY_LINK_PREFIX,
   STOREFRONT_LINK_PREFIX,
   linkQuery,
@@ -224,8 +226,11 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
         fail(`${label}: "${v.slice(0, 60)}" is not collection:<ID> or collection:<ID>/<grouping>/<term>.`);
       return normalizeLink({ type: 'collection', target, term: { taxonomy, id: term } }, state, label, scope);
     }
-    if (v.startsWith(DOCUMENT_LINK_PREFIX))
-      return normalizeLink({ type: 'document', ...documentTarget(v.slice(DOCUMENT_LINK_PREFIX.length)) }, state, label);
+    if (v.startsWith(DOCUMENT_LINK_PREFIX)) {
+      const to = documentTarget(v.slice(DOCUMENT_LINK_PREFIX.length));
+      if (!to) fail(`${label}: a document link's query and fragment are at most ${MAX_LINK_QUERY} characters each.`);
+      return normalizeLink({ type: 'document', ...to! }, state, label);
+    }
     // An entry's page by the entry's ID, with an optional ?query.
     if (v.startsWith(ENTRY_LINK_PREFIX))
       return normalizeLink({ type: 'entry', ...entryTarget(v.slice(ENTRY_LINK_PREFIX.length)) }, state, label);
@@ -325,8 +330,28 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     case 'document':
       if (!isLinkedFileKind(own(state.assets.assets, target)?.kind))
         fail(`${label}: document "${target.slice(0, 60)}" is not in the library.`);
-      // A file has no section. A download goes nowhere else, so only a link that opens its file takes a new tab.
-      return withCount({ type, target, ...(l.open ? { open: true, ...(l.newTab ? { newTab: true } : {}) } : {}) }, count);
+      // The file's address may say more to the browser (#6192): a query, and a fragment a PDF viewer reads ("page=2").
+      // Neither is part of which file it is. Only one that opens in the browser, rather than downloading, opens a tab.
+      const rawQuery: unknown = l.query ?? '';
+      if (typeof rawQuery !== 'string' || (rawQuery && !rawQuery.startsWith('?')) || rawQuery.includes('#'))
+        fail(`${label}: a document link's query starts with "?" and holds no "#".`);
+      const rawFragment: unknown = l.fragment ?? '';
+      if (typeof rawFragment !== 'string') fail(`${label}: a document link's fragment is text, such as "page=2".`);
+      const query = linkQuery(rawQuery as string);
+      const fragment = linkFragment(rawFragment as string);
+      if (query.length > MAX_LINK_QUERY) fail(`${label}: a document link's query is at most ${MAX_LINK_QUERY} characters.`);
+      if (fragment.length > MAX_LINK_FRAGMENT) fail(`${label}: a document link's fragment is at most ${MAX_LINK_FRAGMENT} characters.`);
+      return withCount(
+        {
+          type,
+          target,
+          ...(l.open === true ? { open: true as const } : {}),
+          ...(query ? { query } : {}),
+          ...(fragment ? { fragment } : {}),
+          ...(l.open === true && l.newTab ? { newTab: true } : {})
+        },
+        count
+      );
     case 'collection': {
       const c = own(state.collections ?? {}, target);
       if (!c) fail(`${label}: collection "${target.slice(0, 60)}" does not exist.`);
@@ -554,9 +579,12 @@ export function normalizeRichText(
   };
   const writtenLink = (target: string, newTab: boolean, rel: LinkRel[]): LinkValue | null => {
     const t = target.trim();
-    // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
-    if (t.startsWith(DOCUMENT_LINK_PREFIX))
-      return normalizeLink({ type: 'document', ...documentTarget(t.slice(DOCUMENT_LINK_PREFIX.length)), newTab }, state, label);
+    // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text. One
+    // that opens in the browser keeps a new tab it asks for (#6192).
+    if (t.startsWith(DOCUMENT_LINK_PREFIX)) {
+      const doc = normalizeLink(t, state, label);
+      return newTab && doc.type === 'document' && doc.open ? normalizeLink({ ...doc, newTab }, state, label) : doc;
+    }
     // An entry by its ID, refused where entry links are not kept, so it never stays behind as plain text.
     if (t.startsWith(ENTRY_LINK_PREFIX))
       return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);
@@ -581,7 +609,7 @@ export function normalizeRichText(
     );
     // A collection or entry named by its ID is checked as any other link to one: it must be in the project.
     const out =
-      found?.type === 'collection' || found?.type === 'entry' || found?.type === 'storefront'
+      found?.type === 'collection' || found?.type === 'entry' || found?.type === 'storefront' || found?.type === 'document'
         ? normalizeLink(found, state, label, scope)
         : found;
     if (!out && target.startsWith('/')) fail(`${label}: no page or entry has the route "${target.slice(0, 60)}".`);

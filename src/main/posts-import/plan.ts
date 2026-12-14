@@ -103,7 +103,7 @@ import {
 } from '@engine/values';
 import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { newPageIds, pageIds } from '@generator/checks';
-import { linkNotes, settledSection, type LinkNotes } from './notes';
+import { fileFallback, linkNotes, settledSection, type LinkNotes } from './notes';
 import { sameTitle, saysSiteName, withoutSiteName } from '../site-title';
 import {
   customFieldSchema,
@@ -5727,15 +5727,15 @@ export function planOperations(
     if ((fits && !plan.unplaced) || oldUrlPath(url) === null) return;
     asides.push({ type: 'redirect.add', from: url, oldUrl: url, ...target } as EditOperation);
   };
-  // A link to a file (#3876) downloads it from the library; one the import could not add goes where it went before, to
-  // the old site, or is its words alone when it had no address there.
+  // A link to a file (#3876) opens or downloads it from the library, as it did on the old site, at the page it named
+  // (#6192); one the import could not add goes where it went before, to the old site, or is its words alone when it had
+  // no address there.
   const byKey = new Map(plan.media.map((m) => [m.key, m]));
   const fileLink = (l: LinkValue): LinkValue => {
     if (l.type !== 'document') return l;
     const id = assetIds.get(l.target);
-    if (id) return { type: 'document', target: id, ...(l.open ? { open: true, ...(l.newTab ? { newTab: true } : {}) } : {}) };
-    const old = byKey.get(l.target)?.fallback;
-    return old ? { type: 'url', target: old, ...(l.newTab ? { newTab: true } : {}) } : { type: 'none', target: '' };
+    if (id) return { ...l, target: id };
+    return fileFallback(l, byKey.get(l.target)?.fallback);
   };
   // Every text is rebuilt only when the import has a file to link to.
   const anyFile = plan.media.some((m) => m.file);

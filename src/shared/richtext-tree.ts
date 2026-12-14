@@ -7,6 +7,8 @@ import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText, RichTextB
 import {
   cleanBlocks,
   codeLang,
+  DOCUMENT_LINK_PREFIX,
+  documentMode,
   isListStart,
   linkFromTarget,
   mergeLists,
@@ -37,6 +39,11 @@ export type RichDomNode =
       open?: boolean;
       rel?: string[];
       event?: string;
+      /**
+       * Whether a link to a library file had a `download` attribute, said only by a reader of a real anchor (a page's
+       * rendered text, an imported post's HTML): with it the file downloads, without it the file opens (#6192).
+       */
+      download?: boolean;
       image?: RichDomImage;
       lang?: string;
       /** The element's own ID, kept on a section heading only where the reader asks for it (see ArticleRead.sectionId). */
@@ -273,7 +280,12 @@ export function blocksFromDom(
     }
     if (tag === 'a' && n.href !== undefined) {
       const rel = Array.isArray(n.rel) ? n.rel : [];
-      const found = article ? article.link(n.href, !!n.newTab, rel) : linkFromTarget(n.href, pages, !!n.newTab, rel, indexes, routes);
+      const read = article ? article.link(n.href, !!n.newTab, rel) : linkFromTarget(n.href, pages, !!n.newTab, rel, indexes, routes);
+      // A library file at its address opens or downloads as its anchor says (#6192); its text form says so itself.
+      const found =
+        read?.type === 'document' && typeof n.download === 'boolean' && !n.href.trim().startsWith(DOCUMENT_LINK_PREFIX)
+          ? documentMode(read, !n.download)
+          : read;
       // Counted as it was, while it is still a link that can be.
       const counted = found && withCount(found, typeof n.event === 'string' ? { event: n.event } : undefined);
       // Only a link to a library file opens one; a new tab of its own goes with it.

@@ -192,11 +192,23 @@ export interface LinkValue {
   /** Optional in-page anchor for page links. */
   anchor?: string;
   /**
-   * What follows an entry's or a page's address, from its "?" on ("?mode=briefing"): kept on `entry` and `page` links
-   * only, as the address spells it (see linkQuery), and left out when there is none. Rich text keeps one on an entry's
-   * link alone; a link field keeps a page's too (#6136).
+   * What follows an entry's, a page's or a library file's address, from its "?" on ("?mode=briefing"): kept on `entry`,
+   * `page` and `document` links only, as the address spells it (see linkQuery), and left out when there is none. Rich
+   * text keeps one on an entry's or a file's link alone; a link field keeps a page's too (#6136). A file's is never part
+   * of which file it is: the file is the asset `target` names (#6192).
    */
   query?: string;
+  /**
+   * On a `document` link only: what follows the file's address after its "#", without it ("page=2"), as a PDF viewer
+   * reads it (#6192). Kept as the address spelled it (see linkFragment), and left out when there is none.
+   */
+  fragment?: string;
+  /**
+   * On a `document` link only: the file opens in the visitor's browser, as a plain link to it does and as a WordPress
+   * File block's title does (#6191, #6192), instead of being saved under its library name. Left out for a download,
+   * which is what a document link picked in the editor does. Only a link that opens can take a new tab.
+   */
+  open?: true;
   /**
    * On a `collection` link: the archive of one term of the collection's groupings, in place of its index, in text or
    * a link field (#2278, #3140). It follows the term's renames, goes to the index when the term is removed, and shows
@@ -210,11 +222,6 @@ export interface LinkValue {
    */
   authorId?: string;
   newTab?: boolean;
-  /**
-   * On a `document` link only: the file opens in the visitor's browser, as a WordPress File block's title does (#6191).
-   * Without it the link downloads the file under its own name. Only a link that opens can take a new tab.
-   */
-  open?: boolean;
   /**
    * What a web address link says about where it goes (a paid placement, an untrusted citation): kept on `url` links
    * only, each token once, in LINK_RELS order, and left out when there are none. The site adds `noopener noreferrer`

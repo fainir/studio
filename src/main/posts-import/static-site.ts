@@ -20,7 +20,7 @@ import { basename, extname, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { decodeEntities } from '@shared/html-entities';
 import { NOT_FOUND_DEFAULTS } from '@shared/not-found';
-import { linkFromTarget, richTextToPlain, type RichPages } from '@shared/richtext';
+import { documentAddressParts, linkFromTarget, richTextToPlain, type RichPages } from '@shared/richtext';
 import { clipAtWord } from '@shared/clip-text';
 import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
@@ -901,7 +901,13 @@ export async function readStaticSite(
       if (segs?.length && !FOLDER_ADDRESS.test(path) && formatOfExtension(extname(segs[segs.length - 1]))) {
         // Escaped again where the name would else be read as an address's query, section or escape.
         const address = segs.map((s) => s.replace(/[%#?]/g, (c) => encodeURIComponent(c))).join('/');
-        return { type: 'document', target: media.fileKey(`/${address}`), ...(newTab ? { newTab: true } : {}) };
+        // Its query and fragment (`#page=2`) go with the link (#6192), never into which file it is.
+        return {
+          type: 'document',
+          target: media.fileKey(`/${address}`),
+          ...documentAddressParts(query, section),
+          ...(newTab ? { newTab: true } : {})
+        };
       }
       // One of the project's own pages, at that address (an import into a project that has it).
       const theirs = !own && path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;

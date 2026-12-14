@@ -237,3 +237,14 @@ export function pageLink(
   if (section && !whole) notes.add(href, `opens its page at the top: “${shownHref(section)}” is not a section ID.`);
   return { ...page, ...kept };
 }
+
+/**
+ * Where a link to a file the import could not add goes (#3876): to its old address, `old`, with the query and the place
+ * its own address named there (#6192), and in a tab of its own when it opened one; or nowhere, its words alone.
+ */
+export function fileFallback(l: LinkValue, old: string | undefined): LinkValue {
+  if (!old) return { type: 'none', target: '' };
+  const bare = !/[?#]/.test(old);
+  const at = bare ? `${old}${l.query ?? ''}${l.fragment ? `#${l.fragment}` : ''}` : old;
+  return { type: 'url', target: at, ...(l.newTab ? { newTab: true } : {}) };
+}
