@@ -68,7 +68,7 @@ function linkTargetFits(type: string, target: string): boolean {
     }
     case 'tel':
       // As shared/richtext.ts's isTelephone: digits and the usual marks, with at least three digits.
-      return /^\+?[0-9 ()./-]{3,30}$/.test(target) && (target.match(/\d/g)?.length ?? 0) >= 3;
+      return /^[+0-9 ()./-]{3,30}$/.test(target) && !/\s\/|\/\s/.test(target) && (target.match(/\d/g)?.length ?? 0) >= 3;
     case 'anchor':
       return /^#?[A-Za-z][\w-]*$/.test(target);
     default:

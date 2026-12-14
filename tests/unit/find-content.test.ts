@@ -1714,6 +1714,8 @@ describe('the starter’s sample contact details (#15)', () => {
     expect([...targets].map((m) => m[1])).toEqual(expect.arrayContaining(['+49 30/1234567']));
     expect(isTelephone('+49 30/1234567')).toBe(true);
     expect(isTelephone('+49 30 1234567 / +1 555 0134')).toBe(false);
+    expect(isTelephone('021 555 0142 / 082 555 0199')).toBe(false);
+    expect(isTelephone('(+49) 30 1234567')).toBe(true);
   });
 
   it('counts what the published website shows: not a draft, and the shared footer only while a published page shows it', () => {
