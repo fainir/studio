@@ -16,7 +16,7 @@
  * are reloaded.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Info, Library, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, Info, Library, Plus, Trash2 } from 'lucide-react';
 import {
   COLLECTION_FIELD_TYPES,
   MAX_LIST_FIELD_CELLS,
@@ -95,7 +95,7 @@ import {
   translationGroup
 } from '@shared/languages';
 import { hasArchivePages, hasDetailPages, isSyncedCollection } from '@shared/collections';
-import { COMMENT_VALUE_MAX, checkCollectionComments, commentAdapter, commentAdapters } from '@shared/comments';
+import { COMMENT_PASTE_MAX, COMMENT_VALUE_MAX, checkCollectionComments, commentAdapter, commentAdapters } from '@shared/comments';
 import { languageName } from './VisitorText';
 import './CollectionSchemaDialog.css';
 
@@ -996,6 +996,18 @@ function CommentSettings({
                   ))}
                 </select>
               </Field>
+              {adapter.setup && (
+                <div>
+                  <button
+                    data-external-link
+                    type="button"
+                    className="link-btn"
+                    onClick={() => void api.app.openExternal(adapter.setup!.url)}
+                  >
+                    {adapter.setup.label} <ExternalLink size={12} aria-hidden />
+                  </button>
+                </div>
+              )}
               {adapter.fields.map((f) => {
                 const error = fieldError(f.key);
                 return (
@@ -1025,10 +1037,10 @@ function CommentSettings({
                         spellCheck={false}
                         autoCapitalize="off"
                         placeholder={f.placeholder}
-                        maxLength={f.max ?? COMMENT_VALUE_MAX}
+                        maxLength={f.paste ? COMMENT_PASTE_MAX : (f.max ?? COMMENT_VALUE_MAX)}
                         aria-invalid={error ? true : undefined}
                         value={c.settings[f.key] ?? ''}
-                        onChange={(e) => patch({ settings: { ...c.settings, [f.key]: e.target.value } })}
+                        onChange={(e) => patch({ settings: { ...c.settings, [f.key]: f.paste?.(e.target.value) ?? e.target.value } })}
                       />
                     )}
                   </Field>
