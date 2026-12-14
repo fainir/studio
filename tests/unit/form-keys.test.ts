@@ -259,7 +259,13 @@ describe('keys stay distinct and stable through edits', () => {
       '“Email” is also sent as “email”. Give each field its own name.',
       undefined
     ]);
-    expect(formKeyNote(fields, 3).hint).toBe('Sent as “message”. Changing the label keeps it; clear it to make a new one from the label.');
+    // A name typed as it is sent says what it is for; one sent otherwise (Phone's “EMAIL”, sent as “email”) says what it is sent as.
+    expect(formKeyNote(fields, 3).hint).toBe(
+      'Answers are sent under this name, even if the label changes. Clear the name to make a new one from the current label.'
+    );
+    expect(formKeyNote(fields, 2).hint).toBe(
+      'Sent as “email”, even if the label changes. Clear the name to make a new one from the current label.'
+    );
     const same = [
       { label: 'Email', name: 'email' },
       { label: 'Email', name: '' },
@@ -349,8 +355,8 @@ describe('keys stay distinct and stable through edits', () => {
       'Sent as “field-3” until the field has a label of its own, which makes a new one.'
     ]);
     expect(hints(s2).slice(-3)).toEqual([
-      'Sent as “service”. Changing the label keeps it; clear it to make a new one from the label.',
-      'Sent as “field-2”. Changing the label keeps it; clear it to make a new one from the label.',
+      'Answers are sent under this name, even if the label changes. Clear the name to make a new one from the current label.',
+      'Answers are sent under this name, even if the label changes. Clear the name to make a new one from the current label.',
       'Sent as “field-3” until the field has a label of its own, which makes a new one.'
     ]);
     // The key a real label made stays through the label going back to the placeholder and on to another.

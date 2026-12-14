@@ -41,6 +41,7 @@ function PropFieldBody({
   hint,
   annotate,
   hiddenFields,
+  lastFields,
   itemField,
   linkPairs,
   error,
@@ -88,6 +89,8 @@ function PropFieldBody({
   annotate?: (item: ListItem, index: number) => ListItemNotes | undefined;
   /** For a list: the fields of an item that do nothing for it (a form field's choices while it asks for text). */
   hiddenFields?: (item: ListItem) => readonly string[];
+  /** For a list: the fields of an item shown after the rest, set apart (a form question's field name). */
+  lastFields?: readonly string[];
   /** For a list: what shows in place of one field's editor of an item (`editor`), such as where a form question's choices come from. */
   itemField?: (item: ListItem, field: string, editor: ReactNode) => ReactNode;
   linkPairs?: LinkPairs;
@@ -153,6 +156,7 @@ function PropFieldBody({
           openItem={openItem}
           annotate={annotate}
           hiddenFields={hiddenFields}
+          lastFields={lastFields}
           itemField={itemField}
           linkPairs={linkPairs}
           place={place}

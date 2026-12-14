@@ -1297,7 +1297,11 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
       // Scrolled out of sight (under the panel's sticky header counts), it closes; otherwise it follows its button.
       const view = panel?.getBoundingClientRect();
       const head = panel?.querySelector<HTMLElement>('.insp-head')?.getBoundingClientRect();
-      const ceiling = Math.max(8, head && view && head.bottom > view.top ? head.bottom + 4 : (view?.top ?? 0) + 4);
+      // An open list row's head held under it covers the row's own settings as well (#5851).
+      const heldHead = b.closest('.list-editor-item[data-open]')?.querySelector(':scope > .list-editor-head');
+      const held = heldHead && !heldHead.contains(b) ? heldHead.getBoundingClientRect() : undefined;
+      const covered = Math.max(head && view && head.bottom > view.top ? head.bottom : -Infinity, held ? held.bottom : -Infinity);
+      const ceiling = Math.max(8, Number.isFinite(covered) ? covered + 4 : (view?.top ?? 0) + 4);
       const floor = Math.min(window.innerHeight - 8, (view?.bottom ?? window.innerHeight) - 4);
       if (view && (r.bottom < ceiling || r.top > view.bottom)) return close();
       // Above the label, so the field it explains stays in view; below it when there is no room above. Kept within

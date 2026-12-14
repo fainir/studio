@@ -1372,11 +1372,15 @@ export function formKeyNote(fields: readonly FormField[], index: number): { hint
   const key = formFieldKey(fields[index] ?? {}, index);
   const clash = formKeyClashes(fields).find((c) => c.indexes.includes(index));
   const others = clash?.indexes.filter((j) => j !== index) ?? [];
+  // A name typed exactly as it is sent is already in the field above: the note says only what keeps or changes it.
+  const typed = text(fields[index]?.name ?? '').trim();
   return {
     hint:
       fields[index]?.[PLACEHOLDER_NAME] === true
         ? `Sent as “${key}” until the field has a label of its own, which makes a new one.`
-        : `Sent as “${key}”. Changing the label keeps it; clear it to make a new one from the label.`,
+        : typed === key
+          ? 'Answers are sent under this name, even if the label changes. Clear the name to make a new one from the current label.'
+          : `Sent as “${key}”, even if the label changes. Clear the name to make a new one from the current label.`,
     error: others.length
       ? `${formFieldTitles(
           fields,
@@ -1439,6 +1443,31 @@ export function offersFormChoices(def: ComponentDefinition | undefined): boolean
 
 /** The field types that ask the visitor to pick from the field's `options`: radio buttons, a group of checkboxes, and a dropdown. */
 const CHOOSING_TYPES = ['choice', 'checkboxes', 'select'];
+
+/**
+ * What a closed question says under its wording, so a form's questions scan as a questionnaire: its kind, as the Type
+ * setting names it, how many answers a visitor picks from (or where they come from), and whether it must be answered.
+ * "Multiple choice, 6 choices, required"; "Telephone"; "Hidden value". `from` names the collection a question's
+ * answers come from, when they come from one.
+ */
+export function formFieldSummary(def: ComponentDefinition, field: FormField, from?: string): string {
+  const schema = def.properties.fields;
+  const typeSchema = schema?.type === 'list' ? schema.fields.type : undefined;
+  const type = text(field.type ?? (typeSchema?.type === 'enum' ? typeSchema.default : 'text'));
+  const kind = (typeSchema?.type === 'enum' && typeSchema.options.find((o) => o.value === type)?.label) || type;
+  const facts = [kind];
+  if (CHOOSING_TYPES.includes(type)) {
+    if (from) facts.push(`choices from ${from}`);
+    else {
+      const n = (Array.isArray(field.options) ? field.options : []).filter(
+        (o) => !!o && !!text((o as { label?: unknown }).label ?? '').trim()
+      ).length;
+      facts.push(n === 0 ? 'no choices yet' : n === 1 ? '1 choice' : `${n}\u00a0choices`);
+    }
+  }
+  if (type !== 'hidden' && field.required === true) facts.push('required');
+  return facts.join(', ');
+}
 
 /**
  * The form shows a hint under every visible field, not only a file chooser (#4133). Forms from before show it for a

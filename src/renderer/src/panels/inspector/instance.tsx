@@ -64,9 +64,10 @@ import {
   siteKeyTooLong,
   offersFormChoices,
   formFieldSettingsHidden,
+  formFieldSummary,
   isFormDefinition
 } from '@shared/form-contract';
-import { takesChoiceSources, CHOICE_SOURCE_TYPES } from '@shared/form-choice-sources';
+import { takesChoiceSources, CHOICE_SOURCE_TYPES, choiceSourceOf } from '@shared/form-choice-sources';
 import { FormChoiceSource } from '../FormChoiceSource';
 import {
   instancesOf,
@@ -273,6 +274,8 @@ const fieldHint = (note: FieldNote | undefined) => note?.hint;
 
 /** The Style rows that frame a picture in its box, in the order they show: a picture's card goes to the first (#4219). */
 const FRAMING_ROWS = ['aspectRatio', 'objectFit', 'objectPosition'];
+/** A form question's settings about how its answer is delivered, after what the visitor sees (#5851). */
+const FORM_DELIVERY_FIELDS = ['name'];
 
 const COPY_HEADER_MENU = 'Copy header menu to footer links';
 
@@ -834,17 +837,28 @@ export function InstanceInspector({
       return { fields, meta: own ? 'Own focus point' : undefined };
     };
   };
+  // A form's questions say what each one is while closed, so the list reads as the questionnaire (#5851).
+  const formQuestions = (key: string) => key === 'fields' && offersFormChoices(def);
+  const choicesFrom = (item: ListItem) => {
+    const id = choiceSourceOf(node, item.id)?.query?.collectionId;
+    return id ? (state.collections?.[id]?.settings.name ?? 'a collection') : undefined;
+  };
   const notes = (key: string) => {
     const content = contentNotes(key);
     const pictures = pictureNotes(key);
-    if (!content && !pictures) return undefined;
+    const summaries = formQuestions(key);
+    if (!content && !pictures && !summaries) return undefined;
     // A form field's limits the form cannot read, said under the setting to fix (#4133).
     const limits = key === 'fields' && hintsEveryField(def);
     return (item: ListItem, i: number): ListItemNotes => {
       const note = content?.(item, i);
       const limit = limits ? formLimitNote(item) : undefined;
       const said = pictures?.(item);
-      return { fields: [...(note ? [note] : []), ...(limit ? [limit] : []), ...(said?.fields ?? [])], meta: said?.meta };
+      return {
+        fields: [...(note ? [note] : []), ...(limit ? [limit] : []), ...(said?.fields ?? [])],
+        meta: said?.meta,
+        summary: summaries ? formFieldSummary(def, item, choicesFrom(item)) : undefined
+      };
     };
   };
   // Buttons whose link this placement cannot set (it comes from the design or a component inside it).
@@ -1238,14 +1252,25 @@ export function InstanceInspector({
                           ? itemActionHiddenFields(def, key)
                           : undefined
                     }
+                    lastFields={formQuestions(key) ? FORM_DELIVERY_FIELDS : undefined}
                     itemField={
-                      key === 'fields' && takesChoiceSources(def) && (!Object.hasOwn(node.props, key) || Array.isArray(node.props[key]))
-                        ? (it, field, editor) =>
-                            field === 'options' && CHOICE_SOURCE_TYPES.includes(it.type as string) ? (
-                              <FormChoiceSource state={state} owner={owner} node={node} item={it} manual={editor} readOnly={readOnly} />
+                      formQuestions(key)
+                        ? (it, field, editor) => {
+                            if (field !== 'options') return editor;
+                            // A question's answers are marked as the visitor sees them: a radio, a checkbox, a dropdown's order.
+                            const marked = (
+                              <div className="form-choices" data-choice-marker={String(it.type ?? '')}>
+                                {editor}
+                              </div>
+                            );
+                            return takesChoiceSources(def) &&
+                              (!Object.hasOwn(node.props, key) || Array.isArray(node.props[key])) &&
+                              CHOICE_SOURCE_TYPES.includes(it.type as string) ? (
+                              <FormChoiceSource state={state} owner={owner} node={node} item={it} manual={marked} readOnly={readOnly} />
                             ) : (
-                              editor
-                            )
+                              marked
+                            );
+                          }
                         : undefined
                     }
                     sameTab={key === 'redirect' && isFormDefinition(def)}

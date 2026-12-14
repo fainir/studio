@@ -3,7 +3,8 @@ import { ArrowUp, ArrowDown, Trash2, Plus } from 'lucide-react';
 import type { ChoiceOption, ChoicesProp } from '@shared/types';
 import { toast, copyTextAction, useStore, markDraft, type PendingEdit } from '../../store';
 import { isImeComposing } from '../../lib/ime';
-import { RequiredMark } from '../../components/ui';
+import { RequiredMark, InfoTip } from '../../components/ui';
+import { Tooltip } from '../../components/Tooltip';
 import { registerUnsent, savesInFlight } from '../../lib/pending';
 import { announcementText } from '../../lib/announce';
 import { MAX_CHOICES as MAX_CHOICE_ROWS } from '@engine/values';
@@ -338,18 +339,21 @@ export function ChoicesEditor({
     <div
       className="field choices-editor"
       role="group"
-      aria-labelledby={labelId}
+      aria-labelledby={`${labelId} ${labelId}-count`}
       aria-describedby={[error ? `${hintId}-error` : '', schema.description ? hintId : ''].filter(Boolean).join(' ') || undefined}
       ref={rootRef}
     >
-      <div className="field-label" id={labelId}>
-        <span className="grow">
+      {/* The group is named by its label and its count; what the answers are for is the same for every question, so it
+          waits behind the info button beside the label and the answers come first. */}
+      <div className="field-head choices-head">
+        <div className="field-label" id={labelId}>
           {shown}
           {schema.required && <RequiredMark />}
-        </span>
+        </div>
+        {schema.description && <InfoTip label={shown}>{schema.description}</InfoTip>}
         <span className="insp-count">
           <span aria-hidden="true">{countText(choices.length, MAX_CHOICE_ROWS)}</span>
-          <span className="sr-only">{`${choices.length} of at most ${MAX_CHOICE_ROWS} choices`}</span>
+          <span className="sr-only" id={`${labelId}-count`}>{`${choices.length} of at most ${MAX_CHOICE_ROWS} choices`}</span>
         </span>
       </div>
       {choices.length > 0 ? (
@@ -384,34 +388,42 @@ export function ChoicesEditor({
                     }
                     onRename={(text, from) => act({ kind: 'rename', id: c.id, label: text, from })}
                   />
-                  <button
-                    type="button"
-                    className="icon-btn sm"
-                    aria-label={`Move ${name} up`}
-                    data-choice-focus={`up-${c.id}`}
-                    disabled={i === 0}
-                    onClick={() => move(c, -1)}
-                  >
-                    <ArrowUp />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn sm"
-                    aria-label={`Move ${name} down`}
-                    data-choice-focus={`down-${c.id}`}
-                    disabled={i === choices.length - 1}
-                    onClick={() => move(c, 1)}
-                  >
-                    <ArrowDown />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn sm list-editor-remove"
-                    aria-label={`Remove ${name}`}
-                    onClick={() => remove(c, i)}
-                  >
-                    <Trash2 />
-                  </button>
+                  {/* Named as a question's own moves are, so the two levels' buttons say the same things. A move's tooltip
+                    opens away from where it goes, so the answer it passes stays in sight; all clear the answer's own row. */}
+                  <Tooltip label="Move choice up" side="bottom" align="end">
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-label={`Move ${name} up`}
+                      data-choice-focus={`up-${c.id}`}
+                      disabled={i === 0}
+                      onClick={() => move(c, -1)}
+                    >
+                      <ArrowUp />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Move choice down" side="top" align="end">
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      aria-label={`Move ${name} down`}
+                      data-choice-focus={`down-${c.id}`}
+                      disabled={i === choices.length - 1}
+                      onClick={() => move(c, 1)}
+                    >
+                      <ArrowDown />
+                    </button>
+                  </Tooltip>
+                  <Tooltip label="Remove choice" side="top" align="end">
+                    <button
+                      type="button"
+                      className="icon-btn sm list-editor-remove"
+                      aria-label={`Remove ${name}`}
+                      onClick={() => remove(c, i)}
+                    >
+                      <Trash2 />
+                    </button>
+                  </Tooltip>
                 </div>
                 {clashAt?.id === c.id && (
                   <div className="field-error" id={`${hintId}-clash`} role="alert">
@@ -480,9 +492,9 @@ export function ChoicesEditor({
         </div>
       )}
       {schema.description && (
-        <div className="field-hint" id={hintId}>
+        <span className="sr-only" id={hintId}>
           {schema.description}
-        </div>
+        </span>
       )}
       <span className="sr-only" role="status">
         {said.text}

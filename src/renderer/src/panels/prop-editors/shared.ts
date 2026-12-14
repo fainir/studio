@@ -35,6 +35,8 @@ export interface ListItemNotes {
   fields: ListItemNote[];
   /** Said on the row under its name, open or closed: that its picture has a focus point of its own (#4094). */
   meta?: string;
+  /** Said on the row under its name while it is closed: what the item is, such as a form question's kind (#5851). */
+  summary?: string;
 }
 
 /**

@@ -13,16 +13,19 @@
     flex-direction: column;
     gap: 6px;
   }
+  /* Its note sits past the reach of the answer's 2px outward focus ring. */
   .choices-row {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
   }
-  /* "Sent as" sits under its label's text, close enough to read as part of that row. */
-  .choices-row > .field-hint {
+  /* "Sent as" sits under its label's text, close enough to read as part of that row; under the row's buttons, it takes
+     the width they leave. */
+  .choices-row > :is(.field-hint, .field-error) {
     margin: 0 0 2px;
-    padding-inline-start: 10px;
+    padding-inline: 10px 0;
     line-height: 1.35;
+    overflow-wrap: anywhere;
   }
   .choices-row-controls,
   .choices-add {
@@ -30,12 +33,85 @@
     align-items: center;
     gap: 4px;
   }
-  /* A long answer wraps rather than clipping; its buttons stay on its first line. */
+  /* A long answer wraps rather than clipping; its buttons stay on its first line, packed close so the answer keeps the
+     width, with Remove set apart (.list-editor-remove). Focus is drawn inside them, as on a list's rows. */
   .choices-row-controls {
     align-items: flex-start;
+    gap: 2px;
+  }
+  .choices-row-controls > .choices-label {
+    margin-inline-end: 4px;
   }
   .choices-row-controls > .icon-btn {
     margin-top: 1px;
+  }
+  .choices-row-controls > .icon-btn:focus-visible {
+    outline-offset: -2px;
+  }
+  /* An answer's actions are always there, quiet at rest, and come up with the answer under the pointer or focus
+     (layout.css .list-item .actions), so the answers read before their buttons. */
+  .choices-row-controls > .icon-btn:not(:disabled) {
+    color: var(--text-3);
+  }
+  .choices-row:is(:hover, :focus-within) > .choices-row-controls > .icon-btn:not(:disabled) {
+    color: var(--text-2);
+  }
+  .choices-row > .choices-row-controls > .icon-btn:not(.list-editor-remove, :disabled):is(:hover, :focus-visible) {
+    color: var(--text);
+  }
+  /* The answers are a list in their own right: their name takes a list's face (.field[data-list]), and its count
+     keeps to the end of the line, past the info button. */
+  .choices-head > .field-label {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .choices-head > .insp-count {
+    margin-inline-start: auto;
+  }
+  /* In a form question, each answer is marked as the visitor sees it (#5851): a radio for a single choice, a box for
+     a multiple choice, its place for a dropdown. Drawn, not a control: the answer's field is what takes the edit. */
+  .form-choices {
+    display: contents;
+  }
+  .form-choices .choices-list {
+    counter-reset: choice;
+  }
+  .form-choices .choices-row {
+    counter-increment: choice;
+  }
+  .form-choices:is([data-choice-marker='choice'], [data-choice-marker='checkboxes'], [data-choice-marker='select'])
+    .choices-row-controls::before {
+    flex: none;
+    box-sizing: border-box;
+    width: 14px;
+    margin-inline-end: 4px;
+  }
+  .form-choices:is([data-choice-marker='choice'], [data-choice-marker='checkboxes']) .choices-row-controls::before {
+    content: '';
+    height: 12px;
+    margin-top: 7px;
+    margin-inline: 1px 5px;
+    width: 12px;
+    border: 1.5px solid var(--text-3);
+  }
+  .form-choices[data-choice-marker='choice'] .choices-row-controls::before {
+    border-radius: 50%;
+  }
+  .form-choices[data-choice-marker='checkboxes'] .choices-row-controls::before {
+    border-radius: 3px;
+  }
+  .form-choices[data-choice-marker='select'] .choices-row-controls::before {
+    content: counter(choice) / '';
+    margin-top: 5px;
+    font-size: 12px;
+    line-height: 16px;
+    text-align: end;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .form-choices:is([data-choice-marker='choice'], [data-choice-marker='checkboxes'], [data-choice-marker='select'])
+    :is(.choices-row > :is(.field-hint, .field-error), .choices-add, .choices-none, .choices-editor > :is(.field-hint, .field-error)) {
+    margin-inline-start: 20px;
   }
   .choices-row-controls > .input,
   .choices-add > .input {
@@ -183,7 +259,8 @@
   }
   /* A list's items are rows, not cards (tokens.css): flat, with a straight rule between them in the gap that touches
      neither row's corners. The open item is one shape, its row and its fields on a quiet fill inside a full hairline
-     ring, so its fields read as its own; the fields keep their 3:1 edges. */
+     ring, so its fields read as its own; the fields keep their 3:1 edges. The rules beside an open row, or a row under
+     the pointer, give way to its shape. */
   .list-editor-item {
     position: relative;
     border-radius: var(--r-sm);
@@ -199,7 +276,9 @@
     pointer-events: none;
   }
   .list-editor-item[data-open]::before,
-  .list-editor-item[data-open] + .list-editor-item::before {
+  .list-editor-item[data-open] + .list-editor-item::before,
+  .list-editor-item:has(> .list-editor-head:hover)::before,
+  .list-editor-item:has(> .list-editor-head:hover) + .list-editor-item::before {
     visibility: hidden;
   }
   .list-editor-item[data-open] {
@@ -282,8 +361,81 @@
     padding: 4px 5px;
     border-radius: var(--r-sm);
   }
-  .list-editor-item > .list-editor-head button.title:hover {
+  /* Under the pointer a closed row takes the hover fill whole, its actions with its name, so it reads as one row; an
+     open row's head is already marked by its own fill, and its title alone takes the hover. */
+  .list-editor-item:not([data-open]) > .list-editor-head {
+    border-radius: var(--r-sm);
+  }
+  .list-editor-item:not([data-open]) > .list-editor-head:hover,
+  .list-editor-item[data-open] > .list-editor-head button.title:hover {
     background: var(--hover);
+  }
+  /* In the Inspector an open row's head stays at the top, under the selection header, while its own settings scroll
+     under it, so what is being edited is always named (#5851). It leaves with its row. Inset by the row's ring, so the
+     ring stays whole beside it. */
+  .insp .list-editor-item[data-open] > .list-editor-head {
+    position: sticky;
+    /* --insp-head-h is the selection header's height plus 32px of room for a focused field's label. */
+    top: calc(var(--insp-head-h, 32px) - 32px);
+    z-index: 1;
+    margin: 1px 1px 0;
+    border-radius: var(--r-sm) var(--r-sm) 0 0;
+    background: var(--panel-2);
+    container-type: scroll-state;
+  }
+  /* While held, the head is square at the top and closes any seam under the selection header, so nothing scrolling
+     under it shows past its corners; a hairline under it marks where its settings go under. */
+  .list-editor-stuck {
+    position: absolute;
+    inset: -4px 0 0;
+    z-index: -1;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .list-editor-stuck::before,
+  .list-editor-stuck::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+  }
+  .list-editor-stuck::before {
+    top: 0;
+    height: calc(var(--r-sm) + 4px);
+    background: var(--panel-2);
+  }
+  .list-editor-stuck::after {
+    bottom: -1px;
+    height: 1px;
+    background: var(--border);
+  }
+  /* Its Label field, just under it, holds the whole wording; the held head names the item in at most three lines, enough
+     for an ordinary question in a narrow Inspector. */
+  .insp .list-editor-item[data-open] > .list-editor-head .list-editor-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+  @container scroll-state(stuck: top) {
+    .list-editor-stuck {
+      opacity: 1;
+    }
+  }
+  /* Keyboard focus in an open row scrolls clear of its held head too, at the height the list editor measures for it. */
+  .insp .list-editor-item[data-open] > .list-editor-body :is(input, select, textarea, button) {
+    scroll-margin-top: calc(var(--insp-head-h, 150px) + var(--list-head-h, 68px));
+  }
+  /* What an item is delivered with comes after what a reader sees, under a rule (a form question's field name). */
+  .list-editor-last {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  /* A form question's answers close their part of its settings: what follows (Required, Hint) is about the question. */
+  .list-editor-body .form-choices > .choices-editor,
+  .list-editor-body .form-choices .choices-editor {
+    padding-top: 4px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
   }
   /* Chevron and thumbnail sit on the title's first line, on whole pixels, however many lines the title takes. */
   .list-editor-item > .list-editor-head button.title > svg:not(.disclosure-mark) {
@@ -354,17 +506,59 @@
   .icon-btn.list-editor-remove {
     margin-inline-start: 4px;
   }
-  .icon-btn.list-editor-remove:hover:not(:disabled):not([aria-disabled='true']) {
+  .icon-btn.list-editor-remove:is(:hover, :focus-visible):not(:disabled):not([aria-disabled='true']) {
     background: var(--red-soft);
     color: var(--red-ink);
   }
-  /* The row's live actions keep the icon button's own --text-2 ink, so an unavailable move (the house's drawn face)
-     reads as off beside them rather than as the one marked control in a row of faint ones. */
-  .list-editor-item > .list-editor-head > .icon-btn:not(.list-editor-remove):hover:not(:disabled, [aria-disabled='true']) {
+  /* A row's actions are always there, quiet at rest, and come up with the row under the pointer or focus in its head
+     (layout.css .list-item .actions), so a list reads as its names rather than a column of buttons (#5851). An open
+     row's stay quiet too, so they never outrank the actions of what it holds (a question's answers). An unavailable
+     move keeps the drawn --disabled-ink. A button under keyboard focus takes the face it takes under the pointer. */
+  .list-editor-item > .list-editor-head > .icon-btn:not(:disabled, [aria-disabled='true']) {
+    color: var(--text-3);
+  }
+  .list-editor-item > .list-editor-head:is(:hover, :focus-within) > .icon-btn:not(:disabled, [aria-disabled='true']) {
+    color: var(--text-2);
+  }
+  .list-editor-item
+    > .list-editor-head
+    > .icon-btn:not(.list-editor-remove):is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
     color: var(--text);
   }
-  .list-editor-item > .list-editor-head > .icon-btn.list-editor-remove:hover:not(:disabled, [aria-disabled='true']) {
+  .list-editor-item > .list-editor-head > .icon-btn.list-editor-remove:is(:hover, :focus-visible):not(:disabled, [aria-disabled='true']) {
     color: var(--red-ink);
+  }
+  /* A closed row that says what it is (a form question's kind) runs that line under its actions too, so it reads in one
+     or two lines rather than four: the title spans the row beneath the buttons, and its name alone keeps their room. */
+  .list-editor-item > .list-editor-head[data-wide] {
+    --list-acts-w: calc(var(--list-acts, 1) * 30px + 4px);
+    position: relative;
+  }
+  .list-editor-item > .list-editor-head[data-wide] > button.title {
+    margin-inline-end: calc(-1 * var(--list-acts-w));
+  }
+  .list-editor-item > .list-editor-head[data-wide] > .icon-btn {
+    position: relative;
+  }
+  /* The gaps between the buttons stay inert, as they are on an open row: a near miss never opens the row. Drawn first,
+     under the buttons and over the title. */
+  .list-editor-item > .list-editor-head[data-wide]::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    inset-inline-end: 4px;
+    width: calc(var(--list-acts-w) - 6px);
+    height: 24px;
+  }
+  .list-editor-head[data-wide] .list-editor-text {
+    flex: 1;
+  }
+  /* The buttons' room is on the Inspector's end, whichever way the name itself runs (it is dir="auto"). */
+  .list-editor-head[data-wide]:dir(ltr) .list-editor-name {
+    padding-right: var(--list-acts-w); /* physical: the head's end, not the name's */
+  }
+  .list-editor-head[data-wide]:dir(rtl) .list-editor-name {
+    padding-left: var(--list-acts-w); /* physical: the head's end, not the name's */
   }
   /* A row that can be dragged says so under the pointer; the title still opens it on a click. */
   .list-editor-head[draggable='true'],
