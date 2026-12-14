@@ -4441,10 +4441,11 @@ function ThemedSiteStyles() {
         </div>
         {/* Who every tab's changes reach, under the column's head and above the tabs, so it stays in view whichever tab
             shows and however far it scrolls. Site-wide is this panel's ordinary scope, so it is a quiet line with the site
-            scope's hue on its icon only (as the Inspector's ordinary scope is), not a tinted box. */}
+            scope's hue on its icon only (as the Inspector's ordinary scope is), not a tinted box. It names the screen sizes
+            too, since the preview beside it may show only one (#5909). */}
         <p className="ss-scope">
           <Globe aria-hidden="true" />
-          <span>Site-wide: pages use these unless they set their own</span>
+          <span>Site-wide, at every screen size: pages use these unless they set their own</span>
         </p>
         {/* Under the column's head, which names the panel (Editor.tsx): the tabs, in a strip above the panels, so they stay
             in view, their divider spans the column and each panel's scrollbar starts below them. Each label carries its

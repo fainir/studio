@@ -240,6 +240,34 @@ describe.skipIf(!browserInstalled)('the canvas’s side of Compare sizes (#5380)
     await expect.poll(() => get('canvasReducedMotion')).toBe(!before.motion);
   });
 
+  it('says above the page that Site styles change every size, and which size is styled alone without them (#5909)', async () => {
+    await send(frame, 'ready', { path: home(), title: 'Home' });
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+    const label = page.locator('.frame-width-label:not(.measure)');
+    const says = (text: string) => expect.poll(async () => (await label.textContent())?.trim()).toBe(text);
+    for (const [viewport, styleScope, words] of [
+      [390, 'phone', 'Styling phones only'],
+      [834, 'tablet', 'Styling tablets only'],
+      [1920, 'wide', 'Styling wide screens only']
+    ] as const) {
+      await set({ viewport, styleScope, dockOpen: false, rightTab: 'inspect' });
+      await says(words);
+      await set({ dockOpen: true, rightTab: 'styles' });
+      await says('Site styles change every size');
+      // The Inspector says the size itself, and still styles the one chosen before.
+      await set({ rightTab: 'inspect' });
+      await says('');
+      expect(await get('styleScope')).toBe(styleScope);
+      await set({ dockOpen: false });
+      await says(words);
+    }
+    // All sizes on a phone's preview says it too; the desktop, where a page is designed, needs no label.
+    await set({ viewport: 390, styleScope: 'base', dockOpen: true, rightTab: 'styles' });
+    await says('Site styles change every size');
+    await set({ viewport: 1280 });
+    await says('');
+  });
+
   /** The home page's hero, as a reference and as the page names it. */
   const hero = (): { ref: ElementRef; desc: ReturnType<typeof descOf> } => {
     const nodeId = state.pages[state.site.homePageId].rootIds[0];
