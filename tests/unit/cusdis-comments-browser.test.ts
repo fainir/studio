@@ -268,7 +268,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
     await shows('one');
     expect(await tab.evaluate('window.broken')).toBeUndefined();
     // Cusdis is told both whole, as the entry has them.
-    const told = await root().evaluate(() => (window as unknown as { __DATA__: Record<string, string> }).__DATA__);
+    const told = await root().evaluate<Record<string, string>>('window.__DATA__');
     expect(told).toEqual(await thread());
     expect(told).toMatchObject({ pageTitle: title, pageUrl: url });
   });
@@ -319,11 +319,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
     await open('asks');
     const answer = (value: string) =>
       tab.evaluate(
-        ([attr, event, v]) => {
-          document.documentElement.setAttribute(attr, v);
-          document.dispatchEvent(new CustomEvent(event));
-        },
-        [CONSENT_PURPOSE_ATTRS.analytics, CONSENT_CHOICE_EVENT, value]
+        `document.documentElement.setAttribute('${CONSENT_PURPOSE_ATTRS.analytics}', '${value}'); document.dispatchEvent(new CustomEvent('${CONSENT_CHOICE_EVENT}'))`
       );
     await go(entry('one', { clickToLoad: true }));
     await expect.poll(() => tab.getByRole('button', { name: words.consentSettings }).isVisible()).toBe(true);
