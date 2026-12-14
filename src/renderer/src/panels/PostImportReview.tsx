@@ -83,7 +83,8 @@ const LIST_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number][
   number: 'List of numbers',
   boolean: 'List of yes or no',
   date: 'List of dates',
-  link: 'List of links'
+  link: 'List of links',
+  enum: 'List of choices'
 };
 /** What a value of each kind of custom field is, as the review says a field is one (#6144). */
 const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
