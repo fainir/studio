@@ -770,7 +770,9 @@ const BARE_ADDRESS =
   /^(?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+(\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+)(?::\d+)?(?:[/?#]\S*)?$/iu;
 /** Endings that name a file far more often than a web address, the few that are also domains included. */
 const FILE_ENDINGS = new Set(
-  'html htm php asp aspx jsp pdf doc docx xls xlsx ppt pptx csv txt json xml jpg jpeg png gif webp avif svg mp3 mp4 mov zip md'.split(' ')
+  'html htm php asp aspx jsp pdf doc docx xls xlsx ppt pptx csv txt json xml jpg jpeg png gif webp avif svg mp3 mp4 mov zip md css js gz rar'.split(
+    ' '
+  )
 );
 
 /** Whether a link cell reads as a web address written without its https:// ("example.org"), not as a file's name. */
@@ -1371,7 +1373,8 @@ export function planRecordImport(
         // A web address without its https:// is the one slip with a plain fix (#5725), and no address the import makes:
         // said at once, at its column, with the address to write, when that one can be used.
         const address = schema.type === 'link' && typeof given === 'string' && isBareAddress(given) ? given : undefined;
-        if (address && usable(state, schema, `https://${address}`)) {
+        // The field takes a port no browser can open: the address suggested has to be one.
+        if (address && URL.canParse(`https://${address}`) && usable(state, schema, `https://${address}`)) {
           const long = address.length > 60;
           return void problem(
             column,

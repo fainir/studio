@@ -710,7 +710,14 @@ describe('planning an import into a structured collection', () => {
     expect(p.problemColumn[p.problems[0]]).toBe(1);
 
     // With its path, query and section, and a host in another script.
-    for (const address of ['www.example.org/courses?term=2#fees', 'bücher.example/kurse'])
+    for (const address of [
+      'www.example.org/courses?term=2#fees',
+      'bücher.example/kurse',
+      'example.org:8443',
+      'example.org?term=2',
+      'example.org#fees',
+      'example.xn--p1ai'
+    ])
       expect(
         plan(courses(), [
           ['title', 'site'],
@@ -727,8 +734,9 @@ describe('planning an import into a structured collection', () => {
   });
 
   it('keeps the detailed refusal for a link that is not a web address missing its https:// (#5725)', () => {
-    // A file's name, a number, plain words, and an address https:// alone would not mend.
-    for (const value of ['nowhere', 'about.html', 'brochure.PDF', '1.5', 'our website', 'example.org/<id>']) {
+    // A file's name, a number, plain words, and addresses https:// alone would not mend.
+    const values = ['nowhere', 'about.html', 'brochure.PDF', 'archive.tar.gz', 'styles.css?v=2', '1.5', 'our website'];
+    for (const value of [...values, 'example.org/<id>', 'example.org:65536']) {
       const p = plan(courses(), [
         ['title', 'site'],
         ['A', value]
