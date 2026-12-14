@@ -112,6 +112,7 @@ import {
   customFieldSchema,
   customFieldValue,
   offerNote,
+  sourceNote,
   fieldConversion,
   LIST_CELL,
   mergedOptions,
