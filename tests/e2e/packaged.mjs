@@ -2,7 +2,7 @@
 // images' responsive copies in its media worker, and serves the preview with the packaged-only frame policy. It carries
 // its own licence and the generated third-party notices, which Help > Third-Party Notices opens (#823), and its bundled
 // Git writes and reads a versions repository from its own worker (#1152), and its task threads load their tasks from
-// inside app.asar (#4276). On macOS its bundle also declares no camera, microphone, audio capture or Bluetooth use. It
+// inside app.asar (#4276), and it reads the Help its build compiled from inside app.asar too (#5789). On macOS its bundle also declares no camera, microphone, audio capture or Bluetooth use. It
 // carries no theme (#2336, #5017): a clean install has none, and installs Foundation's published release, signed with
 // the production release key, from a theme file, with no request to the theme catalogue. It ships with its Electron fuses flipped and its app.asar hash
 // embedded, and starts that way (#3871); the rest drives a copy with Node's inspector allowed, which Playwright attaches
@@ -15,6 +15,7 @@
 import assert from 'node:assert/strict';
 import { _electron as electron } from 'playwright';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -450,6 +451,47 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     readFileSync(join(gitProject, '.siteorigin', 'versions.git', 'refs', 'heads', 'siteorigin-versions'), 'utf8'),
     `${bundledGit.commit}\n`,
     'the branch is on the disk'
+  );
+
+  // Studio Help (#5789): the build's Help is data inside app.asar, read there by the app itself: a manifest for this
+  // version naming each part by its SHA-256 and size, those parts, the seed articles among them, and the very files
+  // this checkout's build wrote.
+  const help = await app.evaluate(({ app: electronApp }) => {
+    const { readFileSync } = process.getBuiltinModule('node:fs');
+    const { join } = process.getBuiltinModule('node:path');
+    const dir = join(electronApp.getAppPath(), 'out', 'main', 'help');
+    const manifest = readFileSync(join(dir, 'manifest.json'), 'utf8');
+    const files = Object.values(JSON.parse(manifest).files).map((f) => f.file);
+    return {
+      version: electronApp.getVersion(),
+      manifest,
+      parts: Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), 'utf8')]))
+    };
+  });
+  // Read from the archive, never unpacked beside it, where Electron would quietly redirect the same paths.
+  assert.ok(!existsSync(join(resources, 'app.asar.unpacked', 'out', 'main', 'help')), 'the Help is not unpacked from app.asar');
+  const helpManifest = JSON.parse(help.manifest);
+  assert.equal(helpManifest.appVersion, help.version, 'the packaged Help was built for this version');
+  assert.deepEqual(Object.keys(help.parts).sort(), ['catalogue.json', 'content.json', 'index.json'], 'the manifest names each Help part');
+  for (const { file, sha256, bytes } of Object.values(helpManifest.files)) {
+    const text = help.parts[file];
+    assert.equal(createHash('sha256').update(text, 'utf8').digest('hex'), sha256, `the packaged ${file} is the one its manifest names`);
+    assert.equal(Buffer.byteLength(text, 'utf8'), bytes, `the packaged ${file} has the size its manifest names`);
+  }
+  const helpRefs = JSON.parse(help.parts['catalogue.json']).sections.map((s) => s.ref);
+  for (const ref of ['importing.wordpress#existing-project', 'history.versions'])
+    assert.ok(helpRefs.includes(ref), `the packaged Help has ${ref}`);
+  assert.equal(
+    help.manifest,
+    readFileSync(join('out', 'main', 'help', 'manifest.json'), 'utf8'),
+    'the archive carries the Help this checkout built'
+  );
+  console.log(
+    'help',
+    `${helpManifest.sections} sections`,
+    Object.values(helpManifest.files)
+      .map((f) => `${f.file} ${f.bytes} B`)
+      .join(', ')
   );
 
   // The main process's task threads (#4276): the thread's script, from inside the packaged app, starts with the options

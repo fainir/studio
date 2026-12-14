@@ -1,0 +1,56 @@
+/**
+ * Where the installed Studio Help is, and opening it (#5789). The main build writes it into `out/main/help/`
+ * (scripts/help-build.ts), which is inside the app's own folder in every kind of run: the checkout in development and
+ * `app.asar` once packaged, where Electron's `fs` reads it in the main process, its worker threads and utility
+ * processes alike. So one place serves every run, and a worker is handed the folder rather than finding its own.
+ *
+ * Nothing here runs at startup or loads search: opening reads files only when asked, the content alone for a reader,
+ * and checks each against the manifest (src/shared/help-docs/package.ts).
+ */
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  openHelpManifest,
+  openHelpPackage,
+  openHelpPart,
+  type HelpManifest,
+  type HelpOpened,
+  type HelpPackageReader
+} from '@shared/help-docs/package';
+import type { HelpBundle, HelpContent } from '@shared/help-docs/types';
+
+/** The Help folder of the app whose folder is `appPath` (`app.getAppPath()`). */
+export function helpResourceDir(appPath: string): string {
+  return join(appPath, 'out', 'main', 'help');
+}
+
+/** Reads the files of the Help folder `dir`; a file that isn't there reads as null. */
+export function helpFileReader(dir: string): HelpPackageReader {
+  return async (file) => {
+    try {
+      return await readFile(join(dir, file), 'utf8');
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+      throw err;
+    }
+  };
+}
+
+/** The manifest and the content of the Help in `dir`: all a reader needs, with no catalogue or keyword index read. */
+export async function openHelpContent(
+  dir: string,
+  appVersion: string
+): Promise<HelpOpened<{ manifest: HelpManifest; content: HelpContent }>> {
+  const read = helpFileReader(dir);
+  const manifest = await openHelpManifest(read, appVersion);
+  if (manifest.status !== 'ok') return manifest;
+  const content = await openHelpPart(manifest.value, 'content', read);
+  if (content.status !== 'ok') return content;
+  return { status: 'ok', value: { manifest: manifest.value, content: content.value } };
+}
+
+/** The whole Help in `dir`, keyword index included, for search. */
+export function openHelp(dir: string, appVersion: string): Promise<HelpOpened<{ manifest: HelpManifest; bundle: HelpBundle }>> {
+  return openHelpPackage(helpFileReader(dir), appVersion);
+}

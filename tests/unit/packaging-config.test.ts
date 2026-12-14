@@ -99,6 +99,54 @@ describe('the theme packs the installers carry', () => {
   });
 });
 
+// Studio Help (#5789): the main build writes it into out/main/help/ (scripts/help-build.ts), and the archive carries it
+// as data with the rest of out/. The Markdown it is built from, the writers' guide and template stay out of the app.
+describe('the Help the installers carry', () => {
+  const HELP = ['manifest.json', 'catalogue.json', 'content.json', 'index.json'].map((f) => `out/main/help/${f}`);
+  // As electron-builder reads its patterns: a pattern that names a folder covers everything in it, and a later `!`
+  // pattern takes out what an earlier one put in.
+  const matches = (path: string, pattern: string) => {
+    const p = posix.normalize(pattern).replace(/\/+$/, '');
+    return posix.matchesGlob(path, p) || posix.matchesGlob(path, `${p}/**`);
+  };
+  const included = (path: string, patterns: string[]) => {
+    let kept = false;
+    for (const p of patterns) if (matches(path, p.startsWith('!') ? p.slice(1) : p)) kept = !p.startsWith('!');
+    return kept;
+  };
+  const platforms = [config.mac, config.win, config.linux];
+  const filesFor = (platform: { files?: string[] }) => [...config.files, ...(platform.files ?? [])];
+
+  it('reads patterns the way electron-builder does, folders included', () => {
+    expect(included('documentation/en/a.md', ['documentation'])).toBe(true);
+    expect(included('documentation/en/a.md', ['./documentation/'])).toBe(true);
+    expect(included('out/main/help/index.json', ['out/**', '!out/main', 'out/main/help/*.json'])).toBe(true);
+    expect(included('out/main/help/index.json', ['out/**', '!out/main/help'])).toBe(false);
+    expect(included('out/main/help/index.json', ['out/**', '!**/*.map'])).toBe(true);
+  });
+
+  it('packs every Help file into the archive, on every platform', () => {
+    for (const platform of platforms) for (const file of HELP) expect(included(file, filesFor(platform)), file).toBe(true);
+  });
+
+  it('reads it from inside the archive, never unpacked beside it', () => {
+    const unpacked = [config, ...platforms].flatMap((c) => (c as unknown as { asarUnpack?: string[] }).asarUnpack ?? []);
+    for (const file of HELP)
+      expect(
+        unpacked.filter((p) => matches(file, p)),
+        file
+      ).toEqual([]);
+  });
+
+  it('carries none of the Help source, on any platform', () => {
+    for (const platform of platforms)
+      for (const file of ['documentation/en/importing/wordpress.md', 'documentation/AUTHORING.md', 'documentation/_template.md'])
+        expect(included(file, filesFor(platform)), file).toBe(false);
+    const copied = [config, ...platforms].flatMap((c) => c.extraResources ?? []).map((r) => posix.normalize(r.from));
+    for (const from of copied) expect(from).not.toMatch(/^(documentation|\.)(\/|$)/);
+  });
+});
+
 // The release workflows publish what electron-builder writes, and the update feed lists it (docs/releasing.md).
 describe('the installers the release feed lists', () => {
   it('builds an update zip beside the macOS DMG, which Squirrel.Mac installs updates from', () => {
