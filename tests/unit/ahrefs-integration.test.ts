@@ -56,6 +56,7 @@ describe('Ahrefs Web Analytics', () => {
       [{ dataKey: OTHER }, /An Ahrefs data key is/],
       [{ dataKey: `<!-- ${TAG} -->` }, /An Ahrefs data key is/],
       [{ dataKey: TAG.replace(KEY, `AnOldProjectsKey000000 ${KEY}`) }, /An Ahrefs data key is/],
+      [{ dataKey: TAG.replace(`"${KEY}"`, `AnOldProjectsKey000000"${KEY}"`) }, /An Ahrefs data key is/],
       // Which of two keys, or of two scripts, is meant is the author's to say; another service's is none of Ahrefs'.
       [{ dataKey: `${OTHER}\n${TAG}` }, /An Ahrefs data key is/],
       [{ dataKey: `${OTHER}\n${TAG.replace(/ data-key="[^"]*"/, '')}` }, /An Ahrefs data key is/],

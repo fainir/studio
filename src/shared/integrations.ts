@@ -500,7 +500,7 @@ const AHREFS_KEY = /^[A-Za-z0-9+/_-]{16,64}={0,2}$/;
 /** What an author may paste for the data key, each the whole of the paste: its attribute alone, or Ahrefs' script tag. */
 const AHREFS_PASTES = [
   /^data-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i,
-  /^<script(?=[^>]*\ssrc\s*=\s*["']?\s*(?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js)[^>]*\sdata-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))[^>]*>\s*(?:<\/script\s*>)?$/i
+  /^<script(?=[^>]*\ssrc\s*=\s*["']?\s*(?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js)[^>]*\sdata-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))(?=[\s/>])[^>]*>\s*(?:<\/script\s*>)?$/i
 ];
 /**
  * What is typed for Ahrefs' data key, as kept: the key alone, also out of what AHREFS_PASTES takes, leaving out what is
@@ -1637,7 +1637,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       {
         key: 'dataKey',
         label: 'Data key',
-        info: 'The data-key in the Web Analytics snippet, in your Ahrefs project’s settings. You can paste the whole snippet here.',
+        info: 'The data-key in the Web Analytics snippet, in your Ahrefs project’s settings. You can paste the whole <script> tag here.',
         placeholder: 'AbCdEf0123456789+GhIjK',
         max: AHREFS_PASTE_MAX,
         missing: 'Enter the data key from the Web Analytics snippet in your Ahrefs project’s settings.',
