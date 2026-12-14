@@ -285,6 +285,31 @@ describe('reading a folder of Markdown posts', () => {
     ]);
   });
 
+  it("keeps a post Hugo's build options never render out of the published set, and a list-only one in it (#5705)", async () => {
+    const posts: Record<string, string> = {
+      'regular.md': '---\ntitle: Regular\ndate: 2024-03-01\n---\nText.',
+      'yaml.md': '---\ntitle: Yaml never\ndate: 2024-03-01\nbuild:\n  render: never\n  list: never\n---\nMARKER-NORENDER',
+      'yaml-alias.md': '---\ntitle: Yaml alias\ndate: 2024-03-01\n_build:\n  render: "never"\n---\nText.',
+      'yaml-inline.md': '---\ntitle: Yaml inline\ndate: 2024-03-01\nbuild: { render: never }\n---\nText.',
+      'yaml-false.md': '---\ntitle: Yaml false\ndate: 2024-03-01\nbuild:\n  render: false\n---\nText.',
+      'list-only.md': '---\ntitle: List only\ndate: 2024-03-01\nbuild:\n  render: always\n  list: never\n---\nText.',
+      'list-alone.md': '---\ntitle: List alone\ndate: 2024-03-01\nbuild:\n  list: never\n---\nText.',
+      'toml-table.md': '+++\ntitle = "Toml table"\ndate = 2024-03-01\n[build]\nrender = "never"\nlist = "never"\n+++\nText.',
+      'toml-dotted.md': '+++\ntitle = "Toml dotted"\ndate = 2024-03-01\nbuild.render = "never"\n+++\nText.',
+      'toml-inline.md': '+++\ntitle = "Toml inline"\ndate = 2024-03-01\nbuild = { render = "never", list = "never" }\n+++\nText.',
+      'toml-link.md': '+++\ntitle = "Toml link"\ndate = 2024-03-01\n[build]\nrender = "link"\n+++\nText.',
+      'json.md': '{"title": "Json never", "date": "2024-03-01", "build": {"render": "never", "list": "never"}}\nText.'
+    };
+    const source = await readMarkdownFolder(mdFolder(posts), {});
+    const by = Object.fromEntries(source.posts.map((p) => [p.title, p]));
+    for (const t of ['Yaml never', 'Yaml alias', 'Yaml inline', 'Yaml false', 'Toml table', 'Toml dotted', 'Toml inline', 'Json never']) {
+      expect([t, by[t].draft]).toEqual([t, true]);
+      expect(by[t].draftReason).toBe('its build setting says Hugo never renders it (render: never)');
+      expect(by[t].notes.join(' ')).not.toContain('Left out its frontmatter');
+    }
+    for (const t of ['Regular', 'List only', 'List alone', 'Toml link']) expect([t, by[t].draft]).toEqual([t, false]);
+  });
+
   it("reads the dates Astro's blog starter writes, and other dates written in words, as the day they name (#3655)", async () => {
     const posts: Record<string, string> = {
       'a.md': "---\ntitle: First\npubDate: 'Jul 08 2022'\nupdatedDate: 'Jul 15 2022'\n---\nText.",

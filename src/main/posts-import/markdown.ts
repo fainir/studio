@@ -25,6 +25,8 @@ export interface Frontmatter {
   script?: string[];
   /** Settings passed over without a word said of them: nested ones and TOML's tables, each by its own name. */
   skipped?: string[];
+  /** Hugo's build options (`build` or `_build`) when the settings give a `render` value: `never`, `always` or `link`. */
+  buildRender?: string;
   body: string;
 }
 
@@ -376,8 +378,14 @@ function readJson(json: string, body: string): Frontmatter {
   const problems: string[] = [];
   const unreadable = new Set<string>();
   const skipped = new Set<string>();
+  let buildRender: string | undefined;
   for (const [name, v] of Object.entries(parsed)) {
     const key = name.toLowerCase();
+    if ((key === 'build' || key === '_build') && v && typeof v === 'object' && !Array.isArray(v)) {
+      const r = Object.entries(v).find(([k]) => k.toLowerCase() === 'render')?.[1];
+      if (typeof r === 'string' || typeof r === 'boolean') buildRender ??= renderWord(r);
+      if (buildRender) continue;
+    }
     if (Object.hasOwn(data, key) || unreadable.has(key)) {
       problems.push(`${key} is given twice`);
       unreadable.add(key);
@@ -389,7 +397,14 @@ function readJson(json: string, body: string): Frontmatter {
     else if (v !== null) (unreadable.add(key), skipped.add(key));
   }
   for (const key of unreadable) delete data[key];
-  return { data, problems, unreadable: [...unreadable], ...(skipped.size ? { skipped: [...skipped] } : {}), body };
+  return {
+    data,
+    problems,
+    unreadable: [...unreadable],
+    ...(skipped.size ? { skipped: [...skipped] } : {}),
+    ...(buildRender ? { buildRender } : {}),
+    body
+  };
 }
 
 /** An Acorn syntax node, as far as reading settings needs one. */
@@ -668,6 +683,69 @@ function readJs(src: string, body: string): Frontmatter {
   };
 }
 
+/** Hugo's `render` build option as one of its words: `false` is `never` and `true` is `always`. */
+function renderWord(v: string | boolean | null): string | undefined {
+  if (v === null) return undefined;
+  if (typeof v === 'boolean') return v ? 'always' : 'never';
+  return v.trim().toLowerCase() || undefined;
+}
+
+/** The `render` of an inline table or object (`{ render: never, list: never }`), as written. */
+function inlineRender(text: string, sep: ':' | '='): string | undefined {
+  const m = new RegExp(`(?:^|[{,\\s])["']?render["']?\\s*${sep}\\s*("[^"]*"|'[^']*'|[^,}\\s#]+)`, 'i').exec(text);
+  return m ? renderWord(scalar(m[1])) : undefined;
+}
+
+/**
+ * Hugo's `build` options in YAML or TOML settings: `render: never` keeps a page out of the site. Read on its own, as the
+ * settings readers pass nested settings over. The first `render` given wins.
+ */
+function buildRenderOf(lines: string[], toml: boolean): string | undefined {
+  const margin = toml ? 0 : lines.reduce((m, l) => (l.trim() && !/^\s*#/.test(l) ? Math.min(m, /^ */.exec(l)![0].length) : m), 1000);
+  let inBuild = false;
+  let table = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = toml ? lines[i].trim() : lines[i].slice(margin);
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+    if (toml) {
+      const head = /^\[\s*(["']?)(build|_build)\1\s*\]/i.exec(line);
+      if (line.startsWith('[')) {
+        inBuild = !!head;
+        table = true;
+        continue;
+      }
+      if (inBuild) {
+        const r = /^render\s*=\s*(.*)$/i.exec(line);
+        if (r) return renderWord(scalar(r[1]));
+        continue;
+      }
+      if (table) continue;
+      const dotted = /^(?:build|_build)\s*\.\s*render\s*=\s*(.*)$/i.exec(line);
+      if (dotted) return renderWord(scalar(dotted[1]));
+      const inline = /^(?:build|_build)\s*=\s*(\{.*)$/i.exec(line);
+      if (inline) {
+        const r = inlineRender(inline[1], '=');
+        if (r) return r;
+      }
+      continue;
+    }
+    if (/^\s/.test(line)) {
+      if (inBuild) {
+        const r = /^\s+["']?render["']?\s*:\s*(.*)$/i.exec(line);
+        if (r) return renderWord(scalar(r[1]));
+      }
+      continue;
+    }
+    const head = /^["']?(build|_build)["']?\s*:\s*(.*)$/i.exec(line.replace(/\s+$/, ''));
+    inBuild = !!head && !head[2].trim().replace(/^#.*/, '');
+    if (head && head[2].trim().startsWith('{')) {
+      const r = inlineRender(head[2], ':');
+      if (r) return r;
+    }
+  }
+  return undefined;
+}
+
 /** A Markdown file's frontmatter, read, and its body. A file without frontmatter is all body. */
 export function readFrontmatter(text: string): Frontmatter {
   const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, '\n');
@@ -698,5 +776,12 @@ export function readFrontmatter(text: string): Frontmatter {
   }
   if (named || (mark === '---' && /^\s*\{[\s\S]*\}\s*$/.test(settings))) return readJson(settings, lines.slice(end + 1).join('\n'));
   const read = mark === '---' ? readYaml : readToml;
-  return { ...read(lines.slice(0, end), 2), body: lines.slice(end + 1).join('\n') };
+  const got = read(lines.slice(0, end), 2);
+  const buildRender = buildRenderOf(lines.slice(0, end), mark !== '---');
+  // Read for what it says, so it is neither passed over nor left unread.
+  if (buildRender) {
+    got.unreadable = got.unreadable.filter((k) => k !== 'build' && k !== '_build');
+    got.skipped = got.skipped?.filter((k) => k !== 'build' && k !== '_build');
+  }
+  return { ...got, ...(buildRender ? { buildRender } : {}), body: lines.slice(end + 1).join('\n') };
 }

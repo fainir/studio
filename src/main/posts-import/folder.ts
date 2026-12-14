@@ -496,6 +496,7 @@ const READ_KEYS = new Set<string>([
   ...DATE_KEYS,
   ...UPDATED_KEYS,
   ...PUBLISH_KEYS,
+  ...['build', '_build'],
   ...ADDRESS_KEYS,
   ...REDIRECT_KEYS,
   ...PICTURE_KEYS,
@@ -804,7 +805,7 @@ export async function readMarkdownFolder(
     const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable, fm.script);
     let { draft, reason }: { draft: boolean; reason?: string } = unread
       ? { draft: true, reason: 'its text could not be read' }
-      : draftOf(fm.data, fm.unreadable, fm.script);
+      : draftOf(fm.data, fm.unreadable, fm.script, fm.buildRender);
     // A date its JavaScript works out may be any day, one still to come among them: no other date answers for it, and
     // it is what the review names. `published` is a draft setting first.
     const scriptDate = fm.script?.find((k) => k !== 'published' && (DATE_KEYS as readonly string[]).includes(k));
@@ -896,10 +897,15 @@ function scheduleOf(
 }
 
 /**
- * Whether a post is a draft: `draft: true` (Hugo, Eleventy, Astro) or `published: false` (Jekyll). A post saying
+ * Whether a post is a draft: `draft: true` (Hugo, Eleventy, Astro), `published: false` (Jekyll) or Hugo's `render: never`. A post saying
  * neither is published, as every generator publishes it; one whose draft setting can't be read stays a draft.
  */
-function draftOf(data: Record<string, FrontValue>, unreadable: string[], script?: string[]): { draft: boolean; reason?: string } {
+function draftOf(
+  data: Record<string, FrontValue>,
+  unreadable: string[],
+  script?: string[],
+  buildRender?: string
+): { draft: boolean; reason?: string } {
   const d = data.draft;
   const p = data.published;
   const key = unreadable.includes('draft') ? 'draft' : 'published';
@@ -913,6 +919,8 @@ function draftOf(data: Record<string, FrontValue>, unreadable: string[], script?
   if (typeof p === 'string' && looksDated(p.trim()) && !day(p))
     return { draft: true, reason: `its published “${p.trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
   if (p !== undefined && typeof p !== 'boolean' && !day(p)) return { draft: true, reason: 'its published setting is not true or false' };
+  // Hugo's `build: { render: never }` keeps the page out of the site; hiding it from lists alone (`list: never`) does not.
+  if (buildRender === 'never') return { draft: true, reason: 'its build setting says Hugo never renders it (render: never)' };
   if (d === true) return { draft: true };
   if (p === false) return { draft: true };
   return { draft: false };
