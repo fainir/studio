@@ -1007,7 +1007,6 @@ export function Tabs<T extends string>({
   label,
   idBase,
   className = 'tabs',
-  tabClassName,
   bar,
   focusablePanels = false,
   keepMounted = false,
@@ -1034,9 +1033,6 @@ export function Tabs<T extends string>({
   label: string;
   idBase: string;
   className?: string;
-  /** Each tab's class, where it is not the list's own default (`tab` in `tabs`, else `dock-tab`): for tabs that draw
-   *  something of their own, such as a picture of what they show. */
-  tabClassName?: string;
   /** When set, the tablist sits in an element with this class. */
   bar?: string;
   /**
