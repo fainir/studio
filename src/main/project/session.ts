@@ -41,7 +41,7 @@ import { axesOf, choicesLost } from '@shared/variants';
 import { formatRefusal, isOtherFormat } from '@shared/format';
 import { applyOperations, type Clipboard, walkOperations } from '@pipeline/apply';
 import { frozen } from '@engine/draft';
-import { adoptedRelease, listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
+import { adoptedRelease, keptReleases, listThemes, packsGeneration, themePinProblem } from '@catalogue/index';
 import { lockPin, lockPins, type ReleasePin } from '../packs/kept-releases';
 import { writeAdoptedThemeLock, type ThemeAdoption } from '../packs/missing-theme';
 import { EngineError, instancesOf } from '@engine/tree';
@@ -2910,12 +2910,16 @@ export class ProjectSession extends EventEmitter {
               c.kind === 'code' &&
               c.source === def.source &&
               (def.owner === 'theme' || (importing && JSON.stringify(c.properties) === JSON.stringify(def.properties)));
-            // A development release's code (#3781) is the theme author's, trusted for this launch as the app's own when a
-            // theme places it, never as what a package brings.
+            // The app's own code is a first-party release's (#4981): committed with the app, or installed with SiteOrigin's
+            // signature from a file or the catalogue (#5866), the one loaded or an earlier one kept for a project that
+            // adopted it. A development release's code (#3781) is the theme author's, trusted for this launch as the app's
+            // own when a theme places it, never as what a package brings.
             const shippedAs =
               (def.owner === 'theme' || importing) &&
-              listThemes().flatMap((t) =>
-                t.source !== 'user' && (t.source !== 'dev' || def.owner === 'theme') ? t.components.filter(shipped) : []
+              [...listThemes(), ...keptReleases()].flatMap((t) =>
+                (t.source !== 'user' || t.firstParty === true) && (t.source !== 'dev' || def.owner === 'theme')
+                  ? t.components.filter(shipped)
+                  : []
               );
             if (shippedAs && shippedAs.length) return shippedAs.some((c) => manifestKey(c) === manifestKey(def)) ? passed : axesOnly();
             // Code the AI writes is held to a stricter policy than code a developer writes, and so is an installed pack's

@@ -7,7 +7,7 @@
  */
 import type { FormRoutingPrompt } from '@shared/api';
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState } from '@shared/types';
-import { listThemes } from '@catalogue/index';
+import { keptReleases, listThemes } from '@catalogue/index';
 import {
   FORM_DESTINATIONS,
   FORM_PROVIDERS,
@@ -196,23 +196,27 @@ export function formRoutingReview(error: { code?: string; details?: unknown } | 
 
 /**
  * Whether a design is one the app ships, exactly as it ships it: a theme's own contact form, say, installed with its
- * first placement. Its defaults and code are the app's, not the batch's. An installed pack's are not, nor are a development
- * release's (#3781), whose defaults may send a form's messages somewhere the shipped release does not.
+ * first placement. Its defaults and code are the app's, not the batch's: a first-party release's (#4981), committed with
+ * the app or installed with SiteOrigin's signature, loaded or kept for a project that adopted it (#5866). An unsigned
+ * installed pack's are not, nor are a development release's (#3781), whose defaults may send a form's messages somewhere
+ * the shipped release does not.
  */
 function shipped(def: ComponentDefinition): boolean {
   if (def.owner !== 'theme') return false;
   const props = JSON.stringify(def.properties);
+  // Its variants' defaults too: a design that wraps a form can choose where it sends by the variant it is given.
+  const axes = JSON.stringify(def.variantAxes ?? null);
   const tree = JSON.stringify(def.tree ?? null);
-  return listThemes().some(
+  return [...listThemes(), ...keptReleases()].some(
     (t) =>
-      t.source !== 'user' &&
-      t.source !== 'dev' &&
+      (t.source === 'bundled' || (t.source === 'user' && t.firstParty === true)) &&
       t.components.some(
         (c) =>
           c.id === def.id &&
           c.kind === def.kind &&
           c.source === def.source &&
           JSON.stringify(c.properties) === props &&
+          JSON.stringify(c.variantAxes ?? null) === axes &&
           JSON.stringify(c.tree ?? null) === tree
       )
   );
