@@ -214,14 +214,22 @@ const themeFaces = new Map<string, { alias: string; status: 'loading' | 'ready' 
 let themeAliases = 0;
 
 async function loadThemeFace(key: string, at: string, family: string, release: string) {
-  const data = await api.project.themeFontFace(family, at, release).catch(() => null);
+  const ask = () => api.project.themeFontFace(family, at, release).catch(() => null);
+  let data = await ask();
   const e = themeFaces.get(key);
   if (!e || opening !== at) return;
-  // Main has the site on another theme or release than the one asked for: nothing is kept, and the face is asked for
-  // again when this one is back.
-  if (data === 'moved') {
-    themeFaces.delete(key);
-    return;
+  // Main has the site on another theme or release than the one asked for. While the editor still shows this one it has
+  // only not heard yet, or the site is already back: ask again. Once it shows another, keep nothing, and the face is
+  // asked for anew when this one returns.
+  while (data === 'moved') {
+    const shown = useStore.getState().snapshot?.state;
+    if (!shown || themeReleaseKey(shown) !== release) {
+      themeFaces.delete(key);
+      return;
+    }
+    await new Promise((done) => setTimeout(done, 100));
+    if (themeFaces.get(key) !== e || opening !== at) return;
+    data = await ask();
   }
   if (!data) {
     e.status = 'failed';

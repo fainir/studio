@@ -995,7 +995,8 @@ describe('a theme font’s face for the editor’s samples (#5906)', () => {
     const family = siteTheme(state).fonts[0].family;
     const face = await c.themeFontFace(family.toUpperCase(), key, themeReleaseKey(state));
     expect(face).toMatchObject({ weight: expect.any(String) });
-    expect(await c.themeFontFace(family, key, 'another-theme\n')).toBe('moved');
+    // The same theme on another release.
+    expect(await c.themeFontFace(family, key, `${state.site.themeId}\nanother`)).toBe('moved');
     expect(await c.themeFontFace(family, 'closed', themeReleaseKey(state))).toBeNull();
   });
 });
