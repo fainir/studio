@@ -59,6 +59,11 @@ export interface BackupDeps {
   /** Why a backup should wait (the AI at work, a save that didn't finish), or null. */
   waitReason(s: BackupSession): string | null;
   /**
+   * How many documents the project holds that its folder is missing (#6376): a backup copied from the folder is made
+   * without them, counted with the files it lacks (BackupFile.lacking), so the last backup that has them is kept.
+   */
+  missing?(s: BackupSession): number;
+  /**
    * Copy the project's files into `dest`, as Duplicate project copies it, without holding the project while the files
    * are copied. Throws BackupRaced when the project changed meanwhile.
    */
@@ -496,7 +501,8 @@ export class ProjectBackups {
     for (let attempt = 1; ; attempt++) {
       try {
         await this.ready;
-        return await writeBackup({
+        let missing = 0;
+        const made = await writeBackup({
           folder,
           name: backupName(o.session.state.site.name, new Date()),
           signal,
@@ -504,9 +510,14 @@ export class ProjectBackups {
           beforeWrite,
           capture: async (dest) => {
             if (signal.aborted || !this.deps.isOpen(o.session)) throw new Error(CALLED_OFF);
+            // The documents the project holds that the folder is without, before and after it is copied: one put back
+            // meanwhile may have come too late for the copy.
+            missing = this.deps.missing?.(o.session) ?? 0;
             await this.deps.capture(o.session, dest, signal);
+            missing = Math.max(missing, this.deps.missing?.(o.session) ?? 0);
           }
         });
+        return missing ? { ...made, lacking: (made.lacking ?? 0) + missing } : made;
       } catch (e) {
         if (!(e instanceof BackupRaced) || attempt >= tries || signal.aborted || this.deps.waitReason(o.session)) throw e;
       }

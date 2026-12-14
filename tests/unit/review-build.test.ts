@@ -89,6 +89,8 @@ async function open(dir: string) {
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
+  // The sweep opening runs behind it, which records the documents as saved (#6376), is done before the records are read.
+  await c.session!.collectGarbage();
   return c;
 }
 

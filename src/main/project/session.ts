@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import type { LiveNote, NoteChange } from '@shared/live/notes';
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
 import { type BriefWriteGrant, briefWriteRefusal } from '@shared/brief';
@@ -84,7 +84,7 @@ import {
 } from '../codecheck-offload';
 import { cachedCodeNames } from '../code-names-cache';
 import type { DocVersions } from './turn-review';
-import { ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
+import { atomicWrite, ensureDir, type Looked, readIfExists, readJson, safeJoin, sha, type StagedWrite, toJson } from './fsutil';
 import {
   ASSETS_DOC,
   DOC_DIR,
@@ -97,7 +97,24 @@ import {
   stateToAuthoredSources,
   stateToDocs
 } from './documents';
-import { CLI_CHANGE_CUT_SHORT, CLI_CHANGE_DURING_READ, cliChangeCutShort, cliJournalMark } from '../project-cli/transaction';
+import {
+  CLI_CHANGE_CUT_SHORT,
+  CLI_CHANGE_DURING_READ,
+  cliChangeCutShort,
+  cliJournalMark,
+  readHistory as readCliJournal
+} from '../project-cli/transaction';
+import {
+  absentFiles,
+  expectedDocuments,
+  isRecordedPath,
+  MISSING_AT_OPEN,
+  missingNote,
+  readSavedDocuments,
+  removedWithCli,
+  SAVED_DOCUMENTS_FILE,
+  savedDocumentsOf
+} from './saved-documents';
 import { perf, perfNow, timed } from '../perf';
 import { checkHeld, readFields, sameValue } from '@shared/held';
 import { archiveCloudCopy, cloudCopyFiles, comparedDigest, comparedText } from './cloud-copies';
@@ -1220,8 +1237,26 @@ export class ProjectSession extends EventEmitter {
     // Whatever recovery restored (the configuration among it) is in place: the preview's checks that change nothing
     // run from here while the documents are read, so its start below waits on little (#4396).
     preview?.prepare?.(s);
+    const historyText = await readIfExists(s.local('history', 'history.json'));
+    // A document saved before that is gone from the folder now is held as last saved before the documents are read, so
+    // it is read as the project's and its absence never passes for a change (#6376).
+    const missing = await s.holdMissingDocuments(historyText);
     const reading = perf.span('session.open.read');
-    const read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() });
+    // Missing as this open or an earlier one found: any may since have become inconsistent with the folder.
+    const held = s.conflicts.filter((c) => c.reason === MISSING_AT_OPEN).map((c) => c.path);
+    let read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() }).catch((e: unknown) => {
+      if (!held.length) throw e;
+      return null;
+    });
+    // Held, they leave the project unreadable or inconsistent (an entry moved to another collection, its ID there now; a
+    // page the page order no longer lists): let go, so the folder opens as it is, as it did before any was held.
+    if (!read || (held.length && s.fatalProblems(read.state).length)) {
+      for (const path of held) s.releaseConflict(path);
+      await s.saveConflicts();
+      missing.note = s.lostDocs.size ? missingNote([], s.lostDocs.size) : null;
+      read = await readProject(dir, { overlay: s.pending });
+    }
+    if (missing.note) s.recoveryNotes.push(missing.note);
     s.state = read.state;
     s.cloudCopies = read.cloudCopies;
     if (read.cloudCopies.length) s.openNotes.push(cloudCopiesNote(read.cloudCopies.length));
@@ -1229,7 +1264,7 @@ export class ProjectSession extends EventEmitter {
     s.docs = stateToDocs(s.state);
     reading({ docs: s.docs.size });
     const loading = perf.span('session.open.localState');
-    const historyFile = await readIfExists(s.local('history', 'history.json')).then((t) => (t ? (JSON.parse(t) as HistoryFile) : null));
+    const historyFile = historyText ? (JSON.parse(historyText) as HistoryFile) : null;
     s.history = usableHistory(historyFile);
     // Before the first sweep, which collects what no saved version names.
     await s.versions.load();
@@ -1286,6 +1321,79 @@ export class ProjectSession extends EventEmitter {
     const sweeping = perf.span('session.open.sweep');
     await s.sweep();
     sweeping();
+  }
+
+  /**
+   * Hold each document the project last saved that is missing from its folder now (#6376, saved-documents.ts) as a
+   * conflict with the version saved, and say so as the project opens: one removed in SiteOrigin Studio, or with the
+   * siteorigin command-line tool, never is. `historyText` is History's file as opening read it. Nothing is held when
+   * History or the record can't be read: the open goes on as it did before either was kept.
+   */
+  private async holdMissingDocuments(historyText: string | null): Promise<{ held: string[]; note: string | null }> {
+    const none = { held: [], note: null };
+    if (this.readOnly) return none;
+    let history: HistoryFile;
+    try {
+      history = usableHistory(historyText ? (JSON.parse(historyText) as HistoryFile) : null);
+    } catch {
+      return none;
+    }
+    const record = readSavedDocuments(await readIfExists(this.local(SAVED_DOCUMENTS_FILE)).catch(() => null));
+    const expected = expectedDocuments(record, history);
+    for (const path of removedWithCli(await readCliJournal(this.dir).catch(() => null), record?.cli ?? null)) expected.delete(path);
+    // Held already (conflicts.json): what Project health shows of it stands.
+    for (const path of this.pending.keys()) expected.delete(path);
+    if (!expected.size) return none;
+    const held: Array<{ path: string; text: string }> = [];
+    for (const path of await absentFiles(this.dir, [...expected.keys()])) {
+      const text = await this.getBlob(expected.get(path)!).catch(() => null);
+      // With no copy left to hold, it stays recorded and counted as missing until its file is back (missingHeld).
+      if (text === null) this.lostDocs.set(path, expected.get(path)!);
+      else {
+        this.holdConflict(path, text, MISSING_AT_OPEN);
+        held.push({ path, text });
+      }
+    }
+    if (held.length) await this.saveConflicts();
+    const note = held.length || this.lostDocs.size ? missingNote(held, this.lostDocs.size) : null;
+    return { held: held.map((h) => h.path), note };
+  }
+  /** Documents missing as the project opened whose version saved is gone from History's store, by path, with its hash. */
+  private lostDocs = new Map<string, string>();
+
+  /**
+   * Record the site's documents as saved (saved-documents.ts), each one's text stored first, as History's are. Not while
+   * an AI request is at work (its documents may yet be put back), a save is unfinished, or the project is another app's.
+   */
+  private async keepSavedDocuments(): Promise<void> {
+    if (this.readOnly || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder())) return;
+    const hashes = this.designCache.leaves(this.docs);
+    const stored = this.designCache.stored;
+    const unknown = [...hashes].filter(([path, hash]) => isRecordedPath(path) && !stored.has(hash));
+    if (unknown.length) {
+      const there = new Set(await fs.readdir(this.local('history', 'blobs')).catch(() => [] as string[]));
+      const blobs = new Map<string, string>();
+      for (const [path, hash] of unknown) if (!there.has(`${hash}.json`)) blobs.set(hash, this.docs.get(path)!);
+      await this.storeBlobs(blobs);
+      for (const [, hash] of unknown) stored.add(hash);
+    }
+    // One missing with no copy to hold stays recorded while it is missing, so it is never taken for removed.
+    const lost = [...this.lostDocs].filter(([path]) => !existsSync(join(this.dir, path)) && !hashes.has(path));
+    this.lostDocs = new Map(lost);
+    const cli = (await readCliJournal(this.dir).catch(() => null))?.lastTransactionId ?? null;
+    const record = savedDocumentsOf(new Map([...hashes, ...lost]), this.history, this.revision, cli);
+    await atomicWrite(this.local(SAVED_DOCUMENTS_FILE), JSON.stringify(record));
+  }
+
+  /**
+   * How many documents the project holds with SiteOrigin Studio's version whose files are not in its folder: a backup,
+   * made from the folder, leaves each out (#6376).
+   */
+  missingHeld(): number {
+    let n = 0;
+    for (const [path, builder] of this.pending) if (builder !== null && !existsSync(join(this.dir, path))) n++;
+    for (const path of this.lostDocs.keys()) if (!this.pending.has(path) && !existsSync(join(this.dir, path))) n++;
+    return n;
   }
 
   /**
@@ -4258,6 +4366,9 @@ export class ProjectSession extends EventEmitter {
     // A sweep not yet run is left to the next open, which sweeps first.
     if (this.sweepTimer) clearTimeout(this.sweepTimer);
     this.sweepTimer = null;
+    // The documents as they are left, recorded last of all (#6376) while the lock is this app's: best effort, so closing
+    // never waits on a failure.
+    if (this.lockState === 'held') void this.serialize(() => this.keepSavedDocuments()).catch(() => undefined);
     await this.writing.catch(() => undefined);
     await this.releaseLock();
     this.removeAllListeners();
@@ -4366,6 +4477,7 @@ type SessionSees = {
   installHistory: ProjectSession['installHistory'];
   introducedProblems: ProjectSession['introducedProblems'];
   journalInPlace: ProjectSession['journalInPlace'];
+  keepSavedDocuments: ProjectSession['keepSavedDocuments'];
   journalOf: ProjectSession['journalOf'];
   keptPageModules: ProjectSession['keptPageModules'];
   keptSamples: ProjectSession['keptSamples'];

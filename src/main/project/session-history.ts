@@ -12,6 +12,7 @@ import { HISTORY_LIMIT, type StorageInfo } from '@shared/api';
 import { assetSearchText, assetToken, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE, libraryFiles } from './asset-files';
 import { atomicWrite, readIfExists, safeJoin, sha } from './fsutil';
 import { ASSETS_DOC, DOC_DIR } from './documents';
+import { isRecordedPath, SAVED_DOCUMENTS_FILE } from './saved-documents';
 import { perf, timed } from '../perf';
 import { hashFileAt, statTrusted } from './stable-read';
 import type { VersionStore } from './versions';
@@ -188,6 +189,8 @@ export interface HistoryHost {
   collectAssets: () => Promise<void>;
   collectGarbage: () => Promise<void>;
   collectGarbageNow: () => Promise<void>;
+  /** Record the site's documents as saved (saved-documents.ts), before a sweep decides what History's store keeps. */
+  keepSavedDocuments: () => Promise<void>;
   readonly dir: string;
   diskContent: (path: string) => Promise<string | null>;
   readonly docs: Map<string, string>;
@@ -294,12 +297,16 @@ export function planHistory(
 ): { history: HistoryFile; pruned: boolean; entryId: string } {
   const h = structuredClone(session.history);
   noteDropped(h, h.entries.slice(h.cursor), 'undone');
+  // Undone steps let go take with them what History knew of their documents: the record of the documents as saved
+  // (saved-documents.ts) is brought up to date soon after, as when History lets a step go for its length.
+  const discarded = h.entries.slice(h.cursor).some((e) => Object.keys(e.docs).some(isRecordedPath));
   h.entries = h.entries.slice(0, h.cursor);
   let id = '';
   for (const step of Array.isArray(docs) ? docs : [{ docs, coalesceKey: opts.coalesceKey }])
     id = session.recordStep(h, step.docs, { ...opts, coalesceKey: step.coalesceKey }, revision, files);
-  const pruned = h.entries.length > HISTORY_LIMIT;
-  if (pruned) {
+  const trimmed = h.entries.length > HISTORY_LIMIT;
+  const pruned = trimmed || discarded;
+  if (trimmed) {
     noteDropped(h, h.entries.slice(0, h.entries.length - HISTORY_LIMIT), 'applied');
     h.entries = h.entries.slice(h.entries.length - HISTORY_LIMIT);
   }
@@ -526,6 +533,8 @@ export async function sweep(session: HistoryHost): Promise<void> {
     } catch {
       /* best effort: a failed sweep is retried next time */
     }
+    // The documents as saved (#6376), once History is as the sweep leaves it: the record names a step History still has.
+    await session.keepSavedDocuments().catch(() => undefined);
   } finally {
     sweeping();
   }
@@ -552,10 +561,18 @@ export function pinnedBlobs(session: HistoryHost): Set<string> {
   return pinned;
 }
 
-/** Blobs a journal, a run marker or a conflict list on disk names (written by this session or a crash). */
+/**
+ * Blobs a journal, a run marker, a conflict list or the record of the documents as saved (#6376) on disk names
+ * (written by this session or a crash).
+ */
 export async function blobsNamedOnDisk(
   session: HistoryHost,
-  files = [session.local('journal.json'), session.local('sessions', 'active-run.json'), session.local('conflicts.json')]
+  files = [
+    session.local('journal.json'),
+    session.local('sessions', 'active-run.json'),
+    session.local('conflicts.json'),
+    session.local(SAVED_DOCUMENTS_FILE)
+  ]
 ): Promise<Set<string>> {
   const named = new Set<string>();
   for (const f of files) {
@@ -1052,6 +1069,8 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
       session.designCache.forget(drop.blobs.keys());
       for (const [b, bytes] of drop.blobs) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
       session.designCache.forget(drop.blobs.keys());
+      // The documents as saved (#6376), as History is left: storing again any text of theirs that went here.
+      await session.keepSavedDocuments().catch(() => undefined);
       return {
         ok: true,
         freed,

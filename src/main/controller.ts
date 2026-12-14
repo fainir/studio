@@ -583,6 +583,8 @@ export class Controller {
         if (session.saveFailure) return 'A change could not be saved, so a backup would leave it out. Project health says what went wrong.';
         return null;
       },
+      // Documents saved before and missing from the folder now (#6376): a backup made from the folder is without them.
+      missing: (s) => (s as ProjectSession).missingHeld(),
       // As Duplicate project copies the project, brief and to-do list and all, but with the files copied outside its writer
       // queue, so a large project's copy never holds a save or a close: a copy a change landed during is thrown away
       // (BackupRaced) and made again. Its sources' settings and retired files are as the project held them as it began.
