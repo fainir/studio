@@ -42,6 +42,7 @@ import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
 import { collectionIndexRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
+import { formerPage } from '@shared/former-pages';
 import { entryRoute } from '@shared/collections';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink } from '@engine/values';
 import { pastedMarkdownHtml } from '@shared/markdown-html';
@@ -165,7 +166,13 @@ export function coveredText(range: Range, t: Node): string {
   return text.slice(t === range.startContainer ? range.startOffset : 0, t === range.endContainer ? range.endOffset : text.length);
 }
 
+/** Take off what marks a link as having nowhere to go since a redesign, once it goes somewhere. */
+export function clearLostLink(a: HTMLElement) {
+  delete a.dataset.linkLost;
+}
+
 function keepLink(a: HTMLElement, link: LinkValue, href: string) {
+  clearLostLink(a);
   a.dataset.link = JSON.stringify(link);
   a.dataset.href = href;
 }
@@ -178,6 +185,8 @@ function appendSpans(parent: HTMLElement, spans: RichSpan[], state: ProjectState
       const href = linkHref(s.link, state);
       a.setAttribute('href', href);
       keepLink(a, s.link, href);
+      // A link a redesign left with nowhere to go (#5933), marked as the website's plain words are not.
+      if (s.link.type === 'page' && formerPage(state, s.link.target)) a.dataset.linkLost = '';
       if (s.link.newTab) a.setAttribute('target', '_blank');
       const rels = linkRels(s.link);
       if (rels.length) a.setAttribute('rel', rels.join(' '));
@@ -741,6 +750,16 @@ function previewPath(href: string, preview: string | null): string {
 }
 
 /**
+ * A link the writer shows to a page of the site this was redesigned from has that page's ID for its address, which the
+ * browser copies in full, under the editor's own: the ID again (#5933). Any other address is as it is.
+ */
+function formerAddress(href: string, state: ProjectState): string {
+  const at = href.lastIndexOf('/') + 1;
+  if (!at || !formerPage(state, href.slice(at).split('#')[0])) return href;
+  return URL.canParse('.', document.baseURI) && new URL('.', document.baseURI).href === href.slice(0, at) ? href.slice(at) : href;
+}
+
+/**
  * How a pasted link is read: as the writer reads its own (a page by its address, a web address), and an address of
  * one of this site's posts or a collection's index as that post or index, as a copy from the preview holds them.
  */
@@ -766,7 +785,7 @@ function pastedLinks(state: ProjectState): ArticleRead {
   };
   return {
     link: (href, newTab, rel) => {
-      const kept = links.link(href, newTab, rel);
+      const kept = links.link(formerAddress(href.trim(), state), newTab, rel);
       // An index or entry of the site's at a storefront address is the one its page shows.
       if (kept && kept.type !== 'storefront') return kept;
       const t = href.trim();

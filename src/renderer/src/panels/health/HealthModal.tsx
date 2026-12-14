@@ -34,6 +34,7 @@ import {
   shownAt,
   toast,
   trackHistory,
+  undoAction,
   undoAvailable,
   undoSampleKeep,
   useStore,
@@ -87,6 +88,7 @@ import {
 import { SeoReadiness } from './SeoReadiness';
 import { PerformanceReadiness, performanceWarnings } from './Performance';
 import { SampleContent } from './SampleContent';
+import { FormerLinkFix } from './FormerLink';
 import { PackagesGroup } from './Packages';
 import { SavedCopies } from './SavedCopies';
 import { BackupStatusLine } from '../BackupSettings';
@@ -1164,13 +1166,26 @@ export function HealthModal() {
     // A row describing its image is known by the field, not its place in the list: another row going leaves it running.
     const key = sample
       ? d.site
-      : altField
+      : altField || d.formerPageId
         ? `${d.code}:${d.owner?.kind ?? ''}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${JSON.stringify(d.at ?? d.site ?? null)}`
         : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`;
+    // A link a redesign left going nowhere (#5933) is given another page here, by the host: focus carries on to the next.
+    const relink = d.formerPageId && !role && !readOnly ? `relink:${d.owner?.id ?? ''}:${d.site ?? ''}` : undefined;
+    // Its place is read before the change, which can take the row away before the reply does.
+    const relinking = () => {
+      const rows = [...(bodyRef.current?.querySelectorAll<HTMLElement>('[data-item^="relink:"]') ?? [])];
+      const at = rows.findIndex((el) => el.dataset.item === relink);
+      settledAt.current = { rows: 'relink:', at: Math.max(0, at) };
+      return () => void (settledAt.current = null);
+    };
+    const relinked = (text: string, r: { entryId?: string; revision: number; workspaceKey: string }) => {
+      const undo = undoAction(r);
+      setStatus(text, undo ? { undo: () => (setStatus(''), undo.run()) } : {});
+    };
     const row = (ai?: RowAltWriter) => (
       <HealthRow
         key={key}
-        item={sample ? `contact:${sample}` : unit}
+        item={sample ? `contact:${sample}` : (relink ?? unit)}
         rule={d}
         tone={review ? 'quiet' : d.severity === 'error' ? 'danger' : d.severity === 'warning' ? 'warn' : 'quiet'}
         icon={review ? <SquarePen /> : d.severity === 'error' ? <CircleAlert /> : d.severity === 'warning' ? <TriangleAlert /> : <Info />}
@@ -1190,7 +1205,7 @@ export function HealthModal() {
             open
           )
         }
-        details={ai?.panel}
+        details={relink ? <FormerLinkFix state={st} d={d} formerId={d.formerPageId!} onStart={relinking} onFixed={relinked} /> : ai?.panel}
       >
         {review && <span className="sr-only">To review: </span>}
         {!pictured && pictureId ? (

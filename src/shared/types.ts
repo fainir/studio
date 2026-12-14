@@ -2563,6 +2563,12 @@ export interface AssetsDoc {
   assets: Record<string, AssetRecord>;
 }
 
+/** A page of the site this one was redesigned from, as it was there (ProjectManifest.formerPages). */
+export interface FormerPage {
+  title: string;
+  route: string;
+}
+
 export interface ProjectManifest {
   schemaVersion: number;
   projectId: string;
@@ -2584,6 +2590,12 @@ export interface ProjectManifest {
    * while a page is still exactly that, a WordPress import may put a page with the same address in its place (#3097).
    */
   starterPages?: Record<string, string>;
+  /**
+   * The pages of the site this one was redesigned from that its carried links still name, by the ID those links hold
+   * (engine/redesign.ts, #5933): this site has no page at their address, so the website shows each link's words alone.
+   * Project health names the page a link went to from here, and offers another. Read it with `formerPage`.
+   */
+  formerPages?: Record<string, FormerPage>;
   /**
    * Each part of the site its kit made, as it made it (see starterPartMarks): every page's sections (Home's too), every
    * page's title with its search settings, and the shared header and footer, by key (starterPartKey). While a part is

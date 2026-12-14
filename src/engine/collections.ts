@@ -93,7 +93,8 @@ import { checkCollectionComments } from '@shared/comments';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
-import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock } from '@shared/richtext';
+import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock, type RichSpan } from '@shared/richtext';
+import { formerPage } from '@shared/former-pages';
 import { newId } from '@shared/ids';
 import {
   LANGUAGE_CODE_ERROR,
@@ -2612,6 +2613,7 @@ interface CollectionDiagnostic {
   message: string;
   owner: { kind: 'collection' | 'entry'; id: string };
   site?: string;
+  formerPageId?: string;
 }
 
 /** Every link stored inside a value, rich text spans included. */
@@ -3309,20 +3311,70 @@ function linkProblems(
   site: string
 ): CollectionDiagnostic[] {
   const gone = new Set<string>();
+  // Pages of the site this one was redesigned from (#5933), each named, with the words of the links that went there.
+  const former = new Set<string>();
   for (const l of linksIn(value)) {
-    if (l.type === 'page' && !Object.hasOwn(state.pages, l.target)) gone.add('a page that no longer exists');
+    if (l.type === 'page' && formerPage(state, l.target)) former.add(l.target);
+    else if (l.type === 'page' && !Object.hasOwn(state.pages, l.target)) gone.add('a page that no longer exists');
     if (l.type === 'entry' && !findEntry(state, l.target)) gone.add('an entry that no longer exists');
     if (l.type === 'collection' && !own(state.collections, l.target)) gone.add('a collection that no longer exists');
     if (l.type === 'document' && !isLinkedFileKind(own(state.assets.assets, l.target)?.kind))
       gone.add('a document that is no longer in Assets');
   }
-  return [...gone].map((g) => ({
-    severity: 'error' as const,
-    code: 'LINK_BROKEN',
-    message: `${what} goes to ${g}.`,
-    owner,
-    site: `${site}|${g}`
-  }));
+  return [
+    ...[...former].map((id) => {
+      const page = formerPage(state, id)!;
+      const words = wordsLinkedTo(value, id);
+      const said = `${what}${words.length ? ` (${words.map((w) => `“${w}”`).join(', ')})` : ''}`;
+      const section = linksIn(value).every((l) => l.target !== id || l.anchor) ? 'a section of ' : '';
+      return {
+        severity: 'error' as const,
+        code: 'LINK_BROKEN',
+        message: `${said} went to ${section}“${page.title}” at ${page.route} before the redesign, and now goes nowhere. Choose a page for it.`,
+        owner,
+        site: `${site}|page|${id}`,
+        formerPageId: id
+      };
+    }),
+    ...[...gone].map((g) => ({
+      severity: 'error' as const,
+      code: 'LINK_BROKEN',
+      message: `${what} goes to ${g}.`,
+      owner,
+      site: `${site}|${g}`
+    }))
+  ];
+}
+
+/** The words of each link to page `id` in rich text, in reading order: one link's words are whole where bold or italic splits them. */
+function wordsLinkedTo(value: unknown, id: string): string[] {
+  const out: string[] = [];
+  const walk = (v: unknown) => {
+    if (!v || typeof v !== 'object') return;
+    if (!Array.isArray(v)) return Object.values(v).forEach(walk);
+    let words = '';
+    let link = '';
+    const end = () => {
+      const text = words.replace(/\s+/g, ' ').trim();
+      if (text) out.push(text);
+      words = '';
+    };
+    for (const x of v) {
+      const span = x as Partial<RichSpan> | null;
+      const linked = span?.link?.type === 'page' && span.link.target === id;
+      // Two links side by side, to different sections say, are two.
+      if (linked && link !== (link = JSON.stringify(span.link))) end();
+      // A space between two parts of a link is stored on its own, without the link.
+      if (span && typeof span.text === 'string' && (linked || (words && !span.link && !span.text.trim()))) words += span.text;
+      else {
+        end();
+        walk(x);
+      }
+    }
+    end();
+  };
+  walk(value);
+  return out;
 }
 
 /** What is wrong with a collection's settings beyond its address, groupings, fields and layout, as a hand edit leaves them, or null. */

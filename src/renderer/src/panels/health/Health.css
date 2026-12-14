@@ -1095,6 +1095,18 @@
     font-size: 12px;
     color: var(--text-2);
   }
+  /* A page for a link a redesign left going nowhere: the picker, then what it is given to. */
+  .health-former-link {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 44ch;
+  }
+  .health-former-link-apply {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   /* Search & AI notes wait, folded, below what needs fixing. */
   .seo-notes {
     margin-top: 10px;

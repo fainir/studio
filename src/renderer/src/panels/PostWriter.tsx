@@ -45,7 +45,7 @@ import {
   Unlink,
   Upload
 } from 'lucide-react';
-import type { Collection, EntryDoc, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
+import type { Collection, EntryDoc, FormerPage, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
 import {
@@ -74,6 +74,8 @@ import {
   richTextToPlain,
   sameRichText
 } from '@shared/richtext';
+import { formerPage, pageAtAddress } from '@shared/former-pages';
+import { isDraftPage } from '@engine/published-state';
 import { isLinkedFile } from '../lib/documents';
 import { linkIndexes } from '../lib/link-indexes';
 import { withScheme } from '../lib/article-links';
@@ -149,7 +151,7 @@ import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { LinkCountControls } from '../components/LinkCountControls';
 import { LINK_EVENT_ATTR, countProblem } from '@shared/link-count';
-import { anchorCount, coveredText, heldLink, linkedWords, linkParts } from '../lib/post-dom';
+import { anchorCount, clearLostLink, coveredText, heldLink, linkedWords, linkParts } from '../lib/post-dom';
 import { entrySeoSummary } from '../lib/sharing';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { AssetImage } from '../components/AssetImage';
@@ -920,6 +922,8 @@ type Dialog =
       page: string;
       /** The section of `page` an edited link went to, kept while it still goes to that page. */
       section: { page: string; id: string } | null;
+      /** Where the link went before a redesign that left it with nowhere to go (#5933). */
+      lost?: FormerPage;
       entry: string;
       /** The query an edited link had after `entry`'s address, kept while it still goes to that post. */
       query: { entry: string; text: string } | null;
@@ -1740,9 +1744,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     }
     const pageLink =
       kept?.type === 'page' && Object.hasOwn(state.pages, kept.target) ? kept : href && !kept ? linkFromTarget(href, state.pages) : null;
+    // One whose page a redesign left behind (#5933): another is chosen, starting at the page now at its address if any.
+    const lost = kept?.type === 'page' && !pageLink ? formerPage(state, kept.target) : undefined;
     const toEntry =
       kept?.type === 'entry' ? kept : href.startsWith(ENTRY_LINK_PREFIX) ? entryTarget(href.slice(ENTRY_LINK_PREFIX.length)) : null;
     const entryLink = toEntry?.target ?? '';
+    const lostTo = lost && pageAtAddress(state, lost.route);
     const indexes = linkIndexes(state);
     const indexLink =
       kept?.type === 'collection'
@@ -1778,10 +1785,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             ? 'page'
             : pageLink?.type === 'collection'
               ? 'index'
-              : href
+              : href && !lost
                 ? 'url'
                 : 'page',
-      page: pageLink?.type === 'page' ? pageLink.target : firstPage,
+      page:
+        pageLink?.type === 'page' ? pageLink.target : lost ? (lostTo && !isDraftPage(state, state.pages[lostTo]) ? lostTo : '') : firstPage,
+      lost,
       section: pageLink?.type === 'page' && pageLink.anchor ? { page: pageLink.target, id: pageLink.anchor } : null,
       // An entry of the collection being written in first, as the list shows them.
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',
@@ -1791,7 +1800,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       author: indexLink && authorLink && !termLink ? { index: indexLink, id: authorLink } : null,
       // A web, email or phone link keeps its address in the field; only a page, an entry or an index is chosen from a list.
       url:
-        (pageLink && (pageLink.type === 'page' || pageLink.type === 'collection')) || entryLink || indexLink
+        (pageLink && (pageLink.type === 'page' || pageLink.type === 'collection')) || entryLink || indexLink || lost
           ? ''
           : kept
             ? linkToTarget(kept, state.pages)
@@ -1893,6 +1902,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const now = sel?.rangeCount ? sel.getRangeAt(0) : null;
       if (!now || !root.current) return;
       for (const a of linkedWords(root.current, now, href)) {
+        clearLostLink(a);
         if (rels.length) a.setAttribute('rel', rels.join(' '));
         if (newTab) a.setAttribute('target', '_blank');
         if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
@@ -4819,7 +4829,13 @@ function LinkDialog({
             label="Page"
             controlId={`${uid}-page`}
             error={err('dest')}
-            hint={dialog.section?.page === dialog.page ? `Goes to its #${dialog.section.id} section.` : undefined}
+            hint={
+              dialog.section?.page === dialog.page
+                ? `Goes to its #${dialog.section.id} section.`
+                : dialog.lost
+                  ? `This link went to “${dialog.lost.title}” at ${dialog.lost.route} before the redesign. The website shows its words without a link until you choose a page.`
+                  : undefined
+            }
             extra={
               dialog.section?.page === dialog.page ? (
                 <button type="button" className="btn btn-sm btn-ghost post-link-top" onClick={() => set({ section: null })}>
@@ -4834,6 +4850,7 @@ function LinkDialog({
               value={dialog.page}
               onChange={(e) => set({ page: e.target.value, ...(e.target.value !== dialog.page ? { section: null } : {}) }, ['dest'])}
             >
+              {!Object.hasOwn(state.pages, dialog.page) && <option value="">Choose a page…</option>}
               {state.site.pageOrder
                 .filter((id) => Object.hasOwn(state.pages, id))
                 .map((id) => (

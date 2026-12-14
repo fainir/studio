@@ -523,6 +523,8 @@ export interface Diagnostic {
   at?: { prop: string; itemId?: string; field?: string };
   /** For a picture with no description that no field holds: the library image to open (see the engine's Diagnostic). */
   assetId?: string;
+  /** For links a redesign left going to a page of the earlier site: that page (see the engine's Diagnostic). */
+  formerPageId?: string;
   /** The severity its check reported, when the project's Project health rules show it as another (shared/health-rules.ts). */
   ruled?: 'warning' | 'info';
 }
@@ -1972,6 +1974,8 @@ export type EditorDestination =
       entryId: string;
       field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body';
       picture?: number;
+      /** One of the collection's own fields, by name, in place of `field`. */
+      value?: string;
     }
   /**
    * A collection, listed in Content with its entries, whose options hold its settings (the switch for its index page

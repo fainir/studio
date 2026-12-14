@@ -205,6 +205,7 @@ import { packFileInfo, readPackFile } from '../packs/files';
 import { themeHolds } from '../packs/theme-holds';
 import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
+import { pageIds } from '@generator/checks';
 import { perf, timed } from '../perf';
 import { trace, traced } from '../trace';
 import { KeptPages } from '../kept-pages';
@@ -1662,7 +1663,7 @@ export class ProjectLifecycle {
       }
       // A redesign: the open project's site details, collections and library carried into the new theme's site.
       if (redesignFrom) {
-        const carried = carryOver(state, redesignFrom.state);
+        const carried = carryOver(state, redesignFrom.state, pageIds);
         // The carried records' own files, each a plain file of the old project's library: nothing else in its folder.
         if (carried.files.length) own('static');
         for (const rel of carried.files) {

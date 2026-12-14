@@ -56,6 +56,7 @@ import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@share
 import { projectAuthors } from '@shared/authors';
 import { archivePages, collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
+import { formerPage } from '@shared/former-pages';
 import { RSS_HREF } from '@shared/rss-files';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import { storefrontPath, storefrontTarget } from '@shared/storefront/routes';
@@ -238,7 +239,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     case 'none':
       return { type: 'none', target: '' };
     case 'page':
-      if (!Object.hasOwn(state.pages, target)) fail(`${label}: page "${target}" does not exist.`);
+      // A link a redesign left with no page here (#5933) is kept through other edits until the author chooses one.
+      if (!Object.hasOwn(state.pages, target) && !formerPage(state, target)) fail(`${label}: page "${target}" does not exist.`);
       break;
     case 'url':
       if (!/^https?:\/\/[^\s<>"]+$/i.test(target)) fail(`${label}: external links must be full http(s) URLs.`);
@@ -496,6 +498,9 @@ export function normalizeRichText(
       const owner = collectionRoutes(state).find((o) => o.kind === 'entry' && o.route === route);
       if (owner?.kind === 'entry') return normalizeLink({ type: 'entry', target: owner.entryId, newTab }, state, label, scope);
     }
+    // A page of the site this one was redesigned from, by its ID: kept as a link object's is.
+    const [former, section] = t.split('#', 2);
+    if (formerPage(state, former)) return normalizeLink({ type: 'page', target: former, anchor: section, newTab }, state, label, scope);
     // The indexes' addresses are worked out only for a link to an address of this site, once per text.
     const local = /^\/(?!\/)/.test(t);
     const found = linkFromTarget(

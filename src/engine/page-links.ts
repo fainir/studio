@@ -35,6 +35,11 @@ export function pageLinkUses(state: ProjectState, pageId: string): PageLinkUse[]
   return linkUses(state, 'page', pageId);
 }
 
+/** Every stored link to any of `pageIds` from anywhere in the project, in one walk: pages of another site a redesign left links to (#5933). */
+export function formerPageLinkUses(state: ProjectState, pageIds: ReadonlySet<string>): PageLinkUse[] {
+  return linkUses(state, 'page', pageIds);
+}
+
 /**
  * Every stored link to any of the collection entries `entryIds` from anywhere else in the project, in one walk. Links
  * those entries hold themselves go with them, so they are not listed.

@@ -11,6 +11,7 @@ import { applyOperations } from '@pipeline/apply';
 import { placeTree, resolveRefs, sampleAssetId, samplesWanted } from '@engine/theme-content';
 import { kitMedia } from '@pipeline/site-kits';
 import { carryOver } from '@engine/redesign';
+import { pageIds } from '@generator/checks';
 import { layoutNote } from '../../src/renderer/src/lib/theme-content';
 import { validateState } from '@pipeline/validate';
 import { generateTokensCss } from '@generator/tokens';
@@ -422,7 +423,7 @@ describe('redesign (engine/redesign.ts)', () => {
     };
 
     const fresh = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
-    const carried = carryOver(fresh, old);
+    const carried = carryOver(fresh, old, pageIds);
     expect(fresh.site.description).toBe('We make tables.');
     const newAbout = Object.values(fresh.pages).find((p) => p.route === '/about/')!;
     expect(fresh.site.redirects).toEqual([
