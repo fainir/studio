@@ -3,6 +3,7 @@
  * behind a stand-in bridge, under React's StrictMode: it opens on the topics or at a section, however far down that is;
  * links, Back and Escape go where they say with focus following; an answer another has overtaken is dropped; a page
  * that isn't there, Help that can't be read and words not yet translated each say so; and it only ever lists and reads.
+ * Where Help is open, a section offers the one place Studio says it can take the person (#5812), in Help's place.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -34,8 +35,9 @@ const content = { locales: [
       section('a.one#last', 'The last part', filler)
     ] },
     { id: 'b.two', title: 'Second topic', summary: 'Two.', sections: [
-      section('b.two#part', 'A part', 'Words of the part.'),
-      section('b.two#end', 'The end', 'See [one](help:a.one) and [two](help:a.one#far).\\n\\n' + filler)
+      // Names Studio doesn't know, and one typed in the text: neither goes anywhere.
+      section('b.two#part', 'A part', 'Words of the part. Type import.wordpress or history.versions here.', ['constructor', 'import:wordpress', '__proto__']),
+      section('b.two#end', 'The end', 'See [one](help:a.one) and [two](help:a.one#far).\\n\\n' + filler, ['welcome.wordpress', 'history.versions'])
     ] },
     { id: 'c.three', title: 'Third topic', summary: 'Three.', sections: [
       section('c.three#wide', 'Wide words', '[' + 'unbroken'.repeat(20) + '](help:a.one)\\n\\n~~~\\n' + 'code '.repeat(60) + '\\n~~~')
@@ -63,18 +65,48 @@ answers['help.read'] = (ref, locale) => answer('read', () => {
 followEditorLocale();
 window.setLocale = setEditorLocale;
 window.openHelp = (ref) => useStore.setState({ modal: { kind: 'help', ref } });
+window.store = () => useStore.getState();
+// Where Help is open (#5812): left out, its sections offer nothing.
+window.here = undefined;
+window.guide = [];
+window.imports = [];
+window.setHere = (surface, project) => {
+  window.here = !surface ? undefined : surface === 'welcome'
+    ? { surface, openWelcomeGuide: (platform, opener) => {
+        window.guide.push([platform, opener?.id ?? null]);
+        if (window.refuseGuide) return false;
+        useStore.setState({ modal: null });
+        return true;
+      } }
+    : { surface };
+  useStore.setState({ snapshot: project ? { workspaceKey: 'w#1', ...project } : null, remote: { phase: (project && project.phase) || 'idle' } });
+};
 window.closeHelp = () => useStore.setState({ modal: null });
 function App() {
   // Held for the whole window, as the app's own root does.
   useI18n('app');
   const modal = useStore((s) => s.modal);
-  return h(Fragment, null, h('button', { id: 'opener', onClick: () => window.openHelp() }, 'Open Help'), modal?.kind === 'help' && h(HelpReader, { start: modal.ref }), h(ConfirmHost));
+  return h(Fragment, null, h('button', { id: 'opener', onClick: () => window.openHelp() }, 'Open Help'), modal?.kind === 'help' && h(HelpReader, { start: modal.ref, here: window.here }), h(ConfirmHost));
 }
 createRoot(document.getElementById('root')).render(h(StrictMode, null, h(App)));
 window.ready = true;
 `;
 
 /** The preload bridge: every call is recorded by its path, and one with no answer here resolves to nothing. */
+/**
+ * Import's own way in, standing in for lib/actions so this bundle never takes in the editor: it records what it was
+ * asked and answers as the test says (`window.importAnswer`), taking Help's place when it opens.
+ */
+const ACTIONS = `
+import { useStore } from ${src('renderer/src/store')};
+export async function importIntoSite(platform, handoff) {
+  window.imports.push([platform, handoff.opener?.id ?? null, handoff.replacing === useStore.getState().modal, handoff.still()]);
+  const answer = window.importAnswer ?? 'opened';
+  if (answer === 'opened') useStore.setState({ modal: { kind: 'import', platform, opener: handoff.opener } });
+  return answer;
+}
+`;
+
 const BRIDGE = `
   const answers = {};
   const any = (path) => new Proxy(function () {}, {
@@ -103,8 +135,9 @@ async function bundle(): Promise<Map<string, string | Uint8Array>> {
       {
         name: 'help-reader',
         enforce: 'pre',
-        resolveId: (id) => (id === '\0entry' ? id : null),
-        load: (id) => (id === '\0entry' ? ENTRY : null)
+        resolveId: (id, importer) =>
+          id === '\0entry' ? id : id === './actions' && importer?.endsWith('help-destinations.ts') ? '\0actions' : null,
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0actions' ? ACTIONS : null)
       }
     ],
     build: {
@@ -219,8 +252,9 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     await link('First topic').click();
     await landedOn('First topic');
     expect(await scrolled()).toBe(0);
-    // An article's editor destinations are for a later change: nothing of them is drawn.
+    // Where Help isn't said to be open, a section offers nothing, and a destination's name is never drawn.
     expect(await help().innerText()).not.toContain('import.wordpress');
+    expect(await help().locator('[data-help-action]').count()).toBe(0);
 
     await link('the far part').click();
     await landedOn('The far part');
@@ -439,6 +473,132 @@ describe.skipIf(!browserInstalled)('the Studio Help reader', { timeout: 30_000 }
     await landedOn('The far part');
     expect(await arabic.getByText('لم يُترجم هذا الموضوع بعد', { exact: false }).isVisible()).toBe(true);
     expect(await page.evaluate(`document.querySelector('.modal-head').textContent`)).toContain('لم يُترجم');
+    await page.evaluate('window.setLocale("en")');
+  });
+
+  /** The places the sections on screen offer, by name, with their button's words or the note in its place. */
+  const offered = () =>
+    help()
+      .locator('[data-help-action]')
+      .evaluateAll((els) => els.map((e) => [(e as HTMLElement).dataset.helpAction, (e.querySelector('button') ?? e).textContent]));
+
+  it('offers a section’s place in a project, and opens Saved versions in Help’s place with focus to go back', async () => {
+    await page.evaluate(`window.setHere('project', {})`);
+    await page.locator('#opener').focus();
+    await openHelp('b.two#end');
+    await landedOn('The end');
+    // Names Studio doesn't know, Welcome's guide and the words of the text offer nothing.
+    expect(await offered()).toEqual([['history.versions', 'Open Saved versions']]);
+    await help().getByRole('button', { name: 'Open Saved versions' }).press('Enter');
+    await help().waitFor({ state: 'detached' });
+    expect(
+      await page.evaluate(`(() => { const m = window.store().modal; return [m.kind, m.tab, m.focus, m.opening, m.opener?.id]; })()`)
+    ).toEqual(['history', 'versions', 'tab', 'w#1', 'opener']);
+    expect(await page.evaluate('window.imports')).toEqual([]);
+  });
+
+  it('opens Import at WordPress in Help’s place, and stays with a note when Import says it can’t', async () => {
+    await page.evaluate(`window.setHere('project', {})`);
+    await page.locator('#opener').focus();
+    await openHelp('a.one#far');
+    await landedOn('The far part');
+    expect(await offered()).toEqual([['import.wordpress', 'Open WordPress import']]);
+    const open = help().getByRole('button', { name: 'Open WordPress import' });
+    for (const [answer, note] of [
+      ['unsaved', 'The entry you’re writing has a change that isn’t saved yet. See the note beside it, then try again.'],
+      ['busy', 'Another import is still being read. Wait for it, or cancel it from the status bar, then try again.']
+    ]) {
+      await page.evaluate(`window.importAnswer = ${JSON.stringify(answer)}`);
+      await open.click();
+      await help().getByRole('status').filter({ hasText: note }).waitFor();
+      // Help stays at the section, the button saying why.
+      expect(await open.getAttribute('aria-describedby')).toBeTruthy();
+      expect(await page.evaluate('window.store().modal.kind')).toBe('help');
+    }
+    await page.evaluate('window.importAnswer = undefined');
+    await open.click();
+    await help().waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.imports')).toEqual([
+      ['wordpress', 'opener', true, true],
+      ['wordpress', 'opener', true, true],
+      ['wordpress', 'opener', true, true]
+    ]);
+    expect(await page.evaluate('[window.store().modal.kind, window.store().modal.platform]')).toEqual(['import', 'wordpress']);
+  });
+
+  it('says why a project’s place can’t be reached here, with nothing to press', async () => {
+    for (const [project, note] of [
+      [{ readOnly: { reason: 'Another app has it open.' } }, 'This project is open read-only, so this can’t be done here.'],
+      [{ phase: 'admitted' }, 'This is done on the computer the project is open on, not in a live session.']
+    ] as const) {
+      await page.evaluate(`window.setHere('project', ${JSON.stringify(project)})`);
+      await openHelp('a.one#far');
+      await landedOn('The far part');
+      expect(await offered()).toEqual([['import.wordpress', note]]);
+      expect(await help().getByRole('button', { name: 'Open WordPress import' }).count()).toBe(0);
+      await closeHelp();
+    }
+    // Another computer's live session, in the viewer.
+    await page.evaluate(`window.setHere('viewer', {})`);
+    await openHelp('b.two#end');
+    await landedOn('The end');
+    expect(await offered()).toEqual([['history.versions', 'This is done on the computer the project is open on, not in a live session.']]);
+    await closeHelp();
+    // Read-only since Help opened: the button gives way to the note at once.
+    await page.evaluate(`window.setHere('project', {})`);
+    await openHelp('a.one#far');
+    await help().getByRole('button', { name: 'Open WordPress import' }).waitFor();
+    await page.evaluate(`window.setHere('project', { readOnly: { reason: 'Another app has it open.' } })`);
+    await help().getByText('This project is open read-only, so this can’t be done here.').waitFor();
+    expect(await page.evaluate('window.imports')).toEqual([]);
+  });
+
+  it('opens Welcome’s guide at WordPress on Welcome, and stays when Welcome can’t show it', async () => {
+    await page.evaluate(`window.setHere('welcome')`);
+    await page.locator('#opener').focus();
+    await openHelp('b.two#end');
+    await landedOn('The end');
+    // A project's places are a project's: on Welcome only its own guide is offered.
+    expect(await offered()).toEqual([['welcome.wordpress', 'Show the WordPress import guide']]);
+    await page.evaluate('window.refuseGuide = true');
+    const guide = help().getByRole('button', { name: 'Show the WordPress import guide' });
+    await guide.click();
+    await help().getByRole('status').filter({ hasText: 'Close the other dialog first, then try again.' }).waitFor();
+    await page.evaluate('window.refuseGuide = false');
+    await guide.click();
+    await help().waitFor({ state: 'detached' });
+    expect(await page.evaluate('window.guide')).toEqual([
+      ['wordpress', 'opener'],
+      ['wordpress', 'opener']
+    ]);
+    await openHelp('a.one#far');
+    await landedOn('The far part');
+    expect(await offered()).toEqual([]);
+  });
+
+  it('takes a section’s place only from the section it asked for', async () => {
+    await page.evaluate(`window.setHere('project', {})`);
+    // Every reading answers with the far part, which offers Import: only where the far part was asked for does it count.
+    await page.evaluate(
+      `window.broken = { read: { status: 'ok', section: { ref: 'a.one#far', article: 'a.one', anchor: 'far', articleTitle: 'First topic', heading: 'The far part', locale: 'en', markdown: 'Far.', text: 'Far.', destinations: ['import.wordpress'] } } }`
+    );
+    await openHelp('b.two');
+    await help().getByRole('heading', { name: 'Second topic' }).waitFor();
+    expect(await offered()).toEqual([]);
+  });
+
+  it('offers a place in the editor’s language and direction under words still in English', async () => {
+    await page.evaluate(`window.setHere('project', {})`);
+    await page.evaluate('window.setLocale("ar")');
+    await openHelp('a.one#far');
+    const arabic = page.getByRole('dialog', { name: 'مساعدة Studio' });
+    const action = arabic.getByRole('button', { name: 'فتح استيراد WordPress' });
+    await action.waitFor();
+    expect(
+      await page.evaluate(
+        `(() => { const a = document.querySelector('[data-help-action]'); return [a.lang, getComputedStyle(a).direction, a.closest('section').lang]; })()`
+      )
+    ).toEqual(['ar', 'rtl', 'en']);
     await page.evaluate('window.setLocale("en")');
   });
 
