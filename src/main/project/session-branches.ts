@@ -13,6 +13,7 @@ import { BRIEF_FILE } from '@shared/brief';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { HANDOVER_FILE } from '@shared/handover-note';
 import { PUBLISHED_FILE } from '@shared/published';
+import { WORDPRESS_MIGRATION_FILE } from '@shared/wordpress-migration';
 import { TASKS_FILE } from '@shared/tasks';
 import { newAuthorReferencesProblem } from '@shared/authors';
 import { defFile } from '@shared/component-paths';
@@ -1216,7 +1217,7 @@ async function branchesNow(session: BranchesHost): Promise<HistoryFile> {
  * Documents a state holds that no page shows (the brief, the record of what was exported, the to-do list and the
  * handover note): never read for a preview, so one lost from the store never keeps a design from being shown.
  */
-const UNSHOWN = new Set([BRIEF_FILE, PUBLISHED_FILE, TASKS_FILE, HANDOVER_FILE]);
+const UNSHOWN = new Set([BRIEF_FILE, PUBLISHED_FILE, TASKS_FILE, HANDOVER_FILE, WORDPRESS_MIGRATION_FILE]);
 
 /**
  * The site a conversation branch's design state holds (#5172), for a live preview of it: every document of the state

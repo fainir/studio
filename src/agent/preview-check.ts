@@ -150,6 +150,8 @@ const LOOK: Record<OperationType, Look> = {
   'brief.update': 'none',
   'handover.update': 'none',
   'health.setRule': 'none',
+  'wordpressMigration.record': 'none',
+  'wordpressMigration.manage': 'none',
   'task.add': 'none',
   'task.update': 'none',
   'task.setDone': 'none',

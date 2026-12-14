@@ -286,12 +286,13 @@ export function routeId(route: string): string {
  */
 const withoutBriefs = new WeakMap<ProjectState, { packs: number; site: ProjectState }>();
 export function websiteState(state: ProjectState): ProjectState {
-  if (!state.brief && !state.tasks && !isShopifyConnection(state.site.shopify)) return state;
+  if (!state.brief && !state.tasks && !state.wordpressMigration && !isShopifyConnection(state.site.shopify)) return state;
   // The default Product template places a theme's Product details, so it is worked out again when the packs change.
   const packs = packsGeneration();
   let made = withoutBriefs.get(state);
   if (made?.packs !== packs) {
-    const { brief: _brief, tasks: _tasks, ...rest } = state;
+    // Nor what a WordPress import found (#5770), the project's evidence of the move.
+    const { brief: _brief, tasks: _tasks, wordpressMigration: _migration, ...rest } = state;
     // A connected store's pages are made from a template's default design until the author makes it the project's own.
     withoutBriefs.set(state, (made = { packs, site: withStorefrontTemplates(rest) }));
   }

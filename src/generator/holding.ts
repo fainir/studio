@@ -82,7 +82,7 @@ export function holdingState(live: ProjectState): ProjectState {
     llmsTxt: false,
     ...(holdingNoindex(live.site) ? { noindex: true } : {})
   };
-  const { brief: _brief, tasks: _tasks, handover: _handover, published: _published, ...rest } = live;
+  const { brief: _brief, tasks: _tasks, handover: _handover, published: _published, wordpressMigration: _migration, ...rest } = live;
   const projected: Marked = {
     ...rest,
     site: held,

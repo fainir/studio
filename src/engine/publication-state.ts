@@ -78,7 +78,17 @@ export function publicationState(state: ProjectState): ProjectState {
   ];
   const site = redirects.length ? { ...shownSite, redirects } : shownSite;
   // Nor the handover note (#2406), which is for whoever edits the project, never for visitors.
-  const { brief: _brief, tasks: _tasks, handover: _handover, sources: _sources, published: _published, ...rest } = live;
+  // Nor what a WordPress import found (#5770), the project's evidence of the move.
+  const {
+    brief: _brief,
+    tasks: _tasks,
+    handover: _handover,
+    sources: _sources,
+    published: _published,
+    wordpressMigration: _migration,
+    ...rest
+  } = live;
+  void _migration;
   void _handover;
   void _brief;
   void _tasks;

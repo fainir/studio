@@ -39,6 +39,9 @@ const REFUSED_OPERATIONS = [
   'brief.update',
   'handover.update',
   'health.setRule',
+  // What a WordPress import found (#5770) is the host's evidence of the move.
+  'wordpressMigration.record',
+  'wordpressMigration.manage',
   // The project's to-do list is the host's alone (#1927).
   'task.add',
   'task.update',

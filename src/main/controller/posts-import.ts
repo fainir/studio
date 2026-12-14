@@ -70,6 +70,8 @@ import { leaveOutHeic } from '../posts-import/media';
 import { readContainedHead } from '../posts-import/files';
 import type { ImageFetcher } from '../sources/run';
 import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan } from '../posts-import/review-store';
+import { migrationBatch } from '../posts-import/wordpress-migration';
+import { newMigrationBatchId } from '@shared/wordpress-migration';
 import { folderReader, openPictures, type PictureReader } from '../posts-import/pictures';
 import { isArchiveOrigin } from '../posts-import/picture-client';
 import { isImageBlock } from '@shared/richtext';
@@ -1512,8 +1514,12 @@ export class PostsImport {
     }
     const withMenus = !!(chosen.header || chosen.footer);
     let plan: PostImportPlan;
+    // The plan as the review made it: the migration record (#5770) names the addresses of the posts and pages already
+    // here that importing leaves as they are too.
+    let reviewed: PostImportPlan;
     try {
-      plan = selectPlan(await loadPlan<PostImportPlan>(pending.stored), existing);
+      reviewed = await loadPlan<PostImportPlan>(pending.stored);
+      plan = selectPlan(reviewed, existing);
     } catch {
       return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import… again.' };
     }
@@ -1746,6 +1752,18 @@ export class PostsImport {
           ...menuOperations(s.state, chosen),
           ...(withTokens ? [{ type: 'token.applyPreset', styles: plan.brandTokens!.styles } as EditOperation] : [])
         ];
+        // What a WordPress import found and kept goes into the project's migration record (#5770), last, in the same
+        // step: undoing the import takes it away, and redoing it brings it back as it was.
+        const batch = migrationBatch({
+          id: newMigrationBatchId(),
+          importedAt: createdAt,
+          plan,
+          reviewed,
+          assetIds,
+          refused: [...refused.values()].map((r) => r.keys),
+          before: s.state
+        });
+        if (batch) operations.push({ type: 'wordpressMigration.record', batch } as EditOperation);
         // The redirects Site settings lists before the import, so the result counts those it added (#3779), a page's
         // published address it brought back included.
         const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.from));

@@ -331,7 +331,7 @@ async function leaveOutSyncScript(dir: string): Promise<void> {
 }
 
 /** The words a top-level canonical document's name is made of (siteorigin/site.json, theme-lock.json, ...). */
-const DOCUMENT_WORDS = new Set(['site', 'tokens', 'assets', 'theme', 'lock', 'brief', 'tasks', 'published', 'authors']);
+const DOCUMENT_WORDS = new Set(['site', 'tokens', 'assets', 'theme', 'lock', 'brief', 'tasks', 'published', 'authors', 'wordpress', 'migration']);
 
 /**
  * Whether `rel` in the staged copy `dir` is a copy of a canonical document that is no document itself, which may still

@@ -621,6 +621,8 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'brief.update': 'wider',
   'handover.update': 'wider',
   'health.setRule': 'wider',
+  'wordpressMigration.record': 'wider',
+  'wordpressMigration.manage': 'wider',
   'task.add': 'wider',
   'task.update': 'wider',
   'task.setDone': 'wider',

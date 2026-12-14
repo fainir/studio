@@ -14,6 +14,7 @@ import { HANDOVER_FILE } from '@shared/handover-note';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { TASKS_FILE } from '@shared/tasks';
 import { AUTHORS_FILE } from '@shared/authors';
+import { WORDPRESS_MIGRATION_FILE } from '@shared/wordpress-migration';
 import { NOTE_CHANGE_SCHEMA } from '@shared/live/notes';
 import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
@@ -523,7 +524,8 @@ const FIXED_NAMES: Record<string, [AiTurnRowKind, string, ChatChange['view']?]> 
   [BRIEF_FILE]: ['project', 'Project brief', { kind: 'brief' }],
   [HANDOVER_FILE]: ['project', 'Handover note', { kind: 'brief', field: 'handover' }],
   [TASKS_FILE]: ['project', 'To-do list', { kind: 'tasks' }],
-  [AUTHORS_FILE]: ['project', 'Authors']
+  [AUTHORS_FILE]: ['project', 'Authors'],
+  [WORDPRESS_MIGRATION_FILE]: ['project', 'WordPress migration record']
 };
 
 /**

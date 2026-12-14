@@ -11,6 +11,7 @@ import { HANDOVER_FILE } from '@shared/handover-note';
 import { TASKS_FILE } from '@shared/tasks';
 import { PUBLISHED_FILE } from '@shared/published';
 import { AUTHORS_FILE, newAuthorReferencesProblem } from '@shared/authors';
+import { WORDPRESS_MIGRATION_FILE } from '@shared/wordpress-migration';
 import type { ApplyResult, ToolErrorCode } from '@shared/ops';
 import type {
   AiTurnChanges,
@@ -1383,6 +1384,7 @@ export function reviewVersion(session: SavedVersionsHost, id: string): Promise<{
         review.other = true;
         if (p === MANIFEST_FILE) label = 'Project settings';
         else if (p === HANDOVER_FILE) label = 'Handover note';
+        else if (p === WORDPRESS_MIGRATION_FILE) label = 'WordPress migration record';
       }
       docItems.push({ path: p, label, change });
     }
@@ -2526,6 +2528,9 @@ export async function unloadedEdit(session: SavedVersionsHost, given: Set<string
     return PUBLISHED_FILE;
   // Or an author directory.
   if (!session.docs.has(AUTHORS_FILE) && !skip.has(AUTHORS_FILE) && existsSync(join(session.dir, AUTHORS_FILE))) return AUTHORS_FILE;
+  // Or a WordPress migration record.
+  if (!session.docs.has(WORDPRESS_MIGRATION_FILE) && !skip.has(WORDPRESS_MIGRATION_FILE) && existsSync(join(session.dir, WORDPRESS_MIGRATION_FILE)))
+    return WORDPRESS_MIGRATION_FILE;
   for (const f of await fs.readdir(join(session.dir, DOC_DIR, 'pages')).catch(() => [] as string[])) {
     const path = `${DOC_DIR}/pages/${f}`;
     if (isCanonicalPath(path) && !session.docs.has(path) && !skip.has(path)) return path;
@@ -3671,6 +3676,7 @@ export function docName(session: SavedVersionsHost, path: string): string {
   if (path === TASKS_FILE) return 'the to-do list';
   if (path === HANDOVER_FILE) return 'the handover note';
   if (path === AUTHORS_FILE) return 'the author directory';
+  if (path === WORDPRESS_MIGRATION_FILE) return 'the WordPress migration record';
   const source = sourcePathOf(path) ?? converterPathOf(path);
   if (source !== null) return session.state.sources?.[source]?.name ?? 'an external source';
   const component = Object.values(session.state.components).find((d) => componentDocPath(d.id) === path || d.sourcePath === path);
