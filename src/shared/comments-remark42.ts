@@ -7,12 +7,13 @@
  * script's own `REMARK42.createInstance`, destroying the last one's first. The script is made for that, within limits
  * the client works around:
  * - It reads its server's address from `window.remark_config.host` once, as it runs, so a page that comes to need a
- *   second server runs that server's script too, never while the first's is still on its way, and keeps each script's
- *   `createInstance`.
+ *   second server runs that server's script too, and keeps each script's `createInstance`. The global holds a thread
+ *   only while Remark42 reads it, and what a page of the author's own had there is put back.
  * - Every release before 1.19 ignores the element it is given and mounts into the one with the ID `remark42`, and as it
- *   runs mounts a widget there by itself (and throws when there is none). So the thread's element has that ID while it
- *   is the one to mount into, and the widget the script mounts as it runs is the first thread's own, taken away with
- *   the script's page-wide `REMARK42.destroy` (the only way to reach it).
+ *   runs mounts a widget there by itself (and throws when there is none). So the thread's element has that ID while
+ *   Remark42 mounts into it, the widget the script mounts as it runs is the thread's own (taken away with the script's
+ *   page-wide `REMARK42.destroy`, the only way to reach it), and a script whose thread goes before it runs is moved
+ *   out of the page, so it never does.
  * Its palette is the page's own unless the collection chose one: Remark42's `auto` follows the device, never the site's
  * Light/Dark switch, so it is told `light` or `dark` and moved in place.
  */
@@ -60,7 +61,8 @@ const CLIENT = `const LOCALES = ${JSON.stringify(LOCALES)};
 function locale(language) {
 	const tag = String(language || '').toLowerCase();
 	const [primary] = tag.split('-');
-	if (primary === 'pt' && /^pt-br\\b/.test(tag)) return 'bp';
+	// Remark42's one Portuguese is Brazil's.
+	if (primary === 'pt') return 'bp';
 	if (primary === 'zh' && /^zh-(tw|hk|mo|hant)\\b/.test(tag)) return 'zh-tw';
 	if (primary === 'uk') return 'ua';
 	return LOCALES.includes(primary) ? primary : 'en';
@@ -68,12 +70,24 @@ function locale(language) {
 
 /** Each server's \`createInstance\`, once its script has run. */
 const servers = new Map();
-/** The script on its way: its server, and the thread it mounts as it runs (that server's thread on the page, if any). */
+/**
+ * The script on its way: the thread it was started for (the one on the page, which it mounts as it runs), and what of
+ * the page's own it set aside to be put back.
+ */
 let loading = null;
 /** The thread on the page now: at most one, since an entry page has one comment region. */
 let live = null;
 
 const ID = 'remark42';
+const GLOBAL = 'remark_config';
+const METHODS = ['createInstance', 'destroy', 'changeTheme'];
+
+/** The page's \`window.remark_config\` as it is now (a page of the author's may declare its own), to be put back after. */
+const held = () => ({ had: Object.hasOwn(window, GLOBAL), value: window[GLOBAL] });
+function putBack({ had, value }) {
+	if (had) window[GLOBAL] = value;
+	else delete window[GLOBAL];
+}
 
 /** Whether an element of the page's own already has the ID Remark42 mounts into, so it would mount there instead. */
 function taken(thread) {
@@ -84,90 +98,81 @@ function taken(thread) {
 /**
  * Runs \`call\` with \`thread\` as the one Remark42 is told of, and puts back what was there after: its settings in
  * \`window.remark_config\` (which the script checks, and a handle's changeTheme writes to) and its element as the one
- * with the ID the script mounts into. Never left behind, so a script still on its way reads only its own server's, and
- * the global holds a thread only while a script that reads it is on its way.
+ * with the ID the script mounts into. The global holds a thread only while Remark42 reads it.
  */
 function as(thread, call) {
-	const config = window.remark_config;
+	const config = held();
 	const named = thread.node.id === ID;
-	window.remark_config = thread.config;
+	window[GLOBAL] = thread.config;
 	thread.node.id = ID;
 	try {
 		return call();
 	} finally {
-		restore(config);
+		putBack(config);
 		if (!named) thread.node.removeAttribute('id');
 	}
 }
 
-function restore(config) {
-	if (config === undefined) delete window.remark_config;
-	else window.remark_config = config;
-}
-
-/** Makes \`thread\` the one the script on its way mounts as it runs: its settings and its element are there for it to read. */
-function claim(thread) {
-	if (loading.thread && loading.thread !== thread) loading.thread.node.removeAttribute('id');
-	loading.thread = thread;
-	thread.node.id = ID;
-	window.remark_config = thread.config;
-}
-
-/** Says the thread could not load: it is no longer the one to mount, so nothing loads for it again until the region asks. */
+/**
+ * Says the thread could not load: it is no longer the one to mount, so nothing loads for it again until the region
+ * asks. As \`mount\` runs, by throwing, so the region hears of it once \`mount\` has returned or thrown, never before.
+ */
 function fail(thread, error) {
 	if (thread.gone) return;
 	if (live === thread) live = null;
+	if (thread.mounting) throw error;
 	thread.context.failed(error);
 }
 
-/** Mounts the thread on the page, or loads its server's script for it, unless another server's is on its way. */
+/** Mounts the thread on the page with its server's script, loading that first when the page has not run it yet. */
 function next() {
 	const thread = live;
-	if (!thread || thread.handle) return;
+	// A script on its way is the live thread's own (it goes with any other): it mounts that thread as it runs.
+	if (!thread || thread.handle || loading) return;
 	if (taken(thread)) return fail(thread, new Error('Remark42 can’t mount: the page has another element with the ID ' + ID));
 	const create = servers.get(thread.host);
-	if (create) {
-		try {
-			thread.handle = as(thread, () => create({ ...thread.config }));
-		} catch (error) {
-			fail(thread, error);
-		}
-		return;
+	if (!create) return load(thread);
+	try {
+		thread.handle = as(thread, () => create({ ...thread.config }));
+	} catch (error) {
+		fail(thread, error);
 	}
-	if (loading) {
-		// The same server's script mounts it as it runs; another server's waits, as that script reads its address then.
-		if (loading.host === thread.host) claim(thread);
-		return;
-	}
-	const host = thread.host;
+}
+
+/** Loads the thread's server's script, which reads the server's address from the global and mounts the thread as it runs. */
+function load(thread) {
+	const { host } = thread;
 	const script = document.createElement('script');
 	script.src = host + '/web/embed.js';
 	script.async = true;
-	loading = { host, script, thread: null };
-	// What another server's script left is not this one's.
-	if (window.REMARK42) for (const key of ['createInstance', 'destroy', 'changeTheme']) delete window.REMARK42[key];
-	claim(thread);
+	// What another server's script, or the page's own, published is set aside, so only this one's counts.
+	const remark = window.REMARK42;
+	const methods = remark ? Object.fromEntries(METHODS.filter((key) => Object.hasOwn(remark, key)).map((key) => [key, remark[key]])) : {};
+	if (remark) for (const key of METHODS) delete remark[key];
+	const config = held();
+	loading = { thread, script, config, methods };
+	thread.node.id = ID;
+	window[GLOBAL] = thread.config;
 	const settle = (error) => {
 		if (loading?.script !== script) return;
-		const { thread } = loading;
 		loading = null;
-		thread?.node.removeAttribute('id');
-		// It has read what it needs: nothing of a thread is left behind in the global.
-		delete window.remark_config;
+		thread.node.removeAttribute('id');
+		putBack(config);
 		const remark = window.REMARK42;
 		const create = typeof remark?.createInstance === 'function' ? remark.createInstance : null;
-		if (create) servers.set(host, create);
-		else script.remove();
-		if (thread && !thread.gone && !thread.handle) {
-			if (!create) fail(thread, error ?? new Error('Remark42 could not be loaded from ' + host));
-			// The widget its script mounted by itself as it ran, into this thread's element, reached only page-wide.
-			else if (thread.node.querySelector('iframe')) {
-				const { destroy, changeTheme } = remark;
-				thread.handle = {
-					destroy: () => (typeof destroy === 'function' ? destroy() : thread.node.replaceChildren()),
-					changeTheme: (theme) => typeof changeTheme === 'function' && changeTheme(theme)
-				};
-			}
+		if (!create) {
+			script.remove();
+			if (remark) Object.assign(remark, methods);
+			return fail(thread, error ?? new Error('Remark42 could not be loaded from ' + host));
+		}
+		servers.set(host, create);
+		// The widget its script mounted by itself as it ran, into this thread's element, reached only page-wide.
+		if (thread.node.querySelector('iframe')) {
+			const { destroy, changeTheme } = remark;
+			thread.handle = {
+				destroy: () => (typeof destroy === 'function' ? destroy() : thread.node.replaceChildren()),
+				changeTheme: (theme) => typeof changeTheme === 'function' && changeTheme(theme)
+			};
 		}
 		next();
 	};
@@ -176,6 +181,27 @@ function next() {
 		document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', () => settle(), { once: true }) : settle();
 	script.onerror = () => settle(new Error('Remark42 could not be loaded from ' + host));
 	document.head.append(script);
+}
+
+/**
+ * Lets the script on its way go with the thread it was for: moved to a document of its own before it runs, it never
+ * does (a script runs only in the document it was added to), so it mounts nothing, anywhere, and throws nothing; and
+ * one that ran before its load was heard has its widget taken away. What it set aside is put back.
+ */
+function abandon() {
+	const { thread, script, config, methods } = loading;
+	loading = null;
+	script.onload = script.onerror = null;
+	document.implementation.createHTMLDocument('').body.append(script);
+	if (thread.node.querySelector('iframe'))
+		try {
+			window.REMARK42?.destroy?.();
+		} catch (error) {
+			console.error(error);
+		}
+	thread.node.removeAttribute('id');
+	putBack(config);
+	if (window.REMARK42) Object.assign(window.REMARK42, methods);
 }
 
 export function mount(target, context) {
@@ -199,13 +225,18 @@ export function mount(target, context) {
 		}
 	};
 	live = thread;
-	next();
+	thread.mounting = true;
+	try {
+		next();
+	} finally {
+		thread.mounting = false;
+	}
 	return {
 		dispose() {
 			if (thread.gone) return;
 			thread.gone = true;
 			if (live === thread) live = null;
-			if (loading?.thread === thread) loading.thread = null;
+			if (loading?.thread === thread) abandon();
 			const handle = thread.handle;
 			thread.handle = null;
 			try {

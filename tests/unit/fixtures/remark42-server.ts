@@ -8,7 +8,8 @@
  * Both read their server's address from `window.remark_config.host` once, as they run (a TypeError without the global),
  * check the global's `site_id` on every createInstance, write the thread's address into the configuration they are
  * given, set the page-wide `REMARK42.destroy` and `changeTheme` to the newest widget's, and are wrapped as Remark42's
- * bundles are, so a second server's script can run on the same page. A handle's changeTheme writes the global's theme.
+ * bundles are, so a second server's script can run on the same page. A handle's changeTheme writes the global's theme;
+ * only the modern one tells a frame its theme again once the frame has started.
  *
  * `window.remark42Log` counts what they did: each run (by server), widgets created and destroyed, and the listeners
  * live now, apart from the frames on the page, so a removed iframe whose listeners stayed is still seen.
@@ -37,7 +38,8 @@ export const remark42Embed = (generation: 'modern' | 'legacy') => `(function () 
 			if (event.source !== iframe.contentWindow) return;
 			const data = JSON.parse(event.data);
 			if (typeof data.height === 'number') iframe.style.height = data.height + 'px';
-			if (data.inited) post({ theme: config.theme });
+			// 1.19 tells a frame that has started its theme again; older releases don't, so a change made before it listened is lost.
+			if (data.inited && !LEGACY) post({ theme: config.theme });
 		};
 		const clicked = () => post({ clickOutside: true });
 		window.addEventListener('message', heard);

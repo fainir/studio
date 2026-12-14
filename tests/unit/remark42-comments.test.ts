@@ -148,17 +148,26 @@ describe('where Remark42 loads from', () => {
     const grant = s.grantFormRouting(review.id)!;
     expect((await s.apply(batch, { ...AI, formRouting: grant })).ok).toBe(true);
     expect(s.state.collections.journal.settings.comments).toEqual(on());
-    // Another server is asked about again; the author's own edit never is.
-    expect((await s.apply({ operations: [update(on({ host: OTHER }))] }, AI)).ok).toBe(false);
+    // Another server is asked about again, and nothing of it saved until then; the author's own edit never is.
+    const revision = s.revision;
+    const moved = await s.apply({ operations: [update(on({ host: OTHER }))] }, AI);
+    expect(moved.ok).toBe(false);
+    expect(formRoutingReview(moved.error)?.comments).toEqual({ added: [{ collection: 'Journal', provider: 'Remark42', hosts: [OTHER] }] });
+    expect([s.revision, s.state.collections.journal.settings.comments]).toEqual([revision, on()]);
     expect((await s.apply({ operations: [update(on({ host: OTHER }))] }, { label: 'Change Journal settings' })).ok).toBe(true);
+    expect(s.state.collections.journal.settings.comments).toEqual(on({ host: OTHER }));
     await s.close();
   });
 
   it('is left out of SiteOrigin Studio’s hidden windows once a build has it, the script, its frame and its API alike', () => {
-    const urls = [`${HOST}/web/embed.js`, `${HOST}/web/iframe.html?site_id=blog`, `${HOST}/api/v1/find?site=blog`];
-    for (const url of urls) expect(quietRequest(url, 'script')).toBe(false);
+    const requests = [
+      [`${HOST}/web/embed.js`, 'script'],
+      [`${HOST}/web/iframe.html?site_id=blog`, 'subFrame'],
+      [`${HOST}/api/v1/find?site=blog`, 'xhr']
+    ] as const;
+    for (const [url, type] of requests) expect(quietRequest(url, type)).toBe(false);
     rememberCommentHosts(journal(on()).collections);
-    for (const url of urls) expect(quietRequest(url, 'script')).toBe(true);
+    for (const [url, type] of requests) expect(quietRequest(url, type)).toBe(true);
     expect(quietRequest('https://remark42.example.org:8443/web/embed.js', 'script')).toBe(false);
   });
 
