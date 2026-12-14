@@ -29,7 +29,10 @@ const dialog = (body: string) =>
   `<div class="overlay-backdrop settled"><div class="modal"><div class="modal-head"><h2>Title</h2></div><div class="modal-body">${body}</div><div class="modal-foot"><button class="btn">Close</button></div></div></div>`;
 
 const DIALOGS = {
-  'App settings': dialog('<div class="settings-body"><div class="tabs">Tabs</div><div class="settings-panel" id="content"></div></div>'),
+  // The sections listed beside the open one, whose name is pinned above what scrolls (#5911).
+  'App settings': dialog(
+    '<div class="settings-body"><div class="settings-nav" role="tablist">Tabs</div><div class="settings-page"><div class="settings-page-body"><div class="settings-page-head"><h3 class="settings-page-title">General</h3></div><div class="settings-panel" id="content"></div></div></div></div>'
+  ),
   Publish: dialog('<div class="export-dialog"><div id="content"></div></div>')
 };
 
@@ -38,14 +41,15 @@ const DIALOGS = {
  * Publish's top edge is: where its tallest sits centred, whatever it holds and whatever notice shows.
  */
 const WINDOWS = [
-  { name: 'a tall window', width: 1200, height: 900, band: 0, heights: { 'App settings': 640, Publish: 836 }, top: 32 },
+  // App settings is as tall as the window allows up to 800px (#5911), and below 760px tall it keeps 24px each side.
+  { name: 'a tall window', width: 1200, height: 900, band: 0, heights: { 'App settings': 800, Publish: 836 }, top: 32 },
   { name: 'a short window', width: 1000, height: 600, band: 0, heights: { 'App settings': 552, Publish: 536 }, top: 32 },
   {
-    name: 'a window just over the short layout',
+    name: 'a window at the editor’s least height',
     width: 1000,
     height: 700,
     band: 0,
-    heights: { 'App settings': 591, Publish: 636 },
+    heights: { 'App settings': 652, Publish: 636 },
     top: 32
   },
   { name: 'a short window with a notice', width: 1000, height: 600, band: 120, heights: { 'App settings': 456, Publish: 448 }, top: 32 },
@@ -54,7 +58,7 @@ const WINDOWS = [
     width: 1440,
     height: 1000,
     band: 0,
-    heights: { 'App settings': 640, Publish: 840 },
+    heights: { 'App settings': 800, Publish: 840 },
     top: 80
   },
   {
@@ -62,7 +66,7 @@ const WINDOWS = [
     width: 1440,
     height: 1000,
     band: 200,
-    heights: { 'App settings': 640, Publish: 720 },
+    heights: { 'App settings': 768, Publish: 720 },
     top: 80
   }
 ];

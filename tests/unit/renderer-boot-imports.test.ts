@@ -35,6 +35,7 @@ describe('what the editor’s page evaluates to show Welcome', () => {
       'src/renderer/src/panels/LocalModelSettings.tsx',
       'src/renderer/src/panels/MyThemes.tsx',
       'src/renderer/src/panels/SettingsModal.tsx',
+      'src/renderer/src/panels/SettingsPage.tsx',
       'src/renderer/src/panels/ShortcutSettings.tsx',
       'src/renderer/src/panels/SiteOriginAiSettings.tsx'
     ]);

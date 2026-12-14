@@ -31,7 +31,7 @@ const FILES = [
   'components/ConfirmDialog.tsx'
 ];
 /** Components whose `title` is a heading or a name, not a DOM attribute. */
-const PROP_TITLES = new Set(['Modal', 'Part', 'FoldHead', 'PageList', 'Dialog']);
+const PROP_TITLES = new Set(['Modal', 'Part', 'FoldHead', 'PageList', 'Dialog', 'SettingsPage', 'SettingsGroup']);
 
 /**
  * Every JSX element with a `title=` attribute of its own. Each opening tag is read to its closing `>`, past the braces

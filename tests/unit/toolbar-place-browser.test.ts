@@ -640,7 +640,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       page.evaluate(() => (globalThis as unknown as { __store: { getState: () => { modal: unknown } } }).__store.getState().modal);
     for (const [trigger, row, expected] of [
       [mark, 'App settings…', { kind: 'settings' }],
-      [mark, 'Keyboard shortcuts', { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' }],
+      [mark, 'Keyboard shortcuts', { kind: 'settings', tab: 'shortcuts', focus: 'keyboard-shortcuts' }],
       [projectMenu, 'Version history…', { kind: 'history', tab: 'versions' }],
       [projectMenu, 'Save version…', { kind: 'history', tab: 'versions' }]
     ] as const) {
