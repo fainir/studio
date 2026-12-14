@@ -752,6 +752,106 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
+  it('brings a Tabs widget as tabs, each label with its panel, its formatting and links kept (#6170)', async () => {
+    const s = site();
+    const data = layout(
+      ['SiteOrigin_Widget_Editor_Widget', { text: '<p>Before the menus.</p>' }],
+      [
+        'SiteOrigin_Widget_Tabs_Widget',
+        {
+          title: 'Breakfast options',
+          tabs: [
+            { title: 'Weekdays', content_text: '<h2>Hampers</h2><p>Order by <a href="https://old.example/about/">noon</a>.</p>' },
+            { title: 'Saturday and Sunday', content_text: 'Pancakes from eight.' }
+          ]
+        }
+      ],
+      ['SiteOrigin_Widget_Editor_Widget', { text: '<p>Ask for chilled water at any time.</p>' }]
+    );
+    const source = await read(
+      wxr([entry('page', 11, 'About', 'about', ''), entry('page', 20, 'Kitchen', 'kitchen', '', meta('panels_data', ser(data)))]),
+      s
+    );
+    const { plan, after } = commit(s, source);
+    const shown = sections(after, '/kitchen/');
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'tabs.showcase', 'content.text']);
+    expect(shown[2].props.heading).toBe('Breakfast options');
+    const tabs = shown[2].props.tabs as Array<{ label: string; copy: RichText }>;
+    expect(tabs.map((t) => [t.label, text(t.copy)])).toEqual([
+      ['Weekdays', ['h3:Hampers', 'p:Order by noon.']],
+      ['Saturday and Sunday', ['p:Pancakes from eight.']]
+    ]);
+    // Its link goes to the imported page.
+    const about = plan.pages.find((p) => p.title === 'About')!.pageId;
+    expect((tabs[0].copy[1] as { spans: unknown[] }).spans).toContainEqual({ text: 'noon', link: { type: 'page', target: about } });
+    expect(plan.pages.find((p) => p.route === '/kitchen/')!.notes.join(' ')).not.toContain('Tabs');
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('keeps every heading and panel of a Tabs widget the tabs section can’t hold (#6170)', async () => {
+    const tabs = (n: number, extra: Record<string, unknown> = {}): [string, Record<string, unknown>] => [
+      'SiteOrigin_Widget_Tabs_Widget',
+      { tabs: Array.from({ length: n }, (_, i) => ({ title: `Cone ${i + 1}`, content_text: `Fired at ${i + 1}.` })), ...extra }
+    ];
+    const shown = async (w: [string, Record<string, unknown>]) => {
+      const s = site();
+      const source = await read(wxr([entry('page', 20, 'Kiln', 'kiln', '', meta('panels_data', ser(layout(w))))]), s);
+      const { after } = commit(s, source);
+      expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+      return sections(after, '/kiln/').slice(1);
+    };
+    const questions = (props: Record<string, unknown>) =>
+      (props.items as Array<{ question: string; answer: RichText }>).map((q) => [q.question, ...text(q.answer)]);
+
+    const [one] = await shown(tabs(1, { title: 'Firing' }));
+    expect(one.componentId).toBe('faq.list');
+    expect(one.props.heading).toBe('Firing');
+    expect(questions(one.props)).toEqual([['Cone 1', 'p:Fired at 1.']]);
+
+    const [seven] = await shown(tabs(7));
+    expect(seven.componentId).toBe('faq.list');
+    expect(questions(seven.props)).toEqual(Array.from({ length: 7 }, (_, i) => [`Cone ${i + 1}`, `p:Fired at ${i + 1}.`]));
+
+    // A panel with a picture is one no section holds: the page's text keeps each heading and body, in order.
+    const [prose] = await shown([
+      'SiteOrigin_Widget_Tabs_Widget',
+      {
+        tabs: [
+          { title: 'Bisque', content_text: '<p>Low.</p><img src="https://old.example/kiln.jpg" alt="Kiln">' },
+          { title: 'Glaze', content_text: '<p>See <a href="https://files.example/cones.pdf">cones</a>.</p>' }
+        ]
+      }
+    ]);
+    expect(prose.componentId).toBe('content.text');
+    expect(text(prose.props.body as RichText).filter((b) => !b.startsWith('['))).toEqual([
+      'h3:Bisque',
+      'p:Low.',
+      'h3:Glaze',
+      'p:See cones.'
+    ]);
+    expect(JSON.stringify(prose.props.body)).toContain('https://files.example/cones.pdf');
+  });
+
+  it('brings a post’s Tabs widget as headings and text (#6170)', async () => {
+    const settings = JSON.stringify({ instance: { tabs: [{ title: 'Weekdays', content_text: 'Order by noon.' }] } }).replace(
+      /"/g,
+      '&quot;'
+    );
+    const source = await read(
+      wxr([
+        entry(
+          'post',
+          1,
+          'Menu',
+          'menu',
+          `[siteorigin_widget class="SiteOrigin_Widget_Tabs_Widget"]<input type="hidden" value="${settings}" />[/siteorigin_widget]`
+        )
+      ]),
+      site()
+    );
+    expect(text(source.posts[0].body)).toEqual(['h3:Weekdays', 'p:Order by noon.']);
+  });
+
   it('updating a page brought before leaves its Page Builder sections as they are and puts its text over its own', async () => {
     const s = site();
     const build = (words: string) =>

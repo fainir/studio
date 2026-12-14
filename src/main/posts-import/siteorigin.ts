@@ -357,12 +357,14 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
         .filter((f) => f.title || f.html.trim());
       return items.length ? { kind: 'features', title: plain(w.title), items } : null;
     }
-    case 'SiteOrigin_Widget_Accordion_Widget': {
-      const items = list(w.panels)
+    case 'SiteOrigin_Widget_Accordion_Widget':
+    case 'SiteOrigin_Widget_Tabs_Widget': {
+      const tabs = cls === 'SiteOrigin_Widget_Tabs_Widget';
+      const items = list(tabs ? w.tabs : w.panels)
         .slice(0, MAX_ITEMS)
         .map((p) => ({ title: plain(obj(p).title), html: rich(obj(p).content_text) }))
         .filter((p) => p.title || p.html.trim());
-      return items.length ? { kind: 'accordion', title: plain(w.title), items } : null;
+      return items.length ? { kind: 'accordion', title: plain(w.title), items, ...(tabs ? { tabs: true as const } : {}) } : null;
     }
     case 'SiteOrigin_Widgets_Testimonials_Widget':
     case 'SiteOrigin_Widget_Testimonials_Widget': {
@@ -892,18 +894,18 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
     case 'accordion': {
       // Tabs as tabs (#2491): each with its label, its text kept whole.
       const title = w.title || above;
+      // A section's text holds no article heading: one is a subheading there, as in a text section.
+      const panel = (html: string): RichText => (r.rich(html) ?? []).map((b) => (b.type === 'h2' ? { ...b, type: 'h3' } : b));
       if (w.tabs && w.items.length >= 2 && w.items.length <= 6 && w.items.every((p) => p.title)) {
-        const copies = w.items.map((p) => r.rich(p.html));
-        if (copies.every((c): c is RichText => !!c && c.length > 0))
+        const copies = w.items.map((p) => panel(p.html));
+        if (copies.every((c) => c.length > 0))
           return [
             { componentId: 'tabs.showcase', props: { heading: title, tabs: w.items.map((p, i) => ({ label: p.title, copy: copies[i] })) } }
           ];
       }
       // A question needs its answer, and an answer its question, as the site's list of them shows them, each answer with
       // its formatting and links; one with a picture, or anything else a section can't hold, keeps it all in the page's text.
-      // A section's text holds no article heading: one is a subheading there, as in a text section.
-      const drawer = (html: string): RichText => (r.rich(html) ?? []).map((b) => (b.type === 'h2' ? { ...b, type: 'h3' } : b));
-      const items = w.items.map((p) => ({ question: p.title, answer: drawer(p.html) }));
+      const items = w.items.map((p) => ({ question: p.title, answer: panel(p.html) }));
       if (items.some((p) => !p.question || !p.answer.length)) return null;
       return chunks(items, SECTION_ITEMS.faq).map((list, i) => ({
         componentId: 'faq.list',
