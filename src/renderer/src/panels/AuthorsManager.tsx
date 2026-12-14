@@ -24,7 +24,9 @@ async function commit(ops: EditOperation[], label: string, revision?: number): P
     ),
     () => commitOps(ops, label, undefined, revision)
   );
-  return r ? { why: null, revision: r.revision } : { why: why ?? 'It was not saved. The project may have changed meanwhile: check it, then try again.' };
+  return r
+    ? { why: null, revision: r.revision }
+    : { why: why ?? 'It was not saved. The project may have changed meanwhile: check it, then try again.' };
 }
 
 /** Save `ops` as one change, and say why it was not saved, or null once it was. */
@@ -402,11 +404,14 @@ function AuthorForm({
                     [{ type: 'author.update', authorId: author.id, avatar: id } as EditOperation],
                     `Change ${author.name}’s portrait`,
                     from
-                  ).then(({ why, revision: to }): PortraitSave => {
-                    // The same picture again is checked, not written: nothing to say.
-                    if (why && id !== author.avatar) setProblem({ field: 'save', message: why });
-                    return !why && from !== undefined && to !== undefined ? { from, to } : null;
-                  }, () => null);
+                  ).then(
+                    ({ why, revision: to }): PortraitSave => {
+                      // The same picture again is checked, not written: nothing to say.
+                      if (why && id !== author.avatar) setProblem({ field: 'save', message: why });
+                      return !why && from !== undefined && to !== undefined ? { from, to } : null;
+                    },
+                    () => null
+                  );
                   portraitSaves.current.push(sent);
                 }}
               />
