@@ -838,7 +838,8 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
     const to = archiveRoute(prefix, term, at.page);
     if (to.toLowerCase() === r.from.toLowerCase()) return [];
     if (elsewhere(to, before)) return [r];
-    return [{ ...r, to: to + target.query + target.hash }];
+    // Leading into the grouping's archive now, it goes with the grouping as any its renames keep.
+    return [{ ...r, to: to + target.query + target.hash, grouping: taxonomy }];
   });
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
   for (const [route] of deliveries) {

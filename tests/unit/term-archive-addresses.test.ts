@@ -556,6 +556,28 @@ describe("a renamed term's archive", () => {
       to: 'https://unrelated.example/'
     } as EditOperation);
     expect(sent(away)['/journal/topics/art/']).toBeUndefined();
+    // Or moved before the rename: the old address the move kept goes with the grouping once the rename leads it there.
+    const first = run(exported(s), { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation);
+    const later = run(first, renameTerm('topics', 'art', 'Books'), topics({}), {
+      type: 'redirect.add',
+      from: '/notes/topics/books/',
+      to: 'https://unrelated.example/'
+    } as EditOperation);
+    expect(sent(later)['/journal/topics/art/']).toBeUndefined();
+    // Made temporary and permanent again, it is still the grouping's.
+    const toggled = run(
+      renamed,
+      { type: 'redirect.update', from: '/journal/topics/art/', to: '/journal/topics/books/', temporary: true } as EditOperation,
+      { type: 'redirect.update', from: '/journal/topics/art/', to: '/journal/topics/books/', temporary: false } as EditOperation
+    );
+    expect(toggled.site.redirects).toEqual([
+      { from: '/journal/topics/art/', to: '/journal/topics/books/', archiveOf: 'posts', grouping: 'topics' }
+    ]);
+    expect(run(toggled, topics({})).site.redirects ?? []).toEqual([]);
+    // And in the published project an editable copy is made from, drafts left out.
+    expect(publishedState(renamed).site.redirects).toEqual([
+      { from: '/journal/topics/art/', to: '/journal/topics/books/', archiveOf: 'posts', grouping: 'topics' }
+    ]);
   });
 
   it('never sends an old address kept for a renamed term on to anything else at its new address', () => {

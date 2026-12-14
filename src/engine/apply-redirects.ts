@@ -20,7 +20,14 @@ import {
 import { RSS_HREF } from '@shared/rss-files';
 import { keptOwnerAt } from '@shared/published';
 import { isArchiveAddressOf, type EntryAddress } from './collections';
-import { archivePages, authorArchiveAwaiter, authorArchiveTail, isTermArchiveAddress, termArchiveAwaiter } from '@shared/archives';
+import {
+  archivePages,
+  authorArchiveAwaiter,
+  authorArchiveTail,
+  isTermArchiveAddress,
+  termArchiveAwaiter,
+  termArchiveTail
+} from '@shared/archives';
 import { authorWithSlug, projectAuthors } from '@shared/authors';
 import { fail } from './tree';
 import type { OpResult } from './apply-types';
@@ -356,12 +363,25 @@ export function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, e
   const archiveOf =
     was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};
   const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
+  // One a term's rename kept stays its grouping's while it leads into that grouping's archive (#5734).
+  const keptPrefix =
+    archiveOf.archiveOf !== undefined && Object.hasOwn(state.collections, archiveOf.archiveOf)
+      ? state.collections[archiveOf.archiveOf].settings.route
+      : undefined;
+  const grouping =
+    typeof was.grouping === 'string' &&
+    typeof keptPrefix === 'string' &&
+    target.to !== undefined &&
+    termArchiveTail(keptPrefix, splitRedirectTarget(target.to).path, was.grouping) !== null
+      ? { grouping: was.grouping }
+      : {};
   state.site.redirects![i] = {
     from: was.from,
     ...(was.custom ? { custom: true } : {}),
     ...target,
     ...temporary,
-    ...archiveOf
+    ...archiveOf,
+    ...grouping
   } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
   const recorded = keptOwnerAt(
