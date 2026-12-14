@@ -4297,6 +4297,62 @@ describe('reading a static site folder (#1517)', () => {
     const source = await readMarkdownFolder(dir, {});
     expect(source.posts.map((p) => p.from)).toEqual(['one.md']);
   });
+
+  it('keeps every post of a Jekyll _drafts folder chosen on its own a draft (#5707)', async () => {
+    const dir = mdFolder({
+      '_config.yml': 'title: A blog',
+      '_posts/2023-07-01-launch.md': '---\ntitle: Launch\n---\nText',
+      '_drafts/opening.md': '---\ntitle: Draft dispatch\ndate: 2023-07-08\n---\nMARKER-JEKYLL-DRAFT',
+      '_drafts/2023-07-09-dated-name.md': '---\ntitle: Named draft\n---\nText',
+      '_drafts/undated.md': '---\ntitle: Undated draft\n---\nText',
+      '_drafts/scheduled.md': '---\ntitle: Later draft\ndate: 2999-01-01\n---\nText',
+      '_drafts/topic/inner.md': '---\ntitle: Inner draft\ndate: 2023-07-10\n---\nText'
+    });
+    const reason = 'it is in Jekyll’s _drafts folder';
+    const drafts = await readMarkdownFolder(join(dir, '_drafts'), {});
+    expect(drafts.posts.map((p) => [p.title, p.date, p.draft, p.draftReason])).toEqual([
+      ['Named draft', '2023-07-09', true, reason],
+      ['Draft dispatch', '2023-07-08', true, reason],
+      ['Later draft', '2999-01-01', true, reason],
+      ['Inner draft', '2023-07-10', true, reason],
+      ['Undated draft', null, true, reason]
+    ]);
+    // A folder chosen inside it, and the folder reached through a link of another name.
+    const inner = await readMarkdownFolder(join(dir, '_drafts', 'topic'), {});
+    expect(inner.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([['Inner draft', true, reason]]);
+    symlinkSync(join(dir, '_drafts'), join(dir, 'unfinished'));
+    const linked = await readMarkdownFolder(join(dir, 'unfinished'), {});
+    expect(linked.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual(drafts.posts.map((p) => [p.title, true, reason]));
+    // Spelled in another case, as a case-insensitive disk serves it to Jekyll.
+    const upper = mdFolder({ '_Drafts/opening.md': '---\ntitle: Upper\ndate: 2023-07-08\n---\nText' });
+    expect((await readMarkdownFolder(join(upper, '_Drafts'), {})).posts.map((p) => [p.draft, p.draftReason])).toEqual([[true, reason]]);
+    // The site's own folder still reads its _posts as published, and leaves its drafts out.
+    const site = await readMarkdownFolder(dir, {});
+    expect(site.posts.map((p) => [p.from, p.date, p.draft, p.draftReason])).toEqual([
+      ['_posts/2023-07-01-launch.md', '2023-07-01', false, undefined]
+    ]);
+  });
+
+  it('keeps a site’s posts published when the site is kept in a folder named _drafts (#5707)', async () => {
+    const dir = mdFolder({
+      '_drafts/client/_config.yml': 'title: A blog',
+      '_drafts/client/_posts/2023-07-01-launch.md': '---\ntitle: Launch\n---\nText'
+    });
+    const source = await readMarkdownFolder(join(dir, '_drafts', 'client'), {});
+    expect(source.posts.map((p) => [p.title, p.draft])).toEqual([['Launch', false]]);
+  });
+
+  it('never reads a site’s _drafts as its posts through a posts folder linked to it (#5707)', async () => {
+    const dir = mdFolder({
+      '_config.yml': 'title: A blog',
+      'about.md': '---\ntitle: About\n---\nAbout page',
+      '_drafts/opening.md': '---\ntitle: Draft dispatch\ndate: 2023-07-08\n---\nText'
+    });
+    mkdirSync(join(dir, 'content'));
+    symlinkSync(join(dir, '_drafts'), join(dir, 'content', 'posts'));
+    const source = await readMarkdownFolder(dir, {});
+    expect(source.posts.map((p) => p.title)).not.toContain('Draft dispatch');
+  });
 });
 
 describe('what a link between imported posts says after its file (#1545)', () => {
