@@ -263,11 +263,13 @@ describe('what searching by meaning adds', () => {
   it('finds many more held-out answers than keyword search, and loses none it found', () => {
     const before = of(keyword, 'held-out');
     const after = of(hybrid, 'held-out');
-    // 10 and 27 of 32 when it was added: well clear of chance, and of the next article edit.
+    // 10 and 24 of 32 when it was added: well clear of chance, and of the next article edit.
     expect(after.found - before.found).toBeGreaterThanOrEqual(10);
     expect(after.firstHits[0]).toBeGreaterThan(before.firstHits[0]);
-    const lost = hybrid.filter((r, i) => r.missed.length > keyword[i].missed.length);
-    expect(lost.map((r) => r.question.id)).toEqual([]);
+    const lost = hybrid.flatMap((r, i) =>
+      r.missed.filter((need) => !keyword[i].missed.includes(need)).map((need) => `${r.question.id}: ${need}`)
+    );
+    expect(lost).toEqual([]);
     const blog = hybrid.find((r) => r.question.ask === 'bring across my old blog')!;
     expect(blog.missed).toEqual([]);
   });
@@ -276,12 +278,20 @@ describe('what searching by meaning adds', () => {
     const places = (results: typeof keyword) =>
       results.filter((r) => r.question.split === 'exact').map((r) => [r.question.ask, r.firstHit] as const);
     expect(places(hybrid)).toEqual(places(keyword));
+    expect(places(hybrid).length).toBeGreaterThanOrEqual(10);
+    expect(places(hybrid).filter(([, at]) => !at)).toEqual([]);
   });
 
   it('finds nothing for questions about something else entirely', () => {
-    const asks = ['weather in Cape Town tomorrow', 'recipe for banana bread', 'who won the football last night'];
-    const other = hybrid.filter((r) => asks.includes(r.question.ask));
-    expect(other.map((r) => r.order)).toEqual([[], [], []]);
+    // The last shares a word with Saved versions: restoring returns to a point.
+    const asks = [
+      'weather in Cape Town tomorrow',
+      'recipe for banana bread',
+      'who won the football last night',
+      'when is my tax return due'
+    ];
+    const other = hybrid.filter((r) => asks.includes(r.question.ask) && r.question.unsupported);
+    expect(other.map((r) => r.order)).toEqual([[], [], [], []]);
   });
 });
 

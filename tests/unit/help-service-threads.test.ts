@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it } from 'vitest';
 import { searchHelp } from '@shared/help-docs/search';
-import type { HelpSearchQuery } from '@shared/help-docs/types';
+import type { HelpSearchHit, HelpSearchQuery } from '@shared/help-docs/types';
 import type { HelpResources } from '../../src/main/help/resources';
 import { createHelpService, type HelpService } from '../../src/main/help/service';
 import { spawnThread } from '../../src/main/thread-pool';
@@ -49,6 +49,8 @@ function onThreads(idleMs: number, worker = FIXTURE, resources = bundleFiles()) 
   const counts = new Int32Array(new SharedArrayBuffer(8));
   const threads: Worker[] = [];
   const exited: number[] = [];
+  /** Everything the threads send back, from their first message. */
+  const sent: unknown[] = [];
   const s = createHelpService({
     resources,
     idleMs,
@@ -58,13 +60,14 @@ function onThreads(idleMs: number, worker = FIXTURE, resources = bundleFiles()) 
         env: { TSX_TSCONFIG_PATH: resolve('tsconfig.node.json') },
         workerData: { counts: counts.buffer }
       }) as Worker;
+      t.on('message', (message) => sent.push(message));
       const n = threads.push(t) - 1;
       exits.push(new Promise((done) => t.once('exit', () => done(exited.push(n)))));
       return t;
     }
   });
   service = s;
-  return { service: s, resources, counts, threads, exited };
+  return { service: s, resources, counts, threads, exited, sent };
 }
 
 describe('Help search on real threads', () => {
@@ -123,16 +126,16 @@ describe('Help search on real threads', () => {
       mkdirSync(dirname(join(dir, file)), { recursive: true });
       writeFileSync(join(dir, file), data);
     }
-    const { service, threads } = onThreads(IDLE_MS, APP_TASKS, { dir, appVersion: '1.2.3' });
+    const { service, threads, sent } = onThreads(IDLE_MS, APP_TASKS, { dir, appVersion: '1.2.3' });
     const asked = ['bring across my old blog', 'do my WordPress plugins still work afterwards', 'Saved versions', 'WXR'];
     const rounds: unknown[] = [];
-    /** Everything each thread sent back. */
-    const sent: unknown[] = [];
+    const given: unknown[] = [];
     for (let round = 0; round < 2; round++) {
       const answers = [];
       for (const text of [...asked, ...asked]) {
-        answers.push((await service.search(q(text))).map((h) => h.ref));
-        if (answers.length === 1) threads[round].on('message', (message) => sent.push(message));
+        const hits = await service.search(q(text));
+        given.push(hits);
+        answers.push(hits.map((h) => h.ref));
       }
       expect(answers.slice(0, asked.length)).toEqual(answers.slice(asked.length));
       expect(answers[0]).toContain('importing.wordpress#existing-project');
@@ -146,8 +149,13 @@ describe('Help search on real threads', () => {
       expect(threads).toHaveLength(round + 1);
     }
     expect(rounds[1]).toEqual(rounds[0]);
-    expect(sent).toHaveLength(2 * (2 * asked.length - 1));
-    for (const message of sent) expect(JSON.stringify(message).length).toBeLessThan(8 * 1024);
+    // Every reply is a job's answer, its hits and nothing beside them.
+    expect(sent).toEqual(given.map((output) => ({ id: expect.any(Number), ok: true, output })));
+    const fields = ['ref', 'locale', 'article', 'articleTitle', 'anchor', 'heading', 'rank', 'score', 'excerpt'];
+    for (const hit of (given as HelpSearchHit[][]).flat()) {
+      expect(fields).toEqual(expect.arrayContaining(Object.keys(hit)));
+      expect(JSON.stringify(hit).length).toBeLessThan(1024);
+    }
   });
 
   it('runs the app’s own task, which loads the bundle from its files', async () => {

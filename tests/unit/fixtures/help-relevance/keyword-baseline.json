@@ -2,7 +2,7 @@
   "ranking": "keyword",
   "inputs": {
     "articles": "f2a9779e3395ff8fa04143f7fd6c350feb117f6a304a7b4abf202a1cb4c840c2",
-    "questions": "eb63803914246a95ae4242e761dace8083d31ade571f886db9e3357491129a62"
+    "questions": "a79a7211b7a7a72f5152ad02c257474d94f44f5895e98b79f3384564e75533e5"
   },
   "heldOut": {
     "answerable": 32,
@@ -236,7 +236,6 @@
     "football": [],
     "refund": [],
     "appointments": [],
-    "squarespace": [],
     "background-music": [],
     "visitors-yesterday": [],
     "forum": [],

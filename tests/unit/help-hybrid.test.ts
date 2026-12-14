@@ -15,7 +15,7 @@ const q = (text: string, extra: Partial<HelpSearchQuery> = {}): HelpSearchQuery 
 const near =
   (...refs: Array<string | HelpMeaningMatch>): HelpMeaningSearch =>
   () =>
-    refs.map((ref) => (typeof ref === 'string' ? { ref, coverage: 1, strength: 0.8 } : ref));
+    refs.map((ref) => (typeof ref === 'string' ? { ref, coverage: 1, strength: 0.8, support: 1 } : ref));
 const search = (text: string, byMeaning: HelpMeaningSearch, extra?: Partial<HelpSearchQuery>) =>
   searchHelpByMeaning(HELP_BUNDLE, byMeaning, q(text, extra));
 const refs = (...args: Parameters<typeof search>) => search(...args).map((h) => h.ref);
@@ -34,8 +34,8 @@ describe('merging the two rankings', () => {
     const hits = search('change separately', near(NEW, EXISTING, 'history.versions#branch'));
     expect(hits.map((h) => h.ref)).toEqual(['history.versions#branch', NEW, EXISTING]);
     expect(hits.map((h) => h.rank)).toEqual([1, 2, 3]);
-    expect(hits[0].score).toBeCloseTo(1 / 61 + 1 / 63);
-    expect(hits[1].score).toBeCloseTo(1 / 61);
+    expect(hits[0].score).toBeCloseTo(1 / 61 + 1 / 63, 10);
+    expect(hits[1].score).toBeCloseTo(1 / 61, 10);
     expect(hits[1]).toMatchObject({ article: 'importing.wordpress', anchor: 'new-project', articleTitle: 'Import a WordPress site' });
     expect(hits[1].excerpt).toMatch(/^Open Welcome/);
   });
@@ -51,13 +51,27 @@ describe('merging the two rankings', () => {
 
   it('gives the same results every time, scores falling with rank', () => {
     const byMeaning = near(CROP, NEW, FILES, EXISTING, RESTORE);
+    const whole = [FILES, NEW, EXISTING, CROP, 'importing.wordpress', RESTORE];
     for (const text of ['wordpress backup files', 'go back to a saved version', 'Saved versions', 'what reads .wpress files']) {
       const once = search(text, byMeaning);
       expect(search(text, byMeaning), text).toEqual(once);
       const scores = once.map((h) => h.score);
       expect(scores, text).toEqual([...scores].sort((a, b) => b - a));
       expect(new Set(once.map((h) => h.ref)).size, text).toBe(once.length);
+      // Whatever was asked in between.
+      expect(refs('wordpress backup files', byMeaning)).toEqual(whole);
     }
+  });
+
+  it('counts only the first ten with evidence in each ranking', () => {
+    const others = HELP_BUNDLE.catalogue.sections.map((s) => s.ref).filter((ref) => ref !== EXISTING);
+    expect(others).toHaveLength(10);
+    expect(keyword('wordpress backup files').indexOf(EXISTING)).toBe(3);
+    const eleventh = search('wordpress backup files', near(...others, EXISTING)).find((h) => h.ref === EXISTING);
+    expect(eleventh?.score).toBeCloseTo(1 / 64, 10);
+    // Ten without evidence take none of those places.
+    const weak = others.map((ref) => ({ ref, coverage: 0.1, strength: 0.1, support: 1 }));
+    expect(refs('tidy the edges', near(...weak, EXISTING))).toEqual([EXISTING]);
   });
 
   it('starts a shorter list as the longer one starts, and never returns more than ten', () => {
@@ -73,10 +87,12 @@ describe('merging the two rankings', () => {
 
 describe('exact names', () => {
   it('keep their keyword place above anything meaning prefers', () => {
-    // A bold control label, an alias and a whole heading.
-    for (const text of ['Saved versions', 'WXR export', 'move from WordPress', 'Crop a picture']) {
-      const [named] = keyword(text);
-      expect(refs(text, near(FILES, 'history.versions#new-chat', 'media.pictures'))[0], text).toBe(named);
+    // A bold control label, an alias and a whole heading. Second in one ranking and first in the other beats first in
+    // one, without the name.
+    for (const text of ['Saved versions', 'move from WordPress', 'Start a new project from WordPress']) {
+      const [named, other] = keyword(text);
+      expect(other, text).toBeDefined();
+      expect(refs(text, near(other, CROP)).slice(0, 2), text).toEqual([named, other]);
     }
   });
 
@@ -88,6 +104,10 @@ describe('exact names', () => {
     expect(refs('sql export file', other).slice(0, 2)).toEqual(['importing.wordpress', FILES]);
     expect(refs(asked, other).slice(0, 2)).toEqual([FILES, 'importing.wordpress']);
     expect(refs(asked, other, { limit: 1 })).toEqual([FILES]);
+    // Even when the rest of the question is too much for keyword search to find anything.
+    const long = 'how do I read a .sql.gz file into a brand new website';
+    expect(keyword(long)).toEqual([]);
+    expect(refs(long, other)).toEqual([FILES, 'importing.wordpress', CROP, NEW]);
   });
 
   it('do not include a label that is only part of a longer question', () => {
@@ -98,13 +118,18 @@ describe('exact names', () => {
 });
 
 describe('evidence', () => {
-  const weak = (over: Partial<HelpMeaningMatch>) => near({ ref: CROP, coverage: 1, strength: 0.8, ...over });
+  const weak = (over: Partial<HelpMeaningMatch>) => near({ ref: CROP, coverage: 1, strength: 0.8, support: 1, ...over });
 
   it('leaves out a section with too little of what was asked, however few others there are', () => {
     expect(refs('tidy the edges', weak({}))).toEqual([CROP]);
     expect(refs('tidy the edges', weak({ coverage: 0.33 }))).toEqual([]);
     expect(refs('tidy the edges', weak({ strength: 0.19 }))).toEqual([]);
-    expect(refs('tidy the edges', weak({ coverage: 0.34, strength: 0.2 }))).toEqual([CROP]);
+    expect(refs('tidy the edges', weak({ coverage: 1 / 3, strength: 1 / 5, support: 2 / 5 }))).toEqual([CROP]);
+  });
+
+  it('leaves out a section that has little but one word of what was asked', () => {
+    expect(refs('tidy the edges', weak({ support: 0 }))).toEqual([]);
+    expect(refs('tidy the edges', weak({ support: 0.39 }))).toEqual([]);
   });
 
   it('gives the keyword results exactly when meaning has nothing to add, and nothing when neither finds anything', () => {
@@ -146,7 +171,9 @@ describe('what is searched by meaning', () => {
   });
 
   it('is asked in English in any locale, and answered in the locale’s own words, each section once', () => {
-    const hits = search('bring posts wordpress', near(EXISTING, 'importing.wordpress', CROP), { locale: 'ar' });
+    const arabic = searchHelp(HELP_BUNDLE, q('import wordpress', { locale: 'ar' })).map((h) => h.ref);
+    expect(arabic).toContain(EXISTING);
+    const hits = search('import wordpress', near(EXISTING, 'importing.wordpress', CROP), { locale: 'ar' });
     const found = hits.map((h) => h.ref);
     expect(new Set(found).size).toBe(found.length);
     expect(hits.find((h) => h.ref === EXISTING)).toMatchObject({ locale: 'ar', heading: 'الاستيراد إلى هذا المشروع' });

@@ -56,19 +56,24 @@ export interface HelpRankedSection {
   score: number;
 }
 
-/** A section keyword search found. */
-export interface HelpKeywordMatch extends HelpRankedSection {
-  /** The query is one of the section's whole labels, or names a file type (`.wpress`) the section has as written. */
-  exact: boolean;
+/** What keyword search makes of a query, each list of distinct sections best first. */
+export interface HelpKeywordRanking {
+  /** The sections with enough of the query: keyword search's results. */
+  found: HelpRankedSection[];
+  /**
+   * The sections the query names: one of whose whole labels it is, or that have a file type (`.wpress`) in it as
+   * written, however little they have of the rest of a long question.
+   */
+  exact: HelpRankedSection[];
 }
 
 /** Up to `limit` (at most ten) distinct sections for `query`, best first; none for a query with no words to match. */
 export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSearchHit[] {
-  return helpSearchHits(bundle.content, rankHelpKeywords(bundle, query), query);
+  return helpSearchHits(bundle.content, rankHelpKeywords(bundle, query).found, query);
 }
 
-/** Every distinct section keyword search finds for `query`, in either of its locales, best first. */
-export function rankHelpKeywords(bundle: HelpBundle, query: Pick<HelpSearchQuery, 'text' | 'locale'>): HelpKeywordMatch[] {
+/** Ranks every section by the words of `query`, in either of its locales. */
+export function rankHelpKeywords(bundle: HelpBundle, query: Pick<HelpSearchQuery, 'text' | 'locale'>): HelpKeywordRanking {
   const { catalogue, index } = bundle;
   // A word written twice, or in two forms with one stem (`publish published`), is one unit that remembers each form.
   const byTerm = new Map<string, Unit>();
@@ -80,7 +85,7 @@ export function rankHelpKeywords(bundle: HelpBundle, query: Pick<HelpSearchQuery
   }
   const units = [...byTerm.values()];
   const key = helpLabelKey(query.text);
-  if (!units.length && !key) return [];
+  if (!units.length && !key) return { found: [], exact: [] };
 
   const { terms, labels } = prepare(index);
   const order = new Map(catalogue.sections.map((s, i) => [s.ref, i]));
@@ -154,19 +159,18 @@ export function rankHelpKeywords(bundle: HelpBundle, query: Pick<HelpSearchQuery
   // A word of one or two letters on its own matches too much running text: only a label that is exactly it counts.
   const lone = units.length === 1 && units[0].kind === 'word' && units[0].raws.every((r) => r.length <= 2);
   const needed = Math.ceil((2 * units.length) / 3);
-  const best = new Map<string, HelpKeywordMatch>();
+  const found = new Map<string, number>();
+  const exact = new Map<string, number>();
   for (const doc of new Set([...score.keys(), ...whole])) {
-    if (!whole.has(doc) && (lone || (matched.get(doc) ?? 0) < needed)) continue;
-    const value = (score.get(doc) ?? 0) + (whole.has(doc) ? LABEL_BONUS : 0);
+    const value = Math.round(((score.get(doc) ?? 0) + (whole.has(doc) ? LABEL_BONUS : 0)) * 1e6) / 1e6;
     const ref = index.docs[doc].ref;
-    const other = best.get(ref);
-    best.set(ref, {
-      ref,
-      score: Math.max(other?.score ?? 0, Math.round(value * 1e6) / 1e6),
-      exact: (other?.exact ?? false) || whole.has(doc) || named.has(doc)
-    });
+    const keep = (into: Map<string, number>) => into.set(ref, Math.max(into.get(ref) ?? 0, value));
+    if (whole.has(doc) || (!lone && (matched.get(doc) ?? 0) >= needed)) keep(found);
+    if (whole.has(doc) || named.has(doc)) keep(exact);
   }
-  return [...best.values()].sort((a, b) => b.score - a.score || order.get(a.ref)! - order.get(b.ref)!);
+  const ranked = (sections: Map<string, number>): HelpRankedSection[] =>
+    [...sections].map(([ref, score]) => ({ ref, score })).sort((a, b) => b.score - a.score || order.get(a.ref)! - order.get(b.ref)!);
+  return { found: ranked(found), exact: ranked(exact) };
 }
 
 /** The first of `ranked` as results, up to the query's limit (at most ten), each in the words `content` has for its locale. */

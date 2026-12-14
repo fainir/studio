@@ -3,7 +3,7 @@
  * person's own words finds its section, the semantic data loads once, for the first query that can use it, and data
  * that is missing, damaged, out of date or failing leaves the keyword results, with no second try.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -13,7 +13,7 @@ import { searchHelp } from '@shared/help-docs/search';
 import { HELP_SEMANTIC_FILES } from '@shared/help-docs/semantic';
 import type { EditorLocale } from '@shared/i18n/locales';
 import { loadHelpEngine } from '../../src/main/help/engine';
-import { buildHelp, type HelpBuild } from '../../scripts/help-build';
+import { buildHelp, HELP_SOURCE_DIR, type HelpBuild } from '../../scripts/help-build';
 
 const VERSION = '1.2.3';
 const help = buildHelp(undefined, VERSION);
@@ -63,11 +63,15 @@ describe('searching the installed Help by meaning', () => {
     expect((await refs('Saved versions'))[0]).toBe('history.versions#saved-versions');
     expect(await refs('WXR')).toEqual(keyword('WXR').map((h) => h.ref));
     expect((await refs('can it read a .sql.gz from my host'))[0]).toBe('importing.wordpress#file-types');
+    expect((await refs('how to import .wpress backups into a website'))[0]).toBe('importing.wordpress#file-types');
     expect(await refs('recipe for banana bread')).toEqual([]);
+    // Help has `backup` and `return`, and nothing else of these.
+    for (const text of ['backup quarterback', 'when is my tax return due']) expect(await refs(text), text).toEqual([]);
   });
 
-  it('adds nothing to a query in another language of the Latin script, which the model can’t read', async () => {
-    const { search, reads } = await engineAt(install());
+  it('holds a query in another language of the Latin script to the same evidence, in the words it shares with English', async () => {
+    const { search, refs, reads } = await engineAt(install());
+    expect(await refs('importer un blog WordPress')).toContain('importing.wordpress#existing-project');
     for (const text of [
       'importer mon ancien blog depuis WordPress',
       'wo finde ich die gespeicherten Versionen',
@@ -116,14 +120,18 @@ describe('semantic data that can’t be used', () => {
     expect([...reads].sort()).toEqual([...ALL].sort());
   });
 
-  it('refuses postings compiled from other Help, with a manifest that describes them', async () => {
+  it('refuses postings compiled before an article was edited, with a manifest that describes them', async () => {
+    // The same sections in the same order, and one that answered the question until its text was changed.
     const root = join(scratch, 'other-source');
-    mkdirSync(join(root, 'en'), { recursive: true });
-    writeFileSync(
-      join(root, 'en', 'a.md'),
-      '---\nid: other.article\ntitle: Other\nsummary: Other.\n---\n\nWordPress plugins still work.\n'
-    );
+    cpSync(HELP_SOURCE_DIR, root, { recursive: true });
+    const file = join(root, 'en', 'history', 'versions.md');
+    const before = readFileSync(file, 'utf8');
+    const edited = before.replace('## New chat {#new-chat}\n', '$&\nYour WordPress plugins still work afterwards.\n');
+    expect(edited).not.toBe(before);
+    writeFileSync(file, edited);
     const other = buildHelp(root, VERSION);
+    expect(other.bundle.catalogue.sections.map((s) => s.ref)).toEqual(help.bundle.catalogue.sections.map((s) => s.ref));
+    expect((await (await engineAt(install(other))).refs(ASKED))[0]).toBe('history.versions#new-chat');
     const { sectionsSha256, semantic } = other.manifest;
     const assets = Object.fromEntries(other.assets.map((a) => [a.file, a.bytes]));
     const dir = install(help, assets);
@@ -146,5 +154,35 @@ describe('semantic data that can’t be used', () => {
     expect(openHelpSemanticFiles).toHaveBeenCalledTimes(1);
     expect(search).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers searches asked at once by keyword when it fails the first of them', async () => {
+    vi.resetModules();
+    let released = false;
+    const search = vi.fn(() => {
+      throw new Error(released ? 'released' : 'damaged in memory');
+    });
+    const value = { sections: [ANSWER], search, release: () => void (released = true) };
+    const openHelpSemanticFiles = vi.fn(async () => ({ status: 'ok', value }));
+    vi.doMock('../../src/main/help/semantic', () => ({ openHelpSemanticFiles }));
+    const { loadHelpEngine: load } = await import('../../src/main/help/engine');
+    const engine = await load({ dir: install(), appVersion: VERSION });
+    const asks = ['import wordpress', ASKED, 'bring across my old blog'];
+    expect(await Promise.all(asks.map((text) => engine.search({ text, locale: 'en' })))).toEqual(asks.map((text) => keyword(text)));
+    expect(released).toBe(true);
+    const tried = search.mock.calls.length;
+    expect(await engine.search({ text: ASKED, locale: 'en' })).toEqual(keyword(ASKED));
+    expect(search).toHaveBeenCalledTimes(tried);
+    expect(openHelpSemanticFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers by keyword when opening it throws, and never tries again', async () => {
+    vi.resetModules();
+    const openHelpSemanticFiles = vi.fn(() => Promise.reject(new Error('no memory')));
+    vi.doMock('../../src/main/help/semantic', () => ({ openHelpSemanticFiles }));
+    const { loadHelpEngine: load } = await import('../../src/main/help/engine');
+    const engine = await load({ dir: install(), appVersion: VERSION });
+    for (const text of [ASKED, 'import wordpress', ASKED]) expect(await engine.search({ text, locale: 'en' })).toEqual(keyword(text));
+    expect(openHelpSemanticFiles).toHaveBeenCalledTimes(1);
   });
 });

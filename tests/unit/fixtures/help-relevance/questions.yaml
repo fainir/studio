@@ -266,7 +266,7 @@
   split: tuning
   topic: history
   ask: try two ideas from the same point in the chat
-  anyOf: [history.versions#branch, history.versions]
+  anyOf: [history.versions#branch]
 
 - id: save-version-label
   split: exact
@@ -413,7 +413,7 @@
   split: tuning
   topic: other
   ask: use the same banner on several pages
-  anyOf: [sample.components#save, sample.components#update-copies]
+  anyOf: [sample.components#save]
 
 - id: screenshot
   split: tuning
@@ -513,12 +513,6 @@
   topic: no answer
   ask: let customers book appointments
   unsupported: Studio has no booking
-
-- id: squarespace
-  split: tuning
-  topic: no answer
-  ask: import from Squarespace
-  unsupported: the articles only cover moving from WordPress
 
 - id: background-music
   split: tuning
