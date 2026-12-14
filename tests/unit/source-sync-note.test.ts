@@ -82,7 +82,9 @@ describe('a synced collection’s note', () => {
       status: { lastSuccessAt: OK, lastCounts: counts, lastMissingPictures: missing, lastFailure: { at: FAILED, code: 'network' } }
     });
     expect(failed).toContain('is-failed');
-    expect(text(failed)).toMatch(/The last sync that succeeded was on .+: 107 entries unchanged\. A picture in “The cafe at No\. 17” could not/);
+    expect(text(failed)).toMatch(
+      /The last sync that succeeded was on .+: 107 entries unchanged\. A picture in “The cafe at No\. 17” could not/
+    );
     // Without any left out, the note is the plain one.
     const plain = html({ status: { lastSuccessAt: OK, lastCounts: counts } });
     expect(plain).not.toContain('is-missing');

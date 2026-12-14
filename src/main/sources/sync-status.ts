@@ -38,7 +38,14 @@ const MISSING_SCHEMA = z
   .object({
     count: COUNT.min(1),
     records: COUNT,
-    titles: z.array(z.string().min(1).max(MISSING_TITLE_CHARS * 2)).max(MISSING_TITLES)
+    titles: z
+      .array(
+        z
+          .string()
+          .min(1)
+          .max(MISSING_TITLE_CHARS * 2)
+      )
+      .max(MISSING_TITLES)
   })
   .strict();
 const CACHE_SCHEMA = z
