@@ -1020,6 +1020,211 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect(site.items.find((i) => i.id === '74')).toMatchObject({ link: '', guessed: { base: 'blog/clay_body' } });
   });
 
+  describe('a product addressed by its category, when the shop’s base names `%product_cat%` (#6180)', () => {
+    const at = { home: 'https://riverside.example', siteurl: 'https://riverside.example', structure: '/journal/%postname%/' };
+    type Cat = [id: number, slug: string, name: string, parent: number];
+    const CATS: Cat[] = [
+      [50, 'tableware', 'Tableware', 0],
+      [51, 'plates', 'Plates', 50],
+      [52, 'sale', 'Sale', 0],
+      // Under one the backup doesn't hold.
+      [53, 'orphans', 'Orphans', 99],
+      // Deeper, under a parent with a lower ID than Plates'.
+      [44, 'cups', 'Cups', 52],
+      [45, 'mugs', 'Mugs', 44],
+      [46, 'deep', 'Deep', 45],
+      // Named past plain ASCII.
+      [57, 'ol', 'Öl', 0],
+      // Each under the other.
+      [58, 'loop-a', 'Loop A', 59],
+      [59, 'loop-b', 'Loop B', 58]
+    ];
+    const product = (id: number, slug: string, terms: number[], meta?: Array<[string, string]>): Post => ({
+      id,
+      type: 'product',
+      status: 'publish',
+      slug,
+      title: slug,
+      date: '2019-08-01 00:00:00',
+      terms,
+      ...(meta ? { meta } : {})
+    });
+    const PRODUCTS = [
+      // One child category, Plates under Tableware.
+      product(70, 'dinner-plate', [51]),
+      // In none: WooCommerce's own.
+      product(71, 'vase', []),
+      // Under a top category and a child one: the deeper.
+      product(72, 'bowl', [52, 51]),
+      // Under two top categories.
+      product(73, 'jug', [52, 50]),
+      // Marked primary under another by Rank Math.
+      product(74, 'cup', [51, 52], [['rank_math_primary_product_cat', '52']]),
+      // Under one whose parent is missing.
+      {
+        ...product(75, 'stray', [53]),
+        content:
+          '<p><a href="shipping/">Shipping</a> and <a href="https://riverside.example/shop/tableware/plates/dinner-plate/">a plate</a></p>'
+      },
+      // Deeper under Mugs, though Plates' parent has the higher ID: the two rules disagree.
+      product(76, 'espresso', [51, 46]),
+      // Under two top categories, Rank Math marking the one later by name.
+      product(77, 'saucer', [52, 50], [['rank_math_primary_product_cat', '50']]),
+      product(78, 'teapot', [52, 57]),
+      product(79, 'loopy', [58])
+    ];
+    const GIFT_GUIDE: Post = {
+      id: 80,
+      type: 'page',
+      status: 'publish',
+      slug: 'gift-guide',
+      title: 'Gift guide',
+      date: '2019-08-01 00:00:00',
+      content: '<p><a href="https://riverside.example/shop/tableware/plates/dinner-plate/">A plate</a></p>'
+    };
+    const siteOf = async (options: Array<[string, string]>, plugins = ['woocommerce/woocommerce.php']) => {
+      const tables = database(
+        at,
+        [['active_plugins', ser(plugins)], ['woocommerce_version', '11.3.2'], ...options],
+        [...PRODUCTS, GIFT_GUIDE]
+      );
+      for (const [id, slug, name, parent] of CATS) {
+        tables.find((t) => t.name === 'terms')!.rows.push([id, name, slug, 0]);
+        tables.find((t) => t.name === 'term_taxonomy')!.rows.push([id + 100, id, 'product_cat', '', parent, 0]);
+      }
+      return readDumpSite(chunks(Buffer.from(mysqldump('wp_', tables), 'utf8')));
+    };
+    const linksOf = (site: WordPressSite) =>
+      Object.fromEntries(
+        PRODUCTS.map((p) => {
+          const item = site.items.find((i) => i.id === String(p.id))!;
+          return [p.slug, item.linkUnsure ? `unsure: ${item.linkUnsure}` : item.link.slice(at.home.length)];
+        })
+      );
+    const base = (product_base: string): [string, string] => ['woocommerce_permalinks', ser({ product_base })];
+
+    it('names its deepest category with those above it, as WooCommerce 11 does, and leaves one it can’t tell unsure', async () => {
+      expect(linksOf(await siteOf([base('/shop/%product_cat%/')]))).toEqual({
+        'dinner-plate': '/shop/tableware/plates/dinner-plate/',
+        vase: '/shop/uncategorized/vase/',
+        bowl: '/shop/tableware/plates/bowl/',
+        // Two alike in depth: WordPress lists them in the shop's order or by name, which the backup can't tell.
+        jug: 'unsure: two of its categories are equally deep, and the backup doesn’t say which comes first',
+        cup: '/shop/tableware/plates/cup/',
+        stray: 'unsure: the backup is missing a parent of one of its categories',
+        espresso: '/shop/sale/cups/mugs/deep/espresso/',
+        // Rank Math isn't active: its mark is nothing.
+        saucer: 'unsure: two of its categories are equally deep, and the backup doesn’t say which comes first',
+        teapot: 'unsure: two of its categories are equally deep, and the backup doesn’t say which comes first',
+        loopy: 'unsure: its categories are each filed under the other'
+      });
+      // Before 10.5, the one under the parent with the highest ID, then the lowest ID: names and depth decide nothing.
+      for (const version of ['9.8.1', '10.4.0']) {
+        const older = linksOf(await siteOf([base('/shop/%product_cat%'), ['woocommerce_version', version]]));
+        expect([older.jug, older.espresso, older.teapot]).toEqual([
+          '/shop/tableware/jug/',
+          '/shop/tableware/plates/espresso/',
+          '/shop/sale/teapot/'
+        ]);
+      }
+      // From 10.5, the deepest.
+      expect(linksOf(await siteOf([base('/shop/%product_cat%'), ['woocommerce_version', '10.5.0']])).espresso).toBe(
+        '/shop/sale/cups/mugs/deep/espresso/'
+      );
+      // A version that doesn't say which rule: the address only when both rules agree.
+      for (const version of ['10.4broken', '10.4.0-.', '']) {
+        const unknown = linksOf(await siteOf([base('/shop/%product_cat%'), ['woocommerce_version', version]]));
+        expect([unknown['dinner-plate'], unknown.bowl, unknown.espresso, unknown.jug]).toEqual([
+          '/shop/tableware/plates/dinner-plate/',
+          '/shop/tableware/plates/bowl/',
+          'unsure: the backup doesn’t say which version of WooCommerce chose among its categories',
+          'unsure: the backup doesn’t say which version of WooCommerce chose among its categories'
+        ]);
+      }
+      // The plain base stays the control, and the base's other tags are filled in.
+      expect(linksOf(await siteOf([base('/shop/')])).bowl).toBe('/shop/bowl/');
+      expect(linksOf(await siteOf([base('/shop/')])).stray).toBe('/shop/stray/');
+      expect(linksOf(await siteOf([base('/shop/%year%/%monthnum%/%post_id%/%category%/')])).bowl).toBe(
+        '/shop/2019/08/72/tableware/plates/bowl/'
+      );
+      // A letter the base spells escaped is no tag.
+      expect(linksOf(await siteOf([base('/%e5%ae%b6/%product_cat%/')])).bowl).toBe('/%e5%ae%b6/tableware/plates/bowl/');
+      expect(linksOf(await siteOf([base('/shop/%c3%bcbergr%c3%b6%c3%9fen/%product_cat%/')])).bowl).toBe(
+        '/shop/%c3%bcbergr%c3%b6%c3%9fen/tableware/plates/bowl/'
+      );
+      for (const unfilled of [
+        '/shop/%brand%/',
+        '/shop/%product_cat%/%brand%/',
+        '/shop/%product_cat%/%feed%/',
+        '/shop/%product_brand%-%product_cat%/'
+      ])
+        expect(linksOf(await siteOf([base(unfilled)])).bowl).toBe('unsure: the shop’s product base names a tag WooCommerce doesn’t fill');
+    });
+
+    it('names the category Rank Math marks primary while its products’ primary taxonomy is set', async () => {
+      const rankMath = ['woocommerce/woocommerce.php', 'seo-by-rank-math/rank-math.php'];
+      const titles = (taxonomy: string): [string, string] => ['rank-math-options-titles', ser({ pt_product_primary_taxonomy: taxonomy })];
+      expect(linksOf(await siteOf([base('/shop/%product_cat%'), titles('product_cat')], rankMath)).cup).toBe('/shop/sale/cup/');
+      // Unset, it only lists the marked one first: that decides between two alike, never against a deeper one.
+      const unset = linksOf(await siteOf([base('/shop/%product_cat%'), titles('')], rankMath));
+      expect([unset.cup, unset.saucer]).toEqual(['/shop/tableware/plates/cup/', '/shop/tableware/saucer/']);
+      // Taking the shop's base out of its products' addresses, it leaves none of them certain.
+      const removed = await siteOf(
+        [base('/shop/%product_cat%'), titles('product_cat'), ['rank-math-options-general', ser({ wc_remove_product_base: 'on' })]],
+        rankMath
+      );
+      expect(linksOf(removed).cup).toBe('unsure: Rank Math takes the shop’s base out of product addresses');
+      const kept = await siteOf(
+        [base('/shop/%product_cat%'), titles('product_cat'), ['rank-math-options-general', ser({ wc_remove_product_base: 'off' })]],
+        rankMath
+      );
+      expect(linksOf(kept).cup).toBe('/shop/sale/cup/');
+      // Its settings missing: the mark may or may not be what the address names, unless the address names it anyway.
+      const missing = linksOf(await siteOf([base('/shop/%product_cat%')], rankMath));
+      expect([missing.cup, missing.saucer]).toEqual([
+        'unsure: Rank Math marks another of its categories primary, and the backup doesn’t say whether that counts',
+        '/shop/tableware/saucer/'
+      ]);
+    });
+
+    it('keeps the product’s old address and its links, and counts one it can’t tell as lost, with a note', async () => {
+      const dir = uploadsFolder();
+      const source = await wordpressSource(await siteOf([base('/shop/%product_cat%/')]), {
+        label: 'site.sql.gz',
+        pictures: folderLookup(dir, realpathSync(dir)),
+        pages,
+        withPages: true,
+        postTypes: ['product'],
+        readFrom: 'dump'
+      });
+      const post = (slug: string) => source.posts.find((p) => p.slug === slug)!;
+      expect(post('dinner-plate').oldPath).toBe('/shop/tableware/plates/dinner-plate/');
+      expect(post('dinner-plate').unfitAddresses).toBeUndefined();
+      expect(post('stray')).toMatchObject({ unfitAddresses: 1 });
+      expect(post('stray').oldPath).toBeUndefined();
+      expect(post('stray').notes).toContain(
+        'Its old address couldn’t be worked out, because the backup is missing a parent of one of its categories. Check it on the old site; nothing redirects from it.'
+      );
+      // An address from where it was could be anywhere: its words alone are kept. Its whole addresses still go.
+      const stray = JSON.stringify(post('stray').body);
+      expect(stray).not.toContain('shipping');
+      expect(post('stray').notes.some((n) => n.includes('shipping/'))).toBe(true);
+      expect(stray).toContain(`"target":"post:${post('dinner-plate').key}"`);
+      // The Gift guide's link goes to the imported product, not back to the old site.
+      const guide = JSON.stringify(source.pages!.find((p) => p.title === 'Gift guide')!.body);
+      expect(guide).toContain(`"target":"post:${post('dinner-plate').key}"`);
+      expect(guide).not.toContain('riverside.example/shop');
+      // The review counts the five it can't tell as lost, and keeps the rest working.
+      const plan = planPostImport(state, structuredClone(source));
+      const planned = (slug: string) => plan.posts.find((p) => p.slug === slug)!;
+      expect(['stray', 'jug', 'saucer', 'teapot', 'loopy'].map((slug) => planned(slug).lostAddresses)).toEqual([1, 1, 1, 1, 1]);
+      expect(planned('dinner-plate').lostAddresses).toBeUndefined();
+      const preview = postImportPreview('r', plan);
+      expect(preview.redirectsLost).toBe(5);
+      expect(preview.redirects).toBe(PRODUCTS.length - 5);
+    });
+  });
+
   it('builds each address from the site’s settings: plain addresses, an uploads address of its own, and a structure naming the author', async () => {
     const at = { home: 'https://riverside.example', siteurl: 'https://riverside.example', structure: '' };
     const link = (s: WordPressSite, id: string) => s.items.find((i) => i.id === id)!.link;
