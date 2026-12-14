@@ -19,6 +19,7 @@ import { redirectsRead } from '../../src/agent/context';
 import { readProject, stateToDocs } from '../../src/main/project/documents';
 import { readWordPress } from '../../src/main/posts-import/wxr';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { postImportPreview } from '../../src/main/posts-import/preview';
 
 const OLD = 'https://harbourkitchen.example/newsletter';
 const scratch = mkdtempSync(join(tmpdir(), 'redirects-old-urls-'));
@@ -32,13 +33,18 @@ function item(id: number, type: string, link: string, title: string, rest = ''):
   return `<item><title>${title}</title><link>${link}</link><dc:creator>rose</dc:creator><wp:post_id>${id}</wp:post_id><wp:status>publish</wp:status><wp:post_type>${type}</wp:post_type><wp:post_date>2025-01-01 00:00:00</wp:post_date><content:encoded><![CDATA[<p>Salt and smoke.</p>]]></content:encoded>${rest}</item>`;
 }
 
-async function source(OLD_SITE = OLD, first = `${OLD_SITE}/2025/01/01/first-supper/`, second = `${OLD_SITE}/newsletter/second-supper/`) {
+async function source(
+  OLD_SITE = OLD,
+  first = `${OLD_SITE}/2025/01/01/first-supper/`,
+  second = `${OLD_SITE}/newsletter/second-supper/`,
+  more = ''
+) {
   const file = join(scratch, 'export.xml');
   const terms =
     '<category domain="category" nicename="field-notes"><![CDATA[Field Notes]]></category><category domain="post_tag" nicename="salt"><![CDATA[Salt]]></category>';
   writeFileSync(
     file,
-    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', first, first.endsWith('/assets/') ? 'Assets' : 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', second, 'Second supper', terms)}</channel></rss>`
+    `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Harbour Kitchen</title><link>${OLD_SITE}/</link><wp:wxr_version>1.2</wp:wxr_version><wp:base_site_url>${OLD_SITE}/</wp:base_site_url><wp:base_blog_url>${OLD_SITE}/</wp:base_blog_url><wp:author><wp:author_id>7</wp:author_id><wp:author_login>rose</wp:author_login><wp:author_display_name><![CDATA[Rose]]></wp:author_display_name></wp:author>${item(1, 'post', first, first.endsWith('/assets/') ? 'Assets' : 'First supper', terms)}${item(2, 'page', `${OLD_SITE}/suppliers/`, 'Suppliers')}${item(3, 'post', second, 'Second supper', terms)}${more}</channel></rss>`
   );
   return readWordPress(file, {}, () => undefined, undefined, true);
 }
@@ -488,5 +494,53 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     const s = run(site(), ...operations);
     expect(s.site.redirects!.map((r) => r.from)).toContain('/newsletter/2025/01/01/first-supper/');
     expect(errors(s)).toEqual([]);
+  });
+});
+
+describe('issue 6121: a page whose old address has an accent', () => {
+  it.each([
+    ['a folder', OLD, '/newsletter/café-du-port/'],
+    ['the root of its host', 'https://harbourkitchen.example', '/café-du-port/']
+  ])('is counted as keeping it, on a site in %s', async (_where, from, old) => {
+    const cafe = item(4, 'page', `${from}/caf%C3%A9-du-port/`, 'Café du Port', '<wp:post_name>caf%c3%a9-du-port</wp:post_name>');
+    const state = site();
+    const plan = selectPlan(planPostImport(state, await source(from, undefined, undefined, cafe), '2026-11-24'), 'skip');
+    const page = plan.pages.find((p) => p.title === 'Café du Port')!;
+    expect(page).toMatchObject({ route: '/cafe-du-port/', redirectFrom: old });
+    expect(page.lostAddress).toBeUndefined();
+    expect(page.notes.filter((n) => n.includes('can’t keep working'))).toEqual([]);
+    expect(postImportPreview('review', plan).pageAddresses).toEqual({ kept: 2, pending: 0, lost: 0 });
+
+    const s = publish(run(state, ...planOperations(plan, new Map())), from);
+    expect(traceRedirect(s, `${from}/caf%C3%A9-du-port/`)?.end).toMatchObject({ kind: 'page', to: '/cafe-du-port/' });
+    expect(errors(s)).toEqual([]);
+  });
+
+  const cafePage = (link: string) => item(4, 'page', link, 'Café du Port', '<wp:post_name>cafe-du-port</wp:post_name>');
+
+  it('still warns about an escaped slash, which is one part of the address and not two', async () => {
+    const state = site();
+    const more = cafePage(`${OLD}/caf%C3%A9%2Fdu-port/`);
+    const plan = selectPlan(planPostImport(state, await source(OLD, undefined, undefined, more), '2026-11-24'), 'skip');
+    const page = plan.pages.find((p) => p.title === 'Café du Port')!;
+    expect(page.redirectFrom).toBeUndefined();
+    expect(page.lostAddress).toBe('/newsletter/caf%C3%A9%2Fdu-port/');
+    const s = run(state, ...planOperations(plan, new Map()));
+    expect((s.site.redirects ?? []).filter((r) => r.from.includes('du-port'))).toEqual([]);
+  });
+
+  it('keeps an accented address a page already here has been given since', async () => {
+    const at = 'https://harbourkitchen.example';
+    const first = selectPlan(planPostImport(site(), await source(at, undefined, undefined, cafePage(`${at}/cafe/`)), '2026-11-24'), 'skip');
+    const state = run(site(), ...planOperations(first, new Map()));
+    const plan = selectPlan(
+      planPostImport(state, await source(at, undefined, undefined, cafePage(`${at}/le-caf%C3%A9/`)), '2026-11-25'),
+      'update'
+    );
+    const page = plan.pages.find((p) => p.title === 'Café du Port')!;
+    expect(page).toMatchObject({ redirectFrom: '/le-café/' });
+    expect(page.lostAddress).toBeUndefined();
+    const s = run(state, ...planOperations(plan, new Map()));
+    expect(traceRedirect(publish(s, at), `${at}/le-caf%C3%A9/`)?.end).toMatchObject({ kind: 'page', to: page.route });
   });
 });

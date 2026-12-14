@@ -53,6 +53,7 @@ import {
   checkPlan,
   fileLinks,
   knownPosts,
+  onWebsite,
   pageFileLinks,
   planOperations,
   planPostImport,
@@ -117,9 +118,15 @@ function unreadable(path: string, e: unknown): string {
 /** Where an imported post or page opens from the import's result (#3779). */
 const postDestination = (p: PostImportPlan['posts'][number]): PostImportDestination => ({ kind: 'post', id: p.entryId, title: p.title });
 
-/** A page also says where it is, the address it had and what it took the place of, so the result can confirm the review's choices (#5953). */
-const pageDestination = (p: PostImportPlan['pages'][number]): PostImportDestination => {
-  const was = p.oldPath && p.oldPath !== p.route ? { path: p.oldPath, kept: p.redirectFrom === p.oldPath } : undefined;
+/**
+ * A page also says where it is, the address it had and what it took the place of, so the result can confirm the review's
+ * choices (#5953). Its old address is kept when it is sent on to the page or is its very address, each without the folder
+ * the website is published in (`mount`).
+ */
+const pageDestination = (p: PostImportPlan['pages'][number], mount: string): PostImportDestination => {
+  const at = p.oldPath ? onWebsite(mount, p.oldPath) : null;
+  const kept = at !== null && (p.redirectFrom === at || at === p.route);
+  const was = p.oldPath && p.oldPath !== p.route ? { path: p.oldPath, kept } : undefined;
   return {
     kind: 'page',
     id: p.pageId,
@@ -1606,7 +1613,7 @@ export class PostsImport {
                       widgetPictures(p).some(is))) ||
                   linksIn(p, pageFileLinks).some(is)
               )
-              .map(pageDestination)
+              .map((page) => pageDestination(page, plan.mount))
           ];
         };
         // A file is written only while the project is still open (importFileBytes asks right before writing).
@@ -1725,7 +1732,7 @@ export class PostsImport {
         const pictureIssues = new Map<string, PostImportDestination>();
         const byKey = new Map<string, PostImportDestination>([
           ...plan.posts.map((p) => [p.key, postDestination(p)] as const),
-          ...plan.pages.map((p) => [p.key, pageDestination(p)] as const)
+          ...plan.pages.map((p) => [p.key, pageDestination(p, plan.mount)] as const)
         ]);
         // The pictures left out, each once with every post and page that shows it, in the review's order (#5953).
         const picturesLeft = new Map<string, NonNullable<PostImportResult['picturesLeft']>[number]>();
@@ -1830,7 +1837,7 @@ export class PostsImport {
           updated,
           importedPages: newPages,
           updatedPages,
-          pages: plan.pages.map(pageDestination),
+          pages: plan.pages.map((page) => pageDestination(page, plan.mount)),
           pictureIssues: [...pictureIssues.values()],
           ...(picturesLeft.size ? { picturesLeft: [...picturesLeft.values()] } : {}),
           // What the review asked to check, kept for the receipt (#5953).
@@ -1841,7 +1848,7 @@ export class PostsImport {
                 notes: [p.draftReason ? `Kept as a draft: ${p.draftReason}.` : '', ...p.notes].filter(Boolean)
               })),
               ...plan.pages.map((p) => ({
-                ...pageDestination(p),
+                ...pageDestination(p, plan.mount),
                 notes: [p.draftReason ? `Kept as a draft: ${p.draftReason}.` : '', ...p.notes].filter(Boolean)
               }))
             ].filter((c) => c.notes.length);
