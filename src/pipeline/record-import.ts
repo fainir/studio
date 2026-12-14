@@ -765,6 +765,32 @@ function pictureAddress(cell: unknown): string {
   return s;
 }
 
+/** A host name with a dot in it, then any port, path, query or section: what a web address is without its https://. */
+const BARE_ADDRESS =
+  /^(?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]*[\p{L}\p{M}\p{N}])?\.)+(\p{L}[\p{L}\p{M}]+|xn--[a-z0-9-]+)(?::\d+)?(?:[/?#]\S*)?$/iu;
+/** Endings that name a file far more often than a web address, the few that are also domains included. */
+const FILE_ENDINGS = new Set(
+  'html htm php asp aspx jsp pdf doc docx xls xlsx ppt pptx csv txt json xml jpg jpeg png gif webp avif svg mp3 mp4 mov zip md css js gz rar'.split(
+    ' '
+  )
+);
+
+/** Whether a link cell reads as a web address written without its https:// ("example.org"), not as a file's name. */
+function isBareAddress(s: string): boolean {
+  const m = BARE_ADDRESS.exec(s);
+  return !!m && !FILE_ENDINGS.has(m[1].toLowerCase());
+}
+
+/** Whether the field takes `value`. */
+function usable(state: ProjectState, schema: CollectionFieldSchema, value: string): boolean {
+  try {
+    fieldValue(state, schema, value, schema.label);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A cell as the value its field is given, before the engine checks it; throws CellProblem saying why it can't be. */
 function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unknown, made?: (path: string) => boolean): unknown {
   if (schema.type === 'reference') return referenceCell(state, schema, cell);
@@ -1344,6 +1370,19 @@ export function planRecordImport(
         }
         if (stored === undefined || JSON.stringify(kept) !== JSON.stringify(stored)) values[name] = kept;
       } catch (e) {
+        // A web address without its https:// is the one slip with a plain fix (#5725), and no address the import makes:
+        // said at once, at its column, with the address to write, when that one can be used.
+        const address = schema.type === 'link' && typeof given === 'string' && isBareAddress(given) ? given : undefined;
+        // The field takes a port no browser can open: the address suggested has to be one.
+        if (address && URL.canParse(`https://${address}`) && usable(state, schema, `https://${address}`)) {
+          const long = address.length > 60;
+          return void problem(
+            column,
+            long
+              ? `the web address has no https:// in front of it. In the file, add https:// to its start`
+              : `“${address}” has no https:// in front of it. In the file, write it as https://${address}`
+          );
+        }
         // A link to an entry this import makes (by its address, or from text) is only there once it is made: the
         // engine's check of the whole import says whether it is.
         if (!(e instanceof CellProblem) && (schema.type === 'link' || schema.type === 'richtext')) {
