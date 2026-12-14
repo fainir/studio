@@ -1,0 +1,205 @@
+/**
+ * The WordPress migration scorecard (#5783), in a real browser: reached from Redirects, its counts follow the project,
+ * and dismissing it is one change, with its Undo in Project health's footer.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
+import type { EditOperation } from '@shared/ops';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://migration-health.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { HealthModal } from ${renderer('panels/StatusBar')};`,
+  `import { RedirectsFields } from ${renderer('panels/RedirectsManager')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'const snapshot = (revision) => ({ state: window.__project, revision, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], history: { entries: [] }, ...window.__snap });',
+  'const App = () => { const modal = useStore((s) => s.modal); const state = useStore((s) => s.snapshot.state); return [h(RedirectsFields, { key: "r", state, problems: [] }), modal?.kind === "health" && h(HealthModal, { key: "h" })]; };',
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: null, pageId: window.__project.site.homePageId, viewport: 1280, keptSampleContent: [], snapshot: snapshot(1) }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));",
+  'window.__edit = (project, revision) => { window.__project = project; flushSync(() => useStore.setState({ snapshot: snapshot(revision) })); };'
+].join('\n');
+
+/** The preload bridge: every call answers nothing, but each edit applied and undone is recorded and answered as done. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__applied = [];
+  window.__undone = [];
+  const own = {
+    undoEntry: async (entryId, opening) => (window.__undone.push([entryId, opening]), { ok: true, revision: 3 }),
+    apply: async (batch, opts) => (window.__applied.push([batch, opts?.label]), { ok: true, revision: 2, entryId: 'e' + window.__applied.length })
+  };
+  const project = new Proxy({}, { get: (_, key) => (Object.hasOwn(own, key) ? own[key] : any('project.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(
+        ['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])
+      )
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'migration-health',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } }
+    }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('Project health did not bundle');
+  return {
+    script: chunk.code,
+    styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n')
+  };
+}
+
+describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page;
+  let errors: string[];
+  const run = (s: ReturnType<typeof createStarterState>, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+  const plain = run(
+    createStarterState('business', 'Test Studio', false),
+    { type: 'page.create', pageId: 'pg_pricing01', title: 'Pricing', route: '/pricing/' },
+    { type: 'redirect.add', from: '/b/', pageId: 'pg_pricing01', temporary: true },
+    { type: 'redirect.add', from: '/a/', to: '/b/' }
+  );
+  const lost = Array.from({ length: 25 }, (_, i) => `/lost-${i}/`);
+  const state = run(plain, {
+    type: 'wordpressMigration.record',
+    batch: {
+      id: 'wm_test0001',
+      importedAt: '2026-12-01T10:00:00.000Z',
+      items: [],
+      urls: ['/pricing/', '/a/', ...lost].map((from) => ({ kind: 'post', from, status: 'unmapped' }))
+    }
+  } as EditOperation);
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const open = async (project = state, snap: object = {}) => {
+    page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(project)}; window.__snap = ${json(snap)};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    await page.locator('#site-redirects-test').waitFor();
+  };
+  const link = () => page.getByRole('button', { name: 'WordPress migration', exact: true });
+  const card = () => page.locator('[data-group="wordpress-migration"]');
+  const choices = () => card().getByRole('radio').allTextContents();
+
+  it('opens from Redirects at its heading, lists what is unmapped first, and follows the project', async () => {
+    await open();
+    await link().click();
+    await expect
+      .poll(() =>
+        card()
+          .locator('h3')
+          .evaluate((el) => el === document.activeElement)
+      )
+      .toBe(true);
+    // Still in view once the search audit's list has come above it.
+    await page.locator('[data-group="seo"]').waitFor();
+    await expect
+      .poll(() =>
+        card()
+          .locator('h3')
+          .evaluate((el) => el.getBoundingClientRect().top < innerHeight / 2)
+      )
+      .toBe(true);
+    expect(await card().locator('h4').textContent()).toBe('URLs found in this import');
+    expect(await choices()).toEqual(['Unmapped 25', 'Redirected 1', 'Matched 1:1 1']);
+    expect(await card().locator('.health-row').count()).toBe(20);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard.png` });
+    await card().getByRole('button', { name: 'Show more URLs' }).click();
+    expect(await card().locator('.health-row').count()).toBe(25);
+
+    await card().getByRole('radio', { name: 'Redirected' }).click();
+    const row = await card().locator('.health-row').textContent();
+    expect(row).toContain('Temporary (302)');
+    expect(row).toContain('Chain');
+    expect(row).toContain('Goes to Pricing at /pricing/.');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-redirected.png` });
+
+    const fixed = run(state, { type: 'redirect.add', from: '/lost-0/', pageId: 'pg_pricing01' });
+    await page.evaluate(`window.__edit(${json(fixed)}, 2)`);
+    expect(await choices()).toEqual(['Unmapped 24', 'Redirected 2', 'Matched 1:1 1']);
+  });
+
+  it('is dismissed in one change, with its Undo in the footer, and its link in Redirects goes with it', async () => {
+    await open();
+    await link().click();
+    await card().getByRole('button', { name: 'Dismiss the WordPress migration scorecard' }).click();
+    await expect
+      .poll(() => page.evaluate('window.__applied'))
+      .toEqual([[{ operations: [{ type: 'wordpressMigration.manage', action: 'dismiss' }] }, 'Dismiss WordPress migration scorecard']]);
+    await page.evaluate(`window.__edit(${json(run(state, { type: 'wordpressMigration.manage', action: 'dismiss' }))}, 2)`);
+    expect(await card().count()).toBe(0);
+    expect(await page.locator('.health-summary').evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await page.locator('#site-redirects-test').count()).toBe(1);
+    expect(await page.locator('.so-redirects-actions').textContent()).not.toContain('WordPress migration');
+    await page.locator('.health-receipt').getByRole('button', { name: 'Undo' }).click();
+    await expect.poll(() => page.evaluate('window.__undone')).toEqual([['e1', 'w1']]);
+  });
+
+  it('is read and not dismissed in a read-only project, and never there without a WordPress import', async () => {
+    await open(state, { readOnly: { reason: 'Open elsewhere.' } });
+    await link().click();
+    expect(await card().getByRole('radio').count()).toBe(3);
+    expect(
+      await card()
+        .getByRole('button', { name: /Dismiss/ })
+        .count()
+    ).toBe(0);
+    await page.context().close();
+    await open(plain);
+    expect(await link().count()).toBe(0);
+  });
+});

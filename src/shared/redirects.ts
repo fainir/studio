@@ -597,7 +597,15 @@ export type RedirectTrace = {
  * leads on the website, hop by hop, with the same rules resolveRedirects follows: a page's address without its final
  * "/" is its address, and letters are compared without case. Null when it is no address at all.
  */
-export function traceRedirect(state: ProjectState, input: string): RedirectTrace | null {
+export const traceRedirect = (state: ProjectState, input: string): RedirectTrace | null => createTracer(state)(input);
+
+/** traceRedirect for many addresses of one project state, whose pages, entries and redirects are indexed only once. */
+export function createTracer(state: ProjectState): (input: string) => RedirectTrace | null {
+  let graph: ReturnType<typeof redirectGraph> | undefined;
+  return (input) => traceIn(state, () => (graph ??= redirectGraph(state, 'website', redirectRecords(state))), input);
+}
+
+function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGraph>, input: string): RedirectTrace | null {
   const typed = input.trim();
   if (!typed) return null;
   const base = publicUrl(state.site);
@@ -617,8 +625,7 @@ export function traceRedirect(state: ProjectState, input: string): RedirectTrace
   const [, rawPath, query = '', hash = ''] = /^([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/.exec(text.startsWith('/') ? text : `/${text}`)!;
   let path = readablePath(rawPath || '/');
   if (!isFileAddress(path) && !path.endsWith('/')) path += '/';
-  const view: RedirectView = 'website';
-  const { rules, step, placeAt, draftAt, draftPage } = redirectGraph(state, view, redirectRecords(state));
+  const { rules, step, placeAt, draftAt, draftPage } = graph();
   const lower = path.toLowerCase();
   // A file's old address is answered by the host's rules and the server hook, which match it as spelled: another
   // spelling of it is another address.

@@ -94,6 +94,7 @@ import { comparePackVersions } from '@catalogue/pack';
 import { CatalogueReleaseActions, CatalogueReleaseProblem, useCatalogueRelease } from '../../components/ThemeReleaseNotice';
 import { TurnedOffRules } from './HealthRules';
 import { UnusedStyles } from './UnusedStyles';
+import { useMigrationParity, WordpressMigration } from './WordpressMigration';
 import { contentModeOn } from '@shared/content-mode';
 import { ResponsiveLayout } from './ResponsiveLayout';
 import { useProjectAnswer } from '../../lib/project-worker/use-project-answer';
@@ -318,6 +319,8 @@ export function HealthModal() {
   const atSamples = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'samples');
   // Or at the theme's updates (from the Components tab).
   const askedUpdates = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'updates');
+  // Or at the WordPress migration scorecard (from Redirects).
+  const askedMigration = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'wordpress-migration');
   // The last keep of sample content, offered back in the footer until undone, in the project it was made in.
   const sampleKeep = useStore((s) => (s.sampleKeep && s.sampleKeep.workspaceKey === s.snapshot?.workspaceKey ? s.sampleKeep : null));
   // Or the last change to the project's rules made here (#4553), offered back in the same place. Gone once History can't
@@ -339,6 +342,8 @@ export function HealthModal() {
   const samples = useMemo(() => diagnostics.filter(isSampleFinding), [diagnostics]);
   // The SEO audit reads the project as it is now, while the dialog is open.
   const projectState = snap?.state;
+  // How the addresses a WordPress import found fare on the website now (#5783): none for any other project.
+  const migration = useMigrationParity(projectState ?? null);
   // Its sections from another release of a first-party theme than the one installed (#4997), which offer no copy editing
   // or outlines: those the theme update brings onto it, and those it can't. Read again whenever the themes are loaded.
   const packs = useStore((s) => s.packs);
@@ -370,6 +375,13 @@ export function HealthModal() {
     () => (projectState && usage.value && !contentModeOn(projectState) ? unusedStyles(projectState, usage.value) : []),
     [projectState, usage.value]
   );
+  // Opened at the scorecard before the search audit is in, whose list then comes above it: the scorecard stays in view
+  // while its heading still has the focus it opened with.
+  const audited = !!seoAudit;
+  useEffect(() => {
+    const heading = askedMigration && bodyRef.current?.querySelector<HTMLElement>('[data-group="wordpress-migration"] h3');
+    if (heading && document.activeElement === heading) heading.scrollIntoView({ block: 'start' });
+  }, [askedMigration, audited]);
   const [busy, setBusy] = useState<string | null>(null);
   // How many rows each list of findings shows (#5315): a large site's findings are not all drawn as the dialog opens.
   // Counts and the summary still say every one.
@@ -541,6 +553,8 @@ export function HealthModal() {
     runtime.state,
     !!pageIssue,
     unusedTokens.length,
+    // Dismissed, the scorecard takes its Dismiss button with it.
+    !!migration,
     seoAudit?.ok ? seoAudit.findings.length : -1,
     // The last export's findings as the project's rules have them (#4553): one turned off takes its row with it.
     performance ? performance.report.findings.length + performance.report.pages.reduce((n, p) => n + p.findings.length, 0) : -1
@@ -874,6 +888,7 @@ export function HealthModal() {
   const updatesListed = updates.length + stranded.length + (release ? 1 : 0) + (catalogueRelease ? 1 : 0);
   // Opened at them (the Components tab's link) while the group lists any, its sections from another release included.
   const atUpdates = askedUpdates && updatesListed > 0;
+  const atMigration = askedMigration && !!migration;
   // Two themes' "Hero split" read the same, so a component says its theme once the site mixes themes (#3802).
   const withTheme = (c: { id: string; name: string }) => {
     const def = projectState?.components[c.id];
@@ -965,7 +980,8 @@ export function HealthModal() {
           ? 'Resume sample content'
           : 'Sample content',
       count: samples.length
-    }
+    },
+    { key: 'wordpress-migration', label: 'Unmapped WordPress URLs', count: migration?.counts.unmapped ?? 0 }
   ].filter((j) => j.count !== 0);
   // A reference with no count (a report, the tools) is listed by name.
   const jumpsAfter: Array<{ key: string; label: string; count: number | null }> = [
@@ -973,6 +989,7 @@ export function HealthModal() {
     { key: 'seo', label: 'Search & AI notes', count: seoDue.length || seoFailed ? 0 : seoFindings.length },
     { key: 'notes', label: 'Notes', count: notes.length },
     { key: 'unused-styles', label: 'Unused styles', count: unusedTokens.length },
+    ...(migration && !migration.counts.unmapped ? [{ key: 'wordpress-migration', label: 'WordPress migration', count: null }] : []),
     // The last export's report, when there is nothing in it to check now: out of date, or nothing over budget.
     ...(performance !== undefined && perfDue === 0
       ? [{ key: 'performance', label: perfStale ? 'Performance, last export' : 'Performance', count: perfWarnings || null }]
@@ -1387,7 +1404,10 @@ export function HealthModal() {
       title="Project health"
       icon={<Stethoscope />}
       onClose={() => close()}
-      wide={problems + warned + reviewItems.length + notes.length + samples.length + updatesListed + saved.length + seoFindings.length > 0}
+      wide={
+        problems + warned + reviewItems.length + notes.length + samples.length + updatesListed + saved.length + seoFindings.length > 0 ||
+        !!migration
+      }
       footer={
         <>
           {/* What the last action here did, where it stays in view wherever the list is scrolled: a settled file with
@@ -1496,7 +1516,7 @@ export function HealthModal() {
           role="group"
           aria-labelledby={`${summaryId}-head`}
           aria-describedby={`${summaryId}-text`}
-          data-autofocus={((!atSeo || seoPending) && !toWarnings && !atSamples && !atUpdates) || undefined}
+          data-autofocus={((!atSeo || seoPending) && !toWarnings && !atSamples && !atUpdates && !atMigration) || undefined}
         >
           <span className="health-badge" aria-hidden="true">
             {tone === 'danger' ? (
@@ -1787,6 +1807,15 @@ export function HealthModal() {
               setByKeyboard(true);
               if (!arrowHintGone.current) setArrowHint(true);
             }}
+          />
+        )}
+        {/* How the old site's addresses fare, to look over before the domain moves (#5783). */}
+        {migration && (
+          <WordpressMigration
+            parity={migration}
+            readOnly={readOnly}
+            focusOnOpen={atMigration}
+            said={(text, undo) => setStatus(text, { undo })}
           />
         )}
         {/* For information: after everything to fix or check before publishing. */}

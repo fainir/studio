@@ -1,0 +1,245 @@
+/**
+ * The WordPress migration scorecard (#5783), in Project health while the project has a WordPress import's record its
+ * author has not dismissed: how many of the addresses the import found are served at the same address, sent on by a
+ * redirect, or lost, as the website would be published now (generator/migration-parity), and each one with where it
+ * leads or why it leads nowhere. Dismissing it puts it away, nothing else, with an Undo in the dialog's footer; a later
+ * import brings it back. Read-only, it is read and not dismissed; a live session's guest never has it.
+ */
+import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, CircleCheck, TriangleAlert } from 'lucide-react';
+import type { ProjectState } from '@shared/types';
+import type { MigrationUrlKind } from '@shared/wordpress-migration';
+import { isExternalRedirect } from '@shared/redirects';
+import { migrationParity, type MigrationParity, type ParityOutcome, type ParityRow } from '@generator/migration-parity';
+import { api, commitOps, getState, trackHistory, useStore } from '../../store';
+import { viewRole } from '../../lib/remote-session';
+import { openRedirects } from '../../lib/open-destination';
+import { useScheduleTick } from '../../lib/schedule-tick';
+import { Segmented } from '../../components/ui';
+import { HealthRow, ShowMore, useRowBatches } from './parts';
+
+/** The scorecard of `state`, worked out once for it and for which scheduled entries are on the website, or null with none to show. */
+export function useMigrationParity(state: ProjectState | null): MigrationParity | null {
+  const host = useStore((s) => !viewRole(s));
+  const clock = useScheduleTick();
+  return useMemo(() => (state && host ? migrationParity(state) : null), [state, host, clock]);
+}
+
+const OUTCOME_NAMES: Record<ParityOutcome, string> = { unmapped: 'Unmapped', redirected: 'Redirected', matched: 'Matched 1:1' };
+const KIND_NAMES: Record<MigrationUrlKind, string> = {
+  post: 'Post',
+  page: 'Page',
+  category: 'Category',
+  tag: 'Tag',
+  author: 'Author',
+  feed: 'Feed'
+};
+
+/**
+ * Put the scorecard away. Its Undo takes back that one History step, as an unused style's removal does: “Undoing…”
+ * while it runs, then what came of it.
+ */
+async function dismiss(said: (text: string, undo?: () => void) => void) {
+  const r = await commitOps([{ type: 'wordpressMigration.manage', action: 'dismiss' }], 'Dismiss WordPress migration scorecard');
+  if (!r?.ok) return;
+  const { entryId, workspaceKey } = r;
+  if (!workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return;
+  const undo = entryId
+    ? async () => {
+        said('Undoing…');
+        const res = await trackHistory(() => api.project.undoEntry(entryId, workspaceKey)).catch(() => null);
+        if (getState().snapshot?.workspaceKey !== workspaceKey) return;
+        said(res?.ok ? 'The WordPress migration scorecard is back.' : (res?.error?.message ?? 'That change could not be undone.'));
+      }
+    : undefined;
+  said('WordPress migration scorecard dismissed. Your content and redirects are unchanged.', undo && (() => void undo()));
+}
+
+export function WordpressMigration({
+  parity,
+  readOnly,
+  focusOnOpen,
+  said
+}: {
+  parity: MigrationParity;
+  readOnly: boolean;
+  focusOnOpen: boolean;
+  /** What dismissing it did, with its Undo, said in the dialog's footer. */
+  said: (text: string, undo?: () => void) => void;
+}) {
+  const id = useId();
+  const section = useRef<HTMLElement>(null);
+  const batches = useRowBatches();
+  const [busy, setBusy] = useState(false);
+  // The list chosen; until one is, the first with an address in it, what to put right before the rest.
+  const [chosen, setChosen] = useState<ParityOutcome | null>(null);
+  const { counts, rows } = parity;
+  const total = rows.length;
+  const shown = chosen ?? (counts.unmapped ? 'unmapped' : counts.redirected ? 'redirected' : 'matched');
+  const list = useMemo(() => rows.filter((r) => r.outcome === shown), [rows, shown]);
+  const limit = batches.limit(shown);
+  return (
+    <section
+      ref={section}
+      className={`health-group wordpress-migration ${counts.unmapped ? 'warn' : 'quiet'}`}
+      aria-labelledby={`${id}-head`}
+      data-group="wordpress-migration"
+    >
+      <div className="health-group-head">
+        <h3 id={`${id}-head`} tabIndex={-1} data-autofocus={focusOnOpen || undefined}>
+          WordPress migration
+        </h3>
+        {!readOnly && (
+          <button
+            className="btn btn-sm"
+            aria-label="Dismiss the WordPress migration scorecard"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (busy) return;
+              setBusy(true);
+              void dismiss(said).finally(() => setBusy(false));
+            }}
+          >
+            Dismiss
+          </button>
+        )}
+      </div>
+      <h4 id={`${id}-urls`}>{parity.imports === 1 ? 'URLs found in this import' : `URLs found in these ${parity.imports} imports`}</h4>
+      {total === 0 ? (
+        <p className="health-note">The import named none of the old site’s URLs.</p>
+      ) : (
+        <>
+          <p className="health-note">
+            {counts.unmapped
+              ? `${(total - counts.unmapped).toLocaleString('en')} of ${total.toLocaleString('en')} ${total === 1 ? 'URL works' : 'URLs work'} on the website as you would publish it now. Visitors to an unmapped one would not find what was there.`
+              : `${total === 1 ? 'The URL works' : `All ${total.toLocaleString('en')} URLs work`} on the website as you would publish it now.`}
+          </p>
+          <div className="migration-bar">
+            <Segmented<ParityOutcome>
+              radio
+              labelledBy={`${id}-urls`}
+              value={shown}
+              onChange={setChosen}
+              options={(['unmapped', 'redirected', 'matched'] as const).map((o) => ({
+                value: o,
+                label: (
+                  <>
+                    {OUTCOME_NAMES[o]} <span className="migration-count">{counts[o].toLocaleString('en')}</span>
+                  </>
+                )
+              }))}
+            />
+            <button className="btn btn-sm" onClick={() => openRedirects()}>
+              Go to Redirects
+            </button>
+          </div>
+          {list.length === 0 ? (
+            <p className="health-note">{EMPTY[shown]}</p>
+          ) : (
+            <ul className="health-list" aria-label={OUTCOME_NAMES[shown]}>
+              {list.slice(0, limit).map((r) => (
+                <UrlRow key={r.from} row={r} />
+              ))}
+              {list.length > limit && (
+                <ShowMore
+                  label="Show more URLs"
+                  shown={limit}
+                  total={list.length}
+                  onMore={() => batches.more(shown, () => section.current?.querySelectorAll<HTMLElement>('.health-row')[limit])}
+                />
+              )}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+const EMPTY: Record<ParityOutcome, string> = {
+  unmapped: 'No URL is unmapped.',
+  redirected: 'No URL is redirected.',
+  matched: 'No URL is at the same address.'
+};
+
+/** One address: what it was, with where it leads, or why it leads nowhere. */
+function UrlRow({ row: r }: { row: ParityRow }) {
+  return (
+    <HealthRow
+      tone={r.outcome === 'unmapped' ? 'warn' : 'quiet'}
+      icon={
+        r.outcome === 'unmapped' ? (
+          <TriangleAlert />
+        ) : r.outcome === 'redirected' ? (
+          <ArrowRight className="migration-go" />
+        ) : (
+          <CircleCheck />
+        )
+      }
+      item={`migration-url:${r.from}`}
+    >
+      <Address>{r.from}</Address> <span className="badge">{KIND_NAMES[r.kind]}</span>
+      {r.outcome === 'redirected' && (
+        <>
+          {' '}
+          <span className={`badge${r.status === 302 ? ' amber' : ''}`}>{r.status === 302 ? 'Temporary (302)' : 'Permanent (301)'}</span>
+          {r.via && (
+            <>
+              {' '}
+              <span className="badge amber">Chain</span>
+            </>
+          )}
+        </>
+      )}
+      <span className="health-hint">{detail(r)}</span>
+      {r.via && (
+        <span className="health-hint">
+          It goes through {r.via.length === 1 ? 'another old address' : `${r.via.length} other old addresses`}, starting with{' '}
+          <Address>{r.via[0]}</Address>. Send it there directly so it keeps working if one of them changes.
+        </span>
+      )}
+      {r.otherCase && (
+        <span className="health-hint">The website’s address has different capital letters, which many hosts treat as another address.</span>
+      )}
+    </HealthRow>
+  );
+}
+
+/** An address reads left to right whichever way the editor does (#5925). */
+const Address = ({ children }: { children: string }) => <code dir="ltr">{children}</code>;
+
+/** Where an address leads, or why nowhere. */
+function detail(r: ParityRow): ReactNode {
+  const there = r.to !== undefined ? <Address>{r.to}</Address> : 'an address';
+  if (r.outcome === 'matched') return r.title ? `${r.title} is at the same address.` : 'It is at the same address.';
+  if (r.outcome === 'redirected')
+    return r.title && !isExternalRedirect(r.to ?? '') ? (
+      <>
+        Goes to {r.title} at {there}.
+      </>
+    ) : (
+      <>Goes to {there}.</>
+    );
+  switch (r.reason) {
+    case 'outside':
+      return 'It is outside the folder the website is published in, so the website can’t answer it.';
+    case 'query':
+      return 'Only its query (the part after “?”) says what it was, and the website’s addresses have none.';
+    case 'draft':
+      return r.title
+        ? `It leads to ${r.title}, a draft. It works once that is published.`
+        : 'It leads to a draft. It works once that is published.';
+    case 'scheduled':
+      return `It leads to ${r.title ?? 'an entry'}, which is scheduled. It works from the first publish after its time.`;
+    case 'missing':
+      return <>Its redirect leads to {there}, where the website has nothing.</>;
+    case 'pending':
+      return <>Its redirect leads to {there}, which has nothing to show until a post there is published.</>;
+    case 'loop':
+      return 'Its redirect goes round a loop of old addresses and never arrives.';
+    case 'invalid':
+      return <>Its redirect leads to {there}, which isn’t an address the site can have.</>;
+    default:
+      return 'No page, entry or redirect is at this address.';
+  }
+}

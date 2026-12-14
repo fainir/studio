@@ -7,7 +7,7 @@
  * from the same published state (#5727).
  */
 import type { ProjectState } from '@shared/types';
-import { splitRedirectTarget, traceRedirect, type RedirectTrace } from '@shared/redirects';
+import { createTracer, splitRedirectTarget, type RedirectTrace } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
 import { buildFollowsRedirect, createSectionCheck, type RedirectSection } from './redirect-sections';
 import { websiteFileAt } from './website-files';
@@ -24,9 +24,15 @@ const MAINTENANCE_FILES = ['/robots.txt', '/favicon.ico'];
  */
 export type CheckedTrace = RedirectTrace & { section?: RedirectSection & { by: string; stops: boolean } };
 
-/** A tracer for one project state: its published state is worked out once, the first time an address needs it. */
+/**
+ * A tracer for one project state: what it follows addresses with, its published state among it, is worked out once, the
+ * first time an address needs it, so thousands can be asked of one.
+ */
 export function createRedirectTracer(state: ProjectState): (input: string) => CheckedTrace | null {
+  const traceState = createTracer(state);
   let published: ProjectState | undefined;
+  let tracePublished: ReturnType<typeof createTracer> | undefined;
+  let held: ProjectState | undefined;
   const checks = new Map<ProjectState, ReturnType<typeof createSectionCheck>>();
   const withSection = (from: ProjectState, trace: RedirectTrace | null): CheckedTrace | null => {
     if (!trace || trace.landing === undefined || (trace.end.kind !== 'page' && trace.end.kind !== 'entry' && trace.end.kind !== 'archive'))
@@ -45,7 +51,7 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Ch
     return section ? { ...trace, section: { ...section, by: by.from, stops: buildFollowsRedirect(from, trace.hops[0].from) } } : trace;
   };
   return (input) => {
-    const trace = traceRedirect(state, input);
+    const trace = traceState(input);
     if (trace?.end.kind === 'none') {
       published ??= publishedState(state);
       // A file whose ending is too long to read as a file's (manifest.webmanifest) is looked up as a folder's address;
@@ -59,7 +65,7 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Ch
       const found =
         holdingMode(state.site) === 'maintenance' && !MAINTENANCE_FILES.includes(asked)
           ? null
-          : websiteFileAt(holdingState(published), asked);
+          : websiteFileAt((held ??= holdingState(published)), asked);
       return found
         ? {
             ...trace,
@@ -79,7 +85,7 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Ch
     if (published === state) return withSection(state, trace);
     // The published state keeps only the redirects that arrive, so one that leads nowhere is gone from it: its reading is
     // the answer only where it lands visitors somewhere the first one does not.
-    const built = traceRedirect(published, input);
+    const built = (tracePublished ??= createTracer(published))(input);
     const lands =
       built &&
       (built.landing !== undefined || (!built.hops.length && ['page', 'entry', 'archive', 'feed', 'file'].includes(built.end.kind)));

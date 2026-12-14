@@ -21,7 +21,9 @@ import { ArrowRight, CircleAlert, Search, TriangleAlert, X } from 'lucide-react'
 import { Field, Segmented, useLockedFields } from '../components/ui';
 import { WindowedRows, type WindowedRowsApi } from '../components/WindowedRows';
 import { RedirectAddressTest, RedirectImportDialog } from './RedirectTools';
-import { claimRefusals, commitOps, toast, undoAction } from '../store';
+import { claimRefusals, commitOps, setState, toast, undoAction, useStore } from '../store';
+import { viewRole } from '../lib/remote-session';
+import { hasMigrationScorecard } from '@generator/migration-parity';
 import { OPEN_SECTION_EVENT } from '../lib/open-section';
 import { eachStateDay } from '@generator/collection-query';
 
@@ -216,6 +218,8 @@ export function RedirectsFields({
   // Read-only (a project open to read only): redirects are found, read and tested, never imported, added, edited or
   // removed.
   const locked = useLockedFields();
+  // The WordPress migration scorecard in Project health (#5783), the host's alone, while there is one to show.
+  const scorecard = useStore((s) => !viewRole(s)) && hasMigrationScorecard(state);
   const [draft, setDraft] = useState<Draft | null>(null);
   // What is wrong with the form, at each field it is about: every one a save finds, not one at a time.
   const [error, setError] = useState<Errors>({});
@@ -1138,6 +1142,15 @@ export function RedirectsFields({
             )}
           </div>
           <div className="so-redirects-actions">
+            {scorecard && (
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setState({ modal: { kind: 'health', section: 'wordpress-migration' } })}
+              >
+                WordPress migration
+              </button>
+            )}
             <button
               type="button"
               id="site-redirects-test"
