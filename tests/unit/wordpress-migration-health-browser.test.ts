@@ -216,6 +216,36 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     expect(await card().count()).toBe(0);
   });
 
+  it('says which page an address was imported for when another one answers it now, and still counts it as working (#6100)', async () => {
+    const taken = run(
+      plain,
+      { type: 'page.create', pageId: 'pg_inscript1', title: 'Inscriptions', route: '/places/' },
+      { type: 'redirect.add', from: '/inscriptions/', pageId: 'pg_inscript1' },
+      { type: 'page.update', pageId: 'pg_pricing01', route: '/inscriptions/' },
+      {
+        type: 'wordpressMigration.record',
+        batch: {
+          id: 'wm_test0003',
+          importedAt: '2026-12-01T10:00:00.000Z',
+          items: [],
+          urls: [{ kind: 'page', from: '/inscriptions/', status: 'matched', target: { kind: 'page', pageId: 'pg_inscript1' } }]
+        }
+      } as EditOperation
+    );
+    await open(taken);
+    await link().click();
+    expect(await choices()).toEqual(['Unmapped 0', 'Redirected 0', 'Matched 1:1 1']);
+    expect(await card().getAttribute('class')).toContain('warn');
+    expect(await card().getByTestId('migration-replaced').textContent()).toContain(
+      'It opens something other than the page or post imported for it.'
+    );
+    const row = await card().locator('.health-row').textContent();
+    expect(row).toContain('Different page');
+    expect(row).toContain('Pricing is at this address now.');
+    expect(row).toContain('It was imported for Inscriptions, now at /places/.');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-replaced.png` });
+  });
+
   it('is dismissed in one change, with its Undo in the footer, and its link in Redirects goes with it', async () => {
     await open();
     await link().click();

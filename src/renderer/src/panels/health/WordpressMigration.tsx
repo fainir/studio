@@ -11,7 +11,7 @@ import type { ProjectState } from '@shared/types';
 import type { MigrationUrlKind } from '@shared/wordpress-migration';
 import { isExternalRedirect } from '@shared/redirects';
 import { holdingMode } from '@shared/site-visibility';
-import { migrationParity, type MigrationParity, type ParityOutcome, type ParityRow } from '@generator/migration-parity';
+import { migrationParity, type ExpectedItem, type MigrationParity, type ParityOutcome, type ParityRow } from '@generator/migration-parity';
 import { api, commitOps, getState, trackHistory, useStore } from '../../store';
 import { viewRole } from '../../lib/remote-session';
 import { openSiteSettings, siteSettingsGroups } from '../../lib/site-settings';
@@ -89,7 +89,7 @@ export function WordpressMigration({
   return (
     <section
       ref={section}
-      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified ? 'warn' : 'quiet'}`}
+      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified || parity.replaced ? 'warn' : 'quiet'}`}
       aria-labelledby={`${id}-head`}
       data-group="wordpress-migration"
     >
@@ -128,6 +128,12 @@ export function WordpressMigration({
               ? `${(total - counts.unmapped).toLocaleString('en')} of ${total.toLocaleString('en')} ${total === 1 ? 'URL works' : 'URLs work'} on the website ${when}. Visitors to an unmapped one would not find what was there.`
               : `${total === 1 ? 'The URL works' : `All ${total.toLocaleString('en')} URLs work`} on the website ${when}.`}
           </p>
+          {parity.replaced > 0 && (
+            // Working, but not with what was imported for them (#6100): fine when meant, so said, not counted as lost.
+            <p className="health-note" data-testid="migration-replaced">
+              {`${total === 1 ? 'It opens' : parity.replaced === 1 ? 'One of them opens' : `${parity.replaced.toLocaleString('en')} of them open`} something other than the page or post imported for ${parity.replaced === 1 ? 'it' : 'each'}. That is fine if you meant to replace what was there; otherwise, each says where its original is now.`}
+            </p>
+          )}
           <div className="migration-bar">
             <Segmented<ParityOutcome>
               radio
@@ -191,7 +197,7 @@ const EMPTY: Record<ParityOutcome, string> = {
 function UrlRow({ row: r, details, readOnly }: { row: ParityRow; details: boolean; readOnly: boolean }) {
   return (
     <HealthRow
-      tone={r.outcome === 'unmapped' ? 'warn' : 'quiet'}
+      tone={r.outcome === 'unmapped' || r.expected ? 'warn' : 'quiet'}
       icon={
         r.outcome === 'unmapped' ? (
           <TriangleAlert />
@@ -224,7 +230,14 @@ function UrlRow({ row: r, details, readOnly }: { row: ParityRow; details: boolea
           )}
         </>
       )}
+      {r.expected && (
+        <>
+          {' '}
+          <span className="badge amber">Different {r.expected.item}</span>
+        </>
+      )}
       <span className="health-hint">{detail(r)}</span>
+      {r.expected && <span className="health-hint">{expectedHint(r.expected)}</span>}
       {r.via && (
         <span className="health-hint">
           Your redirect gets there through {r.via.hops === 1 ? 'another old address' : `${r.via.hops} other old addresses`}, starting with{' '}
@@ -238,9 +251,26 @@ function UrlRow({ row: r, details, readOnly }: { row: ParityRow; details: boolea
 /** An address reads left to right whichever way the editor does (#5925). */
 const Address = ({ children }: { children: string }) => <code dir="ltr">{children}</code>;
 
+/** Which item an address was imported for, and where it is now (#6100). */
+function expectedHint(e: ExpectedItem): ReactNode {
+  if (e.gone) return `It was imported for a ${e.item} that is no longer in the project.`;
+  if (e.at === undefined) return `It was imported for ${e.title}, which has no page of its own now.`;
+  return e.draft || e.scheduled ? (
+    <>
+      It was imported for {e.title}, {e.draft ? 'a draft' : 'scheduled'} at <Address>{e.at}</Address>.
+    </>
+  ) : (
+    <>
+      It was imported for {e.title}, now at <Address>{e.at}</Address>.
+    </>
+  );
+}
+
 /** Where an address leads, or why nowhere. */
 function detail(r: ParityRow): ReactNode {
   const there = r.to !== undefined ? <Address>{r.to}</Address> : 'an address';
+  if (r.outcome === 'matched' && r.expected)
+    return r.title ? `${r.title} is at this address now.` : 'Something else is at this address now.';
   if (r.outcome === 'matched') return r.title ? `${r.title} is at the same address.` : 'It is at the same address.';
   if (r.outcome === 'redirected')
     return r.title && !isExternalRedirect(r.to ?? '') ? (
