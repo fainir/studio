@@ -484,7 +484,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     );
     await mount('integrations', site({ privacyConsent: true, integrations: { googleAds: { conversionId: 'AW-987654321' } } }));
     expect(await page.locator('#integration-googleAds-summary').textContent()).toBe(
-      'Set up, Conversion ID AW-987654321, Tag only, no form conversions, Advertising cookies'
+      'Set up, Conversion ID AW-987654321, Tag only, no form conversions, Advertising cookies, Waits for Marketing'
     );
   });
 
