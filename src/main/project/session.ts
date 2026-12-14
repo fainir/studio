@@ -1391,7 +1391,8 @@ export class ProjectSession extends EventEmitter {
    */
   private async keepSavedDocuments(): Promise<void> {
     // The record names History's steps: with History unread (#6424), the one on disk is left as it is.
-    if (this.readOnly || this.historyUnread || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder())) return;
+    if (this.readOnly || this.historyUnread || this.unsettled || this.activeRun || !(await this.stillOwner()) || (await this.checkFolder()))
+      return;
     const hashes = this.designCache.leaves(this.docs);
     const stored = this.designCache.stored;
     const unknown = [...hashes].filter(([path, hash]) => isRecordedPath(path) && !stored.has(hash));

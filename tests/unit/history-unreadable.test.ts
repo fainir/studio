@@ -3,7 +3,18 @@
  * moment. Nothing History's steps need is collected, opening says History could not be read, and a list that is only
  * unreadable is never written over, so every step undoes again once the list is back.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -53,7 +64,10 @@ async function project(): Promise<{ dir: string; list: string; blobs: () => stri
     { label: 'New post' }
   );
   expect(made.ok).toBe(true);
-  const removed = await s.apply({ operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: DRAFT }] }, { label: 'Delete Island picnic' });
+  const removed = await s.apply(
+    { operations: [{ type: 'entry.remove', collectionId: 'posts', entryId: DRAFT }] },
+    { label: 'Delete Island picnic' }
+  );
   expect(removed.ok).toBe(true);
   expect(s.historyInfo().undoLabel).toBe('Delete Island picnic');
   await close(s);
@@ -102,29 +116,26 @@ function lose(list: string, how: Outage): () => void {
 const rootUser = process.getuid?.() === 0 || process.platform === 'win32';
 
 describe('opening while History can’t be read', () => {
-  it.each<Outage>(['denied', 'failing', 'emptied', 'removed'])(
-    'keeps every step for when the list is back (%s)',
-    async (how) => {
-      if (how === 'denied' && rootUser) return;
-      const { dir, list, blobs } = await project();
-      const stored = blobs();
-      const restore = lose(list, how);
-      let s = await open(dir);
-      // Shown as an empty History, and said, unless nothing tells a list moved away from one never written.
-      expect(s.historyInfo().entries).toEqual([]);
-      const notes = [...s.recoveryNotes, ...s.openNotes];
-      if (how === 'removed') expect(notes).toEqual([]);
-      else expect(notes).toEqual([HISTORY_UNREADABLE]);
-      await s.collectGarbage();
-      await close(s);
-      // Nothing the steps name was collected, and the list is as it was.
-      expect(blobs()).toEqual(expect.arrayContaining(stored));
-      restore();
-      s = await open(dir);
-      expect(s.openNotes).toEqual([]);
-      await undoesTheDelete(s);
-    }
-  );
+  it.each<Outage>(['denied', 'failing', 'emptied', 'removed'])('keeps every step for when the list is back (%s)', async (how) => {
+    if (how === 'denied' && rootUser) return;
+    const { dir, list, blobs } = await project();
+    const stored = blobs();
+    const restore = lose(list, how);
+    let s = await open(dir);
+    // Shown as an empty History, and said, unless nothing tells a list moved away from one never written.
+    expect(s.historyInfo().entries).toEqual([]);
+    const notes = [...s.recoveryNotes, ...s.openNotes];
+    if (how === 'removed') expect(notes).toEqual([]);
+    else expect(notes).toEqual([HISTORY_UNREADABLE]);
+    await s.collectGarbage();
+    await close(s);
+    // Nothing the steps name was collected, and the list is as it was.
+    expect(blobs()).toEqual(expect.arrayContaining(stored));
+    restore();
+    s = await open(dir);
+    expect(s.openNotes).toEqual([]);
+    await undoesTheDelete(s);
+  });
 
   it('never writes over a list it could not read, and keeps what changed meanwhile undoable while open', async () => {
     const { dir, list, blobs } = await project();
@@ -132,7 +143,18 @@ describe('opening while History can’t be read', () => {
     const restore = lose(list, 'failing');
     let s = await open(dir);
     const made = await s.apply(
-      { operations: [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_meanwhile1', title: 'Meanwhile', publishedAt: '2026-06-02', draft: true }] },
+      {
+        operations: [
+          {
+            type: 'entry.create',
+            collectionId: 'posts',
+            entryId: 'en_meanwhile1',
+            title: 'Meanwhile',
+            publishedAt: '2026-06-02',
+            draft: true
+          }
+        ]
+      },
       { label: 'New post' }
     );
     expect(made.ok).toBe(true);

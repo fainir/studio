@@ -29,15 +29,7 @@ import type {
   ReadOnlyInfo,
   SessionEvent
 } from './session-types';
-import {
-  DiskConflictError,
-  HISTORY_UNREADABLE,
-  historyText,
-  LOCAL_DIR,
-  stepsSavedAs,
-  UNSETTLED,
-  withNotesPending
-} from './session-shared';
+import { DiskConflictError, HISTORY_UNREADABLE, historyText, LOCAL_DIR, stepsSavedAs, UNSETTLED, withNotesPending } from './session-shared';
 
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
 const DROPPED_RUN_LIMIT = 200;
