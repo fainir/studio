@@ -1799,6 +1799,27 @@ label[for='name'] {
   gap: 4px 8px;
 }
 
+.note-away {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.note-away[hidden] {
+  display: none;
+}
+
+/* It names a page, whose name may take more than a line. */
+#note-back {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-h);
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+  text-align: start;
+  white-space: normal;
+}
+
 .note-done {
   margin-top: 12px;
 }
@@ -1848,6 +1869,10 @@ label[for='name'] {
   .point-hint .point-cancel {
     min-height: 44px;
     padding: 0 12px;
+  }
+
+  #note-back {
+    min-height: 44px;
   }
 
   .note-done summary {

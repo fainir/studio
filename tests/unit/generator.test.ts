@@ -121,6 +121,18 @@ describe('generated Svelte compiles', () => {
     expect(compileAll(generateProject(createStarterState('blank', 'Blank', false), { instrument: true }))).toEqual([]);
   });
 
+  it('tells the preview alone what the author calls a page, whatever its title for search (#5818)', () => {
+    const s = fresh();
+    const home = s.pages[s.site.homePageId];
+    home.title = 'Home "& {more}"';
+    home.seoTitle = 'Signal Hill Design Office';
+    const file = 'src/routes/+page.svelte';
+    const preview = generateProject(s, { instrument: true });
+    expect(preview.get(file)).toContain(`<meta name="siteorigin:page-name" content={${JSON.stringify(home.title)}} />`);
+    expect(compileAll(new Map([[file, preview.get(file)!]]))).toEqual([]);
+    for (const [path, text] of generateProject(s)) expect(String(text), path).not.toContain('siteorigin:page-name');
+  });
+
   // Every section and block of a second theme, compiled: seconds of work, more under a busy machine.
   it(
     'compiles and validates a site on another theme with every section, and exports it unchanged after a trip to Foundation (#390)',

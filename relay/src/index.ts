@@ -671,8 +671,9 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
   <div class="handoff-head"><h2 id="notes-title" tabindex="-1">Notes</h2><button type="button" class="icon-btn" id="notes-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <form id="note-form" novalidate>
     <label for="note-text" id="note-where">Leave a note on this page</label>
-    <textarea id="note-text" class="input" rows="3" aria-describedby="note-length note-pinned note-error"></textarea>
+    <textarea id="note-text" class="input" rows="3" aria-describedby="note-length note-pinned note-away-text note-error"></textarea>
     <div class="note-pin"><button type="button" class="btn btn-ghost" id="note-pin" aria-pressed="false">Pin to part of the page</button><span class="hint" id="note-pinned" hidden>Pinned to what you clicked.</span><button type="button" class="btn btn-ghost" id="note-unpin" hidden>Remove pin</button></div>
+    <div class="note-away" id="note-away" hidden><p class="error" id="note-away-text" role="alert"></p><button type="button" class="btn" id="note-back"></button></div>
     <div class="note-foot"><span class="hint" id="note-length"></span><button type="submit" class="btn btn-primary" id="note-send">Send note</button></div>
     <p class="error" id="note-error" role="alert" hidden></p>
   </form>

@@ -84,6 +84,7 @@ import {
   SHOPIFY_DEMO_NOTE,
   SHOPIFY_DEMO_META,
   SEARCH_NOINDEX_META,
+  PAGE_NAME_META,
   VISITOR_TEXT_FILE,
   relImport
 } from './primitives';
@@ -416,6 +417,8 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
   // its FAQ and contact sections. A page search engines are asked not to list, or one with no public URL, has none.
   const graph = graphScript(state, { kind: 'page', pageId: page.id });
   if (graph) head.push(`\t{@html ${js(graph)}}`);
+  // What the author calls the page, which a live session's browser guest is told instead of its title for search.
+  if (opts.instrument && page.title.trim()) head.push(`\t<meta name=${js(PAGE_NAME_META)} content={${js(page.title.trim())}} />`);
   // The trail from Home, for a breadcrumb the page shows (intro.page's).
   const crumbs = breadcrumbContext(state, page, (s) => documentTrail(s, { kind: 'page', pageId: page.id }));
   const imports = [
