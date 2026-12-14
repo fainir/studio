@@ -1910,7 +1910,7 @@ function NewProjectForm({
     );
 
   if (view === 'gallery' || !pickedTheme || !picked) {
-    const { blankFrom, showcaseFrom } = gallery;
+    const { blankFrom, showcaseFrom, blankWith, showcaseWith } = gallery;
     return (
       <Modal
         title={title}
@@ -1941,7 +1941,7 @@ function NewProjectForm({
                 <span className="muted">{THEME_SHELL.about}</span>
               </span>
               <button type="button" className="btn" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
-                Use theme styles only
+                {blankWith ? `Use theme styles from ${blankWith}` : 'Use theme styles only'}
               </button>
             </div>
           )}
@@ -1968,6 +1968,8 @@ function NewProjectForm({
             onOpen={openDesign}
             onBlank={blankFrom ? () => openStarter(blankFrom, 'blank') : undefined}
             onShowcase={showcaseFrom ? () => openStarter(showcaseFrom, 'showcase') : undefined}
+            blankWith={blankWith}
+            showcaseWith={showcaseWith}
             searchRef={searchRef}
             fresh={fresh}
             // The same controls as the Themes view's, so the two show one gallery: the Sort (a redesign keeps its own

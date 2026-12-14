@@ -67,8 +67,10 @@
     gap: 12px;
     margin-inline-start: auto;
   }
+  /* It gives way only when the line has no room for it beside the rest, as with a long theme name in a button. */
   .np-finder-rest > .np-other-starts {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     padding-inline-start: 0;
   }
   /* On this computer, a peer of the selects beside it: their height, face and type, and the accent's tint, edge and
@@ -363,7 +365,18 @@
   /* The starting points that are no design, at the row's end: ways out of the gallery, not filters. They keep their
      distance from the tools (the row's slack is shared with the search field), and the outlined button's edge ends on
      the cards' edge. */
+  /* A blank site or showcase button names another theme where the chosen one can't make it (#6175): a long name
+     wraps inside the button rather than pushing it out of the pane. */
+  .np-other-starts > .btn {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .np-other-starts {
+    max-width: 100%;
     display: flex;
     flex: 1 0 auto;
     flex-wrap: wrap;

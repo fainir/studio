@@ -162,6 +162,8 @@ export function ThemesView({
     setVariation,
     blankFrom,
     showcaseFrom,
+    blankWith,
+    showcaseWith,
     designs,
     discovery,
     controls
@@ -607,12 +609,12 @@ export function ThemesView({
             <div className="themes-other-starts">
               {blankFrom && (
                 <button type="button" className="btn btn-sm" data-gallery-blank onClick={() => openStarter(blankFrom, 'blank')}>
-                  Start from a blank site
+                  {blankWith ? `Start from a blank site with ${blankWith}` : 'Start from a blank site'}
                 </button>
               )}
               {showcaseFrom && (
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => openStarter(showcaseFrom, 'showcase')}>
-                  Component showcase
+                  {showcaseWith ? `Component showcase with ${showcaseWith}` : 'Component showcase'}
                 </button>
               )}
               {/* The themes themselves, kept out of the way of choosing a design: one from a file, and the downloaded ones. */}

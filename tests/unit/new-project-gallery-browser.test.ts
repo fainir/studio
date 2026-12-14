@@ -1710,6 +1710,50 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.getByRole('switch', { name: 'Include sample images' }).getAttribute('aria-checked')).toBe('true');
   });
 
+  it('starts a blank site and the showcase from the theme chosen, and names the theme used where that one can’t (#6175)', async () => {
+    await open({ dev: true });
+    await choose(themeFacet(), 'Harbor');
+    await page.getByRole('button', { name: 'Start from a blank site', exact: true }).click();
+    await page.getByRole('heading', { name: 'Blank site' }).waitFor();
+    await details();
+    const themes = page.getByRole('group', { name: 'Theme' });
+    expect(await themes.getByRole('button', { pressed: true }).innerText()).toBe('Harbor');
+    await page.getByRole('button', { name: 'Back to designs' }).click();
+    expect(await shown('theme')).toBe('Harbor');
+    // Harbor isn't installed, so it can't make the showcase: the button says which theme does, before it is pressed.
+    await page.getByRole('button', { name: 'Component showcase with Foundation' }).click();
+    await page.getByRole('heading', { name: 'Component showcase' }).waitFor();
+  });
+
+  it('names the theme a blank site is made from while the one chosen can’t be downloaded, however long its name (#6175)', async () => {
+    const long = 'W'.repeat(80);
+    const saved = view([HARBOR], { state: 'stale', reason: OFFLINE, canCheck: true } as Partial<ThemeCatalogueView>);
+    const props = { website: { path: '/Users/test/old-site', folder: 'old-site', siteName: 'Old Site' } };
+    await open({ installed: [{ ...foundation, name: long }], catalogue: saved, check: saved, props, title: 'New project from a website' });
+    await choose(themeFacet(), 'Harbor');
+    const blank = page.getByRole('button', { name: `Start from a blank site with ${long}` });
+    await blank.waitFor();
+    await page.getByRole('button', { name: `Use theme styles from ${long}` }).waitFor();
+    // Both wrap the name inside their place, neither cut off nor past it.
+    for (const at of ['.np-other-starts > .btn[data-gallery-blank]', '.np-theme-shell > .btn']) {
+      expect(
+        await page.evaluate<boolean>(`(() => {
+          const b = document.querySelector(${JSON.stringify(at)});
+          return b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right + 1;
+        })()`)
+      ).toBe(true);
+    }
+    // Nor does its group take the finder line past the dialog, beside the controls that share the line.
+    expect(
+      await page.evaluate<boolean>(`(() => {
+        const g = document.querySelector('.np-gallery').getBoundingClientRect();
+        return [...document.querySelectorAll('.np-finder, .np-finder-rest, .np-other-starts')].every(
+          (el) => el.getBoundingClientRect().right <= g.right + 1
+        );
+      })()`)
+    ).toBe(true);
+  });
+
   describe('with a catalogue of 150 site kits (#5143)', () => {
     const large = largeCatalogue();
     const asked = async () => (await calls('app.catalogueImage')).map((c) => c[1] as string);

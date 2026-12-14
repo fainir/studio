@@ -440,11 +440,23 @@ export function galleryControls(designs: readonly Design[]): GalleryControls {
  * The theme a blank site is made from when it is asked for apart from any design: the first installed theme (the
  * default leads the installed ones), else the first the catalogue offers; for a redesign, the first that isn't the open
  * site's own when there is one. A saved catalog is still browsable offline, but can't supply a blank site.
+ * `chosen`, the theme the designs are narrowed to, comes before all of that while it can make one (#6175).
  */
-export function blankTheme(themes: readonly DesignTheme[], avoid?: string, canDownload = true): DesignTheme | null {
+export function blankTheme(themes: readonly DesignTheme[], avoid?: string, canDownload = true, chosen?: string | null): DesignTheme | null {
   const usable = themes.filter((t) => t.blank && (canDownload || !t.download));
+  const narrowed = usable.find((t) => t.id === chosen);
+  if (narrowed) return narrowed;
   const pick = (list: readonly DesignTheme[]) => list.find(designInstalled) ?? list[0] ?? null;
   return pick(usable.filter((t) => t.id !== avoid)) ?? pick(usable);
+}
+
+/**
+ * The theme the development showcase is made from: the one the designs are narrowed to (`chosen`, #6175) while it can
+ * make it, else the first that can. Only an installed theme can.
+ */
+export function showcaseTheme(themes: readonly DesignTheme[], chosen?: string | null): DesignTheme | null {
+  const usable = themes.filter((t) => !t.download && t.showcase);
+  return usable.find((t) => t.id === chosen) ?? usable[0] ?? null;
 }
 
 /** A count of something a theme brings, in words: `No patterns` for a known zero. */

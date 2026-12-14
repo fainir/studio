@@ -64,7 +64,8 @@ const ENTRY = [
   '    noneInstalled: g.noneInstalled, searchRef,',
   '    onOpen: (d) => { g.choose(d.theme.id, d.kit.id); setOpen(true); },',
   "    onBlank: g.blankFrom ? () => { g.choose(g.blankFrom.id, 'blank'); setOpen(true); } : undefined,",
-  "    onShowcase: g.showcaseFrom ? () => { g.choose(g.showcaseFrom.id, 'showcase'); setOpen(true); } : undefined",
+  "    onShowcase: g.showcaseFrom ? () => { g.choose(g.showcaseFrom.id, 'showcase'); setOpen(true); } : undefined,",
+  '    blankWith: g.blankWith, showcaseWith: g.showcaseWith',
   '  }));',
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Host)));"

@@ -57,6 +57,18 @@
     align-items: center;
     gap: 6px;
   }
+  /* A start button that names the theme used in place of the chosen one (#6175) wraps a long name. */
+  .themes-other-starts {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .themes-other-starts > .btn-sm {
+    max-width: 100%;
+    height: auto;
+    min-height: 26px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   /* Manage themes: a quiet menu button, its chevron after the words. */
   .themes-manage > svg {
     width: 16px;
