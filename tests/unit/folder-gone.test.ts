@@ -350,6 +350,72 @@ describe('an open project whose folder now holds a different project', { timeout
     expect(filesIn(dir)).toEqual(theirs);
   });
 
+  it('copies none of the other project when Duplicate is asked for before anything looked again', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    rmSync(join(dir, '.siteorigin', 'lock.json'));
+    await session.refreshLock();
+    const other = await otherProject();
+    renameSync(dir, `${dir}-moved`);
+    renameSync(other, dir);
+    const parent = temp('copies');
+    const r = await c.duplicate({ name: 'Copy', parentDir: parent, opening: c.snapshot()!.workspaceKey, mode: 'copy' });
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/different project, also called “Gone Site”/) });
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
+  it('reopens nothing in its place when the other project arrives while Unlock closes it', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    rmSync(join(dir, '.siteorigin', 'lock.json'));
+    await session.refreshLock();
+    expect(c.snapshot()?.readOnly?.canUnlock).toBe(true);
+    const other = await otherProject();
+    const close = session.close.bind(session);
+    // The swap lands after every look Unlock makes before closing the project, as a sync could.
+    vi.spyOn(session, 'close').mockImplementation(async () => {
+      renameSync(dir, `${dir}-moved`);
+      renameSync(other, dir);
+      return close();
+    });
+    expect(await c.unlock()).toMatchObject({ ok: false, message: expect.stringMatching(/different project, also called “Gone Site”/) });
+    expect(c.session).toBeNull();
+    // The other project is left as it was found: not locked by this app.
+    expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(false);
+  });
+
+  it('stops, taking its own lock out, when its files are replaced by another project’s around that lock', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    const mine = session.state.manifest.projectId;
+    const other = await otherProject();
+    // A sync that leaves the app's local folder alone writes the other project's files over this one's.
+    for (const name of readdirSync(dir)) if (name !== '.siteorigin') rmSync(join(dir, name), { recursive: true, force: true });
+    for (const name of readdirSync(other)) if (name !== '.siteorigin') renameSync(join(other, name), join(dir, name));
+    expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(true);
+    await expect(session.stillOwner()).resolves.toBe(true);
+    const r = await session.reloadFromDisk();
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/different project/) });
+    expect(session.state.manifest.projectId).toBe(mine);
+    expect(c.snapshot()?.readOnly).toMatchObject({ reason: expect.stringMatching(/different project/), canUnlock: false });
+    expect(existsSync(join(dir, '.siteorigin', 'lock.json'))).toBe(false);
+    await expect(session.stillOwner()).resolves.toBe(false);
+  });
+
+  it('is found when the other project has none of the app’s local folders', async () => {
+    const { dir, c, session, watchers } = await openProject();
+    for (const w of watchers) w.close();
+    const mine = session.state.manifest.projectId;
+    const other = await otherProject();
+    rmSync(join(other, '.siteorigin'), { recursive: true, force: true });
+    renameSync(dir, `${dir}-moved`);
+    renameSync(other, dir);
+    await expect(session.stillOwner()).resolves.toBe(false);
+    expect(c.snapshot()?.readOnly).toMatchObject({ reason: expect.stringMatching(/different project/), canUnlock: false });
+    expect(session.state.manifest.projectId).toBe(mine);
+    expect(existsSync(join(dir, '.siteorigin'))).toBe(false);
+  });
+
   it('is not taken for another project when only its lock went', async () => {
     const { dir, c, session, watchers } = await openProject();
     for (const w of watchers) w.close();

@@ -13,6 +13,7 @@ import { themePinProblem } from '@catalogue/index';
 import type { Diagnostic } from '@pipeline/validate';
 import { checkSvelteSource } from '../codecheck-offload';
 import { safeJoin, toJson } from './fsutil';
+import { otherProjectIn } from './session-lock';
 import {
   MANIFEST_FILE,
   componentDocPath,
@@ -74,7 +75,7 @@ export interface ExternalChangesHost {
   introducedProblems: (next: ProjectState) => Diagnostic[];
   noteAbsentSources: (state: ProjectState, raw: Map<string, string>) => void;
   noteCloudCopies: (copies: CloudCopy[]) => boolean;
-  noteReplaced: (other: string) => void;
+  noteReplaced: (other: string) => Promise<void>;
   ownSave: (paths: string[]) => Promise<boolean>;
   readonly pending: Map<string, string | null>;
   publishInstalled: () => Promise<string[]>;
@@ -165,6 +166,10 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
   if (session.readOnly) return session.reloadReadOnly();
   if (!(await session.stillOwner())) return session.readOnly ? session.reloadReadOnly() : { ok: false, message: LOCK_UNCHECKED };
   if (session.unsettled) return { ok: false, message: UNSETTLED };
+  // A different project put in this one's folder around its lock (#6368) is none of this project's, so nothing is
+  // settled from it, read from it or written into it. Looked for again once the project is read, in case it came between.
+  const other = await otherProjectIn(session.dir, session.state.manifest.projectId);
+  if (other) return replaced(session, other.name);
   // A held conflict is settled outside the app when its file is put back to SiteOrigin Studio's version.
   let settled = false;
   let reheld = false;
@@ -202,6 +207,7 @@ export async function readBack(session: ExternalChangesHost): Promise<{ ok: bool
   try {
     // Files still in conflict are read as SiteOrigin Studio's version until the user chooses.
     const read = await readProject(session.dir, { overlay: session.pending });
+    if (read.state.manifest.projectId !== session.state.manifest.projectId) return replaced(session, projectDisplayName(read.state));
     next = read.state;
     raw = read.raw;
     // The copies found are listed whatever becomes of the rest of what was read.
@@ -445,6 +451,12 @@ export function noteAbsentSources(session: ExternalChangesHost, state: ProjectSt
 }
 
 /** Read-only inspection follows the owner's edits without writing anything. */
+/** A different project found in this one's folder (#6368): none of it is loaded, and the project says so. */
+async function replaced(session: ExternalChangesHost, other: string): Promise<{ ok: false; message: string }> {
+  await session.noteReplaced(other);
+  return { ok: false, message: session.readOnly?.reason ?? 'A different project is now in this project’s folder.' };
+}
+
 export async function reloadReadOnly(session: ExternalChangesHost): Promise<{ ok: boolean; message?: string }> {
   // A project only inspected loads whatever its owner keeps: nothing it shows is a refused edit of this window's.
   session.setRefusedSources(new Map());
@@ -455,10 +467,7 @@ export async function reloadReadOnly(session: ExternalChangesHost): Promise<{ ok
     ({ state: next, raw, cloudCopies } = await readProject(session.dir));
     // A different project now in this one's folder (#6368) is none of this project's: nothing of it is loaded, and the
     // project says so, with nothing to unlock.
-    if (next.manifest.projectId !== session.state.manifest.projectId) {
-      session.noteReplaced(projectDisplayName(next));
-      return { ok: false, message: session.readOnly?.reason ?? 'A different project is now in this project’s folder.' };
-    }
+    if (next.manifest.projectId !== session.state.manifest.projectId) return replaced(session, projectDisplayName(next));
     if (session.noteCloudCopies(cloudCopies)) session.emit('history');
   } catch (e) {
     return { ok: false, message: (e as Error).message };

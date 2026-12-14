@@ -96,7 +96,8 @@ import {
   otherProjectIn,
   ProjectLockedError,
   ProjectSession,
-  replacedUnlockMessage,
+  replacedInfo,
+  replacedReopenMessage,
   ThemeUnavailableError,
   type AiTurnCommitted
 } from '../project/session';
@@ -2442,6 +2443,8 @@ export class ProjectLifecycle {
     // A reopening asked for one session (reopenWithTheme) replaces only that one: another project opened, or this one
     // closed, while it waited for the themes, the read or leaving, stays as it is.
     const gone = () => !!opts.expect && (this.context.session !== opts.expect || this.closing !== null);
+    // What the project a reopening is for is called, to tell it from a different one found in its folder (#6368).
+    const asked = opts.project && this.context.session ? projectDisplayName(this.context.session.state) : '';
     const GONE = { ok: false, message: 'The project was closed, so it was not reopened.' };
     if (opts.expect) {
       if (gone()) return GONE;
@@ -2459,7 +2462,6 @@ export class ProjectLifecycle {
     // read-only for want of its theme holds no lock (ThemeUnavailableError lets it go), so its reopening opens beside it
     // like another project, and it stays open until an editable replacement has opened.
     else if (this.context.session?.dir === dir) {
-      const open = this.context.session;
       // Its manifest is read first, so a damaged one is explained with the project still open.
       const manifest = await readManifestSummary(dir);
       if (!manifest.ok)
@@ -2468,7 +2470,7 @@ export class ProjectLifecycle {
       // choosing it. Looked for again once leaving is agreed, which can wait on the author for as long as they take.
       const replaced = async () => {
         const other = opts.project ? await otherProjectIn(dir, opts.project) : null;
-        return other && { ok: false, message: replacedUnlockMessage(other.name, projectDisplayName(open.state)) };
+        return other && { ok: false, message: replacedReopenMessage(other.name, asked) };
       };
       const before = await replaced();
       if (before) return before;
@@ -2581,6 +2583,13 @@ export class ProjectLifecycle {
     // A save the opening finished for a crash was never told of as saves are: owed a backup all the same (#6355), on
     // record before anything can drop this opening.
     if (session.finishedSaveOnOpen) await this.peers.backups.owed(session);
+    // A different project put in the folder while the one asked for closed (#6368) is never attached in its place.
+    if (opts.project && session.state.manifest.projectId !== opts.project) {
+      shown();
+      await this.dropEarly(session);
+      await session.close().catch(() => undefined);
+      return { ok: false, message: replacedReopenMessage(projectDisplayName(session.state), asked) };
+    }
     // A reopening to edit (reopenWithTheme) that would open read-only again (another app took the project, or its pin
     // is still not met) leaves the copy open now as it is, and says why.
     if (opts.expect && (session.readOnly || gone())) {
@@ -2690,7 +2699,7 @@ export class ProjectLifecycle {
       return { ok: false, message: 'The project was closed, so it was not reopened.' };
     // Its trust (its settings are part of what was trusted) and its pin are checked in the opening, with the themes held.
     // An update to the release installed (#5350) is recorded in its theme lock there, under the project's lock.
-    return this.openTrusted(s.dir, { expect: s, ...(adopt ? { adopt } : {}) });
+    return this.openTrusted(s.dir, { expect: s, project: s.state.manifest.projectId, ...(adopt ? { adopt } : {}) });
   }
 
   /** Take over a project another app holds (the user confirmed it is not running) and reopen it for editing. */
@@ -6691,6 +6700,9 @@ export class ProjectLifecycle {
         // brief and to-do list, and rewrites the documents its client's details were in.
         const sources = await this.peers.sources.sourcesCopyProblem(s);
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
+        // Never another project put in its folder (#6368), which a project open read-only here can't tell from its own.
+        const other = await otherProjectIn(s.dir, s.state.manifest.projectId);
+        if (other) throw Object.assign(new Error(replacedInfo(other.name, projectDisplayName(s.state)).reason), { code: 'REPLACED' });
         const freshSite = opts.mode === 'fresh';
         await copyProjectSource(s.dir, tmp, { keepPrivate: !freshSite });
         copiedPin = lockPins(s.state);
@@ -6732,7 +6744,7 @@ export class ProjectLifecycle {
       if (claimed) await fs.rmdir(dest).catch(() => undefined);
       const err = e as NodeJS.ErrnoException;
       if (err.code === 'STALE_OPENING') return stale;
-      if (err.code === 'UNSAVED') return { ok: false, field: 'form', message: err.message };
+      if (err.code === 'UNSAVED' || err.code === 'REPLACED') return { ok: false, field: 'form', message: err.message };
       if (err.code === 'FRESH') return { ok: false, field: 'form', message: err.message };
       if (err.code === 'ENOENT' && !existsSync(opts.parentDir))
         return { ok: false, field: 'location', message: `${opts.parentDir} is no longer there. Choose another folder.` };

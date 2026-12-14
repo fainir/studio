@@ -8,9 +8,9 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { eachAtMost, ensureDir, FolderPass, inBatches, safeJoinLooking, syncDir, toJson } from './fsutil';
+import { eachAtMost, ensureDir, FolderPass, inBatches, safeJoin, safeJoinLooking, syncDir, toJson } from './fsutil';
 import { type DocReader, MANIFEST_FILE } from './documents';
-import { lookAt, stampOf } from './stable-read';
+import { lookAt, readFileAt, stampOf } from './stable-read';
 import { type ScannedDoc, settledReader } from './settled-scan';
 import { makeLocalFolder } from '../runtime/cloud-files';
 import { projectDisplayName } from '@shared/project-name';
@@ -64,9 +64,9 @@ export function replacedInfo(other: string, own: string): ReadOnlyInfo {
   };
 }
 
-/** What Unlock says when a different project is now in the folder of the one open (#6368), and so unlocks nothing. */
-export function replacedUnlockMessage(other: string, own: string): string {
-  return `${otherNamed(other, own)} is now in this project’s folder, so nothing was unlocked: unlocking would edit the other project. Close this one, then open it from where it was moved to, or open the other project to edit that one instead.`;
+/** What a reopening (Unlock, or once a missing theme is installed) says when a different project is in the folder (#6368). */
+export function replacedReopenMessage(other: string, own: string): string {
+  return `${otherNamed(other, own)} is now in this project’s folder, so nothing was reopened in its place: that would edit the other project. Open this project from where it was moved to, or open the other project to edit that one instead.`;
 }
 
 /**
@@ -77,7 +77,10 @@ export function replacedUnlockMessage(other: string, own: string): string {
 export async function otherProjectIn(dir: string, projectId: string): Promise<{ name: string } | null> {
   let manifest: unknown;
   try {
-    manifest = JSON.parse(await fs.readFile(join(dir, MANIFEST_FILE), 'utf8'));
+    // Only a regular file in the folder is read: a pipe could block a check that holds the lock's claim.
+    const read = await readFileAt(safeJoin(dir, MANIFEST_FILE));
+    if (typeof read === 'string') return null;
+    manifest = JSON.parse(read.bytes.toString('utf8'));
   } catch {
     return null;
   }
@@ -88,15 +91,28 @@ export async function otherProjectIn(dir: string, projectId: string): Promise<{ 
   return { name: text(workingCopyName) || text(name) };
 }
 
+/** The project in this session's folder, when it is a different one from the session's own (#6368). */
+async function otherProjectHere(session: LockHost): Promise<{ name: string } | null> {
+  // An opening that lost its lock before reading the project has no ID to compare.
+  const mine = (session.state as ProjectState | undefined)?.manifest.projectId;
+  return mine ? otherProjectIn(session.dir, mine) : null;
+}
+
 /**
  * A different project found in this session's folder (#6368): the session is made what a folder gone makes it,
  * read-only for good and saying why, so it never writes again, never reads the other project as its own, and has
- * nothing to unlock. Only called once this session's lock is no longer its own (or it holds none).
+ * nothing to unlock. A lock of its own still in the folder (the files were replaced around it) is taken out under the
+ * claim, as closing would, so the other project is not left locked.
  */
-export function noteReplaced(session: LockHost, other: string) {
+export async function noteReplaced(session: LockHost, other: string) {
   if (session.folderGone) return;
   session.folderGone = true;
   session.stopHeartbeat();
+  if (session.lockState === 'held' && session.fence?.claimed) {
+    const lockPath = session.local('lock.json');
+    const seen = await readLock(lockPath).catch(() => null);
+    if (seen && parseLock(seen.text)?.token === session.lockToken) await removeIfUnchanged(lockPath, seen).catch(() => undefined);
+  }
   if (session.lockState === 'held') session.lockState = 'released';
   session.lockToken = null;
   session.readOnly = replacedInfo(other, projectDisplayName(session.state));
@@ -303,9 +319,13 @@ export async function withOwnClaim<T>(session: LockHost, fn: (claimed: boolean) 
       session.lockState === 'held'
         ? await claimLock(session.local('lock.json'), session.lockToken!, { holder: session.lockToken!, waitMs: 1000 }).catch(
             async (e: unknown) => {
-              // There is nowhere to make a claim in a folder that is gone.
+              // There is nowhere to make a claim in a folder that is gone, nor one to make in another project's (#6368),
+              // which may hold none of this app's local folders.
               if (await session.checkFolder()) return null;
-              throw e;
+              const other = await otherProjectHere(session);
+              if (!other) throw e;
+              await noteReplaced(session, other.name);
+              return null;
             }
           )
         : null;
@@ -404,12 +424,10 @@ export async function checkLock(session: LockHost, claimed = !!session.fence?.cl
   if (!seen || l!.token !== session.lockToken) {
     // A different project put where this one was (#6368) is not this project's lock taken or removed: unlocking it
     // would edit the other project, and reading it would make it this one.
-    // (An opening that lost its lock before reading the project has no ID to compare.)
-    const mine = (session.state as ProjectState | undefined)?.manifest.projectId;
-    const other = mine ? await otherProjectIn(session.dir, mine) : null;
+    const other = await otherProjectHere(session);
     if (session.lockState !== 'held') return 'unknown';
     if (other) {
-      noteReplaced(session, other.name);
+      await noteReplaced(session, other.name);
       return 'lost';
     }
     session.stopHeartbeat();

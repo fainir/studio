@@ -192,7 +192,7 @@ import type { Keeper } from '@engine/validation-cache';
 import { scheduleClock } from '@shared/collections';
 
 export { statTrusted };
-export { otherProjectIn, replacedUnlockMessage } from './session-lock';
+export { otherProjectIn, replacedInfo, replacedReopenMessage } from './session-lock';
 
 export {
   BEFORE_THEME,
@@ -1366,7 +1366,7 @@ export class ProjectSession extends EventEmitter {
   checkFolder(): Promise<boolean> {
     return projectLocking.checkFolder(this.host);
   }
-  private noteReplaced(other: string): void {
+  private noteReplaced(other: string): Promise<void> {
     return projectLocking.noteReplaced(this.host, other);
   }
   private startHeartbeat(): void {
