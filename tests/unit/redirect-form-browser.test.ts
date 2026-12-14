@@ -126,6 +126,68 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
 
   const saves = () => page.evaluate<number>('window.saves.length');
 
+  /** The save on its way is refused as the engine itself refuses it (the main process passes its error on whole). */
+  const refuseSave = async () => {
+    const [op] = await page.evaluate<EditOperation[]>('window.saves[0].batch.operations');
+    let error: unknown;
+    try {
+      applyOperations(before, [op]);
+    } catch (e) {
+      const { code, message, details } = e as { code: string; message: string; details?: unknown };
+      error = { code, message, details, recoverable: true };
+    }
+    expect(error).toBeDefined();
+    await page.evaluate((error) => {
+      (globalThis as unknown as { saves: { resolve: (r: unknown) => void }[] }).saves.shift()!.resolve({ ok: false, error });
+    }, error);
+  };
+
+  const about = () => Object.values(before.pages).find((p) => p.title === 'About')!.id;
+
+  for (const kind of ['A page', 'An entry', 'An address'] as const)
+    it(`says a refused old address at Old address, ${kind.toLowerCase()} chosen as where it goes (#5964)`, async () => {
+      const state = applyOperations(before, [
+        { type: 'collection.create', collectionId: 'posts' },
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_news', title: 'News', publishedAt: '2026-04-02' }
+      ]).state;
+      await show(state);
+      await page.getByRole('button', { name: 'Add redirect' }).click();
+      const old = page.getByRole('textbox', { name: 'Old address' });
+      await old.fill('/spring_market/');
+      await page.getByRole('radio', { name: kind }).check();
+      const target =
+        kind === 'An address'
+          ? page.getByRole('textbox', { name: 'Address', exact: true })
+          : page.getByRole('combobox', { name: kind === 'A page' ? 'Page' : 'Entry' });
+      const chosen = kind === 'A page' ? about() : kind === 'An entry' ? 'en_news' : '/about/';
+      if (kind === 'An address') await target.fill(chosen);
+      else await target.selectOption(chosen);
+      await page.getByRole('button', { name: 'Add redirect' }).last().click();
+      await expect.poll(saves).toBe(1);
+      await refuseSave();
+      await expect.poll(() => old.getAttribute('aria-invalid')).toBe('true');
+      await expect.poll(() => old.evaluate((el) => el === document.activeElement)).toBe(true);
+      const described = (await old.getAttribute('aria-describedby'))!.split(' ');
+      const said = await Promise.all(described.map((id) => page.locator(`[id="${id}"]`).textContent()));
+      expect(said.join(' ')).toContain('spring_market');
+      expect(await target.getAttribute('aria-invalid')).toBeNull();
+      expect(await target.inputValue()).toBe(chosen);
+    });
+
+  it('says a refused destination at Address, whatever the words of its refusal (#5964)', async () => {
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    const old = page.getByRole('textbox', { name: 'Old address' });
+    await old.fill('/spring-market/');
+    await page.getByRole('radio', { name: 'An address' }).check();
+    const target = page.getByRole('textbox', { name: 'Address', exact: true });
+    await target.fill('/summer_market/');
+    await page.getByRole('button', { name: 'Add redirect' }).last().click();
+    await expect.poll(saves).toBe(1);
+    await refuseSave();
+    await expect.poll(() => target.getAttribute('aria-invalid')).toBe('true');
+    expect(await old.getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('leaves a redirect’s own form open when the add that made it is answered after it opened', async () => {
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await page.getByRole('textbox', { name: 'Old address' }).fill('/old-services/');

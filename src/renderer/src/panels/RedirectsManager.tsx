@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { ProjectState, SiteRedirect } from '@shared/types';
-import type { EditOperation } from '@shared/ops';
+import { REDIRECT_PATH_MAX, type EditOperation } from '@shared/ops';
 import { isDraftEntry, isScheduledEntry, siteEntries, type SiteEntry } from '@shared/collections';
 import { scheduledMoment } from '../lib/posts';
 import {
@@ -11,6 +11,7 @@ import {
   redirectTargetProblem,
   resolveRedirects,
   splitRedirectTarget,
+  AT_OLD_ADDRESS,
   type LiveRedirect,
   type RedirectProblem
 } from '@shared/redirects';
@@ -525,6 +526,8 @@ export function RedirectsFields({
     const found: Errors = {};
     const from = draft.from ?? (typed.startsWith('/') ? typed : `/${typed}`);
     if (draft.from === null && !typed) found.from = 'Type the old address, such as /old-services/.';
+    // The edit's own limit, said here: its refusal would not name the field.
+    else if (draft.from === null && from.length > REDIRECT_PATH_MAX) found.from = 'An old address is too long. Choose a shorter one.';
     else if (draft.from === null) {
       // One already kept is changed rather than added again: the form for it is a click away, and this one is kept.
       const key = from.toLowerCase().replace(/\/?$/, '/');
@@ -569,9 +572,12 @@ export function RedirectsFields({
         : { type: 'redirect.update', from: draft.from, ...target, temporary: draft.temporary };
     // A refusal is said at the field it is about: the old address for one about that, else where it goes.
     const destField = draft.kind === 'path' ? 'to' : 'target';
-    const sink = (e: { message: string }) => {
+    const sink = (e: { message: string; details?: unknown }) => {
       if (shown.current?.opened !== draft.opened) return false;
-      const aboutFrom = draft.from === null && /old address|home page address|already sends visitors on|is the address of/i.test(e.message);
+      // The form for a redirect kept already has no Old address field: whatever it is refused is said where it goes.
+      const aboutFrom =
+        draft.from === null &&
+        (e.details as { redirectField?: unknown } | null | undefined)?.redirectField === AT_OLD_ADDRESS.redirectField;
       refuse({ [aboutFrom ? 'from' : destField]: e.message }, draft.kind);
       return true;
     };

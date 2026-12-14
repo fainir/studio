@@ -1230,7 +1230,7 @@ const ENTRY_IMPORTED = z
   .describe('Internal: the WordPress post or Markdown file a posts import made it from.');
 
 /** The longest address a redirect takes: a route four levels deep, every byte of it percent-encoded as a browser copies it. */
-const REDIRECT_PATH_MAX = 2000;
+export const REDIRECT_PATH_MAX = 2000;
 
 /** Where a redirect sends visitors: exactly one of these. */
 const REDIRECT_TARGET = {
