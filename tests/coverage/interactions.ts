@@ -1336,7 +1336,7 @@ export const INTERACTIONS: Interaction[] = [
       'item:Pages:Delete page…'
     ],
     outcome:
-      'A duplicated draft stays a draft; a draft is previewed but left out of the export and sitemap, and Home can never be one; the export lists drafts left out and published links to them; links to a deleted page go to the replacement chosen, and removing Home hands Home to the first published page',
+      'A duplicated draft stays a draft; a draft is previewed but left out of the export and sitemap, and Home can never be one; the export lists drafts left out and published links to them; links to a deleted page go to the replacement chosen; its old addresses are named, and go there or stop working as the author says, and its own address can be kept working too; removing Home hands Home to the first published page',
     scenario: 'unit fixtures · none',
     proof: [
       { test: 'tests/unit/draft-pages.test.ts', kind: 'unit', step: 'keeps a duplicated draft a draft' },
@@ -1353,6 +1353,13 @@ export const INTERACTIONS: Interaction[] = [
         step: 'lists the pages to publish, the drafts left out, and published links that go to a draft'
       },
       { test: 'tests/unit/page-remove-links.test.ts', kind: 'unit' },
+      { test: 'tests/unit/page-removal-addresses.test.ts', kind: 'unit' },
+      {
+        test: 'tests/e2e/delete-page-addresses.mjs',
+        kind: 'e2e',
+        step: 'the confirmation names the old address and waits for the author to say what happens to it'
+      },
+      { test: 'tests/e2e/delete-page-addresses.mjs', kind: 'e2e', step: 'sent on: both addresses reach the page named' },
       {
         test: 'tests/unit/draft-pages.test.ts',
         kind: 'unit',
@@ -1361,8 +1368,7 @@ export const INTERACTIONS: Interaction[] = [
     ],
     gaps: [
       { missing: 'No e2e script chooses Duplicate in Pages (page-languages.mjs duplicates through the project API)', owner: 'pages' },
-      { missing: 'No e2e script chooses Make draft or Publish page', owner: 'pages' },
-      { missing: 'No e2e script chooses Delete page… (design-capture.mjs only photographs its dialog)', owner: 'pages' }
+      { missing: 'No e2e script chooses Make draft or Publish page', owner: 'pages' }
     ]
   },
   {
@@ -1389,6 +1395,11 @@ export const INTERACTIONS: Interaction[] = [
         test: 'tests/unit/pages-select-browser.test.ts',
         kind: 'unit',
         step: 'starts from Pages options, after the site’s own actions, and its Cancel ends it'
+      },
+      {
+        test: 'tests/unit/pages-select-browser.test.ts',
+        kind: 'unit',
+        step: 'asks about the old addresses of the only page picked, as deleting it from its options does'
       },
       { test: 'tests/unit/bulk-page-removal.test.ts', kind: 'unit', step: 'undoes every page and moved link in one step' }
     ],

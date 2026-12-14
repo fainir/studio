@@ -24,14 +24,14 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { PagesPanel } from ${renderer('panels/PagesPanel')};`,
-  `import { DeletePagesModal } from ${renderer('panels/Dialogs')};`,
+  `import { DeletePageModal, DeletePagesModal } from ${renderer('panels/Dialogs')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   'registerPacks(window.__packs);',
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, snapshot: { state, dir: window.__dir, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { id: 'editor-sidebar', className: 'side-panel', style: { width: 280, height: '100vh' } }, h('div', { className: 'side-panel-view' }, h(PagesPanel)))));",
-  'const Dialog = () => { const m = useStore((s) => s.modal); return m?.kind === "delete-pages" ? h(DeletePagesModal, { pageIds: m.pageIds, opening: m.opening }) : null; };',
+  'const Dialog = () => { const m = useStore((s) => s.modal); return m?.kind === "delete-pages" ? h(DeletePagesModal, { pageIds: m.pageIds, opening: m.opening }) : m?.kind === "delete-page" ? h(DeletePageModal, { pageId: m.pageId, picking: m.picked }) : null; };',
   "flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(h(Dialog)));",
   'window.store = useStore;'
 ].join('\n');
@@ -100,6 +100,10 @@ function project(): ProjectState {
     { type: 'page.create', title: 'Garden design', route: '/services/garden-design/' },
     { type: 'page.create', title: 'Ponds', route: '/services/ponds/' }
   ]).state;
+  // Ponds was at /ponds/ when the website was last exported, and nothing links to it.
+  const ponds = s.site.pageOrder.find((id) => s.pages[id].title === 'Ponds')!;
+  s.site.redirects = [{ from: '/ponds/', pageId: ponds }];
+  s.published = { pages: { '/ponds/': ponds, '/services/ponds/': ponds }, entries: {} };
   return s;
 }
 const state = project();
@@ -242,5 +246,36 @@ describe.skipIf(!browserInstalled)('Pages Select mode and Delete pages (#4654)',
       expect(applied[0].operations.map((o) => o.pageId).sort()).toEqual([ABOUT, CONTACT, SERVICES, GARDEN].sort());
       expect(applied[0].operations.every((o) => o.replacementPageId === HOME)).toBe(true);
       expect(applied[0].operations.map((o) => o.pageId)).not.toContain(PONDS);
+    }));
+
+  it('asks about the old addresses of the only page picked, as deleting it from its options does', () =>
+    withPanel(async (page) => {
+      await modClick(page, PONDS);
+      await bar(page)
+        .getByRole('button', { name: /Delete/ })
+        .click();
+      const dialog = page.getByRole('dialog', { name: 'Delete “Ponds”?' });
+      await dialog.waitFor();
+      const confirm = dialog.getByRole('button', { name: 'Delete page' });
+      expect(await dialog.getByRole('list', { name: 'An old address opens this page' }).textContent()).toBe('/ponds/');
+      // Nothing is chosen for the author, and no page is named until there is something to send there.
+      expect(await confirm.isDisabled()).toBe(true);
+      expect(await dialog.getByRole('combobox').count()).toBe(0);
+      await dialog.getByRole('button', { name: 'Choose' }).click();
+      expect(await dialog.locator('input:focus').getAttribute('type')).toBe('radio');
+      await dialog.getByRole('radio', { name: 'Send it to another page' }).check();
+      expect(await dialog.getByRole('combobox', { name: 'Send visitors to' }).inputValue()).toBe('');
+      expect(await confirm.isDisabled()).toBe(true);
+      // Let go instead, with its own address kept: that still needs the page it opens.
+      await dialog.getByRole('radio', { name: 'Stop keeping it' }).check();
+      expect(await confirm.isEnabled()).toBe(true);
+      await dialog.getByRole('checkbox', { name: 'Keep /services/ponds/ working' }).check();
+      expect(await confirm.isDisabled()).toBe(true);
+      await dialog.getByRole('combobox', { name: 'Send visitors to' }).selectOption(SERVICES);
+      await confirm.click();
+      const applied = await page.evaluate<Array<{ operations: unknown[] }>>('window.applied');
+      expect(applied.map((a) => a.operations)).toEqual([
+        [{ type: 'page.remove', pageId: PONDS, replacementPageId: SERVICES, retireOldAddresses: true, keepAddress: true }]
+      ]);
     }));
 });

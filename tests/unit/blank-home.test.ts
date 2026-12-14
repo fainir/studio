@@ -149,7 +149,7 @@ describe('planning a Home deletion in the dialog', () => {
     const { s, home } = linkedHome();
     expect(reviewPageRemoval(s, home, NEW_HOME).missing).toEqual([]);
     expect(reviewPageRemoval(s, home, NEW_HOME).uses).toHaveLength(pageLinkUses(s, home).filter((u) => !u.card).length);
-    expect(planPageRemoval(s, home, NEW_HOME, new Map())).toEqual({
+    expect(planPageRemoval(s, home, NEW_HOME, new Map(), { old: 'forward' })).toEqual({
       operations: [{ type: 'page.remove', pageId: home, newHome: true }],
       lost: []
     });
@@ -161,9 +161,9 @@ describe('planning a Home deletion in the dialog', () => {
     const { s, home } = linkedHome();
     const about = byTitle(s, 'About').id;
     expect(planPageRemoval(s, home, undefined, new Map()).operations).toBeNull();
-    expect(planPageRemoval(s, home, about, new Map()).operations).toBeNull();
+    expect(planPageRemoval(s, home, about, new Map(), { old: 'forward' }).operations).toBeNull();
     expect(reviewPageRemoval(s, home, about).missing.map((m) => m.fragment)).toEqual(['welcome']);
-    expect(planPageRemoval(s, home, about, new Map([['welcome', '']])).operations).toEqual([
+    expect(planPageRemoval(s, home, about, new Map([['welcome', '']]), { old: 'forward' }).operations).toEqual([
       { type: 'page.remove', pageId: home, replacementPageId: about, sectionReplacements: [{ from: 'welcome', to: '' }] }
     ]);
   });

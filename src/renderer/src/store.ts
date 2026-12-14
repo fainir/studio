@@ -318,7 +318,8 @@ export type Modal =
       /** The placement the author started from, chosen when the dialog opens. */ start?: { owner: OwnerRef; nodeId: string };
       workspaceKey?: string;
     }
-  | { kind: 'delete-page'; pageId: string }
+  /** `picked`: the only page chosen in Pages' Select mode, which ends once it is deleted. */
+  | { kind: 'delete-page'; pageId: string; picked?: true }
   // Pages chosen together in Pages' Select mode (#4654), in the opening they were chosen in.
   | { kind: 'delete-pages'; pageIds: string[]; opening: string }
   | { kind: 'set-home'; pageId: string }

@@ -228,12 +228,13 @@ describe('deleting a page with a replacement', () => {
     expect(labels(headerOf(next))).not.toContain('About');
     expect(labels(footerOf(next))).not.toContain('About');
     expect((headerOf(next).props.links as Array<{ link: LinkValue }>).filter((i) => i.link.target === home)).toHaveLength(1);
-    // A kept old address still needs the replacement to follow to, though only menu items link the page.
+    // A kept old address goes to the replacement only once the author says so, though only menu items link the page.
     const added = applyOperations(s, [{ type: 'page.create', pageId: 'pg_extra', title: 'Extra', addToNavigation: true }]).state;
     added.site.redirects = [{ from: '/old-extra/', pageId: 'pg_extra' }];
     expect(reviewPageRemoval(added, 'pg_extra', home).uses).toEqual([]);
     expect(reviewPageRemoval(added, 'pg_extra', home).menu).toEqual(['Extra']);
-    expect(planPageRemoval(added, 'pg_extra', home, new Map()).operations).toEqual([
+    expect(planPageRemoval(added, 'pg_extra', home, new Map()).operations).toBeNull();
+    expect(planPageRemoval(added, 'pg_extra', home, new Map(), { old: 'forward' }).operations).toEqual([
       { type: 'page.remove', pageId: 'pg_extra', replacementPageId: home }
     ]);
     expect(pageLinkReferences(s, about.id)).toBe(reviewPageRemoval(s, about.id, home).uses.length);

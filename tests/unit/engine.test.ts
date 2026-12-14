@@ -2826,7 +2826,7 @@ describe('making another page Home keeps its old address working (#37)', () => {
     expect(replaced.pages[contact].route).toBe('/');
     expect(replaced.site.redirects).toEqual([{ from: '/about/', pageId: contact }]);
     expect(errors(replaced)).toEqual([]);
-    // A page nothing links to can go without a replacement; its kept address goes with it.
+    // A page nothing links to can go without a replacement once its kept address is let go.
     let t = published(fresh());
     const homeId = t.site.homePageId;
     const extra = applyOperations(t, [{ type: 'page.create', title: 'Team' }]);
@@ -2839,7 +2839,10 @@ describe('making another page Home keeps its old address working (#37)', () => {
       { from: '/team/', pageId: team },
       { from: '/home/', pageId: homeId }
     ]);
-    const gone = applyOperations(t, [{ type: 'page.remove', pageId: team }]).state;
+    expect(() => applyOperations(t, [{ type: 'page.remove', pageId: team }])).toThrow(
+      /1 old address sends visitors to "Crew" \(\/team\/\)/
+    );
+    const gone = applyOperations(t, [{ type: 'page.remove', pageId: team, retireOldAddresses: true }]).state;
     expect(gone.site.redirects).toEqual([{ from: '/home/', pageId: homeId }]);
     expect(errors(gone)).toEqual([]);
     // Removing Home promotes another page, which keeps no address of its own.
@@ -2906,9 +2909,11 @@ describe('making another page Home keeps its old address working (#37)', () => {
     expect('redirects' in claimed.site).toBe(false);
     const team = applyOperations(s, [{ type: 'page.create', title: 'Team' }]);
     const teamId = team.results[0].pageId as string;
-    // A page nothing links to, owning the only kept address, goes with it.
+    // A page nothing links to, owning the only kept address, goes with it once that is let go.
     const only = { ...team.state, site: { ...team.state.site, redirects: [{ from: '/about/', pageId: teamId }] } };
-    expect('redirects' in applyOperations(only, [{ type: 'page.remove', pageId: teamId }]).state.site).toBe(false);
+    expect('redirects' in applyOperations(only, [{ type: 'page.remove', pageId: teamId, retireOldAddresses: true }]).state.site).toBe(
+      false
+    );
   });
 
   it('lists the header and footer links visitors see, with their own words, wherever they are', () => {

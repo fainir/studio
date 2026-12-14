@@ -1,5 +1,5 @@
 import type { ProjectState } from '@shared/types';
-import { redirectRecords } from '@shared/redirects';
+import { redirectsToPage } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@pipeline/apply';
 import { pageLinkUses, type PageLinkUse } from '@engine/page-links';
@@ -37,6 +37,16 @@ export interface PageRemovalReview {
   footer: string[];
   /** Sections those links jump to that the replacement page lacks: each needs a section there, or the top. */
   missing: MissingSection[];
+  /** Old addresses that send visitors to the page, linked or not: the author says whether they go on somewhere (#5939). */
+  addresses: string[];
+}
+
+/** What the author chose for the addresses visitors reach the page by. */
+export interface AddressChoices {
+  /** Its old addresses: sent to the replacement, or no longer kept. Nothing until the author says. */
+  old?: 'forward' | 'retire';
+  /** Whether the page's own address sends visitors to the replacement too (only one canKeepAddress allows). */
+  keep?: boolean;
 }
 
 /**
@@ -45,10 +55,11 @@ export interface PageRemovalReview {
  * does have are kept without asking.
  */
 export function reviewPageRemoval(state: ProjectState, pageId: string, replacementId: PageReplacement): PageRemovalReview {
+  const addresses = redirectsToPage(state, pageId).map((r) => r.from);
   // A new blank Home has no sections: every link, the header menu's too, opens its top, with nothing to choose.
   if (replacementId === NEW_HOME) {
     const all = pageLinkUses(state, pageId);
-    return { uses: all.filter((u) => !u.card), cards: all.filter((u) => u.card), menu: [], footer: [], missing: [] };
+    return { uses: all.filter((u) => !u.card), cards: all.filter((u) => u.card), menu: [], footer: [], missing: [], addresses };
   }
   // A header menu that follows the pages lets go of its links to the page first, as the engine does: they need no replacement.
   const { view: base, menu, footer } = withoutMenuLinks(state, pageId, replacementId);
@@ -60,7 +71,7 @@ export function reviewPageRemoval(state: ProjectState, pageId: string, replaceme
   const missing = new Map<string, PageLinkUse[]>();
   for (const u of uses)
     if (u.link.anchor && !ids.has(u.link.anchor)) missing.set(u.link.anchor, [...(missing.get(u.link.anchor) ?? []), u]);
-  return { uses, cards, menu, footer, missing: [...missing].map(([fragment, list]) => ({ fragment, uses: list })) };
+  return { uses, cards, menu, footer, missing: [...missing].map(([fragment, list]) => ({ fragment, uses: list })), addresses };
 }
 
 /** The project once the page's own header and footer menu items have left with it, and their labels. */
@@ -125,25 +136,30 @@ export interface PageRemovalPlan {
 /**
  * The edits that delete a page as the dialog was filled in, with `replacementId` a page or, for Home, NEW_HOME: `choices` maps each missing section to `''` (the top of
  * the replacement page), `#id` (a section with that ID) or `node:<id>` (a section given an ID from its heading in the
- * same batch, so the deletion and the new ID undo together). No edits while a missing section has no choice, a
- * choice no longer fits the page, or new IDs would take an ID away from the page that links may still use.
+ * same batch, so the deletion and the new ID undo together), and `addresses` says where the page's addresses go. No
+ * edits while a missing section or the page's old addresses have no choice, a choice no longer fits the page, or new
+ * IDs would take an ID away from the page that links may still use.
  */
 export function planPageRemoval(
   state: ProjectState,
   pageId: string,
   replacementId: PageReplacement,
-  choices: ReadonlyMap<string, string>
+  choices: ReadonlyMap<string, string>,
+  addresses: AddressChoices = {}
 ): PageRemovalPlan {
   const none: PageRemovalPlan = { operations: null, lost: [] };
+  const review = reviewPageRemoval(state, pageId, replacementId);
+  // Old addresses are never sent anywhere, nor let go, without the author saying so (#5939).
+  if (review.addresses.length && !addresses.old) return none;
+  const retire = review.addresses.length && addresses.old === 'retire' ? { retireOldAddresses: true as const } : {};
   // Only Home leaves a new blank Home behind, and it takes every link and kept address with nothing to choose.
   if (replacementId === NEW_HOME)
     return pageId === state.site.homePageId && Object.hasOwn(state.pages, pageId)
-      ? { operations: [{ type: 'page.remove', pageId, newHome: true }], lost: [] }
+      ? { operations: [{ type: 'page.remove', pageId, newHome: true, ...retire }], lost: [] }
       : none;
-  const review = reviewPageRemoval(state, pageId, replacementId);
-  // A kept old address of the page needs a replacement to follow to, even when nothing else links to it.
-  if (!review.uses.length && pageId !== state.site.homePageId && !redirectRecords(state).some((r) => r.pageId === pageId))
-    return { operations: [{ type: 'page.remove', pageId }], lost: [] };
+  const forward = review.addresses.length > 0 && addresses.old === 'forward';
+  if (!review.uses.length && pageId !== state.site.homePageId && !forward && !addresses.keep)
+    return { operations: [{ type: 'page.remove', pageId, ...retire }], lost: [] };
   if (!replacementId || !Object.hasOwn(state.pages, replacementId) || replacementId === pageId) return none;
   // Sections are the ones the replacement page still has once the menu's links and the cards are gone, as the engine finds them.
   const base = withoutMenuLinks(state, pageId, replacementId).view;
@@ -202,7 +218,9 @@ export function planPageRemoval(
     type: 'page.remove',
     pageId,
     replacementPageId: replacementId,
-    ...(sectionReplacements.length ? { sectionReplacements } : {})
+    ...(sectionReplacements.length ? { sectionReplacements } : {}),
+    ...retire,
+    ...(addresses.keep ? { keepAddress: true as const } : {})
   });
   return { operations, lost: [] };
 }
@@ -219,8 +237,8 @@ export interface BulkPageRemovalPlan {
   cards: PageLinkUse[];
   /** Their header and footer menu items, by label: taken out with the pages. */
   menu: string[];
-  /** Old addresses kept for them: each forwards to the replacement page instead. */
-  redirects: number;
+  /** Old addresses that send visitors to them: each sends them to the replacement page instead. */
+  addresses: string[];
   /** Pages filed under one that goes and that stay, at their own addresses. */
   kept: string[];
   /**
@@ -268,7 +286,7 @@ export function planBulkPageRemoval(
     (id) => !going.has(id) && state.pages[id] && routes.some((r) => routeWithin(state.pages[id].route, r))
   );
   const replacement = replacementId && Object.hasOwn(state.pages, replacementId) ? replacementId : undefined;
-  const redirects = redirectRecords(state).filter((r) => !!r.pageId && going.has(r.pageId)).length;
+  const addresses = targets.flatMap((id) => redirectsToPage(state, id).map((r) => r.from));
   const plan = {
     approximate: false,
     pageIds: targets,
@@ -276,7 +294,7 @@ export function planBulkPageRemoval(
     uses: [] as PageLinkUse[],
     cards: [] as PageLinkUse[],
     menu: [] as string[],
-    redirects,
+    addresses,
     kept
   };
   const refuse = (blocked: string): BulkPageRemovalPlan => ({ ...plan, blocked, operations: null });

@@ -1436,7 +1436,7 @@ export const OPERATION_SCHEMAS = {
       .string()
       .optional()
       .describe(
-        'Links to the removed page are pointed here. Required when other content links to it. Cards for the page in page lists are removed with it, not pointed here.'
+        'Links to the removed page are pointed here, and old addresses that send visitors to it. Required when other content links to it. Cards for the page in page lists are removed with it, not pointed here.'
       ),
     sectionReplacements: z
       .array(
@@ -1460,6 +1460,18 @@ export const OPERATION_SCHEMAS = {
       .optional()
       .describe(
         'With replacementPageId: every link to a section of the removed page opens the top of the replacement page, even where the replacement has a section with the same ID. Used when several pages are removed in one batch, where later removals can change the sections the replacement shows. Not with sectionReplacements.'
+      ),
+    retireOldAddresses: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Stop keeping the old addresses that send visitors to the removed page (redirects to it, and those leading to them): they show the not-found page. Without it they go to replacementPageId or the new Home, and the removal is refused while it has any and neither is given.'
+      ),
+    keepAddress: z
+      .literal(true)
+      .optional()
+      .describe(
+        'With replacementPageId, for a page other than Home: the removed page’s own address, which the website was exported with, sends visitors to the replacement page instead of showing the not-found page.'
       )
   }),
   'page.setHeaderMenu': z
