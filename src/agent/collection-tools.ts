@@ -2713,7 +2713,7 @@ export async function runUpdateTerm(args: UpdateTermArgs, host: ToolHost, callId
   let newTermId: string;
   if (given !== undefined) {
     const issue = !isTermId(given)
-      ? `"${given.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens`
+      ? `"${given.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens, or a name in another script as an address spells it`
       : given !== termId && Object.hasOwn(terms, given)
         ? `another term of “${taxonomy.label}” already has the ID "${given}"`
         : given !== termId && stale.has(given)

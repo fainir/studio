@@ -109,7 +109,7 @@ describe('adding a term', () => {
     expect(
       result(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Arts and crafts!' })
     ).toMatchObject({ termId: 'arts-and-crafts-2' });
-    // A name in another script keeps its letters; its ID, an address, is plain.
+    // A name in another script keeps its letters, in its ID and so in its archive's address too (#5733).
     s = run(
       s,
       { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: '東京' },
@@ -117,9 +117,9 @@ describe('adding a term', () => {
     );
     s = run(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: '京都' });
     expect(s.collections.posts.settings.taxonomies.tags.terms).toMatchObject({
-      term: { label: '東京' },
-      'term-2': { label: '大阪' },
-      'term-3': { label: '京都' }
+      東京: { label: '東京' },
+      大阪: { label: '大阪' },
+      京都: { label: '京都' }
     });
     // Never an object-prototype name.
     expect(result(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Constructor' })).toMatchObject({

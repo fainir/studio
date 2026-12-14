@@ -3374,8 +3374,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     // With the term whose archive it waits for, whichever posts already here are updated (#5708).
     // Its folder is WordPress's own, which no link shows (#6294).
     expect(fresh.archiveSources['/tag/rye/']).toEqual({ keys: ['wp:1'], life: 'tags\nrye', unverified: 'tags' });
-    // A name no ID can be falls back as it always has: only a device's name is numbered.
-    expect(plan.newTermIds.tags).toEqual(['rye', 'rye-grain', 'term']);
+    // A slug no ID can be falls back to the name, in its own script (#5733): only a device's name is numbered.
+    expect(plan.newTermIds.tags).toEqual(['rye', 'rye-grain', '東京']);
     // A site installed at a path no route can spell has no archive addresses to keep.
     const odd = await readWordPress(
       wxr([post(1, 'Bread', term('post_tag', 'oats', 'Oats'))], '<wp:base_blog_url>https://old.example/a%2Fb</wp:base_blog_url>'),

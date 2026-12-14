@@ -53,6 +53,7 @@ import {
   hasTermArchives,
   hasDetailPages,
   isDeviceName,
+  isGroupingId,
   isTermId,
   RESERVED_GROUPING_IDS,
   routeOwners,
@@ -1674,7 +1675,7 @@ export function planPostImport(
       );
     };
     const free = (id: string) =>
-      isTermId(id) &&
+      isGroupingId(id) &&
       !RESERVED_GROUPING_IDS.has(id) &&
       !claimed.has(id) &&
       (Object.hasOwn(taxonomies, id) ? !taxonomies[id].wordpressTaxonomy : !folderHeld(id));
@@ -1759,13 +1760,15 @@ export function planPostImport(
       return null;
     }
     // A device's name ("aux"), which no ID can be, is numbered, as a name the collection has already is.
-    const named = [term.slug && isTermId(lower(term.slug)) ? lower(term.slug) : '', slugify(label).slice(0, 50)];
+    // A name in another script keeps its words (#5733): "京都" is filed under 京都, never a numbered "term".
+    const named = [term.slug && isTermId(lower(term.slug)) ? lower(term.slug) : '', slugify(label).slice(0, 50), addressSlug(label)];
     const stem =
       named.find((x) => x && isTermId(x)) ||
       [term.slug ? lower(term.slug) : '', slugify(label).slice(0, 50)].find((x) => x && isDeviceName(x)) ||
       'term';
     let id = stem;
-    for (let n = 2; Object.hasOwn(t.terms, id) || !isTermId(id); n++) id = `${stem.slice(0, 50)}-${n}`;
+    for (let n = 2; Object.hasOwn(t.terms, id) || !isTermId(id); n++)
+      id = /^[\x00-\x7f]*$/.test(stem) ? `${stem.slice(0, 50)}-${n}` : numberedSlug(stem, n);
     t.terms[id] = { label };
     index.set(termNameKey(label), id);
     newTerms[tax].push(label);
