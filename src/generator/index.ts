@@ -55,7 +55,7 @@ import {
   readsBuiltinAction,
   servesBuiltinForms
 } from './builtin-forms';
-import { BUILTIN_FORM_RUNTIME_FILE } from '@shared/form-contract';
+import { BUILTIN_FORM_RUNTIME_FILE, NEWSLETTER_FORM_FILE, NEWSLETTER_RUNTIME_FILE } from '@shared/form-contract';
 import { archiveFile, generateArchive } from './archive';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
@@ -81,6 +81,7 @@ import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerS
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, embedFrameSvelte, siteEmbedJs, usesEmbed } from './embed';
 import { TURNSTILE_HELPER_FILE, TURNSTILE_WIDGET_FILE, turnstileJs, turnstileSvelte, usesTurnstile } from './turnstile';
+import { newsletterFormSvelte, newsletterJs, readsNewsletter, readsNewsletterForm } from './newsletter';
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
 import { SHOP_ADDRESS_FILE, SHOP_CONNECTION_FILE, shopAddressJs, shopConnectionJs, shopRuntime, usesShop } from './commerce';
 import { addStorefront, CART_LOADER, CART_LOADER_FILE } from './storefront';
@@ -381,6 +382,14 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
     put(`${RUNTIME_DIR}/${BUILTIN_FORM_RUNTIME_FILE}`, () =>
       file(BUILTIN_FORM_RUNTIME_FILE, (s) => builtinFormRuntimeJs(servesBuiltinForms(s)))
     );
+  // Where the site's Signup forms send with a newsletter provider (./newsletter), and the provider's own form, while a
+  // form of the site imports them. The editor's never posts to a provider, nor loads its form.
+  if (readsNewsletter(state)) {
+    put(`${RUNTIME_DIR}/${NEWSLETTER_RUNTIME_FILE}`, () =>
+      file(`${NEWSLETTER_RUNTIME_FILE}${mode}`, (s) => newsletterJs(s, !!opts.instrument))
+    );
+    if (readsNewsletterForm(state)) put(`${RUNTIME_DIR}/${NEWSLETTER_FORM_FILE}`, () => newsletterFormSvelte(!!opts.instrument));
+  }
   put(`${RUNTIME_DIR}/drafts.js`, () => DRAFTS_JS);
   put(`${RUNTIME_DIR}/history-scroll.js`, () => HISTORY_SCROLL_JS);
   // Telling the integrations that ask of each page change, on the published website alone, while one is added.
