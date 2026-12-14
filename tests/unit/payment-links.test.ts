@@ -98,6 +98,10 @@ describe('which addresses are checkout links', () => {
     ['buymeacoffee', 'https://buymeacoffee.com/riversidestudio/commissions'],
     ['buymeacoffee', 'https://bmc.link/riversidestudio'],
     ['buymeacoffee', 'https://coff.ee/riversidestudio'],
+    // Names that look like a site's own pages but are creators' there.
+    ['buymeacoffee', 'https://buymeacoffee.com/studio'],
+    ['buymeacoffee', 'https://buymeacoffee.com/features'],
+    ['gumroad', 'https://riverside.gumroad.com/l/your-landing-page'],
     ['stripe', 'HTTPS://BUY.STRIPE.COM/9AQ5mN1gH2']
   ])('a %s checkout: %s', (provider, address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'ok', provider });
@@ -186,7 +190,15 @@ describe('which addresses are checkout links', () => {
     'https://buymeacoffee.com.evil.io/riversidestudio',
     'https://bmc.link/',
     'https://coff.ee/',
-    'https://bmc.link.evil.io/riversidestudio'
+    'https://bmc.link.evil.io/riversidestudio',
+    'https://ko-fi.com/commissions',
+    'https://ko-fi.com/s/not-an-id',
+    'https://ko-fi.com/c/103a13714',
+    'https://ko-fi.com/summary/not-a-uuid',
+    'https://buymeacoffee.com/community-guidelines',
+    'https://buymeacoffee.com/riversidestudio/e/not-an-id',
+    'https://bmc.link/faq',
+    'https://coff.ee/login'
   ])('refuses an address that is no provider’s checkout: %s', (address) => {
     expect(checkPaymentLink(address)).toEqual({ status: 'unsupported' });
     expect(paymentLinkProblem(address)).toMatch(/Stripe, PayPal, Square, Gumroad, Ko-fi or Buy Me a Coffee/);
@@ -194,6 +206,7 @@ describe('which addresses are checkout links', () => {
 
   it.each([
     ['kofi', 'https://ko-fi.com/yourname'],
+    ['kofi', 'https://ko-fi.com/yournewname'],
     ['kofi', 'https://ko-fi.com/your-username'],
     ['kofi', 'https://ko-fi.com/USERNAME/shop'],
     ['kofi', 'https://ko-fi.com/s/YOUR_ITEM_ID'],

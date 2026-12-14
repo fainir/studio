@@ -47,7 +47,7 @@ export const paymentLinkUsable = (c: PaymentLinkCheck): boolean => c.status === 
 
 // Words that stand in for the real link's identifier: a whole path segment, never part of an opaque ID.
 const STAND_IN =
-  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your|your[-_]?(?:link|checkout|button|invoice|url|id|code|slug|handle|store|shop|product|item|email|account|name|username|user|page|creator|extra)|your[-_][a-z0-9_-]*[-_](?:link|checkout|button|invoice|url|id|code|slug|handle|store|shop|product|item|email|account|name|username|page|extra)|username|link[-_]?id|id|\.{2,}|…)$/i;
+  /^(?:x{2,}|0{3,}|todo|tbd|tba|example|sample|placeholder|changeme|change[-_]me|replace[-_]?me|your|your[-_]?(?:link|checkout|button|invoice|url|id|code|slug|handle|store|shop|product|item|email|account|name|username|newname|user|page|creator|extra)|your[-_][a-z0-9_-]*[-_](?:link|checkout|button|invoice|url|id|code|slug|handle|store|shop|product|item|email|account|name|username)|username|link[-_]?id|id|\.{2,}|…)$/i;
 // Template braces or angle brackets someone forgot to fill in: `{LINK_ID}`, `<your-link>`, `%7Bid%7D`.
 const TEMPLATE = /[{}<>]|%7B|%7D|%3C|%3E/i;
 
@@ -74,18 +74,22 @@ const subdomainOf = (host: string, domain: string): string | null => {
 // (its home page aside, which has no segment): these are those pages' names, never a creator's.
 const KOFI_PAGES = new Set(
   (
-    'about account api art blog c community contact cookies creators discord discover explore faq features feed gallery gold help ' +
-    'home identity login manage messages pricing privacy qrcode register s search settings shop signin signup summary support ' +
-    'terms widget widgets'
+    'about account api blog c commissions community-guidelines contact cookies creators discord discover explore faq features gold ' +
+    'help home identity login manage memberships messages pricing privacy qrcode register s search settings shop signin signup ' +
+    'summary terms tiers widget widgets'
   ).split(' ')
 );
+// Checked live: `studio`, `features`, `help` or `privacy` at Buy Me a Coffee's root are creators' pages, not its own.
 const BMC_PAGES = new Set(
   (
-    'about api app apps auth blog brand contact dashboard developers e email-coffee explore explore-creators extras faq features ' +
-    'help home login mcp membership oauth posts press pricing privacy privacy-policy register resources search settings signin ' +
-    'signup studio terms widget'
+    'about api app blog brand commissions community-guidelines contact dashboard email-coffee explore explore-creators extras faq ' +
+    'home login mcp membership oauth posts pricing privacy-policy register search settings signin signup terms terms-of-use'
   ).split(' ')
 );
+// The forms the providers' item IDs take; a mistyped one leads nowhere. A stand-in is let through, to be flagged as one.
+const KOFI_ITEM = /^[0-9a-f]{10}$/i;
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const itemId = (id: string, form: RegExp) => form.test(id) || STAND_IN.test(id) || TEMPLATE.test(id);
 
 /** Whether a root path segment is a creator's handle: none of the site's own pages, nor a file (`robots.txt`). */
 const creatorHandle = (segment: string, sitePages: Set<string>) =>
@@ -147,7 +151,7 @@ function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids:
   // commission (/c/<id>) or a membership's checkout (/summary/<id>).
   if (host === 'ko-fi.com' || host === 'www.ko-fi.com') {
     if (lower[0] === 's' || lower[0] === 'c' || lower[0] === 'summary')
-      return path.length === 2 ? { provider: 'kofi', ids: [second] } : null;
+      return path.length === 2 && itemId(second, lower[0] === 'summary' ? UUID : KOFI_ITEM) ? { provider: 'kofi', ids: [second] } : null;
     if (!creatorHandle(first, KOFI_PAGES)) return null;
     const tab = path.length === 1 || (path.length === 2 && ['shop', 'commissions', 'tiers'].includes(lower[1]));
     // A shop's category (/<handle>/shop/<category>) is the shop, narrowed.
@@ -157,11 +161,12 @@ function providerOf(url: URL, path: string[]): { provider: PaymentProvider; ids:
   // extra (/<handle>/e/<id>), or the bmc.link and coff.ee short links that lead to a creator's page.
   if (host === 'buymeacoffee.com' || host === 'www.buymeacoffee.com') {
     if (!creatorHandle(first, BMC_PAGES)) return null;
-    if (lower[1] === 'e') return path.length === 3 ? { provider: 'buymeacoffee', ids: [first, third] } : null;
+    if (lower[1] === 'e') return path.length === 3 && itemId(third, /^\d+$/) ? { provider: 'buymeacoffee', ids: [first, third] } : null;
     const tab = path.length === 1 || (path.length === 2 && ['extras', 'membership', 'commissions'].includes(lower[1]));
     return tab ? { provider: 'buymeacoffee', ids: [first] } : null;
   }
-  if (host === 'bmc.link' || host === 'coff.ee') return path.length === 1 ? { provider: 'buymeacoffee', ids: [first] } : null;
+  if (host === 'bmc.link' || host === 'coff.ee')
+    return path.length === 1 && creatorHandle(first, BMC_PAGES) ? { provider: 'buymeacoffee', ids: [first] } : null;
   return null;
 }
 
