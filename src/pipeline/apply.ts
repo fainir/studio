@@ -164,7 +164,7 @@ import { isSavedStyleId, readPresetStyles, readSchemeColors } from '@shared/styl
 
 export type { OpResult, Clipboard, ApplyContext } from '@engine/apply-types';
 export type { CollectionAssetValue } from '@engine/apply-helpers';
-export { sourceHash, collectionAssetValues, isDocumentLink, assetUsages, pageLinkReferences } from '@engine/apply-helpers';
+export { sourceHash, collectionAssetValues, isDocumentLink, assetUsages, mediaUses, pageLinkReferences } from '@engine/apply-helpers';
 export type { HomeChange } from '@engine/apply-pages';
 export { planHomeChange } from '@engine/apply-pages';
 export type { RouteMove };

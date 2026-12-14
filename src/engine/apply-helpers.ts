@@ -26,6 +26,9 @@ import { type AddressOwner, keptOwnerAt, withDroppedAddress } from '@shared/publ
 import { findVariant } from '@shared/variants';
 import { fontAssetUsages, familyUses, sameFontFamily, dropFontFamily, stackLeadsWith, withoutFamily } from '@shared/fonts';
 import { isDocumentMime, documentFormat } from '@shared/document-files';
+import { videoAssetId } from '@shared/video';
+import { audioAssetId } from '@shared/audio';
+import type { MediaUses } from '@shared/media-uses';
 import { isVideoMime, videoFormat } from '@shared/video-files';
 import { isAudioMime, audioFormat } from '@shared/audio-files';
 import { listCellDefaults, listFieldCells } from '@shared/list-field';
@@ -355,6 +358,20 @@ export function isDocumentLink(v: unknown): v is LinkValue & { type: 'document' 
   return (
     !!v && typeof v === 'object' && (v as { type?: unknown }).type === 'document' && typeof (v as { target?: unknown }).target === 'string'
   );
+}
+
+/**
+ * A video's or a recording's uses, told apart as `assetReplace` moves them: the values that play it, and the links
+ * that download it (#3876).
+ */
+export function mediaUses(state: ProjectState, assetId: string): MediaUses {
+  const out = { players: 0, links: 0 };
+  const played = state.assets.assets[assetId]?.kind === 'video' ? videoAssetId : audioAssetId;
+  walkValues(state, (v) => {
+    if (played(v) === assetId) out.players++;
+    else if (isDocumentLink(v) && v.target === assetId) out.links++;
+  });
+  return out;
 }
 
 /** Whether a file is one of the document formats, its name and MIME type agreeing. */
