@@ -170,13 +170,12 @@
   :is(.icon-btn, .btn-ghost)[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
     background: color-mix(in srgb, var(--text) 5%, var(--raised));
   }
-  /* In dark a face lifted over --raised (a hovered pressed toggle, a hovered card choice, an option list's active row)
-     takes the tinted edge, as a tint does (.scope-note), so its 1px ring keeps 3:1 against it. */
+  /* In dark a face lifted over --raised (a hovered pressed toggle, a hovered card choice) takes the tinted edge, as a
+     tint does (.scope-note), so its 1px ring keeps 3:1 against it. */
   :where(:root[data-appearance='dark'])
     :is(
       :is(.icon-btn, .btn-ghost)[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']),
-      .segmented.cards button:hover:not(:disabled, [aria-disabled='true'], [aria-checked='true']),
-      .option-select-option.is-active
+      .segmented.cards button:hover:not(:disabled, [aria-disabled='true'], [aria-checked='true'])
     ) {
     --border-control: var(--border-control-tinted);
   }
@@ -1443,9 +1442,11 @@
   }
 
   /* A select whose options carry a mark, a line of explanation and a state (OptionSelect.tsx): the button takes the
-     field's edge and chevron, the list the menu's surface. Its rows are rows, not cards: a --hover fill for the one the
-     keys or the pointer are on, a check for the chosen one, and an unavailable one in --disabled-ink with its reason.
-     The button holds the mark and name alone; states and a recommendation are plain words in the list, never tags. */
+     field's edge and chevron, the list the menu's surface. Its rows are the menu's rows (.menu-item), not cards: the
+     one the pointer or keys are on takes the menu's quiet accent tint, with the focus ring as well while the keys are
+     working the list, and the chosen one a check, in a column every row keeps; an unavailable one is in --disabled-ink
+     with its reason. The button holds the mark and name alone; states and a recommendation are plain words in the
+     list, never tags. */
   .option-select {
     position: relative;
     min-width: 0;
@@ -1637,9 +1638,29 @@
   .option-select-option > .option-select-mark {
     margin-top: 1px;
   }
+  /* A list of options with no marks leads each row with the check's column, as a menu's checked items do (.menu-lead):
+     every name starts at one edge, the check sits on the chosen one's name line, and no row grows to fit it. */
+  .option-select-lead {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 16px;
+    /* One line of the name, at the name's size, so the check centres on it. */
+    height: 1lh;
+    font-size: 13px;
+  }
+  .option-select-lead > .option-select-check {
+    align-self: center;
+  }
   .option-select-option.is-active {
-    background: var(--hover);
-    box-shadow: inset 0 0 0 1px var(--border-control);
+    background: var(--accent-soft);
+  }
+  .option-select-option.is-active.is-keyed {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .option-select-option[aria-disabled='true'].is-active {
+    background: var(--disabled-fill);
   }
   .option-select-text {
     display: flex;
@@ -1686,15 +1707,32 @@
   .option-select-option[aria-disabled='true'] :is(.option-select-name, .option-select-mark) {
     color: var(--disabled-ink);
   }
+  /* In forced colors the row the pointer or keys are on is the system's highlight, keyed or not; an unavailable one
+     keeps the page's colours with a GrayText edge, so its reason stays readable. */
   @media (forced-colors: active) {
-    .option-select-option.is-active {
+    .option-select-option.is-active:not([aria-disabled='true']) {
       forced-color-adjust: none;
       background: Highlight;
       color: HighlightText;
-      box-shadow: none;
     }
-    .option-select-option.is-active * {
+    .option-select-option.is-active:not([aria-disabled='true']) * {
       color: HighlightText;
+    }
+    .option-select-option.is-active.is-keyed {
+      outline: none;
+    }
+    .option-select-option[aria-disabled='true'] :is(.option-select-name, .option-select-mark) {
+      color: GrayText;
+    }
+    .option-select-option[aria-disabled='true'].is-active {
+      background: Canvas;
+      outline: 1px solid GrayText;
+      outline-offset: -1px;
+    }
+    /* The keys on an unavailable one: the system's highlight as its ring, so where they are still shows. */
+    .option-select-option[aria-disabled='true'].is-active.is-keyed {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
     }
   }
 
