@@ -33,7 +33,6 @@ import {
   studioBoard,
   studioBoardChoice,
   studioSurround,
-  studioVariants,
   takenSurround,
   type StudioBoardFrame,
   type StudioBoardSurface,
@@ -74,17 +73,23 @@ const revealBy = (start: number, size: number, from: number, to: number) =>
 
 /**
  * Bring the cell the canvas shows into view in a grid (#5900), clear of the sticky names and the zoom bar: once for
- * each `chosen`, which names the grid's variants and every choice the preview is shown with. Frames grow as their
- * previews load and the board can narrow, so it is held there until the author moves the list, or the project changes:
- * previews prepared again leave the list where it is.
+ * each `chosen`, which names the grid's variants and the choices the author previews it with. Frames grow as their
+ * previews load and the board can narrow, so it is held there until the list is moved: previews prepared again after
+ * that leave it where the author put it.
  */
 function useRevealChosen(list: React.RefObject<HTMLUListElement | null>, chosen: string | null) {
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || chosen === null) return;
-    const revision = getState().snapshot?.revision;
+    // Where the list was last left. Anywhere else, past what shrinking content takes off the end of its scroll, is
+    // someone's own move: a wheel, its scrollbar, a key, a screen reader.
+    let left = el.scrollLeft;
+    let top = el.scrollTop;
+    const moved = () =>
+      Math.abs(el.scrollLeft - Math.min(left, el.scrollWidth - el.clientWidth)) > 1 ||
+      Math.abs(el.scrollTop - Math.min(top, el.scrollHeight - el.clientHeight)) > 1;
     const reveal = () => {
-      if (getState().snapshot?.revision !== revision) return release();
+      if (moved()) return release();
       const card = el.querySelector('.studio-board-card.current');
       if (!card) return;
       const box = el.getBoundingClientRect();
@@ -94,21 +99,24 @@ function useRevealChosen(list: React.RefObject<HTMLUListElement | null>, chosen:
       const inset = (side: string) => parseFloat(side) || 0;
       el.scrollLeft += revealBy(at.left - box.left, at.width, inset(pad.scrollPaddingLeft), el.clientWidth);
       el.scrollTop += revealBy(at.top - box.top, at.height, inset(pad.scrollPaddingTop), el.clientHeight - inset(pad.scrollPaddingBottom));
+      left = el.scrollLeft;
+      top = el.scrollTop;
     };
     const ro = new ResizeObserver(reveal);
-    // A wheel, a drag, a key or focus moving in the list, a middle press (which pans from anywhere) or a press on the
-    // list itself (its scrollbar). A press on a name moves nothing, so the cell is still held.
-    const moves = ['wheel', 'touchmove', 'keydown', 'focusin'];
-    const press = (e: PointerEvent) => {
-      if (e.target === el || e.button === 1) release();
+    const onScroll = () => {
+      if (moved()) release();
     };
     const release = () => {
       ro.disconnect();
-      el.removeEventListener('pointerdown', press);
-      for (const type of moves) el.removeEventListener(type, release);
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('focusin', release);
+      el.style.overflowAnchor = '';
     };
-    el.addEventListener('pointerdown', press);
-    for (const type of moves) el.addEventListener(type, release, { passive: true });
+    // The browser's own anchoring would move the list as a row above grows, which would read as a move.
+    el.style.overflowAnchor = 'none';
+    el.addEventListener('scroll', onScroll, { passive: true });
+    // Focus on a frame's button is a look at that frame, whether or not the list had to move for it.
+    el.addEventListener('focusin', release);
     reveal();
     ro.observe(el);
     for (const child of el.children) ro.observe(child);
@@ -236,7 +244,8 @@ export function StudioBoard({
           def.id,
           board.axis,
           board.grid.axis,
-          studioVariants(def, view, styled),
+          view.variants,
+          styled?.definitionId === def.id ? [styled.axis, styled.variant] : null,
           view.sample,
           view.placement,
           view.states,

@@ -443,12 +443,17 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await expect.poll(revealed).toBe(true);
   });
 
-  it('holds the cell chosen in view while frames grow and the board narrows, a press on a name aside (#5900)', async () => {
+  it('holds the cell chosen in view while frames grow and shrink and the board narrows (#5900)', async () => {
     await openGrid();
-    await page.locator('.studio-board-colhead').last().click();
-    // A row above grows as its previews load, after the cell was brought into view.
-    await grow(0, 900);
-    await expect.poll(revealed).toBe(true);
+    // A save while previews are still loading is not the author moving the grid.
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2 } }))');
+    // A row above grows as its previews load, after the cell was brought into view; shrinking again takes the end of
+    // the scroll with it, and the cell is still held.
+    for (const height of [900, 0, 700]) {
+      await grow(0, height);
+      await painted();
+      await expect.poll(revealed).toBe(true);
+    }
     // The chosen card itself, then taller than the board's room.
     await grow(5, 1200);
     await expect.poll(revealed).toBe(true);
@@ -464,11 +469,12 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await grow(0, 900);
     await painted();
     expect(await scrolled()).toEqual([0, 0]);
-    // Moved with no input the list hears (a screen reader, say), then the project changes: the cards' new heights move
-    // nothing.
+    // Moved with no input the page hears (a screen reader, the scrollbar dragged), then the previews are prepared
+    // again: the cards' new heights move nothing.
     await view({ variants: { tone: 'o2', size: 'md' } });
     await expect.poll(revealed).toBe(true);
     await page.evaluate(`document.querySelector('.studio-board-grid').scrollTo(0, 0)`);
+    await painted();
     await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2 } }))');
     await grow(0, 1000);
     await painted();
