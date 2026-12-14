@@ -20,7 +20,8 @@ import { holdsSampleContact } from '@shared/sample-contact';
 import { labelKeyFor } from '@shared/component-props';
 import { redirectsToPage } from '@shared/redirects';
 import { notFoundLinks } from '@shared/not-found';
-import { TAGLINE_PROP, taglinePlacements } from '@shared/site-name';
+import { COPYRIGHT_PROP, TAGLINE_PROP, shownCopyright, taglinePlacements } from '@shared/site-name';
+import { isStarterTagline, plainStarterCopyright } from '@pipeline/sample-content';
 import { formerPageLinkUses, type PageLinkUse } from '@engine/page-links';
 import { dropOwnMenuLinks } from '@engine/header-order';
 import { shellMenus } from '@engine/tree';
@@ -196,16 +197,34 @@ export function starterContent(
   }
   // The footer's tagline, while it still says the starter's description once the site's no longer does: a cleared
   // description leaves the tagline as it was (carrySiteDescription), so the starter's business would still sign every page.
+  // A tagline of the kit's own that is no description (#6243) goes too: nothing the import brings takes its place.
   let tagline: string | undefined;
   const said = words(starterDescription);
-  if (untouched.includes('footer') && said && words(after.site.description) !== said)
+  const footerWas = (nodeId: string, prop: string) =>
+    own((before.site.shell.footer?.nodes[nodeId] as InstanceNode | undefined)?.props, prop);
+  if (untouched.includes('footer'))
     for (const { node } of taglinePlacements(after)) {
       const text = own(node.props, TAGLINE_PROP);
-      const was = own((before.site.shell.footer.nodes[node.id] as InstanceNode | undefined)?.props, TAGLINE_PROP);
-      if (typeof text !== 'string' || text !== was || words(text) !== said) continue;
+      if (typeof text !== 'string' || !words(text) || text !== footerWas(node.id, TAGLINE_PROP)) continue;
+      const described = !!said && words(text) === said && words(after.site.description) !== said;
+      if (!described && !isStarterTagline(before, text)) continue;
       const owner = { kind: 'shell', id: 'footer' };
       if (!accept([{ type: 'instance.setProp', owner, nodeId: node.id, prop: TAGLINE_PROP, value: '' } as EditOperation]))
         tagline = words(text);
+    }
+  // The footer's copyright line, while it still adds the kit's sample business to the site's name (#6243): it keeps the
+  // holder and the year, and loses the rest. The site's name the import brings is followed there already, so the line
+  // is read as the import leaves it.
+  let copyright: PostImportStarterContent['copyright'];
+  if (untouched.includes('footer'))
+    for (const n of shellInstances(after, 'footer')) {
+      const line = own(n.props, COPYRIGHT_PROP);
+      if (typeof line !== 'string') continue;
+      const plain = plainStarterCopyright(after, line);
+      if (plain === null || plain === line) continue;
+      const owner = { kind: 'shell', id: 'footer' };
+      if (!accept([{ type: 'instance.setProp', owner, nodeId: n.id, prop: COPYRIGHT_PROP, value: plain } as EditOperation]))
+        copyright = { line: shownCopyright(line), plain: shownCopyright(plain) };
     }
   const pages: PostImportStarterContent['pages'] = [];
   const pageIds: string[] = [];
@@ -249,6 +268,7 @@ export function starterContent(
       buttons: buttonRows,
       contact,
       ...(tagline ? { tagline } : {}),
+      ...(copyright ? { copyright } : {}),
       kept: [...kept].map(([id, reason]) => ({ title: after.pages[id].title, route: after.pages[id].route, reason }))
     },
     operations,

@@ -28,6 +28,7 @@ import type { Diagnostic, SampleNaming } from './validate';
 import type { CheckedTree, Keeper } from '@engine/validation-cache';
 import { cellWords } from '@shared/table-cells';
 import { samplePricesOf } from '@shared/sample-prices';
+import { COPYRIGHT_PROP, TAGLINE_PROP, fillSiteName } from '@shared/site-name';
 
 /**
  * The codes of these findings: a design's sample default, an element's first words, the Business starter's copy and
@@ -164,15 +165,72 @@ interface CopyLookup {
   fields: Map<string, string[]>;
   byProp: Map<string, string[]>;
   descriptions: string[];
+  /**
+   * The shared footer's copyright lines that add the kit's sample words to the holder (#6243), such as "© {year}
+   * {siteName}. Interior design for homes and small workplaces in Millbrook.", with `{siteName}` for the holder.
+   */
+  copyright: string[];
 }
 
-/** Values of the shared header and footer that are the site's own (its name, its menus, the copyright line), not sample copy. */
+/**
+ * Values of the shared header and footer that are the site's own (its name, its menus, the copyright line), not sample
+ * copy: a copyright line with the kit's sample words after its holder is looked up on its own (CopyLookup.copyright).
+ */
 const OWN_VALUES: Record<string, readonly string[]> = {
   'shell.header': ['siteName', 'links'],
   'shell.footer': ['siteName', 'links', 'copyright']
 };
 
 const lookups = new Map<string, CopyLookup>();
+
+/** A copyright line that says nothing but the holder and the year, all rights reserved or not: the site's own. */
+const PLAIN_COPYRIGHT = /^©\s*\{year\}\s+\{siteName\}\.?(?:\s+All rights reserved\.?)?$/i;
+
+/** The copyright line a site starts with when its kit adds nothing to it: the holder and the year. */
+const plainCopyright = (holder: string) => fillSiteName('© {year} {siteName}.', holder);
+
+/**
+ * The holder a copyright line names when it is one of the kit's lines with sample words (#6243), with one of `names`
+ * as the holder; null for any other line, the kit's plain one or one the author wrote.
+ */
+function sampleCopyrightHolder(copy: CopyLookup | null, line: unknown, names: readonly string[]): string | null {
+  if (!copy || typeof line !== 'string') return null;
+  for (const t of copy.copyright) for (const n of names) if (n.trim() && fillSiteName(t, n) === line) return n;
+  return null;
+}
+
+/** The kit a site was made from and the names its copy may give the site: the one it was written with, and the site's own. */
+function siteCopy(state: ProjectState): { copy: CopyLookup | null; made: string | null } {
+  const made =
+    typeof state.manifest.starterSiteName === 'string' && state.manifest.starterSiteName.trim() ? state.manifest.starterSiteName : null;
+  const kit = state.manifest.starterKit;
+  return { copy: made && kit && typeof kit.theme === 'string' && typeof kit.kit === 'string' ? starterCopy(kit) : null, made };
+}
+
+/** The names a copyright line may give as its holder: the one the kit wrote with, and the site's name now (a rename follows it). */
+const holderNames = (made: string | null, siteName: unknown): string[] =>
+  [...new Set([made, typeof siteName === 'string' ? siteName : null])].filter((n): n is string => !!n?.trim());
+
+/**
+ * The plain copyright line to put in place of `line`, when `line` is still the kit's with its sample words after the
+ * holder (#6243): "© {year} Harbor Studio." for "© {year} Harbor Studio. Interior design … in Millbrook." Null for any
+ * other line, which is the site's own.
+ */
+export function plainStarterCopyright(state: ProjectState, line: unknown): string | null {
+  const { copy, made } = siteCopy(state);
+  const holder = sampleCopyrightHolder(copy, line, holderNames(made, state.site.name));
+  return holder === null ? null : plainCopyright(holder);
+}
+
+/**
+ * Whether the shared footer's tagline `value` is the kit's own sample line (#6243), apart from the site's description
+ * the kit gave it, which follows the description and goes with it instead.
+ */
+export function isStarterTagline(state: ProjectState, value: unknown): boolean {
+  const { copy, made } = siteCopy(state);
+  if (!copy || !made || typeof value !== 'string' || !value.trim()) return false;
+  return isStarterCopy(copy.fields.get(`shell.footer|${TAGLINE_PROP}|`), value, [made]) && !isStarterCopy(copy.descriptions, value, [made]);
+}
 
 /** A site kit's copy, read once per kit (null while its theme is not installed or cannot make it). */
 function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
@@ -183,6 +241,7 @@ function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
     const made = kitStarterCopy(kit.theme, kit.kit, NAME);
     const fields = new Map<string, string[]>();
     const byProp = new Map<string, string[]>();
+    const copyright: string[] = [];
     const add = (componentId: string, key: string, v: unknown) => {
       if (!wordsOf(v).trim() || wordsOf(v).trim() === NAME) return;
       for (const [map, k] of [
@@ -193,14 +252,20 @@ function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
     };
     for (const { componentId, props } of made.placed)
       for (const [prop, v] of Object.entries(props)) {
-        if (OWN_VALUES[componentId]?.includes(prop)) continue;
+        if (OWN_VALUES[componentId]?.includes(prop)) {
+          if (componentId === 'shell.footer' && prop === COPYRIGHT_PROP && typeof v === 'string') {
+            const line = v.split(NAME).join('{siteName}');
+            if (!PLAIN_COPYRIGHT.test(line.trim())) copyright.push(line);
+          }
+          continue;
+        }
         // A list's items, field by field, and a value's own words.
         if (Array.isArray(v) && v.every((it) => it && typeof it === 'object' && typeof (it as { id?: unknown }).id === 'string'))
           for (const it of v as Array<Record<string, unknown>>)
             for (const [field, x] of Object.entries(it)) field !== 'id' && add(componentId, `${prop}|${field}`, x);
         else add(componentId, `${prop}|`, v);
       }
-    const lookup = { fields, byProp, descriptions: made.descriptions.map(stableJson) };
+    const lookup = { fields, byProp, descriptions: made.descriptions.map(stableJson), copyright };
     lookups.set(key, lookup);
     return lookup;
   } catch {
@@ -411,7 +476,13 @@ function treeFindings(
       found('SAMPLE_PRICE', priceMessage(name, words), c.nodeId, at, c.value, short);
       continue;
     }
-    if (starterWrote(copy, p.contract, `${prop}|${field ?? ''}`, c.value, [expected], names)) {
+    if (
+      starterWrote(copy, p.contract, `${prop}|${field ?? ''}`, c.value, [expected], names) ||
+      (p.contract === 'shell.footer' &&
+        prop === COPYRIGHT_PROP &&
+        field === undefined &&
+        sampleCopyrightHolder(copy, stored(p.n, schema, prop), holderNames(names[0] ?? null, live.site.name)) !== null)
+    ) {
       found(
         'SAMPLE_STARTER_COPY',
         `${name} still shows sample text, ${quoted(words)}. Write your own, or keep it as it is.`,
@@ -719,10 +790,7 @@ export function sampleContentDiagnostics(
 ): Diagnostic[] {
   // Only a site the Business starter made holds its copy; in any other, the same words are the author's own. The name
   // it wrote its copy with: a sentence naming the site any other way is the author's too.
-  const made =
-    typeof state.manifest.starterSiteName === 'string' && state.manifest.starterSiteName.trim() ? state.manifest.starterSiteName : null;
-  const kit = state.manifest.starterKit;
-  const copy = made && kit && typeof kit.theme === 'string' && typeof kit.kit === 'string' ? starterCopy(kit) : null;
+  const { copy, made } = siteCopy(state);
   const names = made ? [made] : [];
   const photos = starterPhotos(live);
   const out: Diagnostic[] = [];
