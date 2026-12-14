@@ -221,17 +221,16 @@ export function PostByline({
   const draftKey = `byline:${id}`;
   const held = !!typed && !focused && sending !== query;
   const heldNote = held ? `“${typed}” is not in the byline yet. Choose how to credit it from the list, or clear the field.` : null;
-  useEffect(() => markDraft(draftKey, !!typed), [draftKey, typed]);
+  // While the post takes no change here (a live session paused), the name stays as typed, and is no draft until it can be
+  // chosen again.
+  const drafted = !!typed && !disabled;
+  useEffect(() => markDraft(draftKey, drafted), [draftKey, drafted]);
   useEffect(() => {
     const el = input.current;
     // Gone back to from the toolbar or an export's refusal, with the details shown first when they are put away.
-    if (heldNote && el) retainRefused(draftKey, heldNote, revealable(el, reveal, draftKey));
+    if (heldNote && drafted && el) retainRefused(draftKey, heldNote, revealable(el, reveal, draftKey));
     else retainRefused(draftKey, null);
-  }, [draftKey, heldNote, reveal]);
-  // A post that takes no change here keeps nothing typed for its byline: the field can no longer be chosen from.
-  useEffect(() => {
-    if (disabled) setQuery('');
-  }, [disabled]);
+  }, [draftKey, heldNote, drafted, reveal]);
   useEffect(
     () => () => {
       retainRefused(draftKey, null);

@@ -2273,8 +2273,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const saved = await draft.flush();
     await Promise.allSettled([...fieldCommits.current]);
     await appliesLanded();
-    // Or text kept for being too long, here or in the SEO view.
-    return saved && fieldRefusedAt.current < since && !unsavedMark() && !heldInView();
+    // Or text kept for being too long, here or in the SEO view, or a name typed in the byline and not chosen (#5747).
+    return saved && fieldRefusedAt.current < since && !unsavedMark() && !heldInView() && !bylineTyped();
   };
   saveAllRef.current = saveAll;
   /**
@@ -2290,6 +2290,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       ...document.querySelectorAll('.post-page [aria-invalid="true"]'),
       ...(metaRef.current?.querySelectorAll('[aria-invalid="true"]') ?? [])
     ].some((el) => !el.closest(SAVED_DESTINATION));
+  /** Whether the byline holds a name typed and not chosen: no credit yet, even while focus is back in it. */
+  const bylineTyped = () =>
+    [
+      ...document.querySelectorAll<HTMLInputElement>('.post-page .post-byline [role="combobox"]'),
+      ...(metaRef.current?.querySelectorAll<HTMLInputElement>('.post-byline [role="combobox"]') ?? [])
+    ].some((el) => !el.disabled && !!el.value.trim());
   // Not the view's Address, which slugHeld asks after: the writer could show no note for it.
   const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]:not(#seo-view-address)`);
   /**
