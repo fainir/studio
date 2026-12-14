@@ -184,6 +184,8 @@ export async function readVerdicts(file: string): Promise<VerdictRecord[]> {
       typeof r.v !== 'number' ||
       !r.judge ||
       typeof r.judge !== 'object' ||
+      typeof r.judge.host !== 'string' ||
+      typeof r.judge.model !== 'string' ||
       !r.model ||
       typeof r.model !== 'object'
     )

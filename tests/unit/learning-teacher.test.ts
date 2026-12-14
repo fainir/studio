@@ -1041,10 +1041,21 @@ describe("teacher mode's destination (#4919)", () => {
       let teaching = false;
       const { orch, wanted, send } = await setup(() => (teaching ? TEACHER_RECIPIENT : null));
       expect((await send('Private text for another model')).ok).toBe(true);
-      for (const m of orch.conversation?.messages ?? []) if (m.role === 'assistant') mark(m as never);
+      expect((await send('And a second message')).ok).toBe(true);
+      // The latest turn reads as the teacher's, and only the first is marked: any earlier turn, not only the latest,
+      // keeps the conversation another model's.
+      const answers = (orch.conversation?.messages ?? []).filter((m) => m.role === 'assistant');
+      expect(answers).toHaveLength(2);
+      mark(answers[0] as never);
+      Object.assign(answers[1], {
+        model: { provider: 'local', id: TEACHER_RECIPIENT.model, label: 'Kimi', localServer: TEACHER_RECIPIENT.localServer }
+      });
       teaching = true;
       expect((await send('Now add a page')).ok).toBe(false);
-      expect(wanted).toEqual([{ provider: 'openai', model: 'gpt-6.2-sol' }]);
+      expect(wanted).toEqual([
+        { provider: 'openai', model: 'gpt-6.2-sol' },
+        { provider: 'openai', model: 'gpt-6.2-sol' }
+      ]);
     }
   });
 });

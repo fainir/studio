@@ -1031,6 +1031,8 @@ if (automated) installHostingTestHook(globalThis, controller.hostingProviders, c
 const AI_TURNS_SPENT = 'This test session allows no more AI requests (its limit or its time is used up), so nothing was sent.';
 /** Why nothing is sent while AI features are off (#3385): no request of any kind reaches a provider then. */
 const AI_OFF = AI_OFF_MESSAGE;
+const TEACHER_NO_GUEST_AI =
+  'This launch records teaching chats and sends them to its teacher alone, so it sends nothing to the AI of a live session you joined.';
 // The flag closes admission the moment AI features go off, before the settings change is even written (app:setSettings).
 const aiFeaturesOff = async () => !aiFeaturesOn || !(await loadSettings()).settings.ai.enabled;
 /** In a test with a deadline, a provider call that would start after it is refused, wherever in a request it comes. */
@@ -2759,14 +2761,19 @@ function registerIpc() {
   handle('remote:ai', (joinId: unknown) => controller.remote.ai(joinId));
   // A guest's own AI features off (#3385) send nothing to the host's AI either.
   // One turned off while the host was taking it is stopped as soon as the host names it (LiveGuestManager.stopOwnAi).
+  // A teacher launch (#4919) sends its chats to its teacher alone: never a guest's to another computer's AI.
   handle('remote:aiSend', async (joinId: unknown, text: unknown, context: unknown) =>
-    (await aiFeaturesOff()) ? { ok: false, message: AI_OFF } : controller.remote.aiSend(joinId, text, context)
+    teacherRecipient()
+      ? { ok: false, message: TEACHER_NO_GUEST_AI }
+      : (await aiFeaturesOff())
+        ? { ok: false, message: AI_OFF }
+        : controller.remote.aiSend(joinId, text, context)
   );
   handle('remote:aiStop', (joinId: unknown, runId: unknown) => controller.remote.aiStop(joinId, runId));
   handle(
     'remote:aiAnswer',
     async (joinId: unknown, runId: unknown, questionId: unknown, answer: unknown) =>
-      !(await aiFeaturesOff()) && controller.remote.aiAnswer(joinId, runId, questionId, answer)
+      !teacherRecipient() && !(await aiFeaturesOff()) && controller.remote.aiAnswer(joinId, runId, questionId, answer)
   );
   handle('remote:notes', (joinId: unknown) => controller.remote.notes(joinId));
   handle('remote:addNote', (joinId: unknown, draft: unknown) => controller.remote.addNote(joinId, draft));

@@ -763,6 +763,15 @@ export class Orchestrator extends ConversationStore {
     run.steerable = false;
     run.message.result = { status, summary, changes: [], validation: [], canUndo: false };
     if (run.message.model) run.message.model.unanswered = true;
+    // A teacher's turn (#4919) keeps the teacher it was admitted for, so its conversation stays the teacher's own.
+    else if (run.teacher && run.recipient?.model)
+      run.message.model = {
+        provider: run.recipient.provider,
+        id: run.recipient.model,
+        label: run.recipient.model,
+        ...(run.recipient.localServer ? { localServer: run.recipient.localServer } : {}),
+        unanswered: true
+      };
     // Ended before anything is told of it, so a listener that throws never leaves it in the registry, or its end unsettled.
     if (this.runs.get(run.id) === run) this.runs.delete(run.id);
     // A variation's draft, and anything prepared of it, go with it (#5176).

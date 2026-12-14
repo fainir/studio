@@ -12,7 +12,7 @@ import type { TrajectoryExample } from './learning-export';
 import type { WireMessage } from './student-wire';
 
 /** Raised whenever the rubric, the digest or the checks change what a verdict means: an older verdict is judged again. */
-export const JUDGE_RUBRIC_VERSION = 4;
+export const JUDGE_RUBRIC_VERSION = 5;
 
 export const ISSUE_CODES = [
   'invented_fact',
@@ -167,7 +167,8 @@ export function judgeDigest(t: TrajectoryExample, coded: readonly CodedFinding[]
     );
   // The author's words first and whole as far as they go, so a long editor context never hides them.
   const sent = splitRequest(contentText(t.messages[requestAt] ?? { role: 'user', content: '' }));
-  out.push('', "AUTHOR'S REQUEST:", clip(sent.words, 6000));
+  // Whole, as the changes are: a judge that can't see what the author wrote can't vouch for copy kept as written.
+  out.push('', "AUTHOR'S REQUEST:", sent.words);
   if (sent.context) out.push('', 'EDITOR CONTEXT THE APP SENT WITH IT:', clip(sent.context, 8000));
   out.push('', 'THE RUN:');
   for (let i = requestAt + 1; i < t.messages.length; i++) {
