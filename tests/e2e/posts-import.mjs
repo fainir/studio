@@ -94,28 +94,33 @@ const before = (await snapshot()).revision;
 await chooseImport({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 // The export's page comes with its posts (#1847): the starter's About page has its old address, so it goes beside it.
 await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
-const summary = await modal.locator('.import-summary').innerText();
+const summary = await modal.locator('.import-summary').first().innerText();
 for (const fact of [
   /Posts\s+2 published and 1 draft/,
   /Pictures\s+3 found, 1 missing/,
   /Into\s+Posts, a new collection at \/blog\//,
-  /From\s+export\.xml \(https:\/\/riverside\.example\)/,
-  /Old addresses\s+6 keep working, 1 can’t/,
-  /Categories: News, Workshops\s+Tag: Bread/,
+  /Old addresses\s+6 keep working, 1 opens the starter’s page/,
+  /To check\s+1 page choice, and 3 posts, listed below/,
   /Pages\s+1 published/
 ])
   assert.match(summary, fact, summary);
+// What the import does on its own waits under Import details (#5953).
+await modal.getByTestId('post-import-details').locator('summary').click();
+const details = await modal.getByTestId('post-import-details').innerText();
+for (const fact of [/From\s+export\.xml \(https:\/\/riverside\.example\)/, /Categories: News, Workshops\s+Tag: Bread/])
+  assert.match(details, fact, details);
 assert.doesNotMatch(summary, /only posts are imported/, summary);
+// The page asks where it goes, beside the starter's page or in its place, and says where the old links lead (#5953).
 assert.match(
-  await modal.getByTestId('post-import-page-row').innerText(),
-  /About us[^]*\/about-2\/[^]*Its old address \(\/about\/\) can’t keep working, because it is the address of the page “[^”]+”\./
+  await modal.getByTestId('post-import-starter-pages').innerText(),
+  /“About us” and the starter’s “[^”]+” both have \/about\/[^]*Keep both pages[^]*The old site’s links to \/about\/ still open the starter’s page\./
 );
 assert.equal(await modal.getByTestId('post-import-row').count(), 3);
 const winterRow = await modal.getByTestId('post-import-row').first().innerText();
 assert.match(winterRow, /was \/2019\/03\/winter-workshop\//, winterRow);
 assert.match(winterRow, /Removed a script\./, winterRow);
 assert.match(winterRow, /Left out an embedded frame or player \(https:\/\/ads\.example\/banner\)\./, winterRow);
-assert.match(await modal.locator('.post-import-missing').innerText(), /1 picture will be left out[^]*missing\.jpg in Summer plans/);
+assert.match(await modal.locator('.post-import-missing').innerText(), /1 picture will be left out[^]*missing\.jpg in “Summer plans”/);
 await modal.getByRole('button', { name: 'Cancel' }).click();
 await modal.waitFor({ state: 'detached' });
 assert.equal((await snapshot()).revision, before, 'a cancelled review changes nothing');
@@ -128,11 +133,11 @@ await modal.getByTestId('post-import-confirm').click();
 await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
 assert.match(
   await modal.getByTestId('post-import-result-lead').innerText(),
-  /^The import is done, but 1 missing picture was left out, so its post or page shows without it\. Undo import takes the whole import back\.$/
+  /^The import is done, but 1 missing picture was left out, so its post shows without it\. Undo import takes the whole import back\.$/
 );
 assert.equal(await modal.getByRole('button', { name: 'Open About us' }).count(), 1, 'the imported page is offered');
 assert.equal(await modal.getByRole('button', { name: 'Open Summer plans' }).count(), 1, 'the draft that lost its picture is offered');
-assert.match(await modal.innerText(), /(^|\n)Added 7 redirects from the old site’s addresses\./);
+assert.match(await modal.getByTestId('post-import-addresses-done').innerText(), /Added 7 redirects for those that moved\./);
 assert.equal(await modal.getByRole('button', { name: 'Review redirects' }).count(), 1);
 await modal.getByRole('button', { name: 'Close' }).last().click();
 await modal.waitFor({ state: 'detached' });
@@ -333,7 +338,7 @@ if (spawnSync('zip', ['-v'], { encoding: 'utf8' }).status === 0) {
   await win.locator('.rail [aria-label="Content"]').click();
   await chooseImport({ dialog: 'open', selection: 'file', paths: [zipped] });
   await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
-  assert.match(await modal.locator('.import-summary').innerText(), /Pictures\s+3 found, 1 missing/);
+  assert.match(await modal.locator('.import-summary').first().innerText(), /Pictures\s+3 found, 1 missing/);
   await modal.getByTestId('post-import-confirm').click();
   await modal.getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
   await modal.getByRole('button', { name: 'Close' }).last().click();

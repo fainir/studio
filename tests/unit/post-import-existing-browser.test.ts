@@ -412,7 +412,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await open(p);
     const offer = page.getByTestId('post-import-download');
     expect(await offer.getByRole('heading').textContent()).toContain('1 picture will be left out');
-    expect(await offer.textContent()).toContain('a.jpg in Autumn: it is not in the chosen folder.');
+    expect(await offer.textContent()).toContain('a.jpg in “Autumn”: it is not in the chosen folder.');
     expect(await offer.textContent()).toContain(
       'It may still be on riverside.example. Downloading asks that site for this picture only, over a secure connection'
     );
@@ -424,9 +424,10 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await offer.textContent()).toContain(
       'They may still be on riverside.example, cdn.example. Downloading asks those sites for these pictures only'
     );
-    // Each picture is listed under the post or page that shows it (#2783).
+    // Each picture is listed with the post or page that shows it (#2783), and a reason they share is said once (#5953).
     expect(await offer.getByRole('heading').textContent()).toContain('2 pictures will be left out');
-    expect(await offer.textContent()).toContain('b.jpg in Winter: it is not in the chosen folder.');
+    expect(await offer.textContent()).toContain('None of them is in the chosen folder.');
+    expect(await offer.textContent()).toContain('b.jpg in “Winter”.');
     const after = preview([post('Autumn'), post('Winter', { existing: true })], {
       id: 'r2',
       postTypes,
@@ -481,7 +482,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     });
     await open(p, 'post-import-download');
     // The picture is listed under the page that shows it (#2783).
-    expect(await page.getByTestId('post-import-download').textContent()).toContain('a.jpg in Autumn: it is not in the chosen folder.');
+    expect(await page.getByTestId('post-import-download').textContent()).toContain('a.jpg in “Autumn”: it is not in the chosen folder.');
     await page.evaluate(
       (r) => void ((globalThis as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }),
       preview([post('Autumn')], {
@@ -766,7 +767,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.getByText('Home’s title, its 3 sections and its search settings, by those of “Welcome”').count()).toBe(1);
     // A starter page chosen meanwhile keeps Home replaced.
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: welcome('r3', { into: true, replace: true }, true) })}`);
-    await page.getByTestId('post-import-starter-pages').getByRole('radio', { name: 'Replace the starter’s “About” (/about/)' }).click();
+    await page.getByTestId('post-import-starter-pages').getByRole('radio', { name: 'Replace the starter’s “About”' }).click();
     await expect.poll(() => choice.getByRole('radio', { name: 'Replace Home (/)' }).isChecked()).toBe(true);
     // Without sections to replace, there are only the two.
     await page.evaluate(
@@ -915,27 +916,32 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
         ]
       });
     await open(review('r1', false, false), 'post-import-starter-pages');
-    const about = page.getByRole('radiogroup', { name: '“About us”, at the address of the starter’s “About”' });
-    expect(await about.getByRole('radio', { name: 'A page of its own' }).isChecked()).toBe(true);
-    expect(await about.getByText('It gets an address of its own, and the starter’s “About” stays at /about/.').count()).toBe(1);
+    const about = page.getByRole('radiogroup', { name: '“About us” and the starter’s “About” both have /about/' });
+    expect(await about.getByRole('radio', { name: 'Keep both pages' }).isChecked()).toBe(true);
+    // Each option says where the page goes and where the old site's links to /about/ then lead (#5953).
+    expect(
+      await about.getByText('“About us” gets an address of its own. The old site’s links to /about/ still open the starter’s page.').count()
+    ).toBe(1);
     expect(
       await about
-        .getByText('It takes the starter page’s place at /about/: that page’s sections go, and every link to it leads here.')
+        .getByText(
+          '“About us” takes /about/, and the old site’s links to it open “About us”. The starter’s page and its sections are removed.'
+        )
         .count()
     ).toBe(1);
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r2', true, false) })}`);
-    await about.getByRole('radio', { name: 'Replace the starter’s “About” (/about/)' }).click();
-    await expect.poll(() => about.getByRole('radio', { name: 'Replace the starter’s “About” (/about/)' }).isChecked()).toBe(true);
+    await about.getByRole('radio', { name: 'Replace the starter’s “About”' }).click();
+    await expect.poll(() => about.getByRole('radio', { name: 'Replace the starter’s “About”' }).isChecked()).toBe(true);
     await page.waitForFunction(
       'document.activeElement?.closest("label")?.textContent?.includes("Replace the starter’s “About”")',
       undefined,
       { timeout: 5000 }
     );
     // Another one chosen keeps the first, and so does the front page's choice.
-    const contact = page.getByRole('radiogroup', { name: '“Contact”, at the address of the starter’s “Contact”' });
+    const contact = page.getByRole('radiogroup', { name: '“Contact” and the starter’s “Contact” both have /contact/' });
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r3', true, true) })}`);
-    await contact.getByRole('radio', { name: 'Replace the starter’s “Contact” (/contact/)' }).click();
-    await expect.poll(() => contact.getByRole('radio', { name: 'Replace the starter’s “Contact” (/contact/)' }).isChecked()).toBe(true);
+    await contact.getByRole('radio', { name: 'Replace the starter’s “Contact”' }).click();
+    await expect.poll(() => contact.getByRole('radio', { name: 'Replace the starter’s “Contact”' }).isChecked()).toBe(true);
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r4', true, true, true) })}`);
     await page.getByTestId('post-import-front-page').getByRole('radio', { name: 'Add to Home (/)' }).click();
     await expect
@@ -943,10 +949,10 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       .toBe(true);
     // Back to a page of its own for About, which keeps Contact's; a read that fails leaves it as it was, with focus on it.
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: review('r5', false, true, true) })}`);
-    await about.getByRole('radio', { name: 'A page of its own' }).click();
-    await expect.poll(() => about.getByRole('radio', { name: 'A page of its own' }).isChecked()).toBe(true);
+    await about.getByRole('radio', { name: 'Keep both pages' }).click();
+    await expect.poll(() => about.getByRole('radio', { name: 'Keep both pages' }).isChecked()).toBe(true);
     await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: false, message: 'The export is gone.' })}`);
-    await contact.getByRole('radio', { name: 'A page of its own' }).click();
+    await contact.getByRole('radio', { name: 'Keep both pages' }).click();
     await page.waitForFunction(
       `document.activeElement?.closest("[data-starter-key]")?.dataset.starterKey === "${C}" && document.activeElement?.closest("label")?.textContent?.includes("Replace")`,
       undefined,

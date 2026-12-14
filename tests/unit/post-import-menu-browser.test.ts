@@ -271,10 +271,10 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     const said = await dialog.textContent();
     expect(said).toContain('it may be downloaded from old.example');
     expect(said).toContain('1 picture will be left out');
-    expect(said).toContain('Show where the picture goes');
     expect(said).toContain('It may still be on old.example');
-    // Every place stays listed.
-    for (const m of missing) expect(said).toContain(`gone.jpg in ${m.post}`);
+    // One row for the one picture, naming every place it goes (#5953).
+    expect(said).toContain('gone.jpg in “Bread”, “Rolls”, “Buns” and “Tarts”: it is not in the chosen folder.');
+    expect(await dialog.locator('.post-import-pictures > li').count()).toBe(1);
     await importing();
     await expect.poll(toasts).toEqual([expect.stringContaining('1 picture was left out, as the review said.')]);
   });
@@ -295,8 +295,8 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     await page.getByRole('dialog').getByText('oven.png').waitFor();
     expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 was missing, so 2 posts show without them.');
     const said = await page.getByRole('dialog').textContent();
-    expect(said).toContain('1 missing picture left out');
-    expect(said).toContain('Find the picture, add it to Assets, then place it in each post it names.');
+    expect(said).toContain('1 picture to put back');
+    expect(said).toContain('Find the picture, add it to Assets, then place it in each post under it.');
   });
 
   it('calls a picture missing from a backup missing, in the backup’s own words (#3692)', async () => {
@@ -307,7 +307,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }]
     });
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
-    expect(await page.getByRole('dialog').textContent()).toContain('gone.jpg in Bread: it is not in the backup.');
+    expect(await page.getByRole('dialog').textContent()).toContain('gone.jpg in “Bread”: it is not in the backup.');
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
     expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 was missing');
@@ -332,7 +332,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     );
     expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
     const said = await page.getByRole('dialog').textContent();
-    expect(said).toContain('missing.jpg in Summer plans: it is not in the ZIP file.');
+    expect(said).toContain('missing.jpg in “Summer plans”: it is not in the ZIP file.');
     expect(said).toContain('it may be downloaded from riverside.example');
     await importing();
     await expect.poll(toasts).toEqual([expect.stringContaining('1 picture was left out, as the review said.')]);
@@ -403,11 +403,12 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('button', { name: 'Review redirects' }).waitFor();
       expect(await page.getByTestId('post-import-result-lead').innerText()).toBe(
-        'The import is done, but 1 missing picture was left out, so its post or page shows without it.'
+        // The result names the post that shows without it, rather than a post or page (#5953).
+        'The import is done, but 1 missing picture was left out, so its post shows without it.'
       );
       expect(await dialog.getByRole('button', { name: 'Open About us' }).count()).toBe(1);
       expect(await dialog.getByRole('button', { name: 'Open Bread' }).count()).toBe(1);
-      expect(await dialog.textContent()).toContain('Added 2 redirects from the old site’s addresses.');
+      expect(await dialog.getByTestId('post-import-addresses-done').textContent()).toContain('Added 2 redirects for those that moved.');
       expect(await dialog.textContent()).toContain('1 post is missing a picture from the import');
       // Nothing is said twice: no notice beside the result.
       expect(await toasts()).toEqual([]);
@@ -491,7 +492,8 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
         pages: brought().pages,
         siteFiles: { added: ['Website stylesheets', 'band'], failed: [{ file: 'fonts/broken.woff2', reason: 'it is not a font file.' }] }
       });
-      // The review says what its own files come as before anything is imported.
+      // The review says what its own files come as before anything is imported, with the import's details (#5953).
+      await page.getByTestId('post-import-details').locator('summary').click();
       expect((await page.getByTestId('post-import-site-kept').innerText()).replace(/\s+/g, ' ')).toBe(
         '2 stylesheets (css/site.css, css/print.css), together in “Website stylesheets.zip”. The pages take the theme’s design, so they aren’t applied. The 1 font and 2 pictures they use, each on its own.'
       );
@@ -674,6 +676,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('says nothing of none kept when the old feed is the only old address kept (#3660)', async () => {
     await mount(site, preview(true, { kind: 'wordpress', archiveRedirects: { kept: 0, pending: 0, lost: [], feed: '/feed/' } }));
+    await page.getByTestId('post-import-details').locator('summary').click();
     await page.getByTestId('post-import-feed').waitFor();
     expect(await page.getByText('None keep working').count()).toBe(0);
   });
@@ -744,7 +747,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
       'Home',
       'Services',
       'Workshops',
-      'Old post — left out: what it links to is in the trash or was never published'
+      'Old post (left out: what it links to is in the trash or was never published)'
     ]);
     expect(await main.getByTestId('post-import-menu-none').isChecked()).toBe(true);
     expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the header menu and footer links' }).isChecked()).toBe(true);

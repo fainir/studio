@@ -1409,10 +1409,20 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const about = Object.values(c.snapshot()!.state.pages).find((x) => x.route === '/about/')!;
     expect(about.title).toBe('About us');
     // The result names the page to open, and counts the redirects it kept, as Site settings lists them (#3779).
-    expect(r.pages).toEqual([{ kind: 'page', id: about.id, title: 'About us' }]);
+    // With its address, so the result says where it went (#5953).
+    expect(r.pages).toEqual([{ kind: 'page', id: about.id, title: 'About us', route: '/about/' }]);
     const summer = Object.values(c.snapshot()!.state.collections.posts.entries).find((e) => e.title === 'Summer plans')!;
     expect(p.missing.map((m) => m.post)).toEqual(['Summer plans']);
     expect(r.pictureIssues).toEqual([{ kind: 'post', id: summer.id, title: 'Summer plans' }]);
+    // The picture left out once, with the post to open to put it back, in its text (#5953).
+    const at = { kind: 'post', id: summer.id, title: 'Summer plans' };
+    expect(r.picturesLeft).toEqual([
+      { file: 'missing.jpg', ref: p.missing[0].ref, problem: p.missing[0].problem, in: [at], textIn: [`post:${summer.id}`] }
+    ]);
+    // And what the review asked to check, each with what reading it changed, kept for the receipt.
+    const said = p.posts.find((x) => x.title === 'Summer plans')!;
+    expect(r.checks?.find((x) => x.id === summer.id)).toEqual({ ...at, notes: said.notes });
+    expect(r.checks?.every((x) => x.notes.length > 0)).toBe(true);
     expect(r.redirects).toBe((c.snapshot()!.state.site.redirects?.length ?? 0) - redirectsBefore);
     // Two posts' old addresses, three category and tag archives, the old author archive, and the old site's /feed/ to the website's feed (#3660).
     expect(r.redirects).toBe(7);
@@ -1587,8 +1597,8 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     // Both pages of that name show without it, each its own place to open (#3779).
     const named = (route: string) => Object.values(state.pages).find((x) => x.route === route)!.id;
     expect(r.pictureIssues).toEqual([
-      { kind: 'page', id: named('/visit/'), title: 'Visit' },
-      { kind: 'page', id: named('/about-shop/'), title: 'Visit' }
+      { kind: 'page', id: named('/visit/'), title: 'Visit', route: '/visit/' },
+      { kind: 'page', id: named('/about-shop/'), title: 'Visit', route: '/about-shop/' }
     ]);
     expect(r.pages?.map((x) => x.id)).toEqual([named('/visit/'), named('/about-shop/')]);
     const visit = Object.values(state.pages).find((x) => x.route === '/visit/')!;
