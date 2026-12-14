@@ -770,7 +770,8 @@ export async function wordpressSource(
               .filter((pair) => !new URLSearchParams(`&${pair}`).has(selector))
               .join('&')}`;
       const rest = query.length > 1 ? query : '';
-      if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links);
+      // Its section waits for the page's to be known (#5967).
+      if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links, true);
       if (found) return postLink(found.key, t, query, section, newTab, links);
       // A post the project has that the import's limits leave out (#3652), at its address as the export gives it.
       const left = p === null && !selected ? leftHere.get(sitePath(url.pathname).toLowerCase()) : undefined;
@@ -823,7 +824,9 @@ export async function wordpressSource(
       autop: !blocks,
       shortcodes: true,
       gallery,
-      wordpress: { footnotes }
+      wordpress: { footnotes },
+      // A page's section headings keep their IDs, which its sections can take (#5967).
+      ...(asPage ? { headingIds: true as const } : {})
     };
     const meta = (key: string) => itemMeta.get(key);
     let body: RichText;
@@ -914,7 +917,9 @@ export async function wordpressSource(
             rich: (h: string) => {
               if (/<img\b|\[gallery\b|\bdata-fn\b|<!--\s*wp:footnotes\b/i.test(h)) return null;
               const aside = emptyReport();
-              const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...written, wordpress: { footnotes: [] } }, aside);
+              // Its headings' IDs stay behind: a section's own words never carry one (#5967).
+              const { headingIds: _ids, ...plain } = written;
+              const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...plain, wordpress: { footnotes: [] } }, aside);
               // A player, a frame or a form it can't bring goes there too, which says so; a shortcode removed is named here.
               if (aside.embeds.length || aside.forms || text.some((b) => 'assetId' in b)) return null;
               for (const n of aside.shortcodes)

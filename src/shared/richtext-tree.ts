@@ -37,6 +37,8 @@ export type RichDomNode =
       event?: string;
       image?: RichDomImage;
       lang?: string;
+      /** The element's own ID, kept on a section heading only where the reader asks for it (see ArticleRead.sectionId). */
+      id?: string;
       children: RichDomNode[];
     };
 /** A picture placed in an article's text (the Posts writer's figures): read only in article mode. */
@@ -55,6 +57,11 @@ export interface ArticleRead {
   link: (href: string, newTab: boolean, rel: string[]) => LinkValue | null;
   /** Told of each top heading (h1) of the text, none in a list or a table, as it is read: the type its blocks are given until the reader, which made it, changes it back. */
   topHeading?: () => string;
+  /**
+   * Told of each section heading (h2) with an ID of its own, none in a list or a table, as it is read: the type its block
+   * is given until the reader, which made it, changes it back (#5967).
+   */
+  sectionId?: (id: string) => string;
 }
 
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'header', 'footer']);
@@ -333,6 +340,7 @@ export function blocksFromDom(
       flush();
       const outer = type;
       type = (tag === 'h1' && !inCaption && (article?.topHeading?.() as RichTextBlock['type'] | undefined)) || TEXT_BLOCK[tag];
+      if (type === 'h2' && n.id && !inCaption && article?.sectionId) type = article.sectionId(n.id) as RichTextBlock['type'];
       children();
       flush();
       type = outer;
