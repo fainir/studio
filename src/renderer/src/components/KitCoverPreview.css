@@ -58,9 +58,9 @@
     overflow: clip;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 180ms ease-out;
+    transition: opacity 140ms ease-out;
   }
-  /* In quickly, out slowly: the page appears as the pointer settles and dissolves back to the cover as it leaves. */
+  /* In quickly, out a little slower: the page appears as the pointer settles and dissolves back to the cover as it leaves. */
   .kit-flick[data-visible] {
     opacity: 1;
     transition-duration: 120ms;
