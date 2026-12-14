@@ -77,6 +77,15 @@
  *   reload, so it hears of each page after the first (Integration.pageChanges), and records each form the website sends
  *   as a lead named by the form. On a site that asks for consent, a withdrawal tells it no (`setconsent`), which has
  *   its script forget what it kept, before the page reloads.
+ * - TikTok Pixel (#5790): TikTok's base code (ttq) with the pixel ID, loading
+ *   https://analytics.tiktok.com/i18n/pixel/events.js, with its Cookie Consent Mode methods (holdConsent, grantConsent,
+ *   revokeConsent) on its queue, as https://business-api.tiktok.com/portal/docs/pixel-cookie-consent-mode/v1.3
+ *   describes. It is advertising. Its base code's page call counts the first page, and TikTok's own single-page
+ *   application measurement each page after it (https://ads.us.tiktok.com/resources/help/article/about-single-page-application-pageview-measurement-for-tiktok-pixel),
+ *   so SiteOrigin Studio adds no page calls of its own, which would count each page twice: Site settings says to keep
+ *   that measurement on. Each form the website sends is a SubmitForm event named by the form. On a site that asks for
+ *   consent, the visitor's yes is granted to it once it loads, and a withdrawal revokes it (`revokeConsent`) before the
+ *   page reloads.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
@@ -111,7 +120,8 @@ export const INTEGRATION_IDS = [
   'matomo',
   'ahrefs',
   'datafast',
-  'pinterestTag'
+  'pinterestTag',
+  'tiktokPixel'
 ] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
@@ -672,6 +682,83 @@ const PINTEREST_PAGE_SEEN =
  * match): its `setconsent` no clears them, and a withdrawal clears them itself too, for a page where the code never loaded.
  */
 const PINTEREST_STORAGE = ['_epik_ls', '_derived_epik_ls', '_pin_unauth_ls', '_pin_aem_ls', '_pin_a6_ls'];
+/** Where the TikTok Pixel's code is served from: its base code loads it with the pixel ID (?sdkid=…&lib=ttq). */
+export const TIKTOK_SCRIPT = 'https://analytics.tiktok.com/i18n/pixel/events.js';
+/** Where the TikTok Pixel reports its events beside its script's own host, by the address its code picks. */
+const TIKTOK_REPORTS = ['https://analytics-ipv6.tiktokw.us', 'https://analytics.pangle-ads.com'];
+/** A TikTok pixel ID: 20 capital letters and digits, as TikTok Events Manager gives every pixel. */
+const TIKTOK_PIXEL_ID = /^[A-Z0-9]{20}$/;
+/** TikTok's own code: its ttq calls, or its script's address. */
+const TIKTOK_CODE = /\bttq\b|\banalytics\.tiktok\.com\//i;
+/** An escape that could spell a letter or digit of an ID no candidate shows: a paste holding one is kept as typed. */
+const TIKTOK_ESCAPES = /%[0-9a-f]{2}|&#|\\[xu0-9]/i;
+/**
+ * A ttq.load call naming its pixel by anything but an ID right after its parenthesis (a tag manager's {{variable}}, a
+ * script's own, a comment before it): the live ID may not be one the paste shows, so none is taken. The base code's own
+ * `ttq.load = function` is no call.
+ */
+const TIKTOK_LOAD_UNNAMED = /\bttq\s*\.\s*load\b(?!\s*=)(?!\s*\(\s*(['"])[A-Za-z0-9]{20}\1\s*[,)])/;
+/** Every ID a paste names: in a ttq.load(…) call, or as its script address's sdkid. */
+const TIKTOK_ID_CANDIDATES = /\bttq\s*\.\s*load\s*\(\s*(['"])([A-Za-z0-9]{20})\1|[?&]sdkid=([A-Za-z0-9]{20})(?![\w])/g;
+/** Room for the pixel's whole base code pasted for its ID, which is kept as the ID alone. */
+const TIKTOK_PASTE_MAX = 4000;
+/**
+ * What is typed for the TikTok pixel ID, as kept: the ID alone, in capitals, also out of the pixel's base code pasted
+ * whole. A paste that names two IDs (a live one and one left commented out alike), or loads its pixel by anything but an
+ * ID, is kept as pasted for its check to refuse: which pixel is meant is never guessed.
+ */
+function tiktokPixelIdText(v: unknown): string {
+  const t = trimmed(v);
+  if (TIKTOK_PIXEL_ID.test(t.toUpperCase())) return t.toUpperCase();
+  if (t.length > TIKTOK_PASTE_MAX || !TIKTOK_CODE.test(t) || TIKTOK_ESCAPES.test(t) || TIKTOK_LOAD_UNNAMED.test(t)) return t;
+  const ids = new Set([...t.matchAll(TIKTOK_ID_CANDIDATES)].map((m) => (m[2] ?? m[3]).toUpperCase()));
+  return ids.size === 1 ? [...ids][0] : t;
+}
+/**
+ * TikTok's queue, as its base code makes it (https://ads.tiktok.com/help/article/get-started-pixel): each method a call
+ * waiting on the `ttq` array until its code has loaded, Cookie Consent Mode's among them; `load` keeps the pixel's
+ * settings where its code reads them and adds its script.
+ */
+const TIKTOK_METHODS = [
+  'page',
+  'track',
+  'identify',
+  'instances',
+  'debug',
+  'on',
+  'off',
+  'once',
+  'ready',
+  'alias',
+  'group',
+  'enableCookie',
+  'disableCookie',
+  'holdConsent',
+  'revokeConsent',
+  'grantConsent'
+];
+const TIKTOK_QUEUE = `const w = window, t = 'ttq';
+\tw.TiktokAnalyticsObject = t;
+\tconst ttq = (w[t] = w[t] || []);
+\tttq.methods = ${JSON.stringify(TIKTOK_METHODS).replaceAll('"', "'").replaceAll(',', ', ')};
+\tttq.setAndDefer = function (o, m) { o[m] = function () { o.push([m].concat(Array.prototype.slice.call(arguments, 0))); }; };
+\tfor (const m of ttq.methods) ttq.setAndDefer(ttq, m);
+\tttq.instance = function (id) { const e = ttq._i[id] || []; for (const m of ttq.methods) ttq.setAndDefer(e, m); return e; };
+\tttq.load = function (id, o) {
+\t\tconst u = '${TIKTOK_SCRIPT}';
+\t\tttq._i = ttq._i || {}; ttq._i[id] = []; ttq._i[id]._u = u;
+\t\tttq._t = ttq._t || {}; ttq._t[id] = +new Date();
+\t\tttq._o = ttq._o || {}; ttq._o[id] = o || {};
+\t\tconst s = document.createElement('script');
+\t\ts.async = true;
+\t\ts.src = u + '?sdkid=' + id + '&lib=' + t;
+\t\tdocument.head.appendChild(s);
+\t};`;
+/**
+ * What the TikTok Pixel's code keeps for a visit in the browser's storage beside its cookies (its configuration, the
+ * session and its count): a withdrawal clears them.
+ */
+const TIKTOK_STORAGE = ['tt_appInfo', 'tt_sessionId', 'tt_pixel_session_index'];
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
@@ -1920,6 +2007,67 @@ export const INTEGRATIONS: readonly Integration[] = [
     formEvent: () => ({
       ready: 'window.pintrk',
       send: "(form) => new Promise((done) => { const timer = setTimeout(done, 1000); window.pintrk('track', 'lead', { lead_type: form }, () => (clearTimeout(timer), done())); })"
+    })
+  },
+  {
+    id: 'tiktokPixel',
+    name: 'TikTok Pixel',
+    category: 'advertising',
+    rank: 4,
+    terms: ['TikTok', 'ttq', 'ads', 'advertising', 'conversion tracking', 'conversions', 'pixel', 'cookies'],
+    summary:
+      'Records the pages visitors see and the forms they send for your TikTok ads, so TikTok can measure and optimize them. Sets cookies for advertising.',
+    links: {
+      service: 'https://ads.tiktok.com/i18n/events_manager',
+      setting: 'https://ads.tiktok.com/help/article/get-started-pixel'
+    },
+    setup:
+      'TikTok counts the pages visitors move to without a reload itself: keep single-page application pageview measurement on in the pixel’s settings in TikTok Events Manager, or only the first page of each visit is counted. Keep Automatic Advanced Matching off there too, so the pixel never reads what visitors type into the site’s forms.',
+    // Its own on the site's domain: the visitor's ID (_ttp), whether cookies work (_tt_enable_cookie), the session's
+    // (ttcsid, and ttcsid_ with the pixel ID) and the ad click's (ttclid).
+    cookies: /^(?:_ttp|_tt_enable_cookie|ttcsid(?:_[A-Za-z0-9]+)?|ttclid)$/,
+    advertising: true,
+    handover: 'it records the pages visitors see, and each form sent, for the site’s TikTok ads',
+    fields: [
+      {
+        key: 'pixelId',
+        label: 'Pixel ID',
+        info: 'The 20-character ID of your pixel, in TikTok Events Manager under Data sources. You can paste the pixel’s whole base code here.',
+        placeholder: 'C4A1B2C3D4E5F6G7H8I9',
+        max: TIKTOK_PASTE_MAX,
+        missing: 'Enter the pixel ID from TikTok Events Manager.',
+        takesAddress: true,
+        text: tiktokPixelIdText,
+        problem: (v) =>
+          TIKTOK_PIXEL_ID.test(v)
+            ? null
+            : 'A TikTok pixel ID is 20 capital letters and digits, such as C4A1B2C3D4E5F6G7H8I9, from TikTok Events Manager.'
+      }
+    ],
+    // The ID is capitals and digits alone, so it needs no escaping. TikTok's queue, then its load and page calls, as its
+    // base code has them: the page call counts the page it starts on, and TikTok's own measurement each page after it.
+    tags: (s) => `<script>(() => {\n\t${TIKTOK_QUEUE}\n\tttq.load('${s.pixelId}');\n\tttq.page();\n})();</script>`,
+    // The visitor's yes, through Cookie Consent Mode, once its code is set up after it (https://business-api.tiktok.com/portal/docs/pixel-cookie-consent-mode/v1.3).
+    // A yes taken back: what still waits on the queue, before its code has read it, is dropped, the pixel it would load
+    // with it, so code that loads after (a reload the page holds up) sets up no pixel and sends nothing; then it is revoked, and what its code kept for the visit is cleared.
+    consent: () => ({
+      granted: '<script>window.ttq.grantConsent();</script>',
+      denied: `const tt = window.ttq;
+			if (tt && typeof tt.revokeConsent === 'function') {
+				if (Array.isArray(tt) && tt.push === Array.prototype.push) {
+					tt.length = 0;
+					tt._i = {};
+				}
+				tt.revokeConsent();
+			}
+			try { for (const key of ${JSON.stringify(TIKTOK_STORAGE)}) { localStorage.removeItem(key); sessionStorage.removeItem(key); } } catch {}`
+    }),
+    origins: [new URL(TIKTOK_SCRIPT).origin, ...TIKTOK_REPORTS],
+    // TikTok's standard form event, named by the form alone (https://ads.tiktok.com/help/article/standard-events-parameters).
+    // Its call returns nothing to wait for.
+    formEvent: () => ({
+      ready: 'window.ttq?.track',
+      send: "(form) => window.ttq.track('SubmitForm', { description: form })"
     })
   }
 ];

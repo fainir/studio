@@ -448,7 +448,8 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   matomo: 'MA',
   ahrefs: 'AH',
   datafast: 'DF',
-  pinterestTag: 'PT'
+  pinterestTag: 'PT',
+  tiktokPixel: 'TT'
 };
 
 /**

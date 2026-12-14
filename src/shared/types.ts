@@ -2350,6 +2350,8 @@ export interface SiteIntegrations {
   datafast?: { websiteId: string; domain: string };
   /** The Pinterest Tag, by its 13-digit tag ID, for Pinterest ads. */
   pinterestTag?: { tagId: string };
+  /** The TikTok Pixel, by its 20-character pixel ID, for TikTok ads. */
+  tiktokPixel?: { pixelId: string };
 }
 
 /**
