@@ -17,9 +17,9 @@ import {
   pictureAddress,
   pageIdentity,
   readWebPage,
-  shownAddress,
-  srcsetCandidates
+  shownAddress
 } from '../../src/main/posts-import/web-page';
+import { srcsetCandidates } from '@shared/html-reader';
 
 /** Every link in a page's text, as its words and where it goes. */
 function linksIn(body: RichText): Array<{ text: string; link: unknown }> {
@@ -252,6 +252,20 @@ describe('reading a published web page (#5395)', () => {
       { url: '/hero.jpg?crop=0,0,100,100', w: 1600 }
     ]);
     expect(shownAddress('https://studio.example/')).toBe('studio.example');
+  });
+
+  it('keeps a picture’s link, resolved by the page’s base, and says one it can’t keep (#5976)', async () => {
+    const r = await readWebPage(
+      `<html><head><title>Kiln</title><base href="https://studio.example/shop/"></head><body><main><h1>Kiln</h1><p>Fire a pot in our studio kiln.</p>
+<a href="book/"><img src="kiln.jpg" alt="Kiln"></a><a href="https://["><img src="wheel.jpg" alt="Wheel"></a></main></body></html>`,
+      'https://studio.example/classes/kiln/',
+      {}
+    );
+    const body = (r.pages?.[0] ?? r.posts[0]).body;
+    expect(body.filter((b) => b.type === 'image').map((b) => (b as { link?: unknown }).link)).toEqual([
+      { type: 'url', target: 'https://studio.example/shop/book/' },
+      null
+    ]);
   });
 
   it('reads what a page’s own stylesheet hides on a large screen, and hides nothing without one', async () => {

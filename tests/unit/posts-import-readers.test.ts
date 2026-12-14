@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { LinkValue } from '@shared/types';
 import { linkFromTarget, richTextToPlain } from '@shared/richtext';
 import { XmlError, childText, parseXml, textOf } from '../../src/main/posts-import/xml';
-import { autop, emptyReport, htmlToPlain, htmlToRichText, type ReadHtmlOptions } from '@shared/html-reader';
+import { autop, emptyReport, htmlToPlain, htmlToRichText, pictureLink, type ReadHtmlOptions } from '@shared/html-reader';
 import { reportNotes } from '../../src/main/posts-import/notes';
 import { markdownToHtml } from '../../src/shared/markdown-html';
 
@@ -463,6 +463,107 @@ describe('the HTML reader', () => {
 
   it('reads plain text and entities', () => {
     expect(htmlToPlain('<p>Fish &amp; chips&nbsp;&mdash; <b>fresh</b></p><p>Daily</p>')).toBe('Fish & chips — fresh Daily');
+  });
+});
+
+describe('the links around pictures (#5976)', () => {
+  const read = (html: string, extra: Partial<ReadHtmlOptions> = { pictureLinks: true }) => {
+    const report = emptyReport();
+    const blocks = htmlToRichText(html, opts(extra), report);
+    return { links: blocks.map((b) => pictureLink(b)), blocks, report };
+  };
+  const there = { type: 'url', target: 'https://example.com/' };
+
+  it('reads the nearest link to each picture, in and around a figure, and only when asked', () => {
+    const html =
+      '<a href="https://example.com/"><img src="a.jpg"></a><figure><a href="https://example.com/"><img src="a.jpg"></a><figcaption>A</figcaption></figure><a href="https://example.com/"><figure><img src="a.jpg"></figure></a><img src="a.jpg">';
+    expect(read(html).links).toEqual([there, there, there, undefined]);
+    expect(read(html).blocks.map((b) => 'assetId' in b && b.assetId)).toEqual(Array(4).fill('m:a.jpg'));
+    const plain = read(html, {});
+    expect(plain.blocks.some((b) => 'link' in b)).toBe(false);
+    expect(JSON.stringify(plain.blocks)).not.toContain('linked:');
+  });
+
+  it('takes a link to the picture’s own file, or a copy of it, as no link, and one to another file as one', () => {
+    const at = (href: string, img: string) => {
+      const { links } = read(`<a href="${href}"><img ${img}></a>`, {
+        pictureLinks: true,
+        base: 'https://old.example/post/',
+        image: ({ src }) => `m:${src}`
+      });
+      expect(links).toHaveLength(1);
+      return links[0];
+    };
+    expect(at('https://old.example/up/pot.jpg', 'src="https://old.example/up/pot-300x200.jpg"')).toBeUndefined();
+    expect(at('/up/pot-scaled.jpg', 'src="/up/pot-1024x768.jpg"')).toBeUndefined();
+    expect(at('/up/pot.jpg', 'src="https://i0.wp.com/old.example/up/pot.jpg?w=300"')).toBeUndefined();
+    expect(at('big/pot.jpg', 'src="small/pot.jpg" srcset="small/pot.jpg 300w, big/pot.jpg 1200w"')).toBeUndefined();
+    expect(at('big.jpg', 'src="dot.gif" data-srcset="small.jpg 1x,big.jpg 2x"')).toBeUndefined();
+    // The same name elsewhere, another picture of one address, and a download are links.
+    const kept = (href: string, img: string) => expect(at(href, img)).toEqual({ type: 'url', target: href });
+    kept('https://partner.example/pot.jpg', 'src="https://old.example/pot.jpg"');
+    kept('https://old.example/image?q=booking', 'src="https://old.example/image?q=preview"');
+    kept('https://old.example/image.jpg?id=pot.jpg', 'src="https://old.example/image.jpg?id=pot-300x200.jpg"');
+    kept('https://old.example/image.jpg?q=booking', 'src="https://old.example/image.jpg?q=preview"');
+    expect(at('/maps/campus.jpg', 'src="https://cdn.example/maps/campus.jpg"')).not.toBeUndefined();
+    kept('https://old.example/map.jpg', 'src="https://old.example/pot.jpg" srcset="/map.jpg 1200px, /pot.jpg 1x"');
+    expect(at('/image?id=7', 'src="https://old.example/image?id=7"')).toBeUndefined();
+    expect(at('/image?id=7', 'src="dot.gif" data-src="/image?id=7"')).toBeUndefined();
+    // Candidates a lazy-loading script puts its own in place of are not the picture's, nor is another view of a drawing.
+    kept('https://old.example/map.jpg', 'src="dot.gif" srcset="/map.jpg 1x" data-srcset="/venue.jpg 2x"');
+    kept('https://old.example/map.svg#stage', 'src="https://old.example/map.svg#overview"');
+    expect(at('/pot.jpg#view', 'src="/pot.jpg"')).toBeUndefined();
+    expect(at('/pot.tif#view', 'src="/pot.tif"')).toBeUndefined();
+    // Only a picture file is a copy of the picture, whatever its address looks like.
+    kept('https://old.example/book.html', 'src="https://old.example/book-300x200.html"');
+    kept('https://old.example/book/', 'src="https://old.example/offer.jpg" srcset="https://old.example/book/ 2x"');
+    expect(at('/book/', 'src="https://cdn.example/book/"')).not.toBeUndefined();
+    expect(at('/image?id=pot', 'src="/image?id=pot"')).toBeUndefined();
+    expect(at('https://old.example/up/pot.jpg', 'src="https://old.example/up/pot-scaled.jpg"')).toBeUndefined();
+    kept('https://old.example/pot.jpg', 'src="https://old.example/media/pot.jpg"');
+    expect(read('<a href="https://old.example/pot.jpg" download><img src="https://old.example/pot.jpg"></a>').links).toEqual([
+      { type: 'url', target: 'https://old.example/pot.jpg' }
+    ]);
+    expect(at('https://old.example/map.jpg', 'src="https://old.example/pot.jpg"')).toEqual({
+      type: 'url',
+      target: 'https://old.example/map.jpg'
+    });
+  });
+
+  it('says a link it can’t keep is lost, a place on the page too, and counts no words for it', () => {
+    for (const href of ['javascript:open()', '#', '#lightbox-1']) {
+      const { links, report } = read(`<a href="${href}"><img src="a.jpg"></a>`);
+      expect(links).toEqual([null]);
+      expect(report.droppedLinks).toBe(0);
+    }
+    expect(read('<a name="top"><img src="a.jpg"></a><a href=""><img src="a.jpg"></a>').links).toEqual([undefined, null]);
+    // An address nothing can open.
+    expect(read('<a href="https://["><img src="a.jpg"></a>').links).toEqual([null]);
+  });
+
+  it('ends a link left open at the next one, as a browser does', () => {
+    const html = '<a href="https://one.example/"><img src="a.jpg"><a href="https://two.example/"><img src="b.jpg"></a><img src="c.jpg">';
+    expect(read(html).links).toEqual([
+      { type: 'url', target: 'https://one.example/' },
+      { type: 'url', target: 'https://two.example/' },
+      undefined
+    ]);
+  });
+
+  it('gives a picture with no description its link’s own name, and keeps the one it has', () => {
+    const alt = (html: string) => read(html).blocks.map((b) => 'alt' in b && b.alt);
+    expect(alt(`<a href="https://example.com/" aria-label="${' '.repeat(320)}Book a session"><img src="a.jpg" alt=""></a>`)).toEqual([
+      'Book a session'
+    ]);
+    expect(alt('<a href="https://example.com/" title="Book"><img src="a.jpg" alt="Kiln"><img src="b.jpg"></a>')).toEqual(['Kiln', 'Book']);
+  });
+
+  it('reads the address of a link around many pictures once', () => {
+    let asked = 0;
+    const link = () => (asked++, { type: 'url' as const, target: 'https://example.com/' });
+    const html = `<a href="https://example.com/">${'<img src="a.jpg">'.repeat(500)}</a>`;
+    expect(read(html, { pictureLinks: true, link }).links).toEqual(Array(500).fill(there));
+    expect(asked).toBe(1);
   });
 });
 

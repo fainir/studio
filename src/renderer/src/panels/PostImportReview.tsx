@@ -1295,8 +1295,8 @@ export function PostImportReviewModal({
             <p className="import-result-steps">
               {preview.kind === 'static-site'
                 ? linkedLost.length === 1
-                  ? 'Its links are plain words. To offer the file on the new site, add it to Assets and link to it there.'
-                  : 'Their links are plain words. To offer a file on the new site, add it to Assets and link to it there.'
+                  ? 'Its links are plain words, or pictures that open full size. To offer the file on the new site, add it to Assets and link to it there.'
+                  : 'Their links are plain words, or pictures that open full size. To offer a file on the new site, add it to Assets and link to it there.'
                 : linkedLost.length === 1
                   ? 'Its links still go to the old site. To keep the file on the new site, add it to Assets and link to it there.'
                   : 'Their links still go to the old site. To keep a file on the new site, add it to Assets and link to it there.'}

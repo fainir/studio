@@ -10,7 +10,7 @@ import { decodeXmlText, parseXml, XmlError, type XmlElement, type XmlNode } from
 import { DumpError, readDump, type DumpRow } from '../../src/main/posts-import/sql-dump';
 import { readFrontmatter } from '../../src/main/posts-import/markdown';
 import { decodePage } from '../../src/main/posts-import/static-site';
-import { srcsetCandidates } from '../../src/main/posts-import/web-page';
+import { srcsetCandidates } from '@shared/html-reader';
 import { anyText, check, checkAsync, wellFormed } from './helpers/properties';
 
 /** `fn` either returns or throws an `Own` error; anything else it throws fails the property. */

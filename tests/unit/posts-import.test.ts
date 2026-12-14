@@ -6566,6 +6566,45 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       }
     });
 
+    it('keeps where a page’s pictures went when clicked, and says a post’s picture is no link now (#5976)', async () => {
+      const s = site();
+      const img = (f: string, href: string) => `<a href="${href}"><img src="${upload(f)}" alt="${href}"></a>`;
+      const file = withUploads(
+        wxr([
+          item(1, { ...live('Nitrate', 'nitrate', 'https://old.example/nitrate/'), 'wp:post_date': '2020-01-02 00:00:00' }, '<p>Soil.</p>'),
+          item(
+            2,
+            { ...live('Kiln', 'kiln', 'https://old.example/kiln/'), 'wp:post_date': '2020-01-03 00:00:00' },
+            `<p>Hot.</p>${img('a.jpg', 'https://old.example/nitrate/')}${img('a.jpg', 'https://old.example/shop/')}${img('a.jpg', upload('a.jpg'))}`
+          ),
+          page(
+            10,
+            live('Visit', 'visit', 'https://old.example/visit/'),
+            `<p>Hi.</p>${img('a.jpg', 'https://old.example/nitrate/')}${img('a.jpg', '/shop/?p=99')}${img('a.jpg', upload('a.jpg'))}${img('a.jpg', 'https://old.example/elsewhere/')}`
+          )
+        ]),
+        ['a.jpg']
+      );
+      const { plan, after } = commit(s, await read(file, s));
+      const nitrate = Object.values(after.collections.posts.entries).find((e) => e.title === 'Nitrate')!;
+      const images = pageAt(after, '/visit/').find((x) => x.componentId === 'media.gallery')!.props.images as Array<
+        Record<string, unknown>
+      >;
+      expect(images.map((i) => [i.action, i.link])).toEqual([
+        ['link', { type: 'entry', target: nitrate.id }],
+        ['link', { type: 'url', target: 'https://old.example/shop/?p=99' }],
+        // Its own file: opened full size, as it was.
+        ['image', { type: 'none', target: '' }],
+        ['link', { type: 'url', target: 'https://old.example/elsewhere/' }]
+      ]);
+      // The review lists the old site's addresses pictures go to with those words do.
+      expect(plan.oldSiteLinks.map((l) => l.url)).toContain('https://old.example/elsewhere/');
+      const kiln = plan.posts.find((p) => p.title === 'Kiln')!;
+      expect(kiln.notes).toContain('2 pictures in its text were links, and are pictures alone now: a post’s pictures hold no links.');
+      expect(kiln.body.filter((b) => b.type === 'image')).toHaveLength(3);
+      expect(JSON.stringify(kiln.body)).not.toContain('"link"');
+    });
+
     it('updates a page already here with its text alone, around the galleries it has', async () => {
       const s = site();
       const visit = (body: string) => withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body)]), ['a.jpg']);

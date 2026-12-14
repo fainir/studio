@@ -105,6 +105,9 @@ export function linkNotes() {
 }
 export type LinkNotes = ReturnType<typeof linkNotes>;
 
+/** What became of a link whose address could not be kept: its words are left, or the picture it was around (#5976). */
+export const lostFrom = (picture: boolean) => (picture ? 'was taken off its picture' : 'was left as plain words');
+
 /** An address's query ("?…") and section ("#…"), each empty when it has none or only the mark. */
 export function splitHref(href: string): { path: string; query: string; section: string } {
   const hash = href.indexOf('#');

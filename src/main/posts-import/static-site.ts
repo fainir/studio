@@ -41,7 +41,7 @@ import {
   type SourcePage,
   type StaticSiteFrom
 } from './source';
-import { importedPageLink, linkNotes, pageLink, reportNotes, splitHref } from './notes';
+import { importedPageLink, linkNotes, lostFrom, pageLink, reportNotes, splitHref } from './notes';
 
 /** A page of the site, by its name's ending. */
 const PAGE = /\.html?$/i;
@@ -749,6 +749,8 @@ export async function readStaticSite(
   // pages linking it: they are there, so never said to be missing.
   const fileAt = fileFinder(found.others);
   const unkept = new Map<string, Set<string>>();
+  /** What those links were around, kept without them: their words, or a picture (#5976). */
+  const unlinked = new Set<'words' | 'pictures'>();
   let total = 0;
 
   /** The page an address leads to from folder `dir`, by its key, or undefined when the folder has none there. */
@@ -822,12 +824,12 @@ export async function readStaticSite(
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
-    const lost = (href: string, why: string): null => {
-      namedLost++;
-      links.add(href, `was left as plain words: ${why}`);
-      return null;
-    };
-    const link = (href: string, newTab: boolean, rel: string[] = []): LinkValue | null => {
+    const link = (href: string, newTab: boolean, rel: string[] = [], picture = false): LinkValue | null => {
+      const lost = (href: string, why: string): null => {
+        if (!picture) namedLost++;
+        links.add(href, `${lostFrom(picture)}: ${why}`);
+        return null;
+      };
       const t = href.trim();
       if (!t) return null;
       // Another site's address, an email address or a phone number, kept as it is; a place on this page has none.
@@ -858,6 +860,7 @@ export async function readStaticSite(
         return lost(t, `the file is in ${here}, but ${noDownload(file)}.`);
       }
       brokenLinks.add(t);
+      unlinked.add(picture ? 'pictures' : 'words');
       if (!segs) return lost(t, `it leads outside ${lookup.place}.`);
       const ext = pathExtension(path);
       return lost(t, !ext || PAGE.test(path) ? `${here} has no page there.` : `the import doesn’t bring .${ext} files.`);
@@ -866,7 +869,16 @@ export async function readStaticSite(
     let body: RichText;
     let unread = false;
     try {
-      body = htmlToRichText(parts.body, { image: (img) => media.key(img.src, dir), link }, report);
+      body = htmlToRichText(
+        parts.body,
+        {
+          image: (img) => media.key(img.src, dir),
+          link,
+          pictureLinks: true,
+          base: new URL([...dir, ''].map(encodeURIComponent).join('/'), 'https://page.invalid/').href
+        },
+        report
+      );
     } catch (e) {
       body = [];
       unread = true;
@@ -928,7 +940,7 @@ export async function readStaticSite(
     );
   if (brokenLinks.size)
     skipped.push(
-      `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file ${here} doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its words are' : 'their words are'} kept without the link.`
+      `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file ${here} doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its' : 'their'} ${unlinked.has('pictures') ? `${unlinked.has('words') ? 'words and ' : ''}pictures are left` : 'words are kept'} without the link.`
     );
   for (const [file, by] of [...unkept].slice(0, MAX_UNKEPT))
     skipped.push(

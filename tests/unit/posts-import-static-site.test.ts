@@ -19,7 +19,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ProjectState, RichText } from '@shared/types';
+import type { LinkValue, ListProp, ProjectState, RichText } from '@shared/types';
+import { catalogueComponent } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
@@ -800,6 +801,172 @@ describe('planning a plain static website into a project (#4562)', () => {
   });
 });
 
+describe('pictures that are links (#5976)', () => {
+  const pageId = (root: string, rel: string) => importedPageId(`folder:${importedFolderId(realpathSync(root))}`, rel);
+  /** Every picture of page `rel`'s galleries, in order, as the imported project has them. */
+  const galleryItems = (state: ProjectState, root: string, rel: string) =>
+    Object.values(state.pages[pageId(root, rel)].nodes).flatMap((n) =>
+      n.kind === 'instance' && state.components[n.definitionId]?.componentId === 'media.gallery'
+        ? ((n.props as { images?: Array<Record<string, unknown>> }).images ?? [])
+        : []
+    );
+  function pottery(kiln: string): string {
+    const root = mkdtempSync(join(scratch, 'pottery-'));
+    write(root, 'index.html', '<html><head><title>Pottery</title></head><body><h1>Pottery classes</h1><p>Welcome.</p></body></html>');
+    write(root, 'open-studio.html', '<html><head><title>Open studio</title></head><body><h1>Open studio</h1><p>Book.</p></body></html>');
+    write(root, 'classes/kiln.html', `<html><head><title>Kiln</title></head><body><h1>Kiln</h1><p>Fire a pot.</p>${kiln}</body></html>`);
+    write(root, 'media/kiln.jpg', JPEG);
+    write(
+      root,
+      'classes/open-studio/open-studio.html',
+      '<html><head><title>Other studio</title></head><body><h1>Other</h1><p>No.</p></body></html>'
+    );
+    write(root, 'booking.pdf', '%PDF-1.4');
+    return root;
+  }
+  async function imported(kiln: string, state = createStarterState('blank', 'Pottery', false)) {
+    const root = pottery(kiln);
+    const source = await readStaticSite(root, {});
+    const plan = selectPlan(planPostImport(state, source, '2026-12-14'), 'skip');
+    const notes = plan.pages.find((p) => p.title === 'Kiln')!.notes.join('\n');
+    const after = commit(state, plan);
+    return { root, source, plan, notes, after, items: galleryItems(after, root, 'classes/kiln.html') };
+  }
+  const booking = '<a href="../open-studio.html">\n  <img src="../media/kiln.jpg" alt="Book an open studio session">\n</a>';
+
+  it('keeps a linked picture’s link, to the imported page itself, and says nothing', async () => {
+    const { root, items, notes, after } = await imported(booking);
+    const target = pageId(root, 'open-studio.html');
+    expect(items).toEqual([
+      expect.objectContaining({
+        image: expect.objectContaining({ alt: 'Book an open studio session' }),
+        action: 'link',
+        link: { type: 'page', target }
+      })
+    ]);
+    expect(notes).toBe('');
+    // By the page's ID, so it follows the page when it moves.
+    expect(after.pages[target].route).toBe('/open-studio/');
+  });
+
+  it('keeps each showing of one picture its own link, wherever it was read from, and an unlinked one as it was', async () => {
+    const { root, items, notes, plan, source } = await imported(
+      `<ul><li><table><tr><td><figure><a href="../open-studio.html" target="_blank"><img src="../media/kiln.jpg" alt="Table"></a><figcaption>Booking</figcaption></figure></td></tr></table></li></ul>
+<a href="gone.html"><img src="../media/kiln.jpg" alt="Gone"></a>
+<img src="../media/kiln.jpg" alt="Plain">
+<a href="/media/kiln.jpg"><img src="../media/kiln.jpg" alt="Itself"></a>
+<a href="https://example.org/" rel="nofollow"><figure><img src="../media/kiln.jpg" alt="Friends"></figure></a>
+<a href="../booking.pdf"><img src="../media/kiln.jpg" alt="Form"></a>`
+    );
+    const none = { type: 'none', target: '' };
+    expect(items.map((i) => [(i.image as { alt: string }).alt, i.action, i.link])).toEqual([
+      ['Table', 'link', { type: 'page', target: pageId(root, 'open-studio.html'), newTab: true }],
+      ['Gone', 'image', none],
+      ['Plain', 'image', none],
+      ['Itself', 'image', none],
+      ['Friends', 'link', { type: 'url', target: 'https://example.org/', rel: ['nofollow'] }],
+      ['Form', 'link', { type: 'document', target: expect.stringMatching(/^a_site\d$/) }]
+    ]);
+    expect(plan.media.filter((m) => !m.file)).toHaveLength(1);
+    expect(notes).toContain('The link “gone.html” was taken off its picture: the folder has no page there.');
+    expect(notes).toContain('A picture in its text was a link, and opens full size instead: where it went could not be kept.');
+    expect(source.skipped.join('\n')).toContain('outside it (gone.html): its pictures are left without the link.');
+    expect(notes).not.toContain('plain words');
+    expect(notes).not.toContain('Kept the words');
+  });
+
+  it('keeps the words and the picture of one link both going there', async () => {
+    const { root, items, after } = await imported(
+      '<p>Come by. <a href="../open-studio.html"><img src="../media/kiln.jpg" alt="Kiln"> Book a session</a> or call.</p>'
+    );
+    const link = { type: 'page', target: pageId(root, 'open-studio.html') };
+    expect(items).toEqual([expect.objectContaining({ action: 'link', link })]);
+    expect(JSON.stringify(after.pages[pageId(root, 'classes/kiln.html')].nodes)).toContain(
+      JSON.stringify({ text: 'Book a session', link })
+    );
+    expect(JSON.stringify(after.pages[pageId(root, 'classes/kiln.html')].nodes).split('"type":"page"')).toHaveLength(3);
+  });
+
+  it('reads the link and its picture from the page’s base address, as the import does', async () => {
+    const root = pottery('');
+    write(root, 'spring/map.jpg', JPEG);
+    const page = (href: string) =>
+      `<html><head><title>Kiln</title><base href="/spring/"></head><body><h1>Kiln</h1><p>Find us.</p><a href="${href}"><img src="map.jpg" alt="Map"></a></body></html>`;
+    const linkOf = async (href: string) => {
+      write(root, 'classes/kiln.html', page(href));
+      const kiln = (await readStaticSite(root, {})).pages!.find((p) => p.title === 'Kiln')!;
+      return kiln.body.filter((b) => b.type === 'image').map((b) => (b as { link?: unknown }).link);
+    };
+    expect(await linkOf('/spring/map.jpg')).toEqual([undefined]);
+    // Another picture of the same name, which the import has no place for: said to be lost.
+    expect(await linkOf('/map.jpg')).toEqual([null]);
+  });
+
+  it('says a picture’s file that can’t come in, and opens the picture instead', async () => {
+    const { items, notes } = await imported('<a href="../gone.pdf"><img src="../media/kiln.jpg" alt="Form"></a>');
+    expect(items.map((i) => i.action)).toEqual(['image']);
+    expect(notes).toContain('A picture in its text was a link, and opens full size instead: where it went could not be kept.');
+    expect(notes).toContain('gone.pdf');
+  });
+
+  /** A project whose gallery's pictures have `actions` for a click, the first its default, and go to `goes`. */
+  function galleryWith(actions: string[], goes: LinkValue): ProjectState {
+    const state = createStarterState('blank', 'Pottery', false);
+    const def = catalogueComponent(state, 'media.gallery')!;
+    const images = def.properties.images as ListProp;
+    const action = {
+      ...images.fields.action,
+      options: actions.map((value) => ({ value, label: value })),
+      default: actions[0]
+    } as ListProp['fields'][string];
+    const link = { ...images.fields.link, default: goes } as ListProp['fields'][string];
+    state.components[def.id] = {
+      ...def,
+      properties: { ...def.properties, images: { ...images, fields: { ...images.fields, action, link } } }
+    };
+    return state;
+  }
+
+  it('keeps the link in a gallery whose pictures don’t open full size, and leaves a lost one going nowhere', async () => {
+    // Its own pictures go to a page unless told otherwise: never one whose link was lost.
+    const { root, items, notes } = await imported(
+      `${booking}<a href="gone.html"><img src="../media/kiln.jpg" alt="Gone"></a>`,
+      galleryWith(['link', 'none'], { type: 'url', target: 'https://example.com/contact/' })
+    );
+    expect(items.map((i) => i.link)).toEqual([
+      { type: 'page', target: pageId(root, 'open-studio.html') },
+      { type: 'none', target: '' }
+    ]);
+    expect(notes).toContain('A picture in its text was a link, and no longer is: where it went could not be kept.');
+    const still = await imported(booking, galleryWith(['none', 'link'], { type: 'none', target: '' }));
+    expect(still.items.map((i) => [i.action, i.link])).toEqual([
+      ['link', { type: 'page', target: pageId(still.root, 'open-studio.html') }]
+    ]);
+  });
+
+  it('says so when the site’s gallery has no links for its pictures', async () => {
+    const state = createStarterState('blank', 'Pottery', false);
+    const def = catalogueComponent(state, 'media.gallery')!;
+    const images = def.properties.images as ListProp;
+    const { link: _link, action: _action, ...fields } = images.fields;
+    state.components[def.id] = { ...def, properties: { ...def.properties, images: { ...images, fields } } };
+    const root = pottery(booking);
+    const plan = planPostImport(state, await readStaticSite(root, {}), '2026-12-14');
+    const kiln = plan.pages.find((p) => p.title === 'Kiln')!;
+    expect(kiln.notes).toContain('A picture in its text was a link, and no longer is: the pictures of the site’s gallery can’t be links.');
+    expect(JSON.stringify(kiln.sections)).not.toContain('"link"');
+  });
+
+  it('says a published page’s picture goes to a page that arrives as a draft, as its words would', async () => {
+    const root = pottery(booking);
+    const source = await readStaticSite(root, {});
+    source.pages!.find((p) => p.from === 'open-studio.html')!.draft = true;
+    const plan = planPostImport(createStarterState('blank', 'Pottery', false), source, '2026-12-14');
+    const notes = plan.pages.find((p) => p.title === 'Kiln')!.notes.join('\n');
+    expect(notes).toMatch(/Open studio.*draft/);
+  });
+});
+
 describe('pictures inside a page’s tables (#5300)', () => {
   /** A team page laid out as old sites were: a table, each cell a photo over a name, one photo missing from the folder. */
   function teamSite(): string {
@@ -848,7 +1015,8 @@ describe('pictures inside a page’s tables (#5300)', () => {
       { type: 'image', assetId: ann.key, alt: 'Ann again', caption: 'Ann at work' },
       // A table that held only a picture leaves the picture alone.
       { type: 'image', assetId: bob.key, alt: 'Bob alone' },
-      { type: 'image', assetId: ann.key, alt: 'Ann linked' },
+      // Its link to a page the folder lacks, said to be lost.
+      { type: 'image', assetId: ann.key, alt: 'Ann linked', link: null },
       { type: 'image', assetId: cat.key, alt: 'Cat beside' }
     ]);
     // A caption goes with its picture, and the break under a photo with the photo: a row left with no words shows none.
