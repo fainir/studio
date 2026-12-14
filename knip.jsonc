@@ -17,6 +17,8 @@
     "scripts/import-corpus/*-seed.ts",
     // Run by hand from each region serving a published website.
     "scripts/perf/website.mjs",
+    // Run by hand to check or refresh the pinned Shimmer assets (#5773, docs/help-search-shimmer.md).
+    "scripts/help-search/shimmer-assets.mjs",
     // Benchmark fixtures read or copied by path: the bridge probe a page runs as text, and the sequence fixture's
     // controllers and component, built in a scratch project.
     "scripts/perf/bridge-probe.js",
