@@ -1835,6 +1835,7 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       '<h4>Further reading</h4><blockquote>Sow little and often.</blockquote>';
     const p = plan(s, [header, ['Winter sowing', 'winter', html, '']]);
     expect(p.problems).toEqual([]);
+    expect(p.pictureLinks).toEqual([{ row: 0, column: 2, pictures: 1 }]);
     expect(summaryOf(s, p, 'winter')).toEqual([
       // A field's text has no section headings: the first heading is the next level down.
       { type: 'h3', spans: [{ text: 'Before the frost' }] },
@@ -1914,6 +1915,24 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
       { type: 'p', spans: [{ text: 'Clay' }] }
     ]);
     expect(p.pictureLinks).toEqual([{ row: 1, column: 2, pictures: 3 }]);
+  });
+
+  it('never stops an import for its pictures’ links: past their own limit, a picture takes a shorter address or keeps its words (#6272)', () => {
+    const s = courses();
+    const long = (i: number) => `https://cdn.example.com/${String(i).padStart(2, '0')}/${'a'.repeat(4000)}.jpg`;
+    const html = Array.from(
+      { length: 30 },
+      (_, i) => `<p><img src='https://cdn.example.com/${i}.jpg' data-src='${long(i)}' alt='Plate ${i}'></p>`
+    ).join('');
+    const p = plan(s, [header, ['Plates', 'plates', html, '']]);
+    expect(p.problems).toEqual([]);
+    const targets = (summaryOf(s, p, 'plates') as Array<{ spans: Array<{ link?: { target: string } }> }>).map(
+      (b) => b.spans[0].link?.target
+    );
+    // The long addresses while they fit, then each picture's short one.
+    expect(targets.filter((t) => t?.length && t.length > 4000)).toHaveLength(24);
+    expect(targets.slice(24)).toEqual(Array.from({ length: 6 }, (_, i) => `https://cdn.example.com/${i + 24}.jpg`));
+    expect(p.pictureLinks).toEqual([{ row: 0, column: 2, pictures: 30 }]);
   });
 
   it('reads a Framer cell after a comment, keeps a link to a page of the site, and keeps the words of a link it can’t', () => {

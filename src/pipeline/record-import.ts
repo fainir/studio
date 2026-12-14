@@ -722,8 +722,10 @@ function htmlCellText(
     // Its address as written: a page link naming no page is written back as its target (linkToTarget).
     return { type: 'page', target: t, ...(newTab ? { newTab: true } : {}) };
   };
-  // Each picture by its place among those read, to find its address once its block is read.
+  // Each picture by its place among those read, to find its address once its block is read, and the links made for
+  // them, which have a limit of their own: a picture's link never stops the import (pictureAsLink).
   const read: HtmlImage[] = [];
+  const pictureLinks: PictureLinks = { made: new Set(), chars: 0 };
   let blocks: RichText;
   try {
     const all = htmlToRichText(html, { image: (img) => String(read.push(img) - 1), link });
@@ -731,7 +733,7 @@ function htmlCellText(
       all.flatMap((b): RichBlock[] => {
         if (!isImageBlock(b)) return [b];
         if (seen) seen.pictures++;
-        return pictureAsLink(b, read[Number(b.assetId)], state.pages);
+        return pictureAsLink(b, read[Number(b.assetId)], state.pages, pictureLinks);
       })
     );
   } catch (e) {
@@ -744,7 +746,7 @@ function htmlCellText(
   for (const b of blocks)
     for (const run of spanRuns(b))
       for (const sp of run)
-        if (sp.link && (addresses += linkToTarget(sp.link, state.pages).length) > MAX_CELL_LINK_CHARS)
+        if (sp.link && !pictureLinks.made.has(sp.link) && (addresses += linkToTarget(sp.link, state.pages).length) > MAX_CELL_LINK_CHARS)
           return refuse(
             `its links’ addresses add up to more than ${MAX_CELL_LINK_CHARS.toLocaleString('en')} characters, the most one cell’s links can have: shorten or remove some`
           );
@@ -757,6 +759,12 @@ interface CellNotes {
   pictures: number;
 }
 
+/** The links a cell's pictures are given, and their addresses' characters, which stop at MAX_CELL_LINK_CHARS. */
+interface PictureLinks {
+  made: Set<LinkValue>;
+  chars: number;
+}
+
 /** The words a picture's link has when it has neither a description nor a caption. */
 const PICTURE_WORDS = 'Picture';
 
@@ -764,17 +772,24 @@ const PICTURE_WORDS = 'Picture';
  * A picture in an HTML cell as a field's formatted text can keep it (#6272), where it was among the paragraphs: its
  * description (else its caption, else "Picture") linked to the picture, and its caption under it. Only a whole web
  * address is linked, the one a lazy-loading script puts in place first: an address on the old site's own (`/images/…`)
- * means nothing on this one, and data in the page is no address, so such a picture keeps its words alone.
+ * means nothing on this one, and data in the page is no address, so such a picture keeps its words alone, as does one
+ * past the limit of its cell's pictures' links, kept apart from the text's own so a picture never stops the import.
  */
-function pictureAsLink(b: RichImageBlock, img: HtmlImage | undefined, pages: ProjectState['pages']): RichBlock[] {
+function pictureAsLink(b: RichImageBlock, img: HtmlImage | undefined, pages: ProjectState['pages'], links: PictureLinks): RichBlock[] {
   const line = (v: string | undefined) => (v ?? '').replace(/\s+/g, ' ').trim();
   const alt = line(b.alt);
   const caption = line(b.caption);
   const words = alt || caption || PICTURE_WORDS;
+  // The first address that still fits the cell's pictures' limit: past it, a picture keeps its words alone.
   const to = [img?.lazy, img?.src]
     .map((a) => a?.trim() ?? '')
-    .map((a) => (/^https?:\/\//i.test(a) && URL.canParse(a) ? linkFromTarget(a, pages, false, []) : null))
+    .filter((a) => /^https?:\/\//i.test(a) && URL.canParse(a) && links.chars + a.length <= MAX_CELL_LINK_CHARS)
+    .map((a) => linkFromTarget(a, pages, false, []))
     .find((l) => !!l);
+  if (to) {
+    links.made.add(to);
+    links.chars += linkToTarget(to, pages).length;
+  }
   const out: RichBlock[] = [{ type: 'p', spans: [{ text: words, ...(to ? { link: to } : {}) }] }];
   if (caption && caption !== words) out.push({ type: 'p', spans: [{ text: caption }] });
   return out;

@@ -313,7 +313,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
       const linked = planned.pictureLinks.reduce((n, l) => n + l.pictures, 0);
       toast(
         done
-          ? `${done} in ${name}.${linked ? ` ${counted(linked, 'picture in formatted text is', 'pictures in formatted text are')} kept as ${linked === 1 ? 'its description and caption, linked to it' : 'their descriptions and captions, linked to them'} where ${linked === 1 ? 'it has' : 'they have'} a web address.` : ''}`
+          ? `${done} in ${name}.${linked ? ` ${counted(linked, 'picture in formatted text is', 'pictures in formatted text are')} kept as text, linked to ${linked === 1 ? 'the picture where it has' : 'each picture where it has'} a web address.` : ''}`
           : `Nothing changed in ${name}: its ${nouns} already show those pictures.`,
         'info',
         r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
@@ -387,7 +387,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
     if (more) named.push(counted(more, 'more cell', 'more cells'));
     const which = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : (named[0] ?? '');
     const pictures = cells.reduce((n, c) => n + c.pictures, 0);
-    return `${which}: a formatted text field holds no pictures, so ${pictures === 1 ? 'the picture is' : 'each picture is'} kept as its description and caption, linked to the picture where it has a web address`;
+    return `${which}: a formatted text field holds no pictures, so ${pictures === 1 ? 'the picture is' : 'each picture is'} kept as its description and caption where it has them, linked to the picture where it has a web address`;
   })();
   // The records whose status is neither published nor draft (#5641), each a draft: the first few by name with their
   // status, the rest counted.

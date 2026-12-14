@@ -624,14 +624,14 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await expect
       .poll(() => dialog.getByTestId('record-import-picture-links').textContent())
       .toBe(
-        'Row 2 in Artist bio and row 3 in Artist bio: a formatted text field holds no pictures, so each picture is kept as its description and caption, linked to the picture where it has a web address'
+        'Row 2 in Artist bio and row 3 in Artist bio: a formatted text field holds no pictures, so each picture is kept as its description and caption where it has them, linked to the picture where it has a web address'
       );
     await dialog.getByTestId('record-import-confirm').click();
     await dialog.waitFor({ state: 'detached' });
     await expect
       .poll(() => so('toasts'))
       .toContain(
-        'Imported 2 courses as drafts in Courses. 2 pictures in formatted text are kept as their descriptions and captions, linked to them where they have a web address.'
+        'Imported 2 courses as drafts in Courses. 2 pictures in formatted text are kept as text, linked to each picture where it has a web address.'
       );
   });
 });
