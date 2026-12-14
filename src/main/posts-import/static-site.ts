@@ -57,6 +57,8 @@ const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_SITE_FILES = 200;
 /** The most files a line of the review names. */
 const NAMED = 5;
+/** The most linked files the import doesn't convert that are each given a line of the review. */
+const MAX_UNKEPT = 50;
 /** Fonts and pictures a stylesheet uses, by their names' endings: the kinds Assets takes. */
 const FONT = /\.(?:woff2?|ttf|otf)$/i;
 const CSS_PICTURE = /\.(?:jpe?g|png|webp|gif|avif|svg)$/i;
@@ -65,6 +67,24 @@ const CSS_PICTURE = /\.(?:jpe?g|png|webp|gif|avif|svg)$/i;
 function named(files: readonly string[]): string {
   const shown = files.slice(0, NAMED).join(', ');
   return files.length > NAMED ? `${shown} and ${(files.length - NAMED).toLocaleString('en')} more` : shown;
+}
+
+/**
+ * The file of `files` an address names: the one spelled so, else the only one that differs from it in capitals or in how
+ * its accents are written, as a computer may list a name otherwise than a page writes it.
+ */
+function fileFinder(files: readonly string[]): (address: string) => string | undefined {
+  const fold = (rel: string) => rel.normalize('NFC').toLowerCase();
+  const exact = new Set(files);
+  const folded = new Map<string, string | null>();
+  for (const f of files) folded.set(fold(f), folded.has(fold(f)) ? null : f);
+  return (address) => (exact.has(address) ? address : (folded.get(fold(address)) ?? undefined));
+}
+
+/** Why a link to a file of the site that is none the import brings for a link isn't kept. */
+function noDownload(file: string): string {
+  const ext = pathExtension(file);
+  return `the import makes no download from ${ext ? `a .${ext} file` : 'a file without an extension'}`;
 }
 
 /** A megabyte, as file sizes are said. */
@@ -709,6 +729,10 @@ export async function readStaticSite(
   const stylesheetRefsOf = new Map<string, Set<string>>();
   const scripts = new Set<string>();
   const brokenLinks = new Set<string>();
+  // The folder's files that aren't pages; and those a page links that the import doesn't convert (#5979), each with the
+  // pages linking it: they are there, so never said to be missing.
+  const fileAt = fileFinder(found.others);
+  const unkept = new Map<string, Set<string>>();
   let total = 0;
 
   /** The page an address leads to from folder `dir`, by its key, or undefined when the folder has none there. */
@@ -810,6 +834,12 @@ export async function readStaticSite(
       // One of the project's own pages, at that address (an import into a project that has it).
       const own = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
       if (own) return own;
+      const file = segs && !path.endsWith('/') ? fileAt(segs.join('/')) : undefined;
+      if (file) {
+        if (!unkept.has(file)) unkept.set(file, new Set());
+        unkept.get(file)!.add(f.rel);
+        return lost(t, `the file is in ${here}, but ${noDownload(file)}.`);
+      }
       brokenLinks.add(t);
       if (!segs) return lost(t, `it leads outside ${lookup.place}.`);
       const ext = pathExtension(path);
@@ -880,11 +910,20 @@ export async function readStaticSite(
     skipped.push(
       `${plural(brokenLinks.size, 'link leads', 'links lead')} to a page or file ${here} doesn’t have, or outside it (${named([...brokenLinks])}): ${brokenLinks.size === 1 ? 'its words are' : 'their words are'} kept without the link.`
     );
+  for (const [file, by] of [...unkept].slice(0, MAX_UNKEPT))
+    skipped.push(
+      `${file} is in ${here}, but the ${by.size === 1 ? 'link to it' : 'links to it'} on ${named([...by])} ${by.size === 1 ? 'was' : 'were'} not kept: ${noDownload(file)}.`
+    );
+  if (unkept.size > MAX_UNKEPT)
+    skipped.push(
+      `${plural(unkept.size - MAX_UNKEPT, 'more linked file is', 'more linked files are')} in ${here} too, and the links to them were not kept.`
+    );
   // What no page shows or links to, and no stylesheet uses, stays in the folder: named, so nothing is lost unseen.
   const used = new Set<string>([
     ...media.items.flatMap((m) => (m.path ? [posix.normalize(relativeTo(root, m.path))] : [])),
     ...siteFiles.used,
-    ...scripts
+    ...scripts,
+    ...unkept.keys()
   ]);
   const unused = found.others.filter((o) => !used.has(o));
   if (unused.length)

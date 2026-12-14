@@ -241,6 +241,36 @@ describe('reading a plain static website (#4562)', () => {
     expect(lines).toMatch(/^404\.htm: .* worded in Site settings › Not-found page\.$/m);
   });
 
+  it('says once that a linked file in the folder was not converted, with its pages, apart from what is missing (#5979)', async () => {
+    const root = mkdtempSync(join(scratch, 'download-'));
+    write(root, 'index.html', '<h1>Studio</h1><p><a href="classes/">Classes</a></p>');
+    write(
+      root,
+      'classes/index.html',
+      '<h1>Classes</h1><p><a download href="../media/glazes.jpg">colour card</a>, <a href="../media/Glazes.JPG">again</a> and <a href="../media/gone.jpg">old card</a>.</p><p>The <a href="../media/Caf%C3%A9.jpg">café card</a> and <a href="../media/talk.mp3">talk</a>.</p>'
+    );
+    write(root, 'media/glazes.jpg', JPEG);
+    // Listed with its accent apart, as some computers keep a name.
+    write(root, 'media/Cafe\u0301.jpg', JPEG);
+    write(root, 'media/talk.mp3', 'ID3');
+    const source = await readStaticSite(root, {});
+    const skipped = source.skipped.join('\n');
+    expect(source.skipped.filter((s) => s.includes('glazes.jpg'))).toEqual([
+      'media/glazes.jpg is in the folder, but the link to it on classes/index.html was not kept: the import makes no download from a .jpg file.'
+    ]);
+    expect(skipped).toContain('1 link leads to a page or file the folder doesn’t have, or outside it (../media/gone.jpg)');
+    expect(skipped).not.toContain('no page shows or links to');
+    expect(skipped).toContain(
+      'media/Cafe\u0301.jpg is in the folder, but the link to it on classes/index.html was not kept: the import makes no download from a .jpg file.'
+    );
+    // Its words are plain text; a kind the library takes still comes, and its link with it.
+    expect(words(source.pages![1].body).join(' ')).toContain('colour card');
+    expect(linksOf(source.pages![1].body)).toEqual([['talk', { type: 'document', target: expect.any(String) }]]);
+    expect(source.pages![1].notes).toContain(
+      'The link “../media/glazes.jpg” was left as plain words: the file is in the folder, but the import makes no download from a .jpg file.'
+    );
+  });
+
   it('leaves a Webflow code export’s collection templates out, saying so, and keeps any other site’s page of that name (#5634)', async () => {
     const wf = (body: string, title = 'Hillside Notes') =>
       `<!DOCTYPE html><!--  This site was created in Webflow. https://webflow.com  --><html data-wf-page="6b1d" data-wf-site="6b1c" lang="en"><head><meta charset="utf-8"><title>${title}</title><meta content="Webflow" name="generator"></head><body>${body}<script src="/js/webflow.js"></script></body></html>`;
