@@ -87,6 +87,13 @@ export const isSavedStyleId = (id: unknown): id is string => typeof id === 'stri
 /** The longest name a saved style is given. */
 export const SAVED_STYLE_NAME_MAX = 60;
 
+/** A name as the library keeps it (runs of spaces as one, trimmed, at most SAVED_STYLE_NAME_MAX long), or null when there is none. */
+export function savedStyleName(name: unknown): string | null {
+  if (typeof name !== 'string') return null;
+  const n = name.replace(/\s+/g, ' ').trim();
+  return n ? n.slice(0, SAVED_STYLE_NAME_MAX).trim() : null;
+}
+
 /** A style's ID as a theme can write one (main/packs/manifest-schema.ts): dotted lowercase names. */
 const TOKEN_ID = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/;
 const MAX_OVERRIDES = 400;

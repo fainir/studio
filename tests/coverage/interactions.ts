@@ -2720,9 +2720,9 @@ export const INTERACTIONS: Interaction[] = [
     area: 'styles',
     intent: 'Save this site’s styles to my library and apply them to another site',
     start: 'Two projects, Site styles open',
-    routes: ['command:styles'],
+    routes: ['command:styles', 'item:PersonalStyles:Rename…', 'item:PersonalStyles:Remove…'],
     outcome:
-      'Site styles saved in one project are listed in another’s Saved styles, reviewed against that site before anything changes (a style whose name the site already uses comes in beside it), applied as one change and taken back whole by one Undo; a saved style can be renamed or removed from the library',
+      'Site styles saved in one project are listed in another’s Saved styles, reviewed against that site before anything changes (a style whose name the site already uses comes in beside it), applied as one change and taken back whole by one Undo; each saved design is pictured in its own colors and fonts beside the chosen one’s review, and its menu renames it in place or removes it after asking (#5947)',
     scenario: 'Blank starter · none',
     proof: [
       {

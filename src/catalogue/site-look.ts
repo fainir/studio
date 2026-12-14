@@ -39,10 +39,29 @@ export function siteLookVars(tokens: Tokens, variation?: Pick<StyleVariation, 't
  * most often tells two styles on the same pale ground apart. A theme that sets no accent shows the other three.
  */
 export function variationSwatches(tokens: Tokens, variation?: Pick<StyleVariation, 'tokens'>): string[] {
-  const read = (id: string) => {
-    return resolve(tokens, variation, id);
+  const c = variationColors(tokens, variation);
+  return [c.background, c.text, c.brand, c.accent].filter((v): v is string => !!v);
+}
+
+/** The colours a style paints with, each by its role, and absent when neither the theme nor the variation sets it. */
+export interface StyleColors {
+  background?: string;
+  text?: string;
+  brand?: string;
+  accent?: string;
+  onBrand?: string;
+}
+
+/** A style's colours by role, for a picture of it that must not put one role's colour in another's place. */
+export function variationColors(tokens: Tokens, variation?: Pick<StyleVariation, 'tokens'>): StyleColors {
+  const read = (id: string) => resolve(tokens, variation, id);
+  return {
+    background: read('color.background'),
+    text: read('color.text'),
+    brand: read('color.brand'),
+    accent: read('color.accent'),
+    onBrand: read('color.on-brand')
   };
-  return [read('color.background'), read('color.text'), read('color.brand'), read('color.accent')].filter((c): c is string => !!c);
 }
 
 /** A font a style sets some of its text in: what for, the font's name as a person reads it, and its CSS stack. */

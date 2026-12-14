@@ -15,7 +15,7 @@ import {
   isColorScheme,
   isSavedStyleId,
   readSavedStyle,
-  SAVED_STYLE_NAME_MAX,
+  savedStyleName,
   type PresetStyles,
   type SavedColorScheme,
   type SavedSiteStyle,
@@ -76,12 +76,8 @@ export async function listSavedStyles(root: string, limit = MAX_LISTED): Promise
   );
 }
 
-/** A name as the library keeps it, or null when there is none. */
-export function savedStyleName(name: unknown): string | null {
-  if (typeof name !== 'string') return null;
-  const n = name.replace(/\s+/g, ' ').trim();
-  return n ? n.slice(0, SAVED_STYLE_NAME_MAX).trim() : null;
-}
+/** A name as the library keeps it, or null when there is none (shared, so the Saved styles dialog matches names alike). */
+export { savedStyleName };
 
 async function write(root: string, style: SavedStyle): Promise<void> {
   const text = `${JSON.stringify(style, null, 2)}\n`;

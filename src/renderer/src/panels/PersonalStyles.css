@@ -17,6 +17,7 @@
   .ps-hint {
     margin: 0;
     unicode-bidi: plaintext;
+    margin: 0;
     font-size: 12px;
     line-height: 1.4;
     color: var(--text-2);
@@ -50,9 +51,49 @@
     font-weight: 600;
     color: var(--text-2);
   }
+
+  /* ---- The library's dialog (#5947) ----
+     The body holds still and its two panes scroll on their own: the list of designs, and the chosen one beside it with
+     its review. Saving the site's design is a band above both. */
+  .modal-body:has(> .ps[data-testid='saved-styles'] > .ps-split) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: 0;
+  }
+  .ps[data-testid='saved-styles'] {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    gap: 14px;
+  }
+
+  /* Saving: the site's own look beside the name it is saved as. A band of its own, quieter than the library. */
   .ps-save {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+  }
+  .ps-save > .psl-thumb {
+    margin-top: 2px;
+  }
+  .ps-save-main {
     display: grid;
+    flex: 1;
+    min-width: 0;
     gap: 6px;
+  }
+  .ps-save-main > label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
   }
   .ps-save-row {
     display: flex;
@@ -62,7 +103,109 @@
     flex: 1;
     min-width: 0;
   }
-  .ps-items,
+
+  /* Browsing: the list of designs and the chosen one, side by side, at one height that holds as the choice changes. */
+  .ps-split {
+    display: grid;
+    grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+    flex: 1 1 520px;
+    min-height: 240px;
+    border-top: 1px solid var(--border);
+    margin-inline: -18px;
+  }
+  .ps-library,
+  .ps-detail {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px 18px 18px;
+  }
+  .ps-library {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border-inline-end: 1px solid var(--border);
+    padding-inline-end: 12px;
+    /* Keeps a focused card and its ring clear of the sticky heading above and the pane's edge below as it scrolls in. */
+    scroll-padding-block: 44px 12px;
+  }
+  .ps-library-head > h3,
+  .ps-empty > h3 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  /* The library's heading takes focus only when a removal leaves no card to go to: from the keyboard, it shows it. */
+  .ps-library-head > h3:focus:not(:focus-visible),
+  .ps-empty > h3:focus:not(:focus-visible) {
+    outline: none;
+  }
+  .ps-library-head > h3:focus-visible,
+  .ps-empty > h3:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: var(--r-sm);
+  }
+  /* The count stays in view above a long library as it scrolls. */
+  .ps-library-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: 12px;
+    position: sticky;
+    /* Chromium holds a sticky box inside the scroller's padding: -12px lets it sit flush with the pane's top. */
+    top: -12px;
+    z-index: 1;
+    margin-block: -12px -4px;
+    padding-block: 12px 4px;
+    margin-inline: -4px;
+    padding-inline: 4px;
+    background: var(--panel);
+  }
+  /* The review pane scrolls on its own and takes Tab: its focus ring sits inside it, clear of the divider. */
+  .ps-detail:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  /* The arrow keys, said while the keyboard is in the list: no space is made for it, so nothing moves as it shows. */
+  .ps-keys {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 11px;
+    color: var(--text-3);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    visibility: hidden;
+  }
+  .ps-library:has(.psl-pick:focus-visible) .ps-keys {
+    visibility: visible;
+  }
+  .ps-count {
+    font-weight: 500;
+    color: var(--text-3);
+  }
+
+  /* The designs by the project each was saved from, under a quiet heading that says it once. */
+  .psl-groups {
+    display: grid;
+    gap: 14px;
+  }
+  .psl-group {
+    display: grid;
+    gap: 6px;
+  }
+  .ps .psl-from {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  /* The review's own lists (PlanReview), as the import review has them. */
   .ps-list {
     display: grid;
     gap: 4px;
@@ -70,55 +213,305 @@
     padding: 0;
     list-style: none;
   }
-  .ps-item {
-    display: flex;
+  /* A design's card: its picture, its name, its fonts and when it was saved, and its menu. */
+  .psl-list {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 2px;
+    list-style: none;
+  }
+  .psl-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
-    padding: 4px;
     border-radius: var(--r-md);
     background: var(--raised);
+    box-shadow: var(--card-ring);
   }
-  .ps-item:has(.ps-pick:hover) {
-    background: var(--hover);
+  .psl-card:has(.psl-pick:hover) {
+    box-shadow: var(--card-ring-hover);
   }
-  .ps-item.ps-chosen {
+  /* The chosen design is marked as a chosen Style variation is: an accent ring and a check on its picture. */
+  .psl-card.is-chosen,
+  .psl-card.is-chosen:has(.psl-pick:hover) {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
     background: var(--accent-soft);
-    box-shadow: inset 0 0 0 2px var(--accent);
   }
-  .ps-item .ps-pick {
-    display: grid;
-    flex: 1;
+  .psl-pick {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     min-width: 0;
-    gap: 2px;
-    padding: 4px 6px;
+    padding: 6px;
     border: 0;
-    border-radius: var(--r-sm);
+    border-radius: var(--r-md);
     background: none;
     color: var(--text);
     text-align: start;
     cursor: pointer;
   }
-  .ps-item-name {
+  /* Focus rings the whole card, outside the chosen ring, so focus and choice never read as one mark. */
+  .psl-pick:focus-visible {
+    outline: none;
+  }
+  .psl-card:has(> .psl-pick:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .psl-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .psl-name {
     font-weight: 600;
+    line-height: 1.3;
     overflow-wrap: anywhere;
   }
-  .ps-item-facts {
+  .psl-fonts {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .psl-facts {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .psl-menu {
+    margin-inline-end: 6px;
+  }
+
+  /* A design pictured small: "Aa" in its headings' font and its ink, on its ground, with its brand and accent. */
+  .psl-thumb {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    width: 64px;
+    height: 48px;
+    padding: 5px 6px;
+    box-sizing: border-box;
+    border-radius: var(--r-sm);
+    background: var(--sheet-bg, var(--panel-2));
+    color: var(--sheet-ink, var(--text));
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
+  }
+  .psl-thumb-aa {
+    font-size: 21px;
+    line-height: 1;
+    letter-spacing: -0.01em;
+  }
+  .psl-thumb-chips {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-inline-start: auto;
+  }
+  .psl-thumb-chips > i {
+    display: block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sheet-ink, var(--text)) 22%, transparent);
+  }
+  .psl-chip-ink {
+    background: var(--sheet-ink);
+  }
+  .psl-chip-brand {
+    background: var(--sheet-brand);
+  }
+  .psl-chip-accent {
+    background: var(--sheet-accent);
+  }
+  /* A color scheme's picture is its four colors: its ground, with its ink, brand and accent side by side across it. */
+  .psl-thumb.is-scheme {
+    justify-content: center;
+  }
+  .psl-thumb.is-scheme .psl-thumb-chips {
+    flex-direction: row;
+    gap: 4px;
+    margin: 0;
+  }
+  .psl-thumb.is-scheme .psl-thumb-chips > i {
+    width: 14px;
+    height: 14px;
+  }
+  /* Inside the picture's empty top corner, as the Style variations tiles carry theirs, clear of the card's ring. */
+  .psl-mark {
+    position: absolute;
+    top: 4px;
+    inset-inline-start: 4px;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    box-shadow: 0 0 0 1.5px var(--raised);
+  }
+  .psl-mark svg {
+    width: 11px;
+    height: 11px;
+    stroke-width: 3;
+  }
+
+  /* Renaming in place, and asking before removing: on the card, which keeps its place in the list. */
+  .psl-rename {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 6px;
+  }
+  .psl-rename-field {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 6px;
+  }
+  .psl-rename .input {
+    width: 100%;
+    min-width: 0;
+  }
+  .psl-rename-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .psl-confirm {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-block: 0 6px;
+    padding-inline: 80px 6px;
+  }
+  .psl-confirm-q {
+    flex: 1 1 100%;
+    font-size: 12px;
+    color: var(--text);
+  }
+
+  /* The chosen design: its sheet, where it came from, its fonts, then what applying it changes here. */
+  .psd {
+    display: grid;
+    gap: 10px;
+  }
+  .psd-sheet {
+    display: grid;
+    gap: 6px;
+    padding: 18px 20px 16px;
+    border-radius: var(--r-md);
+    background: var(--sheet-bg, var(--panel-2));
+    color: var(--sheet-ink, var(--text));
+    box-shadow: inset 0 0 0 1px var(--swatch-edge);
+  }
+  .ps .psd-heading {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    color: inherit;
+    overflow-wrap: anywhere;
+  }
+  .psd-text {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .psd-sample {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .psd-button {
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: var(--sheet-brand, var(--accent-fill));
+    color: var(--sheet-on-brand, var(--on-accent));
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .psd-accent {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--sheet-accent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sheet-ink, var(--text)) 22%, transparent);
+  }
+  .psd-target {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--text);
+  }
+  /* Where it came from and its fonts, read as one caption under the picture, apart from what follows. */
+  .psd-meta {
+    display: grid;
+    gap: 2px;
+    margin-block-end: 4px;
+  }
+  .psd-facts,
+  .psd-fonts {
+    margin: 0;
     font-size: 12px;
     color: var(--text-2);
   }
-  .ps-actions {
-    display: flex;
-    flex-shrink: 0;
-    gap: 4px;
-  }
-  .ps-rename {
-    display: flex;
-    flex: 1;
+  .psd-none {
+    display: grid;
+    justify-items: center;
+    align-content: center;
     gap: 6px;
+    height: 100%;
+    min-height: 200px;
+    padding: 0 24px;
+    text-align: center;
+    color: var(--text-2);
   }
-  .ps-rename .input {
-    flex: 1;
-    min-width: 0;
+  .psd-none > svg {
+    width: 22px;
+    height: 22px;
+    color: var(--text-3);
+  }
+  .psd-none > p {
+    margin: 0;
+    max-width: 34ch;
+  }
+  .psd-none-sub {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  .ps-empty {
+    display: grid;
+    gap: 4px;
+    padding: 8px 0 16px;
+  }
+  .ps-empty > p {
+    margin: 0;
+    color: var(--text-2);
+  }
+  /* A narrow window: the chosen design and its review go under the list. */
+  @container (max-width: 600px) {
+    .ps-split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ps-library {
+      border-inline-end: 0;
+      border-block-end: 1px solid var(--border);
+    }
+  }
+  /* In dark --panel-2 is a step above the dialog, so the band would lift toward the cards; it recedes, as the
+     footer does there. */
+  :where(:root[data-appearance='dark']) .ps-save {
+    background: color-mix(in srgb, var(--panel) 55%, var(--bg));
   }
   /* The file read, and a companion dark file: a name in mono, then what came of it. */
   .ps-files {
@@ -345,10 +738,19 @@
     font-size: 13px;
     color: var(--text-2);
   }
+  .ps-note:has(> .btn) {
+    flex-wrap: wrap;
+    align-items: center;
+  }
   .ps-note svg {
     flex-shrink: 0;
     width: 14px;
     height: 14px;
     margin-top: 2px;
+  }
+  /* A long design's name on Apply is cut short with an ellipsis (its .label), so the footer keeps Close beside it. */
+  .modal-foot > [data-saved-style-apply] {
+    min-width: 0;
+    max-width: 380px;
   }
 }
