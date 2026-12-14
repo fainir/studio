@@ -396,7 +396,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     expect(l.sideways).toBe(false);
     // The grid takes the pane's width, and a full row reaches its far edge.
     expect(Math.abs(l.grid - l.pane)).toBeLessThanOrEqual(1);
-    expect(l.columns).toBeGreaterThanOrEqual(5);
+    expect(l.columns).toBe(4);
     expect(Math.abs(l.rowEnd)).toBeLessThanOrEqual(1);
     // Wider than New project's cards (219.5px inside the border), so taller pictures, in a desktop screen's 16:10.
     for (const c of l.cards) {

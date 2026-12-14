@@ -586,7 +586,14 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
     expect(connected).toEqual({
       ok: true,
-      remote: { bindingId: expect.stringMatching(/^rb_[0-9a-f]{24}$/), url: h.url, branch: 'main', acknowledged: null, username: USER }
+      remote: {
+        bindingId: expect.stringMatching(/^rb_[0-9a-f]{24}$/),
+        url: h.url,
+        branch: 'main',
+        acknowledged: null,
+        username: USER,
+        scheduledRebuild: false
+      }
     });
     if (!connected.ok || !connected.remote) throw new Error('not connected');
     const { bindingId } = connected.remote;

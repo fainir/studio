@@ -79,7 +79,13 @@ async function visit(url, { javascript = true } = {}) {
           const finalUrl = w.webContents.getURL();
           const page = javascript
             ? await w.webContents.executeJavaScript(
-                `({ heading: document.querySelector('main h1')?.textContent.trim() ?? null, header: [...document.querySelectorAll('header a')].map((a) => [a.textContent.trim(), a.getAttribute('href')]), footer: [...document.querySelectorAll('footer a')].map((a) => [a.textContent.trim(), a.getAttribute('href')]) })`
+                // A plain HTML page keeps relative links. Check where the browser takes each visitor.
+                `(() => {
+                  const links = (area) => [...document.querySelectorAll(area + ' a')].map((a) => [
+                    a.textContent.trim(), a.origin === location.origin ? a.pathname + a.search + a.hash : a.href
+                  ]);
+                  return { heading: document.querySelector('main h1')?.textContent.trim() ?? null, header: links('header'), footer: links('footer') };
+                })()`
               )
             : null;
           return { finalUrl, ...page };

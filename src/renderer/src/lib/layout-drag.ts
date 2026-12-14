@@ -1331,8 +1331,22 @@ export function reachableClearOf(
   half: { hx: number; hy: number },
   view: HandleView,
   slide: { along: 'x' | 'y'; from: number; to: number } | null,
-  also: HandleView['covers']
+  also: HandleView['covers'],
+  kind?: HandleKind
 ): { x: number; y: number } | null {
+  // On a short edge the initial size grip can sit just past a corner. If a header covers it, the
+  // opposite corner has the same reach. Limiting the search to the box puts it over the padding grip.
+  if (kind === 'size' && slide) slide = { ...slide, from: slide.from - 2 * LONG_HALF, to: slide.to + 2 * LONG_HALF };
   const clearOfAll = also.length ? reachableAt(at, half, { ...view, covers: [...view.covers, ...also] }, slide) : null;
-  return clearOfAll ?? reachableAt(at, half, view, slide);
+  const placed = clearOfAll ?? reachableAt(at, half, view, slide);
+  if (placed || kind !== 'padding' || slide?.along !== 'x') return placed;
+  // At Fit a narrow padding band can be shorter than the press target. If its centre is still
+  // visible just below a sticky header, bring the rest of the target below the header as well.
+  for (const cover of view.covers) {
+    const below = cover.top + cover.height;
+    if (at.y < below || at.y >= below + half.hy) continue;
+    const clear = reachableAt({ x: at.x, y: below + half.hy }, half, { ...view, covers: [...view.covers, ...also] }, slide);
+    if (clear) return clear;
+  }
+  return null;
 }

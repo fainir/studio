@@ -296,12 +296,21 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     }
   });
 
-  it.each(['Council Ordinances', 'ordinances council', '/ordinances/'])(
+  // A collection's index page has the same name. Choose its content list explicitly.
+  async function chooseList() {
+    const list = rows().filter({ hasText: 'Council Ordinances' }).filter({ hasText: 'Manage entries' });
+    await list.waitFor();
+    for (let i = 0; i < (await options().count()) && (await list.getAttribute('aria-selected')) !== 'true'; i++)
+      await page.keyboard.press('ArrowDown');
+    expect(await list.getAttribute('aria-selected')).toBe('true');
+  }
+
+  it.each(['Council Ordinances', 'ordinances council'])(
     '"%s" opens the collection\'s list, letting go of the open entry',
     async (query) => {
       await type(query, { collectionId: 'people', entryId: 'en_ada1' });
       await expect.poll(() => first().textContent()).toContain('Council Ordinances');
-      expect(await first().textContent()).toContain('Collection');
+      await chooseList();
       const seen = await enter();
       expect(seen.contentCollection).toBe('ordinances');
       expect(seen.post).toBeNull();
@@ -309,6 +318,13 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
       expect(errors).toEqual([]);
     }
   );
+
+  it('offers the collection index first for its exact address', async () => {
+    await type('/ordinances/');
+    await expect.poll(() => first().textContent()).toContain('Go to Council Ordinances');
+    expect(await first().textContent()).toContain('/ordinances/');
+    expect(await options().count()).toBe(1);
+  });
 
   it('lists an entry that page words would crowd out', async () => {
     await type('cycling');
@@ -403,7 +419,7 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     expect(await enter()).toMatchObject(stayed);
     expect(await page.evaluate('window.__toasts()')).toEqual([expect.stringContaining('not saved yet')]);
     await type('Council Ordinances', ada);
-    await expect.poll(() => first().textContent()).toContain('Council Ordinances');
+    await chooseList();
     expect(await enter()).toMatchObject(stayed);
     expect(await page.evaluate('window.__toasts()')).toEqual([expect.stringContaining('not saved yet')]);
     // Text typed while a field saved, and refused, keeps the entry too.

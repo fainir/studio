@@ -42,7 +42,7 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
   "import { Fragment } from 'react';",
-  "flushSync(() => useStore.setState({ runtime: { state: 'ready', url: 'http://127.0.0.1:1' }, snapshot: { readOnly: window.__readOnly ? { reason: 'Open in another window.' } : undefined, dir: '/projects/site', state: { site: { name: 'Site', language: 'en', pageOrder: [], deployTarget: 'node' } }, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
+  "flushSync(() => useStore.setState({ runtime: { state: 'ready', url: 'http://127.0.0.1:1' }, snapshot: { readOnly: window.__readOnly ? { reason: 'Open in another window.' } : undefined, dir: '/projects/site', state: { themeLock: {}, site: { name: 'Site', language: 'en', pageOrder: [], deployTarget: 'node' } }, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h('aside', { className: 'dock', style: { width: window.__dock, height: 900 } }, h('div', { className: 'dock-panel' }, h('div', { className: 'panel-body ss' }, h(Section, { title: 'API endpoints' }, h(EndpointsPanel))))), h(ConfirmHost))));"
 ].join('\n');
 

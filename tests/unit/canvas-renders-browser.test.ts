@@ -28,6 +28,7 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
+  `import { markArrival } from ${src('renderer/src/lib/arrival')};`,
   `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
   `import { setOverlay, useStore, getOverlay, framedKey, framedRatio } from ${src('renderer/src/store')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
@@ -48,6 +49,7 @@ const ENTRY = [
   "  renders: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['canvas.renders'] ?? 0; },",
   // What a Layers row sets as the pointer rests on it.
   '  hover: (ref) => flushSync(() => setOverlay({ hover: ref })),',
+  '  insert: (ref) => { markArrival(ref); flushSync(() => useStore.setState({ selection: ref })); },',
   '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
   // The part whose picture a placement's Style → Part frames (#4219), and the shape the canvas has for it.
   '  frame: (ref) => flushSync(() => useStore.setState({ framedPart: ref })),',
@@ -163,7 +165,9 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
         : route.fulfill({
             contentType: 'text/html; charset=utf-8',
-            body: `<!doctype html><meta charset="utf-8"><body><div id="root" style="height: 900px; display: flex"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
+            // Give the unstyled scroll area the fixture's height. A shorter one changes whether the
+            // selection needs a Show button during the scroll, which legitimately resizes the toolbar.
+            body: `<!doctype html><meta charset="utf-8"><style>.canvas-scroll {height: 900px}</style><body><div id="root" style="height: 900px; display: flex"></div><script>${BRIDGE}</script><script src="/app.js"></script>`
           })
     );
     await page.goto(`${SITE}/`);
@@ -385,6 +389,19 @@ describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885
     const types = told.map((m) => m.type);
     expect(told.find((m) => m.type === 'chromeScale')?.payload.scale).toBe(0.55);
     expect(types.indexOf('chromeScale')).toBeLessThan(types.indexOf('scrollTo'));
+  });
+
+  it('still scrolls to a new insertion when the preview reloads before it mounts', async () => {
+    await rects({ viewport: { width: 900, height: 700, scrollY: 0 } });
+    await page.evaluate((r) => (globalThis as unknown as { so: { insert(r: unknown): void } }).so.insert(r), refs[1]);
+    const scrolls = async () => (await got()).filter((m) => m.type === 'scrollTo').map((m) => m.payload.desc);
+    await expect.poll(scrolls).toHaveLength(1);
+    const [target] = await scrolls();
+    await frame.evaluate('window.old = true; location.reload()');
+    await frame.waitForFunction("!window.old && typeof window.send === 'function'");
+    await send('ready', { path: state.pages[state.site.homePageId].route, title: 'Home', navType: 'reload' });
+    await expect.poll(scrolls).toEqual([target]);
+    expect((await got()).some((m) => m.type === 'restoreScroll')).toBe(false);
   });
 
   it('takes a page loaded again back to where the author had it, not to the selection, and starts another page at its top (#4511)', async () => {

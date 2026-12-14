@@ -275,10 +275,10 @@ describe.skipIf(!browserInstalled)('editing a heading on the canvas under a stic
   });
 
   for (const [name, motion] of [
-    ['', 'no-preference'],
-    [', one the site’s own CSS animates under reduced motion', 'reduce']
+    ['stops a scroll the editor asked for where a press finds it', 'no-preference'],
+    ['reaches the selection immediately under reduced motion even when the site uses smooth scrolling', 'reduce']
   ] as const) {
-    it(`stops a scroll the editor asked for where a press finds it${name}`, async () => {
+    it(name, async () => {
       await page.emulateMedia({ reducedMotion: motion });
       await frame.evaluate(`document.documentElement.style.scrollBehavior = 'smooth'`);
       await page.evaluate(`window.post('track', { selected: { ctx: 'page:p', node: 'hero', items: '' }, hovered: null })`);
@@ -294,8 +294,8 @@ describe.skipIf(!browserInstalled)('editing a heading on the canvas under a stic
       const at = await frame.evaluate<number>(`scrollY`);
       await page.waitForTimeout(SCROLLED_MS);
       expect(await frame.evaluate<number>(`scrollY`)).toBe(at);
-      // Stopped on its way, long before the hero it was headed for.
-      expect(at).toBeGreaterThan(1000);
+      if (motion === 'reduce') expect(at).toBe(0);
+      else expect(at).toBeGreaterThan(1000); // Interrupted well before the hero.
     });
   }
 

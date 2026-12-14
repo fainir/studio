@@ -42,6 +42,8 @@ async function served(starter: string, variation?: string, name = 'Harbour Lane'
   sessions.push(session);
   const files = generateProject(session.state, { instrument: true });
   expect(starterHomeFile(session.state, files)).toBe('src/routes/+page.svelte');
+  const custom = new Map(files).set('src/routes/+page.js', 'export const load = () => ({ name: "Custom" });');
+  expect(starterHomeFile(session.state, custom)).toBeNull();
   const server = await serveStarterPage({ dir, files, route: '/' });
   servers.push(server);
   return { server, session };

@@ -56,7 +56,7 @@ const BRIDGE = `
     },
     fontLibraryPreview: async () => ({ ok: false, message: 'offline' })
   };
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? new Proxy(project, { get: (t, k) => (k in t ? t[k] : any('project.' + String(k))) }) : any(String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'app' ? { savedFonts: async () => [] } : key === 'project' ? new Proxy(project, { get: (t, k) => (k in t ? t[k] : any('project.' + String(k))) }) : any(String(key))) });
   // Escape the editor itself would read, as leaving the selection.
   window.escapes = 0;
   window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.escapes++; });

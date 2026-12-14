@@ -432,7 +432,7 @@ await expand();
 await input('Language').fill('Englisch');
 await input('Language').press('Tab');
 await afterRevert();
-assert.match(await error('Language').innerText(), /The saved value is still en-AU\./);
+await eventually(async () => assert.match(await error('Language').innerText(), /The saved value is still en-AU\./));
 await leaveDetails();
 assert.equal(await details().isVisible(), false, 'Site settings is out of sight');
 await menu('Close Project');

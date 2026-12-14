@@ -68,7 +68,7 @@ import {
 } from '../../lib/scroll-memory';
 import { inlineLinkProblem } from '../../lib/link-problems';
 import type { RevealTarget } from '../../lib/reveal';
-import { arrivalShown, takeArrival } from '../../lib/arrival';
+import { arrivalShown, pendingArrival, takeArrival } from '../../lib/arrival';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../../lib/open-external';
 import { openEditorDestination } from '../../lib/open-destination';
@@ -751,7 +751,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
                   workspace,
                   path,
                   navType: p.navType,
-                  shown: showAsked(),
+                  shown: showAsked() || pendingArrival(s.selection),
                   selection: s.selection ? refKey(s.selection) : null,
                   now: Date.now()
                 })
@@ -1650,7 +1650,8 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       }
       pagePick();
       const width = VIEWPORT_PRESETS[made.size];
-      previewSize(made.size);
+      // The pick below reveals its own target. Don't also scroll to the previous selection.
+      previewSize(made.size, { revealSelection: false });
       // Shown here, also when it is selected already and has scrolled out of view (as a Layers row shows its layer).
       const show = (ref: ElementRef | null, also: Parameters<typeof setState>[0] = {}) =>
         setState({ ...also, selection: ref, ...(ref ? { showSelection: getState().showSelection + 1 } : {}) });

@@ -159,7 +159,19 @@ try {
   const fr = dup.results[0].pageId;
   // Without the shared header and footer: the language must follow it all the same.
   await apply(
-    [{ type: 'page.update', pageId: fr, route: '/fr/a-propos/', seoTitle: 'À propos du studio', showHeader: false, showFooter: false }],
+    [
+      // Exercise SvelteKit navigation on both routes, even when the automatic choice would be plain HTML.
+      { type: 'page.update', pageId: about, preferStaticHtml: false },
+      {
+        type: 'page.update',
+        pageId: fr,
+        preferStaticHtml: false,
+        route: '/fr/a-propos/',
+        seoTitle: 'À propos du studio',
+        showHeader: false,
+        showFooter: false
+      }
+    ],
     'French address and title'
   );
   await pageSettings('À propos');

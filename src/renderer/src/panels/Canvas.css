@@ -26,7 +26,6 @@
     scrollbar-width: thin;
   }
   .frame-wrap {
-    position: relative;
     flex: none;
   }
   /* The project's first page on its way (Canvas `outlined`): the outline or the picture standing in takes no clicks. */

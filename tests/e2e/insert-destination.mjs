@@ -272,9 +272,12 @@ for (const [where, locator, fy, index, label] of [
   const undone = await undo();
   assert.equal(undone.ok, true);
   await eventually(async () => assert.deepEqual((await home()).rootIds, roots, `one Undo takes it away (${where})`));
-  await eventually(async () =>
-    assert.equal(await frame.locator(`[data-so-node="${insertedId}"]`).count(), 0, `the preview has also taken Gallery away (${where})`)
-  );
+  // Undo can switch the route back to plain HTML and reload the frame. A blank or
+  // server-rendered document has no Gallery either, but cannot answer the next drag.
+  await eventually(async () => {
+    assert.equal(await frame.locator(`[data-so-node="${insertedId}"]`).count(), 0, `the preview has also taken Gallery away (${where})`);
+    assert.ok(await firstBox.evaluate((el) => el.ownerDocument.documentElement.hasAttribute('data-so-editing')), 'the page takes edits');
+  });
 }
 
 step('a Paragraph drags between two cards in the grid');

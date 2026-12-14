@@ -2643,7 +2643,7 @@ export function scopeAtWidth(scope: StyleScope, width: number): StyleScope {
  * #5384), which it styles alone as Phone and Tablet do theirs. A container width being edited stays: it applies at every
  * screen size.
  */
-export function previewSize(size: ViewportPreset) {
+export function previewSize(size: ViewportPreset, { revealSelection = true } = {}) {
   const was = getState().viewport;
   setViewport(VIEWPORT_PRESETS[size]);
   const s = getState();
@@ -2651,7 +2651,7 @@ export function previewSize(size: ViewportPreset) {
   // is shown again as a Show asks (from its top under the site's header when it is too tall to show whole), once the
   // page has settled at the new width; one still comfortably in view stays put, and the author's own scrolling ends
   // it, as it ends any Show. Preview is the visitor's page, scrolled only by the author.
-  if (s.mode === 'edit' && s.selection && s.viewport !== was) setState({ showSelection: s.showSelection + 1 });
+  if (revealSelection && s.mode === 'edit' && s.selection && s.viewport !== was) setState({ showSelection: s.showSelection + 1 });
   // In Preview too: the order of Preview, a size and Edit never decides what is styled.
   if (isContainerScope(s.styleScope)) return;
   const shown = scopeForWidth(VIEWPORT_PRESETS[size]);

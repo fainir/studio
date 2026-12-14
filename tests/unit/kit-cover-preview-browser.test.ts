@@ -430,7 +430,7 @@ describe.skipIf(!browserInstalled)('a site kit pictured by its covers (#4990)', 
     expect(await page.locator('#installed img').getAttribute('alt')).toBe('');
     const night = foundation.styleVariations!.find((v) => v.id === 'night')!;
     expect(await page.locator('#installed .kit-variation-name').innerText()).toBe(night.name);
-    expect(await page.locator('#installed .kit-swatches i').count()).toBe(3);
+    expect(await page.locator('#installed .kit-swatches i').count()).toBe(4);
     // Only Home's desktop cover in Night is asked of the catalogue at a glance, and nothing of the release itself.
     expect((await page.evaluate<string[]>('window.__catalogueAsks')).filter((s) => s.startsWith('business-'))).toEqual([home]);
     expect((await page.evaluate<string[][]>('window.__releaseAsks')).filter((a) => String(a[1]).startsWith('covers/'))).toEqual([]);

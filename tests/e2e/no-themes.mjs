@@ -79,10 +79,13 @@ await settings.getByRole('button', { name: 'Browse themes' }).click();
 await settings.waitFor({ state: 'detached' });
 const themesView = win.getByRole('region', { name: 'Themes' });
 await themesView.waitFor();
-// No theme and no catalogue: no design, so no search (galleryControls); the view starts on its gallery, which says so.
+// No theme and no catalogue. Start on the empty gallery's first available action.
 await eventually(async () =>
   assert.equal(
-    await win.evaluate(() => document.activeElement?.classList.contains('np-gallery') ?? false),
+    await themesView
+      .locator('.np-offline-actions button')
+      .first()
+      .evaluate((el) => document.activeElement === el),
     true,
     'the view starts on its empty gallery'
   )

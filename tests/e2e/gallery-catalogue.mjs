@@ -64,9 +64,10 @@ for (const picture of [cover, render]) {
     `${picture.alt} is served as the index lists it`
   );
 }
-// A render holds twice its page's CSS pixels each way (#5211): taller than its cover's first screen at that density.
-assert.equal(render.width, cover.width * 2, 'the render is drawn at twice the CSS width its cover is');
-assert.ok(render.height > cover.height * 2, 'the render shows more of the page than its cover');
+// Both are drawn at twice the desktop viewport's CSS dimensions (#5210, #5211).
+assert.deepEqual([cover.width, cover.height], [2560, 1600]);
+assert.equal(render.width, cover.width, 'the render has the same pixel density as the cover');
+assert.ok(render.height > cover.height, 'the render shows more of the page than its cover');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();

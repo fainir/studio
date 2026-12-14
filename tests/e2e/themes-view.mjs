@@ -151,8 +151,8 @@ step('Downloads lists installed themes and those to save, and the gallery follow
 // The Installed badges are intentionally hidden once every visible design is installed.
 const keys = (rows) => rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-design')).sort());
 const installedKeys = await keys(cards.filter({ has: win.locator('.badge', { hasText: 'Installed' }) }));
-const downloads = themes.getByRole('button', { name: 'Downloads', exact: true });
-await downloads.click();
+await themes.getByRole('button', { name: 'Manage themes' }).click();
+await win.getByRole('menuitem', { name: 'Downloads…' }).click();
 const settings = win.getByRole('dialog', { name: 'App settings' });
 await settings.getByRole('tab', { name: 'Downloads', selected: true }).waitFor();
 await settings.getByText('Installed on this computer.', { exact: false }).first().waitFor();

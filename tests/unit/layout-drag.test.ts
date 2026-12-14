@@ -1613,6 +1613,11 @@ describe('freeSpot: handles never cover each other', () => {
     const got = freeSpot([padding], width, { along: 'y', from: -32, to: 72 })!;
     expect(got).toEqual({ ...width, y: -12 });
     expect(apart(got, padding)).toBe(true);
+    // With a sticky header up to the top of the heading, only the space below is still reachable.
+    const view = { left: 0, right: 500, top: 0, bottom: 200, covers: [] };
+    const slide = { along: 'y' as const, from: 0, to: 40 };
+    const covered = [{ left: 276, top: 4, width: 24, height: 32 }];
+    expect(reachableClearOf(got, hitHalves(width), view, slide, covered, width.kind)).toEqual({ x: 300, y: 52 });
     // An image's corner keeps clear of the bottom margin's handle beside it.
     const margin = { x: 400, y: 312, axis: 'y' as const, kind: 'margin' as const };
     const corner = freeSpot([margin], { x: 400, y: 300, axis: 'x', kind: 'corner' }, { along: 'y', from: 276, to: 324 });
@@ -1773,6 +1778,12 @@ describe('reachableClearOf: a handle slid into sight keeps clear of the Add butt
   // below the header, where the grip would otherwise slide.
   const grip = { x: 960, y: 80 };
   const add = { left: 1440 - 16, top: 79 - 16, width: 32, height: 32 };
+
+  it('keeps the top padding target just below a header without offering an edge hidden behind it', () => {
+    const place = (y: number) => reachableClearOf({ x: 1600, y }, half, view, edge, [], 'padding');
+    expect(place(67)).toEqual({ x: 1600, y: 72 });
+    expect(place(52)).toBeNull();
+  });
 
   it('slides past the Add button to the nearest place whose whole target is clear', () => {
     expect(reachableClearOf(grip, half, view, edge, [])).toEqual({ x: 1440, y: 80 });
