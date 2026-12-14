@@ -6,7 +6,7 @@ import { normalizeRoute } from '@shared/routes';
 import { translationAddress, translationCopyProblem } from '@shared/translation-copy';
 import { isDraftPage } from '@engine/published-state';
 import { newId } from '@shared/ids';
-import { redirectsToPage, redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
+import { redirectsToPage, redirectTargetKey, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { refuseSyncedHolders } from '@engine/collections';
 import { pageIds, NO_SHELL_IDS } from '@generator/checks';
 import { createSectionCheck } from '@generator/redirect-sections';
@@ -17,7 +17,7 @@ import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/hea
 import { fail, EngineError } from '@engine/tree';
 import { clone } from '@engine/install';
 import type { OpResult } from '@engine/apply-types';
-import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own, redirectIndex } from '@engine/apply-helpers';
+import { autoRoute, canKeepAddress, claimRoute, dropAddress, keptPublishedAt, own } from '@engine/apply-helpers';
 import { dropNotFoundLinks } from '@engine/apply-site';
 
 export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult {
@@ -152,6 +152,8 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
   }
   // Worked out before anything moves: every old address that sends visitors here (#5939).
   const leading = redirectsToPage(state, page.id);
+  // Those naming "/" stay with the address when Home goes, but may open a section the next Home does not have.
+  const atHome = isHome ? resolveRedirects(state, 'website').live.flatMap((r) => (r.page?.id === page.id ? [r.rule] : [])) : [];
   // A blank Home takes the removed Home's place, so even the only page can go.
   if (state.site.pageOrder.length <= 1 && !op.newHome) fail('A site needs at least one page.');
   // A header menu that follows the pages loses its links to the page rather than pointing them at another. A new
@@ -190,6 +192,16 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
       'VALIDATION_FAILED',
       `${oldOnes} visitors to "${page.title}". Choose a replacement page for them, or stop keeping them with retireOldAddresses.`
     );
+  // The website leaves out a redirect to a draft, so the old addresses would stop working without a word.
+  if (!isHome && op.replacementPageId && isDraftPage(state, state.pages[op.replacementPageId])) {
+    const heirTitle = state.pages[op.replacementPageId].title;
+    if (op.keepAddress)
+      fail(`"${heirTitle}" is a draft, so ${page.route} cannot send visitors to it. Publish it first, or choose a published page.`);
+    if (leading.length && !op.retireOldAddresses)
+      fail(
+        `${oldOnes} visitors to "${page.title}", and "${heirTitle}" is a draft they cannot be sent to. Publish it first, choose a published page, or stop keeping them with retireOldAddresses.`
+      );
+  }
   // A synced entry's links are its source's: pointed elsewhere here, the next sync would bring back one going nowhere.
   refuseSyncedHolders(state, uses, `"${page.title}"`);
   if (op.sectionReplacements?.length && !op.replacementPageId) fail('Sections for links can only be chosen on a replacement page.');
@@ -234,7 +246,7 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
       state.site.redirects = state.site.redirects!.map((r) => {
         if (!naming.has(r)) return r;
         const { query, hash } = splitRedirectTarget(r.to!);
-        return leadingTo(state, r, state.pages[next], query + hash);
+        return leadingTo(r, state.pages[next], query + hash);
       });
     state.site.homePageId = next;
   }
@@ -248,7 +260,7 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
       follow(held.filter((u) => !u.card));
     }
   );
-  const retired = sendOldAddressesOn(state, page, leading, op.retireOldAddresses ? undefined : heir, op);
+  const retired = sendOldAddressesOn(state, page, leading, atHome, op.retireOldAddresses ? undefined : heir, op);
   // Its translations stay linked to each other; they are never handed to the replacement page.
   delete state.pages[page.id];
   leaveTranslations(state, page);
@@ -276,24 +288,24 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: 
 }
 /**
  * `r`, a redirect naming an address, sent to `page` instead: by its ID, so it follows the page, or by its address when
- * there is a query or section to keep. Never by a draft's address while another redirect stands there: the website
- * follows that one until the draft is published.
+ * there is a query or section to keep.
  */
-function leadingTo(state: ProjectState, r: SiteRedirect, page: PageDoc, suffix: string): SiteRedirect {
+function leadingTo(r: SiteRedirect, page: PageDoc, suffix: string): SiteRedirect {
   const kept = { from: r.from, ...(r.custom ? { custom: true as const } : {}), ...(r.temporary ? { temporary: true as const } : {}) };
-  const covered = isDraftPage(state, page) && (redirectIndex(state, page.route) >= 0 || !!keptPublishedAt(state, page.route));
-  return suffix && !covered ? { ...kept, to: page.route + suffix } : { ...kept, pageId: page.id };
+  return suffix ? { ...kept, to: page.route + suffix } : { ...kept, pageId: page.id };
 }
 /**
  * The old addresses that send visitors to a page being removed (`leading`, see redirectsToPage) go to `heir`, or stop
  * being kept when there is none. Those kept for the page include the ones exports delivered for it that it has left
  * too (see shared/published), which name no page once it is gone. One naming the page's address goes on through it when
- * it is kept; one leading through another old address always does. Returns the addresses no longer kept.
+ * it is kept; one leading through another old address always does. `atHome` are the redirects that reached a Home page
+ * being removed: one naming "/" stays. Returns the addresses no longer kept.
  */
 function sendOldAddressesOn(
   state: ProjectState,
   page: PageDoc,
   leading: SiteRedirect[],
+  atHome: SiteRedirect[],
   heir: string | undefined,
   op: Pick<Op<'page.remove'>, 'keepAddress' | 'sectionsToTop' | 'replacementPageId'>
 ): string[] {
@@ -301,16 +313,26 @@ function sendOldAddressesOn(
   const going = new Set(leading);
   const at = page.route.toLowerCase();
   const check = createSectionCheck(state);
+  // A section is kept only where the page it ends at now is known to have it, wherever on the way it is named: the
+  // website's build stops on one that is not there.
+  const kept = (to: PageDoc, hash: string) =>
+    hash && !op.sectionsToTop && check({ to: to.route, page: to }, hash)?.status === 'present' ? hash : '';
+  const rooted = new Set(atHome.filter((r) => r.to?.includes('#')));
+  const atRoot = (r: SiteRedirect): SiteRedirect => {
+    if (r.to === undefined || !rooted.has(r)) return r;
+    const { path, query, hash } = splitRedirectTarget(r.to);
+    const section = kept(state.pages[state.site.homePageId], hash);
+    return section === hash ? r : { ...r, to: path + query + section };
+  };
   const onwards = (r: SiteRedirect): SiteRedirect => {
     if (r.to === undefined) return r.pageId === page.id ? { ...r, pageId: heir! } : r;
     const to = state.pages[heir!];
     const { path, query, hash } = splitRedirectTarget(r.to);
-    // A section the page it ends at now does not have is let go, as a link's is, wherever on the way it is named.
-    const section = hash && !op.sectionsToTop && check({ to: to.route, page: to }, hash)?.status !== 'missing' ? hash : '';
+    const section = kept(to, hash);
     if (op.keepAddress || path.toLowerCase() !== at) return section === hash ? r : { ...r, to: path + query + section };
-    return leadingTo(state, r, to, query + section);
+    return leadingTo(r, to, query + section);
   };
-  const next = stored.flatMap((r) => (!going.has(r) ? [r] : heir ? [onwards(r)] : []));
+  const next = stored.flatMap((r) => (!going.has(r) ? [atRoot(r)] : heir ? [onwards(r)] : []));
   if (heir) next.push(...leading.filter((r) => r.pageId === page.id && !stored.includes(r)).map(onwards));
   if (op.keepAddress) next.push({ from: page.route, pageId: op.replacementPageId! });
   if (next.length) state.site.redirects = next;

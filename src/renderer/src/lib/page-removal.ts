@@ -1,5 +1,5 @@
 import type { ProjectState } from '@shared/types';
-import { redirectsToPage } from '@shared/redirects';
+import { redirectsToPage, resolveRedirects } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
 import { applyOperations } from '@pipeline/apply';
 import { pageLinkUses, type PageLinkUse } from '@engine/page-links';
@@ -314,7 +314,12 @@ export function planBulkPageRemoval(
   }));
   // The dry run: the whole batch on a copy, as the engine will apply it.
   try {
-    applyOperations(state, operations);
+    const after = applyOperations(state, operations).state;
+    // The old addresses the batch forwards, read off its result: one page gone can leave its address to another that
+    // had it once.
+    const reach = (s: ProjectState) => resolveRedirects(s, 'website').live.flatMap((r) => (r.page?.id === replacement ? [r.from] : []));
+    const already = new Set(reach(state));
+    plan.addresses = reach(after).filter((from) => !already.has(from));
   } catch (e) {
     const failed = e instanceof Error ? /^Operation (\d+) /.exec(e.message) : null;
     const why = (e instanceof Error ? e.message : String(e)).replace(/^Operation \d+ \([^)]*\):\s*/, '');
@@ -325,14 +330,11 @@ export function planBulkPageRemoval(
   // cards for the pages going already out (a link inside a card goes with it, and is not the rest of the site's). The
   // cards come out once, up front, so a large selection costs one copy and one scan a page.
   let working = withoutCardsOf(state, targets);
-  // Listed as the batch reaches them too: one page gone can leave its address to another that had it once.
-  plan.addresses = [];
   targets.forEach((pageId, i) => {
     plan.cards.push(...pageLinkUses(state, pageId).filter((u) => u.card && outside(u)));
     const review = reviewPageRemoval(working, pageId, replacement);
     plan.uses.push(...review.uses.filter(outside));
     plan.menu.push(...review.menu, ...review.footer);
-    plan.addresses.push(...review.addresses);
     // A step the batch only passes through (a language the next removal settles) can be refused on its own: the
     // rest is reviewed on the project as it stands.
     try {

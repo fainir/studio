@@ -156,16 +156,32 @@ describe('removing the page', () => {
     });
   });
 
-  it('keeps the query on the way to a draft, unless another redirect stands at its address until it is published', () => {
-    const campaign: SiteRedirect = { from: '/campaign/', to: `${NOW}?ref=email`, custom: true, temporary: true };
-    const { s, about } = pitch([campaign]);
-    const jobs = { type: 'page.create', pageId: 'pg_jobs', title: 'Jobs', route: '/jobs/', draft: true } as const;
-    const free = remove(apply(s, jobs), { replacementPageId: 'pg_jobs' });
-    expect(free.site.redirects).toContainEqual({ ...campaign, to: '/jobs/?ref=email' });
-    const taken = apply(s, { type: 'redirect.add', from: '/jobs/', pageId: about });
-    const covered = remove(apply(taken, jobs), { replacementPageId: 'pg_jobs' });
-    expect(covered.site.redirects).toContainEqual({ from: '/campaign/', pageId: 'pg_jobs', custom: true, temporary: true });
-    expect(sent(covered)).toEqual({ '/jobs/': '/about/' });
+  it('never sends old addresses to a draft, which the website leaves out', () => {
+    const { s } = pitch([{ from: '/campaign/', to: `${NOW}?ref=email`, custom: true }]);
+    const draft = apply(s, { type: 'page.create', pageId: 'pg_jobs', title: 'Jobs', route: '/jobs/', draft: true });
+    expect(() => remove(draft, { replacementPageId: 'pg_jobs' })).toThrow(/2 old addresses .*"Jobs" is a draft they cannot be sent to/);
+    expect(() => remove(draft, { replacementPageId: 'pg_jobs', retireOldAddresses: true, keepAddress: true })).toThrow(
+      /"Jobs" is a draft, so \/contributors\/pitch-a-feature\/ cannot send visitors to it/
+    );
+    expect(sent(remove(draft, { replacementPageId: 'pg_jobs', retireOldAddresses: true }))).toEqual({});
+  });
+
+  it('lets go of a section the next Home lacks from addresses that name "/"', () => {
+    const { s, home, about } = pitch([
+      { from: '/people/', to: '/?tab=people#team', custom: true },
+      { from: '/top/', to: '/#main', custom: true },
+      { from: '/via/', to: '/people/#main', custom: true }
+    ]);
+    const next = { '/people/': '/?tab=people', '/top/': '/#main', '/via/': '/?tab=people#main' };
+    for (const rest of [
+      { newHome: true as const },
+      { newHome: true as const, retireOldAddresses: true as const },
+      { replacementPageId: about }
+    ]) {
+      const after = apply(s, { type: 'page.remove', pageId: home, ...rest });
+      expect(sent(after)).toMatchObject(next);
+      expect(errors(after)).toEqual([]);
+    }
   });
 
   it('takes redirects naming the address of the page that becomes Home along with it', () => {
