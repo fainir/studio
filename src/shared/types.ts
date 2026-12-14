@@ -2313,6 +2313,8 @@ export interface SiteIntegrations {
   matomo?: { siteId: string; host: string; cookies?: 'off' | 'on' };
   /** Ahrefs Web Analytics, by the data key in its snippet. */
   ahrefs?: { dataKey: string };
+  /** DataFast, by the website ID and domain in its tracking script; it is run in its cookieless mode. */
+  datafast?: { websiteId: string; domain: string };
 }
 
 /**

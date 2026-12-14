@@ -682,7 +682,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'PostHog',
       'Google Ads'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 12']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 13']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -705,7 +705,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Google Analytics', 'Google Ads']);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 2 of 14']);
+    expect(await regions()).toEqual(['Available to add 2 of 15']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();

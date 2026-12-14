@@ -22,6 +22,14 @@ import { LINK_EVENT_ATTR, LINK_EVENT_MAX } from '@shared/link-count';
 
 /** The script's helpers an Integration.event may call, by name. */
 const HELPERS: Readonly<Record<string, string>> = {
+  // A goal name DataFast takes (https://datafa.st/docs/custom-goals): lowercase letters, digits, _, - and :, at most 64.
+  // Accents are dropped ("Réserver" is reserver); one with none of those characters is link_click. "payment" and
+  // "identify" are calls of its own, so a link named so is told apart.
+  datafastGoalName: `const datafastGoalName = (name) => {
+		const n = name.toLowerCase().normalize('NFD').replace(/\\p{M}/gu, '').replace(/[^a-z0-9_:-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64).replace(/_+$/, '');
+		if (!n) return 'link_click';
+		return n === 'payment' || n === 'identify' ? 'link_' + n : n;
+	};`,
   // A name Google Analytics takes (https://support.google.com/analytics/answer/13316687): letters, digits and
   // underscores, starting with a letter, at most 40 characters, and none of its own names or prefixes. The author's
   // words stay readable ("Book a call" is Book_a_call); one that is none of those characters is link_click.

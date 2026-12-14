@@ -792,7 +792,8 @@ describe('a counted link on the published site', () => {
       'Google Analytics',
       'PostHog',
       'Matomo',
-      'Ahrefs Web Analytics'
+      'Ahrefs Web Analytics',
+      'DataFast'
     ]);
     const fathom = run(none, {
       type: 'site.update',
@@ -849,6 +850,7 @@ describe('a counted link on the published site', () => {
       // Matomo runs a function on its queue with the tracker as `this`.
       _paq: { push: ([run]: [(this: unknown) => void]) => run.call({ trackEvent: record('matomo') }) },
       AhrefsAnalytics: { sendEvent: record('ahrefs') },
+      datafast: record('datafast'),
       location: { host: 'away.test' },
       document
     });
@@ -856,10 +858,19 @@ describe('a counted link on the published site', () => {
     const document = { documentElement: { getAttribute: () => null } };
     const url = 'https://away.test/book';
     // As the page runs it, with the service's globals on the window.
-    const send = (source: string, window: Record<string, unknown>) =>
+    // DataFast's naming as the published script holds it.
+    const naming = /const datafastGoalName = [\s\S]*?\n\t};/.exec(
+      linkEventsScript(
+        run(fresh(), {
+          type: 'site.update',
+          integrations: { datafast: { websiteId: 'dfid_AbC123', domain: 'riverside.test' } }
+        } as EditOperation).site
+      )
+    )![0];
+    const send = (source: string, window: Record<string, unknown>, name = 'Book a call') =>
       // oxlint-disable-next-line typescript/no-implied-eval -- runs the generated code under test
-      new Function('window', 'googleEventName', `with (window) return ${source};`)(window, (name: string) => name.replace(/ /g, '_'))(
-        'Book a call',
+      new Function('window', 'googleEventName', `${naming}\nwith (window) return ${source};`)(window, (n: string) => n.replace(/ /g, '_'))(
+        name,
         url
       );
     for (const i of INTEGRATIONS.filter((i) => i.event)) {
@@ -878,8 +889,21 @@ describe('a counted link on the published site', () => {
       googleAnalytics: ['event', 'Book_a_call', { send_to: 'G-AB12CD34EF', link_url: url }],
       posthog: ['Book a call', { url }],
       matomo: ['Links', 'Book a call', url],
-      ahrefs: ['Book a call', { props: { url } }]
+      ahrefs: ['Book a call', { props: { url } }],
+      datafast: ['book_a_call', { url }]
     });
+    // DataFast's goal names are lowercase letters, digits, _, - and :, and two of them are calls of its own (#5759).
+    const goal = (name: string) => {
+      send(INTEGRATIONS.find((i) => i.id === 'datafast')!.event!(settings), loaded(), name);
+      return (calls.datafast as unknown[])[0];
+    };
+    expect(['Réserver une table !', 'payment', 'Identify', '予約', `${'a'.repeat(63)} b`].map(goal)).toEqual([
+      'reserver_une_table',
+      'link_payment',
+      'link_identify',
+      'link_click',
+      'a'.repeat(63)
+    ]);
     // Ahrefs' script records a click on a link to another site itself (#5757): only the site's own address is sent.
     delete calls.ahrefs;
     const ahrefs = INTEGRATIONS.find((i) => i.id === 'ahrefs')!;

@@ -1105,7 +1105,19 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
       delete next[id];
       continue;
     }
-    const { name, fields } = integration(id);
+    const { name, fields, fillsUpdates } = integration(id);
+    const settingsGiven: Record<string, string | undefined> = { ...given };
+    // A pasted snippet names other settings too: taken with it, never over one given that says otherwise.
+    if (fillsUpdates)
+      for (const field of fields) {
+        for (const [key, named] of Object.entries(field.fills?.(settingsGiven[field.key]) ?? {})) {
+          if (key === field.key) continue;
+          const other = fields.find((f) => f.key === key)!;
+          const own = (given as Record<string, string | undefined>)[key];
+          if (own !== undefined && other.text(own) !== other.text(named)) fail(`${name}: the pasted snippet gives another ${other.label}.`);
+          settingsGiven[key] = named;
+        }
+      }
     const existing = !!next[id] && typeof next[id] === 'object' && !Array.isArray(next[id]);
     const before = existing ? (next[id] as Record<string, unknown>) : {};
     // Its own settings as stored, broken ones too (each corrected on its own); any it does not have (a hand edit's
@@ -1114,18 +1126,18 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
       fields.filter((f) => before[f.key] !== undefined).map((f) => [f.key, before[f.key]])
     );
     for (const field of fields) {
-      if (given[field.key] === undefined) {
+      if (settingsGiven[field.key] === undefined) {
         // Not given: kept as stored. A new one needs every setting it cannot work without; one already added (a hand
         // edit left without one) is corrected a setting at a time, in any order.
         if (before[field.key] === undefined && !field.optional && !existing) fail(`${name}: ${integrationFieldProblem(field, '')}`);
         continue;
       }
-      const problem = integrationFieldProblem(field, given[field.key]);
+      const problem = integrationFieldProblem(field, settingsGiven[field.key]);
       if (problem) fail(`${name}: ${problem}`);
-      const kept = field.text(given[field.key]);
+      const kept = field.text(settingsGiven[field.key]);
       // What belongs to the value it had goes with it, unless this change gives it too.
       if (existing && kept !== field.text(before[field.key]))
-        for (const key of field.resets ?? []) if (given[key] === undefined) delete settings[key];
+        for (const key of field.resets ?? []) if (settingsGiven[key] === undefined) delete settings[key];
       if (kept) settings[field.key] = kept;
       else delete settings[field.key];
     }

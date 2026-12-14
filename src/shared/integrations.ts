@@ -66,6 +66,11 @@
  *   without a reload itself, by the whole address: a jump to an anchor on the same page counts too, which none of its
  *   documented settings stops. It also records clicks on links off the site and forms submitted by itself, so SiteOrigin
  *   Studio has it record neither twice (AHREFS_FORMS, and its `event`).
+ * - DataFast (#5759): its cookieless script with the website ID and domain (`data-website-id`, `data-domain`), as
+ *   https://datafa.st/docs/gdpr-cookieless-tracking describes, never its standard script, which sets cookies. It follows
+ *   page changes made without a reload itself, when the path changes: not for a query alone, and it counts one address
+ *   once a minute at most when that is also the last one it counted. It also records clicks on links off the site by
+ *   itself, apart from its goals (as exit clicks), so a counted link's goal is sent for those too.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
@@ -98,7 +103,8 @@ export const INTEGRATION_IDS = [
   'googleAds',
   'posthog',
   'matomo',
-  'ahrefs'
+  'ahrefs',
+  'datafast'
 ] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
@@ -147,6 +153,11 @@ export interface IntegrationField {
   takesAddress?: true;
   /** The other settings a value pasted here names, by their keys ("" for one to be left empty), or null for none. */
   fills?(v: unknown): Record<string, string> | null;
+  /**
+   * What `fills` names is also taken from a value `site.update` gives, for the settings it does not give itself (a whole
+   * snippet for one setting brings the other): one given that says otherwise is refused.
+   */
+  fillsUpdates?: true;
   /**
    * A choice rather than text: the values it takes, as Site settings offers them. `text` keeps the first (its default)
    * while none is given.
@@ -526,6 +537,55 @@ const AHREFS_FORMS = `<script>addEventListener('submit', (e) => {
 	const get = () => e.eventPhase === Event.AT_TARGET || Reflect.get(Event.prototype, 'defaultPrevented', e);
 	Object.defineProperty(e, 'defaultPrevented', { configurable: true, get });
 }, true);</script>`;
+/** DataFast's cookieless script, which reports (/api/events) where it is served from. Its standard script sets cookies. */
+export const DATAFAST_SCRIPT = 'https://datafa.st/js/script.cookieless.js';
+/** Room for its whole snippet pasted for either setting, which is kept as that setting's value alone. */
+const DATAFAST_PASTE_MAX = 1000;
+/** A DataFast website ID: dfid_ and its letters and digits, or the 24 hex digits of an older website's. */
+const DATAFAST_ID = /^(?:dfid_[A-Za-z0-9_-]{4,64}|[0-9a-f]{24})$/;
+/** The queue DataFast's docs set up ahead of its script, for goals sent before it has loaded. */
+const DATAFAST_QUEUE = `<script>window.datafast = typeof window.datafast === 'function' ? window.datafast : function () { (window.datafast.q = window.datafast.q || []).push(arguments); };</script>`;
+/** A tag's attributes, each with its value quoted or not, or none. */
+const TAG_ATTRIBUTE = /\s+([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>=`]+)))?/g;
+/** One script tag and nothing else, its attributes in the first group. */
+const SCRIPT_TAG = new RegExp(`^<script((?:${TAG_ATTRIBUTE.source})*)\\s*/?>\\s*(?:</script\\s*>)?$`, 'i');
+/** The queue's own script as DataFast's docs give it, which an author may paste ahead of the tag. */
+const DATAFAST_QUEUE_PASTE = /^<script\b[^>]*\sid\s*=\s*["']datafast-queue["'][^>]*>[\s\S]*?<\/script\s*>/i;
+/**
+ * The settings in DataFast's snippet, pasted whole for one of them: its script tag alone (the queue ahead of it or not),
+ * with both. The standard script's tag gives them too, as that is what DataFast's dashboard shows; the website gets the
+ * cookieless one whichever was pasted. Null for anything else, one with a collector of its own included.
+ */
+function datafastSnippet(v: unknown): { websiteId: string; domain: string } | null {
+  const t = trimmed(v);
+  if (t.length > DATAFAST_PASTE_MAX) return null;
+  const tag = SCRIPT_TAG.exec(
+    t
+      .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+      .trim()
+      .replace(DATAFAST_QUEUE_PASTE, '')
+      .trim()
+  );
+  if (!tag) return null;
+  const attributes = new Map<string, string>();
+  for (const [, name, double, single, bare] of tag[1].matchAll(TAG_ATTRIBUTE)) {
+    const key = name.toLowerCase();
+    if (attributes.has(key)) return null;
+    attributes.set(key, (double ?? single ?? bare ?? '').trim());
+  }
+  const src = attributes.get('src') ?? '';
+  const websiteId = attributes.get('data-website-id');
+  const domain = attributes.get('data-domain');
+  if (!/^(?:https:)?\/\/datafa\.st\/js\/script(?:\.cookieless)?\.js$/i.test(src) || attributes.has('data-api-url')) return null;
+  return websiteId && domain ? { websiteId, domain } : null;
+}
+/** One of DataFast's settings as typed: out of its snippet, out of its attribute alone, or the text itself. */
+function datafastValue(v: unknown, key: 'websiteId' | 'domain'): string {
+  const t = trimmed(v);
+  const attribute = key === 'websiteId' ? 'website-id' : 'domain';
+  const alone = new RegExp(`^data-${attribute}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'<>]+))$`, 'i').exec(t);
+  return datafastSnippet(t)?.[key] ?? alone?.slice(1).find(Boolean)?.trim() ?? t;
+}
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
@@ -1660,6 +1720,63 @@ export const INTEGRATIONS: readonly Integration[] = [
     // Its script records each click on a link off the site by itself, so only one to the site's own address (a
     // document) is sent, and only once the script has loaded.
     event: () => '(name, url) => new URL(url).host === location.host && window.AhrefsAnalytics?.sendEvent?.(name, { props: { url } })'
+  },
+  {
+    id: 'datafast',
+    name: 'DataFast',
+    category: 'cookieless',
+    rank: 11,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'goals', 'revenue', 'cookieless', 'privacy', 'GDPR', 'datafa.st'],
+    summary: 'Visit counts and goals, in DataFast’s cookieless mode.',
+    links: { service: 'https://datafa.st/dashboard', setting: 'https://datafa.st/docs/script-configuration' },
+    setup: `Add the site in DataFast under the same domain. Each form sent is its “${GA_FORM_EVENT_NAME}” goal.`,
+    fields: [
+      {
+        key: 'websiteId',
+        label: 'Website ID',
+        info: 'The data-website-id in your DataFast website’s tracking script, starting dfid_. You can paste the whole <script> tag here.',
+        placeholder: 'dfid_…',
+        max: DATAFAST_PASTE_MAX,
+        missing: 'Enter the website ID from your DataFast tracking script.',
+        takesAddress: true,
+        fills: datafastSnippet,
+        text: (v) => datafastValue(v, 'websiteId'),
+        problem: (v) => (DATAFAST_ID.test(v) ? null : 'A DataFast website ID starts dfid_, such as dfid_AbC123, from its tracking script.')
+      },
+      {
+        key: 'domain',
+        label: 'Domain',
+        siteDomain: true,
+        info: 'The website’s domain as you added it in DataFast, also in its tracking script as data-domain.',
+        placeholder: 'example.com',
+        max: DATAFAST_PASTE_MAX,
+        missing: 'Enter the website’s domain as you added it in DataFast.',
+        takesAddress: true,
+        fills: datafastSnippet,
+        text: (v) => hostText(datafastValue(v, 'domain')),
+        problem: (v) => (HOST.test(v) && v.includes('.') ? null : 'Enter the website’s domain as DataFast knows it, such as example.com.')
+      }
+    ],
+    fillsUpdates: true,
+    // The ID is checked and the domain a host name: neither needs escaping.
+    tags: (s) =>
+      `${DATAFAST_QUEUE}\n<script defer src="${DATAFAST_SCRIPT}" data-website-id="${s.websiteId}" data-domain="${s.domain}"></script>`,
+    // Its script reads DataFast's own exclusion flag before each thing it sends, so a yes taken back sets it (and empties
+    // the queue), which holds even while the reload is held up. The next yes removes it, before the deferred script runs,
+    // only where SiteOrigin Studio set it: a visitor's own exclusion stays.
+    consent: () => ({
+      granted: `<script>try { if (localStorage.getItem('so_datafast_withdrawn')) { localStorage.removeItem('datafast_ignore'); localStorage.removeItem('so_datafast_withdrawn'); } } catch {}</script>`,
+      denied: `if (window.datafast?.q) window.datafast.q.length = 0;\n\t\t\tif (localStorage.getItem('datafast_ignore') !== 'true') {\n\t\t\t\tlocalStorage.setItem('so_datafast_withdrawn', '1');\n\t\t\t\tlocalStorage.setItem('datafast_ignore', 'true');\n\t\t\t}`
+    }),
+    origins: [new URL(DATAFAST_SCRIPT).origin],
+    // A goal's name is lowercase letters, digits, _, - and : (https://datafa.st/docs/custom-goals), so it takes Google
+    // Analytics' name. Its call returns nothing to wait for, and queues until its script has loaded.
+    formEvent: () => ({
+      ready: 'window.datafast',
+      send: `(form) => window.datafast(${JSON.stringify(GA_FORM_EVENT_NAME)}, { form })`
+    }),
+    // The same queue, under a name DataFast takes (datafastGoalName).
+    event: () => '(name, url) => window.datafast?.(datafastGoalName(name), { url })'
   }
 ];
 
