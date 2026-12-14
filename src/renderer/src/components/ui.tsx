@@ -3331,6 +3331,37 @@ const HELD_LABELS: Record<HeldAction, string> = {
 /** Where focus was before it came into the notices (Toasts records it), for a notice that goes with focus in it. */
 let noticesCameFrom: HTMLElement | null = null;
 
+/** The cards of text kept from a live session, shown from the status bar's button, which names them by this ID. */
+export const KEPT_TEXT_ID = 'kept-text-cards';
+
+/**
+ * Focus has come to the status bar's kept text button, on its way to the cards it shows: where it was before that is
+ * where it goes back to, since the button itself goes with the last of them. `from` null: nowhere to go back to.
+ */
+export function noteBeforeKeptText(from: Element | null): void {
+  if (from?.closest('.toasts')) return;
+  noticesCameFrom = from instanceof HTMLElement && from !== document.body ? from : null;
+}
+
+/** Show the kept text's cards and go to the first one's Copy text. */
+export function showKeptText(): void {
+  flushSync(() => useStore.setState({ keptTextView: 'open' }));
+  document.querySelector<HTMLElement>(`#${KEPT_TEXT_ID} button`)?.focus();
+}
+
+/**
+ * Put the kept text's cards away, back to the status bar's count; nothing of them is discarded. Focus in them goes back
+ * first to where the author was (the line they were writing), else to the button that shows them again.
+ */
+export function putKeptTextAway(): void {
+  if (document.getElementById(KEPT_TEXT_ID)?.contains(document.activeElement)) {
+    const back = noticesCameFrom;
+    const to = back?.isConnected && reachable(back) ? back : document.querySelector<HTMLElement>('.status-bar .kept-text');
+    to?.focus({ preventScroll: true });
+  }
+  useStore.setState({ keptTextView: 'away' });
+}
+
 /**
  * A decision with focus in it is going (answered, or gone by itself): focus goes on to the next decision's expected
  * answer (or its first), or back where it was before it came into the notices, never dropping onto the page. Never to
@@ -3464,7 +3495,8 @@ function CopyOffer({ t, text }: { t: ToastItem; text: string }) {
 /**
  * Text a guest typed that a live session ended before the host had it (#1462), kept on offer to copy: a decision
  * card like a held edit's, saying what it was for and in whose project, why it was not sent, the words themselves,
- * and Copy text, the answer that keeps them. It stays through whatever is opened next until it is discarded.
+ * and Copy text, the answer that keeps them. It is kept through whatever is opened next until it is discarded: over the
+ * editor it waits in the status bar (UnsentCards).
  */
 function UnsentRow({ u }: { u: UnsentCard }) {
   const row = useRef<HTMLDivElement>(null);
@@ -3501,6 +3533,52 @@ function UnsentRow({ u }: { u: UnsentCard }) {
         </span>
         <CopiedStatus copied={copied} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * The cards of the text kept from live sessions (#1462). Over the editor (#5831) they show only while the author is at
+ * them: working anywhere else puts them away, so they never lie over the line being written, and so does Escape.
+ */
+function UnsentCards({ cards, fromStatusBar }: { cards: UnsentCard[]; fromStatusBar: boolean }) {
+  useEffect(() => {
+    if (!fromStatusBar) return;
+    const left = (at: EventTarget | null) => {
+      // A dialog over them is answered first: they are there, as every notice is, when it closes.
+      if (openDialogs.length || (at instanceof Element && at.closest('.toasts, .status-bar .kept-text'))) return;
+      useStore.setState({ keptTextView: 'away' });
+    };
+    const onTarget = (e: Event) => left(e.target);
+    // A press in the website's frame is the frame's own: only the window losing focus to it says so. Going to another
+    // app, to paste the text there, leaves focus where it was.
+    const onBlur = () => document.activeElement instanceof HTMLIFrameElement && left(document.activeElement);
+    document.addEventListener('focusin', onTarget, true);
+    document.addEventListener('pointerdown', onTarget, true);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      document.removeEventListener('focusin', onTarget, true);
+      document.removeEventListener('pointerdown', onTarget, true);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [fromStatusBar]);
+  return (
+    <div
+      id={KEPT_TEXT_ID}
+      className="toast-group"
+      role="region"
+      aria-label="Text kept to copy"
+      onKeyDown={(e) => {
+        if (!fromStatusBar || e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+        // Theirs alone: the same press never also leaves Focus writing or the view behind them.
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) putKeptTextAway();
+      }}
+    >
+      {cards.map((u) => (
+        <UnsentRow key={u.id} u={u} />
+      ))}
     </div>
   );
 }
@@ -3830,12 +3908,19 @@ export function Toasts() {
   // A live session's ending that left text unsent is said once, from a region already there, with how much is kept:
   // the cards carry the rest, and focus stays where it is.
   const lastBatch = unsent.length ? unsent[unsent.length - 1].batch : 0;
-  const unsentSaid = useTransitionAnnouncement(lastBatch, (prev, next) => {
+  const keptTextView = useStore((s) => s.keptTextView);
+  const unsentSaid = useTransitionAnnouncement(`${lastBatch} ${keptTextView}`, (prevKey, nextKey) => {
+    const [prev, next] = [prevKey, nextKey].map((k) => ({ batch: parseInt(k, 10), view: k.split(' ')[1] }));
+    const things = (n: number) => (n === 1 ? 'Something you typed is' : `${n} things you typed are`);
+    const where = next.view === 'cards' ? 'in the notices to copy' : 'to copy, under Kept text in the status bar';
+    if (next.batch > prev.batch) {
+      const cards = useStore.getState().unsentTexts.filter((u) => u.batch === next.batch);
+      return `${cards[0]?.why ?? ''} ${things(cards.length)} kept ${where}.`;
+    }
     // The ending's text discarded: the region stops saying it, quietly.
-    if (next <= prev) return '';
-    const cards = useStore.getState().unsentTexts.filter((u) => u.batch === next);
-    const n = cards.length;
-    return `${cards[0]?.why ?? ''} ${n === 1 ? 'Something you typed is' : `${n} things you typed are`} kept in the notices to copy.`;
+    if (next.batch < prev.batch) return '';
+    // The editor has opened with text kept from before it: its cards have gone from the notices, and the text has not.
+    return next.batch && prev.view === 'cards' ? `${things(useStore.getState().unsentTexts.length)} kept ${where}.` : null;
   });
   const snapshot = useStore((s) => s.snapshot);
   // Stop AI applies to the request still running, and never once AI features are off (#3385): that already stopped it.
@@ -3990,8 +4075,6 @@ export function Toasts() {
     const frame = requestAnimationFrame(() => remeasure.current());
     return () => cancelAnimationFrame(frame);
   }, [dialogOpen, previewing]);
-  // Where focus was before it came into the notices, to go back there once none is left to take it.
-  const cameFrom = useRef<HTMLElement | null>(null);
   // The dismiss button Enter went down on.
   const pressed = useRef<EventTarget | null>(null);
   const dismiss = (t: ToastItem, button: HTMLButtonElement) => {
@@ -4011,7 +4094,7 @@ export function Toasts() {
     const next = left[Math.min(at, left.length - 1)];
     if (next) return next.focus();
     const dialog = openDialogs[openDialogs.length - 1];
-    const back = cameFrom.current;
+    const back = noticesCameFrom;
     if (back?.isConnected && reachable(back) && (!dialog || dialog.contains(back))) back.focus();
     else if (dialog) (tabStops(dialog)[0] ?? dialog).focus();
   };
@@ -4084,7 +4167,8 @@ export function Toasts() {
       ref={stack}
       onFocus={(e) => {
         const from = e.relatedTarget as HTMLElement | null;
-        if (from && !e.currentTarget.contains(from)) cameFrom.current = noticesCameFrom = from;
+        // The kept text's button is only on the way here: what it noted (noteBeforeKeptText) stands.
+        if (from && !e.currentTarget.contains(from) && !from.closest('.status-bar .kept-text')) noticesCameFrom = from;
       }}
     >
       {aboveCount > 0 && (
@@ -4139,13 +4223,7 @@ export function Toasts() {
           ))}
         </div>
       )}
-      {unsent.length > 0 && (
-        <div className="toast-group" role="region" aria-label="Text kept to copy">
-          {unsent.map((u) => (
-            <UnsentRow key={u.id} u={u} />
-          ))}
-        </div>
-      )}
+      {unsent.length > 0 && keptTextView !== 'away' && <UnsentCards cards={unsent} fromStatusBar={keptTextView === 'open'} />}
       {/* Text kept from before the editor stopped: an Inspector field's or a code editor's (#3838), and the canvas's (#3839). */}
       {(copyCards.length > 0 || canvasDrafts.length > 0) && (
         <div className="toast-group" role="region" aria-label="Text kept that is not saved yet">

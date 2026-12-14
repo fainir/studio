@@ -9,6 +9,7 @@ import { isRemoteOpening } from '@shared/remote-snapshot';
 import { pageCanvasCovered } from '../lib/asset-view';
 import { groupCount, liveGroup } from '../lib/actions';
 import { PostReadStatus } from './PostReadStatus';
+import { KeptTextStatus } from './KeptTextStatus';
 import { CanvasBranchStatus } from './CanvasBranchStatus';
 import { healthDiagnostics, statusTallies } from '../lib/sample-review';
 import { HeldStyle } from './StylePaste';
@@ -315,6 +316,7 @@ export function StatusBar() {
           {label}
         </span>
       )}
+      <KeptTextStatus />
       <PostReadStatus />
       {snap.readOnly && (
         <>

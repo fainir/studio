@@ -1373,6 +1373,12 @@ export interface State {
   heldEdits: HeldEdit[];
   /** Text a guest typed that a live session ended before the host had it (see UnsentCard): kept to copy until discarded. */
   unsentTexts: UnsentCard[];
+  /**
+   * Where that text shows (#5831): `cards` over a screen with no status bar (Welcome, a viewer's window); in the editor
+   * `away`, only counted in its status bar, so nothing of it lies over the document, or `open`, its cards shown from there
+   * until the author goes back to anything else. Kept by the status bar's own button (panels/KeptTextStatus).
+   */
+  keptTextView: 'cards' | 'away' | 'open';
   /** Text typed on the canvas that a crash of the editor or its preview ended before it was saved (#3839): offered back. */
   canvasDrafts: CanvasDraftOffer[];
   /** A kept canvas draft being put back on its element (lib/canvas-drafts): the canvas begins its edit once it shows it. */
@@ -1659,6 +1665,7 @@ const live = create<State>((set) => ({
   inspectorFocus: null,
   heldEdits: [],
   unsentTexts: [],
+  keptTextView: 'cards',
   canvasDrafts: [],
   canvasRestore: null,
   aiOutcome: null,

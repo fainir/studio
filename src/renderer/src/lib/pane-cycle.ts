@@ -18,6 +18,9 @@ const FOCUSABLE = 'button, [href], input, select, textarea, iframe, [tabindex], 
  * Status notices are not among them: they go by themselves, and Tab still reaches them.
  */
 const DECISIONS = '.toasts .toast:is(.held, .rename-offer, .live-request, .host-theme)';
+/** The status bar's button for text kept from a live session (#5831): the notices' stop while no decision shows, since
+ *  the cards it shows are among them. */
+const KEPT_TEXT = '.editor .status-bar .kept-text';
 
 /** Whether focus can rest on this control and be come back to: Tab reaches it now. */
 const tabStop = (el: Element | null | undefined): el is HTMLElement => canFocus(el) && el.matches(FOCUSABLE) && el.tabIndex >= 0;
@@ -27,6 +30,7 @@ export function paneOf(el: Element | null): Pane | null {
   // The notices are drawn outside the editor, and are its stop only while it is showing.
   if (el?.closest(DECISIONS)) return el.ownerDocument.querySelector('.editor') ? 'notices' : null;
   if (!el?.closest('.editor')) return null;
+  if (el.closest(KEPT_TEXT)) return 'notices';
   // A mode band sits under the toolbar and is part of it.
   if (el.closest('.toolbar, .mode-band')) return 'toolbar';
   if (el.closest('.rail-right')) return 'rightRail';
@@ -68,7 +72,8 @@ export function notePaneFocus(el: Element | null): void {
   const pane = paneOf(el);
   // A notice is come back to only on a control that can still be pressed, never a card left with none (an edit
   // being saved).
-  if (pane === 'notices' && !tabStop(el)) return;
+  // Nor on the kept text's button, which any decision that arrives comes before.
+  if (pane === 'notices' && (!tabStop(el) || el.closest(KEPT_TEXT))) return;
   // The page itself is remembered as the canvas around it: its own controls are the site's.
   // Nor a view's holder, focused only for want of a control: once it has one, F6 lands there instead.
   if (
@@ -103,7 +108,8 @@ export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | 
       const answer = buttons.find((b) => b.matches('.btn-primary')) ?? buttons[0];
       if (answer) return answer;
     }
-    return null;
+    const keptText = doc.querySelector<HTMLElement>(KEPT_TEXT);
+    return tabStop(keptText) ? keptText : null;
   }
   if (pane === 'toolbar') {
     const bar = editor.querySelector('.toolbar');
