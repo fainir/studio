@@ -1552,8 +1552,7 @@ describe('placing a library image from Assets (issue #13)', () => {
 
     it('leaves a card alone when the dropped picture is the one it takes from its linked page (#6357)', async () => {
       const { owner, page, targets, entries } = await onHome();
-      const linked = (await write([{ type: 'page.create', title: 'Studio' } as EditOperation])).results![0]
-        .pageId as string;
+      const linked = (await write([{ type: 'page.create', title: 'Studio' } as EditOperation])).results![0].pageId as string;
       await write([{ type: 'page.update', pageId: linked, socialImage: photo.id }]);
       const made = await write([
         {
