@@ -150,7 +150,7 @@ describe('importing a plain website’s folder through the controller (#4562)', 
     const r = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { path: site });
     if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
     expect(r.preview.kind).toBe('static-site');
-    expect(r.preview.pages?.map((p) => p.title).sort()).toEqual(['About us', 'Riverside Bakery']);
+    expect(r.preview.pages?.map((p) => p.title).sort()).toEqual(['About', 'Fresh bread']);
     // Its home page is offered for Home, and read again into it.
     const again = await c.refreshPostImport(r.preview.id, key(), [], undefined, true);
     if (!again.ok) throw new Error(again.message);
@@ -178,7 +178,7 @@ describe('importing a plain website’s folder through the controller (#4562)', 
     expect(done.siteFiles?.added).toEqual(['Website stylesheets', 'band', 'fixture sans bold']);
     expect(done.siteFiles?.failed).toEqual([{ file: 'fonts/broken.woff2', reason: expect.any(String) }]);
     // The pages: Home filled with the home page, About at its own address with the old one sent on to it.
-    const about = Object.values(state.pages).find((p) => p.title === 'About us');
+    const about = Object.values(state.pages).find((p) => p.title === 'About');
     expect(about?.route).toBe('/about/');
     expect(redirectRecords(state).map((x) => x.from)).toContain('/about.html');
     // Nothing in the folder changed.
@@ -311,10 +311,10 @@ describe('a website’s declared colors and fonts at its import (#5513)', { time
     expect(state.tokens.overrides['font.body']).toContain('Georgia');
     expect(state.tokens.overrides['font.display']).toContain('Arial');
     // The import's pages came with it, and one Undo takes the styles and the pages back together.
-    expect(Object.values(state.pages).map((p) => p.title)).toContain('Riverside Bakery');
+    expect(Object.values(state.pages).map((p) => p.title)).toContain('Fresh bread');
     expect((await c.session!.undo()).ok).toBe(true);
     expect(c.snapshot()!.state.tokens).toEqual(before);
-    expect(Object.values(c.snapshot()!.state.pages).map((p) => p.title)).not.toContain('Riverside Bakery');
+    expect(Object.values(c.snapshot()!.state.pages).map((p) => p.title)).not.toContain('Fresh bread');
   });
 });
 
@@ -397,7 +397,7 @@ describe('importing a Webflow code export’s ZIP file through Pages (#5391)', {
     const r = await c.reviewContentImport(key(), { collectionId: null, pages: true }, { path: zip });
     if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
     expect(r.preview.kind).toBe('static-site');
-    expect(r.preview.pages?.map((p) => p.title).sort()).toEqual(['About us', 'Riverside Bakery']);
+    expect(r.preview.pages?.map((p) => p.title).sort()).toEqual(['About', 'Fresh bread']);
     // Extracted once, into the reviews' own folder, while the review is open.
     expect(extractedFolders()).toHaveLength(1);
     // Read again for Home, from what was extracted: never extracted again.
@@ -414,7 +414,7 @@ describe('importing a Webflow code export’s ZIP file through Pages (#5391)', {
     expect(names).toEqual(
       expect.arrayContaining(['loaf.jpg', 'hero.jpg', 'band.jpg', 'menu.pdf', 'fixture-sans-bold.ttf', 'Website stylesheets.zip'])
     );
-    const about = Object.values(state.pages).find((p) => p.title === 'About us');
+    const about = Object.values(state.pages).find((p) => p.title === 'About');
     expect(about?.route).toBe('/about/');
     expect(redirectRecords(state).map((x) => x.from)).toContain('/about.html');
     // What it extracted is gone once the import has read it, and the ZIP file is as it was.

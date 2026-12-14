@@ -116,6 +116,8 @@ export interface ReadHtmlOptions {
   link: (href: string, newTab: boolean, rel: string[], picture?: boolean) => LinkValue | null;
   /** True to say where the link around each picture goes (see LinkedImageBlock): what reads the text then does something with it. */
   pictureLinks?: true;
+  /** Filled with the blocks of the text each top heading (`<h1>`) with words became, in order (#5977): a picture in one parts it into several. */
+  topHeadings?: RichBlock[][];
   /** The address the page's own are read from, which its pictures' and links' are read from to tell a link to the picture itself. */
   base?: string;
   /** Hears each link in a picture's caption, which is plain text and so keeps none (#5979). */
@@ -1868,6 +1870,9 @@ function withoutPictures(
   return out;
 }
 
+/** What the type of a top heading's blocks starts with while the text is read, before its place among them (see htmlToRichText). */
+const TOP_HEADING = 'h1:';
+
 /**
  * A post's HTML as the blocks of an entry's text. Pictures carry the key `opts.image` gave them in place of an asset
  * ID, links what `opts.link` made of them, and, with `opts.pictureLinks`, a picture the link around it.
@@ -1882,7 +1887,13 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   const places = opts.wordpress && scan ? postPlaces(parsed, opts.wordpress.footnotes, report, scan, opts) : undefined;
   const linked: LinkedPictures = { pictures: [], anchors: new Map() };
   const tree = convert(parsed, opts, report, false, places, { linked });
-  const { blocks, droppedLinks } = blocksFromDom(tree, {}, { link: opts.link });
+  // Each top heading's blocks have a type of their own until the text is cleaned, which makes every block anew.
+  const tops: RichBlock[][] = [];
+  const { blocks, droppedLinks } = blocksFromDom(
+    tree,
+    {},
+    { link: opts.link, ...(opts.topHeadings ? { topHeading: () => `${TOP_HEADING}${tops.push([]) - 1}` } : {}) }
+  );
   report.droppedLinks += droppedLinks;
   // A table larger than an article's table holds keeps its words, a row a paragraph, so the post still imports.
   const clean = cleanBlocks(
@@ -1892,6 +1903,15 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
       return tableAsParagraphs(b);
     })
   );
+  if (opts.topHeadings) {
+    for (const [i, b] of clean.entries()) {
+      if (!b.type.startsWith(TOP_HEADING) || !('spans' in b)) continue;
+      const heading: RichBlock = { type: 'h2', spans: b.spans };
+      tops[Number(b.type.slice(TOP_HEADING.length))].push(heading);
+      clean[i] = heading;
+    }
+    for (const t of tops) if (t.length) opts.topHeadings.push(t);
+  }
   if (!linked.pictures.length) return clean;
   return clean.map((b): RichBlock => {
     if (!isImageBlock(b) || !b.assetId.startsWith(LINKED)) return b;

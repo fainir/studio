@@ -2,8 +2,9 @@
  * A plain static HTML website (#4562): a folder whose top holds its home page (`index.html`) beside its other pages
  * (`about.html`, `team/index.html`), stylesheets and pictures, as a site made by hand or by a tool that writes finished
  * pages. Each page becomes a page of the project, its text read by the same HTML reader a WordPress post is (shared/html-reader.ts):
- * from its `<main>` when it marks one, else its `<body>` less its navigation. Its title is its `<title>`, else its first
- * heading, else its file's name. The home page is the old site's front page, which the author can put into Home
+ * from its `<main>` when it marks one, else its `<body>` less its navigation. Its title is its first top heading, its
+ * `<title>` being kept for search engines where it says something else (#5977, plan.ts `titled`), else its `<title>`
+ * without the site's name, else its file's name. The home page is the old site's front page, which the author can put into Home
  * (#2155); every other page goes at the address it had less its `.html` (`/about.html` becomes `/about/`), its old
  * address kept working where it can be.
  *
@@ -19,7 +20,7 @@ import { basename, extname, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { decodeEntities } from '@shared/html-entities';
 import { NOT_FOUND_DEFAULTS } from '@shared/not-found';
-import { linkFromTarget, type RichPages } from '@shared/richtext';
+import { linkFromTarget, richTextToPlain, type RichPages } from '@shared/richtext';
 import { clipAtWord } from '@shared/clip-text';
 import { emptyReport, htmlToPlain, htmlToRichText } from '@shared/html-reader';
 import { MediaTable, segmentsWithin } from './media';
@@ -904,6 +905,7 @@ export async function readStaticSite(
       return lost(t, !ext || PAGE.test(path) ? `${here} has no page there.` : `the import doesn’t bring .${ext} files.`);
     };
     const report = emptyReport();
+    const tops: RichText[] = [];
     let body: RichText;
     let unread = false;
     try {
@@ -914,6 +916,7 @@ export async function readStaticSite(
           link,
           captionLink,
           pictureLinks: true,
+          topHeadings: tops,
           base: new URL([...dir, ''].map(encodeURIComponent).join('/'), 'https://page.invalid/').href
         },
         report
@@ -937,9 +940,15 @@ export async function readStaticSite(
     const heading = firstHeading(parts.body);
     const title =
       parts.title ||
-      (heading ? htmlToPlain(heading, { autop: false }) : '') ||
+      (heading && !unread ? htmlToPlain(heading, { autop: false }) : '') ||
       (home ? label : slug.replace(/[-_]+/g, ' ').trim()) ||
       'Untitled page';
+    // Its top headings (#5977), each with where it is in the text.
+    const places = new Map(body.map((b, i) => [b, i]));
+    const headings = tops.map((blocks) => ({
+      text: richTextToPlain(blocks).replace(/\s+/g, ' ').trim(),
+      at: blocks.map((b) => places.get(b)!)
+    }));
     // Where it was on the old site, spelled as an old address is kept (its letters as they are, never escaped): a
     // folder's own page at the folder's address.
     const at = INDEX.test(f.name) ? f.dir : [...f.dir, f.name];
@@ -950,6 +959,7 @@ export async function readStaticSite(
       ...(unread ? { unread: true } : {}),
       from: f.rel,
       title: title.slice(0, 400),
+      named: { browser: parts.title.slice(0, 400), headings: unread ? [] : headings },
       slug,
       draft: unread,
       ...(unread ? { draftReason: 'its text could not be read' } : {}),

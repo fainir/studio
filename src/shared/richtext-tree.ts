@@ -53,6 +53,8 @@ export interface RichDomImage {
  */
 export interface ArticleRead {
   link: (href: string, newTab: boolean, rel: string[]) => LinkValue | null;
+  /** Told of each top heading (h1) of the text, none in a list or a table, as it is read: the type its blocks are given until the reader, which made it, changes it back. */
+  topHeading?: () => string;
 }
 
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'header', 'footer']);
@@ -142,6 +144,8 @@ export function blocksFromDom(
   const blocks: RichBlock[] = [];
   let run: RichSpan[] = [];
   let list: RichListBlock | null = null;
+  /** Reading a table's caption, whose headings are none of the text's. */
+  let inCaption = false;
   /** Whether the list item being read has put an item in its list yet. */
   let itemPut = false;
   /** The words the list item being read has so far: its further paragraphs, and words after a picture in it, go on in them. */
@@ -180,7 +184,7 @@ export function blocksFromDom(
   };
   /** A cell's words as one run: its blocks' lines one after another, a line break between them. */
   const cellRun = (cell: Exclude<RichDomNode, string>): RichSpan[] => {
-    const read = blocksFromDom(cell.children, pages, article, indexes, routes);
+    const read = blocksFromDom(cell.children, pages, article && { link: article.link }, indexes, routes);
     droppedLinks += read.droppedLinks;
     const out: RichSpan[] = [];
     for (const r of read.blocks.flatMap(spanRuns)) {
@@ -233,7 +237,12 @@ export function blocksFromDom(
       flush();
       // Its caption reads before it, as words of their own.
       for (const c of n.children)
-        if (typeof c !== 'string' && c.tag.toLowerCase() === 'caption') walk({ tag: 'p', children: c.children }, {});
+        if (typeof c !== 'string' && c.tag.toLowerCase() === 'caption') {
+          const was = inCaption;
+          inCaption = true;
+          walk({ tag: 'p', children: c.children }, {});
+          inCaption = was;
+        }
       flush();
       const rows = tableRows(n);
       blocks.push({ type: 'table', rows: rows.map((r) => r.cells.map(cellRun)), ...(rows[0]?.head ? { head: true as const } : {}) });
@@ -323,7 +332,7 @@ export function blocksFromDom(
     } else if (Object.hasOwn(TEXT_BLOCK, tag) && !list) {
       flush();
       const outer = type;
-      type = TEXT_BLOCK[tag];
+      type = (tag === 'h1' && !inCaption && (article?.topHeading?.() as RichTextBlock['type'] | undefined)) || TEXT_BLOCK[tag];
       children();
       flush();
       type = outer;
