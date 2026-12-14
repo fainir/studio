@@ -499,14 +499,14 @@ describe('a block theme’s menus read from an export (#6220)', () => {
     const xml = menuExport()
       .replace(
         '</channel>',
-        `<wp:term><wp:term_id>40</wp:term_id><wp:term_taxonomy><![CDATA[product_cat]]></wp:term_taxonomy><wp:term_slug><![CDATA[breads]]></wp:term_slug><wp:term_name><![CDATA[Breads]]></wp:term_name></wp:term></channel>`
+        `<wp:term><wp:term_id>40</wp:term_id><wp:term_taxonomy><![CDATA[product_visibility]]></wp:term_taxonomy><wp:term_slug><![CDATA[featured]]></wp:term_slug><wp:term_name><![CDATA[Featured]]></wp:term_name></wp:term></channel>`
       )
       .replace(
         '</channel>',
         `${navigation(
           50,
           'Header',
-          '<!-- wp:navigation-link {"label":"Loaves","type":"product_cat","id":40,"url":"https://riverside.example/product-category/breads/","kind":"taxonomy"} /-->'
+          '<!-- wp:navigation-link {"label":"Loaves","type":"product_visibility","id":40,"url":"https://riverside.example/?product_visibility=featured/","kind":"taxonomy"} /-->'
         )}</channel>`
       );
     const site = readWxr(xml, 'export.xml');
