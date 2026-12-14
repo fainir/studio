@@ -105,6 +105,8 @@ export interface SavedVersion {
   pinned?: boolean;
   /** The project as it was handed over (#2405), saved by the app at its first opening. */
   handover?: boolean;
+  /** A project recovered from an automatic backup (#5898), as it was at its first opening: when that backup was made (ISO time). */
+  recovered?: string;
   /** Each canonical document, by project-relative path: the object holding it. */
   docs: Record<string, string>;
   /** Each media file, by project-relative path: the object holding it, or null when the documents name a file that
@@ -179,6 +181,7 @@ function validVersion(v: unknown): v is SavedVersion {
   if (v.auto !== undefined && typeof v.auto !== 'boolean') return false;
   if (v.pinned !== undefined && v.pinned !== true) return false;
   if (v.handover !== undefined && v.handover !== true) return false;
+  if (v.recovered !== undefined && (typeof v.recovered !== 'string' || Number.isNaN(Date.parse(v.recovered)))) return false;
   if (v.restored !== undefined && (v.restored !== true || v.auto !== true || !record(v.git))) return false;
   if (!record(v.docs) || !record(v.media)) return false;
   if (!Object.entries(v.docs).every(([p, h]) => isCanonicalPath(p) && typeof h === 'string' && OBJECT_RE.test(h))) return false;

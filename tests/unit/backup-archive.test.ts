@@ -163,6 +163,8 @@ describe('a backup ZIP file', () => {
     expect(paths).toContain('src/lib/.npmrc (example).txt');
     expect(paths.some((p) => p.startsWith('playwright/.auth copy'))).toBe(false);
 
+    expect(paths).toContain('.siteorigin-handover');
+
     // File › Open Project's own unpacking, then the project read from it.
     const opened = await unpackProject(join(folder, name), read, temp('restore'), 'storefront');
     const restored = await readProject(opened);
