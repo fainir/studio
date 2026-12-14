@@ -54,7 +54,8 @@ describe('the save indicator after a save fails (#753)', () => {
     expect(n.what).toMatch(/part of it may already be in your files/);
     expect(n.what).not.toMatch(/unchanged/);
     expect(n.next).toMatch(/Backups wait until you mark them as checked/);
-    expect(saveFailureNotice({ kind: 'partial', message: '' }, false).next).not.toMatch(/mark them/);
+    // Read-only: the owner checks them, so nothing is promised of backups here.
+    expect(saveFailureNotice({ kind: 'partial', message: '' }, false).next).not.toMatch(/Backups/);
   });
 
   it('is announced as it appears, and as a later save clears it', () => {
