@@ -306,6 +306,8 @@ export interface WritesHost {
   state: ProjectState;
   stillOwner: () => Promise<boolean>;
   storeBlobs: (blobs: Map<string, string>) => Promise<void>;
+  /** History's file could not be read as the project opened (#6424): a change never writes it. */
+  readonly historyUnread: boolean;
   sweepSoon: () => void;
   unloadedEdit: (skip: Set<string>) => Promise<string | null>;
   unsettled: boolean;
@@ -620,6 +622,9 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
     planned = { ...planned, history: rest };
   } else if (planned && holder && planned.history.holder !== holder) planned = { ...planned, history: { ...planned.history, holder } };
   const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
+  // History's file as the change leaves it: never written over one that could not be read as the project opened
+  // (#6424), which may hold every earlier step. The change's step is kept in memory then, its revision recorded alone.
+  const listed = planned && !session.historyUnread ? planned.history : null;
   // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
   // the change can be turned away whole, with nothing of it on disk but its blobs.
   const guard = opts.guard;
@@ -660,7 +665,7 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
         {
           writes: writes.map(({ path, blob, before }) => ({ path, blob, before })),
           deletes,
-          history: planned?.history,
+          history: listed ?? undefined,
           revision: session.revision + 1,
           ...(runMarker ? { runMarker } : {}),
           ...(opts.runFiles?.length ? { runFiles: opts.runFiles.map(({ path, from, to }) => ({ path, from, to })) } : {}),
@@ -768,9 +773,9 @@ export async function writeState(session: WritesHost, next: ProjectState, opts: 
       await session.finishSave(staged, [
         ...session.blobWrites(blobs),
         // A change that records History records its revision there (HistoryFile.revision): one file and folder fewer to flush.
-        ...(planned ? [{ path: session.local('history', 'history.json'), data: historyText(planned.history, session.revision) }] : []),
+        ...(listed ? [{ path: session.local('history', 'history.json'), data: historyText(listed, session.revision) }] : []),
         ...(runMarker ? [{ path: session.local('sessions', 'active-run.json'), data: toJson(runMarker) }] : []),
-        ...(planned ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
+        ...(listed ? [] : [{ path: session.local('state.json'), data: toJson({ revision: session.revision }) }])
       ]);
       session.savedRevision = session.revision;
       if (!journaled) announce();

@@ -29,7 +29,15 @@ import type {
   ReadOnlyInfo,
   SessionEvent
 } from './session-types';
-import { DiskConflictError, historyText, LOCAL_DIR, stepsSavedAs, UNSETTLED, withNotesPending } from './session-shared';
+import {
+  DiskConflictError,
+  HISTORY_UNREADABLE,
+  historyText,
+  LOCAL_DIR,
+  stepsSavedAs,
+  UNSETTLED,
+  withNotesPending
+} from './session-shared';
 
 /** How many let-go AI runs History remembers the standing of (see HistoryFile.droppedRuns). */
 const DROPPED_RUN_LIMIT = 200;
@@ -202,6 +210,10 @@ export interface HistoryHost {
   getBlob: (h: string) => Promise<string>;
   history: HistoryFile;
   readonly historyByteLimit: number;
+  /** History's file could not be read as the project opened (#6424): it is never written, and nothing is collected. */
+  readonly historyUnread: boolean;
+  /** The versions in History's store as the project opened with no History file (#6424): none is collected. */
+  readonly storedUnlisted: ReadonlySet<string> | null;
   importing: number;
   installHistory: (history: HistoryFile) => Promise<void>;
   local: (...parts: string[]) => string;
@@ -399,6 +411,8 @@ export function recordStep(
 
 export async function installHistory(session: HistoryHost, history: HistoryFile) {
   session.history = history;
+  // Never over a list that could not be read (#6424): it may hold every earlier step.
+  if (session.historyUnread) return;
   await atomicWrite(session.local('history', 'history.json'), historyText(history, session.savedRevision));
 }
 
@@ -526,8 +540,9 @@ export function sweepSoon(session: HistoryHost) {
 export async function sweep(session: HistoryHost): Promise<void> {
   const sweeping = perf.span('session.sweep');
   try {
-    // A save waiting for reopening may need files only its journal names.
-    if (session.unsettled || !(await session.stillOwner())) return;
+    // A save waiting for reopening may need files only its journal names, and a History that could not be read as the
+    // project opened (#6424) may name any version in its store and any imported file.
+    if (session.unsettled || session.historyUnread || !(await session.stillOwner())) return;
     session.gcCountdown = 25;
     try {
       await session.collectGarbageNow();
@@ -630,7 +645,9 @@ export async function collectGarbageNow(session: HistoryHost) {
     ...design.blobs,
     ...turns.flatMap((t) => t.blobs),
     ...session.history.entries.flatMap(entryBlobs),
-    ...(await session.blobsNamedOnDisk())
+    ...(await session.blobsNamedOnDisk()),
+    // Found with no list naming them as the project opened (#6424): the steps of one moved away just then, maybe.
+    ...(session.storedUnlisted ?? [])
   ]);
   const removed: string[] = [];
   try {
@@ -647,7 +664,8 @@ export async function collectGarbageNow(session: HistoryHost) {
   }
   // What a save of a version that stopped part way left, which no version names.
   await session.versions.collect().catch(() => 0);
-  await session.gateAssets(() => session.collectAssets());
+  // Nor any imported file, which a step of such a list may name.
+  if (!session.storedUnlisted) await session.gateAssets(() => session.collectAssets());
 }
 
 /** Delete imported files in static/assets/ that nothing in the project, its retained history or recovery names. */
@@ -913,6 +931,7 @@ export function reclaimBlocked(session: HistoryHost): string | undefined {
   if (session.unsettled) return UNSETTLED;
   if (session.activeRun) return 'Wait for the AI to finish, then try again.';
   if (session.pending.size) return 'Resolve the file conflicts in Project health first.';
+  if (session.historyUnread) return HISTORY_UNREADABLE;
   return undefined;
 }
 
