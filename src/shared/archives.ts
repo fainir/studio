@@ -131,7 +131,7 @@ export function termArchiveTail(prefix: string, route: string, taxonomy: string)
   const tail = route.slice(prefix.length).toLowerCase();
   const folder = `${groupingFolder(taxonomy)}/`;
   if (!tail.startsWith(folder)) return null;
-  const m = /^([a-z0-9-]+)\/(?:page\/([2-9]|[1-9]\d{1,8})\/)?$/.exec(tail.slice(folder.length));
+  const m = /^([^/]+)\/(?:page\/([2-9]|[1-9]\d{1,8})\/)?$/.exec(tail.slice(folder.length));
   // A term may be called `page`: the folder before it says it is a term's (`tag/page/page/2/`).
   return m && isTermId(m[1]) ? { id: m[1], page: m[2] ? Number(m[2]) : 1 } : null;
 }
@@ -159,8 +159,8 @@ export function archivePathTail(prefix: string, route: string, folders: readonly
   // An author's, read one way whatever script its slug is in.
   if (tail.startsWith(`${AUTHOR_ARCHIVE_FOLDER}/`))
     return folders.includes(AUTHOR_ARCHIVE_FOLDER) && authorArchiveTail(prefix, route) ? route.slice(prefix.length) : null;
-  const m = /^([a-z0-9-]+)\/[a-z0-9-]+\/(?:page\/\d+\/)?$/.exec(tail);
-  return m && m[1] !== 'page' && folders.includes(m[1]) ? route.slice(prefix.length) : null;
+  const m = /^([a-z0-9-]+)\/([^/]+)\/(?:page\/\d+\/)?$/.exec(tail);
+  return m && m[1] !== 'page' && folders.includes(m[1]) && isTermId(m[2]) ? route.slice(prefix.length) : null;
 }
 
 /** The terms of one of a collection's groupings, by ID, in the order they are offered: only those a valid address can name. */

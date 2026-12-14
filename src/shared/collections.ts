@@ -5,7 +5,7 @@
  * working, so nothing here lets two of them claim the same address.
  */
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
-import { addressKey, isDeviceName, numberedSlug, slugify, validateRoute, validateSegment } from './routes';
+import { addressKey, addressSlug, isDeviceName, numberedSlug, validateRoute, validateSegment } from './routes';
 import { addressesLeft } from './published';
 import { atScheduleMoment, isScheduledEntry, scheduleClock, scheduleNow } from './generation-day';
 
@@ -15,7 +15,7 @@ export { isScheduledEntry, scheduleClock, schedulesEntries } from './generation-
 export const COLLECTION_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** An entry's ID: `en_` and a short random suffix, unique across the project. */
 export const ENTRY_ID_RE = /^en_[a-z0-9]{4,32}$/;
-/** A taxonomy's or term's ID, unique within its collection or taxonomy. */
+/** A taxonomy's ID, unique within its collection, and a term's in plain letters, unique within its taxonomy. */
 export const TERM_ID_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
 /** The ID the ready-made blog collection takes. */
 export const POSTS_COLLECTION_ID = 'posts';
@@ -116,9 +116,22 @@ export function isEntryId(id: unknown): boolean {
   return typeof id === 'string' && ENTRY_ID_RE.test(id);
 }
 
-/** A term's ID is a folder of its archive's address (`tag/<ID>/`), so never one some systems can't make. */
-export function isTermId(id: unknown): boolean {
+/**
+ * A grouping's ID is the folder its terms' archives are in (`<ID>/<term>/`), and a key of the collection's settings: a–z,
+ * 0–9 and hyphens, never a name some systems can't make.
+ */
+export function isGroupingId(id: unknown): boolean {
   return typeof id === 'string' && TERM_ID_RE.test(id) && !isDeviceName(id) && !PROTO_NAMES.has(id) && !(id in Object.prototype);
+}
+
+/**
+ * A term's ID is a folder of its archive's address (`tag/<ID>/`), so never one some systems can't make: a–z, 0–9 and
+ * hyphens, or, for a name in another script, one address part as a page's can be ("京都", "台北の家"), spelled the one way
+ * addresses spell it (see validateSegment), so a term called 京都 has an archive its readers can tell from 東京's.
+ */
+export function isTermId(id: unknown): boolean {
+  if (typeof id !== 'string' || PROTO_NAMES.has(id) || id in Object.prototype) return false;
+  return /^[\x00-\x7f]*$/.test(id) ? isGroupingId(id) : validateSegment(id) === null;
 }
 
 /**
@@ -128,13 +141,14 @@ export function isTermId(id: unknown): boolean {
 export const termNameKey = (label: string): string => label.trim().normalize('NFC').toLowerCase().normalize('NFC');
 
 /**
- * The ID a term called `label` takes among `terms`: its name in plain letters ("Arts & Crafts" is "arts-and-crafts"),
- * or "term" for a name with none (a name in another script), numbered while another term has it. `except` is the
+ * The ID a term called `label` takes among `terms`: its name as a page's address spells it, in plain letters for a
+ * Latin name ("Arts & Crafts" is "arts-and-crafts") and as written in another script ("京都"), or "term" for a name
+ * with nothing an address can keep, numbered while another term has it. `except` is the
  * term being renamed, whose own ID stays free to it, and `taken` IDs posts are still filed under though no term has
  * them (written by hand), which a new term would gather up. The ID is the term's address in its archive (`category/<ID>/`).
  */
 export function termIdFor(terms: Record<string, unknown>, label: string, except?: string, taken: ReadonlySet<string> = new Set()): string {
-  const stem = slugify(label) || 'term';
+  const stem = addressSlug(label) || 'term';
   const free = (id: string) => isTermId(id) && (id === except || (!Object.hasOwn(terms, id) && !taken.has(id)));
   if (free(stem)) return stem;
   for (let n = 2; ; n++) {
@@ -464,7 +478,7 @@ export const RESERVED_GROUPING_IDS: ReadonlySet<string> = new Set(ARCHIVE_FOLDER
 
 /** Whether a grouping ID names one whose terms can have archives: categories, tags, and every other a folder can be named after. */
 export const isArchiveGrouping = (id: unknown): id is string =>
-  typeof id === 'string' && (id === 'categories' || id === 'tags' || (isTermId(id) && !RESERVED_GROUPING_IDS.has(id)));
+  typeof id === 'string' && (id === 'categories' || id === 'tags' || (isGroupingId(id) && !RESERVED_GROUPING_IDS.has(id)));
 
 /** The folder under its collection's address a grouping's term archives are in: `category`, `tag`, or the grouping's own ID. */
 export const groupingFolder = (id: string): string => (id === 'categories' ? 'category' : id === 'tags' ? 'tag' : id);

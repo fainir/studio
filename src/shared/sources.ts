@@ -22,7 +22,7 @@ import { csvLink } from './csv-source';
 import { feedSettingsProblem } from './feed-source';
 import { notionDataSourceId } from './notion-source';
 import { airtableBaseProblem, airtableTableProblem } from './airtable-source';
-import { isCollectionId, isTermId } from './collections';
+import { isCollectionId, isGroupingId } from './collections';
 import { interpolatedSecretNames, isItemPath, isPath, ITEM_PATH, secretTemplateProblem } from './source-paths';
 
 /** A source's ID and folder name: a lowercase slug, like a collection's. */
@@ -894,7 +894,7 @@ export function mappingProblem(m: unknown): string | null {
     } else if (k === 'terms') {
       if (!isPlain(v) || Object.keys(v).length > 100) return 'where its groupings are read from is damaged.';
       for (const [t, path] of Object.entries(v)) {
-        if (!isTermId(t)) return 'one of its groupings has an ID no grouping can have.';
+        if (!isGroupingId(t)) return 'one of its groupings has an ID no grouping can have.';
         if (!isPath(path)) return `where its ${t} are read from is not a path ("fields.categories").`;
       }
     } else if (!isPath(v)) return `where its ${k} is read from is not a path ("fields.title").`;

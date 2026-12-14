@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { fixedJsonSchema } from './schema-cache';
 import type { ProjectState } from '@shared/types';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
-import { TEXT_LIMITS } from '@shared/text-limits';
+import { TERM_ID_UNITS, TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { archiveGroupings, groupingName } from '@shared/archives';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
@@ -349,7 +349,7 @@ export const ARCHIVE_SEO_ARGS = z
       .max(60)
       .optional()
       .describe("With termId: its grouping's ID, needed when two share the term ID. Leave both out for the index."),
-    termId: z.string().min(1).max(60).optional(),
+    termId: z.string().min(1).max(TERM_ID_UNITS).optional(),
     seoTitle: text(TEXT_LIMITS.seoTitle).describe('Its whole search title. "" restores the wording the website writes.'),
     description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes.'),
     noindex: z

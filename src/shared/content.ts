@@ -51,7 +51,7 @@ import {
   isCollectionId,
   RESERVED_GROUPING_IDS,
   isSyncedCollection,
-  isTermId,
+  isGroupingId,
   orderedEntries,
   withArticle
 } from '@shared/collections';
@@ -733,7 +733,7 @@ export function taxonomyIdFor(label: string, taken: Iterable<string>): string {
       .replace(/[^a-z0-9-]/g, '')
       .replace(/^-+/, '')
       .slice(0, 50) || 'grouping';
-  const id = isTermId(stem) ? stem : 'grouping';
+  const id = isGroupingId(stem) ? stem : 'grouping';
   if (!used.has(id)) return id;
   for (let n = 2; ; n++) if (!used.has(`${id}-${n}`)) return `${id}-${n}`;
 }

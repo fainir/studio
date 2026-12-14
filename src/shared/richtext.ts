@@ -2,7 +2,7 @@ import type { LinkCount, LinkRel, LinkValue } from './types';
 import { readablePath } from './routes';
 import { canonicalRels, linkRels, linkTitle } from './link-rel';
 import { linkCount, withCount } from './link-count';
-import { COLLECTION_ID_RE, TERM_ID_RE } from './collections';
+import { COLLECTION_ID_RE, TERM_ID_RE, isTermId } from './collections';
 import { RSS_HREF } from './rss-files';
 import { codeLang } from './code-lang';
 import { ListNumbers } from './list-starts';
@@ -487,6 +487,16 @@ const ANCHOR_RE = /^[A-Za-z][\w-]*$/;
 /** A telephone number as a tel: link takes it: digits and the usual separators (a slash only inside a number: "30/1234567", not "021 555 0142 / 082 555 0199", which is two), with at least three digits to dial. */
 export const isTelephone = (t: string): boolean => TEL_RE.test(t) && (t.match(/\d/g)?.length ?? 0) >= 3 && !/\s\/|\/\s/.test(t);
 
+/** A term's ID as a link names it, its escapes decoded ("%E4%BA%AC%E9%83%BD" is "京都"); anything else as written. */
+function decodeTermId(text: string): string {
+  if (!text.includes('%')) return text;
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
 /**
  * A link written as text or read from an href: a full http(s) URL, mailto:, tel:, #anchor, a page route (with an
  * optional #anchor), a page ID, `entry:` and an entry's ID, `collection:` and a collection's ID (and a term's), or the
@@ -506,17 +516,15 @@ export function linkFromTarget(
   // A collection's index by its ID: whether the project has it is for the project to say (see normalizeLink).
   if (t.startsWith(COLLECTION_LINK_PREFIX)) {
     // Or one of its terms' archive, written after it: `collection:posts/categories/soil`.
-    const [id, taxonomy, term, ...more] = t.slice(COLLECTION_LINK_PREFIX.length).split('/');
+    const [id, taxonomy, written, ...more] = t.slice(COLLECTION_LINK_PREFIX.length).split('/');
+    // A term in another script (`collection:posts/tags/京都`), as an href may carry it escaped.
+    const term = decodeTermId(written ?? '');
     // Or one of the site's authors' archive in it (#4339): `collection:posts/author/au_ana12345`.
     if (taxonomy === AUTHOR_LINK_FOLDER)
       return COLLECTION_ID_RE.test(id) && !more.length && /^au_[a-z0-9]{4,32}$/.test(term ?? '')
         ? { type: 'collection', target: id, authorId: term, ...tab }
         : null;
-    if (
-      !COLLECTION_ID_RE.test(id) ||
-      more.length ||
-      (taxonomy !== undefined && !(TERM_ID_RE.test(taxonomy) && TERM_ID_RE.test(term ?? '')))
-    )
+    if (!COLLECTION_ID_RE.test(id) || more.length || (taxonomy !== undefined && !(TERM_ID_RE.test(taxonomy) && isTermId(term ?? ''))))
       return null;
     return { type: 'collection', target: id, ...(taxonomy !== undefined ? { term: { taxonomy, id: term } } : {}), ...tab };
   }

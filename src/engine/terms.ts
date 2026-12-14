@@ -103,7 +103,10 @@ function idFor(
 ): string {
   const stale = assignedTermIds(c, taxonomyId);
   if (wanted === undefined) return termIdFor(t.terms, label, except, stale);
-  if (!isTermId(wanted)) fail(`${t.label}: "${wanted.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens.`);
+  if (!isTermId(wanted))
+    fail(
+      `${t.label}: "${wanted.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens, or a name in another script as an address spells it.`
+    );
   if (wanted !== except && Object.hasOwn(t.terms, wanted)) fail(`${t.label}: another term already has the ID "${wanted}".`);
   if (wanted !== except && stale.has(wanted))
     fail(`${t.label}: entries are still filed under "${wanted}", a term no longer in the list. Choose another ID.`);

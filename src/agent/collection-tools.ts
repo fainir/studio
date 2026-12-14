@@ -31,7 +31,7 @@ import { LINK_EVENT_MAX, countable, linkCount } from '@shared/link-count';
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { listFieldRows } from '@shared/list-field';
 import { ListNumbers } from '@shared/list-starts';
-import { TEXT_LIMITS } from '@shared/text-limits';
+import { TERM_ID_UNITS, TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import {
   ARCHIVE_PRESET_TEXT,
@@ -1941,7 +1941,7 @@ export const DEFINE_COLLECTION_ARGS = z
       .optional()
       .describe('Archive pages of its credited authors, at author/<author slug>/. Default true for editorial, false for structured.'),
     categoryDescriptions: z
-      .array(z.object({ termId: z.string().min(1).max(60), description: z.string().max(TEXT_LIMITS.pageDescription) }).strict())
+      .array(z.object({ termId: z.string().min(1).max(TERM_ID_UNITS), description: z.string().max(TEXT_LIMITS.pageDescription) }).strict())
       .max(50)
       .optional()
       .describe('Category archive search descriptions ("" removes one); others keep theirs.'),
@@ -2556,7 +2556,7 @@ export const UPDATE_TERM_ARGS = z
   .object({
     collectionId,
     taxonomyId: z.string().min(1).max(60).describe('The grouping, from read_project collections taxonomies ("categories", "tags").'),
-    termId: z.string().min(1).max(60).describe("The term's ID, from read_project collections taxonomies."),
+    termId: z.string().min(1).max(TERM_ID_UNITS).describe("The term's ID, from read_project collections taxonomies."),
     action: z
       .enum(['rename', 'remove'])
       .describe(
@@ -2566,10 +2566,10 @@ export const UPDATE_TERM_ARGS = z
     newTermId: z
       .string()
       .min(1)
-      .max(60)
+      .max(TERM_ID_UNITS)
       .optional()
       .describe(
-        "rename only: its ID after the rename, the last part of its archive's address (lowercase letters, numbers and hyphens). Leave out to take one from the new name, as the Categories and tags manager does; give termId itself to keep its address when the author asks to."
+        "rename only: its ID after the rename, the last part of its archive's address (lowercase letters, numbers and hyphens, or a name in another script as an address spells it). Leave out to take one from the new name, as the Categories and tags manager does; give termId itself to keep its address when the author asks to."
       )
   })
   .strict();
@@ -2713,7 +2713,7 @@ export async function runUpdateTerm(args: UpdateTermArgs, host: ToolHost, callId
   let newTermId: string;
   if (given !== undefined) {
     const issue = !isTermId(given)
-      ? `"${given.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens`
+      ? `"${given.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens, or a name in another script as an address spells it`
       : given !== termId && Object.hasOwn(terms, given)
         ? `another term of “${taxonomy.label}” already has the ID "${given}"`
         : given !== termId && stale.has(given)

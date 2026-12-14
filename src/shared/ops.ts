@@ -34,7 +34,7 @@ import {
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { HOVER_PRESETS } from './hover-presets';
 import { MAX_COMPONENT_SOURCE } from './code-workspace';
-import { TEXT_LIMITS, tooLongMessage } from './text-limits';
+import { TEXT_LIMITS, TERM_ID_UNITS, tooLongMessage } from './text-limits';
 import { GROUP_NAME_LIMIT, GROUPS_PER_IMAGE } from './asset-groups';
 import { LINK_EVENT_MAX } from './link-count';
 import { QUERY_OPERATORS } from './collection-query';
@@ -3320,7 +3320,7 @@ export const OPERATION_SCHEMAS = {
     termSearch: z
       .object({
         taxonomyId: z.string().max(60),
-        termId: z.string().max(60),
+        termId: z.string().max(TERM_ID_UNITS),
         seoTitle: limited(TEXT_LIMITS.seoTitle).optional(),
         description: limited(TEXT_LIMITS.pageDescription).optional(),
         noindex: z.boolean().optional()
@@ -3355,10 +3355,10 @@ export const OPERATION_SCHEMAS = {
         .describe("The term's name as readers see it; no other term of the grouping may have it, ignoring case."),
       termId: z
         .string()
-        .max(60)
+        .max(TERM_ID_UNITS)
         .optional()
         .describe(
-          'Its stable ID, also its archive address (category/<ID>/): lowercase letters, numbers and hyphens. Defaults to a slug of the name, numbered when taken.'
+          'Its stable ID, also its archive address (category/<ID>/): lowercase letters, numbers and hyphens, or a name in another script as an address spells it ("京都"). Defaults to the name as an address spells it, numbered when taken.'
         )
     })
     .describe("Add a category, a tag or another term to one of a collection's groupings."),
@@ -3367,11 +3367,11 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('collection.renameTerm'),
       collectionId: z.string(),
       taxonomyId: z.string().max(60),
-      termId: z.string().max(60),
+      termId: z.string().max(TERM_ID_UNITS),
       label: z.string().min(1).max(80).describe('Its new name.'),
       newTermId: z
         .string()
-        .max(60)
+        .max(TERM_ID_UNITS)
         .optional()
         .describe('Its new ID and archive address. Defaults to a slug of the new name (the ID it has, when that slug is the same).')
     })
@@ -3383,7 +3383,7 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('collection.removeTerm'),
       collectionId: z.string(),
       taxonomyId: z.string().max(60),
-      termId: z.string().max(60)
+      termId: z.string().max(TERM_ID_UNITS)
     })
     .describe(
       'Delete a term from its grouping and from every entry filed under it. Refused while a list of entries chooses entries by it.'

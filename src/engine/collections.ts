@@ -62,6 +62,7 @@ import {
   isEntryId,
   isEntryPath,
   isSyncedCollection,
+  isGroupingId,
   isTermId,
   keptPublishedAddresses,
   pagesPrefix,
@@ -916,7 +917,7 @@ function normalizeTaxonomies(
   if (entries.length > MAX_TAXONOMIES) fail(`A collection can have at most ${MAX_TAXONOMIES} groupings.`);
   const out: Record<string, CollectionTaxonomy> = {};
   for (const [id, t] of entries) {
-    if (!isTermId(id)) fail(`"${id.slice(0, 60)}" is not a grouping ID: use lowercase letters, numbers and hyphens.`);
+    if (!isGroupingId(id)) fail(`"${id.slice(0, 60)}" is not a grouping ID: use lowercase letters, numbers and hyphens.`);
     // Its terms' archives are in a folder named after it, which these already are (see archiveFolders).
     if (RESERVED_GROUPING_IDS.has(id))
       fail(`"${id}" can't be a grouping ID: the collection's archive pages already use its folder. Choose another ID.`);
@@ -931,7 +932,10 @@ function normalizeTaxonomies(
       ...(typeof from === 'string' && WORDPRESS_TAXONOMY_KEY.test(from) ? { wordpressTaxonomy: from } : {})
     };
     for (const [termId, term] of terms) {
-      if (!isTermId(termId)) fail(`${t.label}: "${termId.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens.`);
+      if (!isTermId(termId))
+        fail(
+          `${t.label}: "${termId.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens, or a name in another script as an address spells it.`
+        );
       const label = term.label.trim();
       if (!label) fail(`${t.label}: every term needs a name.`);
       // Two terms readers cannot tell apart would split the same entries between them.
@@ -2777,7 +2781,7 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
       taxonomies !== s.taxonomies ||
       Object.entries(taxonomies).some(
         ([id, t]) =>
-          !isTermId(id) || RESERVED_GROUPING_IDS.has(id) || typeof t?.label !== 'string' || !t.terms || typeof t.terms !== 'object'
+          !isGroupingId(id) || RESERVED_GROUPING_IDS.has(id) || typeof t?.label !== 'string' || !t.terms || typeof t.terms !== 'object'
       )
     )
       out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: its groupings are damaged.`, owner });
