@@ -191,6 +191,11 @@ describe('the site’s business details on its pages', () => {
     const start = apply(business(), identity({ telephone: '+49 30/1234567' }));
     const moved = (label: string, target: string) =>
       action(apply(apply(start, ...callAction(start, label, target)), identity({ telephone: '+27 21 555 0150' })));
+    // A short number beside the old one makes the words ambiguous too.
+    expect(moved('Call +49 30/1234567 or 116117', '+49301234567')).toEqual([
+      'Call +49 30/1234567 or 116117',
+      { type: 'tel', target: '+27215550150' }
+    ]);
     // Two numbers in the words, the old one among them: the link follows, the words stay, and the two disagree.
     const two = 'Call +49 30/1234567 or +49 30/12345678';
     expect(moved(two, '+49301234567')).toEqual([two, { type: 'tel', target: '+27215550150' }]);

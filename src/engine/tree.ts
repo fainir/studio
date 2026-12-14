@@ -322,7 +322,11 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     if (word && prop && dest && prop[2] === word[1]) {
       // Inside an each or snippet block the names may be the block's own (`{#each rows as actionLink}`), so only a link
       // outside every block pairs; a value the markup makes (`{@const}`) is its own anywhere.
-      const made = (name: string) => new RegExp(`\\{@const\\s+${name.replace(/\$/g, '\\$')}\\b`).test(source);
+      // So is a name the script declares itself (`const link = …`), rather than taking it from the placement.
+      const made = (name: string) => {
+        const n = name.replace(/\$/g, '\\$');
+        return new RegExp(`\\{@const\\s+${n}\\b|\\b(?:let|const|var|function)\\s+${n}(?![\\w$])`).test(source);
+      };
       // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
       if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
       else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
@@ -385,6 +389,7 @@ function readTag(src: string, from: number): { attrs: Map<string, string> | null
     if (src.startsWith('/>', i)) return { attrs: null, end: i + 2 };
     // The `{link}` shorthand is `link={link}`; a spread could set anything, so a tag with one reads as nothing.
     if (src[i] === '{') {
+      if (/^\{\s*\.\.\./.test(src.slice(i, i + 20))) return { attrs: null, end: i + 1 };
       const v = expression();
       const short = v === null ? null : /^\s*([A-Za-z_$][\w$]*)\s*$/.exec(v);
       if (!short || attrs.has(short[1])) return { attrs: null, end: i };

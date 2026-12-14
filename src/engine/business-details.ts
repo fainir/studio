@@ -143,10 +143,10 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  */
 function numberIn(text: unknown, link: unknown, value: string): { start: number; end: number } | null {
   if (typeof text !== 'string' || !isLink(link) || !opens('telephone', link, value)) return null;
-  // A short number the site may have (116117) is looked for among every run of three digits or more, so another short
-  // one beside it ("or 911") still makes the words ambiguous; a run too long to be one number is never replaced.
+  // Other numbers make the words ambiguous: any run of five digits or more (a short number the site may have, "116117"),
+  // or of three for a short site number ("or 911"); a run too long to be one number is never replaced.
   const short = dials(value).replace(/\D/g, '').length < 7;
-  const numbers = numbersInText(text, short ? 3 : 7);
+  const numbers = numbersInText(text, short ? 3 : 5);
   return numbers.length === 1 && (short || numbers[0].contact) && dials(numbers[0].text) === dials(value) ? numbers[0] : null;
 }
 

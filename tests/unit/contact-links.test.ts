@@ -444,6 +444,12 @@ describe('contact details keep their link with the visible address or number', (
         source: `<SoLink data-so-text={so_text?.('actionLabel')} {...rest} {link}>{actionLabel}</SoLink>`
       } as ComponentDefinition)
     ).toEqual([]);
+    // A spread is read past, whatever its strings hold, and the links after it still pair.
+    expect(propLinkPairs(code(`<SoLink {...{ title: 'Call O\\'Brien' }} link={actionLink}>x</SoLink>${marked}`))).toEqual([
+      { text: 'actionLabel', link: 'actionLink' }
+    ]);
+    // A destination the script makes itself is not the placement's.
+    expect(propLinkPairs(code(`<script>const actionLink = hotline;</script>${marked}`))).toEqual([]);
     // A block that closes before the link leaves it outside, whatever the block names.
     for (const source of [
       `{#snippet caption(actionLabel)}<p>{actionLabel}</p>{/snippet}${marked}`,
