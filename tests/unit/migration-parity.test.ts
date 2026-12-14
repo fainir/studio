@@ -199,6 +199,7 @@ describe('migrationParity', () => {
     expect(fares(looped, '/Lost/')).toEqual({ outcome: 'unmapped', reason: 'missing', to: '/nowhere/' });
     expect(fares(looped, '/x/')).toEqual({ outcome: 'unmapped', reason: 'loop' });
     expect(fares(looped, '/feed/')).toEqual({ outcome: 'unmapped', reason: 'pending', to: '/rss.xml' });
+    expect(fares(looped, '/Feed/')).toEqual({ outcome: 'unmapped', reason: 'case', to: '/feed/' });
     expect(fares(looped, '/shop/')).toMatchObject({ outcome: 'redirected', to: 'https://shop.example.com/cart', status: 301 });
   });
 

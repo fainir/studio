@@ -105,13 +105,14 @@ function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer
   if (cut >= 0 && !hops.length) return lost('query');
   const place = 'to' in end ? { to: isExternalRedirect(end.to) ? end.to : mount + end.to } : {};
   const named = 'title' in end ? { ...place, title: end.title } : place;
-  if (end.kind === 'none' || end.kind === 'loop' || end.kind === 'invalid' || end.kind === 'missing' || end.kind === 'pending')
-    return lost(end.kind, place);
+  if (end.kind === 'none' || end.kind === 'loop' || end.kind === 'invalid' || end.kind === 'missing') return lost(end.kind, place);
   if (end.kind === 'outside') return lost('outside');
-  // Where the way starts, as the website spells it: publishing a draft there leaves another spelling as lost as it was.
+  // Where the way starts, as the website spells it: publishing what is there, or what it
+  // waits for, leaves another spelling as lost as it was.
   const asked = readablePath(at);
   const spelled = hops.length ? hops[0].from : end.to;
   if (slashed(spelled) !== slashed(asked)) return lost('case', { to: mount + spelled });
+  if (end.kind === 'pending') return lost('pending', place);
   if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
     return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);
   if (!hops.length) return { outcome: 'matched', ...named };
