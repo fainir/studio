@@ -28,7 +28,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: home, viewport: 1280, snapshot: { state, revision: 1, workspaceKey: 'w1', readOnly: null }, definitionMode: { definitionId: def.id, returnPageId: home, studio: { variants: { tone: 'o1' }, sample: 'defaults', board: 'tone' } } }));",
   // The look being styled: set once the studio is open, which lets go of any look styled before it.
   "flushSync(() => useStore.setState({ variantStyle: { definitionId: def.id, axis: 'tone', variant: 'o2' } }));",
-  'const App = () => { const open = useStore((s) => !!s.definitionMode?.studio?.board); return open ? h(StudioBoard, { def, url: window.__preview, viewport: 1280 }) : null; };',
+  'const App = () => { const open = useStore((s) => !!s.definitionMode?.studio?.board); const d = useStore((s) => s.snapshot.state.components[def.id]); return open ? h(StudioBoard, { def: d, url: window.__preview, viewport: 1280 }) : null; };',
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { style: { position: 'relative', width: '1200px', height: '700px' } }, h(App))));",
   'window.store = useStore;'
 ].join('\n');
@@ -332,6 +332,12 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     expect(
       await page.evaluate(`(() => { const l = document.querySelector('.studio-board-grid'); return l.scrollWidth > l.clientWidth; })()`)
     ).toBe(true);
+    // Back to the grid's start by hand: it opens on the cell the canvas shows.
+    await page.locator('.studio-board-grid').hover({ position: { x: 300, y: 200 } });
+    await page.mouse.wheel(-5000, -5000);
+    await expect
+      .poll(() => page.evaluate(`(() => { const l = document.querySelector('.studio-board-grid'); return l.scrollLeft + l.scrollTop; })()`))
+      .toBe(0);
     const before = await at();
     expect([before.corner.x, before.corner.y, before.row.x, before.col.y]).toEqual([0, 0, 0, 0]);
     await page.evaluate(`document.querySelector('.studio-board-grid').scrollTo(200, 120)`);
@@ -377,6 +383,122 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     const [title, down, across, close, head] = line;
     for (const el of [down, across, close]) expect(Math.abs(el.mid - title.mid)).toBeLessThanOrEqual(6);
     expect(head.right - close.right).toBeLessThanOrEqual(12);
+  });
+
+  /** Whether the cell the canvas shows is whole within the grid, past the rows' names and under the columns'. */
+  const revealed = () =>
+    page.evaluate<boolean>(`(() => {
+      const list = document.querySelector('.studio-board-grid');
+      const box = list.getBoundingClientRect();
+      const card = list.querySelector('.studio-board-card.current').getBoundingClientRect();
+      const row = list.querySelector('.studio-board-rowhead').getBoundingClientRect();
+      const col = list.querySelector('.studio-board-colhead').getBoundingClientRect();
+      const foot = box.top + list.clientHeight - parseFloat(getComputedStyle(list).scrollPaddingBottom);
+      // A card taller than the room shows from its start.
+      const tall = card.height > foot - box.top - parseFloat(getComputedStyle(list).scrollPaddingTop);
+      return card.left >= row.right && card.right <= box.left + list.clientWidth + 1
+        && card.top >= col.bottom - 1 && (tall ? card.top <= col.bottom + 16 : card.bottom <= foot + 1);
+    })()`);
+  /** How far the grid is scrolled, across and down. */
+  const scrolled = () =>
+    page.evaluate<number[]>(`(() => { const l = document.querySelector('.studio-board-grid'); return [l.scrollLeft, l.scrollTop]; })()`);
+  const view = (patch: Record<string, unknown>) =>
+    page.evaluate(
+      `window.store.setState((s) => ({ variantStyle: null, definitionMode: { ...s.definitionMode, studio: { ...s.definitionMode.studio, ...${JSON.stringify(patch)} } } }))`
+    );
+  const grow = (cell: number, height: number) =>
+    page.evaluate(`document.querySelectorAll('.studio-board-card')[${cell}].style.minHeight = '${height}px'`);
+  const painted = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  const pan = async (x: number, y: number) => {
+    await page.locator('.studio-board-grid').hover({ position: { x: 300, y: 200 } });
+    await page.mouse.wheel(x, y);
+  };
+  /** The grid on a board with room for one column past the rows' names, opened on its last cell. */
+  async function openGrid() {
+    await open();
+    await page.addStyleTag({ path: resolve('src/renderer/src/panels/StudioBoard.css') });
+    await page.evaluate(`document.querySelector('#root > div').style.width = '600px'`);
+    await view({ variants: { tone: 'o2', size: 'lg' } });
+    await page.getByRole('radio', { name: 'Grid' }).click();
+    await expect.poll(revealed).toBe(true);
+  }
+
+  it('brings the cell chosen into view on entering a grid and on each change of choice (#5900)', async () => {
+    await openGrid();
+    expect((await scrolled())[0]).toBeGreaterThan(0);
+    // One variant at a time, as the preview's choices change.
+    for (const variants of [
+      { tone: 'o2', size: 'md' },
+      { tone: 'o0', size: 'md' },
+      { tone: 'o0', size: 'lg' },
+      { tone: 'o2', size: 'lg' }
+    ]) {
+      await view({ variants });
+      await expect.poll(revealed).toBe(true);
+    }
+    // A choice that leaves the same cell chosen brings it back too.
+    await pan(-5000, -5000);
+    await expect.poll(scrolled).toEqual([0, 0]);
+    await view({ sample: 'long' });
+    await expect.poll(revealed).toBe(true);
+  });
+
+  it('holds the cell chosen in view while frames grow and shrink and the board narrows (#5900)', async () => {
+    await openGrid();
+    // A save while previews are still loading is not the author moving the grid.
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2 } }))');
+    // A row above grows as its previews load, after the cell was brought into view; shrinking again takes the end of
+    // the scroll with it, and the cell is still held.
+    for (const height of [900, 0, 700]) {
+      await grow(0, height);
+      await painted();
+      await expect.poll(revealed).toBe(true);
+    }
+    // The chosen card itself, then taller than the board's room.
+    await grow(5, 1200);
+    await expect.poll(revealed).toBe(true);
+    await page.evaluate(`document.querySelector('#root > div').style.width = '560px'`);
+    await painted();
+    await expect.poll(revealed).toBe(true);
+  });
+
+  it('leaves the grid where the author moved it, and where previews are prepared again (#5900)', async () => {
+    await openGrid();
+    await pan(-5000, -5000);
+    await expect.poll(scrolled).toEqual([0, 0]);
+    await grow(0, 900);
+    await painted();
+    expect(await scrolled()).toEqual([0, 0]);
+    // Styling the option already shown is no new choice.
+    await page.evaluate(
+      `window.store.setState({ variantStyle: { definitionId: ${JSON.stringify(def.id)}, axis: 'tone', variant: 'o2' } })`
+    );
+    await painted();
+    expect(await scrolled()).toEqual([0, 0]);
+    // Nor is an edit to the design: the option chosen made its default, or a variant added.
+    for (const edit of [
+      `{ tone: { ...axes.tone, default: 'o2' } }`,
+      `{ weight: { label: 'Weight', default: 'a', options: { a: { label: 'A' }, b: { label: 'B' } } } }`
+    ]) {
+      await page.evaluate(`window.store.setState((s) => {
+        const def = s.snapshot.state.components[${JSON.stringify(def.id)}];
+        const axes = def.variantAxes;
+        const components = { ...s.snapshot.state.components, [def.id]: { ...def, variantAxes: { ...axes, ...${edit} } } };
+        return { snapshot: { ...s.snapshot, state: { ...s.snapshot.state, components } } };
+      })`);
+      await painted();
+      expect(await scrolled()).toEqual([0, 0]);
+    }
+    // Moved with no input the page hears (a screen reader, the scrollbar dragged), then the previews are prepared
+    // again: the cards' new heights move nothing.
+    await view({ variants: { tone: 'o2', size: 'md' } });
+    await expect.poll(revealed).toBe(true);
+    await page.evaluate(`document.querySelector('.studio-board-grid').scrollTo(0, 0)`);
+    await painted();
+    await page.evaluate('window.store.setState((s) => ({ snapshot: { ...s.snapshot, revision: 2 } }))');
+    await grow(0, 1000);
+    await painted();
+    expect(await scrolled()).toEqual([0, 0]);
   });
 
   it('keeps focus on the board when the frame it was on goes (#4534)', async () => {

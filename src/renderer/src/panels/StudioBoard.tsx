@@ -33,6 +33,7 @@ import {
   studioBoard,
   studioBoardChoice,
   studioSurround,
+  studioVariants,
   takenSurround,
   type StudioBoardFrame,
   type StudioBoardSurface,
@@ -63,6 +64,66 @@ const SURFACES: ReadonlyArray<[StudioBoardSurface, string]> = [
   ['dark', 'Dark'],
   ['checker', 'Checkerboard']
 ];
+
+/**
+ * How far a list scrolls along one direction to show a card at `start`, `size` long, within the room from `from` to
+ * `to`: as little as does it, and from the card's start when it is longer than the room, where its name is.
+ */
+const revealBy = (start: number, size: number, from: number, to: number) =>
+  start < from || size > to - from ? start - from : Math.max(0, start + size - to);
+
+/**
+ * Bring the cell the canvas shows into view in a grid (#5900), clear of the sticky names and the zoom bar: once for
+ * each `chosen`, which names the grid's variants and the choices the author previews it with. Frames grow as their
+ * previews load and the board can narrow, so it is held there until the list is moved: previews prepared again after
+ * that leave it where the author put it.
+ */
+function useRevealChosen(list: React.RefObject<HTMLUListElement | null>, chosen: string | null) {
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || chosen === null) return;
+    // Where the list was last left. Anywhere else, past what shrinking content takes off the end of its scroll, is
+    // someone's own move: a wheel, its scrollbar, a key, a screen reader.
+    let left = el.scrollLeft;
+    let top = el.scrollTop;
+    const moved = () =>
+      Math.abs(el.scrollLeft - Math.min(left, el.scrollWidth - el.clientWidth)) > 1 ||
+      Math.abs(el.scrollTop - Math.min(top, el.scrollHeight - el.clientHeight)) > 1;
+    const reveal = () => {
+      if (moved()) return release();
+      const card = el.querySelector('.studio-board-card.current');
+      if (!card) return;
+      const box = el.getBoundingClientRect();
+      const at = card.getBoundingClientRect();
+      // The room the names and the zoom bar leave: the list's own scroll padding, which keyboard focus keeps too.
+      const pad = getComputedStyle(el);
+      const inset = (side: string) => parseFloat(side) || 0;
+      el.scrollLeft += revealBy(at.left - box.left, at.width, inset(pad.scrollPaddingLeft), el.clientWidth);
+      el.scrollTop += revealBy(at.top - box.top, at.height, inset(pad.scrollPaddingTop), el.clientHeight - inset(pad.scrollPaddingBottom));
+      left = el.scrollLeft;
+      top = el.scrollTop;
+    };
+    const ro = new ResizeObserver(reveal);
+    const onScroll = () => {
+      if (moved()) release();
+    };
+    const release = () => {
+      ro.disconnect();
+      el.removeEventListener('scroll', onScroll);
+      el.removeEventListener('focusin', release);
+      el.style.overflowAnchor = '';
+    };
+    // The browser's own anchoring would move the list as a row above grows, which would read as a move.
+    el.style.overflowAnchor = 'none';
+    el.addEventListener('scroll', onScroll, { passive: true });
+    // Focus on a frame's button is a look at that frame, whether or not the list had to move for it.
+    el.addEventListener('focusin', release);
+    reveal();
+    ro.observe(el);
+    for (const child of el.children) ro.observe(child);
+    return release;
+  }, [list, chosen]);
+}
 
 /** The axes a board can show: those with more than one option to compare. */
 export const boardAxes = (def: Pick<ComponentDefinition, 'variantAxes'>) =>
@@ -176,6 +237,27 @@ export function StudioBoard({
     ro.observe(el);
     return () => ro.disconnect();
   }, [shown]);
+  // Named once the list is measured, so the cell is looked for where it will stand.
+  useRevealChosen(
+    rowRef,
+    view && board?.grid && size.w > 0
+      ? JSON.stringify([
+          def.id,
+          board.axis,
+          board.grid.axis,
+          // An untouched default is left out, so styling it, or a variant the design gains, is no new choice; a choice made
+          // stays in, even once the design starts there.
+          Object.entries(studioVariants(def, view, styled)).filter(
+            ([axis, option]) => Object.hasOwn(view.variants, axis) || def.variantAxes?.[axis]?.default !== option
+          ),
+          view.sample,
+          view.placement,
+          view.states,
+          view.props,
+          view.surface
+        ])
+      : null
+  );
   // The board takes focus as it opens, so the keyboard is on its frames rather than the canvas under it. As it closes
   // with focus in it, focus goes back to the way it was opened (the axis's select once a frame is chosen).
   useEffect(() => {
