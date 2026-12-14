@@ -1197,9 +1197,47 @@ describe('headings as the generated site renders them', () => {
       [false, null]
     ]);
     expect(headingWarnings(s)).toEqual([]);
+
+    // A component placed inside the container: its heading is hidden on phones with the container.
+    const inner = projectDef(s, 'p_inner_title', {}, [{ id: 'title', kind: 'text', tag: 'h1', text: 'Inner' }]);
+    const nest = projectDef(
+      s,
+      'p_nest',
+      {},
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['wrap'] },
+        { id: 'wrap', kind: 'element', tag: 'div', children: ['nested'] },
+        { ...makeInstance(inner, {}), id: 'nested' }
+      ],
+      { parts: { root: { nodeId: 'root', label: 'Section' }, wrap: { nodeId: 'wrap', label: 'Container' } } }
+    );
+    const nestInst: InstanceNode = { ...makeInstance(nest, {}), overrides: { wrap: { phone: { hidden: true } } } };
+    delete s.pages[home].nodes[inst.id];
+    s.pages[home].nodes[nestInst.id] = nestInst;
+    s.pages[home].rootIds[0] = nestInst.id;
+    expect(own(s, home).map((h) => [h.text, h.sizes])).toEqual([
+      ['Inner', ['tablet', 'desktop', 'wide']],
+      ['P', ['phone']]
+    ]);
+    expect(headingWarnings(s)).toEqual([]);
+
     // A hand-edited design whose detached node lists itself and the title as children still reads, once.
-    hero.tree!.nodes.loop = { id: 'loop', kind: 'element', tag: 'div', children: ['loop', 'title'] };
-    expect(own(s, home).map((h) => h.text)).toEqual(['Hero', 'P']);
+    const looped = projectDef(
+      s,
+      'p_looped',
+      {},
+      [
+        { id: 'root', kind: 'element', tag: 'section', children: ['wrap'] },
+        { id: 'wrap', kind: 'element', tag: 'div', children: ['title'] },
+        { id: 'title', kind: 'text', tag: 'h1', text: 'Looped' },
+        { id: 'loop', kind: 'element', tag: 'div', children: ['loop', 'title'] }
+      ],
+      { parts: { root: { nodeId: 'root', label: 'Section' }, wrap: { nodeId: 'wrap', label: 'Container' } } }
+    );
+    const loopInst = makeInstance(looped, {});
+    s.pages[home].nodes[loopInst.id] = loopInst;
+    s.pages[home].rootIds.push(loopInst.id);
+    expect(own(s, home).map((h) => h.text)).toEqual(['Inner', 'P', 'Looped']);
   });
 
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {

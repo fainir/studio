@@ -247,12 +247,17 @@ function headingsIn(
   const add = (h: OutlineHeading, scope: Scope, sizeParts?: string[]) => {
     let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
     // The parts of a section placed on the page that the heading is or is inside, as the placement shows them: its
-    // heading, or the container around it, hidden on phones, say.
-    // Not for a list's items, which each may show a part again where the placement hides it for all of them.
+    // heading, or the container around it, hidden on phones, say. Not for a list's items, which each may show a part
+    // again where the placement hides it for all of them.
     const listed = !!(h.itemPath?.length || scope.item || scope.multiple);
-    const parts = listed ? [] : (sizeParts ?? (h.direct && h.partId ? [h.partId] : []));
-    const inst = parts.length && walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
-    if (inst?.kind === 'instance') {
+    const inst = walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
+    if (!listed && inst?.kind === 'instance') {
+      let parts = sizeParts ?? (h.direct && h.partId ? [h.partId] : []);
+      // A heading of a component placed inside the section's design: the parts around that inner placement.
+      const trail = (scope.trail ?? '').split('/').filter(Boolean);
+      const outer = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+      if (!sizeParts && !h.direct && outer && trail.length > 1 && trail[0] === h.nodeId && !trail[1].includes('['))
+        parts = partsAround(outer, trail[1]);
       for (const part of parts) {
         const off = ownVisibility(state, inst, part).hiddenAt;
         sizes = sizes.filter((z) => !off.includes(z));
