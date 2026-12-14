@@ -107,6 +107,7 @@ import { ShareControl } from './SharePopover';
 import { ColumnGridPopover } from './ColumnGridPopover';
 import { NotesControl } from './NotesPopover';
 import { RemoteSessionControl } from './RemoteSession';
+import { shownDockView } from '../lib/right-rail';
 import { confirmLeaveLive, guestCommand, isRemoteShell, viewRole } from '../lib/remote-session';
 import { backToAuthor, setViewAs, viewAsRole, viewAsUnavailable } from '../lib/view-as';
 import { authorSnapshot } from '../lib/view-as-snapshot';
@@ -192,6 +193,9 @@ export function Toolbar() {
   const pinCount = useStore((s) => pagePins(s.commentPins, s.pageId).length);
   // Where the Inspector's Style changes go: a preview size that is also the one size styled says so (#4139).
   const styleScope = useStore((s) => s.styleScope);
+  // Site styles change every screen size, whichever one is previewed (#5909): while their panel shows, nothing here
+  // says changes go to one size.
+  const stylesOpen = useStore((s) => shownDockView(s) === 'styles');
   // The Posts workspace in front: the toolbar names the post (or where its preview's visitor went), not the page under
   // the writer (#578). The SEO view names itself (#700). While either covers the canvas, the canvas's own controls
   // (width, preview colors, zoom and the Mode switch) leave the toolbar, and come back with the canvas (#2887).
@@ -492,6 +496,7 @@ export function Toolbar() {
   const presetScope = (size: ViewportPreset) => scopeForWidth(VIEWPORT_PRESETS[size]);
   const presetTip = (size: ViewportPreset) => {
     const px = `${VIEWPORT_PRESETS[size]} px`;
+    if (stylesOpen) return `${px}. Site styles change every screen size`;
     if (containerStyled) return px;
     const scope = presetScope(size);
     const after = scope !== 'desktop' || styleScope === 'desktop' ? only(scope) : 'all sizes';
@@ -501,11 +506,11 @@ export function Toolbar() {
       : `${px}. Style changes go to ${styledNow}; click to style ${after}`;
   };
   // At a width no preset names, while one size alone is styled, the width field carries the narrowed accent instead.
-  const widthNarrowed = mode === 'edit' && preset === null && !containerStyled && styleScope !== 'base';
+  const widthNarrowed = mode === 'edit' && !stylesOpen && preset === null && !containerStyled && styleScope !== 'base';
   // The preset shown while its size is styled alone. With the accent it carries a pencil, the cue that holds without
   // colour and while the Style section is out of view: changes made on the canvas go to that size alone. Wide desktop
   // carries it for Desktop alone, which it styles.
-  const styledPreset = mode === 'edit' && preset !== null && styleScope === presetScope(preset) ? preset : null;
+  const styledPreset = mode === 'edit' && !stylesOpen && preset !== null && styleScope === presetScope(preset) ? preset : null;
   const presetIcon = (size: ViewportPreset, glyph: ReactNode) =>
     styledPreset === size ? (
       <>

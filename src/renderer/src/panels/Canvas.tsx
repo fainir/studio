@@ -5168,10 +5168,17 @@ export function Canvas() {
   );
   const noteLabel = <>{device}</>;
   // One screen size styled alone (the preview size chose it): changes made on the canvas reach that size only. The
-  // Inspector's Style jump says so while it shows; with it hidden the strip does, where the width label stands.
+  // Inspector's Style jump says so while it shows; with it hidden the strip does, where the width label stands. Site
+  // styles never follow that size (#5909): while their panel shows over a preview of one size, the strip says they
+  // change every size instead, in Preview too, where the panel still edits. The size itself is kept, for the Inspector
+  // to go back to.
   const sizeStyled = mode === 'edit' && styleScope !== 'base' && !isContainerScope(styleScope);
+  const siteStyled = stylesOpen && (sizeStyled || scopeForWidth(viewport) !== 'desktop');
   const styledWords = styleScope === 'wide' ? 'wide screens' : `${styleScope}s`;
-  const scopeLabel = sizeStyled ? <>Styling {styledWords} only</> : null;
+  const scopeLabel = siteStyled ? 'Site styles change every size' : sizeStyled ? `Styling ${styledWords} only` : null;
+  const scopeTip = siteStyled
+    ? 'Changes in Site styles reach every screen size, not only the one previewed'
+    : `Style changes go to ${styledWords} only, as the preview size chose`;
   // While the AI works, the page's copy waits: a question it asks would take over the message box, and the copy would
   // become the answer. A project open read-only takes no AI edits.
   const aiWorking = !!runStatus || turnOpen;
@@ -5620,7 +5627,7 @@ export function Canvas() {
     // the strip's height, where the canvas shows enough of it; else on the strip all the same, the toolbar giving way to
     // it (`scopeReserve`: the toolbar is kept to the rest of the strip, and steps down to its compact forms to fit).
     // Decided from the frame and the canvas alone, never from the toolbar's width, which the room it is left changes.
-    const scopeWanted = sizeStyled && !inspectorShown && !resizing;
+    const scopeWanted = scopeLabel !== null && !inspectorShown && !resizing;
     // The strip as the canvas shows it, from the frame's left: where it starts, and where the frame's part of it ends
     // (short of the frame's end where the canvas cuts it off, so what is said there stays in view).
     const stripFrom = Math.max(0, chipView?.left ?? 0);
@@ -5699,7 +5706,7 @@ export function Canvas() {
               labelMode === 'full' || labelMode === 'gone'
                 ? undefined
                 : labelMode === 'scope' || labelMode === 'beside'
-                  ? `Style changes go to ${styledWords} only, as the preview size chose`
+                  ? scopeTip
                   : scalePct !== 100
                     ? `${viewport} px wide, shown at ${scalePct}%`
                     : `${viewport} px wide, shown at actual size`

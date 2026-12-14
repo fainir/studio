@@ -215,6 +215,43 @@ describe.skipIf(!browserInstalled)('Toolbar tooltips (#2967)', { timeout: 60_000
     expect(await page.locator('.width-field.narrowed').count()).toBe(1);
   });
 
+  it('says no size is styled alone while Site styles shows, and says it again with the Inspector back (#5909)', async () => {
+    await open(1440);
+    const group = page.getByRole('radiogroup', { name: 'Preview width', exact: true });
+    const said = page.locator('#preview-styled');
+    for (const [name, viewport, styleScope, words] of [
+      ['Phone', 390, 'phone', 'phones only'],
+      ['Tablet', 834, 'tablet', 'tablets only'],
+      ['Wide desktop', 1920, 'wide', 'wide screens only']
+    ] as const) {
+      const preset = group.getByRole('radio', { name, exact: true });
+      const local = { name, keys: [], state: `${viewport} px. Style changes go to ${words}` };
+      await set({ viewport, styleScope, dockOpen: true, rightTab: 'inspect' });
+      expect(await hoverTip(page, preset)).toEqual(local);
+      expect(await said.textContent()).toBe(`Style changes go to ${words}`);
+      await set({ rightTab: 'styles' });
+      expect(await hoverTip(page, preset)).toEqual({ name, keys: [], state: `${viewport} px. Site styles change every screen size` });
+      // A size not shown, too: choosing it changes nothing about where Site styles go.
+      expect(await hoverTip(page, group.getByRole('radio', { name: 'Desktop', exact: true }))).toEqual({
+        name: 'Desktop',
+        keys: [],
+        state: '1280 px. Site styles change every screen size'
+      });
+      expect([await said.count(), await group.locator('.narrowed-pencil').count()]).toEqual([0, 0]);
+      expect(await group.getAttribute('class')).not.toContain('narrowed');
+      // Site styles the panel would open on, with the panel hidden: the canvas's own changes go to that size again.
+      await set({ dockOpen: false });
+      expect(await hoverTip(page, preset)).toEqual(local);
+      await set({ dockOpen: true, rightTab: 'inspect' });
+      expect(await group.locator('.narrowed-pencil').count()).toBe(2);
+    }
+    // A width no preset names marks the width field instead, under the same rule.
+    await set({ viewport: 500, styleScope: 'phone' });
+    expect(await page.locator('.width-field.narrowed').count()).toBe(1);
+    await set({ rightTab: 'styles' });
+    expect([await page.locator('.width-field.narrowed').count(), await said.count()]).toEqual([0, 0]);
+  });
+
   it('leaves Escape to the width field: it takes a typed width back instead of closing a hint over it', async () => {
     await open(1440);
     const field = page.getByLabel('Preview width in pixels');

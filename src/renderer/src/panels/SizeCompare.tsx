@@ -29,6 +29,7 @@ import { Tooltip } from '../components/Tooltip';
 import { COMPARE_SETTLE_MS, compareGridPaneCap, compareLayout, compareTarget, sizeOnCanvas, type CompareCard } from '../lib/size-compare';
 import { comparePick, useCompareSelection } from '../lib/compare-pick';
 import { commentModeOn } from '../lib/comment-pins';
+import { shownDockView } from '../lib/right-rail';
 import { rectList, sameRects, type FrameRect } from '../lib/payload';
 import './SizeCompare.css';
 
@@ -100,6 +101,8 @@ export function SizeCompare({ width, onGridCap }: { width: number; onGridCap?: (
   // only on the page the canvas shows now, never one kept while the next settles in. The size the canvas shows is the
   // one being edited, and each size outlines what is selected.
   const editing = useStore((s) => s.mode === 'edit' && !commentModeOn(s));
+  // Site styles change every size, so no one size is marked as edited while their panel shows (#5909).
+  const stylesOpen = useStore((s) => shownDockView(s) === 'styles');
   const pickable = editing && canvasReady && !!now && now.key === target?.key;
   const selected = useCompareSelection();
 
@@ -193,7 +196,7 @@ export function SizeCompare({ width, onGridCap }: { width: number; onGridCap?: (
                   shown={now}
                   body={body}
                   onCanvas={drawn.onCanvas === card.size}
-                  editing={editing}
+                  editing={editing && !stylesOpen}
                   pickable={pickable}
                   selected={editing ? selected : null}
                   scheme={scheme}

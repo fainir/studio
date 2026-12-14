@@ -653,6 +653,12 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(await page.locator('.size-compare-card[data-size="tablet"] .size-compare-show').innerText()).toBe('On the canvas');
     await set({ mode: 'edit' });
     expect(await active()).toEqual(marked('tablet'));
+    // Site styles change every size, so none is marked as the one edited while their panel shows (#5909).
+    await set({ dockOpen: true, rightTab: 'styles' });
+    expect(await active()).toEqual(marked('tablet', false));
+    expect(await page.locator('.size-compare-card[data-size="tablet"] .size-compare-show').innerText()).toBe('On the canvas');
+    await set({ rightTab: 'inspect' });
+    expect(await active()).toEqual(marked('tablet'));
   });
 
   it('says when a size’s page did not load, and only that size', async () => {
