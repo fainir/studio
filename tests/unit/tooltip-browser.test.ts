@@ -18,7 +18,7 @@ const ENTRY = [
   `import ${renderer('styles/index.css')};`,
   "import { createElement as h, useState } from 'react';",
   "import { createRoot } from 'react-dom/client';",
-  "import { flushSync } from 'react-dom';",
+  "import { createPortal, flushSync } from 'react-dom';",
   `import { Tooltip, TooltipProvider, TOOLTIP_DELAY, TOOLTIP_HANDOFF, pointerInFrame, untruncated } from ${renderer('components/Tooltip')};`,
   `import { Modal, useMenu } from ${renderer('components/ui')};`,
   `import { setState } from ${renderer('store')};`,
@@ -57,7 +57,9 @@ const ENTRY = [
   '  window.setSurface = (next) => flushSync(() => setView(next));',
   '  window.setDialog = (on) => flushSync(() => setDialog(on));',
   '  return h("div", { style: { position: "fixed", right: "200px", top: "10px" } },',
-  '    h("div", { hidden: view === "hidden" }, h(Tooltip, { label: "Close Content" }, view === "gone" ? h("span") : button("leave", "Close Content"))),',
+  '    view !== "unmounted" && h("div", { hidden: view === "hidden", style: { visibility: view === "invisible" ? "hidden" : undefined } }, h(Tooltip, { label: "Close Content" }, view === "gone" ? h("span") : button("leave", "Close Content"))),',
+  // A notice's button, outside the app's root: it stays live while a dialog is open.
+  '    createPortal(h("div", { style: { position: "fixed", right: "10px", top: "10px", zIndex: 99999 } }, h(Tooltip, { label: "Dismiss" }, button("dismiss", "Dismiss"))), document.body),',
   '    dialog && h(Modal, { title: "Commands", onClose: () => setDialog(false) }, h(Tooltip, { label: "Clear search" }, button("clear", "Clear search")), button("after", "After")));',
   '}',
   'function Fixture() {',
@@ -182,7 +184,7 @@ type Win = {
   unmount: () => void;
   setAskAi: (binding: string) => void;
   setSilent: (on: boolean) => void;
-  setSurface: (view: 'shown' | 'hidden' | 'gone') => void;
+  setSurface: (view: 'shown' | 'hidden' | 'invisible' | 'gone' | 'unmounted') => void;
   setDialog: (on: boolean) => void;
   active: () => { id: string; visible: boolean };
   scrollPane: (id: string) => Promise<void>;
@@ -979,7 +981,8 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(await tipText()).toBe('Beta');
   });
 
-  const setSurface = (view: 'shown' | 'hidden' | 'gone') => page.evaluate((v) => (globalThis as never as Win).setSurface(v), view);
+  const setSurface = (view: 'shown' | 'hidden' | 'invisible' | 'gone' | 'unmounted') =>
+    page.evaluate((v) => (globalThis as never as Win).setSurface(v), view);
   const setDialog = (on: boolean) => page.evaluate((v) => (globalThis as never as Win).setDialog(v), on);
   /** Keyboard focus on the surface's control, from the one before it. */
   const tabToLeave = async () => {
@@ -994,7 +997,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await wait(times.delay + 50);
     expect(await tipText()).toBe('Close Content');
     await setDialog(true);
-    expect(await tip().count()).toBe(0);
+    await expect.poll(() => tip().count()).toBe(0);
     await wait(times.delay * 2);
     expect(await tip().count()).toBe(0);
     // The dialog's own controls keep theirs.
@@ -1002,6 +1005,20 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.keyboard.press('Shift+Tab');
     expect(await activeId()).toBe('clear');
     expect(await tipText()).toBe('Clear search');
+  });
+
+  it('closes a notice’s tooltip when a dialog opens, and shows it again once the person goes back to it', async () => {
+    await hover('dismiss');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Dismiss');
+    await setDialog(true);
+    await expect.poll(() => tip().count()).toBe(0);
+    await wait(times.delay * 2);
+    expect(await tip().count()).toBe(0);
+    await rest();
+    await hover('dismiss');
+    await wait(times.delay + 50);
+    expect(await tipText()).toBe('Dismiss');
   });
 
   it('shows nothing over a dialog that opens during the hover delay', async () => {
@@ -1023,15 +1040,17 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
   it.each([
     ['hidden', 'hover'],
     ['hidden', 'keyboard'],
+    ['invisible', 'hover'],
     ['gone', 'hover'],
-    ['gone', 'keyboard']
+    ['gone', 'keyboard'],
+    ['unmounted', 'hover']
   ] as const)('closes when its control is %s under a still pointer, shown by %s', async (view, by) => {
     if (by === 'hover') await hover('leave');
     else await tabToLeave();
     await wait(times.delay + 50);
     expect(await tipText()).toBe('Close Content');
     await setSurface(view);
-    expect(await tip().count()).toBe(0);
+    await expect.poll(() => tip().count()).toBe(0);
     // Back on screen, it does not bring its tooltip back by itself.
     await page.mouse.move(5, 5);
     await setSurface('shown');

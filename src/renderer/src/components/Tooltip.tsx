@@ -440,6 +440,12 @@ function Shown({
     pending.current?.();
     pending.current = null;
   };
+  /** Calls the delay off, through Radix, whose timer it is. */
+  const callOff = () => {
+    if (!pending.current) return;
+    settle();
+    radixClose.current?.();
+  };
   const askAi = useStore((s) => s.settings?.shortcuts?.askAi ?? DEFAULT_SHORTCUTS.askAi);
   const keys: ControlShortcut | undefined = shortcut
     ? controlShortcut(shortcut, api.platform, askAi)
@@ -484,7 +490,7 @@ function Shown({
   // nothing left to say, which would otherwise bring it back, unasked, when there is something again.
   useEffect(() => {
     if (!silent && !empty) return;
-    settle();
+    callOff();
     if (shownRef.current) me.close();
   }, [silent, empty, me]);
   // Silent or with nothing to say: the control is not Radix's to open.
@@ -581,11 +587,8 @@ function Shown({
           if (still || (!shownRef.current && vetoed(e.currentTarget))) return e.preventDefault();
           // Radix's delay starts here. Out of reach before it is up, the wait is called off through Radix: turned away
           // only as it opened, it would leave Radix taking a tooltip as shown, and the next control's would not wait.
-          if (shownRef.current || pending.current) return;
-          pending.current = watchReach(e.currentTarget, () => {
-            settle();
-            radixClose.current?.();
-          });
+          if (shownRef.current || pending.current || pressed.current) return;
+          pending.current = watchReach(e.currentTarget, callOff);
         }}
         onBlur={() => (focusing.current = false)}
         // A press closes it, whether or not the control lets Radix hear it (a drag handle prevents the default).
@@ -600,6 +603,7 @@ function Shown({
         // A press (Enter, Space, or the pointer) closes it on purpose, keyboard focus or not: for the close Radix makes in
         // this same handler, and no later one.
         onClick={() => {
+          settle();
           closing.current = true;
           queueMicrotask(() => (closing.current = false));
         }}
