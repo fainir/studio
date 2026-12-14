@@ -131,7 +131,7 @@ export function WordpressMigration({
           {parity.replaced > 0 && (
             // Working, but not with what was imported for them (#6100): fine when meant, so said, not counted as lost.
             <p className="health-note" data-testid="migration-replaced">
-              {`${total === 1 ? 'It opens' : parity.replaced === 1 ? 'One of them opens' : `${parity.replaced.toLocaleString('en')} of them open`} a different page or post from the one imported for ${parity.replaced === 1 ? 'it' : 'them'}. Keep ${parity.replaced === 1 ? 'it' : 'them'} if you meant to replace what was there; otherwise, give the address back or send it on in Redirects.`}
+              {`${total === 1 ? 'It opens' : parity.replaced === 1 ? 'One of them opens' : `${parity.replaced.toLocaleString('en')} of them open`} something other than the page or post imported for ${parity.replaced === 1 ? 'it' : 'each'}. That is fine if you meant to replace what was there; otherwise, each says where its original is now.`}
             </p>
           )}
           <div className="migration-bar">
@@ -233,7 +233,7 @@ function UrlRow({ row: r, details, readOnly }: { row: ParityRow; details: boolea
       {r.expected && (
         <>
           {' '}
-          <span className="badge amber">Different {r.kind === 'post' ? 'post' : 'page'}</span>
+          <span className="badge amber">Different {r.expected.item}</span>
         </>
       )}
       <span className="health-hint">{detail(r)}</span>
@@ -253,11 +253,11 @@ const Address = ({ children }: { children: string }) => <code dir="ltr">{childre
 
 /** Which item an address was imported for, and where it is now (#6100). */
 function expectedHint(e: ExpectedItem): ReactNode {
-  if (e.gone) return 'It was imported for a page or post that is no longer in the project.';
+  if (e.gone) return `It was imported for a ${e.item} that is no longer in the project.`;
   if (e.at === undefined) return `It was imported for ${e.title}, which has no page of its own now.`;
-  return e.draft ? (
+  return e.draft || e.scheduled ? (
     <>
-      It was imported for {e.title}, a draft at <Address>{e.at}</Address>.
+      It was imported for {e.title}, {e.draft ? 'a draft' : 'scheduled'} at <Address>{e.at}</Address>.
     </>
   ) : (
     <>

@@ -237,7 +237,7 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     expect(await choices()).toEqual(['Unmapped 0', 'Redirected 0', 'Matched 1:1 1']);
     expect(await card().getAttribute('class')).toContain('warn');
     expect(await card().getByTestId('migration-replaced').textContent()).toContain(
-      'It opens a different page or post from the one imported for it.'
+      'It opens something other than the page or post imported for it.'
     );
     const row = await card().locator('.health-row').textContent();
     expect(row).toContain('Different page');

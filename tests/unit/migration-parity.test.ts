@@ -142,13 +142,18 @@ describe('migrationParity', () => {
         outcome: 'matched',
         to: '/inscriptions/',
         title: 'Pricing',
-        expected: { title: 'Inscriptions', at: '/places/' }
+        expected: { item: 'page', title: 'Inscriptions', at: '/places/' }
       });
       const parity = migrationParity(taken)!;
       expect([parity.counts.matched, parity.counts.unmapped, parity.replaced]).toEqual([1, 0, 1]);
       // Deleted, nothing says where it went.
       const gone = run(taken, { type: 'page.remove', pageId: 'pg_inscript1' });
-      expect(rowOf(gone, '/inscriptions/')).toMatchObject({ outcome: 'matched', expected: { gone: true } });
+      expect(rowOf(gone, '/inscriptions/')).toEqual({
+        outcome: 'matched',
+        to: '/inscriptions/',
+        title: 'Pricing',
+        expected: { item: 'page', gone: true }
+      });
     });
 
     it('flags a query sent to the home page in place of the draft post it named, and publishes nothing', () => {
@@ -172,7 +177,7 @@ describe('migrationParity', () => {
       expect(rowOf(s, '/newsletter/?p=13')).toMatchObject({
         outcome: 'redirected',
         status: 301,
-        expected: { title: 'Thirteen', at: entryRoute(collection, entry), draft: true }
+        expected: { item: 'post', title: 'Thirteen', at: entryRoute(collection, entry), draft: true }
       });
       expect(rowOf(s, '/newsletter/?page_id=10')).toMatchObject({
         outcome: 'redirected',
@@ -182,6 +187,36 @@ describe('migrationParity', () => {
       expect(rowOf(s, '/newsletter/')).not.toHaveProperty('expected');
       expect(migrationParity(s)!.replaced).toBe(2);
       expect([s.collections.posts.entries.en_draft13.draft, s.pages.pg_draft0001.draft]).toEqual([true, true]);
+    });
+
+    it('calls a post whose time is ahead scheduled, not a draft, when a redirect sends its address elsewhere', () => {
+      const at = Date.parse('2030-01-01T09:00:00.000Z');
+      const s = forItem(
+        run(
+          site(),
+          { type: 'collection.create', collectionId: 'posts' },
+          {
+            type: 'entry.create',
+            collectionId: 'posts',
+            entryId: 'en_kiln',
+            title: 'New kiln',
+            draft: false,
+            publishAt: new Date(at).toISOString()
+          },
+          { type: 'redirect.add', from: '/kiln/', pageId: 'pg_pricing01' }
+        ),
+        [{ kind: 'post', from: '/kiln/', status: 'redirect', target: { kind: 'entry', collectionId: 'posts', entryId: 'en_kiln' } }]
+      );
+      expect(atScheduleMoment(at - 1000, () => rowOf(s, '/kiln/')?.expected)).toMatchObject({
+        item: 'post',
+        title: 'New kiln',
+        scheduled: true
+      });
+      expect(atScheduleMoment(at + 1000, () => rowOf(s, '/kiln/')?.expected)).toEqual({
+        item: 'post',
+        title: 'New kiln',
+        at: entryRoute(s.collections.posts, s.collections.posts.entries.en_kiln)
+      });
     });
   });
 

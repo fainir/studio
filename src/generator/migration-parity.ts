@@ -54,15 +54,18 @@ export interface ParityRow {
   reason?: UnmappedReason;
   /**
    * For a working address the import found for one page or post (#6100), when visitors now get something else there: the
-   * item the import brought, its title, where it is now (`at`, the website's folder included) and whether the website
-   * leaves it out (`draft`), or `gone` when the project no longer has it. A deliberate replacement is the author's to
+   * item the import brought (`item`: a page, or a post, an entry), its title, where it is now (`at`, the website's folder
+   * included) and whether the website leaves it out (`draft`, or `scheduled` for a post whose time is still ahead), or
+   * `gone` when the project no longer has it (the import kept no title of its own to name it by). A deliberate replacement is the author's to
    * make, so the address still counts as working.
    */
   expected?: ExpectedItem;
 }
 
 /** The page or post an old address was imported for, as the project has it now (ParityRow.expected). */
-export type ExpectedItem = { gone: true } | { gone?: undefined; title: string; at?: string; draft?: true };
+export type ExpectedItem = { item: 'page' | 'post' } & (
+  { gone: true } | { gone?: undefined; title: string; at?: string; draft?: true; scheduled?: true }
+);
 
 export interface MigrationParity {
   /** How many imports found them. */
@@ -190,20 +193,22 @@ function expectedElsewhere(
   if (target?.kind === 'page') {
     if (end.kind === 'page' && end.page.id === target.pageId) return undefined;
     const page = Object.hasOwn(state.pages, target.pageId) ? state.pages[target.pageId] : undefined;
-    if (!page) return { gone: true };
+    if (!page) return { item: 'page', gone: true };
     // As the website has it: the home page is never left out.
     const draft = page.draft === true && page.id !== state.site.homePageId;
-    return { title: page.title, at: mount + page.route, ...(draft ? { draft: true as const } : {}) };
+    return { item: 'page', title: page.title, at: mount + page.route, ...(draft ? { draft: true as const } : {}) };
   }
   if (target?.kind === 'entry') {
     if (end.kind === 'entry' && end.entry.entry.id === target.entryId) return undefined;
     const found = findEntry(state, target.entryId);
-    if (!found) return { gone: true };
+    if (!found) return { item: 'post', gone: true };
     const route = entryRoute(found.collection, found.entry);
+    const left = isDraftEntry(found.entry);
     return {
+      item: 'post',
       title: found.entry.title,
       ...(route !== undefined ? { at: mount + route } : {}),
-      ...(isDraftEntry(found.entry) ? { draft: true as const } : {})
+      ...(left ? (isScheduledEntry(found.entry) ? { scheduled: true as const } : { draft: true as const }) : {})
     };
   }
   return undefined;
