@@ -275,6 +275,15 @@ describe('WP Job Manager’s job listings in a WordPress import (#6215)', () => 
       text: 'https://jobs.example/apply',
       link: { type: 'url', target: 'https://jobs.example/apply' }
     });
+    // A long address, a token in its query, is a link as it is; one past 800 characters is named, clipped.
+    const long = `https://jobs.example/apply?token=${'a'.repeat(500)}`;
+    expect(link(long)).toEqual({ text: long, link: { type: 'url', target: long } });
+    const tooLong = `https://jobs.example/apply?token=${'a'.repeat(800)}`;
+    expect(link(tooLong)).toEqual({
+      notes: [
+        `Applications went to “${tooLong.slice(0, 299)}…” on the old site, which can’t be read as an email or web address: say how to apply in its text before the site goes live.`
+      ]
+    });
     // Without a scheme, read as the plugin reads it, a port included.
     expect(link('careers.example:8443/apply')).toEqual({
       text: 'http://careers.example:8443/apply',

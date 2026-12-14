@@ -110,7 +110,7 @@ function applicationOf(
   const unread = {
     note: `Applications went to “${shown}” on the old site, which can’t be read as an email or web address: say how to apply in its text before the site goes live.`
   };
-  if (value.length > NOTED_CHARS || /\s/.test(value)) return unread;
+  if (value.length > FACT_CHARS * 4 || /\s/.test(value)) return unread;
   const email = value.replace(/^mailto:/i, '');
   if (/^[^:/@]+@[^@]+$/.test(email))
     return linkFromTarget(`mailto:${email}`, {})
