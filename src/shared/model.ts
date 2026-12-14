@@ -11,7 +11,7 @@ import type {
   PropSchema
 } from '@shared/types';
 import { propBindingValue } from '@shared/bindings';
-import { ENTRY_QUERY_PROPS, entryQuery, feedLimit, feedRows, placedQuery } from '@shared/entry-feed';
+import { ENTRY_QUERY_PROPS, entryQuery, feedLimit, feedRows, placedQuery, rowsShownAbove } from '@shared/entry-feed';
 import { isBinding, isEntryBinding, refKey } from '@shared/types';
 import { displayName, enclosingRepeatProp, findParent, isEmptyLayout } from '@engine/tree';
 import { definitionRole } from '@engine/insert-role';
@@ -250,8 +250,10 @@ export function placedFeedRows(
       return ids.flatMap((collection) => feedRows(state, { feed: 'entries' }, { entry, query: { collection, ...widened } }));
     }
     // One more, and as many again as the feeds above it list where it leaves those out: what any page can reach.
-    const above = query.skipShown && nodeId ? placedQuery(state, treeFor(state, owner), nodeId, query, { entry }).except?.length : 0;
-    const limit = Math.min(feedLimit(schema), query.count ?? Infinity) + 1 + (above ?? 0);
+    // As many again as the feeds above it can hold: on each page they may list different entries.
+    const tree = query.skipShown && nodeId ? treeFor(state, owner) : undefined;
+    const above = tree ? rowsShownAbove(state, tree, nodeId!, { entry }) : 0;
+    const limit = Math.min(feedLimit(schema), query.count ?? Infinity) + 1 + above;
     return feedRows(state, { feed: 'entries' }, { entry, query: { ...query, count: Number.isFinite(limit) ? limit : undefined } });
   }
   // On a page, less what the feeds placed above it there list when it asks to (#5748).

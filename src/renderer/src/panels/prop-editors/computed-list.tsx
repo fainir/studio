@@ -301,7 +301,7 @@ export function ComputedList({
     const skippedAll =
       !!query.except?.length &&
       !!collection &&
-      listedEntries(state, { ...query, except: undefined, count: undefined }, where).entries.length > 0;
+      listedEntries(state, { ...query, except: undefined }, where, Number.isFinite(limit) ? limit : undefined).entries.length > 0;
     const skippedEmpty: ComputedEmpty = {
       text: 'Every entry it could show is already listed by a section above it, and this list leaves those out.',
       ...(setProps && !bound(SKIP_SHOWN_PROP)

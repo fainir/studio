@@ -175,6 +175,28 @@ describe('a posts list under a Featured post (#5748)', () => {
     expect(shown(plain.s, plain.ids[2])).toEqual(['New kiln', 'Glaze night']);
   });
 
+  it('leaves out nothing for a section that may not show', () => {
+    const { s, id, ids } = home(blog(), ['blog.featured', {}], ['blog.posts', { skipShown: true }]);
+    const tree = structuredClone(s.pages[id]);
+    // A Featured post shown only on a condition may not show: nothing is left out for it.
+    tree.nodes[ids[0]] = { ...tree.nodes[ids[0]], when: { $prop: 'missing' } } as InstanceNode;
+    expect(entriesShownAbove(s, tree, ids[1])).toEqual([]);
+  });
+
+  it('counts every list of one placement against what is above it alone', () => {
+    const { s, id, ids } = home(blog(), ['blog.featured', {}], ['blog.posts', { skipShown: true, count: 1 }], ['blog.posts', {}]);
+    const posts = (s.pages[id].nodes[ids[1]] as InstanceNode).definitionId;
+    const def = s.components[posts];
+    const items = def.properties.items as ListProp;
+    // A second list on the same placement, capped at two: both read what is above the placement.
+    const two = {
+      ...s,
+      components: { ...s.components, [posts]: { ...def, properties: { ...def.properties, more: { ...items, max: 2 } } } }
+    };
+    // Each shows Glaze night, the newest left once the lead is out; neither moves on to Open studio because of the other.
+    expect(entriesShownAbove(two, two.pages[id], ids[2])).toEqual(['en_kiln', 'en_glaze']);
+  });
+
   it('reads the choice only from a feed that declares it, and keys its rows by what it leaves out', () => {
     const { s } = home(blog(), ['blog.posts', {}], ['blog.featured', {}]);
     const posts = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;

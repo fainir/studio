@@ -22,6 +22,7 @@ import type {
   PropSchema,
   ProjectState
 } from './types';
+import { slotChildren } from './types';
 import {
   POSTS_COLLECTION_ID,
   collectionKind,
@@ -128,7 +129,10 @@ export function entryQuery(properties: Record<string, PropSchema>, props: Record
   // Likewise only a feed that offers to leave out what is shown above it does so; a value bound from further out is unset.
   const skip = own(properties, SKIP_SHOWN_PROP)?.type === 'boolean' ? own(props, SKIP_SHOWN_PROP) : undefined;
   const skipShown =
-    typeof skip === 'boolean' ? skip : (own(properties, SKIP_SHOWN_PROP) as { default?: unknown } | undefined)?.default === true;
+    typeof skip === 'boolean'
+      ? skip
+      : own(properties, SKIP_SHOWN_PROP)?.type === 'boolean' &&
+        (own(properties, SKIP_SHOWN_PROP) as { default?: unknown }).default === true;
   return {
     collection: text('collection'),
     category: text('category'),
@@ -323,46 +327,66 @@ export function listedEntries(
   return { collection, entries: Number.isFinite(limit) ? entries.slice(0, limit) : entries };
 }
 
-/** The nodes of a tree in the order the page shows them: each before what it holds, a placement's slots in order. */
-function* treeOrder(tree: NodeTree): Generator<GraphNode> {
+/**
+ * The nodes of a tree in the order the page shows them, each before what it holds: with `state`, a placement's slots
+ * where its design renders them. What may not show (a loop's rows, a node with a condition) is left out with all it holds.
+ */
+function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<GraphNode> {
   const seen = new Set<string>();
   const stack = [...(Array.isArray(tree.rootIds) ? tree.rootIds : [])].reverse();
   while (stack.length) {
     const id = stack.pop()!;
     const n = typeof id === 'string' && !seen.has(id) ? own(tree.nodes, id) : undefined;
-    if (!n) continue;
+    if (!n || n.kind === 'repeat' || n.when !== undefined || n.unless !== undefined) continue;
     seen.add(id);
     yield n;
-    const inside: unknown[] = [];
-    if ('children' in n && Array.isArray(n.children)) inside.push(...n.children);
-    if (n.kind === 'instance' && n.slots && typeof n.slots === 'object')
-      for (const ids of Object.values(n.slots)) if (Array.isArray(ids)) inside.push(...ids);
+    const inside: unknown[] = 'children' in n && Array.isArray(n.children) ? [...n.children] : [];
+    if (state && n.kind === 'instance' && n.slots && typeof n.slots === 'object') {
+      const def = own(state.components, n.definitionId);
+      const drawn = def?.tree ? [...treeOrder(def.tree)].flatMap((x) => (x.kind === 'slot' ? [x.slot] : [])) : [];
+      for (const slot of new Set([...drawn, ...Object.keys(def?.slots ?? {}), ...Object.keys(n.slots)]))
+        inside.push(...slotChildren(n, slot));
+    }
     for (let i = inside.length - 1; i >= 0; i--) if (typeof inside[i] === 'string') stack.push(inside[i] as string);
   }
 }
 
 /**
- * The entries the entry feeds placed in `tree` before `nodeId` list, in the order the page shows them (#5748): a
- * Featured post's lead, an earlier Posts section's cards, each as it lists them where the page is (`place`), itself
- * leaving out what is shown above it when it asks to. Feeds inside a design are its own and are not counted. Empty
- * when `nodeId` is not in the tree.
+ * What the entry feeds placed in `tree` before `nodeId` show, in the order the page shows them (#5748): the entries (a
+ * Featured post's lead, an earlier Posts section's cards), each as it lists them where the page is (`place`), itself
+ * leaving out what is shown above it when it asks to; and how many rows they can hold between them on any page (each
+ * its count and limit, Infinity for one with neither). Feeds inside a design are its own and are not counted. Nothing when `nodeId` is not in the tree.
  */
-export function entriesShownAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: Pick<FeedPlace, 'entry'> = {}): string[] {
-  const shown: string[] = [];
-  for (const n of treeOrder(tree)) {
-    if (n.id === nodeId) return shown;
+function feedsAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: Pick<FeedPlace, 'entry'>) {
+  const shown = new Set<string>();
+  let rows = 0;
+  for (const n of treeOrder(tree, state)) {
+    if (n.id === nodeId) return { ids: [...shown], rows };
     const def = n.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
     if (!def || n.kind !== 'instance') continue;
+    // Every list of one placement reads what is above it, before any of its own is added.
+    const before = [...shown];
     for (const schema of Object.values(def.properties ?? {})) {
       if (schema?.type !== 'list' || schema.feed !== 'entries') continue;
       const limit = feedLimit(schema);
       const base = entryQuery(def.properties, (n.props ?? {}) as Record<string, unknown>);
-      const query = base.skipShown && shown.length ? { ...base, except: [...shown] } : base;
-      for (const e of listedEntries(state, query, place, Number.isFinite(limit) ? limit : undefined).entries)
-        if (!shown.includes(e.id)) shown.push(e.id);
+      const query = base.skipShown && before.length ? { ...base, except: before } : base;
+      const listed = listedEntries(state, query, place, Number.isFinite(limit) ? limit : undefined).entries;
+      rows += Math.min(limit, base.count ?? Infinity);
+      for (const e of listed) shown.add(e.id);
     }
   }
-  return [];
+  return { ids: [], rows: 0 };
+}
+
+/** The entries the entry feeds placed in `tree` before `nodeId` list, in the order the page shows them (feedsAbove). */
+export function entriesShownAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: Pick<FeedPlace, 'entry'> = {}): string[] {
+  return feedsAbove(state, tree, nodeId, place).ids;
+}
+
+/** How many rows the entry feeds placed in `tree` before `nodeId` can hold between them on any page (feedsAbove). */
+export function rowsShownAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: Pick<FeedPlace, 'entry'> = {}): number {
+  return feedsAbove(state, tree, nodeId, place).rows;
 }
 
 /**
