@@ -140,8 +140,8 @@ describe.skipIf(!browserInstalled)('Command menu AI actions (#2057)', { timeout:
   it('New AI conversation asks the chat for a fresh conversation', async () => {
     await type('New AI conversation');
     await page.keyboard.press('Enter');
-    await settle();
-    expect(await seen()).toMatchObject({ modal: null, aiOpen: true, rightTab: 'inspect', chatCommand: 'new' });
+    // Enter waits for the site's search to answer before it runs the row, so the state is read once it has.
+    await expect.poll(async () => seen()).toMatchObject({ modal: null, aiOpen: true, rightTab: 'inspect', chatCommand: 'new' });
   });
 
   it('finds branches, drafts, comparisons and the guide without handing the search to a model', async () => {

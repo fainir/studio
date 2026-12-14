@@ -176,6 +176,9 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     await target.waitFor();
     expect(await search().getAttribute('aria-activedescendant')).toBe(await target.getAttribute('id'));
     expect(await target.locator('kbd').textContent()).toBe(KEYS[label]);
+    // Named for what it does, it has the return key beside its name and no words for Enter: they would repeat the name.
+    expect(await target.locator('.cmdk-line > .cmdk-label + .cmdk-enter .kbd').count()).toBe(1);
+    expect(await target.locator('.cmdk-enter-text').count()).toBe(0);
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await applies()).length).toBe(before + 1);
     return (await applies())[before].operations;
@@ -187,6 +190,8 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
     await target.waitFor();
     await expect.poll(() => target.locator('.hint').allTextContents()).toEqual([reason]);
     expect(await target.getAttribute('aria-disabled')).toBe('true');
+    // Nothing on it says Enter runs it.
+    expect(await target.locator('.cmdk-enter').count()).toBe(0);
     const before = (await applies()).length;
     await target.click({ force: true });
     await page.keyboard.press('Enter');
@@ -279,6 +284,25 @@ describe.skipIf(!browserInstalled)('the selection’s actions in the command men
       await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
       expect(await row('Delete').count(), word).toBe(0);
     }
+  });
+
+  it('says beside the highlighted name where an insert goes, as its description says it (#6038)', async () => {
+    await select('n_heading');
+    await open('heading');
+    const insert = page.getByRole('group', { name: 'Insert' }).getByRole('option').first();
+    await insert.waitFor();
+    const id = await insert.getAttribute('id');
+    for (let i = 0; i < 40 && (await search().getAttribute('aria-activedescendant')) !== id; i++) await page.keyboard.press('ArrowDown');
+    expect(await search().getAttribute('aria-activedescendant')).toBe(id);
+    const cue = insert.locator('.cmdk-line > .cmdk-label + .cmdk-enter-adds .cmdk-enter-text');
+    const said = `${(await cue.getAttribute('data-verb')) ?? ''}${(await cue.getAttribute('data-rest')) ?? ''}`;
+    expect(said).toMatch(/^Insert (after|inside|at the end of|in a new section after) /);
+    expect(await cue.getAttribute('data-verb')).toBe('Insert');
+    expect(await insert.getAttribute('aria-description')).toBe(said);
+    // Drawn, not written: the option's text stays its name.
+    expect(await insert.textContent()).not.toContain(said);
+    expect(await page.locator('.cmdk-enter').count()).toBe(1);
+    expect(errors).toEqual([]);
   });
 
   it('hands focus on to what it made when opened from Layers', async () => {
