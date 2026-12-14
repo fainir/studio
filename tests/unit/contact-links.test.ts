@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ComponentDefinition, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema } from '@shared/types';
+import type { ComponentDefinition, GraphNode, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import {
   contactInText,
@@ -492,7 +492,7 @@ describe('contact details keep their link with the visible address or number', (
       kind: 'instance',
       definitionId: 'c_other',
       props: { label: { $prop: 'actionLabel' } }
-    } as unknown as (typeof nested.tree.nodes)[string];
+    } as unknown as GraphNode;
     expect(propLinkPairs(nested)).toEqual([]);
     expect(propLinkPairs(nested, { every: true })).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // One text shown with two destinations belongs to neither, unless every pair is asked for.
