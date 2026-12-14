@@ -516,7 +516,7 @@ function dayAndTime(v: FrontValue | undefined): { day: string; iso: boolean; res
  * brackets may follow its offset; one alone gives no offset, so the time is not read.
  */
 const CLOCK =
-  /^[ \t,T]+(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?(?:[ \t]*([ap]m))?(?:[ \t]*(?:(Z|UTC|UT|GMT|[ECMP][SD]T)|(?:GMT|UTC)?([+-])(\d{1,2})(?::?(\d{2}))?)(?:\[[^\]]*\])?)?$/i;
+  /^(?:T|[ \t]*,[ \t]*|[ \t]+)(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?(?:[ \t]*([ap]m))?(?:[ \t]*(?:(Z|UTC|UT|GMT|[ECMP][SD]T)|(?:GMT|UTC)?([+-])(\d{1,2})(?::?(\d{2}))?)(?:\[[^\]]*\])?)?$/i;
 /** Hours from UTC of the zones a written date may name. */
 const ZONE_HOURS: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7 };
 const HOUR_MS = 3_600_000;
@@ -558,6 +558,26 @@ function timeOf(rest: string): TimeOfDay | null {
 }
 
 /**
+ * The moment a day and a time of day name, and how a reader is told it. With an offset from UTC it is one moment, so
+ * `first` and `last` are equal. Without one it may be UTC (Hugo) or local (Jekyll), so it is anywhere between the two.
+ */
+function momentsOf(at: string, { clock, second, zone }: TimeOfDay): { first: number; last: number; told: string } {
+  const whole = Math.ceil(second * 1000);
+  const utc = Date.parse(`${at}T${clock}:00Z`) + whole;
+  let first = utc - (zone?.offset ?? 0);
+  let last = first;
+  if (!zone) {
+    const local = Date.parse(`${at}T${clock}:00`) + whole;
+    // An hour the clocks go through twice is taken the second time for the last of them.
+    const again = new Date(local + HOUR_MS).getHours() === new Date(local).getHours();
+    first = Math.min(utc, local);
+    last = Math.max(utc, again ? local + HOUR_MS : local);
+  }
+  const seconds = second >= 1 ? `:${String(Math.floor(second)).padStart(2, '0')}` : '';
+  return { first, last, told: `${at} at ${clock}${seconds}${zone ? ` (${zone.name})` : ''}` };
+}
+
+/**
  * The day a post is held until when `v`, a date, is still to come, as a reader is told it: with its time and zone as
  * written when it gives them. Undefined once it has come, or for no date.
  *
@@ -572,18 +592,8 @@ function stillAhead(v: FrontValue | undefined, now: number, today: string): stri
   const time = timeOf(at.rest);
   // A written offset is under a day, so its day has ended 48 hours after it starts in UTC.
   if (!time) return Date.parse(at.day) + 48 * HOUR_MS > now ? `“${String(v).trim().slice(0, 40)}”` : undefined;
-  const { clock, second, zone } = time;
-  const utc = Date.parse(`${at.day}T${clock}:00Z`) + Math.ceil(second * 1000);
-  let moment = utc - (zone?.offset ?? 0);
-  if (!zone) {
-    const local = Date.parse(`${at.day}T${clock}:00`) + Math.ceil(second * 1000);
-    // An hour the clocks go through twice is taken the second time.
-    const again = new Date(local + HOUR_MS).getHours() === new Date(local).getHours();
-    moment = Math.max(utc, again ? local + HOUR_MS : local);
-  }
-  if (moment <= now) return undefined;
-  const seconds = second >= 1 ? `:${String(Math.floor(second)).padStart(2, '0')}` : '';
-  return `${at.day} at ${clock}${seconds}${zone ? ` (${zone.name})` : ''}`;
+  const { last, told } = momentsOf(at.day, time);
+  return last > now ? told : undefined;
 }
 
 /** The settings a post's date is read from, first to last. */
@@ -592,9 +602,7 @@ const DATE_KEYS = ['date', 'pubdate', 'publishdate', 'published_at', 'published'
 /** The settings a post's last revision is read from (Astro `updatedDate`, Hugo `lastmod`, Jekyll `last_modified_at`). */
 const UPDATED_KEYS = ['updateddate', 'lastmod', 'last_modified_at', 'updated', 'modified'] as const;
 const PUBLISH_KEYS = ['publishdate', 'pubdate', 'published', 'published_at'] as const;
-/** Hugo's `expiryDate` and its alias `unpublishDate`, in the order Hugo takes them: the day a post is withdrawn. */
-/** A whole ISO date, with or without its time: `2024-04-01`, `2024-04-01T10:00:00Z`, `2024-04-01 10:00`. */
-const ISO_STAMP = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/i;
+/** Hugo's `expiryDate` and its alias `unpublishDate`, in the order Hugo takes them: when a post is withdrawn. */
 const EXPIRY_KEYS = ['expirydate', 'unpublishdate'] as const;
 
 /** Every frontmatter setting a post is read from, under each name a generator gives it. Any other is left out, and said to be. */
@@ -941,7 +949,7 @@ export async function readMarkdownFolder(
     if (drafts) [draft, reason] = [true, reason ?? JEKYLL_DRAFTS_REASON];
     const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, dated, now, today, fm.script);
     if (held) [draft, reason] = [true, held];
-    const expired = expiryOf(fm.data, fm.unreadable, fm.skipped, today, fm.script);
+    const expired = expiryOf(fm.data, fm.unreadable, fm.skipped, now, today, fm.script);
     if (expired?.reason && !draft) [draft, reason] = [true, expired.reason];
     else if (expired?.note && !draft && date) notes.push(expired.note);
     // `permalink: false` (Eleventy) keeps an item in its collections with no page of its own: published here it would
@@ -1040,14 +1048,19 @@ function scheduleOf(
 }
 
 /**
- * A post's expiry, which Hugo takes from `expiryDate` or `unpublishDate` (the first one set). A post whose day has come
- * is withdrawn, so it is held as a draft with the reason; one that can't be read stays a draft too. A post a day still
- * to come would withdraw has no such place here, so it stays published and the review says so.
+ * A post's expiry, which Hugo takes from `expiryDate` or `unpublishDate` (the first one set). A post whose expiry has
+ * come is withdrawn, so it is held as a draft with the reason; one that can't be read stays a draft too. A post an
+ * expiry still to come would withdraw has no such place here, so it stays published and the review says so.
+ *
+ * A date alone is a calendar day, compared with this computer's `today`. One with a time is compared as a moment with
+ * `now`, as a publication time is (stillAhead). Without an offset it may name two moments, and between them the post may
+ * have expired, so it is held.
  */
 function expiryOf(
   data: Record<string, FrontValue>,
   unreadable: string[],
   skipped: string[] | undefined,
+  now: number,
   today: string,
   script?: string[]
 ): { reason?: string; note?: string } | undefined {
@@ -1056,13 +1069,15 @@ function expiryOf(
     const v = data[k];
     // A YAML null or an empty value sets nothing, so the next name is read.
     if (v === undefined || (typeof v === 'string' && /^(?:|null|~)$/i.test(v.trim()))) continue;
-    const t = typeof v === 'string' ? v.trim() : '';
+    const at = dayAndTime(v);
     // Only a whole date counts: a day followed by anything but a time is no date.
-    const d = /^\d{4}-\d{2}-\d{2}/.test(t) && !ISO_STAMP.test(t) ? null : day(t);
-    if (!d) return { reason: `its ${k} “${String(v).trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
-    if (d <= today) return { reason: `it expired on ${d}` };
+    const time = at?.rest ? timeOf(at.rest) : undefined;
+    if (!at || time === null) return { reason: `its ${k} “${String(v).trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
+    const moments = time ? momentsOf(at.day, time) : undefined;
+    if (moments ? moments.last <= now : at.day <= today) return { reason: `it expired on ${moments?.told ?? at.day}` };
+    if (moments && moments.first <= now) return { reason: `its ${k} ${moments.told} gives no offset from UTC, so it may have expired` };
     return {
-      note: `Its ${k} (${d}) is still to come, and a post can’t withdraw itself on a day, so it is not kept: the post stays published after then until it is unpublished by hand.`
+      note: `Its ${k} (${moments?.told ?? at.day}) is still to come, and a post can’t withdraw itself ${moments ? 'at a set time' : 'on a day'}, so it is not kept: the post stays published after then until it is unpublished by hand.`
     };
   }
   return undefined;

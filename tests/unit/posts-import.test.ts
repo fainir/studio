@@ -6885,7 +6885,7 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
     const by = (t: string) => source.posts.find((p) => p.title === t)!;
     expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
       ['Expiry', true, 'it expired on 2024-04-01'],
-      ['Unpublish', true, 'it expired on 2024-04-01'],
+      ['Unpublish', true, 'it expired on 2024-04-01 at 10:00 (UTC)'],
       ['Control', false, undefined],
       ['Future', false, undefined],
       ['Unreadable', true, 'its expirydate setting could not be read'],
@@ -6904,6 +6904,79 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
     expect(by('Draft future').notes.join(' ')).not.toContain('still to come');
     expect(by('Future').notes.join(' ')).toContain('Its expirydate (2999-01-01) is still to come');
     expect(by('Expiry').notes.join(' ')).not.toContain('Left out its frontmatter');
+  });
+
+  it('withdraws a timed expiry at the moment it names, in any computer’s zone, under either name (#6096)', async () => {
+    const zone = process.env.TZ;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      // 09:34 on 14 December 2026 at UTC+02:00.
+      vi.setSystemTime(Date.parse('2026-12-14T07:34:00Z'));
+      const kept = 'is still to come, and a post can’t withdraw itself';
+      for (const tz of ['Africa/Johannesburg', 'Pacific/Honolulu', 'Pacific/Kiritimati']) {
+        process.env.TZ = tz;
+        const source = await readMarkdownFolder(
+          mdFolder({
+            'a.md': post('title: Tonight\ndate: 2026-12-10\nexpiryDate: 2026-12-14T21:00:00+02:00'),
+            'b.md': post('title: Tonight alias\ndate: 2026-12-10\nunpublishDate: 2026-12-14T21:00:00+02:00'),
+            'c.md': post('title: Over\ndate: 2026-12-10\nexpiryDate: 2026-12-14T06:00:00+02:00'),
+            'd.md': post('title: Over alias\ndate: 2026-12-10\nunpublishDate: 2026-12-14T06:00:00+02:00'),
+            // Yesterday where it was written, and not yet over.
+            'e.md': post('title: West\ndate: 2026-12-10\nexpiryDate: 2026-12-13T23:00:00-11:00'),
+            'f.md': post('title: Now\ndate: 2026-12-10\nexpiryDate: 2026-12-14T07:34:00Z'),
+            // No offset, over read as UTC and as this computer’s time alike.
+            'g.md': post('title: Long over\ndate: 2026-12-10\nexpiryDate: 2026-12-11 10:00'),
+            'h.md': post('title: Unreadable clock\ndate: 2026-12-10\nexpiryDate: 2026-12-20T99:99'),
+            // Over at its offset, though its time of day is still ahead read as UTC.
+            'i.md': post('title: Over east\ndate: 2026-12-10\nexpiryDate: 2026-12-14T09:00:00+02:00'),
+            'j.md': post('title: Doubled T\ndate: 2026-12-10\nexpiryDate: 2026-12-14TT21:00:00Z')
+          }),
+          {}
+        );
+        expect(
+          source.posts.map((p) => [p.title, p.draft ? p.draftReason : p.notes.join(' ').includes(kept) ? 'kept' : 'public']),
+          tz
+        ).toEqual([
+          ['Tonight', 'kept'],
+          ['Tonight alias', 'kept'],
+          ['Over', 'it expired on 2026-12-14 at 06:00 (UTC+02:00)'],
+          ['Over alias', 'it expired on 2026-12-14 at 06:00 (UTC+02:00)'],
+          ['West', 'kept'],
+          ['Now', 'it expired on 2026-12-14 at 07:34 (UTC)'],
+          ['Long over', 'it expired on 2026-12-11 at 10:00'],
+          ['Unreadable clock', 'its expirydate “2026-12-20T99:99” is not a date, such as 2024-03-01'],
+          ['Over east', 'it expired on 2026-12-14 at 09:00 (UTC+02:00)'],
+          ['Doubled T', 'its expirydate “2026-12-14TT21:00:00Z” is not a date, such as 2024-03-01']
+        ]);
+      }
+      // The warning names the moment to withdraw it by; a date alone is still a day of this computer's calendar.
+      process.env.TZ = 'Pacific/Honolulu';
+      const later = await readMarkdownFolder(
+        mdFolder({
+          'a.md': post('title: Tonight\ndate: 2026-12-10\nexpiryDate: 2026-12-14T21:00:00+02:00'),
+          'b.md': post('title: Today\ndate: 2026-12-10\nexpiryDate: 2026-12-13')
+        }),
+        {}
+      );
+      expect(later.posts[0]!.notes.join(' ')).toContain(
+        'Its expirydate (2026-12-14 at 21:00 (UTC+02:00)) is still to come, and a post can’t withdraw itself at a set time, so it is not kept: the post stays published after then until it is unpublished by hand.'
+      );
+      expect(later.posts[1]!.draftReason).toBe('it expired on 2026-12-13');
+      // Without an offset it may be UTC or local time: over in one and not the other, it is held, not called expired.
+      process.env.TZ = 'Africa/Johannesburg';
+      const unsure = await readMarkdownFolder(
+        mdFolder({ 'a.md': post('title: Unsure\ndate: 2026-12-10\nexpiryDate: 2026-12-14T08:00') }),
+        {}
+      );
+      expect([unsure.posts[0]!.draft, unsure.posts[0]!.draftReason]).toEqual([
+        true,
+        'its expirydate 2026-12-14 at 08:00 gives no offset from UTC, so it may have expired'
+      ]);
+    } finally {
+      vi.useRealTimers();
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
   });
 });
 
