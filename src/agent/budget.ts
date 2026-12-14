@@ -71,7 +71,7 @@ export function estimateRequestTokens(
   replay = true
 ): number {
   const toolTokens = constrained
-    ? estimateTokens(envelopeInstructions(tools)) + estimateTokens(finishHint(items.at(-1)))
+    ? estimateTokens(envelopeInstructions(tools)) + estimateTokens(finishHint(items.at(-1), tools))
     : tools.reduce(
         (n, t) => n + estimateTokens(t.name + t.description + JSON.stringify(shared ? wireSchema(t.parameters) : t.parameters)),
         0

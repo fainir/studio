@@ -4,6 +4,7 @@
  * the same way: read `ok`, look at `error.code`, and try again only when `error.recoverable` is true.
  */
 import type { DesignDirection, EditorOpening, FieldLocation } from '@shared/api';
+import type { HelpSource } from '@shared/help-docs/ref';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { StartupBrief } from '@shared/startup-brief';
 import type { RecommendedDesign } from '@shared/startup-chat';
@@ -31,6 +32,8 @@ export type UnrevisedResult =
 interface Landed {
   /** A field locate_field found, for the answer's "Open in inspector". */
   location?: FieldLocation;
+  /** The Studio Help section a call read (#5806), for the answer to cite (help-tools.ts citeHelp). A search has none. */
+  helpSource?: HelpSource;
   /** The design directions propose_design_directions made into cards for the reply (#5179). */
   directions?: DesignDirection[];
   /** The designs recommend_designs accepted, checked against those on offer, for the startup chat's cards (#5337). */
