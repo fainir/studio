@@ -44,8 +44,18 @@ import type {
   ReviewSheetResult
 } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
-import type { AltReview, AssetRecord, ComponentCategory, ElementDefaultTag, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
-import type { ResponsiveScope } from './responsive-scopes';
+import type {
+  AltReview,
+  AssetRecord,
+  ComponentCategory,
+  ElementDefaultTag,
+  ElementRef,
+  OwnerRef,
+  ProjectState,
+  StyleScope,
+  StyleState,
+  ValuePlace
+} from './types';
 import type { ImageEdit } from './image-edit';
 import type { ConvertMime } from './picture-formats';
 import type { StockQuery, StockSearchResult } from './stock-photos';
@@ -1999,7 +2009,8 @@ export type EditorDestination =
   | { kind: 'prop'; owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' | 'replace' }
   /**
    * An element's Style: a placement's part (`partId`, 'root' for the placement itself) or a basic element's own, at
-   * the size (`scope`) its colour was set for, with its Text color or Background row focused when one is named.
+   * the size (`scope`) and interactive state (`state`) a value was set for, with that property's row focused when one
+   * is named (its group opened when it is one of the rows shown only on asking).
    */
   | {
       kind: 'style';
@@ -2008,8 +2019,10 @@ export type EditorDestination =
       partId?: string;
       /** One item of the list the part repeats over, styled on its own (#4083): its Style opens on that item alone. */
       itemId?: string;
-      prop?: 'color' | 'background';
-      scope?: ResponsiveScope;
+      prop?: string;
+      /** A screen size, or a container width, as the value was set for. */
+      scope?: StyleScope;
+      state?: StyleState;
     };
 
 /** One note about an export, in the order the export said it, with where to fix what it describes when it can be fixed. */

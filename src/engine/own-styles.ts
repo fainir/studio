@@ -42,6 +42,8 @@ export interface OwnStyleRule {
   source: OwnStyleSource;
   /** The site style it names, for `token`. */
   token?: string;
+  /** The value it keeps, as stored: null for a starting style taken away. */
+  value: StyleValue | null;
 }
 
 /** One element, or one part of a placement, or one item's part, with the style values it keeps. */
@@ -60,8 +62,10 @@ export interface OwnStyleEntry {
   itemId?: string;
   /** Its place in that list, counted from 1. */
   itemNumber?: number;
-  /** One look of a project design (an option on one of its axes), whose rules these are. */
-  look?: { axis: string; variant: string; label: string };
+  /** The item as the Inspector names it: its title in quotes, else its list's word for an item and its number ("Card 2"). */
+  itemName?: string;
+  /** One look of a project design (an option on one of its axes), whose rules these are, with its axis's name. */
+  look?: { axis: string; variant: string; label: string; axisLabel: string };
   rules: OwnStyleRule[];
 }
 
@@ -109,7 +113,7 @@ const rulesOf = (
   styles: Partial<Record<string, Record<string, StyleValue | null> | undefined>> | undefined
 ): OwnStyleRule[] =>
   Object.entries(styles ?? {}).flatMap(([key, sc]) =>
-    Object.entries(sc ?? {}).map(([prop, value]) => ({ key: key as StyleScopeKey, prop, ...sourceOf(state, prop, value) }))
+    Object.entries(sc ?? {}).map(([prop, value]) => ({ key: key as StyleScopeKey, prop, ...sourceOf(state, prop, value), value }))
   );
 
 /**
@@ -158,7 +162,7 @@ function elementRules(state: ProjectState, owner: OwnerRef, node: GraphNode): Ow
 /** The parts a placement can style: the placement itself and each part its component declares. */
 const styledPart = (def: ComponentDefinition, partId: string) => partId === 'root' || !!own(def.parts, partId);
 
-type NodeOwnStyles = Array<Pick<OwnStyleEntry, 'partId' | 'itemId' | 'itemNumber' | 'look' | 'rules'>>;
+type NodeOwnStyles = Array<Pick<OwnStyleEntry, 'partId' | 'itemId' | 'itemNumber' | 'itemName' | 'look' | 'rules'>>;
 
 /** A design's own looks' rules for one of its nodes: a project design's alone, against its theme's for a copy. */
 function lookRules(state: ProjectState, owner: OwnerRef, nodeId: string): NodeOwnStyles {
@@ -170,7 +174,8 @@ function lookRules(state: ProjectState, owner: OwnerRef, nodeId: string): NodeOw
     if (!styles) return [];
     const was = original ? own(own(original.variantAxes?.[axis]?.options, id)?.styles, nodeId) : undefined;
     const rules = rulesOf(state, original ? changedFromDesign(styles, was ?? {}) : styles);
-    return rules.length ? [{ look: { axis, variant: id, label: option.label || id }, rules }] : [];
+    const axisLabel = def.variantAxes?.[axis]?.label || axis;
+    return rules.length ? [{ look: { axis, variant: id, label: option.label || id, axisLabel }, rules }] : [];
   });
 }
 
@@ -220,9 +225,20 @@ function computeOwnStyles(state: ProjectState, owner: OwnerRef, node: GraphNode)
     // A list connected to a collection shows its entries, which take no item styles: its own items wait unshown.
     if (!live || Object.hasOwn(node.listSources ?? {}, live.list)) continue;
     // Only items the list still shows: a departed item's styles style nothing.
-    placementItems(def, node, live.list).forEach((item, i) => {
+    const schema = own(def.properties, live.list);
+    const list = schema?.type === 'list' ? schema : undefined;
+    const items = placementItems(def, node, live.list);
+    const numbered = (i: number) => `${list?.itemLabel ?? 'Item'} ${i + 1}`;
+    const titles = items.map((item) => {
+      const t = list?.titleField ? item[list.titleField] : undefined;
+      return typeof t === 'string' && t.trim() ? `“${t.trim()}”` : undefined;
+    });
+    items.forEach((item, i) => {
       const rules = rulesOf(state, own(live.items, item.id));
-      if (rules.length) out.push({ partId, itemId: item.id, itemNumber: i + 1, rules });
+      // Its title, as the Inspector names a card; two of the same title told apart by their numbers too.
+      const title = titles[i];
+      const itemName = !title ? numbered(i) : titles.indexOf(title) !== titles.lastIndexOf(title) ? `${title}, ${numbered(i)}` : title;
+      if (rules.length) out.push({ partId, itemId: item.id, itemNumber: i + 1, itemName, rules });
     });
   }
   return out;

@@ -35,6 +35,7 @@ interface EditorState {
   snapshot: ProjectSnapshot | null;
   selection: ElementRef | null;
   styleScope: string;
+  styleState: string | null;
   definitionMode: { definitionId: string } | null;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
@@ -42,9 +43,10 @@ const store = (await load('../../src/renderer/src/store')) as {
   getState: () => EditorState;
   setState: (p: Partial<EditorState> & Record<string, unknown>) => void;
 };
-const { openOwnStyles, entryTitle } = (await load('../../src/renderer/src/panels/OwnStyleList')) as {
+const { openOwnStyles, openOwnStyle, blockTitle } = (await load('../../src/renderer/src/panels/OwnStyleList')) as {
   openOwnStyles: (e: OwnStyleEntry) => void;
-  entryTitle: (e: OwnStyleEntry) => string;
+  openOwnStyle: (e: OwnStyleEntry, r: OwnStyleEntry['rules'][number]) => void;
+  blockTitle: (s: ProjectState, e: OwnStyleEntry) => string;
 };
 const { reachByItem, itemReachKey, ITEM_REACH_EVENT } = (await load('../../src/renderer/src/lib/item-reach')) as {
   reachByItem: Map<string, string>;
@@ -72,7 +74,7 @@ describe('an element with its own styles, opened from Site styles', () => {
     const { s, home } = project();
     open(s);
     const heading = entry(s, (e) => e.partId === 'heading');
-    expect(entryTitle(heading)).toBe('Heading in Pricing');
+    expect(blockTitle(s, heading)).toBe('Pricing › Heading');
     openOwnStyles(heading);
     expect(store.getState().selection).toEqual({ owner: home, instancePath: ['n_cards'], nodeId: 'heading', partId: 'heading' });
     expect(store.getState().styleScope).toBe('tablet');
@@ -82,7 +84,7 @@ describe('an element with its own styles, opened from Site styles', () => {
     const { s, home } = project();
     open(s);
     const card = entry(s, (e) => e.itemId === 'i2');
-    expect(entryTitle(card)).toBe('Card (item 2) in Pricing');
+    expect(blockTitle(s, card)).toBe('Pricing › Card 2');
     openOwnStyles(card);
     expect(store.getState().selection).toEqual({
       owner: home,
@@ -94,6 +96,43 @@ describe('an element with its own styles, opened from Site styles', () => {
     expect(reachByItem.get(itemReachKey(home, 'n_cards', 'i2'))).toBe('item');
     // An Inspector already showing that card for every card is asked to style it alone.
     expect(dispatched).toContainEqual({ type: ITEM_REACH_EVENT, detail: { key: itemReachKey(home, 'n_cards', 'i2') } });
+  });
+
+  it('opens a value at the container width and state it was set for, its control focused', () => {
+    const { s, home } = project();
+    s.pages[home.id].nodes.n_text.styles = { 'cq-narrow:hover': { color: '#101010' } } as never;
+    open(s);
+    const text = entry(s, (e) => e.nodeId === 'n_text');
+    openOwnStyle(
+      text,
+      text.rules.find((r) => r.prop === 'color')!
+    );
+    expect(store.getState().selection).toEqual({ owner: home, instancePath: [], nodeId: 'n_text' });
+    expect(store.getState().styleScope).toBe('cq-narrow');
+    expect(store.getState().styleState).toBe('hover');
+    expect((store.getState() as unknown as { styleFocus: { prop: string } }).styleFocus.prop).toBe('color');
+  });
+
+  it('names an item by its title, two of the same title by their numbers too, and an untitled one by number alone', () => {
+    const { s, home } = project();
+    (s.components[DEF].properties.items as { titleField?: string }).titleField = 'title';
+    const cardsNode = s.pages[home.id].nodes.n_cards as unknown as {
+      props: { items: Array<{ id: string; title: string }> };
+      itemOverrides: { card: { items: Record<string, unknown> } };
+    };
+    cardsNode.props.items = [
+      { id: 'i1', title: 'Two' },
+      { id: 'i2', title: 'Two' },
+      { id: 'i3', title: '' }
+    ];
+    cardsNode.itemOverrides.card.items = {
+      i2: { base: { radius: '4px' } },
+      i3: { base: { radius: '6px' } }
+    };
+    const titles = ownStyleChanges(s, refLabel)
+      .filter((e) => e.itemId)
+      .map((e) => blockTitle(s, e));
+    expect(titles).toEqual(['Pricing › Card (“Two”, Card 2)', 'Pricing › Card 3']);
   });
 
   it('selects the placement itself for its own values', () => {

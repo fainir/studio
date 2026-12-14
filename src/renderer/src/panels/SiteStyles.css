@@ -2901,8 +2901,9 @@
     line-height: 1.45;
     color: var(--text-2);
   }
-  /* Elements with their own styles (#4083), under the project's own styles: grouped by where they are, each opening its
-     element in the Inspector, with the values it keeps beneath it. */
+  /* Elements with their own styles (#4083, #5944), under the project's own styles: grouped by where they are, each
+     element listing the values it keeps by property, its sizes and looks that differ aligned beneath, so a design's
+     looks compare at a glance. Every value is a row that opens its control. */
   .ss-own {
     display: flex;
     flex-direction: column;
@@ -2913,74 +2914,192 @@
   .ss-own-group {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 2px;
+    padding-bottom: 6px;
   }
+  .ss-own-group + .ss-own-group {
+    margin-top: 6px;
+  }
+  /* Where the values are, kept in view while its elements scroll under it: the place and what kind of place it is. */
   .ss-own-place {
-    overflow-wrap: anywhere;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-3);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 6px;
+    margin-inline: -4px;
+    padding: 8px 4px 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
   }
-  .ss-own-list,
-  .ss-own-rules {
+  .ss-own-place-icon {
+    align-self: center;
+    color: var(--text-2);
+  }
+  .ss-own-place-name {
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ss-own-place-kind {
+    grid-column: 2;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-2);
+  }
+  .ss-own-block {
+    display: flex;
+    flex-direction: column;
+    padding-top: 8px;
+  }
+  .ss-own-name {
+    padding: 0 6px 2px;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .ss-own-props,
+  .ss-own-more,
+  .ss-own-set-rows {
     display: flex;
     flex-direction: column;
     margin: 0;
     padding: 0;
     list-style: none;
   }
-  .ss-own-list {
-    gap: 6px;
-  }
-  .ss-own-open {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+  /* One value: what it is set for on the left, the value on the right, a quiet pencil saying the row opens it. */
+  .ss-own-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 12px;
+    align-items: center;
+    column-gap: 8px;
     width: 100%;
-    padding: 4px 6px;
+    min-height: 28px;
+    padding: 3px 6px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
-    color: var(--text);
+    color: var(--text-2);
     font: inherit;
+    font-size: 12px;
     text-align: start;
+    /* Clear of the sticky place heading, as tall as it is drawn (OwnStyleList measures it), and of the names above a
+       first value: its element's, its property's, its group's (--own-clear, set on that row). */
+    scroll-margin-block: calc(var(--own-head, 50px) + var(--own-clear, 8px)) 8px;
+  }
+  /* A property's own row when only its sizes or looks keep values: its name, a little tighter than a value's row. */
+  .ss-own-row.head {
+    min-height: 24px;
+  }
+  button.ss-own-row {
     cursor: pointer;
   }
-  .ss-own-open:hover {
+  button.ss-own-row:hover {
     background: var(--hover);
   }
-  .ss-own-open:focus-visible {
+  button.ss-own-row:focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: -2px;
   }
-  .ss-own-name {
-    font-size: 12px;
-    font-weight: 500;
-    overflow-wrap: anywhere;
+  /* Back from the Inspector: the value just opened, tinted among its neighbours until focus moves on. */
+  button.ss-own-row.returned {
+    background: var(--accent-soft);
+    box-shadow: inset 2px 0 0 var(--focus);
   }
-  .ss-own-sum {
+  /* A look's or another size's value of the property above, its name in the label column, on a rail that ties
+     them to the property. */
+  .ss-own-more {
+    margin-inline-start: 8px;
+    border-inline-start: 1px solid var(--border);
+  }
+  .ss-own-more .ss-own-row {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+  .ss-own-row.sub .ss-own-label {
+    padding-inline-start: 4px;
+  }
+  /* Where sizes and looks (or two axes of looks) share a property, the name of each group, quietly. */
+  .ss-own-axis {
+    padding-block: 6px 2px;
+    padding-inline: 10px 6px;
     font-size: 11px;
+    font-weight: 600;
     color: var(--text-2);
   }
-  .ss-own-rules {
-    gap: 2px;
-    padding-block: 0;
-    padding-inline: 14px 6px;
+  .ss-own-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
-  .ss-own-rule {
+  /* A property and its one size's tag, the tag wrapping under the property's name, flush with it, when long. */
+  .ss-own-label:has(> .ss-own-where) {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 2px 8px;
-    font-size: 11px;
-    color: var(--text-2);
+    align-items: center;
+    gap: 2px 6px;
   }
-  .ss-own-source {
-    color: var(--text-3);
+  /* The one size a value is set for, beside its property: a small tag, so it reads as a size and not as the name. */
+  .ss-own-where {
+    display: inline-block;
+    padding: 0 5px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--text-2);
+    /* A long one ("Narrow container (group hover)") wraps under the property rather than squeezing the value. */
+    max-width: 100%;
+  }
+  .ss-own-value {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-width: 0;
+    max-width: 150px;
+    color: var(--text);
+    text-align: end;
     overflow-wrap: anywhere;
   }
-  .ss-own-source.badge {
+  .ss-own-value.quiet {
+    color: var(--text-3);
+  }
+  .ss-own-value .ss-custom-mark {
+    width: 16px;
+    height: 16px;
+    font-size: 9px;
+    border-radius: 4px;
+  }
+  .ss-own-value .ss-custom-mark.space i,
+  .ss-own-value .ss-custom-mark.container i {
+    width: 9px;
+    height: 6px;
+    border-width: 0 1.5px;
+    background-size: 100% 1.5px;
+  }
+  .ss-own-value .ss-custom-mark.radius i {
+    width: 24px;
+    height: 24px;
+    margin-block: 4px 0;
+    margin-inline: 4px 0;
+    border-width: 1.5px;
+  }
+  .ss-own-swatch {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    /* An edge that holds against the panel whatever the colour, a near-white on light or a near-black on dark. */
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 60%, transparent);
+  }
+  .ss-own-edit {
+    color: var(--text-2);
+  }
+  button.ss-own-row:is(:hover, :focus-visible) .ss-own-edit {
     color: var(--text);
   }
   .ss-custom-list {
@@ -3110,6 +3229,19 @@
   .ss-custom-mark.color i {
     width: 100%;
     height: 100%;
+  }
+  /* A colour close to the card's own (a navy on a dark card, a cream on a light one) still reads as a square: an inner
+     edge of the text colour, strong enough to hold 3:1 against the card for a near-white or a near-black. */
+  .ss-custom-mark.color {
+    position: relative;
+  }
+  .ss-custom-mark.color::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 60%, transparent);
+    pointer-events: none;
   }
   /* A measure, |—|, so a size reads as a distance rather than a minus sign. */
   .ss-custom-mark.space i,

@@ -473,15 +473,21 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
   if (itemId !== undefined) requestItemReach(itemReachKey(dest.owner, dest.nodeId, itemId));
   const workspace = getState().snapshot?.workspaceKey;
   if (!showElement(state, { kind: 'element', owner: dest.owner, nodeId: dest.nodeId }, sidebar, undefined, { part })) return;
-  // The resting style, at the size the colour was set for (or the size named), so its row shows (and edits) that
-  // value. With neither named, the size being edited stays as it was.
-  setState({ styleState: null, styleStatePart: null, ...(dest.prop || dest.scope ? { styleScope: dest.scope ?? 'base' } : {}) });
+  // The state and size the value was set for (at rest, and the size named or All sizes), so its row shows (and edits)
+  // that value. With neither a property nor a size named, the size being edited stays as it was. A property the
+  // section shows only on asking has its group opened, and its control focused, by the Style that offers it.
+  setState({
+    styleState: dest.state ?? null,
+    styleStatePart: null,
+    ...(dest.prop || dest.scope ? { styleScope: dest.scope ?? 'base' } : {}),
+    ...(dest.prop ? { styleFocus: { prop: dest.prop, at: Date.now() } } : {})
+  });
   if (node.kind === 'instance' && !part)
     window.dispatchEvent(new CustomEvent(SHOW_OWN_STYLE_EVENT, { detail: { owner: dest.owner, nodeId: dest.nodeId } }));
   // An element of a component's design, a placement in it included, is styled in the design's own Style.
   const section = part ? 'part-style' : inDesign ? 'def-style' : node.kind !== 'instance' ? 'prim-style' : 'style';
-  // The colour's row, or the first row of the section.
-  const control = `.style-row${dest.prop ? `[data-prop="${dest.prop}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;
+  // The property's row, or the first row of the section.
+  const control = `.style-row${dest.prop ? `[data-prop="${dest.prop.replace(/["\\]/g, '\\$&')}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;
   const ref: ElementRef = part
     ? {
         owner: dest.owner,

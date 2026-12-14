@@ -324,7 +324,7 @@ const sitePresets = (tokens: TokenDef[], except?: string): ColorPreset[] =>
     .map((x) => ({ id: x.id, label: x.label, value: followedText(tokens, x.id) }));
 
 /** A small sample of the style, the same size for every kind, so every row starts on one edge. */
-function Mark({ t, value, tokens }: { t: TokenDef; value: string; tokens: TokenDef[] }) {
+export function Mark({ t, value, tokens }: { t: TokenDef; value: string; tokens: TokenDef[] }) {
   const shownStack = usePreviewStack();
   if (t.group === 'text') {
     const v = textMetrics(tokens, t.id);
