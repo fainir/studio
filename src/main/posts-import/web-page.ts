@@ -516,6 +516,7 @@ export async function readWebPage(
         postId: known.postId,
         from: label,
         title: title.slice(0, 400),
+        ...(parts.language ? { language: parts.language } : {}),
         slug,
         // Never live until the author has looked it over: it was read from another site's design.
         draft: true,

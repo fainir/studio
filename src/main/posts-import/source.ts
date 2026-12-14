@@ -178,6 +178,8 @@ export interface SourcePage {
    * with its blocks there (`at`).
    */
   named?: { browser: string; headings: Array<{ text: string; at: number[] }> };
+  /** The language a web page declares (#5980), as written: the plan says which pages keep one of their own. */
+  language?: string;
   /** The slug it had, if any; the plan makes one from the title otherwise. */
   slug: string;
   draft: boolean;
