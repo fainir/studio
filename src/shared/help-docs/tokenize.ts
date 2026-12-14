@@ -135,8 +135,7 @@ export function tokenizeHelpText(text: string, keepStopwords = false): HelpToken
       continue;
     }
     if (pieces.length > 1) {
-      // Every part counts, stopwords too: `in-app` is not just `app`.
-      out.push({ kind: 'joined', term: word, raw: word, parts: pieces.map(termOf) });
+      out.push({ kind: 'joined', term: word, raw: word, parts: pieces.filter((p) => !STOPWORDS.has(p)).map(termOf) });
       continue;
     }
     if (!keepStopwords && STOPWORDS.has(word)) continue;

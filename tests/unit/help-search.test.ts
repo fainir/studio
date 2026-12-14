@@ -8,7 +8,7 @@ import { compileHelp } from '@shared/help-docs/bundle';
 import { readHelpCorpus, type HelpSourceFile } from '@shared/help-docs/corpus';
 import { readHelpSection } from '@shared/help-docs/reader';
 import { excerpt, searchHelp, withinOneEdit } from '@shared/help-docs/search';
-import { tokenizeHelpText } from '@shared/help-docs/tokenize';
+import { stemHelpWord, tokenizeHelpText } from '@shared/help-docs/tokenize';
 import type { HelpBundle } from '@shared/help-docs/types';
 import type { EditorLocale } from '@shared/i18n/locales';
 import WORDPRESS from './fixtures/help-docs/wordpress.md?raw';
@@ -82,6 +82,11 @@ describe('compiling Help', () => {
     expect(BUNDLE.index.docs.every((d) => known.has(d.ref))).toBe(true);
     for (const list of [...BUNDLE.index.postings, ...BUNDLE.index.labelDocs])
       for (let i = 0; i < list.length; i += BUNDLE.index.postings.includes(list) ? 2 : 1) expect(BUNDLE.index.docs[list[i]]).toBeDefined();
+    // Every written form points at its own stem, and the lists are in code-unit order.
+    const { forms, formTerms, terms, labels } = BUNDLE.index;
+    expect(forms.length).toBeGreaterThan(0);
+    expect(forms.map((f, i) => terms[formTerms[i]])).toEqual(forms.map((f) => stemHelpWord(f)));
+    for (const list of [terms, forms, labels]) expect([...list].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))).toEqual(list);
   });
 
   it('compiles the same files to the same bytes, whatever their order or names', () => {
@@ -375,8 +380,10 @@ describe('searching Help at its edges', () => {
     expect(find(body, 'ID')).toEqual(['edge#fields']);
   });
 
-  it('keeps every part of a joined word, so in-app is not just app', () => {
-    expect(find('Buy **in-app** extras.\n\n## Menus {#menus}\n\nThe app menu.', 'in-app')).toEqual(['edge']);
+  it('finds a joined word as separate words only when two of them mean something', () => {
+    // `in-app` is only ever itself: not every mention of `app`, and not wherever another joined word holds `in`.
+    expect(find('Buy **in-app** extras.\n\n## Menus {#menus}\n\nThe app menu, once logged-in.', 'in-app')).toEqual(['edge']);
+    expect(find('Files go in wp content.\n\n## Menus {#menus}\n\nThe content menu.', 'wp-content')).toEqual(['edge']);
   });
 
   it('finds an extension at the end of a longer file name, and an extension by its stemmed word', () => {
@@ -402,14 +409,23 @@ describe('searching Help at its edges', () => {
   });
 
   it('reads a CJK run that starts outside the Basic Multilingual Plane', () => {
-    expect(find('去𠮷野家吃饭。', '野家')).toEqual(['edge']);
+    expect(find('𠮷野家吃饭。', '野家')).toEqual(['edge']);
     expect(find('去𠮷野家吃饭。', '𠮷野')).toEqual(['edge']);
   });
 
   it('never returns more than ten, whatever limit it is given', () => {
     const body = Array.from({ length: 12 }, (_, i) => `## Topic ${i} {#topic-${i}}\n\nThe gadget panel.`).join('\n\n');
-    for (const limit of [Number.NaN, Infinity, 50, -1, 2.5])
-      expect(find(body, 'gadget', limit).length, String(limit)).toBe(limit === 2.5 ? 2 : limit === -1 ? 1 : 10);
+    const sizes = new Map([
+      [Number.NaN, 10],
+      [Infinity, 10],
+      [50, 10],
+      [-1, 1],
+      [-Infinity, 1],
+      [2.5, 2]
+    ]);
+    for (const [limit, size] of sizes) expect(find(body, 'gadget', limit).length, String(limit)).toBe(size);
+    // A short word written two ways is still short, whichever way comes first.
+    expect(find('Adjust the grid axes.', 'ax axes')).toEqual(find('Adjust the grid axes.', 'axes ax'));
   });
 });
 
@@ -438,6 +454,8 @@ describe('Help search words', () => {
     expect(withinOneEdit('wrodpres', 'wordpress')).toBe(false);
     expect(withinOneEdit('wordpresss', 'wordpress')).toBe(true);
     expect(withinOneEdit('wordpressxx', 'wordpress')).toBe(false);
+    expect(withinOneEdit('wordprss', 'wordpress')).toBe(true);
+    expect(withinOneEdit('wordpress', 'wordprss')).toBe(true);
   });
 
   it('cuts a long excerpt at a word, within its bound', () => {
@@ -445,6 +463,8 @@ describe('Help search words', () => {
     const cut = excerpt(long);
     expect([...cut].length).toBeLessThanOrEqual(200);
     expect(cut).toMatch(/word…$/);
+    // A word the bound falls inside is left out whole.
+    expect(excerpt('abcdef '.repeat(50))).toBe('abcdef '.repeat(27) + 'abcdef…');
     expect([...excerpt('导'.repeat(300))].length).toBe(200);
     // Characters outside the Basic Multilingual Plane are never split in half.
     const astral = excerpt('𠮷'.repeat(300));

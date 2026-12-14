@@ -52,7 +52,7 @@ function prepare(index: HelpKeywordIndex): Prepared {
 /** Up to `limit` (at most ten) distinct sections for `query`, best first; none for a query with no words to match. */
 export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSearchHit[] {
   const { catalogue, content, index } = bundle;
-  const asked = Number.isFinite(query.limit) ? Math.floor(query.limit!) : HELP_SEARCH_LIMIT;
+  const asked = query.limit === undefined || Number.isNaN(query.limit) ? HELP_SEARCH_LIMIT : Math.floor(query.limit);
   const limit = Math.max(1, Math.min(HELP_SEARCH_LIMIT, asked));
   // A word written twice, or in two forms with one stem (`publish published`), is one unit that remembers each form.
   const byTerm = new Map<string, Unit>();
@@ -102,7 +102,9 @@ export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSear
     const exact = scored(unit.term);
     if (unit.kind === 'extension') return exact;
     if (unit.kind === 'joined') {
-      for (const [doc, score] of all(unit.parts)) if (!exact.has(doc)) exact.set(doc, score * SPLIT);
+      // Found as separate words only when it has two that mean something: `wp-content` is `wp` and `content`, but
+      // `in-app` is only ever itself, never every mention of `app`.
+      if (unit.parts.length >= 2) for (const [doc, score] of all(unit.parts)) if (!exact.has(doc)) exact.set(doc, score * SPLIT);
       return exact;
     }
     if (terms.has(unit.term)) return exact;
@@ -132,7 +134,7 @@ export function searchHelp(bundle: HelpBundle, query: HelpSearchQuery): HelpSear
   if (label !== undefined) for (const doc of index.labelDocs[label]) if (eligible(doc)) whole.add(doc);
 
   // A word of one or two letters on its own matches too much running text: only a label that is exactly it counts.
-  const lone = units.length === 1 && units[0].kind === 'word' && units[0].raw.length <= 2;
+  const lone = units.length === 1 && units[0].kind === 'word' && units[0].raws.every((r) => r.length <= 2);
   const needed = Math.ceil((2 * units.length) / 3);
   const best = new Map<string, number>();
   for (const doc of new Set([...score.keys(), ...whole])) {
