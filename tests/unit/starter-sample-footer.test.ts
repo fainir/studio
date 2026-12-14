@@ -55,7 +55,11 @@ describe('the Business kit’s footer copyright and tagline (#6243)', () => {
     expect(footer(renamed).copyright).toBe('© {year} Kalk Bay Pottery. Interior design for homes and small workplaces in Millbrook.');
     expect(footerSamples(renamed)).toContain('copyright');
     // The holder and the year alone, or a credit the author wrote, are the site's own.
-    for (const line of ['© {year} Tide Kiln Review.', '© {year} Tide Kiln Review. All rights reserved.', '© 2026 Tide Kiln Review. Photos by Ama.'])
+    for (const line of [
+      '© {year} Tide Kiln Review.',
+      '© {year} Tide Kiln Review. All rights reserved.',
+      '© 2026 Tide Kiln Review. Photos by Ama.'
+    ])
       expect(footerSamples(setFooter(state, 'copyright', line))).not.toContain('copyright');
   });
 
