@@ -127,6 +127,7 @@ const COORDINATORS: Array<{ file: string; cls: string; field: string; delegated:
       'dismissSavedCopy',
       'restoreSavedCopy',
       'retrySave',
+      'settlePartialSave',
       'reloadFromDisk',
       'resolveConflict',
       'startRuntime',

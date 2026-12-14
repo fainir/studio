@@ -119,6 +119,24 @@ export interface ConvertOptions {
  */
 export const MERGE_LIMIT = 2 * TEXT_LIMIT + 2;
 
+/**
+ * An interrupted save that was set aside after part of it may already have reached the project's files (#6425): kept
+ * in .siteorigin/recovery/ until the author has checked them (settlePartialSave), so every opening says so and nothing
+ * replaces the last backup made before it. `asides`: where each such save's journal was kept, project-relative. `paths`:
+ * the files it had already changed, or null when that is not known (a journal that could not be read).
+ */
+export interface PartialSave {
+  asides: string[];
+  paths: string[] | null;
+}
+
+/** The record of saves set aside part way (PartialSave), in .siteorigin/recovery/. */
+export const PARTIAL_SAVE = 'partial-save.json';
+
+/** Opening stops for a version an interrupted save needs that cannot be read just now: never set aside for it (#6425). */
+const SAVE_UNREAD =
+  'This project has an interrupted save that could not be finished, because a file it needs could not be read just now. Check that you can read the files in its .siteorigin folder, then open it again.';
+
 /** Said when the file in conflict is no longer the version the author compared and chose against. */
 const CHANGED_SINCE_COMPARED = 'The file changed since you compared the versions. Look again, then choose.';
 
@@ -219,6 +237,7 @@ export interface ConflictsHost {
   markerFit: (m: unknown, markerText: string) => Promise<'fits' | 'other' | 'unfit'>;
   noteAbsentSources: (state: ProjectState, raw: Map<string, string>) => void;
   otherAtRoute: (path: string, leaving: ReadonlySet<string>) => Promise<string | null>;
+  partialSave: PartialSave | null;
   readonly pending: Map<string, string | null>;
   persist: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
   projectModules: (state: ProjectState, files?: Map<string, string>, writes?: ProjectState) => (path: string) => boolean;
@@ -1293,6 +1312,10 @@ export async function recoverJournal(
   // Retry (which passes `replayed`) reads strictly whatever decides what it writes over, sets aside or lets go of: a
   // file that cannot be read just now stops it, to be tried again, never taken for none. Opening reads as it always has.
   const strict = replayed !== null;
+  // Whether a version's read failed for now, not for good (#6425): Retry takes any failure but a missing file for one, as
+  // it always has; opening, which must not be locked out for good, takes neither a missing path nor a folder in its place.
+  const passing = (e: NodeJS.ErrnoException) =>
+    typeof e?.code === 'string' && e.code !== 'ENOENT' && (strict || (!isMissing(e) && e.code !== 'EISDIR'));
   const j = await readIfExists(session.local('journal.json'));
   // One that is there but cannot be read is never taken for none: the next save would replace the only copy of what
   // it was saving (#1435). Nor, in a Retry, one that cannot even be looked at.
@@ -1306,28 +1329,41 @@ export async function recoverJournal(
     throw new Error(
       'This project has an interrupted save that could not be read. Check that you can read and write the files in its .siteorigin folder, then open it again.'
     );
-  if (!j) return 'none';
-  const keepAside = async (why: string) => {
-    await atomicWrite(session.local('recovery', `journal-${Date.now()}.json`), j);
+  // An empty one is a damaged journal, never none: the save it was written for may have replaced files since (#6425).
+  if (j === null) return 'none';
+  /**
+   * Keep the journal in the recovery folder and let it go. `partly`: the files the save had already changed (null: not
+   * known), recorded before the journal goes as a save set aside part way (PartialSave), until the author has checked them.
+   */
+  const keepAside = async (why: string, partly?: string[] | null) => {
+    const name = `journal-${Date.now()}.json`;
+    await atomicWrite(session.local('recovery', name), j);
+    if (partly !== undefined)
+      await notePartialSave(session, `${LOCAL_DIR}/recovery/${name}`, partly).catch((e: unknown) => {
+        throw strict ? e : new Error(SAVE_UNREAD, { cause: e });
+      });
     await removeDurable(session.local('journal.json'));
     session.recoveryNotes.push(why);
     return 'set-aside' as const;
   };
+  // What it changed cannot be known: any of its files may hold the new version while the rest hold the old one.
+  const UNREADABLE =
+    'An interrupted save could not be read, so it was set aside. Part of it may already be in your files, so pages it was changing may not match each other. Project health says what to do.';
   let journal: Partial<Journal> & Pick<Journal, 'writes' | 'deletes'>;
   try {
     journal = JSON.parse(j);
   } catch {
-    return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
+    return keepAside(UNREADABLE, null);
   }
   // Checked again under the lock: another app may have written this journal after the check before it. One of another
   // format is refused and left where it is, never set aside as a damaged one is.
   if (isOtherFormat(journal?.schemaVersion)) throw foreignJournal(journal!.schemaVersion!);
   // Only well-formed journals for canonical documents, with verified blobs, are ever replayed.
   if (!journal || journal.schemaVersion !== SCHEMA_VERSION || !Array.isArray(journal.writes) || !Array.isArray(journal.deletes))
-    return keepAside('An interrupted save could not be read, so it was set aside. Your files were not changed.');
+    return keepAside(UNREADABLE, null);
   const allPaths = [...journal.writes, ...journal.deletes].map((e) => e?.path);
   const bad = allPaths.some((p) => typeof p !== 'string' || !isCanonicalPath(p)) || new Set(allPaths).size !== allPaths.length;
-  if (bad) return keepAside('An interrupted save referred to files it should not touch, so it was set aside.');
+  if (bad) return keepAside(UNREADABLE, null);
   // Versions the change had not stored yet travel with it: stored first, since its writes and History name them. One
   // that is not what its name says is never stored, so a change that needs it is set aside below.
   if (journal.versions && typeof journal.versions === 'object' && !Array.isArray(journal.versions)) {
@@ -1350,12 +1386,22 @@ export async function recoverJournal(
   }
   const contents = new Map<string, string>();
   for (const w of journal.writes) {
-    // A version missing or damaged for good sets the save aside. So does one that cannot be read when opening, which
-    // must open; Retry, which can be tried again at once, stops instead, so a passing fault never sets the save aside.
-    const c = await session
-      .getBlob(w.blob)
-      .catch((e: NodeJS.ErrnoException) => (strict && typeof e?.code === 'string' && e.code !== 'ENOENT' ? Promise.reject(e) : null));
-    if (c === null) return keepAside('An interrupted save was missing data, so it was set aside. Your files were not changed.');
+    // A version missing or damaged for good sets the save aside. One that cannot be read just now stops opening, as it
+    // stops Retry, with the journal kept: a passing fault never sets aside a save that could still be finished (#6425).
+    const c = await session.getBlob(w.blob).catch((e: NodeJS.ErrnoException) => {
+      if (!passing(e)) return null;
+      throw strict ? e : new Error(SAVE_UNREAD, { cause: e });
+    });
+    if (c === null) {
+      // Said as it is: the files it may already have changed, if any, may not match the rest of the site.
+      const landed = await landedPaths(session, journal);
+      if (!landed.length) return keepAside('An interrupted save was missing data, so it was set aside. Your files were not changed.');
+      const one = landed.length === 1;
+      return keepAside(
+        `An interrupted save was missing data, so it could not be finished and was set aside. It may already have changed ${landed.join(', ')}, so ${one ? 'that file' : 'those files'} may not match the rest of your site. Project health says what to do.`,
+        landed
+      );
+    }
     contents.set(w.path, c);
   }
   // Every document it would write is of this format, or none is written.
@@ -1405,11 +1451,11 @@ export async function recoverJournal(
       : notesOnly
         ? []
         : null;
-    // A version that cannot be read just now is not a missing one, in a Retry: the finished run is never rolled back for it.
+    // A version that cannot be read just now is not a missing one: the finished run is never rolled back for it (#6425).
     const stored = (b: unknown) =>
       session.getBlob(String(b)).then(
         () => true,
-        (e: NodeJS.ErrnoException) => (strict && typeof e?.code === 'string' && e.code !== 'ENOENT' ? Promise.reject(e) : false)
+        (e: NodeJS.ErrnoException) => (passing(e) ? Promise.reject(strict ? e : new Error(SAVE_UNREAD, { cause: e })) : false)
       );
     let whole =
       at >= 0 && at < h!.cursor && !!blobs && (await Promise.all(blobs.map((b) => (b === null ? true : stored(b))))).every(Boolean);
@@ -1616,6 +1662,81 @@ export async function recoverJournal(
         : `Finished an interrupted save (${journal.writes.length + journal.deletes.length} file(s)).`
   );
   return 'finished';
+}
+
+/**
+ * The documents an interrupted save may already have written or removed: every one whose file no longer holds the
+ * version from before it, or cannot be read (or looked for) now.
+ */
+async function landedPaths(session: ConflictsHost, journal: Pick<Journal, 'writes' | 'deletes'>): Promise<string[]> {
+  const landed: string[] = [];
+  for (const e of [...journal.writes, ...journal.deletes]) {
+    const disk = await Promise.resolve()
+      .then(() => session.diskPresent(e.path))
+      .catch(() => undefined);
+    if (disk === undefined || (disk === null ? e.before !== null : sha(disk) !== e.before)) landed.push(e.path);
+  }
+  return landed;
+}
+
+/** The record of saves set aside part way, as stored (PartialSave): null when there is none. One unreadable is one whose files are not known. */
+export async function loadPartialSave(session: ConflictsHost): Promise<PartialSave | null> {
+  let text: string;
+  try {
+    text = await fs.readFile(session.local('recovery', PARTIAL_SAVE), 'utf8');
+  } catch (e) {
+    session.partialSave = isMissing(e) ? null : { asides: [], paths: null };
+    return session.partialSave;
+  }
+  let parsed: Partial<PartialSave> | null = null;
+  try {
+    parsed = JSON.parse(text) as Partial<PartialSave> | null;
+  } catch {
+    // Damaged: a save was set aside, though which files it changed is lost with it.
+  }
+  session.partialSave = partialSaveOf(parsed);
+  return session.partialSave;
+}
+
+/** A stored record as PartialSave: only journals kept in the recovery folder are named. */
+function partialSaveOf(parsed: Partial<PartialSave> | null): PartialSave {
+  const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
+  return {
+    asides: strings(parsed?.asides) ? parsed.asides.filter((a) => /^\.siteorigin\/recovery\/journal-\d+\.json$/.test(a)) : [],
+    paths: strings(parsed?.paths) ? parsed.paths : null
+  };
+}
+
+/** Record a save set aside part way, with any recorded before it: kept at `aside`, having changed `paths` (null: not known). */
+async function notePartialSave(session: ConflictsHost, aside: string, paths: string[] | null) {
+  // As the disk holds it, never as an opening that could not read it took it.
+  const text = await readPresent(session.local('recovery', PARTIAL_SAVE));
+  let was: PartialSave | null = null;
+  if (text !== null)
+    try {
+      was = partialSaveOf(JSON.parse(text) as Partial<PartialSave> | null);
+    } catch {
+      was = partialSaveOf(null);
+    }
+  const next: PartialSave = {
+    asides: [...(was?.asides ?? []), aside],
+    paths: paths === null || (was && was.paths === null) ? null : [...new Set([...(was?.paths ?? []), ...paths])]
+  };
+  await atomicWrite(session.local('recovery', PARTIAL_SAVE), toJson(next));
+  session.partialSave = next;
+}
+
+/**
+ * The author has checked the files a save set aside part way may have left out of step (#6425): its record goes, so
+ * the save indicator, backups and exports go on as before. The journals it kept stay in the recovery folder.
+ */
+export function settlePartialSave(session: ConflictsHost): Promise<{ ok: boolean; message?: string }> {
+  return session.serialize(async () => {
+    if (!(await session.stillOwner())) return { ok: false, message: session.readOnly?.reason ?? LOCK_UNCHECKED };
+    await removeDurable(session.local('recovery', PARTIAL_SAVE));
+    session.partialSave = null;
+    return { ok: true };
+  });
 }
 
 /**

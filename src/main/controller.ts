@@ -580,6 +580,9 @@ export class Controller {
         const session = s as ProjectSession;
         if (this.aiBusy()) return 'Wait for the AI to finish, then back up again.';
         if (session.saveUnfinished) return 'A save did not finish. Choose Retry in Project health, then back up again.';
+        // The last backup made before it is the one that holds the site whole (#6425): never pruned for one that may not.
+        if (session.saveFailure?.kind === 'partial')
+          return 'Part of an interrupted save may be in your files, so a backup now could replace the last one made before it. Check them in Project health, then back up again.';
         if (session.saveFailure) return 'A change could not be saved, so a backup would leave it out. Project health says what went wrong.';
         // A document with two versions to choose between (#6419): a backup copies only the one in the folder, and
         // pruning would remove the older backups that still hold the other, so none is made until the owner chooses. A
@@ -596,7 +599,7 @@ export class Controller {
         const session = s as ProjectSession;
         const mark = () => ({ revision: session.revision, epoch: this.lifecycle.changeEpochs.get(session) ?? 0 });
         // The AI at work, a save unfinished or a file in conflict: what is on disk may not last (an AI request can be
-        // called off, a conflict settled the other way), so nothing copied while it is counts. Asked in both turns, as either can start while the files are copied.
+        // called off, a conflict decided the other way), so nothing copied while it is counts. Asked in both turns, as either can start while the files are copied.
         const unsettled = () =>
           this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure || session.conflicts.some((c) => c.kind === 'canonical');
         const begun = await session.exclusive(async () => {
@@ -1130,6 +1133,10 @@ export class Controller {
 
   retrySave(opening: unknown): Promise<RetrySaveResult> {
     return this.lifecycle.retrySave(opening);
+  }
+
+  settlePartialSave(opening: unknown): Promise<{ ok: boolean; message?: string }> {
+    return this.lifecycle.settlePartialSave(opening);
   }
 
   reloadFromDisk(): Promise<{ ok: boolean; message?: string }> {

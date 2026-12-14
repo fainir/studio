@@ -1262,7 +1262,12 @@ export interface ProjectSnapshot {
  * until Retry in Project health (#3840), or closing and reopening the project, finishes it.
  */
 export interface SaveFailure {
-  kind: 'failed' | 'unfinished';
+  /**
+   * `failed`: nothing of the save was written. `unfinished`: it stopped part way, and Retry or a reopen finishes it.
+   * `partial`: recovery set aside a save that could not be finished after part of it may have reached the files
+   * (#6425), until the author has checked them (`project.settlePartialSave`).
+   */
+  kind: 'failed' | 'unfinished' | 'partial';
   /** The change that was being saved, as history names it, when known. */
   label?: string;
   /** What went wrong, in the system's words. */
@@ -5323,6 +5328,12 @@ export interface BuilderApi {
      * closing it, so saving goes on (#3840). `opening` is the snapshot's workspaceKey: any other refuses it.
      */
     retrySave(opening: string): Promise<RetrySaveResult>;
+    /**
+     * The author has checked the files a save set aside part way may have left out of step (snapshot.saveFailure
+     * `partial`, #6425): it is no longer told of, and backups and exports go on. `opening` is the snapshot's
+     * workspaceKey: any other refuses it.
+     */
+    settlePartialSave(opening: string): Promise<{ ok: boolean; message?: string }>;
     /**
      * Ask for the folder the project open as `opening` is backed up to (#5514), and back it up there from now on, the
      * first backup at once. `canceled` when the author closed the chooser.

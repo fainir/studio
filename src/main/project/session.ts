@@ -186,7 +186,7 @@ import {
 import * as projectLocking from './session-lock';
 import { otherProjectIn } from './replaced-project';
 import * as canonicalConflicts from './session-conflicts';
-import type { ConvertOptions } from './session-conflicts';
+import type { ConvertOptions, PartialSave } from './session-conflicts';
 import * as canonicalWrites from './session-writes';
 import { CLEAN_HASHES } from './session-writes';
 import * as sessionCommands from './session-commands';
@@ -911,6 +911,8 @@ export class ProjectSession extends EventEmitter {
   }
   /** The last save that failed with nothing of it written, until a later save succeeds. */
   private failedSave: { label: string; message: string } | null = null;
+  /** Saves set aside part way by recovery (#6425), until the author has checked the files they may have left out of step. */
+  private partialSave: PartialSave | null = null;
   /** What became of each save that failed, by the error it threw: told apart as it failed, so a later one never says
    *  another's fate (see writeFailure). */
   private writeFailures = new WeakMap<object, WriteFailure>();
@@ -1185,6 +1187,7 @@ export class ProjectSession extends EventEmitter {
     s.history = usableHistory(historyFile);
     await s.versions.load().catch(() => undefined);
     await s.loadSavedCopies();
+    await s.loadPartialSave();
     const local = await readIfExists(s.local('state.json'));
     // The later of the two records: a save that records History records its revision there instead (HistoryFile.revision).
     // One recorded that isn't a whole number is none, as a reload takes it: the editor sends it back with each edit.
@@ -1222,6 +1225,8 @@ export class ProjectSession extends EventEmitter {
     const recovering = perf.span('session.open.recover');
     await s.loadSavedCopies();
     await s.loadConflicts();
+    // Before recovery, which adds to it: a save set aside part way at an earlier opening is told of until checked (#6425).
+    await s.loadPartialSave();
     // A change the project CLI (#4576) left part way is the CLI's to put back: opened, its files would read as an edit.
     if (await cliChangeCutShort(dir)) throw new ProjectFormatError(CLI_CHANGE_CUT_SHORT);
     // Both recoveries run before the documents are first read: a file a crash left broken may be one they restore.
@@ -1793,6 +1798,9 @@ export class ProjectSession extends EventEmitter {
   private loadSavedCopies(opts: { forWrite?: boolean } = {}): Promise<SavedCopy[]> {
     return canonicalConflicts.loadSavedCopies(this.host, opts);
   }
+  private loadPartialSave(): Promise<PartialSave | null> {
+    return canonicalConflicts.loadPartialSave(this.host);
+  }
   private generatedContent(path: string): Promise<string | Buffer | undefined> {
     return canonicalConflicts.generatedContent(this.host, path);
   }
@@ -1983,7 +1991,16 @@ export class ProjectSession extends EventEmitter {
         message: UNSETTLED,
         ...(this.retryFailed ? { retryError: this.retryFailed } : {})
       };
-    return this.failedSave ? { kind: 'failed', ...this.failedSave } : null;
+    if (this.failedSave) return { kind: 'failed', ...this.failedSave };
+    return this.partialSave ? { kind: 'partial', message: partialSaveMessage(this.partialSave) } : null;
+  }
+
+  /**
+   * The author has checked the files a save set aside part way may have left out of step (#6425; SaveFailure
+   * `partial`): it is no longer told of, and backups and exports go on.
+   */
+  settlePartialSave(): Promise<{ ok: boolean; message?: string }> {
+    return canonicalConflicts.settlePartialSave(this.host);
   }
 
   /** Why the last Retry of the save that did not finish failed, until one finishes it (#3840). */
@@ -4512,6 +4529,7 @@ type SessionSees = {
   noteMentions: ProjectSession['noteMentions'];
   notesPending: ProjectSession['notesPending'];
   otherAtRoute: ProjectSession['otherAtRoute'];
+  partialSave: ProjectSession['partialSave'];
   otherFiles: ProjectSession['otherFiles'];
   ownSave: ProjectSession['ownSave'];
   ownServerHook: ProjectSession['ownServerHook'];
@@ -4665,6 +4683,13 @@ async function assertKnownFormat(dir: string, read?: DocReader) {
     return; // recovery sets an unreadable journal aside
   }
   if (isOtherFormat(version)) throw foreignJournal(version);
+}
+
+/** What a save set aside part way left (#6425), in the save indicator's words (SaveFailure `partial`). */
+function partialSaveMessage(p: PartialSave): string {
+  if (p.paths?.length) return `The interrupted save may already have changed ${p.paths.join(', ')}.`;
+  const kept = p.asides.length ? ` What could be kept of it is in ${p.asides.join(', ')}.` : '';
+  return `Which files the interrupted save changed is not known.${kept}`;
 }
 
 function emptyHistory(): HistoryFile {

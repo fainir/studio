@@ -176,6 +176,7 @@ function noteDropped(h: HistoryFile, dropped: Array<HistoryEntry | null | undefi
  */
 export interface HistoryHost {
   readonly activeRun: ActiveRunInfo | null;
+  readonly partialSave: { asides: string[] } | null;
   /** The conversation whose branch the site's design is (session-branches.ts, #5168). */
   readonly branchOwner: string | null;
   /** Whose design the site held was not known as the project opened (session-branches.ts settleBranch). */
@@ -571,7 +572,9 @@ export async function blobsNamedOnDisk(
     session.local('journal.json'),
     session.local('sessions', 'active-run.json'),
     session.local('conflicts.json'),
-    session.local(SAVED_DOCUMENTS_FILE)
+    session.local(SAVED_DOCUMENTS_FILE),
+    // A save set aside part way (#6425): what its journal names is kept until its files are checked.
+    ...(session.partialSave?.asides ?? []).map((a) => join(session.dir, a))
   ]
 ): Promise<Set<string>> {
   const named = new Set<string>();

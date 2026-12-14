@@ -79,7 +79,9 @@ export async function saveNow() {
       toast(
         s.snapshot.saveFailure.kind === 'unfinished'
           ? 'A save did not finish. Choose Retry in Project health to finish it.'
-          : 'A change could not be saved. Project health says what to do.',
+          : s.snapshot.saveFailure.kind === 'partial'
+            ? 'Part of an interrupted save may be in your files. Project health says what to do.'
+            : 'A change could not be saved. Project health says what to do.',
         'error'
       );
     return;

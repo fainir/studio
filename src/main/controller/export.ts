@@ -995,6 +995,14 @@ export class ExportCoordinator {
           'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then export again.',
         warnings: []
       };
+    // Part of a save set aside by recovery (#6425) may be in the files: an export could carry pages that don't match.
+    if (s.saveFailure?.kind === 'partial')
+      return {
+        ok: false,
+        message:
+          'Part of an interrupted save may be in your files, so they may not match each other. Check them in Project health, then export.',
+        warnings: []
+      };
     // A change that failed to save (#753), perhaps just as the Export button was pressed, would be left out without a word.
     if (s.saveFailure)
       return {
