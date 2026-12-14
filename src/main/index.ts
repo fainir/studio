@@ -42,7 +42,7 @@ import type {
   SourceManifest,
   SourceSettingsDraft
 } from '@shared/api';
-import { MAX_IMPORT_URL, POST_IMPORT_SETTING_KEYS } from '@shared/api';
+import { MAX_IMPORT_URL, oldTypeBase, POST_IMPORT_SETTING_KEYS } from '@shared/api';
 import { variationSelection, variationStamp } from './project/session-adopt';
 import type { ApplyResult } from '@shared/ops';
 import type { LibraryFontRef } from '@catalogue/font-library';
@@ -2127,7 +2127,7 @@ const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
  */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content, menus, brandTokens, keepPosts, postsPage, convertFields } = v as {
+  const { settings, content, menus, brandTokens, keepPosts, postsPage, convertFields, typeBases } = v as {
     settings?: unknown;
     content?: unknown;
     menus?: unknown;
@@ -2135,11 +2135,23 @@ function postImportChoices(v: unknown): PostImportChoices {
     keepPosts?: unknown;
     postsPage?: unknown;
     convertFields?: unknown;
+    typeBases?: unknown;
   };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
   const header = m ? id(m.header) : undefined;
   const footer = m ? id(m.footer) : undefined;
+  // Custom post types' bases (#6154), each a post type's key and a path from the old site's address, all of them well
+  // formed or none taken (an empty map un-confirms every one): the controller takes those the review offered.
+  const written = typeBases && typeof typeBases === 'object' && !Array.isArray(typeBases) ? Object.entries(typeBases) : null;
+  const read =
+    written && written.length <= 100
+      ? written.map(
+          ([type, base]) => [type, typeof base === 'string' && /^[a-z0-9_-]{1,20}$/.test(type) ? oldTypeBase(base) : null] as const
+        )
+      : [];
+  const kept = read.flatMap(([type, base]) => (base ? [[type, base] as const] : []));
+  const bases = written && kept.length === written.length ? Object.fromEntries(kept) : undefined;
   return {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
     ...(typeof content === 'boolean' ? { content } : {}),
@@ -2147,6 +2159,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     // A WordPress page's ID (#6127), which the controller takes only when the review offered it, or null for none.
     // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),
+    ...(bases ? { typeBases: bases } : {}),
     ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {}),
     ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {}),
     ...(Array.isArray(convertFields)

@@ -38,6 +38,26 @@ const rowOf = (s: ProjectState, from: string): Partial<ParityRow> | undefined =>
 const fares = (s: ProjectState, from: string) => rowOf(imported(s, from), from);
 
 describe('migrationParity', () => {
+  it('counts the items an import brought with an old address no one confirmed, until an import knows it (#6154)', () => {
+    const item = (pageId: string, unverified: boolean) => ({
+      key: `wp:${pageId}`,
+      target: { kind: 'page', pageId },
+      seo: {},
+      ...(unverified ? { unverifiedAddress: true } : {})
+    });
+    const record = (s: ProjectState, items: unknown[], urls: WordpressMigrationUrl[] = []) =>
+      run(s, {
+        type: 'wordpressMigration.record',
+        batch: { id: `wm_test${++batches + 1000}`, importedAt: '2026-12-01T10:00:00.000Z', items, urls }
+      } as EditOperation);
+    const first = record(site(), [item('pg_pricing01', true), item('pg_draft0001', true)]);
+    const parity = migrationParity(first)!;
+    expect([parity.unverified, parity.rows]).toEqual([2, []]);
+    // Imported again with its address known, one is counted among the URLs instead.
+    const again = record(first, [item('pg_pricing01', false)], [{ kind: 'page', from: '/event/pricing/', status: 'unmapped' }]);
+    expect([migrationParity(again)!.unverified, migrationParity(again)!.rows.length]).toEqual([1, 1]);
+  });
+
   it('finds an address served as it was, sent on, or lost, and counts each', () => {
     const s = imported(
       run(

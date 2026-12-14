@@ -2016,6 +2016,64 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     expect(portfolio.preview).toMatchObject({ existing: 2, update: { posts: 2 } });
   });
 
+  it('counts a dump’s custom type’s old addresses unverified until its base is confirmed, and keeps the base through another read (#6154)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    // The same site as a database dump: its rewrite rules (none here) don't say where the portfolio was.
+    const xml = await withPortfolio();
+    const file = join(dirname(xml), 'site.sql');
+    writeFileSync(file, dumpOfExport(xml));
+    const r = await c.reviewContentImport(key(), { collectionId: 'work' }, { path: file });
+    if (!r.ok || r.kind !== 'posts') throw new Error(('message' in r && r.message) || 'no review');
+    const portfolio = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    expect(portfolio.preview.postTypes?.find((t) => t.type === 'portfolio')).toMatchObject({
+      address: { base: 'portfolio', confirmed: false }
+    });
+    expect([portfolio.preview.redirectsUnverified, portfolio.preview.posts.map((p) => p.redirectFrom)]).toEqual([
+      2,
+      [undefined, undefined]
+    ]);
+
+    // Only a type whose base the review offered can be given one.
+    expect(
+      await c.refreshPostImport(portfolio.preview.id, key(), ['portfolio'], undefined, false, [], undefined, {
+        typeBases: { post: 'news' }
+      })
+    ).toEqual({
+      ok: false,
+      message: 'Those addresses can’t be used for those post types.'
+    });
+    const confirmed = await c.refreshPostImport(portfolio.preview.id, key(), ['portfolio'], undefined, false, [], undefined, {
+      typeBases: { portfolio: 'our-work' }
+    });
+    if (!confirmed.ok) throw new Error(confirmed.message);
+    expect(confirmed.preview.postTypes?.find((t) => t.type === 'portfolio')?.address).toEqual({ base: 'our-work', confirmed: true });
+    expect([confirmed.preview.redirectsUnverified, confirmed.preview.posts.map((p) => p.redirectFrom)]).toEqual([
+      undefined,
+      ['/our-work/wedding-cake/', '/our-work/birthday-cake/']
+    ]);
+    // Read again for another choice, the base stays confirmed.
+    const again = await c.refreshPostImport(confirmed.preview.id, key(), ['portfolio'], undefined, true);
+    if (!again.ok) throw new Error(again.message);
+    expect(again.preview.postTypes?.find((t) => t.type === 'portfolio')?.address).toEqual({ base: 'our-work', confirmed: true });
+    // Un-ticked, every base is let go of.
+    const cleared = await c.refreshPostImport(again.preview.id, key(), ['portfolio'], undefined, true, [], undefined, { typeBases: {} });
+    if (!cleared.ok) throw new Error(cleared.message);
+    expect([cleared.preview.postTypes?.find((t) => t.type === 'portfolio')?.address, cleared.preview.redirectsUnverified]).toEqual([
+      { base: 'portfolio', confirmed: false },
+      2
+    ]);
+    const final = await c.refreshPostImport(cleared.preview.id, key(), ['portfolio'], undefined, true, [], undefined, {
+      typeBases: { portfolio: 'our-work' }
+    });
+    if (!final.ok) throw new Error(final.message);
+    expect(await c.commitPostImport(final.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+    const froms = (c.snapshot()!.state.site.redirects ?? []).map((x) => x.from);
+    expect(froms).toEqual(expect.arrayContaining(['/our-work/wedding-cake/', '/our-work/birthday-cake/']));
+  });
+
   it('brings the custom fields ticked, checked against those the review offers, and keeps them through another read (#3879)', async () => {
     const c = await open();
     await portfolioCollection(c);

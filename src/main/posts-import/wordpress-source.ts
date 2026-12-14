@@ -465,6 +465,8 @@ export async function wordpressSource(
   let pagesToBring = false;
   // The Events Calendar's venues (#6155), by ID, which an event names whether or not their own type is chosen.
   const venues = new Map<string, string>();
+  // The base each custom type's items are addressed under when the site gave no evidence of it (#6154): the author confirms it.
+  const unsure = new Map<string, { base: string; confirmed: boolean }>();
   for (const item of site.items) {
     const { type } = item;
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
@@ -478,6 +480,7 @@ export async function wordpressSource(
     if (type !== 'post' && !isCustomPostType(type)) continue;
     const live = statusDraft(item.status, item.password) ? 1 : 0;
     available.set(type, (available.get(type) ?? 0) + live);
+    if (item.guessed && !unsure.has(type)) unsure.set(type, { base: item.guessed.base, confirmed: !!item.guessed.confirmed });
   }
   // Only a type with something to bring is the one there is to choose: another all in the trash is no choice.
   const customs = [...available].filter(([t, count]) => t !== 'post' && count > 0).map(([t]) => t);
@@ -492,7 +495,7 @@ export async function wordpressSource(
   );
   const typeList = [...available]
     .sort(([a], [b]) => Number(b === 'post') - Number(a === 'post'))
-    .map(([type, count]) => ({ type, count, chosen: chosen.has(type) }));
+    .map(([type, count]) => ({ type, count, chosen: chosen.has(type), ...(unsure.has(type) ? { address: unsure.get(type)! } : {}) }));
   // Sorting out every item (an attachment's caption is read here) is a step of its own before the posts are (#3691).
   for (const [n, item] of site.items.entries()) {
     progress?.({ phase: 'index', done: n, total: site.items.length });
@@ -735,6 +738,11 @@ export async function wordpressSource(
     posts.push(post);
     if (emit && posts.length >= POSTS_PER_BATCH) emit(posts.splice(0, posts.length));
   };
+  const byIdOf = (href: string) => {
+    if (!href.startsWith('?')) return false;
+    const query = new URLSearchParams(href.slice(1).split('#')[0]);
+    return !!(query.get('p') ?? query.get('page_id'))?.trim();
+  };
   /**
    * How a link to `href` in an item whose address is `base` is kept: to a post or page of the import, an entry or page
    * the project has, a file of the site's uploads, or else its address as it is. What it can't carry is named in
@@ -742,14 +750,18 @@ export async function wordpressSource(
    * (`field`, #6136) keeps its query on a page, as a link field can.
    */
   const siteLink =
-    (base: string, links: LinkNotes, field: boolean, lost: (href: string, picture: boolean) => null) =>
+    (base: string, links: LinkNotes, field: boolean, lost: (href: string, picture: boolean) => null, unplaced = false) =>
     (href: string, newTab: boolean, rel: string[] = [], picture = false): LinkValue | null => {
       const t = href.trim();
       if (t.startsWith('#') && t.length > 1) return linkFromTarget(t, pages, newTab) ?? lost(t, picture);
+      // One whose own address is not known (#6154) can't place a link written from it (`../kiln-night/`, `?print=1`),
+      // unless it names an item by its ID (`?p=12`), which WordPress reads the same at its home wherever it is written.
+      const idQuery = unplaced && byIdOf(t);
+      if (unplaced && t && !/^(?:[a-z][a-z\d+.-]*:|[/#])/i.test(t) && !idQuery) return lost(t, picture);
       if (!t || /^(mailto|tel):/i.test(t) || t.startsWith('#')) return linkFromTarget(t, pages, newTab);
       let url: URL;
       try {
-        url = new URL(t, base);
+        url = new URL(t, idQuery ? new URL(`${home}/`, base).href : base);
       } catch {
         return null;
       }
@@ -886,7 +898,7 @@ export async function wordpressSource(
       if (!picture) namedLost++;
       links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
       return null;
-    });
+    }, !ownLink && !!item.guessed);
     const { content } = item;
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
@@ -1120,12 +1132,13 @@ export async function wordpressSource(
     search: { sources?: WordpressSeoSources },
     shared: { social: Record<string, WordpressSeoPlugin> },
     shortcodes: readonly string[],
-    ownLink: string,
+    item: WordPressItem,
     oldPath: string | undefined,
     missingFeatured?: string
   ): { migration?: SourceMigration } => {
-    const queryAddress = oldPath ? undefined : queryAddressOf(ownLink, siteOrigin);
+    const queryAddress = oldPath ? undefined : queryAddressOf(item.link, siteOrigin);
     const m: SourceMigration = {
+      ...(item.guessed && !item.guessed.confirmed ? { unverifiedAddress: true as const } : {}),
       ...(search.sources ? { seo: search.sources } : {}),
       ...(Object.keys(shared.social).length ? { social: shared.social } : {}),
       ...(shortcodes.length ? { shortcodes: [...shortcodes] } : {}),
@@ -1167,7 +1180,7 @@ export async function wordpressSource(
         ...shared.keys,
         ...custom,
         ...(search.seo ? { seo: search.seo } : {}),
-        ...migrationOf(search, shared, [], ownLink, oldPath),
+        ...migrationOf(search, shared, [], item, oldPath),
         notes: [...failed.notes, ...(event?.notes ?? []), ...search.notes, ...shared.notes]
       });
       continue;
@@ -1208,7 +1221,7 @@ export async function wordpressSource(
       ...(oldPath ? { oldPath } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       ...custom,
-      ...migrationOf(search, shared, read.shortcodes, ownLink, oldPath, thumbId && !thumbUrl ? thumbId : undefined),
+      ...migrationOf(search, shared, read.shortcodes, item, oldPath, thumbId && !thumbUrl ? thumbId : undefined),
       notes
     });
   }
@@ -1250,7 +1263,7 @@ export async function wordpressSource(
       ...(oldPath ? { oldPath } : {}),
       ...(frontPage ? { frontPage: true } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
-      ...migrationOf(search, shared, failed ? [] : read.shortcodes, ownLink, oldPath),
+      ...migrationOf(search, shared, failed ? [] : read.shortcodes, item, oldPath),
       notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...shared.notes]
     });
   }

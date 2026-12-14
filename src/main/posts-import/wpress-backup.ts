@@ -339,7 +339,7 @@ export async function readWpressBackup(
     if (expected !== undefined && expected !== stamp) throw changed();
     const source = fileSource(handle, Number(st.size));
     // A review read again converts the site its first read kept, which says for itself when it is not what was kept.
-    const keptBefore = again ? await keptSite(again, progress) : null;
+    const keptBefore = again ? await keptSite(again, progress, keeping && 'from' in keeping ? keeping.bases : undefined) : null;
     let read: WordPressSite | NetworkRead;
     let walked: Walked;
     try {

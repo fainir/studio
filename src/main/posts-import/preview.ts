@@ -66,6 +66,11 @@ function downloads(plan: PostImportPlan): PostImportDownloads | undefined {
 /** How many old addresses `posts` keep working. */
 const addresses = (posts: PostImportPlan['posts']) =>
   posts.reduce((n, p) => n + (p.redirectFrom ? 1 : 0) + (p.addressRedirects?.length ?? 0), 0);
+/** How many of `posts` have an old address no one has confirmed (#6154), when any do. */
+const unverified = (posts: PostImportPlan['posts']) => {
+  const n = posts.filter((p) => p.migration?.unverifiedAddress).length;
+  return n ? { redirectsUnverified: n } : {};
+};
 /** How many old addresses `posts` can't keep working. */
 const lostAddresses = (posts: PostImportPlan['posts']) => posts.reduce((n, p) => n + (p.lostAddress ? 1 : 0) + (p.lostAddresses ?? 0), 0);
 /** The old addresses updating the posts already here adds, and those it can't. */
@@ -165,7 +170,16 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
         : {}),
     ...(plan.source.dump ? { dump: true as const } : {}),
     ...(plan.source.readNote ? { readNote: plan.source.readNote } : {}),
-    ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
+    ...(plan.source.postTypes
+      ? {
+          postTypes: plan.source.postTypes.map(({ type, count, chosen, address }) => ({
+            type,
+            count,
+            chosen,
+            ...(address ? { address: { base: address.base, confirmed: address.confirmed } } : {})
+          }))
+        }
+      : {}),
     ...(plan.chooseTypes && plan.problems.length === 1 ? { chooseTypes: true as const } : {}),
     // The pages an export's author can name as the old posts page (#6127), and the one named.
     ...(plan.source.postsPageOffer
@@ -256,6 +270,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     redirects: addresses(plan.posts.filter((p) => !p.existing)),
     redirectsPending: addresses(plan.posts.filter((p) => !p.existing && p.draft)),
     redirectsLost: lostAddresses(plan.posts.filter((p) => !p.existing)),
+    ...unverified(plan.posts.filter((p) => !p.existing)),
     // The new posts': one already here takes those its source gives only when it is updated.
     searchSettings: plan.posts.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     // The new pages' the same way, the old front page brought into Home among them (#2775).

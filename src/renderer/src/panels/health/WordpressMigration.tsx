@@ -88,7 +88,7 @@ export function WordpressMigration({
   return (
     <section
       ref={section}
-      className={`health-group wordpress-migration ${counts.unmapped ? 'warn' : 'quiet'}`}
+      className={`health-group wordpress-migration ${counts.unmapped || parity.unverified ? 'warn' : 'quiet'}`}
       aria-labelledby={`${id}-head`}
       data-group="wordpress-migration"
     >
@@ -112,6 +112,12 @@ export function WordpressMigration({
         )}
       </div>
       <h4 id={`${id}-urls`}>{parity.imports === 1 ? 'URLs found in this import' : `URLs found in these ${parity.imports} imports`}</h4>
+      {parity.unverified > 0 && (
+        // Items whose old URL was never known (#6154): none of the counts below can say it works.
+        <p className="health-note" data-testid="migration-unverified">
+          {`${parity.unverified.toLocaleString('en')} imported ${parity.unverified === 1 ? 'item’s old URL is' : 'items’ old URLs are'} unverified and not counted here: the database didn’t say where the old site put ${parity.unverified === 1 ? 'its post type' : 'their post types'}. Once you know ${parity.unverified === 1 ? 'it' : 'them'}, add a redirect in Redirects to keep ${parity.unverified === 1 ? 'it' : 'them'} working.`}
+        </p>
+      )}
       {total === 0 ? (
         <p className="health-note">The import named none of the old site’s URLs.</p>
       ) : (

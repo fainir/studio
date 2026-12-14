@@ -63,6 +63,11 @@ export interface WordpressMigrationItem {
   shortcodes?: string[];
   /** The pictures and files it shows or links to that did not come, each as the source named it. */
   missing?: Array<{ ref: string; reason: MigrationMediaReason; file?: true }>;
+  /**
+   * Its old address is not known (#6154): a custom type's whose base the site gave no evidence of and the author did not
+   * confirm, so the inventory names no address for it, and none can be said to work.
+   */
+  unverifiedAddress?: true;
 }
 
 /** The kinds of the old site's addresses an inventory names. */
@@ -172,7 +177,8 @@ export const WORDPRESS_MIGRATION_ITEM = z
       )
       .min(1)
       .max(MAX_MIGRATION_MISSING)
-      .optional()
+      .optional(),
+    unverifiedAddress: z.literal(true).optional()
   })
   .strict();
 

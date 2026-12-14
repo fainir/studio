@@ -72,6 +72,11 @@ export interface SourceMigration {
   social?: Record<string, WordpressSeoPlugin>;
   shortcodes?: string[];
   queryAddress?: string;
+  /**
+   * Its old address is not known (#6154): it is a custom type's whose base the site gave no evidence of, and the author
+   * has not confirmed one. It keeps no address, and the review counts it as unverified rather than kept or lost.
+   */
+  unverifiedAddress?: true;
   /** The attachment ID of a featured picture the export left out. */
   missingFeatured?: string;
 }
@@ -425,6 +430,11 @@ export interface SourcePostType {
   type: string;
   count: number;
   chosen: boolean;
+  /**
+   * The base its items are addressed under on the old site, when the site gave no evidence of it (#6154): WordPress's
+   * guess for it, or the one the author `confirmed`.
+   */
+  address?: { base: string; confirmed: boolean };
 }
 
 /**

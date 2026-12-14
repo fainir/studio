@@ -18,6 +18,7 @@ import type {
   PostReadProgress,
   PostReadProgressEvent
 } from '@shared/api';
+import { oldTypeBase } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { RSS_HREF } from '@shared/rss-files';
 import { indexMenuLabel, indexMenuOffer, indexMenuSaid } from '../lib/page-navigation';
@@ -41,6 +42,28 @@ const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => 
 const ordered = (p: PostImportPreview, types: string[]) => (p.postTypes ?? []).map((t) => t.type).filter((t) => types.includes(t));
 /** The custom fields a review brings, by meta key, in the order it lists them (#3879). */
 const chosenFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f) => f.chosen).map((f) => f.key);
+/**
+ * The bases offered for the custom post types whose old addresses the site gave no evidence of (#6154), by type: as
+ * the review has each, confirmed (`on`) or not.
+ */
+type TypeBaseChoices = Record<string, { on: boolean; value: string }>;
+const typeBasesOf = (p: PostImportPreview): TypeBaseChoices =>
+  Object.fromEntries((p.postTypes ?? []).flatMap((t) => (t.address ? [[t.type, { on: t.address.confirmed, value: t.address.base }]] : [])));
+/** Whether `bases` ask for other than review `p` has: a base confirmed or not, or another base confirmed. */
+const typeBasesChanged = (p: PostImportPreview, bases: TypeBaseChoices) =>
+  (p.postTypes ?? []).some((t) => {
+    const b = t.address && bases[t.type];
+    return !!b && (b.on !== t.address!.confirmed || (b.on && oldTypeBase(b.value) !== t.address!.base));
+  });
+/**
+ * The bases as Update review would send them: the author's for the types ticked, and the review's own for the rest,
+ * whose rows are not shown, so a change made before a type was unticked waits until it is ticked again.
+ */
+const sentBases = (p: PostImportPreview, bases: TypeBaseChoices, types: string[]): TypeBaseChoices =>
+  Object.fromEntries(Object.entries(typeBasesOf(p)).map(([type, own]) => [type, types.includes(type) && bases[type] ? bases[type] : own]));
+/** The bases confirmed in `bases`, by type, as Update review sends them. */
+const confirmedBases = (bases: TypeBaseChoices) =>
+  Object.fromEntries(Object.entries(bases).flatMap(([type, b]) => (b.on && oldTypeBase(b.value) ? [[type, oldTypeBase(b.value)!]] : [])));
 /** `keys` in the order the review lists its custom fields. */
 const orderedFields = (p: PostImportPreview, keys: string[]) => (p.customFields ?? []).map((f) => f.key).filter((k) => keys.includes(k));
 /** What each kind of custom field holds, as the review names it. */
@@ -635,6 +658,10 @@ const listed = (froms: string[]) =>
     ? froms.join(', ')
     : `${froms.slice(0, LOST_NAMED).join(', ')} and ${(froms.length - LOST_NAMED).toLocaleString()} more`;
 
+/** Names as a sentence lists them: `A`, `A and B`, `A, B and C`. */
+const namesAnd = (names: string[]) =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+
 /** What a website's import keeps in Assets beside its pages (#4562), as the review says it. */
 function siteKept(files: NonNullable<PostImportPreview['siteFiles']>): string {
   const sheets = files.stylesheets.length;
@@ -680,6 +707,8 @@ export function PostImportReviewModal({
   const [types, setTypes] = useState(() => chosenTypes(first));
   // The custom fields ticked (#3879), which the review brings once it is read again with them.
   const [fields, setFields] = useState(() => chosenFields(first));
+  // The bases ticked for the custom post types a dump gave none for (#6154), which the review keeps once read again with them.
+  const [bases, setBases] = useState(() => typeBasesOf(first));
   const [reading, setReading] = useState(false);
   // Read again for the ticked post types, rather than for a page choice or a download: only then does Post types say so.
   const [readingTypes, setReadingTypes] = useState(false);
@@ -708,8 +737,12 @@ export function PostImportReviewModal({
   };
   const typesChanged = types.join('\n') !== chosenTypes(preview).join('\n');
   const fieldsChanged = fields.join('\n') !== chosenFields(preview).join('\n');
-  // Either waits for Update review.
-  const choiceChanged = typesChanged || fieldsChanged;
+  const sending = sentBases(preview, bases, types);
+  const basesChanged = typeBasesChanged(preview, sending);
+  // A base ticked that is no path from the old site's address can't be confirmed.
+  const basesInvalid = Object.values(sending).some((b) => b.on && !oldTypeBase(b.value));
+  // Any waits for Update review.
+  const choiceChanged = typesChanged || fieldsChanged || basesChanged;
   // The latest review this dialog holds, for a read that comes back after it closed.
   const shown = useRef(preview.id);
   shown.current = preview.id;
@@ -1030,6 +1063,8 @@ export function PostImportReviewModal({
   // The new blog's link goes only in a part no menu replaces: a chosen menu supersedes it there.
   const offer = { header: toHeader && !headerMenu, footer: toFooter && !footerMenu };
   const offersMenu = preview.collection.create && (offer.header || offer.footer);
+  // The new posts' old addresses no one has confirmed (#6154): their custom types' bases are not known.
+  const unverified = preview.redirectsUnverified ?? 0;
   // The posts' old addresses: the new posts' own, and those updating the posts already here adds.
   const postAddresses = {
     kept: preview.redirects + (updating?.addresses.kept ?? 0),
@@ -1183,6 +1218,9 @@ export function PostImportReviewModal({
     // review's (#3879), and the ticks wait.
     const sendFields = !download && from === 'types' && fieldsChanged;
     const pendingFields = !download && from !== 'types' && fieldsChanged ? fields : null;
+    // So do the bases confirmed for custom post types (#6154).
+    const sendBases = !download && from === 'types' && basesChanged;
+    const pendingBases = !download && from !== 'types' && basesChanged ? sending : null;
     fieldsApplied.current = sendFields && !typesChanged;
     let r: PostImportReviewResult;
     try {
@@ -1192,11 +1230,12 @@ export function PostImportReviewModal({
       // (#6127) and the fields to change (#6144) are said only when they are the choice made: any other read again keeps
       // the ones named.
       r =
-        postsPage !== undefined || convertFields
-          ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, undefined, {
+        postsPage !== undefined || convertFields || sendBases
+          ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, sendFields ? fields : undefined, {
               ...(preview.settings ? { settings, content } : {}),
               ...(postsPage !== undefined ? { postsPage } : {}),
-              ...(convertFields ? { convertFields } : {})
+              ...(convertFields ? { convertFields } : {}),
+              ...(sendBases ? { typeBases: confirmedBases(sending) } : {})
             })
           : preview.settings
             ? await api.project.refreshPostImport(
@@ -1250,6 +1289,16 @@ export function PostImportReviewModal({
     setPreview(r.preview);
     setTypes(pending ? ordered(r.preview, pending) : chosenTypes(r.preview));
     setFields(pendingFields ? orderedFields(r.preview, pendingFields) : chosenFields(r.preview));
+    // The ticks waiting stay; so does a base written but not ticked yet, while the new review has it unconfirmed too.
+    setBases((was) =>
+      Object.fromEntries(
+        Object.entries(typeBasesOf(r.preview)).map(([type, now]) => {
+          const waiting = pendingBases?.[type];
+          const written = was[type];
+          return [type, waiting ?? (!now.on && written && !written.on ? { ...now, value: written.value } : now)];
+        })
+      )
+    );
     // The choice made for what is already here stands, while the new review still offers it, and so does each post kept
     // that it still offers to keep (#5708).
     setExisting((was) => (was === 'update' && r.preview.update ? 'update' : 'skip'));
@@ -1346,6 +1395,7 @@ export function PostImportReviewModal({
   // post is filed under yet, or of an author no published post credits (#4339), once one is.
   const addressesLost = postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length;
   const oldAddresses =
+    unverified > 0 ||
     postAddresses.kept > 0 ||
     postAddresses.lost > 0 ||
     chosen.archiveRedirects.kept > 0 ||
@@ -1371,7 +1421,7 @@ export function PostImportReviewModal({
       .join(', ');
     // None kept at all, only lost: the loss says it whole rather than after a "None keep working".
     // The old feed says itself on its own line (#3660).
-    if (!now && !later) return addressesLost ? '' : 'None keep working';
+    if (!now && !later) return addressesLost || unverified ? '' : 'None keep working';
     return now
       ? `${plural(now, 'keeps', 'keep')} working${later ? `, ${later}` : ''}`
       : `${later.charAt(0).toUpperCase()}${later.slice(1)}`;
@@ -1819,12 +1869,13 @@ export function PostImportReviewModal({
                   toStarter
                     ? `${toStarter.toLocaleString()} ${toStarter === 1 ? 'opens the starter’s page' : 'open the starter’s pages'}`
                     : '',
-                  cannot ? `${cannot.toLocaleString()} can’t keep working` : ''
+                  cannot ? `${cannot.toLocaleString()} can’t keep working` : '',
+                  unverified ? `${unverified.toLocaleString()} unverified, as their post types’ old addresses weren’t confirmed` : ''
                 ]
                   .filter(Boolean)
                   .join(', ')
                   .replace(/^./, (c) => c.toUpperCase())}
-                {addressesSaid || toStarter || cannot ? '. ' : ''}
+                {addressesSaid || toStarter || cannot || unverified ? '. ' : ''}
                 {redirectCount > 0 ? `Added ${plural(redirectCount, 'redirect', 'redirects')} for those that moved.` : ''}
               </span>
               {redirectCount > 0 && (
@@ -1887,6 +1938,8 @@ export function PostImportReviewModal({
 
   // An export with a custom post type offers its types to choose from (#2132).
   const offersTypes = preview.kind === 'wordpress' && !!preview.postTypes?.some((t) => t.type !== 'post');
+  // The ticked custom types whose base the review offers to confirm (#6154).
+  const unsureTypes = (preview.postTypes ?? []).filter((t) => t.address && bases[t.type] && types.includes(t.type));
   const where = preview.collection.create
     ? `${preview.collection.name}, a new collection at ${preview.collection.route}`
     : `${preview.collection.name} at ${preview.collection.route}`;
@@ -2398,6 +2451,55 @@ export function PostImportReviewModal({
           ))}
         </span>
         <span className="post-import-types-where">{`The ticked types come in as posts, in ${where}.`}</span>
+        {unsureTypes.length > 0 && (
+          // The custom types a dump gave no base for (#6154): their old addresses wait for the author to confirm one.
+          <span className="post-import-type-bases" data-testid="post-import-type-bases">
+            {unsureTypes.map((t) => {
+              const b = bases[t.type];
+              const bad = b.on && !oldTypeBase(b.value);
+              const box = `post-import-type-base-${preview.id}-${t.type}`;
+              return (
+                <span key={t.type} className="post-import-type-base" data-type={t.type}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={b.on}
+                      disabled={busy || reading}
+                      onChange={(e) => setBases({ ...bases, [t.type]: { ...b, on: e.target.checked } })}
+                      onKeyDown={(e) => enterToggles(e, () => setBases({ ...bases, [t.type]: { ...b, on: !b.on } }))}
+                    />{' '}
+                    {`${typeLabel(t.type)} were at`}
+                  </label>
+                  <span className="post-import-type-base-path">
+                    <span className="muted">/</span>
+                    <input
+                      id={box}
+                      className="input sm mono"
+                      value={b.value}
+                      spellCheck={false}
+                      disabled={busy || reading}
+                      aria-label={`Where ${typeLabel(t.type)} were on the old site`}
+                      aria-invalid={bad || undefined}
+                      aria-describedby={bad ? `${box}-error` : undefined}
+                      onChange={(e) => setBases({ ...bases, [t.type]: { ...b, value: e.target.value } })}
+                    />
+                    <span className="muted">/…</span>
+                  </span>
+                  {bad && (
+                    <span className="field-error" id={`${box}-error`}>
+                      Write the path alone, such as event.
+                    </span>
+                  )}
+                </span>
+              );
+            })}
+            <span className="post-import-types-where">
+              {unsureTypes.some((t) => !t.address!.confirmed)
+                ? `The database doesn’t say where the old site put ${namesAnd(unsureTypes.filter((t) => !t.address!.confirmed).map((t) => typeLabel(t.type)))}, so their old addresses are unverified. Open one on the old site, then tick where it was to keep them working.`
+                : 'Their old addresses use the bases ticked.'}
+            </span>
+          </span>
+        )}
       </div>
     ),
     !!preview.customFields?.length && (
@@ -3019,7 +3121,7 @@ export function PostImportReviewModal({
                   ref={typesApplyRef}
                   data-testid="post-import-types-apply"
                   onClick={() => void reread()}
-                  disabled={busy || reading || !choiceChanged}
+                  disabled={busy || reading || !choiceChanged || basesInvalid}
                 >
                   {readingTypes ? 'Updating…' : 'Update review'}
                 </button>
@@ -3042,7 +3144,7 @@ export function PostImportReviewModal({
                   ref={typesApplyRef}
                   data-testid="post-import-types-apply"
                   onClick={() => void reread()}
-                  disabled={busy || reading || !choiceChanged}
+                  disabled={busy || reading || !choiceChanged || basesInvalid}
                 >
                   {readingTypes ? 'Updating…' : 'Update review'}
                 </button>
@@ -3246,6 +3348,16 @@ export function PostImportReviewModal({
                     </span>
                   </>
                 )}
+                {unverified > 0 && (
+                  <>
+                    {addressesSaid || toStarter || cannot ? ', ' : ''}
+                    {jump(
+                      `post-import-types-title-${preview.id}`,
+                      `${unverified.toLocaleString()} unverified`,
+                      'go to the post types whose old addresses to confirm'
+                    )}
+                  </>
+                )}
                 {chosen.archiveRedirects.lost.length > 0 && (
                   <ul className="import-summary-list" data-testid="post-import-archives-lost">
                     {lostByReason(chosen.archiveRedirects.lost).map(({ reason, froms }) => (
@@ -3289,6 +3401,10 @@ export function PostImportReviewModal({
           </span>
         ) : fieldsChanged && !readingTypes ? (
           <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span>
+        ) : basesInvalid && !readingTypes ? (
+          <span className="import-summary-stale">Write each base ticked as a path alone, such as event.</span>
+        ) : basesChanged && !readingTypes ? (
+          <span className="import-summary-stale">Update the review to keep the old addresses at the bases ticked.</span>
         ) : choosing ? (
           'Tick the post types to bring in as posts, then update the review.'
         ) : blocked ? (
