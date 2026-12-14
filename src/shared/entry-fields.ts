@@ -388,14 +388,23 @@ export interface TextLength {
   characters: number;
 }
 
-/** A letter or number of a script written without spaces between words: 漢, か, カ, ー and 々, never 、 or 。. */
-const UNSPACED_CHARACTER = /(?=[\p{L}\p{N}])[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}]/gu;
+/** Bopomofo's tone marks (ˊ ˇ ˋ ˙), part of the syllable they mark rather than characters of their own. */
+const TONE = '[\\u02C7\\u02C9-\\u02CB\\u02D9]';
+/**
+ * A letter or number of a script written without spaces between words, with any tone marks around it: 漢, か, カ, ー and
+ * 々, never 、 or 。, nor a spacing modifier on its own.
+ */
+const UNSPACED_CHARACTER = new RegExp(
+  `${TONE}*(?![\\u02B0-\\u02FF])(?=[\\p{L}\\p{N}])[\\p{scx=Hani}\\p{scx=Hira}\\p{scx=Kana}\\p{scx=Bopo}]${TONE}*`,
+  'gu'
+);
+/** Half-width kana and their marks, folded to full width so a separate voicing mark joins its letter (ﾊﾟ to パ). */
+const HALF_WIDTH_KANA = /[\uFF61-\uFF9F]+/g;
 
 /** The words and unspaced characters in a rich text value (see TextLength). */
 export function textLength(body: unknown): TextLength {
   if (!Array.isArray(body) || !body.every(isRichBlock)) return { words: 0, characters: 0 };
-  // Compatibility forms folded first, so half-width kana's separate voicing marks (ﾊﾟ) join their letters (パ).
-  const plain = richTextToPlain(body as RichText).normalize('NFKC');
+  const plain = richTextToPlain(body as RichText).replace(HALF_WIDTH_KANA, (run) => run.normalize('NFKC'));
   let characters = 0;
   const spaced = plain.replace(UNSPACED_CHARACTER, () => {
     characters++;

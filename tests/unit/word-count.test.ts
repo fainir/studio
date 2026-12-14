@@ -71,6 +71,9 @@ describe('the writer’s word count and reading time', () => {
   });
 
   it('counts Chinese by character, traditional and simplified alike', () => {
+    // A Bopomofo syllable is one character, whichever side its tone mark sits.
+    expect(textLength(para('ㄇㄚˊ ˙ㄇㄚ'))).toEqual({ words: 0, characters: 4 });
+    expect(textLength(para('〇𠮷'))).toEqual({ words: 0, characters: 2 });
     expect(textLength(para('我们今天去公园散步，天气很好。'))).toEqual({ words: 0, characters: 13 });
     expect(textLength(para('我們今天去公園散步。'))).toEqual({ words: 0, characters: 9 });
     expect(readingMinutes(para('中'.repeat(300)))).toBe(1);
@@ -97,6 +100,8 @@ describe('the writer’s word count and reading time', () => {
   });
 
   it('leaves spaced writing counted by word: Korean, Cyrillic and accented Latin', () => {
+    // Nothing but half-width kana is folded: Latin marks and symbols count as they always have.
+    expect(textLength(para('a¨b ™ Ⓐ aˇb'))).toEqual({ words: 2, characters: 0 });
     expect(textLength(para('한국어 문장은 띄어 씁니다'))).toEqual({ words: 4, characters: 0 });
     expect(textLength(para('Привет мир, café crème'))).toEqual({ words: 4, characters: 0 });
   });
