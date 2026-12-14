@@ -804,6 +804,12 @@ export interface SectionReader<L> {
   plain: (html: string) => string;
   /** HTML as a section's rich text (#2491), its links read as `link` reads them; null when it holds what a section can't. */
   rich: (html: string) => RichText | null;
+  /**
+   * Given when the import brings the site's posts, and only them, into the blog (#6159), whose lists of them a page's
+   * Posts sections then show: a WordPress category's or tag's name by its ID, or null for one no imported post is filed
+   * under by it.
+   */
+  posts?: { term: (taxonomy: 'category' | 'post_tag', id: string) => string | null };
 }
 
 /** The most items a section of each list takes in the site's own design: a widget with more fills more sections. */

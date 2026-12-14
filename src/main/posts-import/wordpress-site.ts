@@ -56,6 +56,8 @@ export interface WordPressItem {
   guessed?: { base: string; path: string; confirmed?: true };
   /** What it is filed under, in the source's order. */
   terms: readonly WordPressItemTerm[];
+  /** A post the site keeps at the top of its lists (#6159): an export's `wp:is_sticky`, a database's `sticky_posts`. */
+  sticky?: true;
   meta: PostMeta;
   /** An attachment's file, by its address on the old site. */
   attachmentUrl?: string;

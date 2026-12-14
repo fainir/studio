@@ -4,7 +4,7 @@
  * text, its words, pictures and links kept.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ProjectState, RichText } from '@shared/types';
@@ -12,15 +12,19 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { validateState } from '@pipeline/validate';
-import { readWordPress } from '../../src/main/posts-import/wxr';
+import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
-import { gutenbergParts, parseBlocks, type Block } from '../../src/main/posts-import/gutenberg';
+import { gutenbergParts, parseBlocks, withoutListMessages, type Block } from '../../src/main/posts-import/gutenberg';
+import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
+import { listedEntries } from '@shared/entry-feed';
+import { gzipSync } from 'node:zlib';
+import { dumpOfSite } from './wordpress-dump-fixture';
 import type { ParsedSource } from '../../src/main/posts-import/source';
 
 const scratch = mkdtempSync(join(tmpdir(), 'posts-import-gb-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-function wxr(items: string[], files: string[] = []): string {
+function wxr(items: string[], files: string[] = [], channel = ''): string {
   const dir = mkdtempSync(join(scratch, 'wxr-'));
   for (const f of files) {
     mkdirSync(dirname(join(dir, 'uploads', f)), { recursive: true });
@@ -28,7 +32,7 @@ function wxr(items: string[], files: string[] = []): string {
   }
   writeFileSync(
     join(dir, 'export.xml'),
-    `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${items.map((i) => `<item>${i}</item>`).join('')}</channel></rss>`
+    `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:dc="d" xmlns:excerpt="e"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version>${channel}${items.map((i) => `<item>${i}</item>`).join('')}</channel></rss>`
   );
   return join(dir, 'export.xml');
 }
@@ -54,8 +58,12 @@ const text = (body: RichText) =>
   );
 
 let pictures = 0;
-function commit(state: ProjectState, source: ParsedSource, existing: 'skip' | 'update' = 'skip') {
-  const plan = selectPlan(planPostImport(state, source, '2026-12-06'), existing);
+function commit(
+  state: ProjectState,
+  source: ParsedSource,
+  existing: 'skip' | 'update' = 'skip',
+  plan = selectPlan(planPostImport(state, source, '2026-12-06'), existing)
+) {
   expect(plan.problems).toEqual([]);
   const assets = plan.media
     .filter((m) => m.path)
@@ -627,5 +635,397 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     expect(shown.filter((x) => x.componentId === 'hero.centered').map((x) => x.props.heading)).toEqual(['Welcome']);
     expect(JSON.stringify(shown.filter((x) => x.componentId === 'content.text').map((x) => x.props))).not.toContain('Welcome');
     expect(words(after, '/both/')).toContain('Call');
+  });
+});
+
+/** A Query Loop as the block editor saves it (#6159): its post template, pages of posts and its message for no results. */
+const queryLoop = (query: Record<string, unknown>, template = '') =>
+  block(
+    'query',
+    {
+      queryId: 1,
+      query: {
+        perPage: 2,
+        pages: 0,
+        offset: 0,
+        postType: 'post',
+        order: 'desc',
+        orderBy: 'date',
+        author: '',
+        search: '',
+        exclude: [],
+        sticky: '',
+        inherit: false,
+        ...query
+      }
+    },
+    `<div class="wp-block-query">${block(
+      'post-template',
+      null,
+      template || '<!-- wp:post-featured-image {"isLink":true} /-->\n<!-- wp:post-title {"isLink":true} /-->\n<!-- wp:post-excerpt /-->'
+    )}\n${block('query-pagination', null, '<!-- wp:query-pagination-previous /-->\n<!-- wp:query-pagination-next /-->')}\n${block(
+      'query-no-results',
+      null,
+      paragraph('No studio notes yet. Check again next week.')
+    )}</div>`
+  );
+/** Published posts, the newest last, the first two filed under Kiln (term 7) and the last under Glaze (term 8). */
+const kilnPost = (n: number, category: [string, string]) =>
+  entry('post', n, `Kiln note ${n}`, `kiln-note-${n}`, paragraph(`Firing ${n}.`)).replace('2020-01-02 00:00:00', `2020-01-0${n} 00:00:00`) +
+  `<category domain="category" nicename="${category[0]}"><![CDATA[${category[1]}]]></category>`;
+const POSTS = [kilnPost(1, ['kiln', 'Kiln']), kilnPost(2, ['kiln', 'Kiln']), kilnPost(3, ['glaze', 'Glaze'])];
+const TERMS =
+  '<wp:category><wp:term_id>7</wp:term_id><wp:category_nicename>kiln</wp:category_nicename><wp:category_parent></wp:category_parent><wp:cat_name><![CDATA[Kiln]]></wp:cat_name></wp:category>' +
+  '<wp:category><wp:term_id>8</wp:term_id><wp:category_nicename>glaze</wp:category_nicename><wp:category_parent></wp:category_parent><wp:cat_name><![CDATA[Glaze]]></wp:cat_name></wp:category>' +
+  '<wp:category><wp:term_id>1</wp:term_id><wp:category_nicename>uncategorized</wp:category_nicename><wp:category_parent></wp:category_parent><wp:cat_name><![CDATA[Uncategorized]]></wp:cat_name></wp:category>';
+const STORIES = (list: string) =>
+  entry(
+    'page',
+    20,
+    'Stories from the kiln',
+    'stories',
+    [heading('From the teaching team'), list, paragraph('Classes hold eight.')].join('\n')
+  );
+const MESSAGE = 'No studio notes yet';
+
+/** The titles each Posts section of a page lists, as the site shows them, and every word its sections show. */
+const listed = (s: ProjectState, route: string) =>
+  sections(s, route)
+    .filter((x) => x.componentId === 'blog.posts')
+    .map((x) => {
+      const p = x.props as { collection: string; category: string; tag: string; count: number };
+      return listedEntries(s, { collection: p.collection, category: p.category, tag: p.tag, count: p.count }).entries.map((e) => e.title);
+    });
+
+describe('importing a page’s lists of posts from a WordPress export (#6159)', () => {
+  it('lists the newest posts the import brings where a Query Loop was, never its message for no results', async () => {
+    const s = site();
+    const source = await read(wxr([STORIES(queryLoop({})), ...POSTS], [], TERMS), s);
+    const { plan, after } = commit(s, source);
+    const shown = sections(after, '/stories/');
+    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'blog.posts', 'content.text']);
+    expect(text(shown[0].props.body as RichText)).toEqual([]);
+    expect(shown[0].props.heading).toBe('From the teaching team');
+    expect(text(shown[2].props.body as RichText)).toEqual(['p:Classes hold eight.']);
+    expect(shown[1]).toMatchObject({
+      variants: { layout: 'standard' },
+      props: { heading: '', collection: 'posts', count: 2, category: '', tag: '', showExcerpt: true, showDate: false, showAuthor: false }
+    });
+    expect(words(after, '/stories/')).not.toContain(MESSAGE);
+    // The two newest, as WordPress's first page listed them.
+    expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2']]);
+    // Its pages of older posts are not part of it, and the review says so.
+    const page = plan.pages.find((p) => p.title === 'Stories from the kiln')!;
+    expect(page.notes).toEqual([
+      'Its Query Loop lists the newest posts in a Posts section, without the pages of older posts the old site linked to.'
+    ]);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('says a Query Loop put the site’s sticky posts first, from an export and a database alike, and lists into the import’s own blog', async () => {
+    // Its sticky post protected by a password, which WordPress still lists first.
+    const stuck = [
+      POSTS[0].replace('<wp:status>', '<wp:is_sticky>1</wp:is_sticky><wp:post_password>clay</wp:post_password><wp:status>'),
+      ...POSTS.slice(1)
+    ];
+    const note = 'Its Query Loop put the site’s sticky posts first: its Posts section lists every post by its date.';
+    const s = site();
+    const file = wxr([STORIES(queryLoop({})), ...stuck], [], TERMS);
+    expect(commit(s, await read(file, s)).plan.pages[0].notes).toContain(note);
+    // Told to leave them in date order, or of one category (an archive, which WordPress never puts them first in), or
+    // with no sticky post at all, it lists as WordPress did.
+    for (const [loop, posts] of [
+      [queryLoop({ sticky: 'ignore' }), stuck],
+      [queryLoop({ taxQuery: { category: [7] } }), stuck],
+      [queryLoop({}), [POSTS[0].replace('<wp:status>', '<wp:is_sticky>0</wp:is_sticky><wp:status>'), ...POSTS.slice(1)]]
+    ] as const)
+      expect(commit(s, await read(wxr([STORIES(loop), ...posts], [], TERMS), s)).plan.pages[0].notes).not.toContain(note);
+    const dir = mkdtempSync(join(scratch, 'dump-'));
+    writeFileSync(join(dir, 'site.sql'), dumpOfSite(readWxr(readFileSync(file, 'utf8'), 'export.xml')));
+    const dumped = await readWordPressDump(join(dir, 'site.sql'), pagesOf(s), undefined, knownPosts(s), true, ['post']);
+    expect(commit(s, dumped as ParsedSource).plan.pages[0].notes).toContain(note);
+    // Into a blog called Journal: the section lists Journal, wherever the design would look by itself.
+    expect(Object.keys(s.collections)).toEqual([]);
+    const journal = applyOperations(s, [
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/' } as EditOperation
+    ]).state;
+    const source = await read(file, journal);
+    const plan = selectPlan(planPostImport(journal, source, '2026-12-06', { collectionId: 'journal' }), 'skip');
+    const { after } = commit(journal, source, 'skip', plan);
+    expect(sections(after, '/stories/').find((x) => x.componentId === 'blog.posts')!.props.collection).toBe('journal');
+    expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2']]);
+  });
+
+  it('lists a Latest Posts block’s posts, of the one category it names, in a grid as it showed them', async () => {
+    const s = site();
+    const latest = `<!-- wp:latest-posts {"postsToShow":3,"categories":[{"id":7,"value":"Kiln"}],"displayFeaturedImage":true,"displayPostDate":true,"postLayout":"grid","columns":2} /-->`;
+    const { plan, after } = commit(s, await read(wxr([STORIES(latest), ...POSTS], [], TERMS), s));
+    const shown = sections(after, '/stories/');
+    expect(shown.map((x) => x.componentId)).toEqual(['content.text', 'blog.posts', 'content.text']);
+    expect(shown[1]).toMatchObject({
+      variants: { layout: 'grid' },
+      props: { category: 'Kiln', count: 3, columns: '2', showDate: true, showExcerpt: false, showAuthor: false }
+    });
+    expect(listed(after, '/stories/')).toEqual([['Kiln note 2', 'Kiln note 1']]);
+    expect(plan.pages.find((p) => p.title === 'Stories from the kiln')!.notes).toEqual([]);
+    // A Query Loop of one category by its ID, as newer editors keep it, and of one tag, the same way.
+    const glazed = await read(wxr([STORIES(queryLoop({ taxQuery: { include: { category: [8] } } })), ...POSTS], [], TERMS), s);
+    expect(listed(commit(s, glazed).after, '/stories/')).toEqual([['Kiln note 3']]);
+    const tagged = POSTS.map((p, i) => (i === 0 ? `${p}<category domain="post_tag" nicename="raku"><![CDATA[Raku]]></category>` : p));
+    const tag = '<wp:tag><wp:term_id>9</wp:term_id><wp:tag_slug>raku</wp:tag_slug><wp:tag_name><![CDATA[Raku]]></wp:tag_name></wp:tag>';
+    const raku = commit(s, await read(wxr([STORIES(queryLoop({ taxQuery: { post_tag: [9] } })), ...tagged], [], TERMS + tag), s)).after;
+    expect(sections(raku, '/stories/').find((x) => x.componentId === 'blog.posts')!.props).toMatchObject({ tag: 'Raku', category: '' });
+    expect(listed(raku, '/stories/')).toEqual([['Kiln note 1']]);
+    // A grid that showed no pictures is a list of words: the section's grid would show them.
+    const words = commit(
+      s,
+      await read(wxr([STORIES('<!-- wp:latest-posts {"postLayout":"grid","columns":2} /-->'), ...POSTS], [], TERMS), s)
+    );
+    expect(sections(words.after, '/stories/')[1]).toMatchObject({ variants: { layout: 'text' } });
+    // As older editors kept a Query Loop's grid, with a Read more link of its own words.
+    const older = block(
+      'query',
+      { query: { perPage: 3, inherit: false }, displayLayout: { type: 'flex', columns: 4 } },
+      `<div class="wp-block-query">${block('post-template', null, '<!-- wp:post-featured-image /-->\n<!-- wp:post-title /-->\n<!-- wp:read-more {"content":"Read the field notes"} /-->')}</div>`
+    );
+    const grid = commit(s, await read(wxr([STORIES(older), ...POSTS], [], TERMS), s));
+    // WordPress's own Read more words, and a newer grid's columns over an older one's.
+    const marked = older.replace('Read the field notes', 'Read the <strong>field</strong> notes &amp; more');
+    expect(sections(commit(s, await read(wxr([STORIES(marked), ...POSTS], [], TERMS), s)).after, '/stories/')[1].props.readMoreLabel).toBe(
+      'Read the field notes & more'
+    );
+    const plainMore = older.replace(' {"content":"Read the field notes"}', '');
+    expect(plainMore).toContain('<!-- wp:read-more /-->');
+    expect(sections(commit(s, await read(wxr([STORIES(plainMore), ...POSTS], [], TERMS), s)).after, '/stories/')[1].props).toMatchObject({
+      showReadMore: true,
+      readMoreLabel: 'Read more'
+    });
+    const both =
+      '<!-- wp:latest-posts {"displayFeaturedImage":true,"postLayout":"grid","columns":4,"layout":{"type":"grid","columnCount":2}} /-->';
+    expect(sections(commit(s, await read(wxr([STORIES(both), ...POSTS], [], TERMS), s)).after, '/stories/')[1].props.columns).toBe('2');
+    // A newer layout that says nothing of a grid leaves the older settings standing, as WordPress reads them.
+    const partial = '<!-- wp:latest-posts {"displayFeaturedImage":true,"postLayout":"grid","columns":4,"layout":{}} /-->';
+    expect(sections(commit(s, await read(wxr([STORIES(partial), ...POSTS], [], TERMS), s)).after, '/stories/')[1]).toMatchObject({
+      variants: { layout: 'grid' },
+      props: { columns: '4' }
+    });
+    expect(sections(grid.after, '/stories/')[1]).toMatchObject({
+      variants: { layout: 'grid' },
+      props: { columns: '4', count: 3, showReadMore: true, readMoreLabel: 'Read the field notes', showExcerpt: false }
+    });
+  });
+
+  it('says a list it can’t bring was left out, its message for no results never shown in its place', async () => {
+    const s = site();
+    const note = (why: string) => `A list of posts WordPress filled in where it was shown was left out: ${why}`;
+    const cases: Array<[string, string]> = [
+      // Of one author, of the page's own query, of a category none of the posts the import brings is filed under.
+      [queryLoop({ author: '3' }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({ inherit: true }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({ offset: 2 }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({ sticky: 'only' }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({ sticky: 'exclude' }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({ offset: '2' }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({ search: 'kiln' }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({ taxQuery: { category: [1] } }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({ taxQuery: { category: [7, 8] } }), 'a Posts section can’t list the posts it chose.'],
+      [queryLoop({}, '<!-- wp:post-title /-->\n<!-- wp:post-content /-->'), 'a Posts section can’t list the posts it chose.'],
+      ['<!-- wp:latest-posts {"selectedAuthor":2} /-->', 'a Posts section can’t list the posts it chose.']
+    ];
+    for (const [list, why] of cases) {
+      const { plan, after } = commit(s, await read(wxr([STORIES(list), ...POSTS], [], TERMS), s));
+      expect(
+        sections(after, '/stories/').map((x) => x.componentId),
+        list
+      ).toEqual(['content.text']);
+      expect(words(after, '/stories/')).not.toContain(MESSAGE);
+      expect(words(after, '/stories/')).toContain('Classes hold eight.');
+      expect(plan.pages[0].notes, list).toContain(note(why));
+    }
+  });
+
+  it('reads a Query Loop whose settings leave its own query out as one of its own, as WordPress does', async () => {
+    const s = site();
+    // No `inherit` among its settings, and its offset as a word.
+    const loop = queryLoop({}).replace('"offset":0,', '').replace('"inherit":false', '"offset":"0"');
+    expect(loop).not.toContain('inherit');
+    const { after } = commit(s, await read(wxr([STORIES(loop), ...POSTS], [], TERMS), s));
+    expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2']]);
+  });
+
+  it('never lists posts from an empty source or an import that leaves posts out, and says why', async () => {
+    const s = site();
+    const note =
+      'A list of posts WordPress filled in where it was shown was left out: the import doesn’t bring the site’s posts, and only them, into the blog.';
+    // No posts at all: WordPress showed its message, which would be wrong once the blog has a post.
+    const empty = commit(s, await read(wxr([STORIES(queryLoop({}))]), s));
+    expect(sections(empty.after, '/stories/').map((x) => x.componentId)).toEqual(['content.text']);
+    expect(words(empty.after, '/stories/')).not.toContain(MESSAGE);
+    expect(empty.plan.pages[0].notes).toEqual([note]);
+    // Posts left out of the import.
+    const file = wxr([STORIES(queryLoop({})), ...POSTS], [], TERMS);
+    const without = await readWordPress(file, pagesOf(s), undefined, knownPosts(s), true, []);
+    const { plan, after } = commit(s, without);
+    expect(sections(after, '/stories/').map((x) => x.componentId)).toEqual(['content.text']);
+    expect(words(after, '/stories/')).not.toContain(MESSAGE);
+    expect(plan.pages[0].notes).toEqual([note]);
+    // Posts with another type of the site's, which the blog would list among them.
+    const work = entry('portfolio', 40, 'A bowl', 'a-bowl', paragraph('Thrown.'));
+    const mixed = await readWordPress(
+      wxr([STORIES(queryLoop({})), ...POSTS, work], [], TERMS),
+      pagesOf(s),
+      undefined,
+      knownPosts(s),
+      true,
+      ['post', 'portfolio']
+    );
+    expect(mixed.pages![0].notes).toEqual([note]);
+    // Another type alone.
+    const others = await readWordPress(
+      wxr([STORIES(queryLoop({})), ...POSTS, work], [], TERMS),
+      pagesOf(s),
+      undefined,
+      knownPosts(s),
+      true,
+      ['portfolio']
+    );
+    expect(others.pages![0].notes).toEqual([note]);
+    // Its drafts alone: the list is the blog's, showing none until one is published.
+    const drafts = POSTS.map((p) => p.replace('<wp:status>publish</wp:status>', '<wp:status>draft</wp:status>'));
+    const later = commit(s, await read(wxr([STORIES(queryLoop({})), ...drafts], [], TERMS), s)).after;
+    expect(listed(later, '/stories/')).toEqual([[]]);
+    expect(words(later, '/stories/')).not.toContain(MESSAGE);
+  });
+
+  it('never brings the message as a post’s text, a page’s with footnotes, or an excerpt, and says the list was left out', async () => {
+    const s = site();
+    const teased = await read(
+      wxr([
+        entry(
+          'post',
+          31,
+          'Teaser',
+          'teaser',
+          [paragraph('Lead.'), queryLoop({}), paragraph('On.'), '<!--more-->', paragraph('Rest.')].join('\n')
+        )
+      ]),
+      s
+    );
+    expect(teased.posts[0].excerpt).toBe('Lead. On.');
+    const body = [paragraph('Before.'), '<!--more-->', queryLoop({}), paragraph('After.')].join('\n');
+    const source = await read(wxr([entry('post', 30, 'Roundup', 'roundup', body), ...POSTS], [], TERMS), s);
+    const post = source.posts.find((p) => p.title === 'Roundup')!;
+    expect(text(post.body)).toEqual(['p:Before.', 'p:After.']);
+    expect(post.notes).toContain(
+      'A list of posts WordPress filled in where it was shown was left out: a post’s text can’t list other posts.'
+    );
+    // A post's damaged message is said to be damaged too.
+    const open = queryLoop({}).replace('<!-- /wp:query-no-results -->', '');
+    const damagedPost = (await read(wxr([entry('post', 32, 'Open', 'open', open)]), s)).posts[0];
+    expect(damagedPost.notes).toContain(
+      'A Query Loop’s message for no results is damaged, so it came as its text: check that it doesn’t show beside the posts.'
+    );
+    const footnoted = `${paragraph('Baked<sup data-fn="fn1" class="fn"><a href="#fn1" id="fn1-link">1</a></sup>.')}\n${queryLoop({})}\n<!-- wp:footnotes /-->`;
+    const page = (await read(wxr([entry('page', 20, 'Notes', 'notes', footnoted), ...POSTS], [], TERMS), s)).pages![0];
+    expect(JSON.stringify(page.body)).not.toContain(MESSAGE);
+    expect(page.notes).toContain(
+      'A list of posts WordPress filled in where it was shown was left out: a Posts section can’t list the posts it chose.'
+    );
+  });
+
+  it('says a damaged message for no results came as the page’s text, its words and the page’s after it kept', async () => {
+    const s = site();
+    const open = queryLoop({}).replace('<!-- /wp:query-no-results -->', '');
+    const { plan, after } = commit(s, await read(wxr([STORIES(open), ...POSTS], [], TERMS), s));
+    expect(words(after, '/stories/')).toContain('Classes hold eight.');
+    expect(words(after, '/stories/')).toContain(MESSAGE);
+    expect(plan.pages[0].notes).toContain(
+      'A Query Loop’s message for no results is damaged, so it came as its text: check that it doesn’t show beside the posts.'
+    );
+  });
+
+  it('says a list the page can’t give a section of its own, or a page already here has none for, was left out', async () => {
+    const s = site();
+    // Lines and buttons enough that the page's layouts come as its text: its list with them, as nothing.
+    const rows = Array.from(
+      { length: 12 },
+      (_, i) => `${paragraph(`Line ${i + 1}.`)}\n${buttons(button(`Button ${i + 1}`, 'https://shop.example/'))}`
+    );
+    const long = entry('page', 20, 'Stories from the kiln', 'stories', [queryLoop({}), ...rows].join('\n'));
+    const { plan } = commit(s, await read(wxr([long, ...POSTS], [], TERMS), s));
+    expect(plan.pages[0].notes).toContain(
+      'A list of posts WordPress filled in where it was shown was left out: the page could not give it a Posts section of its own.'
+    );
+    expect(plan.pages[0].notes.join(' ')).not.toContain('pages of older posts');
+    // A page imported before without a list, which has one now: updated, its text alone comes, and it says so.
+    const first = commit(s, await read(wxr([STORIES(paragraph('Soon.')), ...POSTS], [], TERMS), s)).after;
+    const again = selectPlan(
+      planPostImport(first, await read(wxr([STORIES(queryLoop({})), ...POSTS], [], TERMS), first), '2026-12-06'),
+      'update'
+    );
+    expect(again.pages[0].notes).toContain(
+      'A list of posts WordPress filled in where it was shown was left out: the page already here has no Posts section the import made for it.'
+    );
+  });
+
+  it('reads a database backup’s Query Loop the same way, gzipped', async () => {
+    const s = site();
+    const dir = mkdtempSync(join(scratch, 'dump-'));
+    const wxrSite = readWxr(readFileSync(wxr([STORIES(queryLoop({})), ...POSTS], [], TERMS), 'utf8'), 'export.xml');
+    writeFileSync(join(dir, 'site.sql.gz'), gzipSync(dumpOfSite(wxrSite)));
+    const source = await readWordPressDump(join(dir, 'site.sql.gz'), pagesOf(s), undefined, knownPosts(s), true, ['post']);
+    expect('kind' in source && source.kind).toBe('wordpress');
+    const { after } = commit(s, source as ParsedSource);
+    expect(sections(after, '/stories/').map((x) => x.componentId)).toEqual(['content.text', 'blog.posts', 'content.text']);
+    expect(words(after, '/stories/')).not.toContain(MESSAGE);
+    expect(listed(after, '/stories/')).toEqual([['Kiln note 3', 'Kiln note 2']]);
+  });
+
+  it('takes out every message for no results read whole, and leaves one that isn’t as the text it is, said to be damaged', () => {
+    const q = (inner: string) => `<!-- wp:query {"query":{}} --><div>${inner}</div><!-- /wp:query -->`;
+    const msg = block('query-no-results', null, paragraph('None.'));
+    const cut = (t: string) => withoutListMessages(t);
+    expect(cut(`<p>A</p>${q(`<i>x</i>${msg}<b>y</b>`)}<p>B</p>`)).toEqual({
+      text: `<p>A</p>${q('<i>x</i><b>y</b>')}<p>B</p>`,
+      damaged: false
+    });
+    // Nested in one: the outer goes whole. A core/ name, and settings of its own, are one's too.
+    expect(cut(`<p>A</p>${block('query-no-results', null, q(msg))}<p>B</p>`)).toEqual({ text: '<p>A</p><p>B</p>', damaged: false });
+    // Two side by side: both go.
+    expect(cut(`<p>A</p>${msg}<p>B</p>${msg}<p>C</p>`)).toEqual({ text: '<p>A</p><p>B</p><p>C</p>', damaged: false });
+    expect(cut('<p>A</p><!-- wp:core/query-no-results {"a":1} --><p>None.</p><!-- /wp:core/query-no-results --><p>B</p>').text).toBe(
+      '<p>A</p><p>B</p>'
+    );
+    // A self-closing one holds nothing; text with none is as it was.
+    expect(cut('<p>A</p><!-- wp:query-no-results /--><p>B</p>')).toEqual({ text: '<p>A</p><p>B</p>', damaged: false });
+    expect(cut('<p>A</p>')).toEqual({ text: '<p>A</p>', damaged: false });
+    // One that can't be read whole is never taken past where it is known to end: it stays, and is said to be damaged.
+    for (const t of [
+      // Left open, to its Query Loop's end or the text's.
+      q('<!-- wp:query-no-results --><p>None.</p>') + '<p>Keep</p>',
+      '<p>A</p><!-- wp:query-no-results --><p>None.</p><p>Keep</p>',
+      // Closed by a Query Loop's closer with no loop open, or by a closer with more than its name.
+      'A<!-- wp:query-no-results -->hidden<!-- /wp:query -->Keep',
+      q('<!-- wp:query-no-results -->x<!-- /wp:query-no-results note -->Keep'),
+      // Its settings unreadable, or longer than are read.
+      '<!-- wp:query-no-results {editor note --><p>None.</p><!-- /wp:query-no-results --><p>Keep</p>',
+      `<!-- wp:query-no-results {"a":"${'x'.repeat(20_000)}"} --><p>None.</p><!-- /wp:query-no-results --><p>Keep</p>`,
+      // A block left open inside it, which its own closer ends in WordPress, leaving it open.
+      '<!-- wp:query-no-results --><!-- wp:group -->hidden<!-- /wp:query-no-results --><p>Keep</p>',
+      // A closer of no block open inside it, which WordPress ends it at, short of its own.
+      q(`<!-- wp:query-no-results --><p>Fallback</p><!-- /wp:group -->${paragraph('Keep')}<!-- /wp:query-no-results -->`),
+      // Its opener or closer as WordPress never reads one: an HTML comment's, as a Custom HTML block may hold.
+      '<p>A</p><!--wp:query-no-results --><p>Keep</p><!--/wp:query-no-results -->',
+      `${msg.replace('<!-- /wp:query-no-results -->', '<!--/wp:query-no-results -->')}<p>Keep</p>`,
+      // Deeper than blocks are followed.
+      '<!-- wp:group -->'.repeat(30) + msg + '<!-- /wp:group -->'.repeat(30) + '<p>Keep</p>'
+    ])
+      expect(cut(t), t.slice(0, 80)).toEqual({ text: t, damaged: true });
+    // A comment that only looks like one is the text's, and a damaged block around one leaves it whole.
+    for (const comment of ['<!-- wp:query-no-results editorial note -->', '<!-- wp:query-no-results-->'])
+      expect(cut(`<p>A</p>${comment}<p>Keep</p>`).text).toBe(`<p>A</p>${comment}<p>Keep</p>`);
+    expect(cut(`<!-- wp:query {broken -->${msg}<!-- /wp:query --><p>Keep</p>`).text).toBe(
+      '<!-- wp:query {broken --><!-- /wp:query --><p>Keep</p>'
+    );
   });
 });

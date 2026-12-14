@@ -1540,7 +1540,7 @@ export function planPostImport(
         [],
         gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null,
         false,
-        widgetPlacer(state, p, media, [], picturesIn),
+        widgetPlacer(state, p, media, [], picturesIn, collectionId),
         headingMax,
         asText
       ).cut;
@@ -1576,7 +1576,7 @@ export function planPostImport(
         [],
         gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null,
         false,
-        widgetPlacer(state, p, media, [], picturesIn),
+        widgetPlacer(state, p, media, [], picturesIn, collectionId),
         null,
         blocksAsText(p)
       );
@@ -1694,7 +1694,7 @@ export function planPostImport(
         [],
         gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null,
         false,
-        widgetPlacer(state, p, media, [], picturesIn),
+        widgetPlacer(state, p, media, [], picturesIn, collectionId),
         null,
         blocksAsText(p)
       ).cut
@@ -1876,7 +1876,7 @@ export function planPostImport(
       notes,
       gallerySection ? { media, missing: here ? [] : missing, picturesIn, ...gallerySection } : null,
       here,
-      widgetPlacer(state, p, media, here ? [] : missing, picturesIn, here ? state.pages[pageIds.get(p.key)!] : undefined),
+      widgetPlacer(state, p, media, here ? [] : missing, picturesIn, collectionId, here ? state.pages[pageIds.get(p.key)!] : undefined),
       headingMax,
       asText
     );
@@ -4392,7 +4392,8 @@ function pageGalleryProps(
  * Fills the sections of the site's design a Page Builder widget of page `p` would (#2154), each with its props whole
  * and checked as the engine checks them, or null when the design has no such section or can't hold what the widget
  * says there: the widget then goes into the page's text. Its pictures not found in the chosen folder are left out
- * (`record`: and named in `missing`, and the page's notes), a hero then showing none.
+ * (`record`: and named in `missing`, and the page's notes), a hero then showing none. A list of posts lists those of
+ * `blog`, where the import's posts go (#6159).
  */
 interface WidgetPlacer {
   place: (w: SourceWidget, record: boolean) => Array<Omit<PlannedWidget, 'at'>> | null;
@@ -4408,6 +4409,7 @@ function widgetPlacer(
   media: Map<string, SourceMedia>,
   missing: PostImportPlan['missing'],
   picturesIn: string,
+  blog: string,
   here?: PageDoc
 ): WidgetPlacer {
   const left = new Set<string>();
@@ -4437,6 +4439,8 @@ function widgetPlacer(
         componentId = 'hero.centered';
         props = rest;
       }
+      // The posts it lists are the import's: never another collection the section would read by default.
+      if (componentId === POSTS_COMPONENT_ID) props = { ...props, collection: blog };
       const def = definition(componentId);
       const whole = def ? completeProps(def.properties, props) : null;
       // A section's links go to pages and addresses: one to a post goes in the text, which links to its entry.
@@ -4710,6 +4714,23 @@ function planPageText(
   let asText = 0;
   // Updating: sections past the most a page is given, left out again.
   let overAgain = 0;
+  /**
+   * Lists of posts (#6159) that came as text, which shows nothing of them: on a new page, and on one already here that
+   * has no Posts section the import made for them. Those that came as Posts sections, a paged list's, and one that put
+   * the site's sticky posts first.
+   */
+  let unlisted = 0;
+  let unlistedHere = 0;
+  let paged = 0;
+  let sticky = 0;
+  /** The list each placed list of posts' sections are, counted once they are on the page. */
+  const listsOf = new WeakMap<object, NonNullable<SourceWidget['posts']>>();
+  /** `to`, the sections of `from` made again, as the list `from` was. */
+  const relisted = <T extends object>(from: object, to: T): T => {
+    const list = listsOf.get(from);
+    if (list) listsOf.set(to, list);
+    return to;
+  };
   // Its text between its pictures and its widgets' sections, and the pictures found: pictures one after another go in
   // one gallery.
   // A run of pictures may take the heading above them as its first gallery's (#3654).
@@ -4779,19 +4800,27 @@ function planPageText(
           leftAsIs++;
           runs.push({ widgets: [] });
         } else if (kept === 'over') overAgain += w.sections.length;
-        else w.fallback.forEach(take);
+        else {
+          if (w.posts) unlistedHere++;
+          w.fallback.forEach(take);
+        }
         continue;
       }
       // A block-editor layout comes as text when its sections would cut the page's text short (see blocksAsText).
       if (blocksAsText && w.blocks) {
+        if (w.posts) unlisted++;
         w.fallback.forEach(take);
         continue;
       }
       const filled = place ? place.place(w, true) : null;
       if (!filled) {
-        asText++;
+        if (w.posts) unlisted++;
+        else asText++;
         w.fallback.forEach(take);
-      } else runs.push({ widgets: filled });
+      } else {
+        if (w.posts) listsOf.set(filled, w.posts);
+        runs.push({ widgets: filled });
+      }
     }
   };
   // A heading over a gallery's pictures (#3654) waits for them: none kept, it is text where it was, as nothing came between.
@@ -4839,7 +4868,12 @@ function planPageText(
       'pictures' in r
         ? { pictures: r.pictures, ...(r.heading ? { heading: textOf([r.heading]) } : {}) }
         : 'widgets' in r
-          ? { widgets: r.widgets.map((w) => ({ ...w, props: relinkProps(w.props, relink) })) }
+          ? {
+              widgets: relisted(
+                r.widgets,
+                r.widgets.map((w) => ({ ...w, props: relinkProps(w.props, relink) }))
+              )
+            }
           : {
               text: textOf(r.text).flatMap((b) => {
                 const split = fitBlock(b);
@@ -4966,8 +5000,12 @@ function planPageText(
   run: for (const r of laid) {
     if ('widgets' in r) {
       // A widget's sections all come, or none: past the most a page is given, a later widget that fits still comes.
-      if (filled.length + r.widgets.length <= MAX_PAGE_WIDGETS) filled.push(...r.widgets.map((w) => ({ at: sections.length, ...w })));
-      else unfilled += r.widgets.length;
+      if (filled.length + r.widgets.length <= MAX_PAGE_WIDGETS) {
+        filled.push(...r.widgets.map((w) => ({ at: sections.length, ...w })));
+        const list = listsOf.get(r.widgets);
+        if (list?.paged) paged++;
+        if (list?.sticky) sticky++;
+      } else unfilled += r.widgets.length;
       continue;
     }
     if ('galleries' in r) {
@@ -5025,6 +5063,24 @@ function planPageText(
       `${over === 1 ? 'A picture' : `${over} pictures`} past the ${MAX_PAGE_GALLERIES} galleries a page is given ${over === 1 ? 'was' : 'were'} left out.`
     );
   if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${total} paragraphs.`);
+  const lists = (n: number) =>
+    `${n === 1 ? 'A list of posts' : `${n} lists of posts`} WordPress filled in where it was shown ${n === 1 ? 'was' : 'were'}`;
+  if (unlisted)
+    notes.push(
+      `${lists(unlisted)} left out: the page could not give ${unlisted === 1 ? 'it a Posts section' : 'them Posts sections'} of its own.`
+    );
+  if (unlistedHere)
+    notes.push(
+      `${lists(unlistedHere)} left out: the page already here has no Posts section the import made for ${unlistedHere === 1 ? 'it' : 'them'}.`
+    );
+  if (paged)
+    notes.push(
+      `${paged === 1 ? 'Its Query Loop lists' : `${paged} of its Query Loops list`} the newest posts in a Posts section, without the pages of older posts the old site linked to.`
+    );
+  if (sticky)
+    notes.push(
+      `${sticky === 1 ? 'Its Query Loop put' : `${sticky} of its Query Loops put`} the site’s sticky posts first: its Posts section lists every post by its date.`
+    );
   unfilled += overAgain;
   if (unfilled)
     notes.push(

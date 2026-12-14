@@ -27,11 +27,12 @@ import {
   widgetHtml,
   widgetName,
   widgetSections,
+  type SectionReader,
   type SoPart,
   type SoPicture
 } from './siteorigin';
 import { ELEMENTOR, elementorDevices, elementorParts, elementorWidgetName } from './elementor';
-import { BLOCK_EDITOR, gutenbergParts, gutenbergSections } from './gutenberg';
+import { BLOCK_EDITOR, gutenbergParts, gutenbergSections, postListCount, withoutListMessages } from './gutenberg';
 import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
 import { pathExtension } from './file-formats';
@@ -744,6 +745,9 @@ export async function wordpressSource(
       Array.from({ length: menuRead.left }, () => '')
     );
 
+  /** Whether the site has a published sticky post, which a Query Loop put first (#6159). */
+  const stickyPosts = site.items.some((x) => x.type === 'post' && x.sticky && x.status === 'publish');
+
   // From here, consumed, each post is let go of once it is read: the site keeps none of its items.
   if (consume) site.items.length = 0;
   items.length = 0;
@@ -757,6 +761,26 @@ export async function wordpressSource(
     const query = new URLSearchParams(href.slice(1).split('#')[0]);
     return !!(query.get('p') ?? query.get('page_id'))?.trim();
   };
+  /**
+   * The site's posts as a page's lists of them show them (#6159): given when the import brings ordinary posts, and only
+   * them, into the blog with its pages, so a page's Posts sections list what WordPress listed. A category or tag is
+   * named as the posts it files are; Uncategorized, which they are never filed under, and a name a section would read
+   * as several, are none.
+   */
+  const blogPosts: SectionReader<unknown>['posts'] =
+    withPages && chosen.size === 1 && chosen.has('post')
+      ? {
+          term: (taxonomy, id) => {
+            const t = site.terms.find((x) => x.taxonomy === taxonomy && x.id === id);
+            // Cut as the plan cuts the names the posts are filed under (see planPostImport).
+            const label = t ? htmlToPlain(t.name.slice(0, FIELD_CHARS)).trim().normalize('NFC').slice(0, 80).trim() : '';
+            return !t || !label || label.includes(',') || (taxonomy === 'category' && decodeSlug(t.slug) === 'uncategorized')
+              ? null
+              : label;
+          }
+        }
+      : undefined;
+
   /**
    * How a link to `href` in an item whose address is `base` is kept: to a post or page of the import, an entry or page
    * the project has, a file of the site's uploads, or else its address as it is. What it can't carry is named in
@@ -908,12 +932,20 @@ export async function wordpressSource(
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
-    const link = siteLink(base, links, false, (href, picture) => {
-      if (!picture) namedLost++;
-      links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
-      return null;
-    }, !ownLink && !!item.guessed);
-    const { content } = item;
+    const link = siteLink(
+      base,
+      links,
+      false,
+      (href, picture) => {
+        if (!picture) namedLost++;
+        links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
+        return null;
+      },
+      !ownLink && !!item.guessed
+    );
+    // A Query Loop's message for no results is WordPress's to show while it finds none, never the page's words (#6159).
+    const listMessages = withoutListMessages(item.content);
+    const content = listMessages.text;
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
     // A web address alone on a line of a classic post is one WordPress shows embedded.
@@ -947,6 +979,8 @@ export async function wordpressSource(
     const galleryHeadings: NonNullable<SourcePage['galleryHeadings']> = [];
     const layoutNotes: string[] = [];
     let hides = false;
+    // Its lists of the site's posts that came as Posts sections.
+    let listed = 0;
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
     const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage);
@@ -1042,7 +1076,8 @@ export async function wordpressSource(
               for (const n of aside.shortcodes)
                 if (!report.shortcodes.includes(n) && report.shortcodes.length < 20) report.shortcodes.push(n);
               return text;
-            }
+            },
+            ...(blogPosts ? { posts: blogPosts } : {})
           };
           // Each section a nested panel fills parts the page's text at the next label, and a page holds only so many
           // text sections: past a few, a panel's widgets stay in the text under their labels (#6168).
@@ -1081,11 +1116,22 @@ export async function wordpressSource(
               flush();
               if (w.panel) panelSections++;
               const aside = emptyReport();
+              // A list of posts is WordPress's to fill: as text it is nothing, and the plan says so (see planPageText).
+              const list = w.kind === 'gutenberg' && w.layout.type === 'posts' ? w.layout : null;
+              if (list) listed++;
               widgets.push({
                 at: body.length,
                 sections,
-                fallback: htmlToRichText(asHtml(w, aside), { ...written, wordpress: { footnotes: [] } }, aside),
-                ...(w.kind === 'gutenberg' ? { blocks: true as const } : {})
+                fallback: list ? [] : htmlToRichText(asHtml(w, aside), { ...written, wordpress: { footnotes: [] } }, aside),
+                ...(w.kind === 'gutenberg' ? { blocks: true as const } : {}),
+                ...(list
+                  ? {
+                      posts: {
+                        ...(list.paged ? { paged: true as const } : {}),
+                        ...(list.sticky && stickyPosts ? { sticky: true as const } : {})
+                      }
+                    }
+                  : {})
               });
             }
           }
@@ -1123,6 +1169,23 @@ export async function wordpressSource(
     } catch (e) {
       return { failed: (e as Error).message };
     }
+    // Its lists of posts (#6159): each a Posts section of the blog, or said to be left out, never shown empty. An
+    // Elementor layout's text is a plain copy of it, read for nothing.
+    const unlisted = blocks && !Array.isArray(elementor) ? postListCount(content) - listed : 0;
+    if (listMessages.damaged)
+      layoutNotes.push(
+        'A Query Loop’s message for no results is damaged, so it came as its text: check that it doesn’t show beside the posts.'
+      );
+    if (unlisted > 0)
+      layoutNotes.push(
+        `${unlisted === 1 ? 'A list of posts' : `${unlisted} lists of posts`} WordPress filled in where it was shown ${unlisted === 1 ? 'was' : 'were'} left out: ${
+          !asPage
+            ? 'a post’s text can’t list other posts.'
+            : !blogPosts
+              ? 'the import doesn’t bring the site’s posts, and only them, into the blog.'
+              : `a Posts section can’t list the posts ${unlisted === 1 ? 'it' : 'they'} chose.`
+        }`
+      );
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
     return {
       body,
@@ -1236,8 +1299,8 @@ export async function wordpressSource(
       ...credit(login),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote. Never one from a
-        // copy of what its layout hides (#6166).
-        const shown = about.excerpt || (read.hides ? '' : teaser(item.content));
+        // copy of what its layout hides (#6166), nor a message for no results (#6159).
+        const shown = about.excerpt || (read.hides ? '' : teaser(withoutListMessages(item.content).text));
         return shown ? { excerpt: shown } : {};
       })(),
       ...filing(item),

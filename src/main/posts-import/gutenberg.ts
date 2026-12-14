@@ -11,6 +11,7 @@
  * rest of the page's text is, so nothing in it is lost.
  */
 import { decodeEntities } from '@shared/html-entities';
+import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import type { RichText } from '@shared/types';
 import {
   MAX_LAYOUT_WIDGETS,
@@ -120,6 +121,66 @@ function settings(raw: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Block-editor text without a Query Loop's message for no results (#6159), which WordPress shows only while the loop
+ * finds no posts: never words of the page's own. Each `query-no-results` block read whole goes, from its opener to its
+ * own closer, whatever it holds, the blocks around it kept. One that can't be read whole (left open, closed out of
+ * turn, its settings unreadable, or past the most blocks read) is left as the text it is, never taken past where it
+ * is known to end: `damaged` says so, for the review to say it may show beside the posts.
+ */
+export function withoutListMessages(text: string): { text: string; damaged: boolean } {
+  if (!/wp:(?:core\/)?query-no-results\b/.test(text)) return { text, damaged: false };
+  const blocks = parseBlocks(text);
+  if (!blocks) return { text, damaged: true };
+  const cut: Block[] = [];
+  let damaged = false;
+  const find = (items: Array<string | Block>) => {
+    for (const x of items) {
+      if (typeof x === 'string') continue;
+      if (x.name !== 'query-no-results') find(x.inner);
+      else if (readWhole(text, x)) cut.push(x);
+      else damaged = true;
+    }
+  };
+  find(blocks);
+  let out = '';
+  let kept = 0;
+  for (const b of cut) {
+    out += text.slice(kept, b.start);
+    kept = b.end;
+  }
+  return { text: out + text.slice(kept), damaged };
+}
+
+/** Space as WordPress's parser reads it between a block comment's parts: never a no-break space. */
+const SP = '[ \\t\\n\\r\\f\\v]';
+const MESSAGE_OPENER = new RegExp(`^<!--${SP}+wp:(?:core/)?query-no-results${SP}+(?:\\{[\\s\\S]*\\}${SP}+)?-->$`);
+const MESSAGE_LONE = new RegExp(`^<!--${SP}+wp:(?:core/)?query-no-results${SP}+(?:\\{[^]*?\\}${SP}+)?/-->$`);
+const MESSAGE_CLOSER = new RegExp(`<!--${SP}+/wp:(?:core/)?query-no-results${SP}+-->$`);
+/** A closer, read as leniently as parseBlocks reads one. */
+const ANY_CLOSER = /<!--\s*\/wp:[a-z]/g;
+
+/**
+ * Whether a message for no results is read whole, as WordPress reads it: its own opener and closer as its parser asks
+ * for them, and every closer inside it one of a block read inside it, none left open. WordPress ends the block opened
+ * last at any closer, so one parseBlocks read past would end the message where WordPress does, short of where it is cut.
+ */
+function readWhole(text: string, b: Block): boolean {
+  if (damaged(b)) return false;
+  const html = blockHtml(text, b);
+  // One that holds nothing is a comment of its own.
+  if (MESSAGE_LONE.test(html)) return true;
+  if (!MESSAGE_OPENER.test(html.slice(0, html.indexOf('-->') + 3)) || !MESSAGE_CLOSER.test(html)) return false;
+  const closers = (html.match(ANY_CLOSER) ?? []).length;
+  const closed = allInner(b).filter((x) => /<!--\s*\/wp:[^>]*-->$/.test(blockHtml(text, x))).length;
+  return closers === closed + 1;
+}
+
+/** How many lists of posts a block-editor text holds (#6159): Query Loops and Latest Posts blocks, wherever they are. */
+export function postListCount(text: string): number {
+  return (text.match(/<!--\s*wp:(?:core\/)?(?:query|latest-posts)(?=\s+(?:\{|\/?-->)|\/?-->)/g) ?? []).length;
 }
 
 // ---------------------------------------------------------------------------
@@ -250,7 +311,23 @@ export type GutenbergLayout =
   /** Columns, each a card: its picture, heading, words and a button. */
   | { type: 'cards'; items: Array<{ title: string; text: string; picture: SoPicture | null; button: SoButton | null }> }
   /** Media beside text: its picture, on the end side or the start, beside its heading, its text as HTML and its buttons. */
-  | { type: 'media'; heading: string; html: string; picture: SoPicture; end: boolean; buttons: SoButton[] };
+  | { type: 'media'; heading: string; html: string; picture: SoPicture; end: boolean; buttons: SoButton[] }
+  /**
+   * A list of the site's newest posts (#6159), a Query Loop's or a Latest Posts block's: how many, of the one category
+   * or tag it names by its WordPress ID (none for every post), whether it was paged, its columns when it was a grid of
+   * them, and what each shows. A grid without pictures is a list: the section's grid shows each post's picture.
+   */
+  | {
+      type: 'posts';
+      count: number;
+      columns: 2 | 3 | 4 | null;
+      filter: { taxonomy: 'category' | 'post_tag'; id: string } | null;
+      paged: boolean;
+      /** WordPress put the site's sticky posts first, as it does in a list of every post: a Posts section never does. */
+      sticky: boolean;
+      /** What each shows; `more` the words of a Read more link under it as HTML, when it had one ('' for WordPress's own). */
+      show: { image: boolean; excerpt: boolean; date: boolean; author: boolean; categories: boolean; more?: string };
+    };
 
 /** Blocks a cover, a group or a column holds that show nothing a section misses: space, and an empty paragraph. */
 const empty = (b: Block) =>
@@ -349,6 +426,189 @@ function mediaTextOf(text: string, b: Block): GutenbergLayout | null {
   return { type: 'media', heading: first ?? '', html, picture, end: a.mediaPosition === 'right', buttons: buttons ?? [] };
 }
 
+/** The most posts a list shows: as many as the site's Posts section does. */
+const MAX_LISTED = 24;
+/** How many posts a Query Loop shows when it doesn't say: WordPress's own number for a page of posts. */
+const QUERY_PER_PAGE = 10;
+/** How many a Latest Posts block shows when it doesn't say (its block.json). */
+const LATEST_POSTS = 5;
+
+/** A number of posts as a block's settings hold it, or null for none a list shows. */
+function countOf(v: unknown, none: number): number | null {
+  const n = v === undefined || v === null ? none : typeof v === 'string' && /^\d{1,3}$/.test(v) ? Number(v) : v;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_LISTED ? n : null;
+}
+
+/** A WordPress term's ID as a block's settings hold it. */
+const termId = (v: unknown) =>
+  (typeof v === 'number' && Number.isInteger(v) && v > 0) || (typeof v === 'string' && /^[1-9]\d{0,19}$/.test(v)) ? String(v) : null;
+
+/** A setting a list doesn't narrow by: absent, or empty. */
+const unset = (v: unknown) =>
+  v === undefined ||
+  v === null ||
+  v === '' ||
+  v === 0 ||
+  v === '0' ||
+  v === false ||
+  (Array.isArray(v) && !v.length) ||
+  (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length);
+
+/**
+ * The one category or tag a Query Loop's `taxQuery` names (`{category: [3]}`, or `{include: {...}}` as newer editors
+ * keep it): none for every post, or undefined for any other filter, which a Posts section can't show.
+ */
+function taxonomyFilter(v: unknown): Extract<GutenbergLayout, { type: 'posts' }>['filter'] | undefined {
+  if (unset(v)) return null;
+  if (typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const q = v as Record<string, unknown>;
+  if ('include' in q || 'exclude' in q) {
+    if (!unset(q.exclude) || Object.keys(q).some((k) => k !== 'include' && k !== 'exclude')) return undefined;
+    return taxonomyFilter(q.include);
+  }
+  const named = Object.entries(q).filter(([, ids]) => !unset(ids));
+  if (!named.length) return null;
+  if (named.length > 1) return undefined;
+  const [taxonomy, ids] = named[0];
+  const id = Array.isArray(ids) && ids.length === 1 ? termId(ids[0]) : null;
+  return id && (taxonomy === 'category' || taxonomy === 'post_tag') ? { taxonomy, id } : undefined;
+}
+
+/** The settings of a Query Loop's `query` a list reads, each with the values it takes. Any other narrows it. */
+const QUERY_SETTINGS: Record<string, (v: unknown) => boolean> = {
+  perPage: () => true,
+  pages: () => true,
+  taxQuery: () => true,
+  // The page's own query (`inherit`): never a list of posts on an ordinary page. Left out of the settings it is false.
+  inherit: (v) => v === undefined || v === false,
+  postType: (v) => v === undefined || v === 'post',
+  order: (v) => v === undefined || v === 'desc',
+  orderBy: (v) => v === undefined || v === 'date',
+  // Every post, newest first (a sticky one among them by its date): never sticky posts alone, or none of them.
+  sticky: (v) => v === undefined || v === '' || v === 'ignore'
+};
+
+/** The blocks a Query Loop's post template may hold, each shown for every post. */
+const TEMPLATE_BLOCKS = new Set([
+  'post-title',
+  'post-featured-image',
+  'post-excerpt',
+  'post-date',
+  'post-author',
+  'post-author-name',
+  'post-terms',
+  'read-more',
+  'group',
+  'columns',
+  'column',
+  'spacer',
+  'separator'
+]);
+
+/** A grid's columns as a list's settings hold them (`columnCount`, `columns`): those a Posts section has, or null. */
+function columnsIn(grid: boolean, n: unknown): 2 | 3 | 4 | null {
+  if (!grid) return null;
+  const c = n === undefined ? 3 : typeof n === 'number' || typeof n === 'string' ? Number(n) : NaN;
+  return Number.isInteger(c) && c >= 2 ? (Math.min(c, 4) as 2 | 3 | 4) : null;
+}
+
+/** A setting that is an object, or undefined. */
+const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+
+/** Every block inside `b`, however deep. */
+const allInner = (b: Block): Block[] => innerBlocks(b).flatMap((x) => [x, ...allInner(x)]);
+
+/**
+ * A Query Loop as a list of the site's newest posts: one of ordinary posts, newest first, that its own settings choose
+ * (never the page's own query), of at most one category or tag, its template a post's title and what goes with it.
+ * Null for any other, whose blocks a Posts section can't show.
+ */
+function queryOf(b: Block): GutenbergLayout | null {
+  const q = b.attrs.query;
+  if (!q || typeof q !== 'object' || Array.isArray(q) || (b.attrs.namespace !== undefined && b.attrs.namespace !== 'core/posts-list'))
+    return null;
+  const query = q as Record<string, unknown>;
+  for (const [k, v] of Object.entries(query)) {
+    const reads = Object.hasOwn(QUERY_SETTINGS, k) ? QUERY_SETTINGS[k] : null;
+    if (reads ? !reads(v) : !unset(v)) return null;
+  }
+  const count = countOf(query.perPage, QUERY_PER_PAGE);
+  const filter = taxonomyFilter(query.taxQuery);
+  if (count === null || filter === undefined || ownWords(b)) return null;
+  // Its template, its pages' links and its message for no results: words of its own beside them are the page's text.
+  const inner = innerBlocks(b);
+  const templates = inner.filter((x) => x.name === 'post-template');
+  if (templates.length !== 1 || inner.some((x) => !['post-template', 'query-pagination', 'query-no-results', 'spacer'].includes(x.name)))
+    return null;
+  const shown = allInner(templates[0]);
+  if (!shown.some((x) => x.name === 'post-title') || shown.some((x) => !TEMPLATE_BLOCKS.has(x.name) || ownWords(x))) return null;
+  const has = (...names: string[]) => shown.some((x) => names.includes(x.name));
+  // A grid as its template lays it out, or as older editors kept it on the loop (`displayLayout`).
+  const layout = record(templates[0].attrs.layout);
+  const older = record(b.attrs.displayLayout);
+  const columns =
+    layout?.type === 'grid' ? columnsIn(true, layout.columnCount) : older?.type === 'flex' ? columnsIn(true, older.columns) : null;
+  const more = shown.find((x) => x.name === 'read-more');
+  return {
+    type: 'posts',
+    count,
+    columns,
+    filter,
+    paged: inner.some((x) => x.name === 'query-pagination'),
+    // Only a list of every post is WordPress's home query, which puts them first; one of a category or tag is an archive.
+    sticky: query.sticky !== 'ignore' && !filter,
+    show: {
+      image: has('post-featured-image'),
+      excerpt: has('post-excerpt'),
+      date: has('post-date'),
+      author: has('post-author', 'post-author-name'),
+      // Its categories: a tag's or another taxonomy's terms the section can't show.
+      categories: shown.some((x) => x.name === 'post-terms' && x.attrs.term === 'category'),
+      ...(more ? { more: typeof more.attrs.content === 'string' ? more.attrs.content : '' } : {})
+    }
+  };
+}
+
+/**
+ * A Latest Posts block as a list of the site's newest posts: of every author, newest first, of one category or none,
+ * each its title and, as the block says, its picture, date, author and excerpt. Never one showing each post whole.
+ */
+function latestPostsOf(b: Block): GutenbergLayout | null {
+  const a = b.attrs;
+  const count = countOf(a.postsToShow, LATEST_POSTS);
+  if (count === null || !unset(a.selectedAuthor) || (a.order !== undefined && a.order !== 'desc')) return null;
+  if (a.orderBy !== undefined && a.orderBy !== 'date') return null;
+  if (a.displayPostContent === true && a.displayPostContentRadio === 'full_post') return null;
+  // Its categories: a list of them (`[{id: 3}]`), or one ID as older editors kept it.
+  const cats = a.categories;
+  let filter: Extract<GutenbergLayout, { type: 'posts' }>['filter'] = null;
+  if (!unset(cats)) {
+    const one = Array.isArray(cats) ? (cats.length === 1 ? cats[0] : null) : cats;
+    const id = termId(one && typeof one === 'object' ? (one as Record<string, unknown>).id : one);
+    if (!id) return null;
+    filter = { taxonomy: 'category', id };
+  }
+  return {
+    type: 'posts',
+    count,
+    // A grid as newer editors lay it out, setting by setting before what older ones kept (`postLayout`, `columns`).
+    columns: (record(a.layout)?.type != null ? record(a.layout)!.type === 'grid' : a.postLayout === 'grid')
+      ? columnsIn(true, record(a.layout)?.columnCount ?? a.columns)
+      : null,
+    filter,
+    paged: false,
+    // Latest Posts lists sticky posts by their date, as the section does.
+    sticky: false,
+    show: {
+      image: a.displayFeaturedImage === true,
+      excerpt: a.displayPostContent === true,
+      date: a.displayPostDate === true,
+      author: a.displayAuthor === true,
+      categories: false
+    }
+  };
+}
+
 /** A layout block as a layout, or null when it is not one a section holds whole. */
 function layoutOf(text: string, b: Block): GutenbergLayout | null {
   if (damaged(b)) return null;
@@ -366,6 +626,10 @@ function layoutOf(text: string, b: Block): GutenbergLayout | null {
       const buttons = buttonsOf(b);
       return buttons ? { type: 'cta', heading: '', lead: '', buttons } : null;
     }
+    case 'query':
+      return queryOf(b);
+    case 'latest-posts':
+      return latestPostsOf(b);
     default:
       return null;
   }
@@ -460,6 +724,35 @@ export function gutenbergSections<L>(layout: GutenbergLayout, r: SectionReader<L
           componentId: 'features.grid',
           props: { items },
           ...(n === 2 ? { variants: { layout: 'two-columns' } } : n === 4 ? { variants: { layout: 'four-columns' } } : {})
+        }
+      ];
+    }
+    case 'posts': {
+      // Filled where the page is shown, from the posts the import brings into the blog: a list of none it brings, or of
+      // a category or tag none of them is filed under, would show posts the old site's didn't.
+      const term = !r.posts ? null : layout.filter ? r.posts.term(layout.filter.taxonomy, layout.filter.id) : '';
+      if (term === null) return null;
+      const { show } = layout;
+      // Its grid shows every post's picture: one that showed none is a list of words.
+      const columns = show.image ? layout.columns : null;
+      return [
+        {
+          componentId: POSTS_COMPONENT_ID,
+          props: {
+            heading: '',
+            count: layout.count,
+            category: layout.filter?.taxonomy === 'category' ? term : '',
+            tag: layout.filter?.taxonomy === 'post_tag' ? term : '',
+            ...(columns ? { columns: String(columns) } : {}),
+            showExcerpt: show.excerpt,
+            showDate: show.date,
+            showAuthor: show.author,
+            showCategories: show.categories,
+            showReadMore: show.more !== undefined,
+            // Its own words, else WordPress's.
+            ...(show.more !== undefined ? { readMoreLabel: (r.plain(show.more) || 'Read more').slice(0, 80) } : {})
+          },
+          variants: { layout: columns ? 'grid' : show.image ? 'standard' : 'text' }
         }
       ];
     }
