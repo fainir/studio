@@ -204,6 +204,8 @@ export function formRoutingReview(error: { code?: string; details?: unknown } | 
 function shipped(def: ComponentDefinition): boolean {
   if (def.owner !== 'theme') return false;
   const props = JSON.stringify(def.properties);
+  // Its variants' defaults too: a design that wraps a form can choose where it sends by the variant it is given.
+  const axes = JSON.stringify(def.variantAxes ?? null);
   const tree = JSON.stringify(def.tree ?? null);
   return [...listThemes(), ...keptReleases()].some(
     (t) =>
@@ -214,6 +216,7 @@ function shipped(def: ComponentDefinition): boolean {
           c.kind === def.kind &&
           c.source === def.source &&
           JSON.stringify(c.properties) === props &&
+          JSON.stringify(c.variantAxes ?? null) === axes &&
           JSON.stringify(c.tree ?? null) === tree
       )
   );

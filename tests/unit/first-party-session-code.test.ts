@@ -34,6 +34,18 @@ function foundationAs(kind: ReleaseKind, change: (source: string) => string = (s
   };
 }
 
+/** `pack` with its contact form's tone starting on `tone`. */
+function withFormTone(pack: ThemePack, tone: string): ThemePack {
+  return {
+    ...pack,
+    components: pack.components.map((c) =>
+      c.id === 'foundation.contact.form' && c.variantAxes?.tone
+        ? { ...c, variantAxes: { ...c.variantAxes, tone: { ...c.variantAxes.tone, default: tone } } }
+        : c
+    )
+  };
+}
+
 /**
  * The catalogue as a person who installed Foundation alone has it: `pack`, and `kept` kept for the projects that adopted
  * them. No other release (the committed development theme reuses Foundation's code) vouches for its code.
@@ -120,6 +132,19 @@ describe('Add page on a signed first-party theme (#5866)', () => {
     const home: OwnerRef = { kind: 'page', id: blank.site.homePageId };
     const after = applyOperations(blank, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'contact.form' }]).state;
     // A first-party release's form sends where the app ships it to; an unsigned one's defaults are the batch's.
+    expect(formRoutingChanges(blank, after).length > 0).toBe(asked);
+  });
+
+  it.each([
+    ['as it ships', (f: ThemePack) => f, false],
+    ['with another default variant', (f: ThemePack) => withFormTone(f, 'inverse'), true]
+  ] as const)('asks about an unsigned release’s contact form %s, beside a kept signed release: %s', (_, change, asked) => {
+    // A signed release kept for another project vouches only for a form exactly as it shipped it.
+    const kept = foundationAs('signed', (src) => src, { version: '0.0.9', digest: 'a'.repeat(64) });
+    register(change(foundationAs('unsigned')), [kept]);
+    const blank = createStarterState('blank', 'Forms', false);
+    const home: OwnerRef = { kind: 'page', id: blank.site.homePageId };
+    const after = applyOperations(blank, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'contact.form' }]).state;
     expect(formRoutingChanges(blank, after).length > 0).toBe(asked);
   });
 });
