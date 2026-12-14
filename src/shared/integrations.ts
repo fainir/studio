@@ -96,6 +96,16 @@ export const INTEGRATION_IDS = [
 ] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
+/**
+ * One fact in an added integration's summary: a phrase, a value it was set up with (shown in code type) after it, or
+ * both. `name` says what a value is to a screen reader when no phrase names it.
+ */
+export interface IntegrationFact {
+  text?: string;
+  value?: string;
+  name?: string;
+}
+
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
 export interface IntegrationField {
   /** Its key in the integration's settings. */
@@ -108,6 +118,16 @@ export interface IntegrationField {
   max: number;
   /** The integration works without it: absent, or "", it is left out. */
   optional?: true;
+  /**
+   * An address of the author's own that most sites leave empty (a custom domain, a proxy, a script or collector
+   * address): Site settings keeps it under More settings while it is empty, so the setting each site needs leads.
+   */
+  advanced?: true;
+  /**
+   * What the field says under itself at all times: what leaving it empty does, when that changes what the service
+   * records and should not wait behind its info button (a Google Ads conversion label).
+   */
+  hint?: string;
   /** What a required one says while it is empty. */
   missing?: string;
   /** It may be the site's own domain, which Site settings suggests. */
@@ -132,25 +152,31 @@ export interface IntegrationField {
   problem(v: string): string | null;
 }
 
-/** What a service is for, as Site settings groups and filters the ones not yet added, in the order it shows the groups. */
+/**
+ * What a service is for, as Site settings groups and filters the ones not yet added, in the order it shows the groups:
+ * its note while visitors are not asked for consent, and `asked` once they are (no call to turn on what is on).
+ */
 export const INTEGRATION_CATEGORIES = [
   {
     id: 'cookieless',
     label: 'No cookies',
     heading: 'Visit counts without cookies',
-    note: 'These set no cookies unless you choose them. With Ask visitors for consent on, they still wait for it.'
+    note: 'These set no cookies unless you turn on a service’s own cookie setting. With Ask visitors for consent on, they still wait for it.',
+    asked: 'These set no cookies unless you turn on a service’s own cookie setting, and still wait until a visitor accepts.'
   },
   {
     id: 'behavior',
     label: 'Heatmaps and recordings',
     heading: 'Heatmaps and recordings',
-    note: 'These watch how visitors use a page and may set cookies. Where visitors must agree first, turn on Ask visitors for consent.'
+    note: 'These watch how visitors use a page and may set cookies. Where visitors must agree first, turn on Ask visitors for consent.',
+    asked: 'These watch how visitors use a page and may set cookies, once a visitor accepts.'
   },
   {
     id: 'advertising',
     label: 'Advertising',
     heading: 'Advertising and Google',
-    note: 'These set cookies. Where visitors must agree first, turn on Ask visitors for consent.'
+    note: 'These set cookies. Where visitors must agree first, turn on Ask visitors for consent.',
+    asked: 'These set cookies, once a visitor accepts.'
   }
 ] as const;
 export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number]['id'];
@@ -178,8 +204,12 @@ interface IntegrationBase {
   cookies?: RegExp | ((settings: Readonly<Record<string, string>>) => RegExp);
   /** Whether, with these settings (as integrationSettings reads them), it sets the cookies `cookies` names; absent, it always does. */
   setsCookies?(settings: Readonly<Record<string, string>>): boolean;
-  /** What it does with these settings that the author should know at a glance, said after its status (integrationStatus). */
-  status?(settings: Readonly<Record<string, string>>): string;
+  /**
+   * What Site settings' summary of it says, after its status and before whether it sets cookies, from its usable
+   * settings: what it was set up with and what that makes it do (integrationFacts). Absent, its first setting's value,
+   * and that it uses addresses of the author's own when it does.
+   */
+  facts?(settings: Readonly<Record<string, string>>): IntegrationFact[];
   /** What the handover README adds about it, after who holds its data. */
   handover?: string;
   /**
@@ -370,6 +400,7 @@ function requestField(
     placeholder,
     max: ADDRESS_MAX,
     optional: true,
+    advanced: true,
     text: requestText,
     problem: (v) =>
       requestProblem(
@@ -798,7 +829,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     category: 'cookieless',
     rank: 3,
     terms: ['analytics', 'stats', 'tracking', 'cookieless', 'privacy', 'EU', 'GDPR'],
-    summary: 'Privacy-first visit counts.',
+    summary: 'Privacy-first visit counts and events, on a paid plan.',
     links: { service: 'https://app.usefathom.com/', setting: 'https://usefathom.com/docs/script/embed' },
     fields: [
       {
@@ -860,6 +891,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: PLAUSIBLE_HOST,
         max: ADDRESS_MAX,
         optional: true,
+        advanced: true,
         takesAddress: true,
         text: addressText,
         problem: (v) => addressProblem(v, 'Plausible')
@@ -907,7 +939,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     category: 'cookieless',
     rank: 6,
     terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR'],
-    summary: 'Privacy-first visit counts.',
+    summary: 'Privacy-first visit counts, from a service made and hosted in the EU.',
     links: { service: 'https://dashboard.simpleanalytics.com/', setting: 'https://docs.simpleanalytics.com/script' },
     setup: 'Add the site’s domain in Simple Analytics too: it counts visits only to a website added there.',
     fields: [
@@ -918,6 +950,8 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: 'example.com',
         max: 253,
         optional: true,
+        advanced: true,
+        hint: 'Leave it empty to count each visit under the domain it is made on.',
         text: hostText,
         problem: (v) =>
           HOST.test(v) && v.includes('.')
@@ -973,7 +1007,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     category: 'cookieless',
     rank: 4,
     terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted'],
-    summary: 'Open-source visit counts and events.',
+    summary: 'Open-source visit counts and events, in Umami Cloud or on your own server.',
     links: { service: 'https://cloud.umami.is/', setting: 'https://docs.umami.is/docs/collect-data' },
     fields: [
       {
@@ -996,6 +1030,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: UMAMI_HOST,
         max: ADDRESS_MAX,
         optional: true,
+        advanced: true,
         takesAddress: true,
         text: addressText,
         problem: (v) => addressProblem(v, 'Umami')
@@ -1032,7 +1067,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     category: 'cookieless',
     rank: 8,
     terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted'],
-    summary: 'Open-source visit counts and events.',
+    summary: 'Open-source visit counts, events and funnels, in Rybbit Cloud or on your own server.',
     links: { service: 'https://app.rybbit.io/', setting: 'https://rybbit.com/docs/script' },
     fields: [
       {
@@ -1053,6 +1088,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: RYBBIT_HOST,
         max: ADDRESS_MAX,
         optional: true,
+        advanced: true,
         takesAddress: true,
         text: addressText,
         problem: (v) => addressProblem(v, 'Rybbit')
@@ -1196,7 +1232,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     category: 'advertising',
     rank: 1,
     terms: ['analytics', 'stats', 'tracking', 'GA', 'GA4', 'gtag', 'Google', 'cookies'],
-    summary: 'Visits and how they use the site, in Google Analytics 4.',
+    summary: 'Visitors and how they use the site, in Google Analytics 4.',
     links: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
     setup:
       'Keep Page changes based on browser history events on in the data stream’s Enhanced measurement settings, or pages opened without a reload go uncounted.',
@@ -1277,6 +1313,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: 'AbC-D_efG123',
         max: 64,
         optional: true,
+        hint: 'Leave it empty to add the tag without sending form conversions.',
         text: trimmed,
         problem: (v) =>
           GOOGLE_ADS_LABEL.test(v)
@@ -1284,10 +1321,11 @@ export const INTEGRATIONS: readonly Integration[] = [
             : 'A conversion label is the letters, digits, dashes and underscores after the slash in send_to, such as AbC-D_efG123.'
       }
     ],
-    status: (s) =>
-      s.label
-        ? 'Sets cookies for advertising, and records each form the website sends as the conversion.'
-        : 'Sets cookies for advertising. Records no conversion until it has a conversion label.',
+    // Whether it records the forms sent is the difference that matters at a glance: the label says which.
+    facts: (s) => [
+      { value: s.conversionId, name: 'Conversion ID' },
+      s.label ? { text: 'Form conversion', value: s.label } : { text: 'Tag only, no form conversions' }
+    ],
     googleTagId: (s) => s.conversionId,
     // The Google tag hears a withdrawal on its queue (consentDenials); this forgets the ad click the conversion linker
     // may have kept in local storage beside its cookies. Granted, there is nothing of its own to say.
@@ -1352,6 +1390,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: 'https://ph.example.com',
         max: POSTHOG_PROXY_MAX,
         optional: true,
+        advanced: true,
         text: posthogProxyText,
         problem: posthogProxyProblem
       },
@@ -1383,8 +1422,12 @@ export const INTEGRATIONS: readonly Integration[] = [
         ]
       )
     ],
-    status: (s) =>
-      `${s.storage === 'cookies' ? 'Sets cookies' : 'Sets no cookies'}, and ${s.recordings === 'on' ? 'records sessions where your PostHog project allows' : 'records no sessions'}.`,
+    // Where it sends what it records, and whether it records sessions and clicks: its key is long and says little.
+    facts: (s) => [
+      { text: s.host ? 'Through your proxy' : `PostHog Cloud ${s.region === 'eu' ? 'EU' : 'US'}` },
+      ...(s.recordings === 'on' ? [{ text: 'Session recordings' }] : []),
+      ...(s.autocapture === 'on' ? [{ text: 'Autocapture' }] : [])
+    ],
     // The key and the addresses are checked to need no escaping, and JSON writes them as script strings all the same.
     tags: (s) => {
       const options = {
@@ -1492,6 +1535,11 @@ export const INTEGRATIONS: readonly Integration[] = [
     // at and its title as soon as the page has been read (`interactive`: Svelte writes a page's <title> after these
     // tags), ahead of any page change (hydration can finish while a deferred script still holds DOMContentLoaded),
     // however early or late the tracker arrives.
+    // Which Matomo, and which of its sites.
+    facts: (s) => [
+      { value: hostOf(s.host), name: 'Matomo address' },
+      { text: 'Site', value: s.siteId }
+    ],
     tags: (s) => {
       const { script, collector } = matomoAddresses(s);
       const commands = [
@@ -1608,6 +1656,37 @@ export const integrationStatus = (site: Pick<SiteDoc, 'privacyConsent'>): string
   asksConsent(site)
     ? 'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.'
     : 'Set up. Its code is on every page of the published website, never in the editor’s preview.';
+
+/**
+ * Where the added integrations' code goes, said once over the list of them in Site settings (each row says only its own
+ * status): the same claim as integrationStatus, for each one set up, and no more. One left out is not among them.
+ */
+export const integrationsPlacement = (site: Pick<SiteDoc, 'privacyConsent'>): string =>
+  asksConsent(site)
+    ? 'Each one set up puts its code on every page of the published website, to run once a visitor accepts. None runs in the editor’s preview.'
+    : 'Each one set up puts its code on every page of the published website. None runs in the editor’s preview.';
+
+/** An address's host, or the address as it is when it has none. */
+function hostOf(address: string): string {
+  try {
+    return new URL(address).host || address;
+  } catch {
+    return address;
+  }
+}
+
+/**
+ * What Site settings' summary of an added integration says, from its usable settings (integrationSettings): its own
+ * facts, or by default its first setting's value and, when it has any, that it uses addresses of the author's own.
+ */
+export function integrationFacts(integration: Integration, settings: Readonly<Record<string, string>>): IntegrationFact[] {
+  if (integration.facts) return integration.facts(settings).filter((f) => f.text || f.value);
+  const [first, ...rest] = integration.fields.filter((f) => !f.options);
+  const own = rest.some((f) => f.advanced && settings[f.key]);
+  // A setting that takes an address (GoatCounter's own collector, say) is said by its host: the rest is in Settings.
+  const value = first && settings[first.key] ? (first.takesAddress ? hostOf(settings[first.key]) : settings[first.key]) : '';
+  return [...(value ? [{ value, name: first!.label }] : []), ...(own ? [{ text: 'Your own addresses' }] : [])];
+}
 
 /** Why a setting's value (as typed) cannot be used, or null when it can, empty included for an optional one. */
 export function integrationFieldProblem(field: IntegrationField, value: unknown): string | null {

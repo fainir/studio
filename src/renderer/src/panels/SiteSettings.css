@@ -195,15 +195,37 @@
     background: none;
     border-top: 1px solid var(--border);
   }
-  .ssv-group .site-integration:last-child {
+  .ssv-group .site-integration:is(.open, .adding) {
+    padding-bottom: 14px;
+  }
+  /* The last that shows, whatever a filter hides after it. */
+  .ssv-group .site-integration:nth-last-child(1 of :not([hidden])):not(.open, .adding) {
     padding-bottom: 0;
   }
-  .ssv-group .site-integration-head {
-    align-items: center;
+  /* The search and filter start the list, under a rule of their own: the consent switch above governs every service. */
+  .ssv-group .site-integration-tools {
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  /* Added and Available to add stand apart by space, a group of services by its heading: the rules are the rows'. */
+  .ssv-group .site-integration-region {
+    padding: 22px 0 8px;
+  }
+  /* Counted among what shows: a filter hides Added, or the first groups on offer, and leaves them in place. */
+  .ssv-group .site-integration-region:nth-child(1 of :not([hidden])) {
+    padding-top: 8px;
+  }
+  /* Available to add, under the services added: a rule closes what is in use before the catalogue starts. */
+  .ssv-group .site-integration-region:not(:nth-child(1 of :not([hidden]))) {
+    margin-top: 10px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
   }
   .ssv-group .site-integration-group {
     padding: 14px 0 8px;
-    border-top: 1px solid var(--border);
+  }
+  .ssv-group .site-integration-group.first {
+    padding-top: 4px;
   }
 
   /* The not-found page's picture closes its card, after every field it shows (the search box and links among them), under

@@ -111,6 +111,16 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       developer
     ] as unknown[]);
   const patches = () => page.evaluate<unknown[]>('window.patches');
+  /** Opens an added service's settings, folded under its summary until its Settings button opens them. */
+  const settingsOf = async (name: string) => {
+    const open = page.getByRole('button', { name: `Settings for ${name}`, exact: true });
+    if ((await open.getAttribute('aria-expanded')) !== 'true') await open.click();
+  };
+  /** Unfolds a service's More settings, the addresses most sites leave empty, in its settings or its Add form. */
+  const moreOf = async (name: string) => {
+    const more = page.getByRole('button', { name: new RegExp(`^More settings \\(.*\\) for ${name}$`) });
+    if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+  };
 
   it('adds Fathom only from its Add button, and Cancel or Escape adds nothing', async () => {
     await mount('integrations', site());
@@ -147,9 +157,14 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
 
   it('changes an added integration’s ID as it is left, and removes it with Remove', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
-    expect(await page.locator('#integration-fathom-summary').textContent()).toBe(
-      'Set up. Its code is on every page of the published website, never in the editor’s preview.'
-    );
+    // Its summary says it is set up, with what, and whether it sets cookies; where the code goes is said once, over the list.
+    expect(await page.locator('#integration-fathom-summary').textContent()).toBe('Set up, Site ID ABCDEFGH, No cookies');
+    expect(
+      await page
+        .getByText('Each one set up puts its code on every page of the published website. None runs in the editor’s preview.')
+        .count()
+    ).toBe(1);
+    await settingsOf('Fathom Analytics');
     const id = page.getByRole('textbox', { name: 'Site ID' });
     await id.fill('HGFEDCBA');
     await page.locator('#elsewhere').click();
@@ -167,30 +182,37 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'integrations',
       site({ integrations: { plausible: { site: 'riverside.example', host: 'http://stats.riverside.example' } } })
     );
-    expect(await page.locator('#integration-plausible-summary').textContent()).toBe(
-      'Added, but left out of the website until its custom domain is corrected.'
-    );
+    expect(await page.locator('#integration-plausible-summary').textContent()).toBe('Left out, Until its custom domain is corrected');
+    expect(await page.getByText('Added, but left out of the website until its custom domain is corrected.').count()).toBe(1);
+    // Nothing added is set up, so nothing is said to be on every page.
+    expect(await page.getByText(/Each one set up puts its code/).count()).toBe(0);
   });
 
   it('says an added service is set up, not counting, links to the service, and says what it needs set there (#3616)', async () => {
     await mount('integrations', site({ privacyConsent: true, integrations: { googleAnalytics: { measurementId: 'G-ABC123' } } }));
-    expect(await page.locator('#integration-googleAnalytics-summary').textContent()).toBe(
-      'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.'
-    );
+    expect(await page.locator('#integration-googleAnalytics-summary').textContent()).toBe('Set up, Measurement ID G-ABC123, Sets cookies');
+    expect(
+      await page
+        .getByText(
+          'Each one set up puts its code on every page of the published website, to run once a visitor accepts. None runs in the editor’s preview.'
+        )
+        .count()
+    ).toBe(1);
     expect(await page.getByText(/counts? visits/i).count()).toBe(0);
     expect(await page.getByText(/Page changes based on browser history events/).count()).toBe(1);
-    await page.getByRole('button', { name: 'Open Google Analytics' }).click();
-    await page.getByRole('button', { name: 'Where to find the measurement ID for Google Analytics' }).click();
+    await page.getByRole('button', { name: 'Open Google Analytics website' }).click();
+    await settingsOf('Google Analytics');
+    await page.getByRole('button', { name: 'Where to find the measurement ID on the Google Analytics website' }).click();
     expect(await page.evaluate('window.calls.filter((c) => c[0] === "app.openExternal")')).toEqual([
       ['app.openExternal', 'https://analytics.google.com/'],
       ['app.openExternal', 'https://support.google.com/analytics/answer/9539598']
     ]);
     // A service not added links to its own site too, for an author yet to sign up, by its name; where its setting is
     // found shows once it is being added, beside the setting.
-    await page.getByRole('button', { name: 'Open Fathom Analytics' }).click();
-    expect(await page.getByRole('button', { name: 'Where to find the site ID for Fathom Analytics' }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Open Fathom Analytics website' }).click();
+    expect(await page.getByRole('button', { name: 'Where to find the site ID on the Fathom Analytics website' }).count()).toBe(0);
     await page.getByRole('button', { name: 'Add Fathom Analytics' }).click();
-    await page.getByRole('button', { name: 'Where to find the site ID for Fathom Analytics' }).click();
+    await page.getByRole('button', { name: 'Where to find the site ID on the Fathom Analytics website' }).click();
     expect(await page.evaluate('window.calls.filter((c) => c[0] === "app.openExternal").slice(-2)')).toEqual([
       ['app.openExternal', 'https://app.usefathom.com/'],
       ['app.openExternal', 'https://usefathom.com/docs/script/embed']
@@ -216,6 +238,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.keyboard.press('Enter');
     expect(await patches()).toEqual([{ integrations: { clarity: { projectId: 'abcde12345' } } }]);
     await mount('integrations', site({ integrations: { clarity: { projectId: 'abcde12345' } } }));
+    await settingsOf('Microsoft Clarity');
     await page.getByRole('textbox', { name: 'Project ID' }).fill('not an id');
     await page.locator('#elsewhere').click();
     expect(await page.getByText('A Clarity project ID is a short code of letters and digits').count()).toBe(1);
@@ -240,6 +263,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     // The site's own domain is what it suggests.
     expect(await domain.getAttribute('placeholder')).toBe('riverside.example');
     await domain.fill('riverside.example');
+    // The custom domain, which most sites leave empty, waits under More settings.
+    expect(await page.getByRole('textbox', { name: 'Custom domain (optional)' }).isVisible()).toBe(false);
+    await moreOf('Plausible Analytics');
     await page.getByRole('textbox', { name: 'Custom domain (optional)' }).fill('http://stats.riverside.example');
     await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
     expect(await page.getByRole('alert').textContent()).toMatch(/^Enter the https:\/\/ address your own Plausible is served from/);
@@ -249,6 +275,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await patches()).toEqual([{ integrations: { plausible: { site: 'riverside.example' } } }]);
     // Added, each setting saves on its own as it is left.
     await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example' } } }));
+    await settingsOf('Plausible Analytics');
+    await moreOf('Plausible Analytics');
     await page.getByRole('textbox', { name: 'Custom domain (optional)' }).fill('stats.riverside.example');
     await page.locator('#elsewhere').click();
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { host: 'https://stats.riverside.example' } } });
@@ -282,6 +310,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     // Added: the choice saves alone as it is made, and the cookie warning follows it.
     await mount('integrations', site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud' } } }));
     expect(await page.getByText('It sets cookies').count()).toBe(0);
+    await settingsOf('Matomo');
     await cookies().getByRole('radio', { name: 'With cookies' }).click();
     expect((await patches()).at(-1)).toEqual({ integrations: { matomo: { cookies: 'on' } } });
     await mount('integrations', site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } } }));
@@ -297,6 +326,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'yes' } } })
     );
     expect(await page.getByText('Added, but left out of the website until its cookie use is corrected.').count()).toBe(1);
+    await settingsOf('Matomo');
     expect(await cookies().getByRole('radio', { checked: true }).count()).toBe(0);
     const described = await cookies().getAttribute('aria-describedby');
     expect(await page.locator(`[id="${described!.split(' ')[0]}"]`).textContent()).toBe('Choose Without cookies or With cookies.');
@@ -358,6 +388,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     // A typed plausible.io address clearing a custom domain is shown first too.
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
+    await moreOf('Plausible Analytics');
     await hostField().fill('https://stats.riverside.example');
     await siteField().fill(`https://plausible.io/js/${SCRIPT_ID}.js`);
     await siteField().press('Enter');
@@ -367,28 +398,33 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
 
   it('saves both settings from a script address pasted into an added Plausible', async () => {
     await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example' } } }));
+    await settingsOf('Plausible Analytics');
     await paste(siteField(), long);
     expect(await siteField().inputValue()).toBe(long);
     await page.locator('#elsewhere').click();
     expect(await patches()).toEqual([{ integrations: { plausible: { site: SCRIPT_ID, host: 'https://stats.riverside.example' } } }]);
     // The same ID from plausible.io clears the custom domain alone.
     await mount('integrations', site({ integrations: { plausible: { site: SCRIPT_ID, host: 'https://stats.riverside.example' } } }));
+    await settingsOf('Plausible Analytics');
     await paste(siteField(), `https://plausible.io/js/${SCRIPT_ID}.js`);
     await page.locator('#elsewhere').click();
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { site: SCRIPT_ID, host: '' } } });
     // A new ID from the same domain still sends both.
     await mount('integrations', site({ integrations: { plausible: { site: 'pa-OlD456abc', host: 'https://stats.riverside.example' } } }));
+    await settingsOf('Plausible Analytics');
     await paste(siteField(), long);
     await page.locator('#elsewhere').click();
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { site: SCRIPT_ID, host: 'https://stats.riverside.example' } } });
     // The same ID on another domain of the author's own moves it.
     await mount('integrations', site({ integrations: { plausible: { site: SCRIPT_ID, host: 'https://old.riverside.example' } } }));
+    await settingsOf('Plausible Analytics');
     await paste(siteField(), long);
     await page.locator('#elsewhere').click();
     expect(await patches()).toHaveLength(4);
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { site: SCRIPT_ID, host: 'https://stats.riverside.example' } } });
     // A script served without https is refused whole, saying why.
     await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example' } } }));
+    await settingsOf('Plausible Analytics');
     await paste(siteField(), `http://stats.riverside.example/js/${SCRIPT_ID}.js`);
     await page.locator('#elsewhere').click();
     expect(await page.getByRole('alert').textContent()).toMatch(/^Enter the https:\/\/ address your own Plausible is served from/);
@@ -417,28 +453,32 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect((await patches()).at(-1)).toEqual({ integrations: { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } });
     // Pasted into an added one, both are saved together in one change, the old label replaced.
     await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-987654321', label: 'Old_Label1' } } }));
+    await settingsOf('Google Ads');
     await paste(idField(), "'AW-555/Quote_Lead'");
     await page.locator('#elsewhere').click();
     expect(await patches()).toHaveLength(3);
     expect((await patches()).at(-1)).toEqual({ integrations: { googleAds: { conversionId: 'AW-555', label: 'Quote_Lead' } } });
     // A label in it that cannot be used is refused whole, saying why, and nothing is sent.
     await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-987654321', label: 'Old_Label1' } } }));
+    await settingsOf('Google Ads');
     await paste(idField(), `AW-555/${'a'.repeat(65)}`);
     await page.locator('#elsewhere').click();
     expect(await page.getByText('Conversion label is at most 64 characters.').count()).toBe(1);
     expect(await patches()).toHaveLength(3);
-    // Its status says it sets cookies for advertising, and whether forms are recorded.
-    expect(await page.locator('#integration-googleAds-summary').textContent()).toContain(
-      'Sets cookies for advertising, and records each form the website sends as the conversion.'
+    // Its summary says the refused text is not saved, what is, whether forms are sent as its conversion, and its cookies.
+    expect(await page.locator('#integration-googleAds-summary').textContent()).toBe(
+      'Not saved, Conversion ID AW-987654321, Form conversion Old_Label1, Cookies without consent'
     );
-    await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-987654321' } } }));
-    expect(await page.locator('#integration-googleAds-summary').textContent()).toContain(
-      'Sets cookies for advertising. Records no conversion until it has a conversion label.'
+    await mount('integrations', site({ privacyConsent: true, integrations: { googleAds: { conversionId: 'AW-987654321' } } }));
+    expect(await page.locator('#integration-googleAds-summary').textContent()).toBe(
+      'Set up, Conversion ID AW-987654321, Tag only, no form conversions, Advertising cookies'
     );
   });
 
   it('takes a proxied Plausible’s script and collector address, each saved alone, and says what a bad one needs (#3618)', async () => {
     await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example' } } }));
+    await settingsOf('Plausible Analytics');
+    await moreOf('Plausible Analytics');
     await page.getByRole('textbox', { name: 'Script address (optional)' }).fill(' /stats/js/script.js ');
     await page.locator('#elsewhere').click();
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { script: '/stats/js/script.js' } } });
@@ -461,9 +501,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.keyboard.press('Enter');
     expect(await patches()).toEqual([{ integrations: { simpleAnalytics: {} } }]);
     await mount('integrations', site({ integrations: { simpleAnalytics: { hostname: 'example.com' } } }));
-    expect(await page.locator('#integration-simpleAnalytics-summary').textContent()).toBe(
-      'Set up. Its code is on every page of the published website, never in the editor’s preview.'
-    );
+    expect(await page.locator('#integration-simpleAnalytics-summary').textContent()).toBe('Set up, Hostname example.com, No cookies');
+    await settingsOf('Simple Analytics');
     await page.getByRole('textbox', { name: 'Hostname (optional)' }).fill('');
     await page.locator('#elsewhere').click();
     expect((await patches()).at(-1)).toEqual({ integrations: { simpleAnalytics: { hostname: '' } } });
@@ -492,18 +531,22 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await patches()).toEqual([
       { integrations: { posthog: { apiKey: KEY, region: 'eu', storage: 'cookies', recordings: 'off', autocapture: 'off' } } }
     ]);
-    // Added: what it stores and records is said beside it, and with cookies and no consent, what that needs.
+    // Added: where it sends and what it records is said in its summary, and with cookies and no consent, what that needs.
     await mount('integrations', site({ integrations: { posthog: { apiKey: KEY, storage: 'cookies' } } }));
-    expect(await page.getByText('Sets cookies, and records no sessions.').count()).toBe(1);
+    expect(await page.locator('#integration-posthog-summary').textContent()).toBe('Set up, PostHog Cloud US, Cookies without consent');
     expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
+    await settingsOf('PostHog');
     await page.getByRole('radiogroup', { name: 'Session recordings' }).getByRole('radio', { name: 'On' }).click();
     expect((await patches()).at(-1)).toEqual({ integrations: { posthog: { recordings: 'on' } } });
-    await mount('integrations', site({ integrations: { posthog: { apiKey: KEY } } }));
-    expect(await page.getByText('Sets no cookies, and records no sessions.').count()).toBe(1);
+    await mount('integrations', site({ integrations: { posthog: { apiKey: KEY, recordings: 'on' } } }));
+    expect(await page.locator('#integration-posthog-summary').textContent()).toBe(
+      'Set up, PostHog Cloud US, Session recordings, No cookies'
+    );
     expect(await page.getByText('It sets cookies').count()).toBe(0);
     // A choice a hand edit left that it does not have shows none chosen, with what to choose; choosing one saves it.
     await mount('integrations', site({ integrations: { posthog: { apiKey: KEY, storage: 'disk' } } }));
     expect(await page.getByText('Added, but left out of the website until its storage is corrected.').count()).toBe(1);
+    await settingsOf('PostHog');
     expect(await page.getByRole('radiogroup', { name: 'Storage' }).getByRole('radio', { checked: true }).count()).toBe(0);
     // Why, said for the group as well as beside it.
     const described = await page.getByRole('radiogroup', { name: 'Storage' }).getAttribute('aria-describedby');
@@ -513,6 +556,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     // Choosing what is already in effect, the default while none is saved, sends nothing.
     await mount('integrations', site({ integrations: { posthog: { apiKey: KEY } } }));
     const before = (await patches()).length;
+    await settingsOf('PostHog');
     await page.getByRole('radiogroup', { name: 'Autocapture' }).getByRole('radio', { name: 'Off' }).focus();
     await page.keyboard.press('Home');
     expect(await patches()).toHaveLength(before);
@@ -524,9 +568,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     // Microsoft Clarity says what it records, before it is added and once it is (#3610).
     expect(await page.getByText('Heatmaps and recordings of visitors’ sessions. Sets cookies.').count()).toBe(1);
     await mount('integrations', site({ integrations: { clarity: { projectId: 'abcde12345' } } }));
-    expect(await page.locator('#integration-clarity-summary').textContent()).toBe(
-      'Set up. Its code is on every page of the published website, never in the editor’s preview. It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'
-    );
+    expect(await page.locator('#integration-clarity-summary').textContent()).toBe('Set up, Project ID abcde12345, Cookies without consent');
+    expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
+    await settingsOf('Microsoft Clarity');
     expect(await page.getByRole('textbox', { name: 'Project ID' }).inputValue()).toBe('abcde12345');
     await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     await page.getByRole('switch', { name: 'Ask visitors for consent' }).click();
@@ -553,7 +597,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   /** The services shown, by name, in the order they are listed: each name is its row's link to the service's site. */
   const listed = () =>
     page.locator('.site-integration:visible .site-integration-name > .site-integration-service > span[id]').allTextContents();
-  const headings = () => page.locator('.site-integration-group:visible h4').allTextContents();
+  const headings = () => page.locator('.site-integration-group:visible h5').allTextContents();
+  /** Added and Available to add, with how many of each show. */
+  const regions = () => page.locator('.site-integration-region:visible h4').allTextContents();
   const searchBox = () => page.getByRole('searchbox', { name: 'Search integrations' });
   const ALL = [
     'Cloudflare Web Analytics',
@@ -592,7 +638,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'PostHog',
       'Google Ads'
     ]);
-    expect(await headings()).toEqual(['Added', 'Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 11']);
+    expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
   it('searches names and other terms, filters by category, combines the two and says when nothing matches', async () => {
@@ -613,6 +660,8 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('radio', { name: 'Advertising' }).click();
     expect(await listed()).toEqual(['Google Analytics', 'Google Ads']);
     expect(await headings()).toEqual(['Advertising and Google']);
+    // Nothing added, so only what is on offer is counted: what matches of all there is.
+    expect(await regions()).toEqual(['Available to add 2 of 13']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();
@@ -647,6 +696,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
 
   it('keeps a service being added, and one with refused text, in view with what was typed', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
+    await settingsOf('Fathom Analytics');
     await page.getByRole('textbox', { name: 'Site ID' }).fill('no!');
     // Left first: its reason appearing moves the rows under it.
     await page.locator('#elsewhere').click();
@@ -685,6 +735,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
 
   it('never hides a row as focus leaves it, until the search or filter changes, and keeps focus on Cancel', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
+    await settingsOf('Fathom Analytics');
     const id = page.getByRole('textbox', { name: 'Site ID' });
     await id.fill('no!');
     await page.locator('#elsewhere').click();
@@ -704,6 +755,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
 
   it('keeps a row held by unsaved text in view when its save lands', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
+    await settingsOf('Fathom Analytics');
     await page.getByRole('textbox', { name: 'Site ID' }).fill('HGFEDCBA');
     await page.locator('#elsewhere').click();
     await searchBox().fill('umami');
@@ -727,12 +779,43 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     const update = (s: unknown) => page.evaluate((next) => (globalThis as unknown as { update(s: unknown): void }).update(next), s);
     await update(site({ integrations: { umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' } } }));
     expect((await listed())[0]).toBe('Umami');
-    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('integration-umami-websiteId');
+    // Added, it lands as its summary, with focus on its Settings.
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-controls")')).toBe('integration-umami-settings');
+    expect(await page.getByRole('textbox', { name: 'Website ID' }).isVisible()).toBe(false);
+    await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Remove Umami' }).focus();
     await page.keyboard.press('Enter');
     await update(site());
     expect(await listed()).toEqual(['Umami', 'Google Analytics', 'Google Ads']);
     await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Umami');
+  });
+
+  it('takes focus with a service added some other way while its Add form has it, as by Undo', async () => {
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Umami' }).click();
+    await page.getByRole('textbox', { name: 'Website ID' }).fill('94db1cb1');
+    await page.evaluate(
+      (next) => (globalThis as unknown as { update(s: unknown): void }).update(next),
+      site({ integrations: { umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' } } })
+    );
+    // Its form has nothing left to add: it goes, and focus goes to the row's Settings rather than the page.
+    expect(await page.getByRole('button', { name: 'Cancel adding Umami' }).count()).toBe(0);
+    await expect.poll(() => page.evaluate('document.activeElement?.getAttribute("aria-controls")')).toBe('integration-umami-settings');
+  });
+
+  it('holds a service with refused text open behind Review error, which goes to the refused setting', async () => {
+    await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-123456789', label: 'Quote' } } }));
+    await settingsOf('Google Ads');
+    await page.getByRole('textbox', { name: 'Conversion label (optional)' }).fill('not a label!');
+    await page.locator('#elsewhere').click();
+    // Nothing to fold while it is refused: Settings gives way to the way back to it.
+    expect(await page.getByRole('button', { name: 'Settings for Google Ads', exact: true }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Review error in Google Ads' }).click();
+    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('integration-googleAds-label');
+    await page.getByRole('textbox', { name: 'Conversion label (optional)' }).fill('Quote_2');
+    await page.locator('#elsewhere').click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { googleAds: { label: 'Quote_2' } } });
+    expect(await page.getByRole('button', { name: 'Settings for Google Ads', exact: true }).getAttribute('aria-expanded')).toBe('true');
   });
 
   it('sends head code and CSS as typed once they pass their checks, and keeps refused code unsent in its field', async () => {
