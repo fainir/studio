@@ -1,0 +1,439 @@
+/**
+ * A post already in the project beside the source's version of it (#5708): what updating it would change, and the
+ * paragraphs that differ, for the import's review to show before the author chooses to update it or keep it.
+ *
+ * The project keeps no copy of what an earlier import brought, so this only ever says that the two differ, never
+ * which of them changed: an edit made here and a change made at the source look the same.
+ */
+import type { PostImportComparison, PostImportDifference } from '@shared/api';
+import type { AssetRecord, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
+import {
+  cleanBlocks,
+  cleanSpans,
+  isImageBlock,
+  isListBlock,
+  isRuleBlock,
+  isTableBlock,
+  isTextBlock,
+  richTextToPlain,
+  spanRuns,
+  withListStarts
+} from '@shared/richtext';
+import { findEntry } from '@shared/collections';
+import { clipAtWord } from '@shared/clip-text';
+import type { SourceMedia } from './source';
+import type { PlannedPost, PostImportPlan } from './plan';
+
+/** What a comparison reads besides the two posts: the source's pictures and files, the library, and term names. */
+export interface CompareContext {
+  media: (key: string) => SourceMedia | undefined;
+  assets: Readonly<Record<string, AssetRecord>>;
+  termLabel: (taxonomy: 'categories' | 'tags', id: string) => string;
+}
+
+/**
+ * How much of a post's differing text a comparison carries: `chars` on each side in all, each paragraph at most
+ * `paragraph` characters. The review's own carries a few pages of each post that differs; the rest is asked for.
+ */
+export interface CompareLimit {
+  chars: number;
+  paragraph: number;
+}
+export const REVIEW_COMPARE_LIMIT: CompareLimit = { chars: 12_000, paragraph: 2_000 };
+/** Once a review has carried this many characters of comparisons, each post after carries only its first lines. */
+export const REVIEW_COMPARE_BUDGET = 1_000_000;
+export const BRIEF_COMPARE_LIMIT: CompareLimit = { chars: 600, paragraph: 300 };
+export const WHOLE_COMPARE_LIMIT: CompareLimit = { chars: Number.POSITIVE_INFINITY, paragraph: Number.POSITIVE_INFINITY };
+
+/** How many characters a comparison carries, for the review's budget. */
+export const comparisonSize = (c: PostImportComparison) =>
+  c.fields.reduce((n, f) => n + f.label.length + f.here.length + f.incoming.length, 0) +
+  c.runs.reduce((n, r) => n + [...r.here, ...r.incoming].reduce((m, t) => m + t.length, 0), 0);
+
+/** The order differences are named in, as the review lists them. */
+const ORDER: readonly PostImportDifference[] = [
+  'title',
+  'text',
+  'excerpt',
+  'date',
+  'status',
+  'categories',
+  'tags',
+  'pictures',
+  'byline',
+  'fields',
+  'search',
+  'addresses'
+];
+
+/**
+ * A stamp says how big the file was when the review found it: a file's (`dev:ino:size:mtime`, files.ts) or a member's
+ * of a ZIP file or a backup (`offset:size:crc`, pictures.ts). Undefined for any other.
+ */
+export function stampedSize(stamp: string | undefined): number | undefined {
+  const parts = stamp?.split(':') ?? [];
+  const at = parts.length === 4 ? parts[2] : parts.length === 3 ? parts[1] : undefined;
+  return at !== undefined && /^\d{1,15}$/.test(at) ? Number(at) : undefined;
+}
+
+const fileName = (path: string) => (path.split(/[\\/]/).pop() ?? '').slice(0, 255).toLowerCase();
+/** An SVG drawing is rebuilt on the way in, and a HEIC photo or a TIFF image converted: the library's copy is never the source's size. */
+const reshaped = (name: string) => /\.(svg|heic|heif|tiff?)$/i.test(name);
+
+/**
+ * Which picture or file each side names, so the same one reads as the same whatever key or ID it has: its file's name,
+ * as the library keeps the name it was added under (AssetRecord.originalName), and its size where the library stores
+ * it as it is, so a picture replaced in Assets under the same name still differs. A library file with no such name
+ * (one chosen by hand) is never the same as the source's.
+ */
+function pictures(ctx: CompareContext, sized: boolean) {
+  return {
+    incoming: (key: string): string | null => {
+      const m = ctx.media(key);
+      if (!m?.path) return null;
+      const name = fileName(m.path);
+      const size = sized && !reshaped(name) ? stampedSize(m.stamp) : undefined;
+      return size === undefined ? name : `${name}\n${size}`;
+    },
+    here: (id: string): string => {
+      const a = Object.hasOwn(ctx.assets, id) ? ctx.assets[id] : undefined;
+      if (!a?.originalName) return `\0${id}`;
+      const name = fileName(a.originalName);
+      return sized && !reshaped(name) ? `${name}\n${a.bytes}` : name;
+    }
+  };
+}
+
+/** A link's options as a key, in one order, leaving out `omit` and those that say nothing (absent or off). */
+const optionsKey = (l: LinkValue, omit: readonly string[] = []) => {
+  const o = l as unknown as Record<string, unknown>;
+  return JSON.stringify(
+    Object.keys(o)
+      .filter((k) => !omit.includes(k) && o[k] !== undefined && o[k] !== false)
+      .sort()
+      .map((k) => [k, o[k]])
+  );
+};
+
+/**
+ * A link to a file as each side has it (see pictures), as a key, or the link a file the update can't bring leaves in its
+ * place. The update writes a file's link as the file alone (planOperations), so any option the project's has, a new
+ * tab or click counting, is one it would take away.
+ */
+type FileLink = (l: LinkValue) => LinkValue | string;
+
+/** A link as a key, with its options in one order: a link to a file by which file it is. */
+function linkKey(l: LinkValue | undefined, file: FileLink): string {
+  if (!l) return '';
+  if (l.type === 'document') {
+    const to = file(l);
+    if (typeof to === 'string') return to;
+    l = to;
+  }
+  return optionsKey(l);
+}
+
+/** A run of words as a key: what HTML collapses collapsed, neighbours of the same kind merged, each with its marks and link. */
+function runKey(spans: RichSpan[], file: FileLink, exact = false): string {
+  const runs = exact ? spans : cleanSpans(spans);
+  const out = runs.map((s) => `${s.strong ? 'b' : ''}${s.em ? 'i' : ''}${s.code ? 'c' : ''}\u0002${linkKey(s.link, file)}\u0002${s.text}`);
+  return exact ? out.join('\u0001') : out.join('\u0001').trim();
+}
+
+/** A block as a key two equal blocks share, or null for a picture the update leaves out (one not found). */
+function blockKey(b: RichBlock, picture: (id: string) => string | null, file: FileLink): string | null {
+  if (isImageBlock(b)) {
+    const id = picture(b.assetId);
+    return id === null ? null : `image\n${id}\n${b.alt}\n${b.caption ?? ''}\n${b.decorative ? 1 : 0}`;
+  }
+  if (isListBlock(b)) return `${b.type}\n${b.depth ?? 0}\n${b.start ?? ''}\n${b.items.map((i) => runKey(i, file)).join('\u0003')}`;
+  if (isTableBlock(b)) return `table\n${b.head ? 1 : 0}\n${b.rows.map((r) => r.map((c) => runKey(c, file)).join('\u0004')).join('\u0003')}`;
+  if (isTextBlock(b)) return `${b.type}\n${b.lang ?? ''}\n${runKey(b.spans, file, b.type === 'pre')}`;
+  return isRuleBlock(b) ? 'hr' : JSON.stringify(b);
+}
+
+/** A block as the review shows it, and whether it was cut short: its words, a picture by its file and its words. */
+function blockShown(b: RichBlock, pictureName: (id: string) => string, max: number): { text: string; cut: boolean } {
+  const said = isImageBlock(b) ? b.caption || (b.decorative ? '' : b.alt) : '';
+  const words = isImageBlock(b)
+    ? said
+      ? `Picture: ${said} (${pictureName(b.assetId)})`
+      : `Picture: ${pictureName(b.assetId)}`
+    : isRuleBlock(b)
+      ? 'A dividing line'
+      : richTextToPlain([b]);
+  return words.length <= max ? { text: words, cut: false } : { text: clipAtWord(words, max).text, cut: true };
+}
+
+/**
+ * The runs where `a` and `b` differ, each as [start, end) in `a` and in `b`: what they begin and end with alike is set
+ * aside, and what is left matched paragraph by paragraph (their longest common run) while that is a small enough
+ * table; past that, all of what is left is one run.
+ */
+export function differingRuns(a: readonly string[], b: readonly string[]): Array<[number, number, number, number]> {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const n = endA - start;
+  const m = endB - start;
+  if (!n && !m) return [];
+  if (!n || !m || n * m > 40_000) return [[start, endA, start, endB]];
+  // The longest common run of what is left, from its end: lcs[i][j] for a[start+i..] and b[start+j..].
+  const w = m + 1;
+  const lcs = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      lcs[i * w + j] = a[start + i] === b[start + j] ? lcs[(i + 1) * w + j + 1] + 1 : Math.max(lcs[(i + 1) * w + j], lcs[i * w + j + 1]);
+  const out: Array<[number, number, number, number]> = [];
+  let i = 0;
+  let j = 0;
+  let open: [number, number] | null = null;
+  const close = () => {
+    if (open) out.push([start + open[0], start + i, start + open[1], start + j]);
+    open = null;
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && a[start + i] === b[start + j]) {
+      close();
+      i++;
+      j++;
+    } else {
+      open ??= [i, j];
+      if (j >= m || (i < n && lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) i++;
+      else j++;
+    }
+  }
+  close();
+  return out;
+}
+
+/** The same terms in the same order: the order is what the post's page lists them in. */
+const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
+  JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
+
+/**
+ * What updating entry `was` with planned post `p` would change of it, and the two side by side within `limit`, as
+ * planOperations updates an entry: the title, text, excerpt, dates the source gives, whether it is published, its
+ * categories and tags, featured and sharing pictures, byline (unless the post keeps its own), the custom fields it
+ * brings, and the search settings the source gives. The old addresses updating keeps working are the review's to add.
+ */
+export function comparePost(
+  was: EntryDoc,
+  p: PlannedPost,
+  ctx: CompareContext,
+  limit: CompareLimit = REVIEW_COMPARE_LIMIT
+): { differs: PostImportDifference[]; compare?: PostImportComparison } {
+  const differs = new Set<PostImportDifference>();
+  const fields: PostImportComparison['fields'] = [];
+  // Whether anything shown was cut short, so the rest is offered.
+  let cut = false;
+  const clip = (text: string) => {
+    if (text.length <= limit.paragraph) return text;
+    cut = true;
+    return clipAtWord(text, limit.paragraph).text;
+  };
+  const field = (kind: PostImportDifference, label: string, here: string, incoming: string) => {
+    differs.add(kind);
+    fields.push({ label, here: clip(here), incoming: clip(incoming) });
+  };
+  // Sizes only where the source's stamps all say them, so one side never weighs what the other can't.
+  const keys = [
+    ...p.body.flatMap((b) => (isImageBlock(b) ? [b.assetId] : [])),
+    ...(p.featured ? [p.featured] : []),
+    ...(p.socialImage ? [p.socialImage] : [])
+  ];
+  const sized = keys.every((k) => {
+    const m = ctx.media(k);
+    return !m?.path || reshaped(fileName(m.path)) || stampedSize(m.stamp) !== undefined;
+  });
+  const pic = pictures(ctx, sized);
+  const shownName = (id: string, side: 'here' | 'incoming') => {
+    if (side === 'incoming') return ctx.media(id)?.path?.split(/[\\/]/).pop() ?? id;
+    const a = Object.hasOwn(ctx.assets, id) ? ctx.assets[id] : undefined;
+    return a?.originalName ?? a?.name ?? id;
+  };
+  if (p.title !== was.title) field('title', 'Title', was.title, p.title);
+  // The text, as planOperations writes it: a picture not found is left out, and a file link not brought goes where it
+  // went before, keeping only its new tab.
+  const fileHere: FileLink = (l) => `document\n${pic.here(l.target)}\n${optionsKey(l, ['type', 'target'])}`;
+  const fileIncoming: FileLink = (l) => {
+    const named = pic.incoming(l.target);
+    if (named !== null) return `document\n${named}\n[]`;
+    const old = ctx.media(l.target)?.fallback;
+    return old ? { type: 'url', target: old, ...(l.newTab ? { newTab: true } : {}) } : { type: 'none', target: '' };
+  };
+  const canon = (blocks: RichText) => cleanBlocks(withListStarts(blocks));
+  const side = (blocks: RichText, picture: (id: string) => string | null, file: FileLink) =>
+    canon(blocks).flatMap((b) => {
+      const k = blockKey(b, picture, file);
+      return k === null ? [] : [{ b, k }];
+    });
+  const here = side(was.body ?? [], pic.here, fileHere);
+  const incoming = side(p.body, pic.incoming, fileIncoming);
+  const runs: PostImportComparison['runs'] = [];
+  let more = 0;
+  let room = { here: limit.chars, incoming: limit.chars };
+  for (const [a0, a1, b0, b1] of differingRuns(
+    here.map((x) => x.k),
+    incoming.map((x) => x.k)
+  )) {
+    const changed = [...here.slice(a0, a1), ...incoming.slice(b0, b1)];
+    differs.add(changed.some((x) => !isImageBlock(x.b)) ? 'text' : 'pictures');
+    const take = (blocks: Array<{ b: RichBlock }>, which: 'here' | 'incoming') => {
+      const out: string[] = [];
+      for (const { b } of blocks) {
+        if (room[which] <= 0) {
+          more++;
+          continue;
+        }
+        const shown = blockShown(b, (id) => shownName(id, which), Math.min(limit.paragraph, room[which]));
+        if (shown.cut) cut = true;
+        room = { ...room, [which]: room[which] - shown.text.length };
+        out.push(shown.text);
+      }
+      return out;
+    };
+    const h = take(here.slice(a0, a1), 'here');
+    const n = take(incoming.slice(b0, b1), 'incoming');
+    if (!h.length && !n.length) continue;
+    const words = (blocks: Array<{ b: RichBlock }>) =>
+      richTextToPlain(blocks.map((x) => x.b))
+        .replace(/\s+/g, ' ')
+        .trim();
+    // The same words, and no picture among them: only formatting or links differ.
+    const same =
+      !changed.some((x) => isImageBlock(x.b)) && a1 - a0 === b1 - b0 && words(here.slice(a0, a1)) === words(incoming.slice(b0, b1));
+    runs.push({ here: h, incoming: n, ...(same ? { same: true as const } : {}) });
+  }
+  if ((p.excerpt ?? '') !== (was.excerpt ?? '')) field('excerpt', 'Excerpt', was.excerpt ?? '', p.excerpt ?? '');
+  // A date the source gives, and the day it says it was last revised.
+  if (!p.dateAssigned && p.date !== was.publishedAt) field('date', 'Date', was.publishedAt, p.date);
+  if (p.updatedAt && p.updatedAt !== was.updatedAt) field('date', 'Last updated', was.updatedAt ?? '', p.updatedAt);
+  if (p.draft !== was.draft) differs.add('status');
+  for (const [tax, label] of [
+    ['categories', 'Categories'],
+    ['tags', 'Tags']
+  ] as const) {
+    const to = p.terms[tax];
+    if (to === undefined || sameList(to, was.terms?.[tax])) continue;
+    const named = (ids: readonly string[]) => ids.map((id) => ctx.termLabel(tax, id)).join(', ');
+    field(tax, label, named(was.terms?.[tax] ?? []), named(to));
+  }
+  // The featured picture the source brings, with its description; none takes the entry's away, unless it was not found.
+  if (p.featured) {
+    if (pic.incoming(p.featured) !== (was.featuredImage ? pic.here(was.featuredImage) : null))
+      field(
+        'pictures',
+        'Featured picture',
+        was.featuredImage ? shownName(was.featuredImage, 'here') : '',
+        shownName(p.featured, 'incoming')
+      );
+    else if ((p.featuredAlt ?? '') !== (was.featuredImageAlt ?? ''))
+      field('pictures', 'Featured picture’s description', was.featuredImageAlt ?? '', p.featuredAlt ?? '');
+  } else if (!p.keepFeatured && was.featuredImage) field('pictures', 'Featured picture', shownName(was.featuredImage, 'here'), '');
+  if (p.socialImage && pic.incoming(p.socialImage) !== (was.seo?.socialImage ? pic.here(was.seo.socialImage) : null))
+    differs.add('pictures');
+  if (!p.existing?.keepCredits && JSON.stringify(p.credits ?? []) !== JSON.stringify(was.authors ?? [])) differs.add('byline');
+  for (const [k, v] of Object.entries(p.values ?? {})) if (JSON.stringify(v) !== JSON.stringify(was.values?.[k])) differs.add('fields');
+  // The search settings the source gives, as seoFields puts them over the entry's own.
+  const seo = p.seo;
+  if (
+    seo &&
+    ((seo.title !== undefined && (seo.title || undefined) !== was.seo?.title) ||
+      (!!seo.description && seo.description !== was.seo?.description) ||
+      (seo.canonical !== undefined && (seo.canonical || undefined) !== was.seo?.canonical) ||
+      (seo.noindex !== undefined && !!seo.noindex !== !!was.seo?.noindex))
+  )
+    differs.add('search');
+  const out = ORDER.filter((d) => differs.has(d));
+  return {
+    differs: out,
+    ...(fields.length || runs.length || more
+      ? { compare: { fields, runs, ...(more ? { more } : {}), ...(cut ? { cut: true as const } : {}) } }
+      : {})
+  };
+}
+
+/** The old addresses a post already here keeps working once it is updated, which the review counts among what differs. */
+export const addressDifference = (p: PlannedPost): PostImportDifference[] =>
+  p.existing && !p.existing.unread && (!!p.redirectFrom || !!p.addressRedirects?.length) ? ['addresses'] : [];
+
+/** The archives here a post's text links to, as archiveLife names them: a term's, or an author's (#4339). */
+const linkedArchives = (p: PlannedPost): string[] =>
+  p.body.flatMap((b) =>
+    spanRuns(b).flatMap((run) =>
+      run.flatMap((sp) => {
+        const l = sp.link;
+        if (l?.type !== 'collection') return [];
+        return l.term ? [`${l.term.taxonomy}\n${l.term.id}`] : l.authorId ? [`@author\n${l.authorId}`] : [];
+      })
+    )
+  );
+
+/**
+ * The posts already here whose text, as read, links to an archive here that is there or not by which posts already here
+ * are kept (#5708): the only ones any choice of posts to keep writes otherwise than updating them all. An archive a new
+ * post or an entry no update touches has there, or that one post's update has there however it goes, is there whatever
+ * is kept; one nothing would have there never is.
+ */
+export function choiceDependent(plan: PostImportPlan): Set<string> {
+  const updatable = new Set(plan.posts.flatMap((p) => (p.existing && !p.existing.unread ? [p.entryId] : [])));
+  // Each archive decided once, however many posts link to it.
+  const decided = new Map<string, boolean>();
+  const depends = (key: string) => {
+    const known = decided.get(key);
+    if (known !== undefined) return known;
+    const life = plan.archiveLife?.[key];
+    const filed = life?.filed ?? [];
+    const updating = new Set(life?.updating ?? []);
+    const answer =
+      !!life && !life.fresh && !filed.some((id) => !updatable.has(id) || updating.has(id)) && (filed.length > 0 || updating.size > 0);
+    decided.set(key, answer);
+    return answer;
+  };
+  return new Set(plan.posts.flatMap((p) => (p.existing && !p.existing.unread && linkedArchives(p).some(depends) ? [p.entryId] : [])));
+}
+
+/**
+ * The posts already here that `chosen` (the review's plan with some kept as they are, selectPlan) writes otherwise than
+ * `updateAll` (selectPlan's choice to update them all) does (#5708), each with what updating it changes under this
+ * choice: keeping a post can leave an archive here with no published post, so another post's link to it goes to the
+ * collection's index instead. Only the posts of `only` are looked at (choiceDependent's, as the caller has them), and
+ * only those whose text the choice writes otherwise are compared again, with the review's pictures (`reviewed`) and
+ * the project as it is.
+ */
+export function compareChosen(
+  chosen: PostImportPlan,
+  updateAll: PostImportPlan,
+  reviewed: PostImportPlan,
+  state: ProjectState,
+  only: ReadonlySet<string>
+): Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }> {
+  const media = new Map(reviewed.media.map((m) => [m.key, m]));
+  const ctx: CompareContext = {
+    media: (k) => media.get(k),
+    assets: state.assets.assets,
+    termLabel: (tax, id) => reviewed.termLabels[tax]?.[id] ?? id
+  };
+  const read = new Map(reviewed.posts.map((p) => [p.entryId, p]));
+  const all = new Map(updateAll.posts.map((p) => [p.entryId, p]));
+  const out: Array<{ key: string; differs: PostImportDifference[]; compare?: PostImportComparison }> = [];
+  let carried = 0;
+  for (const p of chosen.posts) {
+    const was = read.get(p.entryId);
+    if (!only.has(p.entryId) || !p.existing || p.existing.unread || !was) continue;
+    // Written the same as when they are all updated: the review says what that changes already.
+    if (p.body === all.get(p.entryId)?.body || JSON.stringify(p.body) === JSON.stringify(all.get(p.entryId)?.body)) continue;
+    const entry = findEntry(state, p.entryId)?.entry;
+    if (!entry) continue;
+    const next = comparePost(entry, p, ctx, carried < REVIEW_COMPARE_BUDGET ? REVIEW_COMPARE_LIMIT : BRIEF_COMPARE_LIMIT);
+    if (next.compare) carried += comparisonSize(next.compare);
+    out.push({ key: p.entryId, differs: [...next.differs, ...addressDifference(p)], ...(next.compare ? { compare: next.compare } : {}) });
+  }
+  return out;
+}

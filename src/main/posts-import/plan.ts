@@ -139,7 +139,15 @@ import { hasLocks } from '@engine/locks';
 import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import { clipAtWord } from '@shared/clip-text';
-import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
+import type { PostImportComparison, PostImportDifference, PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
+import {
+  BRIEF_COMPARE_LIMIT,
+  comparePost,
+  comparisonSize,
+  REVIEW_COMPARE_BUDGET,
+  REVIEW_COMPARE_LIMIT,
+  type CompareContext
+} from './compare';
 import { dtcgFontFamily, dtcgThemeTokens, mapImportTokens } from '@shared/dtcg';
 import { resolveFontStack } from '@catalogue/fonts';
 import type { PresetStyles } from '@shared/style-preset';
@@ -250,9 +258,16 @@ export interface PlannedPost {
    * its status at the source (#2276), a Markdown file's post stays a draft that is one. `unread`: its text could not
    * be read this time, so it is never put over the entry. `keepCredits`: its byline credits an author of the site's
    * directory or several names (#4327), which a source giving one name written out, or none, never replaces, or a byline
-   * the source gives that couldn't be credited as given (#4334).
+   * the source gives that couldn't be credited as given (#4334). `differs`: what updating it would change (#5708), with
+   * the two side by side (`compare`); absent when updating changes nothing of it (comparePost).
    */
-  existing?: { draft: boolean; unread?: true; keepCredits?: true };
+  existing?: {
+    draft: boolean;
+    unread?: true;
+    keepCredits?: true;
+    differs?: PostImportDifference[];
+    compare?: PostImportComparison;
+  };
   /** Its featured picture was not found: an update leaves the entry's own as it is. */
   keepFeatured?: true;
   /** The search settings a new entry is given, or that updating puts over the entry's own, within the project's limits. */
@@ -377,6 +392,17 @@ export interface PlannedAuthor {
 
 /** What importing does with the posts already in the project: leaves them as they are, or puts each one's source over it. */
 export type ExistingPosts = 'skip' | 'update';
+/** No post already here kept as it is while the rest are updated (see selectPlan). */
+const NOTHING_KEPT: ReadonlySet<string> = new Set();
+
+/**
+ * Of `keys`, the posts already here that `plan` offers to update (#5708), by their entries: those an import may keep
+ * as they are while it updates the rest. Any other is no choice this review offers, and is left out.
+ */
+export function keptPostsOf(plan: PostImportPlan, keys: readonly string[]): Set<string> {
+  const asked = new Set(keys);
+  return new Set(plan.posts.flatMap((p) => (p.existing && !p.existing.unread && asked.has(p.entryId) ? [p.entryId] : [])));
+}
 
 export interface PostImportPlan {
   source: {
@@ -501,9 +527,11 @@ export interface PostImportPlan {
    * The old WordPress site's feed (`/feed/` under its installation, #3660), kept working by sending it to the website's
    * (RSS_HREF), which the website does while it has its feed: `from` as the website's route, or with `lost` as the old
    * site spelled it, with why it can't be. Absent for a Markdown folder, an import that brings no post, and an address
-   * already sent to the feed. `skipped` is the route it is kept at when skipping the posts already here frees it.
+   * already sent to the feed. `skipped` is the route it is kept at when skipping the posts already here frees it, and
+   * `heldBy` the posts already here whose old addresses hold it once they are updated (#5708): keeping each of them as
+   * it is frees it too. Absent with `skipped` when a page already here holds it.
    */
-  feedRedirect?: { from: string; lost?: string; skipped?: string };
+  feedRedirect?: { from: string; lost?: string; skipped?: string; heldBy?: string[] };
   /** The old site's feed address as the website's route, when a redirect the project has sends it to the website's feed already (#5770). */
   feedKept?: string;
   /**
@@ -518,9 +546,10 @@ export interface PostImportPlan {
    * Each of those addresses (kept or lost) by its spelling in lowercase: the posts that bring its term, which importing
    * must bring for it to be kept (the old posts page's, #4102: any post or page), and whether its archive waits for a published post once the posts already here are
    * updated too (`pending` says so for skipping them). An author's (#4339) names the profile whose archive it goes to,
-   * which must be credited by a post the import brings for it to be kept.
+   * which must be credited by a post the import brings for it to be kept. `life`: its term's or author's key among
+   * `archiveLife`, which says whether it waits for any choice of the posts already here to update (#5708).
    */
-  archiveSources: Record<string, { keys: string[]; updatePending?: true; authorId?: string }>;
+  archiveSources: Record<string, { keys: string[]; updatePending?: true; authorId?: string; life?: string }>;
   /** The posts that bring each lost address's term, by its spelling in lowercase, kept apart from `archiveSources`: a
    *  lost address is the old site's spelling, a kept one the website's route, and the two can read alike. */
   archiveLostSources: Record<string, string[]>;
@@ -529,6 +558,13 @@ export interface PostImportPlan {
    * in, skipping the posts already here or updating them: a link to one that is not goes to the collection's index.
    */
   archiveTermsLive: { skip: string[]; update: string[] };
+  /**
+   * What has each term's or author's archive there once the import is in (#5708), by `<grouping>\n<term ID>` or
+   * `@author\n<profile ID>`, for every one the import asked about: whichever posts already here are updated, its
+   * archive is there when a new post published under it comes (`fresh`), when an entry published under it now is not
+   * updated (`filed`), or when a post already here whose update is published under it is (`updating`). See archiveLive.
+   */
+  archiveLife?: Record<string, ArchiveLife>;
   /** The folder the website is published in ("/reading", or "" at the host's root), which old addresses are read under. */
   mount: string;
   /**
@@ -545,6 +581,18 @@ export interface PostImportPlan {
   chooseTypes?: true;
   /** What stops only updating the posts already in the project. */
   updateProblems: string[];
+}
+
+/** What has a term's or author's archive there once the import is in (PostImportPlan.archiveLife, #5708). */
+export interface ArchiveLife {
+  fresh?: true;
+  filed?: string[];
+  updating?: string[];
+}
+
+/** Whether the archive `life` says of is there once the import is in, updating the posts already here `updated` names. */
+export function archiveLive(life: ArchiveLife, updated: (entryId: string) => boolean): boolean {
+  return !!life.fresh || !!life.filed?.some((id) => !updated(id)) || !!life.updating?.some(updated);
 }
 
 /** An archive address the import decided on (#5770, PostImportPlan.archiveSeen). */
@@ -1016,12 +1064,18 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
 
 /**
  * The part of `plan` that importing with `existing` brings: every new post, and with `update` the posts already in the
- * project too (but one whose text could not be read). Skipping them leaves out the pictures, categories, tags and
- * missing pictures only they would have brought. A plan with no post already here is returned as it is.
+ * project too (but one whose text could not be read, and those `keep` names by their entries, #5708, each left as it
+ * is as skipping leaves it). Leaving them out leaves out the pictures, categories, tags and missing pictures only they
+ * would have brought, and the old addresses only they would have kept. A plan with no post already here is returned as
+ * it is.
  */
-export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostImportPlan {
+export function selectPlan(plan: PostImportPlan, existing: ExistingPosts, keep: ReadonlySet<string> = NOTHING_KEPT): PostImportPlan {
   if (!plan.posts.some((p) => p.existing) && !plan.pages.some((p) => p.existing)) return plan;
-  const posts = plan.posts.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread));
+  const posts = plan.posts.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread && !keep.has(p.entryId)));
+  // The posts already here this choice updates: every archive is there or not as they leave it (archiveLive).
+  const updatedIds = new Set(posts.flatMap((p) => (p.existing ? [p.entryId] : [])));
+  const isUpdated = (entryId: string) => updatedIds.has(entryId);
+  const lifeOf = (key: string | undefined) => (key === undefined ? undefined : plan.archiveLife?.[key]);
   // The author profiles a post imported or updated is credited to (#4339): one only a post left as it is names is not made.
   const credited = new Set(
     posts.flatMap((p) => (p.existing?.keepCredits ? [] : (p.credits ?? []).filter(isProfileCredit).map((c) => c.authorId)))
@@ -1077,7 +1131,9 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   };
   const archiveRedirects = plan.archiveRedirects.flatMap((r) => {
     if (!brought(r.from)) return [];
-    const pending = existing === 'update' ? !!plan.archiveSources[lower(r.from)]?.updatePending : !!r.pending;
+    const source = plan.archiveSources[lower(r.from)];
+    const life = lifeOf(source?.life);
+    const pending = life ? !archiveLive(life, isUpdated) : existing === 'update' ? !!source?.updatePending : !!r.pending;
     return [{ from: r.from, to: r.to, ...(pending ? { pending: true as const } : {}) }];
   });
   const archiveRedirectsLost = plan.archiveRedirectsLost.filter((r) => (plan.archiveLostSources[lower(r.from)] ?? []).some(bringing));
@@ -1085,25 +1141,31 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   // The archive addresses the migration record names (#5770): those a post or page imported brings, as for the redirects.
   const archiveSeen = plan.archiveSeen
     ?.filter((a) => a.keys.some(bringing) && !(a.authorId && unmade.has(a.authorId)))
-    .map(({ pending: skipping, updatePending, ...a }) =>
-      (existing === 'update' ? updatePending : skipping) ? { ...a, pending: true as const } : a
-    );
+    .map(({ pending: skipping, updatePending, ...a }) => {
+      const life =
+        a.status !== 'matched'
+          ? undefined
+          : lifeOf(a.taxonomy ? `${a.taxonomy}\n${a.termId}` : a.authorId ? `@author\n${a.authorId}` : undefined);
+      const waits = life ? !archiveLive(life, isUpdated) : existing === 'update' ? updatePending : skipping;
+      return waits ? { ...a, pending: true as const } : a;
+    });
   // The old site's links of the posts imported, each saying where it is sent when it is one of those.
   const sent = new Map(archiveRedirects.map((r) => [lower(r.from), r]));
   const home = plan.source.kind === 'wordpress' && plan.source.siteKey ? homeOf(plan.source.siteKey) : null;
   // Updating a published post already here into a draft leaves its old addresses waiting until it is published again,
   // and publishing a draft already here sets them working (#2276).
-  const updated = existing === 'update' ? posts.filter((p) => p.existing) : [];
+  const updated = posts.filter((p) => p.existing);
   const drafted = new Set(updated.flatMap((p) => (p.draft && !p.existing!.draft ? [p.entryId] : [])));
   const published = new Set(updated.flatMap((p) => (!p.draft && p.existing!.draft ? [p.entryId] : [])));
   // A post already here keeps a new old address only when it is updated.
   const unkept = new Set(
-    existing === 'update'
-      ? []
-      : plan.posts.flatMap((p) =>
-          p.existing ? [...(p.redirectFrom ? [p.redirectFrom] : []), ...(p.addressRedirects ?? [])].map(lower) : []
-        )
+    plan.posts.flatMap((p) =>
+      p.existing && !isUpdated(p.entryId) ? [...(p.redirectFrom ? [p.redirectFrom] : []), ...(p.addressRedirects ?? [])].map(lower) : []
+    )
   );
+  // The old site's feed, when only posts already here would hold its address: free while none of them is updated.
+  const feed = plan.feedRedirect;
+  const feedFreed = !!feed?.skipped && (existing === 'skip' || (!!feed.heldBy && !feed.heldBy.some(isUpdated)));
   const postAddresses = Object.fromEntries(
     Object.entries(plan.postAddresses).flatMap(([at, a]) => {
       if (unkept.has(at)) return [];
@@ -1137,12 +1199,8 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     ...(archiveAsides ? { archiveAsides } : {}),
     ...(archiveSeen ? { archiveSeen } : {}),
     // The feed lists the posts: an import that brings none keeps no feed address for them.
-    feedRedirect: !posts.length
-      ? undefined
-      : existing === 'skip' && plan.feedRedirect?.skipped
-        ? { from: plan.feedRedirect.skipped }
-        : plan.feedRedirect,
-    ...termLinksFor(plan, posts, pages, existing),
+    feedRedirect: !posts.length ? undefined : feedFreed ? { from: feed!.skipped! } : feed,
+    ...termLinksFor(plan, posts, pages, existing, isUpdated),
     problems: existing === 'update' ? [...plan.problems, ...plan.updateProblems] : [...plan.problems],
     updateProblems: []
   };
@@ -1156,12 +1214,21 @@ function termLinksFor(
   plan: PostImportPlan,
   posts: PlannedPost[],
   pages: PlannedPage[],
-  existing: ExistingPosts
+  existing: ExistingPosts,
+  isUpdated: (entryId: string) => boolean
 ): { posts: PlannedPost[]; pages: PlannedPage[] } {
   // A term's by its grouping and ID; an author's archive (#4339) by its profile.
   const key = (l: LinkValue) => (l.term ? `${l.term.taxonomy}\n${l.term.id}` : `@author\n${l.authorId}`);
-  const live = new Set(existing === 'update' ? plan.archiveTermsLive.update : plan.archiveTermsLive.skip);
   const all = new Set([...plan.archiveTermsLive.skip, ...plan.archiveTermsLive.update]);
+  // As the posts already here this choice updates leave each archive (#5708).
+  const live = new Set(
+    [...all].filter((k) => {
+      const life = plan.archiveLife?.[k];
+      return life
+        ? archiveLive(life, isUpdated)
+        : (existing === 'update' ? plan.archiveTermsLive.update : plan.archiveTermsLive.skip).includes(k);
+    })
+  );
   if ([...all].every((k) => live.has(k))) return { posts, pages };
   const settle = (b: RichBlock) =>
     mapRuns(b, (run) =>
@@ -2479,6 +2546,7 @@ export function planPostImport(
   const archiveRedirectsLost: PostImportPlan['archiveRedirectsLost'] = [];
   const archiveAsides: NonNullable<PostImportPlan['archiveAsides']> = [];
   const archiveSources: PostImportPlan['archiveSources'] = {};
+  const archiveLife: PostImportPlan['archiveLife'] = {};
   const archiveLostSources: PostImportPlan['archiveLostSources'] = {};
   const archiveTermsLive: PostImportPlan['archiveTermsLive'] = { skip: [], update: [] };
   let feedRedirect: PostImportPlan['feedRedirect'];
@@ -2520,11 +2588,22 @@ export function planPostImport(
     const updated = new Set(posts.flatMap((p) => (p.existing && !p.existing.unread ? [p.entryId] : [])));
     const filed = existing ? publishedEntries(state, existing) : [];
     const listed = (p: PlannedPost, tax: TaxonomyId, id: string) => !p.draft && !!p.terms[tax]?.includes(id);
-    const liveSkipping = (tax: TaxonomyId, id: string) =>
-      posts.some((p) => !p.existing && listed(p, tax, id)) || filed.some((e) => hasTerm(e, tax, id));
-    const liveUpdating = (tax: TaxonomyId, id: string) =>
-      posts.some((p) => (!p.existing || !p.existing.unread) && listed(p, tax, id)) ||
-      filed.some((e) => !updated.has(e.id) && hasTerm(e, tax, id));
+    // What has it there, kept for each one asked about, so any choice of the posts already here to update can say (#5708).
+    const lifeOf = (key: string, fresh: boolean, filedBy: EntryDoc[], updating: PlannedPost[]): ArchiveLife =>
+      (archiveLife[key] ??= {
+        ...(fresh ? { fresh: true as const } : {}),
+        ...(filedBy.length ? { filed: filedBy.map((e) => e.id) } : {}),
+        ...(updating.length ? { updating: updating.map((p) => p.entryId) } : {})
+      });
+    const termLife = (tax: TaxonomyId, id: string) =>
+      lifeOf(
+        `${tax}\n${id}`,
+        posts.some((p) => !p.existing && listed(p, tax, id)),
+        filed.filter((e) => hasTerm(e, tax, id)),
+        posts.filter((p) => p.existing && !p.existing.unread && listed(p, tax, id))
+      );
+    const liveSkipping = (tax: TaxonomyId, id: string) => archiveLive(termLife(tax, id), () => false);
+    const liveUpdating = (tax: TaxonomyId, id: string) => archiveLive(termLife(tax, id), (e) => updated.has(e));
     // Whether the collection has an index page for an author's archive address to go to.
     const indexed = existing ? Object.hasOwn(collectionIndexRoutes(state), collectionId) : withPosts && archived && route !== '/';
     // Whether it has its authors' archives (#4333), where an author's old archive address goes once they have a profile.
@@ -2536,11 +2615,15 @@ export function planPostImport(
         ? entryAuthorIds(existing?.entries[p.entryId])
         : (p.credits ?? []).filter(isProfileCredit).map((c) => c.authorId);
     // Whether an author's archive is there once the import is in, as for a term's: a published post credits them.
-    const authorLiveSkipping = (id: string) =>
-      posts.some((p) => !p.existing && !p.draft && creditedTo(p).includes(id)) || filed.some((e) => entryAuthorIds(e).includes(id));
-    const authorLiveUpdating = (id: string) =>
-      posts.some((p) => (!p.existing || !p.existing.unread) && !p.draft && creditedTo(p).includes(id)) ||
-      filed.some((e) => !updated.has(e.id) && entryAuthorIds(e).includes(id));
+    const authorLife = (id: string) =>
+      lifeOf(
+        `@author\n${id}`,
+        posts.some((p) => !p.existing && !p.draft && creditedTo(p).includes(id)),
+        filed.filter((e) => entryAuthorIds(e).includes(id)),
+        posts.filter((p) => p.existing && !p.existing.unread && !p.draft && creditedTo(p).includes(id))
+      );
+    const authorLiveSkipping = (id: string) => archiveLive(authorLife(id), () => false);
+    const authorLiveUpdating = (id: string) => archiveLive(authorLife(id), (e) => updated.has(e));
     const profileSlug = new Map((plannedAuthors ?? []).map((a) => [a.authorId, a.slug]));
     // Every author whose archive the collection may make once the import is in: the directory's, and those it adds
     // whichever way the posts already here go (a new post credits them).
@@ -2698,6 +2781,7 @@ export function planPostImport(
       });
       archiveSources[k] = {
         keys: author ? crediting(term.keys, author) : term.keys,
+        ...(tax ? { life: `${tax}\n${term.id}` } : author ? { life: `@author\n${author}` } : {}),
         ...((tax ? !liveUpdating(tax, term.id) : author ? !authorLiveUpdating(author) : false) ? { updatePending: true as const } : {}),
         ...(author ? { authorId: author } : {})
       };
@@ -2892,12 +2976,21 @@ export function planPostImport(
                         : null));
       // An address a post or page already here now has goes to it only when it is updated: skipping, it is free.
       const here = !lost && !was && (aliases.has(k) || posts.some((p) => !!p.existing && claims(p)));
+      // The posts already here that hold it once updated (#5708): keeping each as it is frees it, as skipping them does.
+      const page = !!aliases.get(k)?.page;
+      const holders = [
+        ...new Set([
+          ...(aliases.get(k)?.post?.existing ? [aliases.get(k)!.post!.entryId] : []),
+          ...posts.filter((p) => !!p.existing && claims(p)).map((p) => p.entryId)
+        ])
+      ];
       if (lost) feedRedirect = { from: address, lost };
       else if (here)
         feedRedirect = {
           from: address,
           lost: 'it is the old address of a post or page already here, which updating it keeps',
-          skipped: from!
+          skipped: from!,
+          ...(page ? {} : { heldBy: holders })
         };
       else if (!was) feedRedirect = { from: from! };
       else feedKept = from!;
@@ -3010,6 +3103,7 @@ export function planPostImport(
     ...(feedKept ? { feedKept } : {}),
     ...(archiveSeen.length ? { archiveSeen } : {}),
     archiveSources,
+    archiveLife,
     archiveLostSources,
     archiveTermsLive,
     mount,
@@ -3018,6 +3112,31 @@ export function planPostImport(
     ...(chooseTypes ? { chooseTypes: true as const } : {}),
     updateProblems
   };
+  // What updating each post already here would change of it, beside the entry as it is now (#5708): its text as updating
+  // them all writes it, its links to the old site's archives sent on here. One whose text could not be read is never
+  // updated, so it is not compared. Past the review's budget, each carries only its first lines; the rest is asked for.
+  if (posts.some((p) => p.existing && !p.existing.unread)) {
+    const compareWith: CompareContext = {
+      media: (key) => media.get(key),
+      assets: state.assets.assets,
+      termLabel: (tax, id) => taxonomies[tax]?.terms[id]?.label ?? id
+    };
+    const written = new Map(selectPlan(plan, 'update').posts.map((p) => [p.entryId, p]));
+    let carried = 0;
+    for (const p of posts) {
+      const was = p.existing && !p.existing.unread ? already.get(p.key) : undefined;
+      const as = was ? written.get(p.entryId) : undefined;
+      if (!was || !as) continue;
+      const { differs, compare } = comparePost(
+        was,
+        as,
+        compareWith,
+        carried < REVIEW_COMPARE_BUDGET ? REVIEW_COMPARE_LIMIT : BRIEF_COMPARE_LIMIT
+      );
+      if (compare) carried += comparisonSize(compare);
+      if (differs.length) p.existing = { ...p.existing!, differs, ...(compare ? { compare } : {}) };
+    }
+  }
   if (opts.check !== false) checkPlan(state, plan);
   return plan;
 }

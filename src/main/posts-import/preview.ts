@@ -1,9 +1,10 @@
 /** A posts import's plan as the author reviews it (see PostImportPreview). */
-import type { PostImportDownloads, PostImportPreview } from '@shared/api';
+import type { PostImportDifference, PostImportDownloads, PostImportPreview } from '@shared/api';
 import { isConvertedPicture } from '@shared/picture-formats';
 import { isImageBlock } from '@shared/richtext';
 import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 import { pictureFile } from './source';
+import { addressDifference } from './compare';
 
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
 const pictures = (plan: PostImportPlan) => new Set(plan.media.filter((m) => !m.file).map(pictureFile)).size;
@@ -103,6 +104,37 @@ function pageAddresses(plan: PostImportPlan): PostImportPreview['pageAddresses']
 }
 
 /**
+ * What updating the posts already here brings, as `update` (selectPlan's choice to update them, with any kept as they
+ * are, #5708) has it: how many posts and pages it updates, and the pictures, terms, addresses and the rest of it.
+ */
+export function updateSummary(update: PostImportPlan): NonNullable<PostImportPreview['update']> {
+  return {
+    posts: update.posts.filter((p) => p.existing).length,
+    pages: update.pages.filter((p) => p.existing).length,
+    addresses: updatedAddresses(update.posts.filter((p) => p.existing)),
+    pictures: pictures(update),
+    ...(converted(update) ? { converted: converted(update) } : {}),
+    ...(files(update) ? { files: files(update) } : {}),
+    ...missing(update),
+    ...(downloads(update) ? { downloads: downloads(update) } : {}),
+    newTerms: newTerms(update),
+    oldSiteLinks: update.oldSiteLinks,
+    archiveRedirects: archiveRedirects(update),
+    ...authors(update),
+    problems: update.problems
+  };
+}
+
+/**
+ * What updating a post already here would change of it (#5708): what comparing it with the entry found, and the old
+ * addresses its source gives it now that updating keeps working.
+ */
+function differences(p: PostImportPlan['posts'][number]): PostImportDifference[] {
+  if (!p.existing || p.existing.unread) return [];
+  return [...(p.existing.differs ?? []), ...addressDifference(p)];
+}
+
+/**
  * The review of `plan`: every post, those already in the project marked, and the rest as importing with them skipped
  * (the default) brings it. With posts already here, `update` says what updating them instead brings.
  */
@@ -162,7 +194,9 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       ...(p.wantedSlug ? { wantedSlug: p.wantedSlug } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.addressRedirects ? { addressRedirects: p.addressRedirects } : {}),
-      ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}) } : {}),
+      ...(p.existing ? { existing: true, key: p.entryId, ...(p.existing.unread ? { unread: true } : {}) } : {}),
+      ...(differences(p).length ? { differs: differences(p) } : {}),
+      ...(p.existing?.compare && !p.existing.unread ? { compare: p.existing.compare } : {}),
       pictures:
         p.body.filter(isImageBlock).length +
         (p.featured ? 1 : 0) +
@@ -234,24 +268,6 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...authors(skip),
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
-    ...(update
-      ? {
-          update: {
-            posts: update.posts.filter((p) => p.existing).length,
-            pages: update.pages.filter((p) => p.existing).length,
-            addresses: updatedAddresses(update.posts.filter((p) => p.existing)),
-            pictures: pictures(update),
-            ...(converted(update) ? { converted: converted(update) } : {}),
-            ...(files(update) ? { files: files(update) } : {}),
-            ...missing(update),
-            ...(downloads(update) ? { downloads: downloads(update) } : {}),
-            newTerms: newTerms(update),
-            oldSiteLinks: update.oldSiteLinks,
-            archiveRedirects: archiveRedirects(update),
-            ...authors(update),
-            problems: update.problems
-          }
-        }
-      : {})
+    ...(update ? { update: updateSummary(update) } : {})
   };
 }

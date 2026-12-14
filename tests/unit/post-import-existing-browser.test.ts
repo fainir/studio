@@ -39,6 +39,8 @@ const BRIDGE = `
   const project = new Proxy({}, { get: (_, key) =>
     key === 'commitPostImport' ? async (...a) => (window.__calls.push(['commit', ...a]), window.__result ?? { ok: true, imported: 1, updated: a[3] === 'update' ? 2 : 0 })
     : key === 'cancelPostImport' ? async (...a) => void window.__calls.push(['cancel', ...a])
+    : key === 'reviewPostImportKeep' ? async (...a) => (window.__calls.push(['keep', ...a]), window.__keep ? window.__keep(a[2]) : { ok: false })
+    : key === 'comparePostImport' ? async (...a) => (window.__calls.push(['compare', ...a]), window.__compare ?? null)
     : key === 'refreshPostImport' ? async (...a) => (window.__calls.push(['refresh', ...a]), await window.__reading, window.__refresh)
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
@@ -144,8 +146,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(errors).toEqual([]);
   });
 
-  const open = async (p: PostImportPreview, ready = 'post-import-existing-count') => {
-    page = await (await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion: 'reduce' })).newPage();
+  const open = async (p: PostImportPreview, ready = 'post-import-existing-count', viewport = { width: 1200, height: 800 }) => {
+    page = await (await browser.newContext({ viewport, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const data = JSON.stringify(p).replace(/</g, '\\u003c');
@@ -311,7 +313,13 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   it('shows what updating changes on the posts already here, and counts those it leaves as they are', async () => {
     const p = preview([
       post('Autumn'),
-      post('Winter', { existing: true, notes: ['Its text was longer than a post holds, so it ends after 3 of its 9 paragraphs.'] }),
+      post('Winter', {
+        existing: true,
+        key: 'e_winter',
+        differs: ['text'],
+        compare: { fields: [], runs: [{ here: ['Snow.'], incoming: ['Snow and ice.'] }] },
+        notes: ['Its text was longer than a post holds, so it ends after 3 of its 9 paragraphs.']
+      }),
       post('Spring', { existing: true, unread: true })
     ]);
     p.update!.posts = 1;
@@ -324,7 +332,197 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       '2 posts are already in the project: 1 will be updated from the export, and 1 whose text could not be read will be left as it is. Changes made here to the ones updated are lost.'
     );
     expect(await page.getByText('Its text was longer than a post holds', { exact: false }).count()).toBe(1);
+    // The one whose text could not be read is shown apart, saying it stays as it is.
+    expect(await page.getByRole('heading', { name: 'Check this post already here' }).count()).toBe(1);
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and update 1');
+  });
+
+  it('issue 5708: lists the posts that differ, compares them from the keyboard, and keeps the one chosen while updating the rest', async () => {
+    const p = preview(
+      [
+        post('Directions', {
+          existing: true,
+          key: 'e_dir',
+          differs: ['text'],
+          compare: {
+            fields: [],
+            runs: [{ here: ['Walk up from the harbour.'], incoming: ['Take the 12 bus to Hill Street.', 'The entrance is on the left.'] }]
+          }
+        }),
+        post('Yellow room', {
+          existing: true,
+          key: 'e_yellow',
+          differs: ['text'],
+          compare: { fields: [], runs: [{ here: [], incoming: ['It opens at nine on weekdays.'] }] }
+        }),
+        post('Garden', { existing: true, key: 'e_garden', notes: ['A shortcode was left out.'] })
+      ],
+      { kind: 'markdown', source: 'museum' }
+    );
+    await open(p);
+    const group = page.getByTestId('post-import-differs');
+    expect(await group.getByRole('heading').textContent()).toBe('2 posts already here differ from the folder');
+    expect(await group.getByTestId('post-import-differs-row').allInnerTexts()).toEqual([
+      'Directions\n/blog/directions/\n\nIts text differs from the folder.\n\nCompare',
+      'Yellow room\n/blog/yellow room/\n\nIts text differs from the folder.\n\nCompare'
+    ]);
+    // The one the same as the folder's folds away, its routine note with it; skipping offers nothing to keep.
+    expect(await page.getByTestId('post-import-existing').locator('summary').innerText()).toBe(
+      '1 other post already here is the same as in the folder'
+    );
+    expect(await page.getByText('A shortcode was left out.').isVisible()).toBe(false);
+    expect(await page.getByTestId('post-import-keep').count()).toBe(0);
+    // Compared from the keyboard, the two versions side by side, neither said to be the one that changed.
+    await page.getByLabel('Compare the versions of “Directions”').focus();
+    await page.keyboard.press('Enter');
+    const compared = page.getByTestId('post-import-compare').first();
+    expect(await compared.isVisible()).toBe(true);
+    expect(await compared.getByRole('group', { name: 'In this project' }).innerText()).toContain('Walk up from the harbour.');
+    expect(await compared.getByRole('group', { name: 'In the folder' }).innerText()).toContain(
+      'Take the 12 bus to Hill Street.\n\nThe entrance is on the left.'
+    );
+    expect(await group.innerText()).not.toMatch(/\b(?:changed|edited|added|removed|newer|older)\b/i);
+    // Tab goes on from one post's Compare to the next post's.
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Compare the versions of “Yellow room”');
+    // Updating, each may be kept: Directions is, reached by Shift+Tab from its Compare and ticked by Space. Import waits
+    // while what updating the rest brings is counted, then says it.
+    await page.evaluate(
+      `window.__keep = () => new Promise((done) => (window.__release = () => done(${JSON.stringify({ ok: true, update: { ...p.update!, posts: 2 } })})))`
+    );
+    await page.getByTestId('post-import-update').check();
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Update 3 posts');
+    // Garden, the same as the folder's, can be kept too, from its line in the fold: a picture replaced here under the
+    // same name and size reads as the same.
+    expect(await page.getByLabel('Keep the version in this project: “Garden”').count()).toBe(1);
+    const keep = page.getByLabel('Keep the version in this project: “Directions”');
+    await page.getByLabel('Compare the versions of “Directions”').focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe(
+      'Keep the version in this project: “Directions”'
+    );
+    await page.keyboard.press('Space');
+    expect(await keep.isChecked()).toBe(true);
+    await page.getByText('Counting what updating brings without the posts kept…').waitFor();
+    expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(true);
+    await page.waitForFunction('typeof window.__release === "function"');
+    await page.evaluate('window.__release()');
+    await page.getByText('Update 2 posts', { exact: true }).last().waitFor();
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Update 2 posts');
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toContain(
+      '3 posts are already in the project: 2 will be updated from the folder, and 1 you chose to keep will be left as it is.'
+    );
+    await page.evaluate(`window.__result = ${JSON.stringify({ ok: true, imported: 0, updated: 2, kept: 1 })}`);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['keep', 'r1', 'w1', ['e_dir']],
+      ['commit', 'r1', 'w1', false, 'update', { keepPosts: ['e_dir'] }]
+    ]);
+    expect(await page.evaluate('window.__toasts')).toEqual(['Updated 2 posts. Kept 1 post as it was.']);
+  });
+
+  it('issue 5708: shows a post that keeping another changes, as the recount says, and offers the rest of a cut paragraph', async () => {
+    const p = preview(
+      [
+        post('Hail', {
+          existing: true,
+          key: 'e_hail',
+          differs: ['text'],
+          compare: { fields: [], runs: [{ here: ['Ice'], incoming: ['Ice and snow'] }], cut: true }
+        }),
+        post('Weather', { existing: true, key: 'e_weather' })
+      ],
+      { kind: 'markdown', source: 'museum' }
+    );
+    await open(p);
+    // Cut short, though no paragraph is left out: the rest is offered.
+    await page.getByLabel('Compare the versions of “Hail”').click();
+    expect(await page.getByText('Long paragraphs are cut short.').isVisible()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Show all of it' }).count()).toBe(1);
+    // Keeping Hail changes what updating Weather writes: the recount for that choice says so, and Weather joins the
+    // posts that differ. Kept itself, it is never among those the recount names.
+    const weather = {
+      key: 'e_weather',
+      differs: ['text'],
+      compare: { fields: [], runs: [{ here: ['See hail.'], incoming: ['See hail.'], same: true }] }
+    };
+    const answer = (posts: unknown[], n: number) => JSON.stringify({ ok: true, update: { ...p.update!, posts: n }, posts });
+    await page.evaluate(
+      `window.__keep = (keys) => keys.includes('e_weather') ? (${answer([], 1)}) : keys.includes('e_hail') ? (${answer([weather], 1)}) : (${answer([], 2)})`
+    );
+    await page.getByTestId('post-import-update').check();
+    expect(await page.getByTestId('post-import-existing').locator('summary').innerText()).toBe(
+      '1 other post already here is the same as in the folder'
+    );
+    const keep = (title: string) => page.getByLabel(`Keep the version in this project: “${title}”`);
+    await keep('Hail').check();
+    await page.getByText('Update 1 post', { exact: true }).last().waitFor();
+    const group = page.getByTestId('post-import-differs');
+    expect(await group.getByRole('heading').textContent()).toBe('2 posts already here differ from the folder');
+    expect(await page.getByTestId('post-import-existing').count()).toBe(0);
+    expect(await group.getByTestId('post-import-differs-row').nth(1).innerText()).toContain('Its text differs from the folder.');
+    // Weather kept too, then Hail let go: Weather's row stays where it was ticked, saying it stays as it is.
+    await keep('Weather').check();
+    await keep('Hail').uncheck();
+    await page.getByText('It stays as it is in this project.').waitFor();
+    expect(await group.getByRole('heading').textContent()).toBe('A post already here differs from the folder');
+    expect(await keep('Weather').isChecked()).toBe(true);
+    // Neither kept: updating them all leaves Weather as it is, and its row stays, saying so, with its box to tick again.
+    await keep('Weather').uncheck();
+    await page.getByText('Update 2 posts', { exact: true }).last().waitFor();
+    expect(await group.getByTestId('post-import-differs-row').nth(1).innerText()).toContain('Updating leaves it as it is.');
+    expect(await keep('Weather').isChecked()).toBe(false);
+  });
+
+  it('issue 5708: keeps a long mixed archive workable at laptop size, and cancels without importing', async () => {
+    const long = {
+      fields: [{ label: 'Title', here: 'Old', incoming: 'New' }],
+      runs: [{ here: ['First.'], incoming: ['Second.'] }],
+      more: 30
+    };
+    const posts = [
+      ...Array.from({ length: 240 }, (_, i) =>
+        i % 6 === 0
+          ? post(`Post ${i}`, {
+              existing: true,
+              key: `e${i}`,
+              differs: i === 0 ? ['title', 'text'] : ['tags'],
+              compare: i === 0 ? long : { fields: [{ label: 'Tags', here: 'museum', incoming: 'museum, family' }], runs: [] }
+            })
+          : post(`Post ${i}`, { existing: true, key: `e${i}` })
+      ),
+      ...Array.from({ length: 20 }, (_, i) => post(`New ${i}`))
+    ];
+    await open(preview(posts), 'post-import-existing-count', { width: 1280, height: 720 });
+    expect(await page.getByTestId('post-import-differs').getByRole('heading').textContent()).toBe(
+      '40 posts already here differ from the export'
+    );
+    expect(await page.getByTestId('post-import-existing').locator('summary').innerText()).toBe(
+      '200 other posts already here are the same as in the export'
+    );
+    // A long comparison shows its first pages, and the rest when asked.
+    await page.evaluate(
+      `window.__compare = ${JSON.stringify({ fields: long.fields, runs: [{ here: ['First.', 'Third.'], incoming: ['Second.', 'Fourth.'] }] })}`
+    );
+    await page.getByLabel('Compare the versions of “Post 0”').click();
+    expect(await page.getByText('30 more paragraphs differ.').isVisible()).toBe(true);
+    await page.getByRole('button', { name: 'Show all of it' }).click();
+    await page.getByText('Fourth.').waitFor();
+    // The dialog's buttons stay in view while the long list and an open comparison scroll.
+    await page.getByLabel('Compare the versions of “Post 234”').scrollIntoViewIfNeeded();
+    const confirm = await page.getByTestId('post-import-confirm').boundingBox();
+    expect(confirm && confirm.y + confirm.height).toBeLessThanOrEqual(720);
+    // Keeping one, then leaving with Escape: nothing is imported.
+    await page.evaluate(`window.__keep = () => (${JSON.stringify({ ok: true, update: { ...preview(posts).update!, posts: 239 } })})`);
+    await page.getByTestId('post-import-update').check();
+    await page.getByLabel('Keep the version in this project: “Post 6”').check();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction('window.__modal === null');
+    const calls = (await page.evaluate('window.__calls')) as unknown[][];
+    expect(calls.filter((c) => c[0] === 'commit')).toEqual([]);
+    expect(calls).toContainEqual(['compare', 'r1', 'w1', 'e0', []]);
+    expect(calls[calls.length - 1]).toEqual(['cancel', 'r1']);
   });
 
   it('issue 2241: offers to update the posts of a Markdown folder imported before from the folder', async () => {

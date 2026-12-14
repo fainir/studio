@@ -1411,7 +1411,10 @@ describe('read-only questions (#203)', () => {
       expect(system, text).toMatch(/Skip them \(the default\)/);
       expect(system, text).toMatch(/Update them from the export \(from the folder, for Markdown\)/);
       expect(system, text).toMatch(/Nothing is imported until the author confirms the review, and one Undo takes the whole import back/);
-      expect(system, text).toMatch(/never item by item/);
+      // Each post that differs can be compared and kept as it is while the rest are updated (#5708), whole.
+      expect(system, text).toMatch(/the author can keep any of those as it is and the rest are updated/);
+      expect(system, text).toMatch(/to compare the version in the project with the source's, without saying which side changed/);
+      expect(system, text).toMatch(/A post is updated or kept whole/);
       expect(system, text).toMatch(/never merges the author's edits with the source's/);
       expect(system, text).toMatch(
         /a WordPress post \(or page\) by its site and post ID, a Markdown post by its file's place in the same folder/

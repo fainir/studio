@@ -15,8 +15,10 @@ import type {
   ImportSite,
   ImportSiteChoice,
   PostImportChoices,
+  PostImportComparison,
   PostImportDestination,
   PostImportExisting,
+  PostImportKeepResult,
   PostImportIntoHome,
   PostImportKind,
   PostImportPreview,
@@ -52,6 +54,7 @@ import { isParkedRedirect, redirectRecords } from '@shared/redirects';
 import {
   checkPlan,
   fileLinks,
+  keptPostsOf,
   knownPosts,
   onWebsite,
   pageFileLinks,
@@ -65,7 +68,8 @@ import {
   type PostImportPlan
 } from '../posts-import/plan';
 import { menuOperations, type MenuOffer } from '../posts-import/menus';
-import { offeredDownloads, postImportPreview } from '../posts-import/preview';
+import { offeredDownloads, postImportPreview, updateSummary } from '../posts-import/preview';
+import { choiceDependent, compareChosen, comparePost, WHOLE_COMPARE_LIMIT } from '../posts-import/compare';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
 import { leaveOutHeic } from '../posts-import/media';
 import { readContainedHead } from '../posts-import/files';
@@ -98,7 +102,7 @@ import {
 import { extractSiteZip, SiteZipTooLarge } from '../posts-import/site-zip';
 import { ArchiveChanged } from '../posts-import/pictures';
 import { ZipError } from '../unzip';
-import { collectionKind, importBlogId, importDestination, type ImportDestination } from '@shared/collections';
+import { collectionKind, findEntry, importBlogId, importDestination, type ImportDestination } from '@shared/collections';
 import { identifyImport, type ImportKind } from '../import-kind';
 import { wordpressStart } from '../wordpress-start';
 import { websiteStart } from '../website-start';
@@ -108,6 +112,9 @@ import { importOffer } from '@pipeline/content-import';
 import { defaultAssetName } from '@shared/asset-name';
 import { perf, timed } from '../perf';
 import type { ControllerContext, Coordinators } from './context';
+
+/** The most posts kept that a recount compares as updating each alone would write it (#5708): each costs a selection. */
+const KEPT_COMPARED = 20;
 
 /** Why a file given to Import can't be looked at, as a sentence about it. */
 function unreadable(path: string, e: unknown): string {
@@ -1464,9 +1471,134 @@ export class PostsImport {
   ): Promise<PostImportResult> {
     return timed(
       'controller.commitPostImport',
-      () => this.commitPostImportNow(id, opening, addToNavigation, existing, choices.menus ?? {}, choices.brandTokens === true),
-      (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0 })
+      () =>
+        this.commitPostImportNow(
+          id,
+          opening,
+          addToNavigation,
+          existing,
+          choices.menus ?? {},
+          choices.brandTokens === true,
+          existing === 'update' ? (choices.keepPosts ?? []) : []
+        ),
+      (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0, kept: r?.kept ?? 0 })
     )();
+  }
+
+  /**
+   * What review `id` brings when the posts already here are updated but those of `keepPosts` (#5708), each left as it
+   * is: its plan read back, chosen so, and checked against the project as it was reviewed, as importing it would be.
+   */
+  async reviewPostImportKeep(id: string, opening: string, keepPosts: string[]): Promise<PostImportKeepResult> {
+    const chosen = await this.keptChoice(id, opening, keepPosts);
+    if (!chosen.ok) return chosen;
+    const { plan, reviewed, offers } = chosen;
+    const update = updateSummary(plan);
+    // The posts it updates otherwise than updating them all would, which the review shows again (#5708); and each post
+    // kept that links to such an archive as updating it, with the rest of this choice, would write it, so its row says
+    // what keeping it keeps. Only a post linking to an archive that keeping posts can leave empty can be written
+    // otherwise (choiceDependent), so with none there is nothing to do.
+    const state = this.context.session!.state;
+    const posts: NonNullable<Extract<PostImportKeepResult, { ok: true }>['posts']> = [];
+    const dependent = choiceDependent(reviewed);
+    if (dependent.size) {
+      const updateAll = selectPlan(reviewed, 'update');
+      posts.push(...compareChosen(plan, updateAll, reviewed, state, dependent));
+      for (const key of [...chosen.keep].filter((k) => dependent.has(k)).slice(0, KEPT_COMPARED)) {
+        const alone = selectPlan(reviewed, 'update', new Set([...chosen.keep].filter((k) => k !== key)));
+        posts.push(...compareChosen(alone, updateAll, reviewed, state, new Set([key])));
+      }
+    }
+    return {
+      ok: true,
+      update: { ...update, ...(offers.length ? { menus: offers.map((m) => m.preview) } : {}) },
+      ...(posts.length ? { posts } : {})
+    };
+  }
+
+  /**
+   * Review `id`'s plan chosen to update the posts already here but those of `keepPosts`, which it offers to update, and
+   * checked as importing it would be: what stops it among its problems, and the old site's menus as it leaves them.
+   * Refused once the review is gone or being read again, or the project has changed since.
+   */
+  private async keptChoice(
+    id: string,
+    opening: string,
+    keepPosts: readonly string[]
+  ): Promise<
+    { ok: true; reviewed: PostImportPlan; plan: PostImportPlan; keep: Set<string>; offers: MenuOffer[] } | { ok: false; message?: string }
+  > {
+    const pending = this.postImport;
+    const s = this.context.session;
+    const current = () =>
+      this.postImport === pending &&
+      !!pending &&
+      !pending.refreshing &&
+      !!s &&
+      this.context.session === s &&
+      s === pending.session &&
+      opening === pending.opening &&
+      opening === this.peers.lifecycle.workspaceKey &&
+      s.revision === pending.revision;
+    if (!pending || pending.id !== id || !pending.stored || !current()) return { ok: false };
+    let reviewed: PostImportPlan;
+    try {
+      reviewed = await loadPlan<PostImportPlan>(pending.stored);
+    } catch {
+      return { ok: false, message: 'The review could not be read back. Choose Import… again.' };
+    }
+    if (!current()) return { ok: false };
+    const keep = keptPostsOf(reviewed, keepPosts);
+    const plan = selectPlan(reviewed, 'update', keep);
+    const offers = checkPlan(s!.state, plan);
+    return { ok: true, reviewed, plan, keep, offers };
+  }
+
+  /**
+   * Post `key` of review `id`, already here, beside the source's version of it in full (#5708): its text as updating it
+   * writes it with the posts of `keepPosts` kept, other than it, as they are.
+   */
+  async comparePostImport(
+    id: string,
+    opening: string,
+    key: string,
+    keepPosts: readonly string[] = []
+  ): Promise<PostImportComparison | null> {
+    const pending = this.postImport;
+    const s = this.context.session;
+    const current = () =>
+      this.postImport === pending &&
+      !!pending &&
+      !!s &&
+      this.context.session === s &&
+      s === pending.session &&
+      opening === pending.opening &&
+      s.revision === pending.revision;
+    if (!pending || pending.id !== id || !pending.stored || !current()) return null;
+    let plan: PostImportPlan;
+    try {
+      plan = await loadPlan<PostImportPlan>(pending.stored);
+    } catch {
+      return null;
+    }
+    if (!current()) return null;
+    const keep = keptPostsOf(
+      plan,
+      keepPosts.filter((k) => k !== key)
+    );
+    const p = selectPlan(plan, 'update', keep).posts.find((x) => x.entryId === key && x.existing && !x.existing.unread);
+    const was = p ? findEntry(s!.state, p.entryId)?.entry : undefined;
+    if (!p || !was) return null;
+    const media = new Map(plan.media.map((m) => [m.key, m]));
+    const terms = plan.termLabels;
+    return (
+      comparePost(
+        was,
+        p,
+        { media: (k) => media.get(k), assets: s!.state.assets.assets, termLabel: (tax, t) => terms[tax]?.[t] ?? t },
+        WHOLE_COMPARE_LIMIT
+      ).compare ?? { fields: [], runs: [] }
+    );
   }
 
   private async commitPostImportNow(
@@ -1475,7 +1607,8 @@ export class PostsImport {
     addToNavigation: boolean,
     existing: PostImportExisting,
     menus: MenuChoice,
-    brandTokens: boolean
+    brandTokens: boolean,
+    keepPosts: string[]
   ): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
@@ -1490,7 +1623,7 @@ export class PostsImport {
     pending.password = undefined;
     const committing = (async () => {
       try {
-        return await this.commitPending(pending, opening, addToNavigation, existing, menus, brandTokens, password);
+        return await this.commitPending(pending, opening, addToNavigation, existing, menus, brandTokens, keepPosts, password);
       } finally {
         this.dropReview(pending.stored);
         this.letGoOf(pending, null);
@@ -1507,6 +1640,7 @@ export class PostsImport {
     existing: PostImportExisting,
     menuChoice: MenuChoice,
     brandTokens: boolean,
+    keepPosts: readonly string[],
     password?: string
   ): Promise<PostImportResult> {
     const s = this.context.session;
@@ -1526,18 +1660,45 @@ export class PostsImport {
       !this.peers.lifecycle.closing;
     if (!s || !open()) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    const problem = pending.problems[existing];
+    // Some posts already here kept as they are while the rest are updated (#5708): that choice is checked on its own
+    // below, whatever updating them all would have met.
+    const keeping = existing === 'update' && keepPosts.length > 0;
+    const problem = keeping ? null : pending.problems[existing];
     if (problem || !pending.stored) return { ok: false, message: problem ?? 'These posts can’t be imported.' };
     if (this.context.aiBusy()) return busy;
     if (s.revision !== pending.revision) return stale;
-    // The menus chosen for the header and footer (#3706), as the review offered them for this way of importing: one
-    // menu for each part, and only where it could go.
+    let plan: PostImportPlan;
+    // The plan as the review made it: the migration record (#5770) names the addresses of the posts and pages already
+    // here that importing leaves as they are too.
+    let reviewed: PostImportPlan;
+    let keep = new Set<string>();
+    try {
+      reviewed = await loadPlan<PostImportPlan>(pending.stored);
+      if (keeping) keep = keptPostsOf(reviewed, keepPosts);
+      plan = selectPlan(reviewed, existing, keep);
+    } catch {
+      return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import… again.' };
+    }
+    // None of those asked to be kept is one the review offers to update: it is updating them all after all.
+    const allProblem = keeping && !keep.size ? pending.problems[existing] : null;
+    if (allProblem) return { ok: false, message: allProblem };
+    if (!open()) return closed;
+    if (s.revision !== pending.revision) return stale;
+    // The menus as this way of importing leaves their links (#3706): the review's for skipping or updating them all, or
+    // found again for the posts kept, with what would stop that, before anything is written.
+    let offers = pending.menus[existing];
+    if (keep.size) {
+      offers = checkPlan(s.state, plan);
+      if (plan.problems.length) return { ok: false, message: plan.problems[0] };
+    }
+    // The menus chosen for the header and footer, as the review offered them for this way of importing: one menu for
+    // each part, and only where it could go.
     const chosen: Partial<Record<'header' | 'footer', { nodeId: string; links: Array<Record<string, unknown>> }>> = {};
     const chosenNames: MenuChoice = {};
     for (const part of ['header', 'footer'] as const) {
       const id = menuChoice[part];
       if (id === undefined) continue;
-      const offer = pending.menus[existing].find((m) => m.preview.id === id);
+      const offer = offers.find((m) => m.preview.id === id);
       const rows = offer?.rows[part];
       if (!offer || !rows)
         return { ok: false, message: `That menu can’t go in the ${part}, so nothing was imported. Choose Import… again.` };
@@ -1545,16 +1706,6 @@ export class PostsImport {
       chosenNames[part] = offer.preview.name;
     }
     const withMenus = !!(chosen.header || chosen.footer);
-    let plan: PostImportPlan;
-    // The plan as the review made it: the migration record (#5770) names the addresses of the posts and pages already
-    // here that importing leaves as they are too.
-    let reviewed: PostImportPlan;
-    try {
-      reviewed = await loadPlan<PostImportPlan>(pending.stored);
-      plan = selectPlan(reviewed, existing);
-    } catch {
-      return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import… again.' };
-    }
     // The old site's declared colors and fonts, when the author chose to apply them (#5513): one `token.applyPreset` in the import's batch.
     const withTokens = brandTokens && !!plan.brandTokens;
     // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
@@ -1568,7 +1719,17 @@ export class PostsImport {
         ? closed
         : s.revision !== pending.revision
           ? stale
-          : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 };
+          : {
+              ok: true,
+              imported: 0,
+              updated: 0,
+              importedPages: 0,
+              updatedPages: 0,
+              pages: [],
+              pictureIssues: [],
+              redirects: 0,
+              ...(keep.size ? { kept: keep.size } : {})
+            };
     // Every picture a setting chose standing in for the one it would bring, by a name no asset has: whether anything
     // could come at all.
     if (!withMenus && !withTokens && nothing(new Map(plan.media.map((m) => [m.key, `\0${m.key}`])))) return none();
@@ -1835,6 +1996,7 @@ export class PostsImport {
           ok: true,
           imported: n,
           updated,
+          ...(keep.size ? { kept: keep.size } : {}),
           importedPages: newPages,
           updatedPages,
           pages: plan.pages.map((page) => pageDestination(page, plan.mount)),
