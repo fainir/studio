@@ -2,7 +2,7 @@
  * The Export dialog's words on what the website publishes and leaves out (#568): pages as before, and collection
  * entries (blog posts) counted by their collection, so a published post is seen to go out and a draft post to stay.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Diagnostic, ExportBrowserCheck } from '@shared/api';
 import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import type { ShopifyConnection } from '@shared/shopify/connection';
@@ -320,6 +320,95 @@ describe('where the drafts go, with and without Published content only (#5830)',
     expect(publishedOnlyDraftsText(withPage)).toBe(
       'Leaves out 1 draft page and 1 draft entry from News and Events. Your project keeps them.'
     );
+  });
+});
+
+describe('scheduled entries in the export summary (#5839)', () => {
+  const AT = '2027-03-10T09:00:00.000Z';
+  const BEFORE = Date.parse(AT) - 60_000;
+  const AFTER = Date.parse(AT) + 60_000;
+  afterEach(() => vi.useRealTimers());
+  const at = (now: number) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+  };
+  const schedule = (id: string): EditOperation => ({ type: 'entry.update', collectionId: 'posts', entryId: id, publishAt: AT });
+  /** Posts: two ready, one scheduled for AT, and none a draft. */
+  const scheduledBlog = () =>
+    site(
+      { type: 'collection.create', collectionId: 'posts' },
+      entry('posts', 'en_aaaa1', false),
+      entry('posts', 'en_aaaa2', false),
+      entry('posts', 'en_aaaa3', false),
+      schedule('en_aaaa3')
+    );
+  const summary = (s: ProjectState, draftPages: PageDoc[] = [], publishedOnly = false) => {
+    const plan = publicationPlan(s);
+    return pagesSummaryText({ ...plan, published: pages('Home'), drafts: draftPages }, null, [], publishedOnly);
+  };
+
+  it('counts a scheduled entry as scheduled, not as a draft, before its time', () => {
+    at(BEFORE);
+    const s = scheduledBlog();
+    const plan = publicationPlan(s);
+    expect(plan.draftEntries.map((e) => e.entry.id)).toEqual(['en_aaaa3']);
+    expect(draftEntriesSentence(plan.draftEntries, false)).toBe('1 scheduled entry from Posts is left out until its scheduled time.');
+    expect(summary(s).drafts).toEqual({
+      lead: '1 scheduled entry from Posts is left out until its scheduled time.',
+      rest: ' Scheduled entries stay in your project and go in the editable project.'
+    });
+    expect(editableExtrasText(s, undefined)).toBe('Also includes 1 scheduled entry.');
+    // Published content only leaves it out of the editable project too, and says so without calling it a draft.
+    expect(summary(s, [], true).drafts?.rest).toBe(' Scheduled entries stay in your project; the editable project leaves them out too.');
+    expect(publishedOnlyDraftsText(s)).toBe('Leaves out 1 scheduled entry from Posts. Your project keeps it.');
+  });
+
+  it('counts drafts and scheduled entries apart when there are both', () => {
+    at(BEFORE);
+    const s = run(scheduledBlog(), entry('posts', 'en_aaaa4', true), entry('posts', 'en_aaaa5', false), schedule('en_aaaa5'));
+    const plan = publicationPlan(s);
+    expect(draftEntriesSentence(plan.draftEntries, false)).toBe(
+      '1 draft entry from Posts is left out. 2 scheduled entries from Posts are also left out until their scheduled times.'
+    );
+    expect(summary(s).drafts?.rest).toBe(' Drafts and scheduled entries stay in your project and go in the editable project.');
+    expect(publishedOnlyDraftsText(s)).toBe(
+      'Leaves out 1 draft entry from Posts and 2 scheduled entries from Posts. Your project keeps them.'
+    );
+    // With a draft page before them, and the note about search engines.
+    expect(summary(s, pages('Winter')).drafts).toEqual({
+      lead: '1 draft is left out:',
+      rest:
+        ' Winter. 1 draft entry from Posts is also left out. 2 scheduled entries from Posts are also left out until their scheduled times.' +
+        ' Drafts and scheduled entries stay in your project and go in the editable project. Hiding a page from search engines doesn’t leave it out.'
+    });
+    expect(summary(run(scheduledBlog()), pages('Winter')).drafts?.rest).toBe(
+      ' Winter. 1 scheduled entry from Posts is also left out until its scheduled time.' +
+        ' Drafts and scheduled entries stay in your project and go in the editable project. Hiding a page from search engines doesn’t leave it out.'
+    );
+    expect(editableExtrasText(s, undefined)).toBe('Also includes 1 draft entry and 2 scheduled entries.');
+  });
+
+  it('keeps a draft with a scheduled time a draft', () => {
+    at(BEFORE);
+    const s = run(scheduledBlog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_aaaa3', draft: true });
+    expect(draftEntriesSentence(publicationPlan(s).draftEntries, false)).toBe('1 draft entry from Posts is left out.');
+    expect(editableExtrasText(s, undefined)).toBe('Also includes 1 draft entry.');
+    expect(publishedOnlyDraftsText(s)).toBe('Leaves out 1 draft entry from Posts. Your project keeps it.');
+  });
+
+  it('publishes a scheduled entry once its time has come, and counts it as neither', () => {
+    at(AFTER);
+    const s = scheduledBlog();
+    const plan = publicationPlan(s);
+    expect(plan.draftEntries).toEqual([]);
+    expect(publishedEntriesSentence(plan.publishedEntries)).toBe('It also publishes 3 entries from Posts.');
+    expect(summary(s).drafts).toBeNull();
+    expect(editableExtrasText(s, undefined)).toBeNull();
+    expect(publishedOnlyDraftsText(s)).toBe('');
+    // A draft beside it is still a draft.
+    const both = run(s, entry('posts', 'en_aaaa4', true));
+    expect(draftEntriesSentence(publicationPlan(both).draftEntries, false)).toBe('1 draft entry from Posts is left out.');
+    expect(editableExtrasText(both, undefined)).toBe('Also includes 1 draft entry.');
   });
 });
 

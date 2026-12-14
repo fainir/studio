@@ -44,19 +44,22 @@ function countByCollection(entries: SiteEntry[]): Array<{ name: string; count: n
   return all.map((g) => ({ name: all.some((o) => o !== g && same(o.name, g.name)) ? `${g.name} (${g.route})` : g.name, count: g.count }));
 }
 
+/** What entries are counted as: published, drafts, or scheduled for later (#5839). */
+type EntryKind = 'entry' | 'draft entry' | 'scheduled entry';
+
 /**
  * Collection entries counted by the collection they are in: "3 entries from Posts", "2 entries from Posts and 1 entry
  * from Case studies". Many collections are totalled instead, "12 entries from 8 collections". `kind` says what they
- * are: published entries, or draft entries.
+ * are: published entries, draft entries, or entries scheduled for later (#5839).
  */
-export function entryCounts(entries: SiteEntry[], kind: 'entry' | 'draft entry'): string {
+export function entryCounts(entries: SiteEntry[], kind: EntryKind): string {
   return joinAnd(entryCountParts(entries, kind));
 }
 
 /** The parts entryCounts joins: one for each collection while they are named, or the total. Empty when there are none. */
-function entryCountParts(entries: SiteEntry[], kind: 'entry' | 'draft entry'): string[] {
+function entryCountParts(entries: SiteEntry[], kind: EntryKind): string[] {
   if (!entries.length) return [];
-  const noun = (n: number) => `${n} ${n === 1 ? kind : kind === 'entry' ? 'entries' : 'draft entries'}`;
+  const noun = (n: number) => `${n} ${n === 1 ? kind : kind.replace(/y$/, 'ies')}`;
   const counts = countByCollection(entries);
   const named =
     counts.length === 1 || (counts.length <= MAX_NAMED_COLLECTIONS && counts.reduce((n, c) => n + c.name.length, 0) <= MAX_NAME_CHARS);
@@ -68,11 +71,31 @@ export function publishedEntriesSentence(entries: SiteEntry[]): string {
   return entries.length ? `It also publishes ${entryCounts(entries, 'entry')}.` : '';
 }
 
-/** The draft entries the website leaves out; `also` when draft pages are left out in the sentence before it. */
+/**
+ * Entries left out of the website (a publication plan's `draftEntries`, or the project's), told apart as Content tells
+ * them apart (#5839): drafts, and entries out of drafts whose scheduled time (#5504) has not come. They were judged
+ * left out at one moment, so one out of drafts among them is scheduled whatever the clock says now; a damaged entry is
+ * a draft.
+ */
+export function withheldEntries(entries: SiteEntry[]): { drafts: SiteEntry[]; scheduled: SiteEntry[] } {
+  const scheduled = (e: SiteEntry) => !!e.entry && typeof e.entry === 'object' && e.entry.draft === false;
+  return { drafts: entries.filter((e) => !scheduled(e)), scheduled: entries.filter(scheduled) };
+}
+
+/**
+ * The entries the website leaves out: drafts, then those scheduled for later (#5839), which a website export after
+ * their time includes; `also` when draft pages are left out in the sentence before it.
+ */
 export function draftEntriesSentence(entries: SiteEntry[], also: boolean): string {
-  return entries.length
-    ? `${entryCounts(entries, 'draft entry')} ${entries.length === 1 ? 'is' : 'are'} ${also ? 'also ' : ''}left out.`
+  const { drafts, scheduled } = withheldEntries(entries);
+  const are = (n: number) => (n === 1 ? 'is' : 'are');
+  const draftsSentence = drafts.length ? `${entryCounts(drafts, 'draft entry')} ${are(drafts.length)} ${also ? 'also ' : ''}left out.` : '';
+  const scheduledSentence = scheduled.length
+    ? `${entryCounts(scheduled, 'scheduled entry')} ${are(scheduled.length)} ${also || drafts.length ? 'also ' : ''}left out until ${
+        scheduled.length === 1 ? 'its scheduled time' : 'their scheduled times'
+      }.`
     : '';
+  return [draftsSentence, scheduledSentence].filter(Boolean).join(' ');
 }
 
 /** How many of a kind of the store's pages a static website's build makes, and whether the store has more than it makes. */
@@ -210,12 +233,17 @@ function listTitles(pages: PageDoc[], all: PageDoc[]): string {
 
 /**
  * Where the drafts the website leaves out go (#5830): they stay in the author's own project, and the editable project
- * carries them too unless its Published content only switch (`publishedOnly`) leaves them out of it as well.
+ * carries them too unless its Published content only switch (`publishedOnly`) leaves them out of it as well. Named by
+ * what is left out (#5839): drafts (`draftPages`, or draft `entries`), entries scheduled for later, or both.
  */
-const draftsNote = (publishedOnly: boolean) =>
-  publishedOnly
-    ? 'Drafts stay in your project; the editable project leaves them out too.'
-    : 'Drafts stay in your project and go in the editable project.';
+function draftsNote(publishedOnly: boolean, entries: SiteEntry[] = [], draftPages = true): string {
+  // Scheduled entries (#5839) are named with the drafts, or alone when nothing else is left out.
+  const { drafts, scheduled } = withheldEntries(entries);
+  const kinds = draftPages || drafts.length ? (scheduled.length ? 'Drafts and scheduled entries' : 'Drafts') : 'Scheduled entries';
+  return publishedOnly
+    ? `${kinds} stay in your project; the editable project leaves them out too.`
+    : `${kinds} stay in your project and go in the editable project.`;
+}
 
 /**
  * The drafts the editable project with published content only leaves out (#5830), as the export leaves them out
@@ -239,11 +267,16 @@ function projectDrafts(state: ProjectState): { pages: number; entries: SiteEntry
 /**
  * What the editable project with published content only leaves out of the project (#5830), counted so a sender can
  * check it without unpacking the copy: "Leaves out 2 draft pages, 19 draft entries from Posts and 3 draft entries from
- * Projects. Your project keeps them." Empty when there are no drafts.
+ * Projects. Your project keeps them." Entries scheduled for later are counted apart (#5839). Empty when there are no drafts.
  */
 export function publishedOnlyDraftsText(state: ProjectState): string {
   const { pages, entries } = projectDrafts(state);
-  const parts = [...(pages ? [`${pages} draft ${pages === 1 ? 'page' : 'pages'}`] : []), ...entryCountParts(entries, 'draft entry')];
+  const { drafts, scheduled } = withheldEntries(entries);
+  const parts = [
+    ...(pages ? [`${pages} draft ${pages === 1 ? 'page' : 'pages'}`] : []),
+    ...entryCountParts(drafts, 'draft entry'),
+    ...entryCountParts(scheduled, 'scheduled entry')
+  ];
   if (!parts.length) return '';
   return `Leaves out ${joinAnd(parts)}. Your project keeps ${pages + entries.length === 1 ? 'it' : 'them'}.`;
 }
@@ -292,7 +325,7 @@ export function pagesSummaryText(
       published: line,
       drafts: {
         lead: `${drafts.length === 1 ? '1 draft is' : `${drafts.length} drafts are`} left out${long ? '.' : ':'}`,
-        rest: `${long ? '' : ` ${listTitles(drafts, all)}.`}${alsoLeftOut && ` ${alsoLeftOut}`} ${draftsNote(publishedOnly)} Hiding a page from search engines doesn’t leave it out.`
+        rest: `${long ? '' : ` ${listTitles(drafts, all)}.`}${alsoLeftOut && ` ${alsoLeftOut}`} ${draftsNote(publishedOnly, draftEntries)} Hiding a page from search engines doesn’t leave it out.`
       }
     };
   }
@@ -300,7 +333,10 @@ export function pagesSummaryText(
   return {
     long,
     published: line,
-    drafts: draftEntries.length > 0 ? { lead: draftEntriesSentence(draftEntries, false), rest: ` ${draftsNote(publishedOnly)}` } : null
+    drafts:
+      draftEntries.length > 0
+        ? { lead: draftEntriesSentence(draftEntries, false), rest: ` ${draftsNote(publishedOnly, draftEntries, false)}` }
+        : null
   };
 }
 
@@ -654,14 +690,15 @@ export function failedExportLayout(
 
 /**
  * What the complete editable project carries that the website keeps back (#2140), said on its card before it is
- * exported: draft pages and entries, library files nothing in the project's documents uses (code of the author's
+ * exported: draft pages and entries, entries scheduled for later (#5839), library files nothing in the project's documents uses (code of the author's
  * own may still use one by its path), and the originals cropped or rotated images keep. Null when it carries none.
  */
 export function editableExtrasText(state: ProjectState, assetUsage: Readonly<Record<string, number>> | undefined): string | null {
   const count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
   // Counted as Published content only leaves them out (#5830), so the two switch positions name the same drafts.
   const { pages: draftPages, entries } = projectDrafts(state);
-  const draftEntries = entries.length;
+  // Drafts and entries scheduled for later (#5839) are counted apart, as Content counts them.
+  const { drafts, scheduled } = withheldEntries(entries);
   const assets = Object.values(state.assets.assets);
   // A font is used by the styles, by its family, which no count of uses sees.
   // Uses not counted yet are none known.
@@ -669,7 +706,8 @@ export function editableExtrasText(state: ProjectState, assetUsage: Readonly<Rec
   const originals = assets.filter((a) => !!a.edit).length;
   const parts = [
     ...count(draftPages, 'draft page', 'draft pages'),
-    ...count(draftEntries, 'draft entry', 'draft entries'),
+    ...count(drafts.length, 'draft entry', 'draft entries'),
+    ...count(scheduled.length, 'scheduled entry', 'scheduled entries'),
     ...count(unused, 'unused library file', 'unused library files'),
     ...(originals
       ? [`the original${originals === 1 ? '' : 's'} of ${originals} cropped or rotated image${originals === 1 ? '' : 's'}`]
