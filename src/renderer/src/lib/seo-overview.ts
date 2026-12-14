@@ -38,7 +38,7 @@ import {
 import { seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
 import type { ArchivePage } from '@shared/archives';
 import { auditForHealth, needsFixing, type SeoAuditResult } from './seo-health';
-import { cutDevices, ownSettings, resultDate } from './seo-preview';
+import { cutDevices, ownSettings, resultDate, type DocumentPreview } from './seo-preview';
 
 /** How a title or description measures up: none at all, shorter or longer than reads well, or within the range. */
 export type SeoTextStatus = 'missing' | 'short' | 'long' | 'good';
@@ -239,6 +239,9 @@ export function seoTextStatus(
   return { text, chars: length.chars, status, cutOn: cutDevices(serp, field) };
 }
 
+/** The devices a cut falls on, in words: "computers and phones". */
+const onDevices = (cutOn: readonly SerpDevice[]) => cutOn.map((d) => (d === 'desktop' ? 'computers' : 'phones')).join(' and ');
+
 /**
  * What a document's findings say of a title or description outside the length that reads well. A long one says whether
  * results likely cut it, and on which devices, so it agrees with the length meter under the field (#5702).
@@ -246,9 +249,34 @@ export function seoTextStatus(
 export function lengthFinding(t: Pick<SeoOverviewText, 'text' | 'chars' | 'status' | 'cutOn'>, field: 'title' | 'description'): string {
   const at = `Its ${field === 'title' ? 'search title' : 'description'} is ${t.status === 'short' ? 'short' : 'long'} at ${t.chars} character${t.chars === 1 ? '' : 's'}`;
   if (t.status !== 'long') return `${at}.`;
-  if (t.cutOn?.length) return `${at}, so it may be cut on ${t.cutOn.map((d) => (d === 'desktop' ? 'computers' : 'phones')).join(' and ')}.`;
+  if (t.cutOn?.length) return `${at}, and may be cut on ${onDevices(t.cutOn)}.`;
   const reads = rangeFor(RANGES[field], serpLength(t.text));
   return `${at}. It fits in results, but ${reads.min} to ${reads.max} reads best.`;
+}
+
+/**
+ * A row with its length findings measured on the words `preview` shows, as the meters under the fields are, so text
+ * typed or refused and not saved never stands beside what is said of the saved words (#5702). The problems stay the
+ * saved document's: a length typed back into range keeps its finding until it is saved.
+ */
+export function withShownLengths(r: SeoOverviewRow, preview: DocumentPreview | null): SeoOverviewRow {
+  if (!preview) return r;
+  const shown = (t: SeoOverviewText, field: 'title' | 'description'): SeoOverviewText => {
+    const now = seoTextStatus(preview.meta[field], field, preview.date);
+    return r.problems.includes(`${field}-length`) && (now.status === 'short' || now.status === 'long') ? { ...t, ...now } : t;
+  };
+  return { ...r, title: shown(r.title, 'title'), description: shown(r.description, 'description') };
+}
+
+/**
+ * What the view says when nothing is to fix. A title in the length that reads well can still be too wide for results,
+ * which its meter says: the all-clear says so too (#5702).
+ */
+export function allClear(preview: DocumentPreview | null): string {
+  const cutOn = preview ? cutDevices(preview.serp, 'title') : [];
+  return cutOn.length
+    ? `Nothing to fix for search or sharing, though its search title may be cut on ${onDevices(cutOn)}.`
+    : 'Nothing to fix for search or sharing.';
 }
 
 function imageStatus(meta: Pick<EffectiveSeo, 'imageSource' | 'image'>): SeoImageStatus {

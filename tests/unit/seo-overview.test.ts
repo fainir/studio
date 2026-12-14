@@ -15,7 +15,7 @@ import {
   seoTextStatus,
   type SeoOverviewRow
 } from '../../src/renderer/src/lib/seo-overview';
-import { lengthMeter, previewDocument } from '../../src/renderer/src/lib/seo-preview';
+import { lengthMeter, previewDocument, withTypedSeo } from '../../src/renderer/src/lib/seo-preview';
 import { copy, run, auditSite, POST_BODY } from './fixtures/seo-site';
 import { cpuTime } from './cpu-time';
 
@@ -379,13 +379,13 @@ describe('seoOverview', () => {
     expect(said('i'.repeat(30) + '陶'.repeat(16), 'title')).toBe(
       'Its search title is long at 46 characters. It fits in results, but 12 to 44 reads best.'
     );
-    expect(said('陶'.repeat(31), 'title')).toBe('Its search title is long at 31 characters, so it may be cut on computers.');
-    expect(said('W'.repeat(61), 'title')).toBe('Its search title is long at 61 characters, so it may be cut on computers and phones.');
+    expect(said('陶'.repeat(31), 'title')).toBe('Its search title is long at 31 characters, and may be cut on computers.');
+    expect(said('W'.repeat(61), 'title')).toBe('Its search title is long at 61 characters, and may be cut on computers and phones.');
     expect(said('Classes', 'title')).toBe('Its search title is short at 7 characters.');
     // A dated result's date takes some of its description's room.
     const narrow = 'i'.repeat(200);
     expect(said(narrow, 'description')).toBe('Its description is long at 200 characters. It fits in results, but 50 to 160 reads best.');
-    expect(said(narrow, 'description', '2 Mar 2027 — ')).toBe('Its description is long at 200 characters, so it may be cut on phones.');
+    expect(said(narrow, 'description', '2 Mar 2027 — ')).toBe('Its description is long at 200 characters, and may be cut on phones.');
 
     // Each row agrees with the meter under the document's field, a post's date and a default title included.
     const { state, services } = auditSite();
@@ -413,6 +413,37 @@ describe('seoOverview', () => {
       status: 'long',
       cutOn: ['mobile']
     });
+  });
+
+  it('measures a length finding on the words its field shows, saved or not (#5702)', () => {
+    const { state, services } = auditSite();
+    const PAGE: SeoSubject = { kind: 'page', pageId: services };
+    const saved = run(state, { type: 'page.update', pageId: services, seoTitle: 'i'.repeat(80) });
+    const r = row(seoOverview(saved), SERVICES);
+    const finding = (title?: string) =>
+      lengthFinding(withShownLengths(r, previewDocument(withTypedSeo(saved, PAGE, { title }), PAGE)).title, 'title');
+    expect(finding()).toBe('Its search title is long at 80 characters. It fits in results, but 15 to 60 reads best.');
+    // Refused for its length, the field keeps it: the finding never says of it that the saved one fits.
+    expect(finding('W'.repeat(121))).toBe('Its search title is long at 121 characters, and may be cut on computers and phones.');
+    expect(finding('Classes')).toBe('Its search title is short at 7 characters.');
+    // Typed back into range, the saved one's stays until it is saved.
+    expect(finding('Classes and commissions')).toBe(
+      'Its search title is long at 80 characters. It fits in results, but 15 to 60 reads best.'
+    );
+    expect(withShownLengths(r, null)).toBe(r);
+  });
+
+  it('says in the all-clear when a title in range is too wide for results (#5702)', () => {
+    const { state, services } = auditSite();
+    const said = (seoTitle: string) => {
+      const set = run(state, { type: 'page.update', pageId: services, seoTitle });
+      expect(row(seoOverview(set), SERVICES).title.status).toBe('good');
+      return allClear(previewDocument(set, { kind: 'page', pageId: services }));
+    };
+    expect(said('Classes and commissions')).toBe('Nothing to fix for search or sharing.');
+    expect(said('W'.repeat(32))).toBe('Nothing to fix for search or sharing, though its search title may be cut on computers.');
+    expect(said('W'.repeat(50))).toBe('Nothing to fix for search or sharing, though its search title may be cut on computers and phones.');
+    expect(allClear(null)).toBe('Nothing to fix for search or sharing.');
   });
 
   it('agrees with the audit on every title and description finding for published documents', () => {

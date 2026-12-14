@@ -436,7 +436,7 @@ function textRule(id: string, field: 'title' | 'description'): SeoAuditRule {
               message: `${named(state, d)} has a ${what} of ${length.chars} characters; ${reads.min} to ${reads.max} reads best.`,
               explanation:
                 status === 'long'
-                  ? `Search results may cut a ${what} this long short. Its search preview shows whether it fits.`
+                  ? `Search results may cut a ${what} this long short. The search preview in the SEO view estimates whether it fits.`
                   : `A ${what} this short says little about the page in search results.`,
               ...where
             })

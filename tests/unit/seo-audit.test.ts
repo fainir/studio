@@ -215,6 +215,10 @@ describe('baseline rules', () => {
         destination: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', field: 'title' }
       })
     ]);
+    // A narrow title can fit past the range: the explanation never says it is cut for certain (#5702).
+    expect(lengths(61)[0].explanation).toBe(
+      'Search results may cut a browser title this long short. The search preview in the SEO view estimates whether it fits.'
+    );
     expect(lengths(61)[0]).toMatchObject({
       severity: 'info',
       pillar: 'content',
@@ -236,7 +240,7 @@ describe('baseline rules', () => {
     expect(description(24)[0].message).toMatch(/ has a description of 24 characters; 25 to 80 reads best\.$/);
     expect(description(24)[0].explanation).toMatch(/this short says little/);
     expect(description(81)[0].explanation).toMatch(
-      /^Search results may cut a description this long short\. Its search preview shows whether it fits\.$/
+      /^Search results may cut a description this long short\. The search preview in the SEO view estimates whether it fits\.$/
     );
     // An entry's title, with the site's name after it, is judged the same way: 20 full-width letters and 40 others are
     // 60 characters but 80 units.

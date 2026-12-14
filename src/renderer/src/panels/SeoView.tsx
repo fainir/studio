@@ -69,10 +69,12 @@ import { entryNounLower } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
 import { ltrText } from '../lib/i18n';
 import {
+  allClear,
   ALWAYS_WARNINGS,
   auditProblem,
   lengthFinding,
   seoOverviewProblems,
+  withShownLengths,
   type SeoImageStatus,
   type SeoOverviewLevel,
   type SeoOverviewProblem,
@@ -1361,7 +1363,7 @@ function SeoViewDocument({
   // words in place of the view's check of the facts alone.
   const unnamed = !!row?.findings.some((f) => f.destination?.kind === 'pageSeo' && f.destination.field === 'pageTitle');
   const structured = page && row?.listed && !unnamed ? structuredFinding(seen, page) : [];
-  const findings = [...(row ? docFindings(row, docWords(seen), structured.length > 0) : []), ...structured]
+  const findings = [...(row ? docFindings(withShownLengths(row, preview), docWords(seen), structured.length > 0) : []), ...structured]
     .map((f, i) => ({ f, i }))
     .sort((a, b) => (a.f.tone === b.f.tone ? a.i - b.i : a.f.tone === 'warn' ? -1 : 1))
     .map(({ f }) => f);
@@ -1528,7 +1530,7 @@ function SeoViewDocument({
               {clear && (
                 <p className="seo-clear seo-finding ok">
                   <Check aria-hidden="true" />
-                  <span className="seo-finding-text">Nothing to fix for search or sharing.</span>
+                  <span className="seo-finding-text">{allClear(preview)}</span>
                 </p>
               )}
             </div>
@@ -1593,7 +1595,7 @@ function SeoViewArchive({
   const seen = useShownValue(state, !shown);
   const archive = seoDocument(seen, subject)?.archive ?? doc.archive;
   // The description as it is typed, laid over the project for the previews and the meter, as a page's and a post's
-  // are: what it would show is in sight before it is saved. The findings stay the saved project's.
+  // are: what it would show is in sight before it is saved. The findings stay the saved project's, a length measured as shown.
   const [typed, setTyped] = useState<string | null>(null);
   const onTyped = useCallback((dirty: boolean, text: string) => setTyped(dirty ? text : null), []);
   const shownState = useMemo(() => (typed === null ? seen : withArchiveDescription(seen, subject, typed)), [seen, subject, typed]);
@@ -1607,7 +1609,7 @@ function SeoViewArchive({
     () => (report?.state === seen ? report.report.overview.find((r) => r.key === doc.key) : undefined),
     [report, seen, doc.key]
   );
-  const findings = row ? docFindings(row, docWords(seen)) : [];
+  const findings = row ? docFindings(withShownLengths(row, preview), docWords(seen)) : [];
   const noAddress = !publicUrl(seen.site);
   // As a document: one search engines can't list (a term's archive asked to be left out) isn't "clear", it is left out.
   // Nor is one on a site hidden from search engines as a whole (Site visibility), whose pages all say noindex.
@@ -1779,7 +1781,7 @@ function SeoViewArchive({
             {clear && (
               <p className="seo-clear seo-finding ok">
                 <Check aria-hidden="true" />
-                <span className="seo-finding-text">Nothing to fix for search or sharing.</span>
+                <span className="seo-finding-text">{allClear(preview)}</span>
               </p>
             )}
           </div>
