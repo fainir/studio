@@ -269,6 +269,26 @@ describe('the first opening of a project recovered from an automatic backup (#58
     }
   );
 
+  it('is left for the next opening while its mark can’t be looked at', async () => {
+    const { dir } = await recovered();
+    const made = await backupMarked(dir);
+    const s = await session(dir);
+    const lstat = fsp.lstat.bind(fsp);
+    let looks = 0;
+    // The first look finds it, as a share that drops for a moment does; the next one can't tell.
+    const spy = vi.spyOn(fsp, 'lstat').mockImplementation((async (path: string, ...rest: []) => {
+      if (String(path).endsWith(HANDOVER_MARKER) && ++looks === 2) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+      return lstat(path, ...rest);
+    }) as typeof fsp.lstat);
+    expect(await s.recordStartingVersion()).toBe(false);
+    spy.mockRestore();
+    expect(looks).toBeGreaterThanOrEqual(2);
+    expect(list(s)).toEqual([]);
+    expect(await backupMarked(dir)).toBe(made);
+    expect(await s.recordStartingVersion()).toBe(true);
+    expect(list(s)).toMatchObject([{ name: 'Recovered copy', recovered: made }]);
+  });
+
   it('says which backup a copy edited outside the app before its first opening came from', async () => {
     const { dir } = await recovered();
     const made = await backupMarked(dir);

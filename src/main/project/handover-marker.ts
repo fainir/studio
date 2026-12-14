@@ -33,11 +33,14 @@ export async function markHandover(dir: string, backup: string | null = null): P
   await atomicWrite(join(dir, HANDOVER_MARKER), textOf(backup), { replaceEntry: true });
 }
 
-/** Whether the project in `dir` is marked: by a plain file only, never a link or a folder of that name. */
+/** Whether the project in `dir` is marked: by a plain file only, never a link or a folder of that name. Throws when that can't be told. */
 export async function handoverMarked(dir: string): Promise<boolean> {
   return fs.lstat(join(dir, HANDOVER_MARKER)).then(
     (st) => st.isFile(),
-    () => false
+    (e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+      throw e;
+    }
   );
 }
 

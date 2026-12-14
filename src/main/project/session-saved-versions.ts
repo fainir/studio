@@ -972,7 +972,7 @@ export function recordStartingVersion(session: SavedVersionsHost): Promise<boole
       if (session.leaving || e instanceof CaptureStopped) return false;
       session.recoveryNotes.push(
         handover && recovered
-          ? `This copy of the project, opened from a backup, could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} SiteOrigin Studio tries again at the next opening. Keep the backup ZIP file.`
+          ? `This copy of the project, opened from a backup, could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} SiteOrigin Studio tries again at the next opening, as long as nothing has been changed by then. Keep the backup ZIP file.`
           : handover
             ? `The original handover of this project could not be saved, so it isn’t in Saved versions yet: ${(e as Error).message} SiteOrigin Studio tries again at the next opening, as long as nothing has been changed by then. Keep the files you were sent.`
             : `The starting version of this project could not be saved, so it isn’t in History yet: ${(e as Error).message} Your project is fine to work on, and you can save a version yourself under Saved versions.`
