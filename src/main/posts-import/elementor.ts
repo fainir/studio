@@ -22,6 +22,7 @@ import {
   rich,
   truthy,
   type Obj,
+  type PanelWidget,
   type SoButton,
   type SoPart,
   type SoPicture,
@@ -374,8 +375,56 @@ function keepCardLink(card: CardLink, held: Read[], hero: SoWidget | null, asPag
   return kept || titled;
 }
 
+/**
+ * Elementor's widgets that keep a container of elements per tab or item, in order, with the label of each in a setting of
+ * its own. Flattened, each label heads its own content (#6168). Left at Elementor's defaults, the labels aren't saved:
+ * it shows three, numbered.
+ */
+const NESTED = new Map([
+  [
+    'nested-tabs',
+    {
+      key: 'tabs',
+      title: 'tab_title',
+      fallback: 'Tab',
+      name: 'nested tabs',
+      one: 'A tab',
+      shown: 'Its nested tabs are shown one after another, each under its label.'
+    }
+  ],
+  [
+    'nested-accordion',
+    {
+      key: 'items',
+      title: 'item_title',
+      fallback: 'Item',
+      name: 'nested accordion',
+      one: 'An accordion item',
+      shown: 'The items of its nested accordion are shown one after another, each under its label.'
+    }
+  ]
+]);
+const NESTED_DEFAULTS = 3;
+
+/** A nested widget's labels, one for each of its `panels` panels, those past them, and what to check. */
+function nestedLabels(nested: NonNullable<ReturnType<typeof NESTED.get>>, s: Obj, panels: number) {
+  const saved =
+    s[nested.key] === undefined
+      ? Array.from({ length: NESTED_DEFAULTS }, (_, i) => `${nested.fallback} #${i + 1}`)
+      : list(s[nested.key]).map((t) => plain(obj(t)[nested.title]));
+  const notes = [nested.shown];
+  // Paired in order, as Elementor shows them; what that leaves in doubt is said.
+  if (saved.length !== panels)
+    notes.push(
+      `Check which label heads which content in its ${nested.name}: it has ${saved.length} ${saved.length === 1 ? 'label' : 'labels'} for ${panels} ${panels === 1 ? 'panel' : 'panels'}.`
+    );
+  if (saved.slice(0, panels).some((t) => !t)) notes.push(`${nested.one} had no label: it is headed with its number.`);
+  const labels = Array.from({ length: panels }, (_, i) => saved[i] || `${nested.fallback} #${i + 1}`);
+  return { labels, extra: saved.slice(panels).filter(Boolean), notes };
+}
+
 /** One top-level element's widgets, each with the Elementor type it was, the element it is in, and its place there. */
-type Read = { type: string; widgets: SoWidget[]; parent: unknown; at: number; ownLink?: true };
+type Read = { type: string; widgets: PanelWidget[]; parent: unknown; at: number; ownLink?: true };
 
 /**
  * An element whose picture is a backdrop (a classic background) behind a heading and a little plain text with at most
@@ -434,7 +483,8 @@ function headed(read: Read[]): Read[] {
     const w = next?.widgets ?? [];
     if (!html || !next || next.parent !== r.parent || next.at !== r.at + 1 || !HEADED.has(next.type) || !w.length) out.push(r);
     else if (next.type === 'image-gallery') {
-      out.push({ ...next, widgets: [{ kind: 'gallery', heading: html, pictures: w.flatMap((x) => (x.kind === 'image' ? [x] : [])) }] });
+      const pictures = w.flatMap((x) => (x.kind === 'image' ? [x] : []));
+      out.push({ ...next, widgets: [{ kind: 'gallery', heading: html, pictures, panel: w[0].panel }] });
       i++;
     } else if (w.length === 1 && (w[0].kind === 'video' || w[0].kind === 'accordion')) {
       out.push({ ...next, widgets: [{ ...w[0], heading: html }] });
@@ -445,8 +495,8 @@ function headed(read: Read[]): Read[] {
 }
 
 /** Cards side by side (icon and image boxes, testimonials) as one widget of them all, in order. */
-function merged(widgets: SoWidget[]): SoWidget[] {
-  const out: SoWidget[] = [];
+function merged(widgets: PanelWidget[]): PanelWidget[] {
+  const out: PanelWidget[] = [];
   for (const w of widgets) {
     const last = out[out.length - 1];
     // A card with no title, or a testimonial with no words, can't share a section with those that have them.
@@ -517,6 +567,7 @@ export function elementorParts(
     own.forEach((r) => claimed.add(r));
     if (!keepCardLink(card, own, hero, asPage)) unkeptLinks.push(card.href);
   };
+  const notes = new Set<string>();
   /**
    * The widgets of `items`, in the order the page shows them: each element's own, then those inside it. `masked`: the
    * screen sizes an element they are in hides them on.
@@ -537,6 +588,38 @@ export function elementorParts(
       }
       if (el.elType === 'widget') {
         const type = plain(el.widgetType, 100);
+        const nested = NESTED.get(type);
+        if (nested) {
+          // Elementor passes over an empty slot, so it takes no label.
+          const panels = list(el.elements).filter((p) => Object.keys(obj(p)).length);
+          const { labels, extra, notes: said } = nestedLabels(nested, obj(el.settings), panels.length);
+          for (const n of said) notes.add(n);
+          const bare: string[] = [];
+          for (const [i, child] of panels.entries()) {
+            const panel: Read[] = [];
+            walk([child], depth + 1, panel, el, mask);
+            // A label over nothing would head whatever comes after it, so it is named instead.
+            if (panel.some((r) => r.widgets.some((w) => w.kind !== 'unsupported'))) {
+              if (++produced > MAX_READ_WIDGETS) {
+                cut = true;
+                return;
+              }
+              // A type of its own: never a hero's heading, nor one that heads the widget under it.
+              into.push({ type: 'nested-label', widgets: [{ kind: 'text', title: labels[i], html: '', autop: false }], parent: el, at: i });
+            } else bare.push(labels[i]);
+            for (const r of panel) into.push({ ...r, widgets: r.widgets.map((w) => ({ ...w, panel: true })) });
+            if (cut) return;
+          }
+          const left = bare.concat(extra);
+          if (left.length)
+            notes.add(
+              `Labels in its ${nested.name} with nothing under them were left out: ${left
+                .slice(0, 10)
+                .map((t) => `“${t}”`)
+                .join(', ')}${left.length > 10 ? ` and ${left.length - 10} more` : ''}.`
+            );
+          continue;
+        }
         if (type) {
           const widgets = elementorWidget(type, obj(el.settings));
           if (mask && widgets.some((w) => w.kind !== 'unsupported')) someDevices = true;
@@ -551,8 +634,7 @@ export function elementorParts(
           const ownLink = type === 'image-gallery' ? s.gallery_link !== 'none' : !!obj(s.__dynamic__).link;
           into.push({ type, widgets, parent, at, ...(ownLink ? { ownLink: true as const } : {}) });
         }
-        // A widget holding elements of its own (nested tabs, a nested accordion) brings what they hold, its own
-        // titles named as left out.
+        // Any other widget holding elements of its own brings what they hold.
         if (list(el.elements).length) walk(el.elements, depth + 1, into, el, mask);
       } else {
         const start = into.length;
@@ -563,7 +645,7 @@ export function elementorParts(
       }
     }
   };
-  const widgets: SoWidget[] = [];
+  const widgets: PanelWidget[] = [];
   let counted = 0;
   for (const top of tree) {
     if (cut) break;
@@ -600,7 +682,8 @@ export function elementorParts(
       widgets,
       ...(hidden ? { hidden: true as const, ...(siteDevices === undefined ? { sizesGuessed: true as const } : {}) } : {}),
       ...(someDevices ? { someDevices: true as const } : {}),
-      ...(unkeptLinks.length ? { unkeptLinks } : {})
+      ...(unkeptLinks.length ? { unkeptLinks } : {}),
+      ...(notes.size ? { notes: [...notes] } : {})
     }
   ];
 }

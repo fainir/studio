@@ -520,6 +520,9 @@ export function panelsMetaLayout(serialized: string): SoWidget[] | 'damaged' | n
 const LAYOUT_BLOCK = '<!-- wp:siteorigin-panels/layout-block';
 const LAYOUT_BLOCK_END = '<!-- /wp:siteorigin-panels/layout-block -->';
 
+/** A widget, and whether it is in a panel of a nested Elementor widget, under that panel's label (#6168). */
+export type PanelWidget = SoWidget & { panel?: true };
+
 /** A piece of a post's text: its own HTML, or a Page Builder layout found in it, in the order the text has them. */
 /**
  * `hidden`: an Elementor layout left out what it hides on every screen size, `sizesGuessed` when the site didn't say which
@@ -528,7 +531,15 @@ const LAYOUT_BLOCK_END = '<!-- /wp:siteorigin-panels/layout-block -->';
  */
 export type SoPart =
   | { html: string }
-  | { widgets: SoWidget[]; damaged?: true; hidden?: true; sizesGuessed?: true; someDevices?: true; unkeptLinks?: string[] };
+  | {
+      widgets: PanelWidget[];
+      damaged?: true;
+      hidden?: true;
+      sizesGuessed?: true;
+      someDevices?: true;
+      unkeptLinks?: string[];
+      notes?: string[];
+    };
 
 /**
  * A block-editor post's text with each Page Builder layout block in it read: the HTML between them as it is. A block
@@ -661,7 +672,13 @@ export type PictureSource = (p: SoPicture) => { src: string; alt: string; captio
  * A widget as HTML for a post's text (#2154), which the post's own reader then reads as it reads the rest: headings,
  * paragraphs, lists, quotes, links and pictures. `autop` writes the paragraphs a classic editor's text leaves unmarked.
  */
-export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string) => string): string {
+export function widgetHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => string): string {
+  const html = ownHtml(w, src, autop);
+  // A nested panel's headings are under its label: none is a section heading, which would part the text before it.
+  return w.panel ? html.replace(/<(\/?)h[1-3](?=[\s/>])/gi, '<$1h4') : html;
+}
+
+function ownHtml(w: PanelWidget, src: PictureSource, autop: (html: string) => string): string {
   const img = (p: SoPicture | null) => {
     const found = p ? src(p) : null;
     return found ? `<img src="${esc(found.src)}" alt="${esc(p!.alt || found.alt)}">` : '';

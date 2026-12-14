@@ -441,6 +441,63 @@ describe('reading Elementor layouts', () => {
     expect(elementorParts('builder', JSON.stringify([container({}, widget('spacer'))]))).toBe('empty');
   });
 
+  it('heads each panel of a nested widget with its label, in order, and flags a pairing it can’t be sure of (#6168)', () => {
+    const panel = (words: string) => container({}, widget('text-editor', { editor: words }));
+    const nested = (type: string, settings: Record<string, unknown>, ...panels: unknown[]) => {
+      const layout = [container({}, { ...widget(type, settings), elements: panels })];
+      const [part] = elementorParts('builder', JSON.stringify(layout)) as Array<{ widgets: SoWidget[]; notes?: string[] }>;
+      return { read: part.widgets.map((w) => (w.kind === 'text' ? w.title || w.html : w.kind)), notes: part.notes };
+    };
+    // Elementor's own numbered labels, which it doesn't save.
+    expect(nested('nested-tabs', {}, panel('A'), panel('B'), panel('C'))).toEqual({
+      read: ['Tab #1', 'A', 'Tab #2', 'B', 'Tab #3', 'C'],
+      notes: ['Its nested tabs are shown one after another, each under its label.']
+    });
+    expect(nested('nested-accordion', { items: [{ item_title: 'Parking' }, { item_title: '' }] }, panel('A'), panel('B'))).toEqual({
+      read: ['Parking', 'A', 'Item #2', 'B'],
+      notes: [
+        'The items of its nested accordion are shown one after another, each under its label.',
+        'An accordion item had no label: it is headed with its number.'
+      ]
+    });
+    expect(nested('nested-tabs', { tabs: [{ tab_title: 'One' }] }, panel('A'), panel('B'))).toEqual({
+      read: ['One', 'A', 'Tab #2', 'B'],
+      notes: [
+        'Its nested tabs are shown one after another, each under its label.',
+        'Check which label heads which content in its nested tabs: it has 1 label for 2 panels.'
+      ]
+    });
+    // A label with nothing under it would head what follows: it is named instead. An empty slot takes no label.
+    expect(nested('nested-tabs', { tabs: [{ tab_title: 'One' }, { tab_title: 'Two' }] }, null, panel('A'), container({}))).toEqual({
+      read: ['One', 'A'],
+      notes: [
+        'Its nested tabs are shown one after another, each under its label.',
+        'Labels in its nested tabs with nothing under them were left out: “Two”.'
+      ]
+    });
+    expect(nested('nested-tabs', { tabs: [{ tab_title: 'One' }, { tab_title: 'Two' }] }, panel('A'))).toEqual({
+      read: ['One', 'A'],
+      notes: [
+        'Its nested tabs are shown one after another, each under its label.',
+        'Check which label heads which content in its nested tabs: it has 2 labels for 1 panel.',
+        'Labels in its nested tabs with nothing under them were left out: “Two”.'
+      ]
+    });
+    // A blank label is said beside a mismatch too.
+    expect(nested('nested-tabs', { tabs: [{ tab_title: '' }] }, panel('A'), panel('B')).notes).toContain(
+      'A tab had no label: it is headed with its number.'
+    );
+    // More labels past the panels than one call takes arguments are named, never an import that fails.
+    expect(nested('nested-tabs', { tabs: Array(200_000).fill({ tab_title: 'x' }) }, panel('A')).notes).toContainEqual(
+      expect.stringContaining('“x” and 199989 more.')
+    );
+    // Every label counted and used, however many.
+    const many = Array.from({ length: 61 }, (_, i) => `T${i}`);
+    const all = nested('nested-tabs', { tabs: many.map((tab_title) => ({ tab_title })) }, ...many.map((t) => panel(`in ${t}`)));
+    expect(all.read.slice(-2)).toEqual(['T60', 'in T60']);
+    expect(all.notes).toHaveLength(1);
+  });
+
   it('puts cards side by side together, never one a section can’t show with the rest', () => {
     const row = (...widgets: unknown[]) =>
       (elementorParts('builder', JSON.stringify([section({}, ...widgets.map((w) => column(w)))])) as Array<{ widgets: SoWidget[] }>)[0]
@@ -469,6 +526,70 @@ describe('reading Elementor layouts', () => {
 });
 
 describe('importing Elementor layouts from a WordPress export (#2491)', () => {
+  it('keeps a nested panel’s own heading and widgets under its label, however many panels there are (#6168)', async () => {
+    const tabs = Array.from({ length: 10 }, (_, i) => ({ tab_title: `Day ${i}` }));
+    const panels = tabs.map((_, i) =>
+      container(
+        {},
+        widget('heading', { title: `Hours ${i}`, header_size: `h${(i % 3) + 1}` }),
+        widget('call-to-action', { title: `Book ${i}`, description: 'Ahead.' })
+      )
+    );
+    const layout = [container({}, { ...widget('nested-tabs', { tabs: [...tabs, { tab_title: 'Spare' }] }), elements: panels })];
+    const s = site();
+    const source = await read(wxr([entry('page', 91, 'Week', 'week', COPY, elementor(layout))]), s);
+    expect(source.pages![0].notes).toEqual([
+      'Its nested tabs are shown one after another, each under its label.',
+      'Check which label heads which content in its nested tabs: it has 11 labels for 10 panels.',
+      'Labels in its nested tabs with nothing under them were left out: “Spare”.'
+    ]);
+    const { plan, after } = commit(s, source);
+    expect(plan.pages[0].notes.join(' ')).not.toContain('longer than a page holds');
+    const shown = sections(after, '/week/');
+    const body = shown.flatMap((x) =>
+      x.componentId === 'content.text' ? text(x.props.body as RichText) : [`[${x.props.heading as string}]`]
+    );
+    expect(shown.filter((x) => x.componentId === 'cta.banner')).toHaveLength(4);
+    expect(body.filter((b) => b.startsWith('h3:'))).toEqual(tabs.map((t) => `h3:${t.tab_title}`));
+    expect(body.slice(0, 4)).toEqual(['[Week]', 'h3:Day 0', 'h4:Hours 0', '[Book 0]']);
+    expect(body.slice(-3)).toEqual(['h4:Hours 9', 'h4:Book 9', 'p:Ahead.']);
+  });
+
+  it('keeps the portrait of a testimonial in a later nested panel, in a section of its own (#6168)', async () => {
+    const call = (i: number) => container({}, widget('call-to-action', { title: `Book ${i}`, description: 'Ahead.' }));
+    const quote = widget('testimonial', { testimonial_content: 'Good.', testimonial_name: 'Ada', testimonial_image: ADA });
+    const panels = [call(1), call(2), call(3), call(4), container({}, quote)];
+    const layout = [container({}, { ...widget('nested-tabs', {}), elements: panels })];
+    const s = site();
+    const source = await read(wxr([entry('page', 92, 'Praise', 'praise', COPY, elementor(layout)), ...ATTACHMENTS], FILES), s);
+    const { after } = commit(s, source);
+    const shown = sections(after, '/praise/');
+    const grid = shown.find((x) => x.componentId === 'testimonials.grid')!;
+    expect(grid.props).toMatchObject({ items: [{ name: 'Ada', portrait: { assetId: expect.stringMatching(/^a_el/) } }] });
+  });
+
+  it('keeps each nested tab’s label above its own content, so two tabs’ instructions stay apart (#6168)', async () => {
+    const panel = (words: string) => container({}, widget('text-editor', { editor: `<p>${words}</p>` }));
+    const layout = [
+      container({}, widget('heading', { title: 'Check-in times' }), {
+        ...widget('nested-tabs', { tabs: [{ tab_title: 'Weekday check-in' }, { tab_title: 'Weekend check-in' }] }),
+        elements: [panel('Arrive between 15:00 and 18:00.'), panel('Arrive between 12:00 and 14:00.')]
+      })
+    ];
+    const s = site();
+    const source = await read(wxr([entry('page', 90, 'Arrival', 'arrival', COPY, elementor(layout))]), s);
+    expect(source.pages![0].notes).toEqual(['Its nested tabs are shown one after another, each under its label.']);
+    const { after } = commit(s, source);
+    const shown = sections(after, '/arrival/').filter((x) => x.componentId === 'content.text');
+    expect(shown.map((x) => x.props.heading)).toEqual(['Check-in times']);
+    expect(shown.flatMap((x) => text(x.props.body as RichText))).toEqual([
+      'h3:Weekday check-in',
+      'p:Arrive between 15:00 and 18:00.',
+      'h3:Weekend check-in',
+      'p:Arrive between 12:00 and 14:00.'
+    ]);
+  });
+
   it('fills a page’s section and column layout with the site’s own sections, never its content’s copy, and names what it can’t bring', async () => {
     const s = site();
     const source = await read(
