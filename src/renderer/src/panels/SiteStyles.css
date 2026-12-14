@@ -1635,7 +1635,6 @@
     color: var(--text);
     font: inherit;
     text-align: start;
-    cursor: pointer;
   }
   .ss-scale-toggle:hover {
     background: var(--hover);
@@ -2137,7 +2136,6 @@
     text-decoration: underline;
     text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
     text-underline-offset: 2px;
-    cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
