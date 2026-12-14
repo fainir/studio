@@ -94,6 +94,35 @@ export function takenPropNames(state: ProjectState, def: ComponentDefinition): S
   return out;
 }
 
+/** A property's label as two labels are compared: authors can't tell "Heading" from " heading" apart in a list. */
+const labelKey = (label: string) => label.trim().toLowerCase();
+
+/**
+ * The property (its name in the design) another property's label would be mistaken for (#5899): one whose label reads
+ * the same, ignoring case and surrounding spaces, other than `except` (the property being renamed). Null when the
+ * label is free. Placements list properties by label, and the menu that shows a property offers them by label, so two
+ * that read the same can't be told apart there.
+ */
+export function propLabelClash(def: ComponentDefinition, label: string, except?: string): string | null {
+  const key = labelKey(label);
+  if (!key) return null;
+  for (const [prop, schema] of Object.entries(def.properties)) if (prop !== except && labelKey(schema.label) === key) return prop;
+  return null;
+}
+
+/** `base`, or the first of "base 2", "base 3"… that no property of the component goes by, other than `except`. */
+export function freePropLabel(def: ComponentDefinition, base: string, except?: string): string {
+  const text = base.trim();
+  if (!propLabelClash(def, text, except)) return text;
+  for (let n = 2; ; n++) if (!propLabelClash(def, `${text} ${n}`, except)) return `${text} ${n}`;
+}
+
+/** Why a property can't go by this label: another property of the component already does. */
+export function propLabelProblem(def: ComponentDefinition, label: string, except?: string): string | null {
+  const clash = propLabelClash(def, label, except);
+  return clash ? `${def.name} already has a property called “${def.properties[clash].label.trim()}”. Give this one another name.` : null;
+}
+
 /** What a new property for one field of a node is called at first: "Heading", "Button label", "Card link". */
 export function suggestedPropLabel(def: ComponentDefinition, node: GraphNode, field: ContentField): string {
   const name = nodeName(node);
@@ -101,9 +130,7 @@ export function suggestedPropLabel(def: ComponentDefinition, node: GraphNode, fi
     field === 'text' || (field === 'image' && node.kind === 'image') || (field === 'icon' && node.kind === 'icon')
       ? name
       : `${name} ${field}`;
-  const labels = new Set(Object.values(def.properties).map((p) => p.label.trim().toLowerCase()));
-  if (!labels.has(base.toLowerCase())) return base;
-  for (let n = 2; ; n++) if (!labels.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+  return freePropLabel(def, base);
 }
 
 /**
@@ -134,7 +161,8 @@ export function newPropSchema(node: GraphNode, field: ContentField, value: unkno
 /**
  * Turn one field fixed in the design into a new property each placement fills in, starting from what the design
  * shows: the property, then the binding, in one change (one Undo). Null when the field is not fixed in the design (a
- * property or a list item fills it in already) or the component has no room for another property.
+ * property or a list item fills it in already), the component has no room for another property, or another property
+ * goes by the label already (propLabelClash).
  */
 export function bindNewProperty(
   state: ProjectState,
@@ -146,6 +174,7 @@ export function bindNewProperty(
   if (Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
   if (isBinding((node as unknown as Record<string, unknown>)[field])) return null;
   const text = label.trim() || suggestedPropLabel(def, node, field);
+  if (propLabelClash(def, text)) return null;
   const base = toCodeName(text) ?? toCodeName(`${nodeWord(node)} ${field}`) ?? field;
   const prop = freeName(base, takenPropNames(state, def), validPropName);
   const value = (node as unknown as Record<string, unknown>)[field];
@@ -194,9 +223,7 @@ function tableWords(v: unknown): string {
 /** What a new property for a placed component's table is called at first: the placement's name, or the table's. */
 export function suggestedTableLabel(def: ComponentDefinition, node: GraphNode, schema: TableProp): string {
   const base = node.name?.trim() || schema.label;
-  const labels = new Set(Object.values(def.properties).map((p) => p.label.trim().toLowerCase()));
-  if (!labels.has(base.toLowerCase())) return base;
-  for (let n = 2; ; n++) if (!labels.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+  return freePropLabel(def, base);
 }
 
 /**
@@ -205,7 +232,7 @@ export function suggestedTableLabel(def: ComponentDefinition, node: GraphNode, s
  * Undo). It is required and shown to visitors in full when the placed component's table is (a required table refuses
  * a property that could be empty), and is sample content while the placement still shows the placed component's own
  * sample table, word for word. Null when the table cannot be exposed (exposableTable),
- * or the design has no room for another property.
+ * the design has no room for another property, or another property goes by the label already (propLabelClash).
  */
 export function exposeTableProperty(
   state: ProjectState,
@@ -217,6 +244,7 @@ export function exposeTableProperty(
   const schema = exposableTable(state, def, node, prop);
   if (!schema || node.kind !== 'instance' || Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
   const text = label.trim() || suggestedTableLabel(def, node, schema);
+  if (propLabelClash(def, text)) return null;
   const name = freeName(toCodeName(text) ?? 'table', takenPropNames(state, def), validPropName);
   const value = structuredClone(shownTable(node, prop, schema));
   // A new placement holds the block's own table: still its sample rows until the author changes them.
@@ -279,9 +307,7 @@ export function newStyleProperty(
   const carried = carriedStyleToken(styleProp, start);
   if (!carried || Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
   const words = `${nodeName(node)} ${STYLE_PROP_MAP[styleProp].label.toLowerCase()}`;
-  const labels = new Set(Object.values(def.properties).map((p) => p.label.trim().toLowerCase()));
-  let label = words;
-  for (let n = 2; labels.has(label.toLowerCase()); n++) label = `${words} ${n}`;
+  const label = freePropLabel(def, words);
   const prop = freeName(toCodeName(label) ?? toCodeName(styleProp) ?? 'style', takenPropNames(state, def), validPropName);
   return {
     prop,
@@ -411,11 +437,14 @@ export function movePropOp(def: ComponentDefinition, prop: string, delta: -1 | 1
   return { type: 'component.orderProperties', definitionId: def.id, order };
 }
 
-/** Rename what authors see a property called; its name in the design and every placement's value stay. */
+/**
+ * Rename what authors see a property called; its name in the design and every placement's value stay. Null for a
+ * label another property goes by already (propLabelClash).
+ */
 export function renamePropOp(def: ComponentDefinition, prop: string, label: string): EditOperation | null {
   const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   const text = label.trim();
-  if (!schema || !text || text === schema.label) return null;
+  if (!schema || !text || text === schema.label || propLabelClash(def, text, prop)) return null;
   return {
     type: 'component.setPropSchema',
     definitionId: def.id,

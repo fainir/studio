@@ -53,6 +53,9 @@ import {
   canExposePart,
   exposableTable,
   exposeTableProperty,
+  freePropLabel,
+  propLabelClash,
+  propLabelProblem,
   suggestedTableLabel,
   canRequire,
   isRequired,
@@ -129,10 +132,14 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
   const what = `${nodeName(node)} ${FIELD_WORDS[field]}`;
   const choices = bindChoices(state, def, node, field);
   const full = Object.keys(def.properties).length >= MAX_PROPERTIES;
+  // A name another property goes by is refused (#5899); when the field can show that property, it is offered instead.
+  const taken = full ? null : propLabelProblem(def, label);
+  const clash = taken ? propLabelClash(def, label) : null;
+  const reuse = clash ? choices.find((c) => c.binding.$prop === clash && c.binding.field === undefined) : undefined;
   const create = async () => {
     const now = current(def.id, node.id);
     // Planned only while the field is still fixed in the design, as the form said.
-    if (!now || contentNow(now.def, now.node, field)?.source !== 'design') return;
+    if (!now || contentNow(now.def, now.node, field)?.source !== 'design' || propLabelClash(now.def, label)) return;
     const plan = bindNewProperty(now.snap.state, now.def, now.node!, field, label);
     if (!plan) return;
     if (await apply(plan.operations, `Fill in ${what.toLowerCase()} on each placement`, now.snap)) setOpen(false);
@@ -223,7 +230,7 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
           {def.name} has {MAX_PROPERTIES} properties, the most it can have. Remove one, or show one it has.
         </p>
       ) : (
-        <Field label="Property name">
+        <Field label="Property name" error={taken}>
           <input
             className="input"
             value={label}
@@ -236,8 +243,13 @@ export function BindingControl({ def, node, content }: { def: ComponentDefinitio
       )}
       <div className="contract-actions">
         {!full && (
-          <button className="btn btn-sm btn-primary" onClick={() => void create()}>
+          <button className="btn btn-sm btn-primary" disabled={!!taken} onClick={() => void create()}>
             Add property
+          </button>
+        )}
+        {reuse && (
+          <button className="btn btn-sm" onClick={() => void use(choiceKey(reuse))}>
+            Show “{reuse.label}” here instead
           </button>
         )}
         <button className="btn btn-sm" onClick={() => setOpen(false)}>
@@ -264,10 +276,11 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
   if (!state || readOnly || !schema) return null;
   const full = Object.keys(def.properties).length >= MAX_PROPERTIES;
   const what = `${nodeName(node)} ${schema.label.toLowerCase()}`;
+  const taken = full ? null : propLabelProblem(def, label);
   const create = async () => {
     const now = current(def.id, node.id);
     // Planned only while the placement still holds the table itself, as the form said.
-    if (!now?.node) return;
+    if (!now?.node || propLabelClash(now.def, label)) return;
     const plan = exposeTableProperty(now.snap.state, now.def, now.node, prop, label);
     if (!plan) return;
     if (await apply(plan.operations, `Fill in ${what} on each placement`, now.snap)) setOpen(false);
@@ -297,7 +310,7 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
           {def.name} has {MAX_PROPERTIES} properties, the most it can have. Remove one first.
         </p>
       ) : (
-        <Field label="Property name">
+        <Field label="Property name" error={taken}>
           <input
             className="input"
             value={label}
@@ -310,7 +323,7 @@ export function TableExposeControl({ def, node, prop }: { def: ComponentDefiniti
       )}
       <div className="contract-actions">
         {!full && (
-          <button className="btn btn-sm btn-primary" onClick={() => void create()}>
+          <button className="btn btn-sm btn-primary" disabled={!!taken} onClick={() => void create()}>
             Add property
           </button>
         )}
@@ -553,6 +566,12 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                       limit={PROPERTY_MAX}
                       quietCount
                       ariaLabel={`Name of the ${schema.label} property`}
+                      check={(v) => {
+                        const problem = propLabelProblem(def, v, prop);
+                        if (!problem) return null;
+                        const free = freePropLabel(def, v, prop);
+                        return { message: problem, suggestion: free, fix: `Use “${free}”` };
+                      }}
                       onCommit={(v) => {
                         if (!v.trim()) return false;
                         const now = current(def.id);

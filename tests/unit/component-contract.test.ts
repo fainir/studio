@@ -33,10 +33,13 @@ import {
   setRequiredOp,
   defaultVariantOp,
   exposePartOp,
+  freePropLabel,
   liveStyleTarget,
   movePropOp,
   newPropSchema,
   placementOrder,
+  propLabelClash,
+  propLabelProblem,
   propertyUses,
   removeVariantOp,
   renamePartOp,
@@ -248,7 +251,7 @@ describe('making a field of the design one each placement fills in', () => {
     dirs.push(dir);
     const session = await ProjectSession.create(dir, h.s);
     try {
-      const plan = bindNewProperty(session.state, h.def(session.state), h.node(session.state, 'n_head01'), 'text', 'Heading')!;
+      const plan = bindNewProperty(session.state, h.def(session.state), h.node(session.state, 'n_head01'), 'text', 'Summer hours')!;
       const res = await session.apply({ operations: plan.operations }, { label: 'Fill in heading text on each placement', source: 'user' });
       expect(res.ok).toBe(true);
       expect(h.def(session.state).properties[plan.prop]).toBeTruthy();
@@ -333,6 +336,62 @@ describe('showing an existing property, and making a field the same everywhere a
     s = apply(s, [bindExistingOp(hero.def(s), 'heading', 'text', { $prop: 'heading' })]);
     expect((hero.def(s).tree!.nodes.heading as TextNode).text).toEqual({ $prop: 'heading' });
     expect(errors(s)).toEqual([]);
+  });
+});
+
+describe('property names authors can tell apart (#5899)', () => {
+  it('refuses a new property named like one the component has, and offers that property to show instead', () => {
+    const h = heroWithFixedContent();
+    const s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    const def = h.def(s);
+    const hours = Object.keys(def.properties).find((k) => def.properties[k].label === 'Opening hours')!;
+    // The button's caption, typed with the heading's name in another case and with spaces around it.
+    for (const typed of ['Opening hours', '  opening HOURS ', 'OPENING HOURS']) {
+      expect(propLabelClash(def, typed)).toBe(hours);
+      expect(propLabelProblem(def, typed)).toMatch(/already has a property called “Opening hours”/);
+      expect(bindNewProperty(s, def, h.node(s, 'n_btn001'), 'label', typed)).toBeNull();
+    }
+    // The heading's property is the one the form offers to show in the caption instead.
+    expect(bindChoices(s, def, h.node(s, 'n_btn001'), 'label').find((c) => c.binding.$prop === hours)).toMatchObject({
+      binding: { $prop: hours },
+      label: 'Opening hours'
+    });
+    // The suggested name is still free, and so is any other.
+    expect(propLabelClash(def, suggestedPropLabel(def, h.node(s, 'n_btn001'), 'label'))).toBeNull();
+    expect(bindNewProperty(s, def, h.node(s, 'n_btn001'), 'label', 'Opening hours 2')).not.toBeNull();
+    expect(propLabelProblem(def, '')).toBeNull();
+  });
+
+  it('refuses renaming a property to another’s name, and suggests a free one', () => {
+    const h = heroWithFixedContent();
+    let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    s = apply(s, bindNewProperty(s, h.def(s), h.node(s, 'n_btn001'), 'label', 'Caption')!.operations);
+    const def = h.def(s);
+    const caption = Object.keys(def.properties).find((k) => def.properties[k].label === 'Caption')!;
+    expect(renamePropOp(def, caption, 'opening hours')).toBeNull();
+    expect(propLabelProblem(def, ' Opening hours', caption)).not.toBeNull();
+    expect(freePropLabel(def, 'Opening hours', caption)).toBe('Opening hours 2');
+    // A property keeps its own name in another case: it reads the same as itself.
+    expect(propLabelProblem(def, 'caption', caption)).toBeNull();
+    expect(renamePropOp(def, caption, 'caption')).not.toBeNull();
+    const t = apply(s, [renamePropOp(def, caption, 'Opening hours 2')!]);
+    const labels = Object.values(h.def(t).properties).map((p) => p.label.trim().toLowerCase());
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it('keeps the menu that shows an existing property free of labels that read the same', () => {
+    const h = heroWithFixedContent();
+    let s = apply(h.s, bindNewProperty(h.s, h.def(h.s), h.node(h.s, 'n_head01'), 'text', 'Opening hours')!.operations);
+    // Every new property the form suggests or is typed, for every field, takes a name no other goes by.
+    for (const [id, field] of [['n_btn001', 'label'], ['n_para01', 'text']] as const) {
+      const node = h.node(s, id);
+      expect(bindNewProperty(s, h.def(s), node, field, 'Opening hours')).toBeNull();
+      s = apply(s, bindNewProperty(s, h.def(s), node, field, suggestedPropLabel(h.def(s), node, field))!.operations);
+    }
+    const offered = bindChoices(s, h.def(s), h.node(s, 'n_head01'), 'link').map((c) => c.label.trim().toLowerCase());
+    const texts = bindChoices(s, h.def(s), h.node(s, 'n_btn001'), 'label').map((c) => c.label.trim().toLowerCase());
+    expect(new Set(offered).size).toBe(offered.length);
+    expect(new Set(texts).size).toBe(texts.length);
   });
 });
 
