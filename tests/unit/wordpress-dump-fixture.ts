@@ -43,7 +43,7 @@ export interface DumpOptions {
   prefix?: string;
   /** WordPress's `permalink_structure`: dated post names by default, as the fixture export's addresses are. */
   structure?: string;
-  /** More of the site's options, such as `active_plugins`, after the ones every dump holds. */
+  /** More of the site's options, such as `active_plugins` and `rewrite_rules`, after the ones every dump holds. */
   options?: Array<[string, string]>;
 }
 
@@ -56,13 +56,18 @@ export function dumpOfSite(
   const users = site.authors.map((a, i) => ({ id: i + 1, ...a }));
   const userId = (login: string) => users.find((u) => u.login === login)?.id ?? 0;
   // Every term the site defines or files an item under, each with an ID of its own.
-  const terms: Array<{ id: number; taxonomy: string; slug: string; name: string }> = [];
+  const terms: Array<{ id: number; taxonomy: string; slug: string; name: string; parent: number }> = [];
   const termOf = (taxonomy: string, slug: string, name: string) => {
     let t = terms.find((x) => x.taxonomy === taxonomy && x.slug === slug);
-    if (!t) terms.push((t = { id: terms.length + 1, taxonomy, slug, name }));
+    if (!t) terms.push((t = { id: terms.length + 1, taxonomy, slug, name, parent: 0 }));
     return t;
   };
   for (const t of site.terms) termOf(t.taxonomy, t.slug, t.name);
+  // Each term under another of its taxonomy, by the parent's ID here.
+  for (const t of site.terms) {
+    const up = t.parent ? site.terms.find((x) => x.id === t.parent) : undefined;
+    if (up) termOf(t.taxonomy, t.slug, t.name).parent = termOf(up.taxonomy, up.slug, up.name).id;
+  }
   const uploads = `${(site.url || site.home).replace(/\/+$/, '')}/wp-content/uploads/`;
   const meta: Value[][] = [];
   const relationships: Value[][] = [];
@@ -129,7 +134,7 @@ export function dumpOfSite(
     {
       name: 'term_taxonomy',
       columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'),
-      rows: terms.map((t) => [t.id + 100, t.id, t.taxonomy, '', 0, 0])
+      rows: terms.map((t) => [t.id + 100, t.id, t.taxonomy, '', t.parent, 0])
     },
     { name: 'term_relationships', columns: cols('#object_id #term_taxonomy_id #term_order'), rows: relationships },
     {

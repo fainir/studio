@@ -3137,6 +3137,11 @@ export interface CollectionTaxonomy {
   label: string;
   /** Terms by stable ID, in the order they are offered. Renaming a term keeps every entry's assignment. */
   terms: Record<string, CollectionTerm>;
+  /**
+   * The key of the WordPress taxonomy an import filled it from (#6153, `tax_feature`): a later import fills it with
+   * that taxonomy's terms again, whatever its ID or name, and never with another taxonomy's whose key makes the same ID.
+   */
+  wordpressTaxonomy?: string;
 }
 
 /** One term of a grouping. */

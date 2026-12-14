@@ -22,6 +22,7 @@ import {
   type WordPressTerm
 } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
+import { registeredLabels, siteTaxonomies } from './wordpress-taxonomies';
 import { keepSite, keptSite, type KeptSite, type TypeBases } from './kept-site';
 import { decodeXml } from './xml-encoding';
 
@@ -129,7 +130,8 @@ function wxrTerms(channel: XmlElement): WordPressTerm[] {
     name: childText(c, name)
   });
   const out: WordPressTerm[] = [];
-  // Each category's parent, by its slug as the export names it, found once every category is read (#4103).
+  // Each term's parent, by its slug as the export names it, found once every term is read: a category's (#4103), and
+  // another taxonomy's term's within its own taxonomy (#6153).
   const parents = new Map<WordPressTerm, string>();
   for (const c of childElements(channel)) {
     if (c.name === 'wp:category') {
@@ -140,12 +142,17 @@ function wxrTerms(channel: XmlElement): WordPressTerm[] {
     } else if (c.name === 'wp:tag') out.push(term(c, 'post_tag', 'wp:tag_slug', 'wp:tag_name'));
     else if (c.name === 'wp:term') {
       const taxonomy = childText(c, 'wp:term_taxonomy').trim();
-      if (taxonomy && taxonomy !== 'category' && taxonomy !== 'post_tag') out.push(term(c, taxonomy, 'wp:term_slug', 'wp:term_name'));
+      if (taxonomy && taxonomy !== 'category' && taxonomy !== 'post_tag') {
+        const t = term(c, taxonomy, 'wp:term_slug', 'wp:term_name');
+        const parent = childText(c, 'wp:term_parent').trim();
+        if (parent) parents.set(t, parent);
+        out.push(t);
+      }
     }
   }
-  const bySlug = new Map(out.filter((t) => t.taxonomy === 'category').map((t) => [t.slug, t.id]));
+  const bySlug = new Map(out.map((t) => [`${t.taxonomy}\n${t.slug}`, t.id]));
   for (const [t, slug] of parents) {
-    const id = bySlug.get(slug);
+    const id = bySlug.get(`${t.taxonomy}\n${slug}`);
     if (id && id !== t.id) t.parent = id;
   }
   return out;
@@ -208,6 +215,10 @@ export function readWxr(text: string, label: string, progress?: ReportProgress, 
   const named = new Map<string, number>();
   for (const { id } of byQuery) named.set(id, (named.get(id) ?? 0) + 1);
   for (const { item, id } of byQuery) if (!taken.has(id) && named.get(id) === 1) item.id = id;
+  // What the export says of the site's own taxonomies (#6153): the names Advanced Custom Fields registered them with,
+  // when it exports its settings. Never where their archives were: an export doesn't say.
+  const taxonomies = siteTaxonomies(site.terms, site.items, registeredLabels(site.items));
+  if (taxonomies.length) site.taxonomies = taxonomies;
   return site;
 }
 

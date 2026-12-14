@@ -51,6 +51,7 @@ import {
   type SourcePage,
   type SourcePost,
   type SourceSettings,
+  type SourceTaxonomy,
   type SourceTerm,
   type SourceWidget
 } from './source';
@@ -72,6 +73,7 @@ import {
 import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 import { EVENT_META_KEYS, eventDetails, venueName } from './wordpress-events';
 import { STORE_PAGE_OPTIONS, emptyText, storeDraftReason, storeNote, storePageOfText, wooBlocksNote, type StorePage } from './store-pages';
+import { isOwnTaxonomy, taxonomyLabel, termPaths } from './wordpress-taxonomies';
 
 /** The most sections the panels of nested Elementor widgets fill on a page before their widgets stay in its text. */
 const MAX_PANEL_SECTIONS = 4;
@@ -205,21 +207,6 @@ const TYPE_KEY = /^[a-z0-9_-]{1,20}$/;
 export function isCustomPostType(type: string): boolean {
   return TYPE_KEY.test(type) && !INTERNAL_TYPES.has(type) && !type.startsWith('wp_');
 }
-
-/** Taxonomies of a custom post type's items that are WordPress's own, never the author's groupings. */
-const INTERNAL_TAXONOMIES = new Set([
-  'category',
-  'post_tag',
-  'post_format',
-  'nav_menu',
-  // WooCommerce's own: how a product is listed and what kind it is (#6178).
-  'product_visibility',
-  'product_type',
-  'link_category',
-  'wp_theme',
-  'wp_template_part_area',
-  'wp_pattern_category'
-]);
 
 /** Kinds left out that are counted only, never named: a site can hold thousands, and none is content the author would look for. */
 const UNNAMED_KINDS: ReadonlySet<string> = new Set(['revision', 'nav_menu_item']);
@@ -389,7 +376,10 @@ export async function wordpressSource(
   };
   const categorySlugs = new Map(site.terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, decodeSlug(t.slug)]));
   const folders = wordpressFolders(site.options);
-  const nested = categoryPaths(site.terms);
+  // The site's own taxonomies, a `language` among them only when the site registered it itself (#6153).
+  const ownKeys = new Set((site.taxonomies ?? []).map((t) => t.key));
+  const ownLanguage = ownKeys.has('language');
+  const nested = termPaths(site.terms, 'category');
   const listedSlugs = new Set(categorySlugs.values());
   const language = site.language.slice(0, 40);
   // The site's own settings (#3705): a source that keeps its options (a database) knows them all, an export only the
@@ -752,7 +742,10 @@ export async function wordpressSource(
   if (consume) site.items.length = 0;
   items.length = 0;
   const posts: SourcePost[] = [];
+  // The site's own taxonomies the posts are filed under (#6153), however many batches have gone.
+  const filedUnder = new Set<string>();
   const add = (post: SourcePost) => {
+    for (const key of Object.keys(post.customTerms ?? {})) filedUnder.add(key);
     posts.push(post);
     if (emit && posts.length >= POSTS_PER_BATCH) emit(posts.splice(0, posts.length));
   };
@@ -1310,7 +1303,7 @@ export async function wordpressSource(
         const shown = about.excerpt || (read.hides ? '' : teaser(withoutListMessages(item.content).text));
         return shown ? { excerpt: shown } : {};
       })(),
-      ...filing(item),
+      ...filing(item, ownLanguage),
       body: event ? [...event.blocks, ...read.body] : read.body,
       ...(thumbUrl
         ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) }
@@ -1499,6 +1492,12 @@ export async function wordpressSource(
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
   if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
   out.push(...siteData);
+  // The site's own taxonomies the posts are filed under, and each the site says where it served from: a link to one of
+  // its terms reaches the term an earlier import of the site brought, though no post here is filed under it (#6153).
+  const described = new Set([
+    ...filedUnder,
+    ...(site.taxonomies ?? []).flatMap((t) => (t.folder && isOwnTaxonomy(t.key, ownLanguage) ? [t.key] : []))
+  ]);
   return {
     kind: 'wordpress',
     label,
@@ -1512,6 +1511,8 @@ export async function wordpressSource(
     ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}),
     ...(folders !== undefined ? { wordpressFolders: folders } : {}),
     ...(Object.keys(nested).length ? { categoryPaths: nested } : {}),
+    ...(described.size ? { taxonomies: sourceTaxonomies(site, described, readFrom) } : {}),
+    ...(ownKeys.size ? { ownTaxonomyKeys: [...ownKeys].sort() } : {}),
     posts,
     ...(withPages ? { pages: sourcePages } : {}),
     ...(typeList.length ? { postTypes: typeList } : {}),
@@ -1571,7 +1572,9 @@ export function keptAcf(site: WordPressSite): Map<string, AcfField> {
 /**
  * What a review keeps of `site` between its choices (#3699), without its items (keptItem keeps each): only what
  * wordpressSource reads of it: its menus' locations and every category, tag and menu (#3706) included, with any other
- * term a menu links to. Its installation's address, the options it doesn't read, and every other term are left out.
+ * term a menu links to, what the site says of its own taxonomies (#6153), and every term of one whose archives'
+ * addresses name a term's parents. Its installation's address, the options it doesn't read, and every other term are
+ * left out.
  */
 /** The screen sizes a site's Elementor kit shows (#6166): elementorDevices of its kits and options. */
 function siteElementorDevices(site: WordPressSite): number | undefined {
@@ -1585,6 +1588,8 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
   const options = site.options ? [...site.options].filter(([name]) => SETTING_OPTIONS.has(name)) : null;
   // A term of another taxonomy that a menu links to, which names the link that has no words of its own.
   const linked = new Set<string>();
+  // A taxonomy whose archives' addresses name a term's parents, which only its terms say.
+  const nesting = new Set((site.taxonomies ?? []).flatMap((t) => (t.folder && t.hierarchical ? [t.key] : [])));
   for (const it of site.items)
     if (it.type === 'nav_menu_item' && (it.meta.get('_menu_item_type') ?? '').trim() === 'taxonomy')
       linked.add(
@@ -1604,8 +1609,18 @@ export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'
     })(),
     ...(site.seoPlugin ? { seoPlugin: site.seoPlugin } : {}),
     terms: site.terms
-      .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
+      .filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || nesting.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`))
       .map(({ id, taxonomy, slug, name, parent }) => ({ id, taxonomy, slug, name, ...(parent ? { parent } : {}) })),
+    ...(site.taxonomies
+      ? {
+          taxonomies: site.taxonomies.map(({ key, label, folder, hierarchical }) => ({
+            key,
+            ...(label !== undefined ? { label } : {}),
+            ...(folder !== undefined ? { folder } : {}),
+            ...(hierarchical ? { hierarchical } : {})
+          }))
+        }
+      : {}),
     authors: site.authors.map((a) => ({
       login: a.login,
       ...(a.id !== undefined ? { id: a.id } : {}),
@@ -1892,28 +1907,6 @@ function wordpressFolders(options: ReadonlyMap<string, string> | undefined): Wor
   };
 }
 
-/**
- * Each category under another, by its slug as an address spells it: its address under the category folder, its
- * parents' slugs before its own (`essen/kuchen`), as WordPress makes a hierarchical term's link (#4103).
- */
-function categoryPaths(terms: readonly WordPressSite['terms'][number][]): Record<string, string> {
-  const byId = new Map(terms.filter((t) => t.taxonomy === 'category').map((t) => [t.id, t]));
-  const out: Record<string, string> = {};
-  for (const t of byId.values()) {
-    if (!t.parent) continue;
-    const path = [decodeSlug(t.slug)];
-    const seen = new Set([t.id]);
-    for (let up = byId.get(t.parent); up && !seen.has(up.id); up = up.parent ? byId.get(up.parent) : undefined) {
-      seen.add(up.id);
-      path.unshift(decodeSlug(up.slug));
-    }
-    // A slug that reads as two parts of an address once decoded is no one part of one.
-    if (path.length > 1 && path.every((p) => p && !p.includes('/')) && !Object.hasOwn(out, path[path.length - 1]))
-      out[path[path.length - 1]] = path.join('/');
-  }
-  return out;
-}
-
 function decodeSlug(s: string): string {
   try {
     return decodeURIComponent(s);
@@ -1923,25 +1916,46 @@ function decodeSlug(s: string): string {
 }
 
 /**
- * An item's categories and tags. A custom post type's item is filed under its own taxonomies too (#2132): one whose key
- * names a tag (`portfolio_tag`, `jetpack-portfolio-tag`) among the tags, any other (`portfolio_category`,
- * `jetpack-portfolio-type`) among the categories. Those come by name alone: their archives' old addresses are the
- * site's own to choose, never `/category/<slug>/`, so none is kept for them.
+ * An item's categories and tags, and its terms of each of the site's own taxonomies (#2132, #6153): a post's or a
+ * custom post type's item's, each taxonomy's apart, so a neighbourhood and an amenity, or two taxonomies' terms of one
+ * name, are never one grouping's.
  */
-function filing(item: WordPressItem): { categories: SourceTerm[]; tags: SourceTerm[] } {
+function filing(
+  item: WordPressItem,
+  ownLanguage: boolean
+): { categories: SourceTerm[]; tags: SourceTerm[]; customTerms?: Record<string, SourceTerm[]> } {
   const categories = terms(item, 'category');
   const tags = terms(item, 'post_tag');
-  if (item.type === 'post') return { categories, tags };
-  const seen = { categories: new Set(categories.map((t) => t.label.toLowerCase())), tags: new Set(tags.map((t) => t.label.toLowerCase())) };
-  for (const { taxonomy: domain, name } of item.terms) {
-    if (!domain || INTERNAL_TAXONOMIES.has(domain)) continue;
-    const label = htmlToPlain(name.slice(0, FIELD_CHARS));
-    const tax = /tag/i.test(domain) ? 'tags' : 'categories';
-    if (!label || seen[tax].has(label.toLowerCase())) continue;
-    seen[tax].add(label.toLowerCase());
-    (tax === 'tags' ? tags : categories).push({ label });
+  const customTerms: Record<string, SourceTerm[]> = {};
+  for (const domain of new Set(item.terms.map((t) => t.taxonomy))) {
+    if (!isOwnTaxonomy(domain, ownLanguage)) continue;
+    const own = terms(item, domain);
+    if (own.length) customTerms[domain] = own;
   }
-  return { categories, tags };
+  return { categories, tags, ...(Object.keys(customTerms).length ? { customTerms } : {}) };
+}
+
+/**
+ * The site's own taxonomies of `keys` (#6153), in order of their keys: each one's name as the site registered it, or
+ * one made from its key; and the folder its archives were served from with its terms' parents, when the site says.
+ */
+function sourceTaxonomies(site: WordPressSite, keys: ReadonlySet<string>, readFrom: WordPressSourceOptions['readFrom']): SourceTaxonomy[] {
+  const said = new Map((site.taxonomies ?? []).map((t) => [t.key, t]));
+  // An export never says; a database says in its rewrite rules, which may name none for a taxonomy (or none at all).
+  const unknown =
+    readFrom === 'export'
+      ? 'the export doesn’t say where the old site served them'
+      : 'the site’s address settings don’t say where it served them';
+  return [...keys].sort().map((key) => {
+    const t = said.get(key);
+    const paths = t?.folder && t.hierarchical ? termPaths(site.terms, key) : {};
+    return {
+      key,
+      label: t?.label || taxonomyLabel(key),
+      ...(t?.folder ? { folder: t.folder, ...(t.hierarchical ? { hierarchical: true as const } : {}) } : { unknown }),
+      ...(Object.keys(paths).length ? { paths } : {})
+    };
+  });
 }
 
 /** The post's categories or tags: their names, and the IDs WordPress gave them. WordPress's own "Uncategorized" is left out. */

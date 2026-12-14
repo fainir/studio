@@ -28,7 +28,9 @@ import type { PlannedPost, PostImportPlan } from './plan';
 export interface CompareContext {
   media: (key: string) => SourceMedia | undefined;
   assets: Readonly<Record<string, AssetRecord>>;
-  termLabel: (taxonomy: 'categories' | 'tags', id: string) => string;
+  termLabel: (taxonomy: string, id: string) => string;
+  /** A grouping's name, for one a WordPress site's own taxonomy fills (#6153). */
+  groupingLabel: (taxonomy: string) => string;
 }
 
 /**
@@ -59,6 +61,7 @@ const ORDER: readonly PostImportDifference[] = [
   'status',
   'categories',
   'tags',
+  'groupings',
   'pictures',
   'byline',
   'fields',
@@ -212,6 +215,16 @@ export function differingRuns(a: readonly string[], b: readonly string[]): Array
   return out;
 }
 
+/** A grouping's name (#6153), as `plan` makes it or the collection it imports into has it. */
+export const groupingName =
+  (plan: PostImportPlan, state: ProjectState) =>
+  (tax: string): string =>
+    plan.taxonomies?.[tax]?.label ??
+    (Object.hasOwn(state.collections, plan.collection.id)
+      ? state.collections[plan.collection.id].settings.taxonomies?.[tax]?.label
+      : undefined) ??
+    tax;
+
 /** The same terms in the same order: the order is what the post's page lists them in. */
 const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined) =>
   JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
@@ -324,6 +337,12 @@ export function comparePost(
     const named = (ids: readonly string[]) => ids.map((id) => ctx.termLabel(tax, id)).join(', ');
     field(tax, label, named(was.terms?.[tax] ?? []), named(to));
   }
+  // And each other grouping the update fills, by its own name (#6153).
+  for (const [tax, to] of Object.entries(p.terms)) {
+    if (tax === 'categories' || tax === 'tags' || to === undefined || sameList(to, was.terms?.[tax])) continue;
+    const named = (ids: readonly string[]) => ids.map((id) => ctx.termLabel(tax, id)).join(', ');
+    field('groupings', ctx.groupingLabel(tax), named(was.terms?.[tax] ?? []), named(to));
+  }
   // The featured picture the source brings, with its description; none takes the entry's away, unless it was not found.
   if (p.featured) {
     if (pic.incoming(p.featured) !== (was.featuredImage ? pic.here(was.featuredImage) : null))
@@ -418,7 +437,8 @@ export function compareChosen(
   const ctx: CompareContext = {
     media: (k) => media.get(k),
     assets: state.assets.assets,
-    termLabel: (tax, id) => reviewed.termLabels[tax]?.[id] ?? id
+    termLabel: (tax, id) => reviewed.termLabels[tax]?.[id] ?? id,
+    groupingLabel: groupingName(reviewed, state)
   };
   const read = new Map(reviewed.posts.map((p) => [p.entryId, p]));
   const all = new Map(updateAll.posts.map((p) => [p.entryId, p]));

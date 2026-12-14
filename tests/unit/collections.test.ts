@@ -142,6 +142,42 @@ describe('collections', () => {
     ).toThrow(/two terms called “housing”/);
   });
 
+  it('keeps the WordPress taxonomy a grouping was filled from through later changes that leave it out (#6153)', () => {
+    const s = run(site(), {
+      type: 'collection.create',
+      collectionId: 'listings',
+      taxonomies: { location: { label: 'Suburbs', wordpressTaxonomy: 'location', terms: { millfield: { label: 'Millfield' } } } }
+    });
+    expect(s.collections.listings.settings.taxonomies.location).toEqual({
+      label: 'Suburbs',
+      wordpressTaxonomy: 'location',
+      terms: { millfield: { label: 'Millfield' } }
+    });
+    // Renamed, with a term more: still the taxonomy's.
+    const renamed = run(s, {
+      type: 'collection.update',
+      collectionId: 'listings',
+      taxonomies: { location: { label: 'Areas', terms: { millfield: { label: 'Millfield' }, garden: { label: 'Garden' } } } }
+    });
+    expect(renamed.collections.listings.settings.taxonomies.location.wordpressTaxonomy).toBe('location');
+    // A key WordPress never makes is refused by the operation's checks, and never kept by the engine.
+    const odd: EditOperation = {
+      type: 'collection.create',
+      collectionId: 'listings',
+      taxonomies: { location: { label: 'Suburbs', wordpressTaxonomy: 'Location!', terms: {} } }
+    };
+    expect(validateOperation(odd).ok).toBe(false);
+    const long = (key: string): EditOperation => ({
+      type: 'collection.create',
+      collectionId: 'listings',
+      taxonomies: { location: { label: 'Suburbs', wordpressTaxonomy: key, terms: {} } }
+    });
+    expect(validateOperation(long('l'.repeat(32))).ok).toBe(true);
+    expect(validateOperation(long('l'.repeat(33))).ok).toBe(false);
+    expect(run(site(), long('l'.repeat(33))).collections.listings.settings.taxonomies.location.wordpressTaxonomy).toBeUndefined();
+    expect(run(site(), odd).collections.listings.settings.taxonomies.location).toEqual({ label: 'Suburbs', terms: {} });
+  });
+
   it('refuses bad IDs, a second collection with the same ID and unusable addresses', () => {
     const s = run(site(), { type: 'collection.create', collectionId: 'posts' });
     expect(() => apply(s, [{ type: 'collection.create', collectionId: 'posts' }])).toThrow(/already exists/);

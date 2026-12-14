@@ -1,5 +1,11 @@
 /** A posts import's plan as the author reviews it (see PostImportPreview). */
-import type { PostImportDifference, PostImportDownloads, PostImportPreview } from '@shared/api';
+import type {
+  PostImportArchiveRedirects,
+  PostImportDifference,
+  PostImportDownloads,
+  PostImportNewTerms,
+  PostImportPreview
+} from '@shared/api';
 import { isConvertedPicture } from '@shared/picture-formats';
 import { isImageBlock } from '@shared/richtext';
 import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
@@ -80,7 +86,13 @@ const updatedAddresses = (posts: PostImportPlan['posts']) => ({
   pending: addresses(posts.filter((p) => p.draft)),
   lost: lostAddresses(posts)
 });
-const newTerms = (plan: PostImportPlan) => ({ categories: plan.newTerms.categories, tags: plan.newTerms.tags });
+/** The terms `plan` adds: categories, tags, and each grouping's a WordPress site's own taxonomy fills that it adds to (#6153). */
+const newTerms = (plan: PostImportPlan): PostImportNewTerms => {
+  const groupings = (plan.ownGroupings ?? []).flatMap(({ id, label }) =>
+    plan.newTerms[id]?.length ? [{ label, terms: plan.newTerms[id] }] : []
+  );
+  return { categories: plan.newTerms.categories, tags: plan.newTerms.tags, ...(groupings.length ? { groupings } : {}) };
+};
 /** The author profiles `plan` makes and those it finds already made (#4339), when it credits any. */
 const authors = (plan: PostImportPlan) =>
   plan.authors?.length
@@ -96,8 +108,21 @@ const archiveRedirects = (plan: PostImportPlan) => ({
     ...plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason })),
     ...(plan.feedRedirect?.lost ? [{ from: plan.feedRedirect.from, reason: plan.feedRedirect.lost }] : [])
   ],
-  ...(plan.feedRedirect && !plan.feedRedirect.lost ? { feed: plan.feedRedirect.from } : {})
+  ...(plan.feedRedirect && !plan.feedRedirect.lost ? { feed: plan.feedRedirect.from } : {}),
+  ...unknownArchives(plan)
 });
+
+/**
+ * The groupings of a WordPress site's own taxonomies whose terms' old archive addresses aren't known (#6153), each with
+ * how many of its terms the posts `plan` brings are filed under: one none of them is is left out.
+ */
+function unknownArchives(plan: PostImportPlan): Pick<PostImportArchiveRedirects, 'unknown'> {
+  const unknown = (plan.archiveUnknown ?? []).flatMap(({ taxonomy, label, reason }) => {
+    const terms = new Set(plan.posts.flatMap((p) => p.terms[taxonomy] ?? []));
+    return terms.size ? [{ label, terms: terms.size, reason }] : [];
+  });
+  return unknown.length ? { unknown } : {};
+}
 
 /**
  * The new pages' old addresses: kept at the page itself or sent on to it (pending while it is a draft), or lost. The old
@@ -154,7 +179,14 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
             ? 'It asked search engines not to list it, so Hide from search engines is on for when you publish it.'
             : 'It asked search engines not to list it, so Hide from search engines is on. It is still part of the website, not a draft.'
         ];
-  const labels = (tax: 'categories' | 'tags', ids: string[] | undefined) => (ids ?? []).map((t) => plan.termLabels[tax][t] ?? t);
+  const labels = (tax: string, ids: string[] | undefined) => (ids ?? []).map((t) => plan.termLabels[tax]?.[t] ?? t);
+  // A post's terms of each grouping a WordPress site's own taxonomy fills (#6153), under its name.
+  const groupingsOf = (terms: PostImportPlan['posts'][number]['terms']) => {
+    const groupings = (plan.ownGroupings ?? []).flatMap(({ id, label }) =>
+      terms[id]?.length ? [{ label, terms: labels(id, terms[id]) }] : []
+    );
+    return groupings.length ? { groupings } : {};
+  };
   const existing = plan.posts.filter((p) => p.existing).length;
   const skip = selectPlan(plan, 'skip');
   // Pages already here are updated with the posts (#2276): either one offers the choice.
@@ -228,6 +260,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
         (p.socialImage && p.socialImage !== p.featured && !p.body.some((b) => isImageBlock(b) && b.assetId === p.socialImage) ? 1 : 0),
       categories: labels('categories', p.terms.categories),
       tags: labels('tags', p.terms.tags),
+      ...groupingsOf(p.terms),
       notes: p.notes
     })),
     pages: plan.pages.map((p) => ({

@@ -991,7 +991,12 @@ const COLLECTION_SETTINGS = {
               noindex: z.boolean().optional()
             })
           )
+          .optional(),
+        wordpressTaxonomy: z
+          .string()
+          .regex(/^[a-z0-9_-]{1,32}$/)
           .optional()
+          .describe('Key of the WordPress taxonomy an import filled it from. Left out, a grouping keeps the one it has.')
       })
     )
     .optional()

@@ -16,7 +16,7 @@ import { normalizeProp } from '@engine/values';
 import { followsPageOrder } from '@engine/header-order';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import type { PostImportMenu, PostImportMenuPart } from '@shared/api';
-import { importedPageId, type SourceMenu, type SourcePage } from './source';
+import { importedPageId, type SourceGrouping, type SourceMenu, type SourcePage } from './source';
 import { storeMenuWhy } from './store-pages';
 
 /** A link of an imported menu (#3706): where it goes in the project, or why it is left out. */
@@ -54,8 +54,13 @@ export interface MenuLinks {
   entryIds: ReadonlyMap<string, string>;
   /** The page each of the import's pages becomes (Home, or a starter page it takes the place of, included), by its key. */
   pageIds: ReadonlyMap<string, string>;
-  /** The term a category or tag of that name is in the collection after the import, if it is one there. */
-  termId(taxonomy: 'categories' | 'tags', label: string): string | undefined;
+  /**
+   * The grouping and term a category, tag or term of one of a WordPress site's own taxonomies (#6153) of that name is
+   * in the collection after the import, if it is one there.
+   */
+  termId(taxonomy: SourceGrouping, label: string): { taxonomy: string; id: string } | undefined;
+  /** Whether a term of that name is one its grouping had no room for (#6153). */
+  noRoom?(taxonomy: SourceGrouping, label: string): boolean;
   /** The post types the import brings as posts. */
   postTypes: ReadonlySet<string>;
   /** The old site's key, which the project knows its earlier imports by. */
@@ -147,10 +152,13 @@ function menuLink(
       return page ? { link: { type: 'page', target: page, ...tab }, ...shop } : { why: target.why ?? 'its page is not imported', ...shop };
     }
     case 'term': {
-      const id = at.termId(target.taxonomy, target.label);
-      return id
-        ? { link: { type: 'collection', target: at.collectionId, term: { taxonomy: target.taxonomy, id }, ...tab } }
-        : { why: `its ${target.taxonomy === 'categories' ? 'category' : 'tag'} (${target.label}) comes with no imported post` };
+      const term = at.termId(target.taxonomy, target.label);
+      const what = target.taxonomy === 'categories' ? 'category' : target.taxonomy === 'tags' ? 'tag' : 'term';
+      return term
+        ? { link: { type: 'collection', target: at.collectionId, term, ...tab } }
+        : at.noRoom?.(target.taxonomy, target.label)
+          ? { why: `its ${what} (${target.label}) is one its grouping has no room for` }
+          : { why: `its ${what} (${target.label}) comes with no imported post` };
     }
     // The old posts page's place is the collection's index whatever is imported, as its old address goes there (#6127).
     case 'index':

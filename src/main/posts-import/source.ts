@@ -34,6 +34,37 @@ export interface SourceTerm {
 }
 
 /**
+ * A grouping of the source's posts: their categories, their tags, or one of a WordPress site's own taxonomies by its
+ * key (`wp:neighbourhood`, #6153), which a key can't be mistaken for, as none has a colon.
+ */
+export type SourceGrouping = 'categories' | 'tags' | `wp:${string}`;
+
+/** The grouping a WordPress site's own taxonomy `key` is (SourceGrouping). */
+export const ownGrouping = (key: string): SourceGrouping => `wp:${key}`;
+
+/**
+ * One of a WordPress site's own taxonomies the posts are filed under (#6153), beside their categories and tags: its
+ * terms are a grouping of their own, never mixed with another taxonomy's however their names match.
+ */
+export interface SourceTaxonomy {
+  /** Its key on the site (`neighbourhood`, `tax_feature`). */
+  key: string;
+  /** What its grouping is called: the name the site registered it with, or one made from its key. */
+  label: string;
+  /**
+   * The folder its terms' archives were served from under the site's installation (`suburb`, `blog/suburb`), when the
+   * source says (a database's rewrite rules): never guessed from its key, so absent when it can't be known.
+   */
+  folder?: string;
+  /** Its archives' addresses named the term's parents before it (`suburb/cape-town/kalk-bay/`). */
+  hierarchical?: true;
+  /** Each term under another, by its slug as an address spells it: its parents' slugs first (`cape-town/kalk-bay`). */
+  paths?: Record<string, string>;
+  /** Why `folder` isn't known, in the review's words, when it isn't (`the export doesn’t say where the site served them`). */
+  unknown?: string;
+}
+
+/**
  * One name of a post's byline as the source writes it, with the ID of the site's author the source says it is
  * (a Markdown copy's `siteorigin_author_profiles`, #4334): the plan credits that author only when the site has them.
  */
@@ -136,6 +167,11 @@ export interface SourcePost {
   excerpt?: string;
   categories: SourceTerm[];
   tags: SourceTerm[];
+  /**
+   * Its terms of the WordPress site's own taxonomies (#6153), by the taxonomy's key (ParsedSource.taxonomies), each
+   * taxonomy's in the source's order. Absent for none.
+   */
+  customTerms?: Record<string, SourceTerm[]>;
   /** The text: a picture's assetId is a media key, and a link to another imported post goes to `post:<key>`. */
   body: RichText;
   /** The featured picture's media key. */
@@ -522,6 +558,13 @@ export interface ParsedSource {
   wordpressFolders?: WordPressFolders | null;
   /** Each WordPress category under another, by its slug: its address under the category folder, its parents' slugs first (`essen/kuchen`). */
   categoryPaths?: Record<string, string>;
+  /**
+   * The WordPress site's own taxonomies its posts are filed under, and each whose archives' folder the site gives (for
+   * links to the terms an earlier import brought) (#6153), in order of their keys.
+   */
+  taxonomies?: SourceTaxonomy[];
+  /** Every one of a WordPress site's own taxonomies, by key, whether or not a post here is filed under it (#6153). */
+  ownTaxonomyKeys?: string[];
   posts: SourcePost[];
   /**
    * A WordPress export's post types an import can bring as posts (#2132): `post` and the site's own custom types, each
@@ -575,7 +618,7 @@ export interface SourceSiteFiles {
  * Where a WordPress menu item goes (#3706), as the conversion found it:
  * - `post` or `page`: an item of the site by its ID, with its key when this read brings it, else why it doesn't (the
  *   plan still links one an earlier import of the site brought);
- * - `term`: a category's or tag's archive;
+ * - `term`: a category's, tag's or other term's archive, by its grouping (#6153);
  * - `index`: the archive of the posts of `postType`, which is the blog's index when that type is imported;
  * - `home`: the old site's own address, which is the project's Home page;
  * - `url`: an address kept as it is; `none`: a label with no link (WordPress's `#` for a submenu's heading);
@@ -583,7 +626,7 @@ export interface SourceSiteFiles {
  */
 export type SourceMenuTarget =
   | { kind: 'post' | 'page'; postId: string; key?: string; why?: string }
-  | { kind: 'term'; taxonomy: 'categories' | 'tags'; label: string; slug: string }
+  | { kind: 'term'; taxonomy: SourceGrouping; label: string; slug: string }
   /**
    * A post type's index here. `postsPage`: in the place of the old site's posts page (#4102, #6127), as its old address
    * is, whichever post types are imported.

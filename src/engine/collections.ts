@@ -124,6 +124,8 @@ const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.h
 /** The most a project holds, so one collection can never make the project too big to open and save. */
 const MAX_COLLECTIONS = 20;
 export const MAX_TAXONOMIES = 10;
+/** The key of a WordPress taxonomy a grouping was filled from (CollectionTaxonomy.wordpressTaxonomy), as WordPress allows one. */
+const WORDPRESS_TAXONOMY_KEY = /^[a-z0-9_-]{1,32}$/;
 export const MAX_TERMS = 200;
 const MAX_FIELDS = 30;
 /** The most entries one reference field names, as many as an entry can be filed under in one grouping. */
@@ -901,7 +903,11 @@ const descriptionOf = (text: string | undefined) => text?.trim() || undefined;
 function normalizeTaxonomies(
   raw: Record<
     string,
-    { label: string; terms?: Record<string, { label: string; seoTitle?: string; description?: string; noindex?: boolean }> }
+    {
+      label: string;
+      terms?: Record<string, { label: string; seoTitle?: string; description?: string; noindex?: boolean }>;
+      wordpressTaxonomy?: string;
+    }
   >,
   previous: Record<string, CollectionTaxonomy> = {}
 ): Record<string, CollectionTaxonomy> {
@@ -916,7 +922,13 @@ function normalizeTaxonomies(
     const terms = Object.entries(t.terms ?? {});
     if (terms.length > MAX_TERMS) fail(`${t.label} can have at most ${MAX_TERMS} terms.`);
     const seen = new Set<string>();
-    out[id] = { label: t.label.trim(), terms: {} };
+    // The WordPress taxonomy an import filled it from (#6153): kept while a change leaves it out.
+    const from = t.wordpressTaxonomy ?? (Object.hasOwn(previous, id) ? previous[id]?.wordpressTaxonomy : undefined);
+    out[id] = {
+      label: t.label.trim(),
+      terms: {},
+      ...(typeof from === 'string' && WORDPRESS_TAXONOMY_KEY.test(from) ? { wordpressTaxonomy: from } : {})
+    };
     for (const [termId, term] of terms) {
       if (!isTermId(termId)) fail(`${t.label}: "${termId.slice(0, 60)}" is not a term ID: use lowercase letters, numbers and hyphens.`);
       const label = term.label.trim();

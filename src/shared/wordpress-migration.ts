@@ -13,6 +13,7 @@ import { z } from 'zod';
 import type { ProjectState } from './types';
 import { SCHEMA_VERSION } from './types';
 import { isWordpressSiteKey } from './authors';
+import { isArchiveGrouping } from './collections';
 import { newId } from './ids';
 
 /** Where the inventory is kept, relative to the project folder. */
@@ -70,8 +71,11 @@ export interface WordpressMigrationItem {
   unverifiedAddress?: true;
 }
 
-/** The kinds of the old site's addresses an inventory names. */
-export const MIGRATION_URL_KINDS = ['post', 'page', 'category', 'tag', 'author', 'feed'] as const;
+/**
+ * The kinds of the old site's addresses an inventory names: a `term` is the archive of a term of one of the site's own
+ * taxonomies (#6153), neither a category nor a tag.
+ */
+export const MIGRATION_URL_KINDS = ['post', 'page', 'category', 'tag', 'term', 'author', 'feed'] as const;
 export type MigrationUrlKind = (typeof MIGRATION_URL_KINDS)[number];
 
 /**
@@ -83,7 +87,7 @@ export type MigrationUrlStatus = 'matched' | 'redirect' | 'existing' | 'unmapped
 /** Where an old address leads on this website: an item, a collection's archive or index, or the website's feed. */
 export type MigrationUrlTarget =
   | MigrationItemTarget
-  | { kind: 'collection'; collectionId: string; taxonomy?: 'categories' | 'tags'; termId?: string; authorId?: string }
+  | { kind: 'collection'; collectionId: string; taxonomy?: string; termId?: string; authorId?: string }
   | { kind: 'feed' };
 
 /** One of the old site's addresses an import found. */
@@ -139,7 +143,8 @@ const URL_TARGET = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('collection'),
       collectionId: ID,
-      taxonomy: z.enum(['categories', 'tags']).optional(),
+      // A grouping whose terms have archives: categories, tags, or one of the collection's own (#6153).
+      taxonomy: z.string().refine(isArchiveGrouping, 'A term’s archive names a grouping whose terms have archives.').optional(),
       termId: ID.optional(),
       authorId: ID.optional()
     })

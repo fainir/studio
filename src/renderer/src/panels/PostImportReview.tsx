@@ -30,7 +30,7 @@ import { Tooltip } from '../components/Tooltip';
 import { Disclosure } from '../components/Disclosure';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
 import { postReadProgressText } from '../lib/post-read';
-import { heldDraftsSentence } from '../lib/post-import-summary';
+import { detailsSwitchLabel, heldDraftsSentence, namesTerms } from '../lib/post-import-summary';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewJump, ReviewSummary, summaryGroups } from './ImportReview';
 import { openImport } from './ImportDialog';
 import './ImportReview.css';
@@ -165,7 +165,12 @@ function PostMeta({ p, language }: { p: PostImportPreviewPost; language?: string
   );
 }
 
-const terms = (p: PostImportPreviewPost) => [...p.categories, ...p.tags.map((t) => `#${t}`)];
+const terms = (p: PostImportPreviewPost) => [
+  ...p.categories,
+  ...p.tags.map((t) => `#${t}`),
+  // Its terms of the groupings a WordPress site's own taxonomies fill (#6153).
+  ...(p.groupings ?? []).flatMap((g) => g.terms)
+];
 
 /** A post with something to read: its title and state, then each change on the way in, at reading size. */
 function PostRow({ p, language }: { p: PostImportPreviewPost; language?: string }) {
@@ -256,7 +261,7 @@ function PlainPosts({
 }) {
   const [on, setOn] = useState(false);
   const short = posts.length < FULL_UNDER;
-  const more = posts.some((p) => oldOf(p).length || p.pictures || p.categories.length || p.tags.length || p.route.length > 48);
+  const more = posts.some((p) => oldOf(p).length || p.pictures || namesTerms(p) || p.route.length > 48);
   const full = short || on;
   return (
     <>
@@ -268,7 +273,7 @@ function PlainPosts({
             onChange={(e) => setOn(e.target.checked)}
             onKeyDown={(e) => enterToggles(e, () => setOn(!on))}
           />{' '}
-          Show old addresses, pictures, categories and tags
+          {detailsSwitchLabel(posts)}
         </label>
       )}
       <ul className={`post-import-lines${more ? '' : ' wrap'}`}>
@@ -290,6 +295,7 @@ const DIFFERENCE_WORDS: Record<PostImportDifference, string> = {
   status: 'status',
   categories: 'categories',
   tags: 'tags',
+  groupings: 'groupings',
   pictures: 'pictures',
   byline: 'byline',
   fields: 'custom fields',
@@ -1422,8 +1428,11 @@ export function PostImportReviewModal({
   // together. Those kept for drafts start working once their posts or pages are published; those of a term no published
   // post is filed under yet, or of an author no published post credits (#4339), once one is.
   const addressesLost = postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length;
+  // The groupings of a WordPress site's own taxonomies whose terms' old addresses aren't known (#6153).
+  const archivesUnknown = chosen.archiveRedirects.unknown ?? [];
   const oldAddresses =
     unverified > 0 ||
+    archivesUnknown.length > 0 ||
     postAddresses.kept > 0 ||
     postAddresses.lost > 0 ||
     chosen.archiveRedirects.kept > 0 ||
@@ -1449,7 +1458,7 @@ export function PostImportReviewModal({
       .join(', ');
     // None kept at all, only lost: the loss says it whole rather than after a "None keep working".
     // The old feed says itself on its own line (#3660).
-    if (!now && !later) return addressesLost || unverified ? '' : 'None keep working';
+    if (!now && !later) return addressesLost || unverified || archivesUnknown.length ? '' : 'None keep working';
     return now
       ? `${plural(now, 'keeps', 'keep')} working${later ? `, ${later}` : ''}`
       : `${later.charAt(0).toUpperCase()}${later.slice(1)}`;
@@ -1999,7 +2008,9 @@ export function PostImportReviewModal({
     chosen.newTerms.categories.length
       ? `${chosen.newTerms.categories.length === 1 ? 'Category' : 'Categories'}: ${someOf(chosen.newTerms.categories)}`
       : '',
-    chosen.newTerms.tags.length ? `${chosen.newTerms.tags.length === 1 ? 'Tag' : 'Tags'}: ${someOf(chosen.newTerms.tags)}` : ''
+    chosen.newTerms.tags.length ? `${chosen.newTerms.tags.length === 1 ? 'Tag' : 'Tags'}: ${someOf(chosen.newTerms.tags)}` : '',
+    // Each grouping a WordPress site's own taxonomy fills, by its name (#6153).
+    ...(chosen.newTerms.groupings ?? []).map((g) => `${g.label}: ${someOf(g.terms)}`)
   ].filter(Boolean);
   // The site's author profiles the posts are credited to (#4339): those made, by name, and those found from an earlier import.
   const authors = chosen.authors;
@@ -3466,6 +3477,16 @@ export function PostImportReviewModal({
                     {lostByReason(chosen.archiveRedirects.lost).map(({ reason, froms }) => (
                       <li key={reason}>
                         {listed(froms)} can’t keep working: {reason}.
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {archivesUnknown.length > 0 && (
+                  <ul className="import-summary-list" data-testid="post-import-archives-unknown">
+                    {archivesUnknown.map(({ label, terms: n, reason }, i) => (
+                      <li key={`${i}:${label}`}>
+                        The old addresses of {plural(n, 'term', 'terms')} in {label} can’t keep working: {reason}. Add a redirect in Site
+                        settings, under Redirects, for each one you know.
                       </li>
                     ))}
                   </ul>
