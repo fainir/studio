@@ -126,6 +126,13 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
     expect(got.skipped).toEqual([
       '4 files in the ZIP file whose names, or their folders’, differ from another’s only in capitals, or are taken by a folder (caf\u00e9/a.html, docs/about.html, docs/team/index.html, \u017fite/d.html).'
     ]);
+    // Each also named to the reader, so a link to one is not called missing (#5979).
+    expect(got.left.map((f) => f.normalize('NFC')).sort()).toEqual([
+      'caf\u00e9/a.html',
+      'docs/about.html',
+      'docs/team/index.html',
+      '\u017fite/d.html'
+    ]);
   });
 
   it('takes a folder’s spelling only once it is made, and passes over a folder whose name can’t be used', async () => {
@@ -158,6 +165,7 @@ describe('extracting a website’s ZIP file for its review (#5391)', () => {
     const got = await extractSiteZip(file, { root: '', stamp }, join(temp(), 'reviews'));
     expect(filesIn(got.dir)).toEqual(['index.html']);
     expect(got.skipped).toEqual([`1 file in the ZIP file whose names can’t be used on this computer (${long}).`]);
+    expect(got.left).toEqual([long]);
   });
 
   it('refuses an archive changed since Import looked at it, or damaged, leaving nothing behind', async () => {

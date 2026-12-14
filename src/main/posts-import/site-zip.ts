@@ -49,6 +49,8 @@ export class SiteZipTooLarge extends Error {}
 export interface ExtractedSite {
   dir: string;
   skipped: string[];
+  /** The files passed over, by their paths in the site; `skipped` says why. */
+  left: string[];
 }
 
 /**
@@ -101,7 +103,7 @@ export async function extractSiteZip(
         `${basename(file)} holds more than an import extracts: at most ${MAX_SITE_FILES.toLocaleString('en')} files, ${MAX_SITE_BYTES / MB / 1024} GB in all. Extract it with your computer’s own tools and import the website’s folder.`
       );
     if (wanted.length > MAX_SITE_FILES || bytes > MAX_SITE_BYTES) throw tooMuch();
-    let written = 0;
+    const written = new Set<string>();
     // The folders made and files written, a name at a time, each by its name as a disk that ignores capitals and
     // spelling compares it (foldName), with its spelling: two that differ only so would be one there (a page's folder
     // another page's), so the second is passed over, on every computer alike. A folder is made, and taken, only once
@@ -181,8 +183,8 @@ export async function extractSiteZip(
         continue;
       }
       (at.files ??= new Set()).add(key);
-      written++;
-      opts.onProgress?.(written, wanted.length);
+      written.add(rel);
+      opts.onProgress?.(written.size, wanted.length);
     }
     signal?.throwIfAborted();
     if (links) skipped.push(`${plural(links, 'link', 'links')} in the ZIP file: links are not followed.`);
@@ -202,9 +204,10 @@ export async function extractSiteZip(
       skipped.push(
         `${plural(unusable.length, 'file', 'files')} in the ZIP file whose names can’t be used on this computer (${named(unusable)}).`
       );
+    const left = members.map((m) => m.path.slice(zip.root.length)).filter((rel) => !written.has(rel));
     const made = dir;
     dir = null;
-    return { dir: made, skipped };
+    return { dir: made, skipped, left };
   } finally {
     await archive.close().catch(() => undefined);
     if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);

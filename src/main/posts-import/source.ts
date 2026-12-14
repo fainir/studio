@@ -323,6 +323,8 @@ export interface StaticSiteFrom {
   key: string;
   label: string;
   name: string;
+  /** The ZIP file's files that were not extracted (#5979), by their paths in the site: there, though not on disk. */
+  left?: string[];
 }
 
 /**
