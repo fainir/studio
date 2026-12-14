@@ -7604,6 +7604,30 @@ describe('a run limited to one page (#513)', () => {
         target: pageAt(now(), '/viewings/')!.id,
         query: '?ref=007140'
       });
+      // One that is no query is refused when it is sent, never kept to fail the call that makes its page.
+      const refused = await runUpsert(
+        {
+          slug: 'more',
+          sections: [
+            {
+              componentId: 'layout.split',
+              slots: {
+                primary: [
+                  {
+                    componentId: 'block.callout',
+                    props: { heading: 'Tour', actionLabel: 'Book', actionLink: { type: 'page', target: '/tours/', query: 'ref=1' } }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        host,
+        'c3',
+        memory
+      );
+      expect(refused.ok).toBe(false);
+      expect(memory.pendingLinks.some((p) => p.route === '/tours/')).toBe(false);
     });
 
     it('updates a section’s blocks in place, sets a slot it sends and keeps the ones it leaves out', async () => {

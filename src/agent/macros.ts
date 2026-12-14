@@ -25,6 +25,7 @@ import { slotChildren } from '@shared/types';
 import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
+import { linkQuery, MAX_LINK_QUERY } from '@shared/richtext';
 import { archivePages } from '@shared/archives';
 import { newId } from '@shared/ids';
 import { isLanguageCode, pageLanguage, translationPeers } from '@shared/languages';
@@ -507,8 +508,16 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
         ...(newTab ? { newTab } : {})
       }
     };
-  // A page still to come keeps the query it was sent with (#6136) for when it is made.
-  const query = v && typeof v === 'object' && typeof (v as LinkValue).query === 'string' ? (v as LinkValue).query : undefined;
+  // A page still to come keeps the query it was sent with (#6136) for when it is made: one that is no query is left for
+  // the value normalizer to refuse now, never to fail the call that makes the page.
+  const sent: unknown = v && typeof v === 'object' ? (v as LinkValue).query : undefined;
+  const query = typeof sent === 'string' ? linkQuery(sent) : '';
+  if (
+    sent !== undefined &&
+    sent !== '' &&
+    (typeof sent !== 'string' || !sent.startsWith('?') || sent.includes('#') || query.length > MAX_LINK_QUERY)
+  )
+    return { value: v };
   return { value: { type: 'none', target: '' }, pendingRoute: route, ...(query ? { query } : {}) };
 }
 
