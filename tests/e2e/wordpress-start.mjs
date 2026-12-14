@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { answerChoosers, eventually, launch, scratch, step } from './harness.mjs';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', 'unit', 'fixtures', 'posts-import');
-const { WORK, cleanup } = scratch('wordpress-start');
+const { WORK, SHOTS, cleanup } = scratch('wordpress-start');
 const { app, win, errors } = await launch(WORK);
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const wp = join(WORK, 'wordpress');
@@ -88,7 +88,7 @@ const settings = review.getByRole('group', { name: 'The old site’s settings' }
 assert.ok(await settings.getByRole('checkbox', { name: 'Tagline: “Bread and cakes”' }).isChecked(), 'the old tagline is ticked');
 assert.ok(await settings.getByRole('checkbox', { name: 'Language: en-US' }).isChecked(), 'the old language is ticked');
 assert.equal(await review.getByTestId('post-import-settings-summary').innerText(), 'Tagline and language');
-if (process.env.SITEORIGIN_SHOT) await win.screenshot({ path: process.env.SITEORIGIN_SHOT });
+await win.screenshot({ path: join(SHOTS, 'wordpress-start-settings.png') });
 await review.getByTestId('post-import-confirm').click();
 await win.locator('.modal').getByTestId('post-import-result-lead').waitFor({ timeout: 60000 });
 await win.locator('.modal').getByRole('button', { name: 'Close' }).last().click();

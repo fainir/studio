@@ -810,7 +810,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   it('issue 3705: lists the old site’s settings beside the project’s, keeps each choice through a read again, and imports them alone', async () => {
     const rows = (tagline: boolean): PostImportSetting[] => [
       { key: 'name', value: 'Riverside & Co', now: 'Test Studio', chosen: true },
-      { key: 'tagline', value: 'Bread and cakes', now: 'A studio', chosen: tagline },
+      { key: 'tagline', value: 'Bread and cakes', now: 'A calm studio.', chosen: tagline },
       { key: 'language', value: 'en', now: 'en', chosen: false, same: true },
       { key: 'icon', value: 'loaf.jpg', now: '', chosen: true }
     ];
@@ -828,6 +828,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     // Each says what it would be, and what the project has now; one the project has already can't be chosen.
     expect(await settings.getByRole('checkbox', { name: 'Site name: “Riverside & Co”' }).isChecked()).toBe(true);
     expect(await settings.getByText('Now: “Test Studio”.').count()).toBe(1);
+    // A tagline that ends its own sentence is given no second full stop (#5966).
+    expect(await settings.getByText('Now: “A calm studio.”', { exact: true }).count()).toBe(1);
     expect(await settings.getByRole('checkbox', { name: 'Language: en' }).isDisabled()).toBe(true);
     expect(await settings.getByText('The project has this already.').count()).toBe(1);
     expect(await settings.getByText('It becomes the favicon. Now: none.').count()).toBe(1);

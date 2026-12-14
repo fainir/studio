@@ -250,7 +250,7 @@ function settingNote(x: PostImportSetting, offered: boolean): string {
   if (x.problem && isPicture(x.key)) return `It was not found: ${x.problem}.${offered ? ' Download it below to bring it.' : ''}`;
   if (x.problem) return `It can’t come: ${x.problem}`;
   const now = x.now ? settingShown(x.key, x.now) : 'none';
-  return `${x.key === 'icon' ? 'It becomes the favicon. ' : x.key === 'logo' ? 'It becomes the publisher’s logo. ' : ''}Now: ${now}.`;
+  return `${x.key === 'icon' ? 'It becomes the favicon. ' : x.key === 'logo' ? 'It becomes the publisher’s logo. ' : ''}Now: ${now}${/[.!?]”$/.test(now) ? '' : '.'}`;
 }
 
 function importLabel(made: number, updated: number, pages = 0, updatedPages = 0): string {
