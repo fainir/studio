@@ -6,7 +6,7 @@
  * place since is still held as it was.
  */
 import { randomBytes } from 'node:crypto';
-import { constants, promises as fs } from 'node:fs';
+import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import { basename, join } from 'node:path';
 import { atomicWrite, ensureDir, removeDurable, renameReplacing, sha, syncDir, toJson } from './fsutil';
 import { countMediaRead, perf } from '../perf';
@@ -571,11 +571,12 @@ export class VersionStore {
   private async has(h: string, bytes: number): Promise<boolean> {
     // Until the sizes are measured, an object not among them may be stored all the same: its file is looked at.
     if (this.sizedAll && !this.sizes.has(h)) return false;
+    const at = Date.now();
     const st = await fs.stat(this.objectPath(h), { bigint: true }).catch(() => null);
     if (!st?.isFile() || st.size !== BigInt(bytes)) return false;
     if (this.verified.get(h) === stampOf(st)) return true;
     this.verified.delete(h);
-    const ok = await this.check(h);
+    const ok = await this.check(h, st, at);
     if (ok) {
       if (!this.sizes.has(h)) {
         this.sizes.set(h, bytes);
@@ -586,12 +587,12 @@ export class VersionStore {
   }
 
   /**
-   * Read the object through one handle and check its bytes against its hash. They count only when the file's stat did
-   * not move while it was read and its path still names that file afterwards; otherwise the object is written again.
-   * The stat is kept as the one the bytes were checked under when it had already settled (statTrusted).
+   * Read the object through one handle and check its bytes against its hash. They count only when its path's stat, `st`
+   * (taken at `at`), is the same after the read and the handle's stat did not move during it; otherwise the object is
+   * written again. The path's stat is kept as the one the bytes were checked under when it had already settled
+   * (statTrusted).
    */
-  private async check(h: string): Promise<boolean> {
-    const at = Date.now();
+  private async check(h: string, st: BigIntStats, at: number): Promise<boolean> {
     const handle = await fs.open(this.objectPath(h), 'r').catch(() => null);
     if (!handle) return false;
     try {
@@ -599,10 +600,12 @@ export class VersionStore {
       const buf = await handle.readFile();
       countMediaRead(buf.length);
       if (sha(buf) !== h) return false;
-      const stamp = stampOf(before);
-      if (stampOf(await handle.stat({ bigint: true })) !== stamp) return false;
+      if (stampOf(await handle.stat({ bigint: true })) !== stampOf(before)) return false;
+      const stamp = stampOf(st);
       if (stampOf(await fs.stat(this.objectPath(h), { bigint: true })) !== stamp) return false;
-      if (statTrusted(before, at, this.settleMs())) this.verified.set(h, stamp);
+      // Where a path's stat and a handle's are taken the same way (everywhere but Windows), they must name the same file.
+      if (process.platform !== 'win32' && stampOf(before) !== stamp) return false;
+      if (statTrusted(st, at, this.settleMs())) this.verified.set(h, stamp);
       return true;
     } catch {
       return false;
