@@ -1001,6 +1001,25 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('[data-viewport="mobile"]');
       await s.tab.click('#notes-button');
       answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      // Begun on Mobile, pinned after changing to Desktop, sent after changing back: the pin's layout is the one recorded (#5817).
+      await s.tab.fill('#note-text', 'Wide layout');
+      await s.tab.click('[data-viewport="desktop"]');
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await frame.click('#go');
+      await s.tab.waitForSelector('#note-pinned:not([hidden])');
+      await s.tab.click('[data-viewport="mobile"]');
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      await s.tab.waitForSelector('#note-pinned:not([hidden])');
+      await s.tab.click('#note-send');
+      const wide = await s.host.next('rpc:request');
+      expect(wide).toMatchObject({ method: 'notes.add', args: [{ text: 'Wide layout', target: hero, viewportWidth: 1280 }] });
+      answer(wide.requestId, 'notes.add', { kept: true });
+      await poll(async () => (await s.tab.inputValue('#note-text')) === '', 'the wide note sent');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
       // The hint's Cancel, for a screen with no Escape key, stops picking too.
       await s.tab.click('#note-pin');
       await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
