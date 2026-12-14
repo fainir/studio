@@ -1136,6 +1136,11 @@ describe('headings as the generated site renders them', () => {
     expect(warningPreset(deep, 834)).toBe('desktop');
     expect(warningPreset(deep, 390)).toBe('desktop');
     expect(warningPreset(deep, 1600)).toBeNull();
+    // A second title on desktops only, from a Wide preview (1920 is a Wide screen): Desktop's preset, the nearest.
+    expect(warningPreset({ ...second, extraAt: ['desktop'] }, 1920)).toBe('desktop');
+    // Of several sizes, the nearest to the width shown.
+    expect(warningPreset({ ...second, extraAt: ['phone', 'desktop'] }, 900)).toBe('desktop');
+    expect(warningPreset({ ...second, extraAt: ['phone', 'desktop'] }, 700)).toBeNull();
     // A heading that is not flagged never moves the preview.
     expect(first.extraTitle || first.skip).toBeFalsy();
     expect(warningPreset(first, 390)).toBeNull();

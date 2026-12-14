@@ -241,3 +241,66 @@ describe.skipIf(!browserInstalled)('Layers → Headings follows the selection (#
     expect(await page.evaluate(`document.activeElement.id`)).toBe('canvas');
   });
 });
+
+describe.skipIf(!browserInstalled)('Layers → Headings goes to a warning where it holds (#6079)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let page: Page;
+  let errors: string[];
+  // The issue's heroes: the first hidden on phones, its copy shown on phones and tablets only, so a second Heading 1 on
+  // tablets alone; then a heading shown everywhere.
+  const state = createStarterState('business', 'Test Studio', false);
+  const home = state.site.homePageId;
+  const nodes: Array<Record<string, unknown> & { id: string }> = [
+    { id: 'n_a', tag: 'h1', text: 'First hero', styles: { phone: { hidden: true } } },
+    { id: 'n_b', tag: 'h1', text: 'Second hero', styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } } },
+    { id: 'n_c', tag: 'h2', text: 'Then, at full size' }
+  ];
+  state.pages[home].rootIds = nodes.map((n) => n.id);
+  state.pages[home].nodes = Object.fromEntries(nodes.map((n) => [n.id, { kind: 'text', ...n }])) as ProjectState['pages'][string]['nodes'];
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true });
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(async () => {
+    ({ page, errors } = await openPanel(browser, state));
+  });
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const row = (text: string) => page.locator('.outline-list .outline-row', { hasText: text });
+  const view = () =>
+    page.evaluate<{ viewport: number; nodeId: string | null; showSelection: number }>(
+      `(() => { const s = window.store.getState(); return { viewport: s.viewport, nodeId: s.selection?.nodeId ?? null, showSelection: s.showSelection }; })()`
+    );
+
+  it('moves a Desktop preview to Tablet, where the second Heading 1 shows, and reveals it once', async () => {
+    await page.evaluate(`window.store.setState({ viewport: 1280 })`);
+    const before = (await view()).showSelection;
+    await page.getByRole('button', { name: 'Go to warning' }).click();
+    expect(await view()).toEqual({ viewport: 834, nodeId: 'n_b', showSelection: before + 1 });
+    // Moving through the rows by key selects as it goes, at the width shown.
+    await page.evaluate(`window.store.setState({ viewport: 1280 })`);
+    await row('Second hero').focus();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowDown');
+    expect(await view()).toMatchObject({ viewport: 1280, nodeId: 'n_b' });
+  });
+
+  it('keeps a width that already shows the warning, and never moves for a heading that is not flagged', async () => {
+    await page.evaluate(`window.store.setState({ viewport: 900 })`);
+    await row('Second hero').click();
+    expect(await view()).toMatchObject({ viewport: 900, nodeId: 'n_b' });
+    await page.evaluate(`window.store.setState({ viewport: 1280 })`);
+    await row('Then, at full size').click();
+    expect(await view()).toMatchObject({ viewport: 1280, nodeId: 'n_c' });
+    // A click on the flagged row from a phone goes to Tablet too, as Project health's Show headings clicks it.
+    await page.evaluate(`window.store.setState({ viewport: 390 })`);
+    await row('Second hero').click();
+    expect(await view()).toMatchObject({ viewport: 834, nodeId: 'n_b' });
+  });
+});
