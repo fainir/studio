@@ -1048,12 +1048,25 @@ describe('automatic backups', () => {
     const t = setUp();
     // Studio's records can't be written while `full`: the rename onto their file fails, as on a full disk.
     let full = false;
+    let refused = 0;
     const rename = promises.rename.bind(promises);
     const spy = vi.spyOn(promises, 'rename').mockImplementation(async (from, to) => {
-      if (full && String(to) === t.storeFile)
+      if (full && String(to) === t.storeFile) {
+        refused++;
         throw Object.assign(new Error(`ENOSPC: no space left on device, rename '${String(from)}' -> '${String(to)}'`), { code: 'ENOSPC' });
+      }
       return rename(from, to);
     });
+    /** `step` run with the disk full, until a write of the records has been refused. */
+    const whileFull = async (step: () => unknown) => {
+      const was = refused;
+      full = true;
+      await step();
+      for (let i = 0; i < 100 && refused === was; i++) await settle(20);
+      await settle();
+      full = false;
+      expect(refused).toBeGreaterThan(was);
+    };
     try {
       await t.backups.attach(t.session, 'o1');
       await t.backups.setFolder('o1', t.folder);
@@ -1063,10 +1076,7 @@ describe('automatic backups', () => {
       const said = /couldn’t record that the changes saved since the last backup still need one \(ENOSPC\)/;
 
       // One write fails, for the first save only.
-      full = true;
-      t.backups.changed(t.session);
-      await settle();
-      full = false;
+      await whileFull(() => t.backups.changed(t.session));
       expect((await t.record())!.pending).toBe(false);
       expect(unrecorded()).toMatch(said);
       expect(backupSummary(t.backups.status(t.session)!)).toMatchObject({
@@ -1088,13 +1098,9 @@ describe('automatic backups', () => {
       expect((await t.record())!.pending).toBe(false);
 
       // With no later save: tried again a while later, said until the records can be written.
-      full = true;
-      t.backups.changed(t.session);
-      await settle();
-      await vi.advanceTimersByTimeAsync(BACKUP_WAIT_MS);
-      await settle();
+      await whileFull(() => t.backups.changed(t.session));
+      await whileFull(() => vi.advanceTimersByTimeAsync(BACKUP_WAIT_MS));
       expect(unrecorded()).toMatch(said);
-      full = false;
       await vi.advanceTimersByTimeAsync(BACKUP_WAIT_MS);
       await settle();
       expect((await t.record())!.pending).toBe(true);
@@ -1105,12 +1111,24 @@ describe('automatic backups', () => {
       await settle();
       expect(archive.writes).toHaveLength(3);
       expect((await t.record())!.pending).toBe(false);
-      full = true;
-      t.backups.changed(t.session);
-      await settle();
+      await whileFull(() => t.backups.changed(t.session));
       expect(unrecorded()).toMatch(said);
-      full = false;
       t.close();
+      await settle();
+      expect((await t.record())!.pending).toBe(true);
+
+      // Closed while it can't be recorded, and opened again in the same app run: written once it can be, with no save.
+      await t.reopen('o3');
+      await vi.advanceTimersByTimeAsync(24 * HOUR);
+      await settle();
+      expect((await t.record())!.pending).toBe(false);
+      await whileFull(async () => {
+        t.backups.changed(t.session);
+        await settle();
+        t.close();
+      });
+      expect((await t.record())!.pending).toBe(false);
+      await t.backups.attach(t.session, 'o4');
       await settle();
       expect((await t.record())!.pending).toBe(true);
     } finally {
