@@ -78,6 +78,7 @@ import { syncSourceNow, useSyncCooldown } from '../lib/source-sync';
 import { cancelNewEntry, dropEmptyNewEntry, newEntryOf, newEntryShownAt, openSaved, startNewEntry, takesNewEntry } from '../lib/new-entry';
 import { collectionDesignOffered, openInContent } from '../lib/actions';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
+import { connectLabel, openConnect, usePendingConnect } from '../lib/connect-pending';
 import { openCollectionPage } from './collection-preview';
 import { openImport } from './ImportDialog';
 import { entryPicture } from './PostsPanel';
@@ -189,6 +190,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const devUrl = useStore((s) => (s.runtime.state === 'ready' ? s.runtime.url : null));
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const id = collection.settings.id;
+  /** The service Import chose before this collection was made (#6235), which its Connect action opens at. */
+  const pendingConnect = usePendingConnect(id);
   /** The seconds before its source may be synced from here again (#4558). */
   const cooldown = useSyncCooldown(state ? sourceOfCollection(state, id)?.id : undefined);
   const [back] = useState(() => {
@@ -1144,13 +1147,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
                       className="btn"
                       data-testid="entry-list-connect"
                       aria-haspopup="dialog"
-                      onClick={() =>
-                        void openSaved().then(
-                          (ok) => ok && opening && setState({ modal: { kind: 'source-settings', collectionId: id, opening } })
-                        )
-                      }
+                      onClick={() => void openSaved().then((ok) => ok && opening && openConnect(id, opening))}
                     >
-                      <Plug aria-hidden="true" /> Connect external source…
+                      <Plug aria-hidden="true" /> {connectLabel(pendingConnect)}
                     </button>
                   </Tooltip>
                 )}
