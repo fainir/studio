@@ -817,9 +817,16 @@ function plannedSeo(from: SourceSeo, notes: string[]): SourceSeo {
   if (seoTitle?.cut) notes.push(`Its search title was shortened to ${TEXT_LIMITS.seoTitle} characters.`);
   const description = from.description ? clipAtWord(from.description, TEXT_LIMITS.pageDescription) : undefined;
   if (description?.cut) notes.push(`Its search description was shortened to ${TEXT_LIMITS.pageDescription} characters.`);
+  const socialTitle = from.socialTitle ? clipAtWord(from.socialTitle, TEXT_LIMITS.seoTitle) : undefined;
+  if (socialTitle?.cut) notes.push(`Its sharing title was shortened to ${TEXT_LIMITS.seoTitle} characters. It read: “${from.socialTitle}”`);
+  const socialDescription = from.socialDescription ? clipAtWord(from.socialDescription, TEXT_LIMITS.pageDescription) : undefined;
+  if (socialDescription?.cut)
+    notes.push(`Its sharing description was shortened to ${TEXT_LIMITS.pageDescription} characters. It read: “${from.socialDescription}”`);
   return {
     ...(seoTitle ? { title: seoTitle.text } : from.title === '' ? { title: '' } : {}),
     ...(description ? { description: description.text } : {}),
+    ...(socialTitle ? { socialTitle: socialTitle.text } : {}),
+    ...(socialDescription ? { socialDescription: socialDescription.text } : {}),
     ...(from.canonical !== undefined ? { canonical: from.canonical } : {}),
     ...(from.noindex !== undefined ? { noindex: from.noindex } : {})
   };
@@ -870,7 +877,8 @@ function withBrowserTitle(p: TitledPage, title: { text: string; cut: boolean }, 
 }
 
 /** Whether `seo` gives a new post or page anything: a canonical address naming its own, or listing it, gives nothing new. */
-export const bringsSeo = (seo: SourceSeo | undefined) => !!(seo && (seo.title || seo.description || seo.canonical || seo.noindex));
+export const bringsSeo = (seo: SourceSeo | undefined) =>
+  !!(seo && (seo.title || seo.description || seo.socialTitle || seo.socialDescription || seo.canonical || seo.noindex));
 
 /**
  * The search settings `seo` gives, as the fields of an `entry.create`, `entry.update` or `page.update`. With `resets`
@@ -883,6 +891,8 @@ function seoFields(seo: SourceSeo | undefined, resets = false): Record<string, u
   return {
     ...(seo?.title !== undefined && (seo.title || resets) ? { seoTitle: seo.title } : {}),
     ...(seo?.description ? { description: seo.description } : {}),
+    ...(seo?.socialTitle ? { socialTitle: seo.socialTitle } : {}),
+    ...(seo?.socialDescription ? { socialDescription: seo.socialDescription } : {}),
     ...(canonical ? { canonical: seo!.canonical } : {}),
     ...(noindex ? { noindex: seo!.noindex } : {})
   };
@@ -4860,7 +4870,9 @@ export function planOperations(
         title: p.title,
         importedFrom: p.intoHome.importedFrom,
         ...(p.language ? { language: p.language } : {}),
-        ...(p.intoHome.removes ? { description: '', seoTitle: '', noindex: false, canonical: '', socialImage: null } : {}),
+        ...(p.intoHome.removes
+          ? { description: '', seoTitle: '', socialTitle: '', socialDescription: '', noindex: false, canonical: '', socialImage: null }
+          : {}),
         ...seo
       } as EditOperation);
       for (const nodeId of p.intoHome.removes ?? [])
@@ -4882,6 +4894,8 @@ export function planOperations(
         importedFrom: p.replaces.importedFrom,
         ...(p.language ? { language: p.language } : {}),
         description: '',
+        socialTitle: '',
+        socialDescription: '',
         ...seo,
         ...(p.liveAddress ? { liveAddress: true } : {})
       } as EditOperation);

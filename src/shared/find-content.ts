@@ -85,7 +85,7 @@ export type ContentOwner = OwnerRef | EntryOwner | SiteOwner;
  */
 export type ContentSetting =
   | { kind: 'site'; field: 'name' | 'description' }
-  | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' }
+  | { kind: 'page'; pageId: string; field: 'seoTitle' | 'description' | 'socialTitle' | 'socialDescription' }
   /** A detail of the site's publisher (Site details, Published by). */
   | { kind: 'identity'; field: IdentityTextField }
   /** A public detail of one of the site's authors (#4332): what every post crediting them shows. */
@@ -118,7 +118,17 @@ const isIdentityList = (field: IdentityTextField): field is IdentityListField =>
  * field's value, and its pictures' alternative text (#4140): the featured image's, and a picture's in its text.
  */
 export type EntryField =
-  'title' | 'author' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription' | 'value' | 'featuredImageAlt' | 'pictureAlt';
+  | 'title'
+  | 'author'
+  | 'excerpt'
+  | 'body'
+  | 'seoTitle'
+  | 'seoDescription'
+  | 'socialTitle'
+  | 'socialDescription'
+  | 'value'
+  | 'featuredImageAlt'
+  | 'pictureAlt';
 
 /** One field of the site that shows content: a text, a button's label, a list item's field, or a destination. */
 export interface ContentField {
@@ -554,12 +564,21 @@ const creditsShown = (credits: unknown[]): string =>
     .filter(Boolean)
     .join(', ');
 
-/** A page's own search title and description, as written: one it leaves empty shows a default, found where that is kept. */
+/** A page's own search and sharing words, as written: one it leaves empty shows a default, found where that is kept. */
 function pageSeoFields(state: ProjectState, id: string): ContentField[] {
   const page = state.pages[id];
-  const fields: Array<['seoTitle' | 'description', string | undefined, string, 'title' | 'description']> = [
+  const fields: Array<
+    [
+      'seoTitle' | 'description' | 'socialTitle' | 'socialDescription',
+      string | undefined,
+      string,
+      'title' | 'description' | 'socialTitle' | 'socialDescription'
+    ]
+  > = [
     ['seoTitle', page.seo?.title, 'Search title', 'title'],
-    ['description', page.seo?.description, 'Search description', 'description']
+    ['description', page.seo?.description, 'Search description', 'description'],
+    ['socialTitle', page.seo?.socialTitle, 'Sharing title', 'socialTitle'],
+    ['socialDescription', page.seo?.socialDescription, 'Sharing description', 'socialDescription']
   ];
   return fields
     .filter(([, value]) => typeof value === 'string' && value.trim())
@@ -685,6 +704,8 @@ const ENTRY_LABELS: Record<EntryField, string> = {
   body: 'Text',
   seoTitle: 'Search title',
   seoDescription: 'Search description',
+  socialTitle: 'Sharing title',
+  socialDescription: 'Sharing description',
   value: 'Field',
   featuredImageAlt: 'Featured image › Alt text',
   pictureAlt: 'Picture › Alt text'
@@ -759,7 +780,9 @@ function* entryFields(state: ProjectState, allAlts: boolean, alone: boolean, out
         ...(paged
           ? ([
               ['seoTitle', e.seo?.title],
-              ['seoDescription', e.seo?.description]
+              ['seoDescription', e.seo?.description],
+              ['socialTitle', e.seo?.socialTitle],
+              ['socialDescription', e.seo?.socialDescription]
             ] as Array<[EntryField, unknown]>)
           : [])
       ];
@@ -1967,7 +1990,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const siteEdit: { name?: string; description?: string } = {};
   const identityEdit: Partial<Record<Exclude<IdentityTextField, IdentityListField>, string>> &
     Partial<Record<IdentityListField, unknown[]>> = {};
-  const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
+  const pageEdits = new Map<string, { seoTitle?: string; description?: string; socialTitle?: string; socialDescription?: string }>();
   /** The directory's authors whose name, role or bio a match changes (#4332), by ID. */
   const authorEdits = new Map<string, Partial<Record<AuthorTextField, string>>>();
   const tooLong = (what: string, max: number) =>
@@ -2167,13 +2190,19 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       return { operations: [], changes: [], error: tooLong(`the search title of ${name}`, TEXT_LIMITS.seoTitle), skipped };
     if ((edit.description?.length ?? 0) > TEXT_LIMITS.pageDescription)
       return { operations: [], changes: [], error: tooLong(`the search description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
+    if ((edit.socialTitle?.length ?? 0) > TEXT_LIMITS.seoTitle)
+      return { operations: [], changes: [], error: tooLong(`the sharing title of ${name}`, TEXT_LIMITS.seoTitle), skipped };
+    if ((edit.socialDescription?.length ?? 0) > TEXT_LIMITS.pageDescription)
+      return { operations: [], changes: [], error: tooLong(`the sharing description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
     // Spaces alone are no search text: left empty, the page's default shows, as the review says.
     const blank = (v: string | undefined) => (v !== undefined && !v.trim() ? '' : v);
     operations.push({
       type: 'page.update',
       pageId,
       ...(edit.seoTitle !== undefined ? { seoTitle: blank(edit.seoTitle) } : {}),
-      ...(edit.description !== undefined ? { description: blank(edit.description) } : {})
+      ...(edit.description !== undefined ? { description: blank(edit.description) } : {}),
+      ...(edit.socialTitle !== undefined ? { socialTitle: blank(edit.socialTitle) } : {}),
+      ...(edit.socialDescription !== undefined ? { socialDescription: blank(edit.socialDescription) } : {})
     });
   }
   // The directory's authors (#4332): a name, role or bio changed where the directory keeps it, so every post crediting
@@ -2224,6 +2253,8 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       body?: RichText;
       seoTitle?: string;
       description?: string;
+      socialTitle?: string;
+      socialDescription?: string;
       featuredImageAlt?: string;
       values?: Record<string, unknown>;
     } = {};
@@ -2323,6 +2354,15 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
         return { operations: [], changes: [], error: tooLong(`the search description of ${name}`, TEXT_LIMITS.pageDescription), skipped };
       if (description !== (entry?.seo?.description ?? '')) edit.description = description;
     }
+    for (const [field, max, what] of [
+      ['socialTitle', TEXT_LIMITS.seoTitle, 'sharing title'],
+      ['socialDescription', TEXT_LIMITS.pageDescription, 'sharing description']
+    ] as const) {
+      const value = e.value[field]?.trim();
+      if (value === undefined) continue;
+      if (value.length > max) return { operations: [], changes: [], error: tooLong(`the ${what} of ${name}`, max), skipped };
+      if (value !== (entry?.seo?.[field] ?? '')) edit[field] = value;
+    }
     // Its custom fields, as each field's value is stored.
     if (e.values) edit.values = e.values;
     const stores: Record<Exclude<EntryField, 'value'>, keyof typeof edit> = {
@@ -2332,10 +2372,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       body: 'body',
       seoTitle: 'seoTitle',
       seoDescription: 'description',
+      socialTitle: 'socialTitle',
+      socialDescription: 'socialDescription',
       featuredImageAlt: 'featuredImageAlt',
       pictureAlt: 'body'
     };
-    for (const field of ['title', 'excerpt', 'body', 'seoTitle', 'seoDescription'] as const) {
+    for (const field of ['title', 'excerpt', 'body', 'seoTitle', 'seoDescription', 'socialTitle', 'socialDescription'] as const) {
       if (Object.hasOwn(e.value, field) && !Object.hasOwn(edit, stores[field]))
         unplanned(JSON.stringify(['entry', e.collectionId, e.entryId, 'text', field]));
     }

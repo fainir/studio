@@ -227,6 +227,8 @@ const PAGE_METADATA = new Set([
   'pageId',
   'preferStaticHtml',
   'seoTitle',
+  'socialTitle',
+  'socialDescription',
   'noindex',
   'searchHidden',
   'canonical',

@@ -865,6 +865,8 @@ const PAGE_SETTINGS = new Set([
   'navLabel',
   'seoTitle',
   'description',
+  'socialTitle',
+  'socialDescription',
   'noindex',
   'searchHidden',
   'draft',

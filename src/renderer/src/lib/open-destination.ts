@@ -48,6 +48,8 @@ import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 const PAGE_SEO_FIELDS: Record<Extract<EditorDestination, { kind: 'pageSeo' }>['field'], string> = {
   title: '#page-seo-title',
   description: '#page-seo-description',
+  socialTitle: '#page-seo-social-title',
+  socialDescription: '#page-seo-social-description',
   noindex: '#page-seo-noindex',
   canonical: '#page-seo-canonical',
   socialImage: '[data-seo-field="socialImage"] button',
@@ -619,6 +621,8 @@ export const POST_FIELDS: Record<string, string> = {
   seoTitle: '[data-entry-field="seoTitle"] textarea',
   seoDescription: '[data-entry-field="seoDescription"] textarea',
   canonical: '[data-entry-field="canonical"] input',
+  socialTitle: '[data-entry-field="socialTitle"] textarea',
+  socialDescription: '[data-entry-field="socialDescription"] textarea',
   structuredType: '[data-entry-field="structuredType"] select'
 };
 

@@ -164,6 +164,8 @@ const PAGE_FIELDS: Array<[string, (p: Obj) => unknown]> = [
   ['Menu label', (p) => p.navLabel],
   ['Browser title', (p) => (isObj(p.seo) ? p.seo.title : undefined)],
   ['Description', (p) => (isObj(p.seo) ? p.seo.description : undefined)],
+  ['Sharing title', (p) => (isObj(p.seo) ? p.seo.socialTitle : undefined)],
+  ['Sharing description', (p) => (isObj(p.seo) ? p.seo.socialDescription : undefined)],
   ['Shows the header', (p) => p.showHeader],
   ['Shows the footer', (p) => p.showFooter],
   // Unset lets the generator decide from the published content.
@@ -246,7 +248,8 @@ function pageChanges(a: Obj | null, b: Obj | null, state: ProjectState, names: R
     ];
   if (!b) return [{ owner, property: 'Page', change: 'removed', ...(typeof a.route === 'string' ? { before: a.route } : {}) }];
   const out = PAGE_FIELDS.map(([name, read]) => valueChange(owner, name, read(a), read(b))).filter((c): c is StepChange => !!c);
-  const seo = (p: Obj) => (isObj(p.seo) ? { ...p.seo, title: undefined, description: undefined } : p.seo);
+  const seo = (p: Obj) =>
+    isObj(p.seo) ? { ...p.seo, title: undefined, description: undefined, socialTitle: undefined, socialDescription: undefined } : p.seo;
   if (!same(seo(a), seo(b))) out.push({ owner, property: 'Sharing and search', change: 'changed' });
   if (!same(a.rootIds, b.rootIds) || !same(a.nodes, b.nodes))
     out.push(...treeChanges(owner, a as unknown as NodeTree, b as unknown as NodeTree, state));

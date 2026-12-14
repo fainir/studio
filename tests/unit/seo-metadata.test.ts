@@ -296,3 +296,35 @@ describe('seo text helpers', () => {
     expect(seoText('Café')).toBe(seoText('Café'));
   });
 });
+
+describe('words written for link cards (#6162)', () => {
+  it('stand in the sharing tags of a page and an entry, leaving search as it was', () => {
+    const { state, services } = seoSite();
+    const words = { socialTitle: 'Come and see', socialDescription: 'Meet the potters.' };
+    const after = run(
+      state,
+      { type: 'page.update', pageId: services, ...words },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', ...words }
+    );
+    for (const [was, meta, svelte] of [
+      [page(state, services), page(after, services), generatePage(after, after.pages[services], {})],
+      [post(state), post(after), generateEntry(after, 'posts', 'en_spring')]
+    ] as const) {
+      expect(meta).toMatchObject({ ...words, title: was.title, description: was.description });
+      expect(svelte).toContain('<meta property="og:title" content={"Come and see"} />');
+      expect(svelte).toContain('<meta name="twitter:title" content={"Come and see"} />');
+      expect(svelte).toContain('<meta property="og:description" content={"Meet the potters."} />');
+      expect(svelte).toContain('<meta name="twitter:description" content={"Meet the potters."} />');
+      expect(svelte).toContain(`<meta name="description" content={${JSON.stringify(was.description)}} />`);
+    }
+    // Emptied, each follows its search words again.
+    const cleared = run(after, {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_spring',
+      socialTitle: '',
+      socialDescription: ' '
+    });
+    expect(post(cleared)).toMatchObject({ socialTitle: post(state).socialTitle, socialDescription: post(state).description });
+  });
+});

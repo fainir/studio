@@ -64,6 +64,8 @@ export function useTypedSeo(key: string) {
     return {
       title: (dirty: boolean, draft: string) => set('title', dirty ? draft : undefined),
       description: (dirty: boolean, draft: string) => set('description', dirty ? draft : undefined),
+      socialTitle: (dirty: boolean, draft: string) => set('socialTitle', dirty ? draft : undefined),
+      socialDescription: (dirty: boolean, draft: string) => set('socialDescription', dirty ? draft : undefined),
       canonical: (url: string | undefined) => set('canonical', url),
       /** Forget everything typed: the fields have gone. */
       clear: () => setTyped((prev) => (prev.key === key && !Object.keys(prev.seo).length ? prev : { key, seo: {} }))
@@ -87,7 +89,10 @@ export function useDocumentPreview(state: ProjectState, subject: SeoSubject, typ
     perfCount('seo.routes');
     return createSeoResolver(state).resolve(subject)?.route;
   }, [state, key]);
-  const overlay = useMemo(() => withTypedSeo(state, subject, typed), [state, key, typed.title, typed.description, typed.canonical]);
+  const overlay = useMemo(
+    () => withTypedSeo(state, subject, typed),
+    [state, key, typed.title, typed.description, typed.socialTitle, typed.socialDescription, typed.canonical]
+  );
   // A scheduled entry's time coming changes what is on the website with nothing saved (#5504): the previews are worked
   // out again then.
   const clock = useScheduleTick();

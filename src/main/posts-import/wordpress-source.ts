@@ -364,6 +364,7 @@ export async function wordpressSource(
   /** That page, published, which the collection's index takes the place of, with its title for the report. */
   let postsPage: { id: string; oldPath?: string } | undefined;
   let postsPageTitle: string | undefined;
+  const postsPageWords: string[] = [];
   /** What the site says of `item` that its SEO plugin's placeholders can stand for. */
   const seoItem = (item: WordPressItem, title: string): SeoItem => ({
     title,
@@ -583,6 +584,10 @@ export async function wordpressSource(
       const oldPath = oldPathOf(item.link, siteOrigin);
       postsPage = { id: postsPageId, ...(oldPath ? { oldPath } : {}) };
       postsPageTitle = htmlToPlain(item.title.slice(0, FIELD_CHARS)) || 'Untitled page';
+      // The index has no sharing words of its own, so the ones the old page had are told, to be written again (#6162).
+      const { seo } = wordpressSeo(item.meta, seoItem(item, postsPageTitle), item.link, siteOrigin);
+      if (seo?.socialTitle) postsPageWords.push(`Its sharing title read: “${seo.socialTitle}”`);
+      if (seo?.socialDescription) postsPageWords.push(`Its sharing description read: “${seo.socialDescription}”`);
       continue;
     }
     if (!status) {
@@ -1126,6 +1131,7 @@ export async function wordpressSource(
   const out: string[] = [...lostPictures];
   if (withPages && postsPageTitle !== undefined)
     out.push(`The page “${postsPageTitle}”: it listed the site’s latest posts, which the collection’s index lists here.`);
+  out.push(...postsPageWords.map((said) => `The page “${postsPageTitle}”: ${said.charAt(0).toLowerCase()}${said.slice(1)}`));
   // WordPress's and plugins' own data comes after the content left out, which is what may need rebuilding (#6125).
   const siteData: string[] = [];
   for (const [type, titles] of skipped) {

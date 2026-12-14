@@ -99,7 +99,8 @@ export function pageMetadata(state: ProjectState, pageOrId: PageDoc | string): S
     url,
     canonical: storedCanonical(seo.canonical) ?? url,
     title: text(sharing.title),
-    socialTitle: text(sharing.title),
+    socialTitle: set(seo.socialTitle) || text(sharing.title),
+    socialDescription: set(seo.socialDescription) || text(sharing.description),
     description: text(sharing.description),
     descriptionSource: sharing.descriptionSource === 'page' ? 'own' : 'site',
     language: pageLanguage(site, page),
@@ -167,7 +168,8 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     // The author's SEO title is the whole title, as a page's is: no site name is added to it.
     // The site's name and description are the ones for the entry's language (shared/site-text.ts).
     title: ownTitle || `${title} · ${siteNameIn(site, language)}`,
-    socialTitle: ownTitle || title,
+    socialTitle: set(seo.socialTitle) || ownTitle || title,
+    socialDescription: set(seo.socialDescription) || set(seo.description) || text(entry.excerpt) || siteDescriptionIn(site, language),
     description: set(seo.description) || text(entry.excerpt) || siteDescriptionIn(site, language),
     descriptionSource: set(seo.description) ? 'own' : text(entry.excerpt) ? 'excerpt' : 'site',
     language,
@@ -222,6 +224,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     canonical: url,
     title,
     socialTitle: title,
+    socialDescription: description,
     description,
     descriptionSource,
     language: collectionLanguage(state, own(state.collections, archive.collectionId)?.settings),

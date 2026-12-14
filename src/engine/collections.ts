@@ -2142,6 +2142,8 @@ type EntryFields = Partial<
     | 'body'
     | 'seoTitle'
     | 'description'
+    | 'socialTitle'
+    | 'socialDescription'
     | 'socialImage'
     | 'canonical'
     | 'noindex'
@@ -2325,6 +2327,8 @@ function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, la
   if (
     op.seoTitle === undefined &&
     op.description === undefined &&
+    op.socialTitle === undefined &&
+    op.socialDescription === undefined &&
     op.socialImage === undefined &&
     op.canonical === undefined &&
     op.noindex === undefined &&
@@ -2333,13 +2337,15 @@ function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, la
   )
     return;
   const seo: EntrySeo = entry.seo && typeof entry.seo === 'object' ? { ...entry.seo } : {};
-  const text = (k: 'title' | 'description', v: string | undefined) => {
+  const text = (k: 'title' | 'description' | 'socialTitle' | 'socialDescription', v: string | undefined) => {
     if (v === undefined) return;
     if (v.trim()) seo[k] = v.trim();
     else delete seo[k];
   };
   text('title', op.seoTitle);
   text('description', op.description);
+  text('socialTitle', op.socialTitle);
+  text('socialDescription', op.socialDescription);
   if (op.socialImage === null || op.socialImage === '') delete seo.socialImage;
   else if (op.socialImage !== undefined) {
     const a = own(state.assets.assets, op.socialImage);

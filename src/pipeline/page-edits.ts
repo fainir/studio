@@ -56,6 +56,7 @@ export function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): Op
   // original's title, so a copy under another title starts without it too.
   page.seo = { ...page.seo };
   delete page.seo.title;
+  delete page.seo.socialTitle;
   delete page.seo.canonical;
   if (title !== src.title) delete page.navLabel;
   // The copy keeps the original's publication unless the caller asks for a working draft copy.

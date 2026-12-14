@@ -669,6 +669,11 @@ export function duplicatePostOps(state: ProjectState, ref: PostRef): { ops: Edit
     ...(typeof seo.description === 'string' && seo.description.trim() && seo.description.length <= TEXT_LIMITS.pageDescription
       ? { description: seo.description }
       : {}),
+    ...(typeof seo.socialDescription === 'string' &&
+    seo.socialDescription.trim() &&
+    seo.socialDescription.length <= TEXT_LIMITS.pageDescription
+      ? { socialDescription: seo.socialDescription }
+      : {}),
     ...(typeof seo.socialImage === 'string' &&
     Object.hasOwn(state.assets.assets, seo.socialImage) &&
     state.assets.assets[seo.socialImage].kind === 'image'

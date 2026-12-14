@@ -19,6 +19,7 @@ import { isImageBlock, linkToTarget, richTextToMarkdown } from '@shared/richtext
 import type { EditOperation } from '@shared/ops';
 import { listedDocuments, siteHref } from '../../src/generator/llms';
 import { generateSitemap } from '../../src/generator/sitemap';
+import { generatePage } from '@generator/index';
 import { generateRssFeed } from '../../src/generator/rss';
 import { pageHeadings, pageIds } from '../../src/generator/checks';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
@@ -5352,6 +5353,41 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       { type: 'node.insert', newNodeId: 'n_wptext1', owner: { kind: 'page', id: home }, componentId: 'content.text', props: {} }
     ]).state;
     expect(planPostImport(held, await read(wxr([front()]), held), '2026-11-24', { frontPage: 'home' }).frontPage).toBeUndefined();
+  });
+
+  it('keeps the words Yoast wrote for link cards apart from the search words, on Home and beside it (#6162)', async () => {
+    const blank = createStarterState('blank', 'Plumbing', false);
+    const home = blank.site.homePageId;
+    // Home's own sharing words go with its sections, as its search words do.
+    const s = applyOperations(blank, [
+      { type: 'page.update', pageId: home, socialTitle: 'Starter card', socialDescription: 'Starter card text.' }
+    ]).state;
+    const file = wxr([
+      front() +
+        meta('_yoast_wpseo_title', 'Pottery by the sea %%sep%% %%sitename%%') +
+        meta('_yoast_wpseo_metadesc', 'Throw a bowl in Kalk Bay.') +
+        meta('_yoast_wpseo_opengraph-title', 'Pottery on the False Bay coast') +
+        meta('_yoast_wpseo_opengraph-description', 'Come &amp; meet our potters.'),
+      page(11, live('About', 'about', 'https://old.example/about/'), '<p>About us.</p>') + meta('_yoast_wpseo_metadesc', 'Who we are.')
+    ]);
+    const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
+    const ops = planOperations(plan, new Map());
+    for (const op of ops) expect(validateOperation(op)).toMatchObject({ ok: true });
+    const after = applyOperations(s, ops).state;
+    expect(after.pages[home].seo).toMatchObject({
+      description: 'Throw a bowl in Kalk Bay.',
+      socialTitle: 'Pottery on the False Bay coast',
+      socialDescription: 'Come & meet our potters.'
+    });
+    const head = generatePage(after, after.pages[home], {});
+    expect(head).toContain('<meta property="og:title" content={"Pottery on the False Bay coast"} />');
+    expect(head).toContain('<meta property="og:description" content={"Come & meet our potters."} />');
+    expect(head).toContain('<meta name="twitter:description" content={"Come & meet our potters."} />');
+    expect(head).toContain('<meta name="description" content={"Throw a bowl in Kalk Bay."} />');
+    // A page given no words of its own for link cards follows its search words.
+    const about = Object.values(after.pages).find((p) => p.title === 'About')!;
+    expect(about.seo.socialDescription).toBeUndefined();
+    expect(generatePage(after, about, {})).toContain('<meta property="og:description" content={"Who we are."} />');
   });
 
   it('gives Home’s introduction no empty value for a field its design requires (#2155)', async () => {

@@ -1188,6 +1188,12 @@ const ENTRY_FIELDS = {
   description: limited(TEXT_LIMITS.pageDescription)
     .optional()
     .describe('What search engines and link previews show. "" goes back to the excerpt, else the site description.'),
+  socialTitle: limited(TEXT_LIMITS.seoTitle)
+    .optional()
+    .describe('The title link previews show, when it should differ from the search title. "" goes back to that.'),
+  socialDescription: limited(TEXT_LIMITS.pageDescription)
+    .optional()
+    .describe('The description link previews show, when it should differ from the search description. "" goes back to that.'),
   socialImage: z
     .string()
     .nullable()
@@ -1341,6 +1347,12 @@ export const OPERATION_SCHEMAS = {
       navLabel: limited(TEXT_LIMITS.navLabel).optional(),
       seoTitle: limited(TEXT_LIMITS.seoTitle).optional(),
       description: limited(TEXT_LIMITS.pageDescription).optional(),
+      socialTitle: limited(TEXT_LIMITS.seoTitle)
+        .optional()
+        .describe('The title link previews show, when it should differ from the search title. "" goes back to that.'),
+      socialDescription: limited(TEXT_LIMITS.pageDescription)
+        .optional()
+        .describe('The description link previews show, when it should differ from the search description. "" goes back to that.'),
       noindex: z.boolean().optional(),
       searchHidden: z.boolean().optional().describe("Leave the page out of the site's own Site search results. Independent of noindex."),
       draft: z

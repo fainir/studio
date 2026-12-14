@@ -1868,6 +1868,10 @@ export type FontDisplay = 'swap' | 'optional' | 'fallback' | 'block' | 'auto';
 export interface PageSeo {
   title?: string;
   description?: string;
+  /** The title a link preview shows, when it is not the search title. Absent: the search title. */
+  socialTitle?: string;
+  /** The description a link preview shows, when it is not the search description. Absent: the search description. */
+  socialDescription?: string;
   socialImage?: string | null;
   noindex?: boolean;
   /** Left out of the site's own search (the Site search section), whatever search engines are told. */
@@ -1919,10 +1923,14 @@ export type PageStructuredType = 'WebPage' | PageStructuredData['type'];
  * as the entry's page always has: its title, its excerpt, its featured image, its public URL.
  */
 export interface EntrySeo {
-  /** The browser title and the title of a link preview, used as it is written (no site name added). */
+  /** The browser title and, without a socialTitle, the title of a link preview, used as it is written (no site name added). */
   title?: string;
   /** What search engines and link previews show of it. Absent: its excerpt, else the site's description. */
   description?: string;
+  /** The title a link preview shows, when it is not the search title. Absent: the search title, else its own. */
+  socialTitle?: string;
+  /** The description a link preview shows, when it is not the search description. Absent: the search description. */
+  socialDescription?: string;
   /** A library image's asset ID to share it with. Absent: its featured image, else the site's sharing image. */
   socialImage?: string;
   /** Search engines are asked not to list it, and it is left out of the sitemap, as a page's switch does. */

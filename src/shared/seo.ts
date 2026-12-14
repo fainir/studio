@@ -77,6 +77,8 @@ export interface EffectiveSeo {
   title: string;
   /** The title a link preview shows (an entry's own title, unbranded, when it has no SEO title). */
   socialTitle: string;
+  /** The description a link preview shows: its own sharing words, else the description. */
+  socialDescription: string;
   /** Its own description, else the one it falls back to; empty when there is none. */
   description: string;
   /** Where that description comes from. */

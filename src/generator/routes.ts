@@ -135,7 +135,7 @@ export function seoHead(
     for (const tag of meta.tags) head.push(`\t<meta property="article:tag" content={${js(tag)}} />`);
   }
   head.push(`\t<meta property="og:title" content={${js(meta.socialTitle)}} />`);
-  if (meta.description) head.push(`\t<meta property="og:description" content={${js(meta.description)}} />`);
+  if (meta.socialDescription) head.push(`\t<meta property="og:description" content={${js(meta.socialDescription)}} />`);
   // The language as Open Graph writes it ("fr_FR"), and those of the page's other versions.
   const locale = ogLocale(meta.language);
   if (locale) head.push(`\t<meta property="og:locale" content=${js(locale)} />`);
@@ -159,7 +159,7 @@ export function seoHead(
   const handle = derived(state, 'twitterSite', (s) => siteTwitterHandle(s.site) ?? twitterHandle(s.site.twitterSite));
   if (handle) head.push(`\t<meta name="twitter:site" content=${js(handle)} />`);
   head.push(`\t<meta name="twitter:title" content={${js(meta.socialTitle)}} />`);
-  if (meta.description) head.push(`\t<meta name="twitter:description" content={${js(meta.description)}} />`);
+  if (meta.socialDescription) head.push(`\t<meta name="twitter:description" content={${js(meta.socialDescription)}} />`);
   if (meta.imageUrl && image) {
     head.push(`\t<meta name="twitter:image" content={${js(meta.imageUrl)}} />`);
     if (meta.imageAlt) head.push(`\t<meta name="twitter:image:alt" content={${js(meta.imageAlt)}} />`);

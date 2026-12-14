@@ -151,3 +151,55 @@ describe('which SEO plugin each search setting came from (#5770)', () => {
     ]);
   });
 });
+
+describe('the words an SEO plugin gave a post for social media (#6162)', () => {
+  const meta = postMeta([
+    ['_yoast_wpseo_title', 'Pottery by the sea %%sep%% %%sitename%%'],
+    ['_yoast_wpseo_metadesc', 'Throw a bowl in Kalk Bay.'],
+    ['_yoast_wpseo_opengraph-title', 'Pottery on the False Bay coast'],
+    ['_yoast_wpseo_opengraph-description', 'Come and meet our potters in the old harbour shed.']
+  ]);
+
+  it('are kept apart from its search words', () => {
+    const read = wordpressSeo(meta, about, '', undefined);
+    expect(read.seo).toEqual({
+      title: 'Pottery by the sea - Old Grazing',
+      description: 'Throw a bowl in Kalk Bay.',
+      socialTitle: 'Pottery on the False Bay coast',
+      socialDescription: 'Come and meet our potters in the old harbour shed.'
+    });
+    expect(read.sources).toMatchObject({ socialTitle: 'yoast', socialDescription: 'yoast' });
+    expect(read.notes).toEqual([]);
+  });
+});
+
+describe('sharing words an import can’t carry as they are (#6162)', () => {
+  it('names the field and keeps the old wording, for a placeholder nothing fills and for words for X alone', () => {
+    const read = wordpressSeo(
+      postMeta([
+        ['_yoast_wpseo_opengraph-title', '%%cf_venue%% open day'],
+        ['_yoast_wpseo_twitter-description', 'Only on X.']
+      ]),
+      about,
+      '',
+      undefined
+    );
+    expect(read.seo).toBeUndefined();
+    expect(read.notes).toEqual([
+      'Its sharing title was left out: it uses the SEO plugin’s “cf_venue” placeholder, which the import can’t fill in. It read: “%%cf_venue%% open day”',
+      'Its description for X differs, and one sharing description is used for every network. It read: “Only on X.”'
+    ]);
+  });
+
+  it('keeps a stock-looking sharing title, and reads Rank Math’s X words only when it uses them', () => {
+    const rows: Array<[string, string]> = [
+      ['rank_math_facebook_title', '%title% %sep% %sitename%'],
+      ['rank_math_twitter_title', 'Another for X']
+    ];
+    const read = wordpressSeo(postMeta(rows), about, '', undefined);
+    expect(read.seo).toEqual({ socialTitle: 'Counting - Old Grazing' });
+    expect(read.notes).toEqual([]);
+    const off = wordpressSeo(postMeta([...rows, ['rank_math_twitter_use_facebook', 'off']]), about, '', undefined);
+    expect(off.notes).toEqual(['Its title for X differs, and one sharing title is used for every network. It read: “Another for X”']);
+  });
+});

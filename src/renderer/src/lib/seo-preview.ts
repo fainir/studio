@@ -51,6 +51,8 @@ import { summarizeGraph, type GraphSection } from './structured-summary';
 export interface TypedSeo {
   title?: string;
   description?: string;
+  socialTitle?: string;
+  socialDescription?: string;
   canonical?: string;
 }
 
@@ -58,7 +60,7 @@ const own = <T>(record: Record<string, T> | undefined, key: string): T | undefin
   record && typeof record === 'object' && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /** Sets or clears one of a document's search settings, as saving it would. */
-function put<T extends PageSeo | EntrySeo>(seo: T, key: 'title' | 'description' | 'canonical', value: string | undefined): void {
+function put<T extends PageSeo | EntrySeo>(seo: T, key: keyof TypedSeo, value: string | undefined): void {
   if (value === undefined) return;
   if (value) (seo as Record<string, unknown>)[key] = value;
   else delete (seo as Record<string, unknown>)[key];
@@ -70,13 +72,15 @@ function put<T extends PageSeo | EntrySeo>(seo: T, key: 'title' | 'description' 
  * is never changed; a document it does not have is not made up.
  */
 export function withTypedSeo(state: ProjectState, subject: SeoSubject, typed: TypedSeo): ProjectState {
-  if (typed.title === undefined && typed.description === undefined && typed.canonical === undefined) return state;
+  if (Object.values(typed).every((v) => v === undefined)) return state;
   if (subject.kind === 'page') {
     const page = own(state.pages, subject.pageId);
     if (!page || typeof page !== 'object') return state;
     const seo: PageSeo = { ...(page.seo && typeof page.seo === 'object' ? page.seo : {}) };
     put(seo, 'title', typed.title);
     put(seo, 'description', typed.description);
+    put(seo, 'socialTitle', typed.socialTitle);
+    put(seo, 'socialDescription', typed.socialDescription);
     put(seo, 'canonical', typed.canonical);
     return { ...state, pages: { ...state.pages, [page.id]: { ...page, seo } } };
   }
@@ -86,6 +90,8 @@ export function withTypedSeo(state: ProjectState, subject: SeoSubject, typed: Ty
   const seo: EntrySeo = { ...(entry.seo && typeof entry.seo === 'object' ? entry.seo : {}) };
   put(seo, 'title', typed.title?.trim());
   put(seo, 'description', typed.description?.trim());
+  put(seo, 'socialTitle', typed.socialTitle?.trim());
+  put(seo, 'socialDescription', typed.socialDescription?.trim());
   put(seo, 'canonical', typed.canonical);
   const entries = { ...collection.entries, [entry.id]: { ...entry, seo } };
   return { ...state, collections: { ...state.collections, [subject.collectionId]: { ...collection, entries } } };
@@ -209,7 +215,7 @@ function previewOf(state: ProjectState, meta: DocumentPreview['meta'], what: str
     card: {
       host,
       title: seoText(meta.socialTitle),
-      description: seoText(meta.description),
+      description: seoText(meta.socialDescription),
       language: meta.language,
       image: picture,
       imageAlt: picture ? meta.imageAlt : '',
