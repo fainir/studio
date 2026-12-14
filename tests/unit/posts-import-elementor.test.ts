@@ -1181,3 +1181,162 @@ describe('Elementor content hidden on every device (#6166)', () => {
     expect([count(home.notes, SOME_SIZES), count(home.notes, LEFT_OUT)]).toEqual([1, 0]);
   });
 });
+
+describe('an Elementor container that is a link (#6167)', () => {
+  /** A container set to the link tag, as Elementor saves it. */
+  const card = (url: string, ...elements: unknown[]) => container({ html_tag: 'a', link: { url } }, ...elements);
+  const picture = () => widget('image', { image: OVEN });
+  const room = (url: string) =>
+    card(url, picture(), widget('heading', { title: 'Room' }), widget('text-editor', { editor: '<p>Quiet.</p>' }));
+
+  const ROOMS = [entry('page', 2, 'Studio room', 'studio', '<p>Studio.</p>'), entry('page', 3, 'Pricing', 'pricing', '<p>Pricing.</p>')];
+  const stay = async (type: string, layout: unknown[], s = site()) => {
+    const source = await read(wxr([entry(type, 1, 'Stay with us', 'stay', COPY, elementor(layout)), ...ROOMS, ...ATTACHMENTS], FILES), s);
+    const item = [...source.pages!, ...source.posts].find((p) => p.title === 'Stay with us')!;
+    return { source, item, ...commit(s, source) };
+  };
+
+  it('keeps each card’s destination on its picture and heading once it is flattened', async () => {
+    const { item, after } = await stay('page', [room('https://old.example/studio/'), room('/pricing/')]);
+    const to = (route: string) => ({ type: 'page', target: pageAt(after, route).id });
+    const found = sections(after, '/stay/');
+    const images = found.flatMap((n) => (n.componentId === 'media.gallery' ? (n.props as { images: unknown[] }).images : []));
+    expect(images).toMatchObject([
+      { action: 'link', link: to('/studio/') },
+      { action: 'link', link: to('/pricing/') }
+    ]);
+    const bodies = found.flatMap((n) => (n.componentId === 'content.text' ? (n.props as { body: RichText }).body : []));
+    expect(bodies.filter((b) => b.type === 'h3')).toMatchObject([
+      { spans: [{ text: 'Room', link: to('/studio/') }] },
+      { spans: [{ text: 'Room', link: to('/pricing/') }] }
+    ]);
+    expect(item.notes.filter((n) => /link/i.test(n))).toEqual([]);
+  });
+
+  it('keeps a child’s own link, and gives the card’s to what has none', () => {
+    const own = card(
+      '/studio/',
+      widget('image', { image: OVEN, link_to: 'custom', link: { url: '/pricing/' } }),
+      widget('heading', { title: 'Own', link: { url: '/pricing/' } }),
+      widget('button', { text: 'Book' }),
+      widget('button', { text: 'Prices', link: { url: '/pricing/' } }),
+      widget('image-gallery', { wp_gallery: [ADA] }),
+      container({}, widget('heading', { title: 'Room', header_size: 'h4' }))
+    );
+    const inner = card('/studio/', picture(), card('/pricing/', widget('heading', { title: 'In' }), widget('heading', { title: 'Too' })));
+    const hrefs = (layout: unknown[]) =>
+      (elementorParts('builder', JSON.stringify(layout)) as Array<{ widgets: SoWidget[] }>)[0].widgets.map((w) =>
+        w.kind === 'image' ? w.href : w.kind === 'button' ? w.button.href : w.kind === 'text' ? w.html : w.kind
+      );
+    expect(hrefs([own])).toEqual([
+      '/pricing/',
+      // A section's own heading would lose its link, so it is a subheading.
+      '<h3><a href="/pricing/">Own</a></h3>',
+      '/studio/',
+      '/pricing/',
+      '',
+      '<h4><a href="/studio/">Room</a></h4>'
+    ]);
+    expect(hrefs([inner])).toEqual(['/studio/', '<h3><a href="/pricing/">In</a></h3>', '<h2>Too</h2>']);
+    // A link left as `#` is none; a gallery set to open nothing is the card's, and a dynamic link stays the child's.
+    const rest = card(
+      '/studio/',
+      widget('button', { text: 'Book', link: { url: '#' } }),
+      widget('heading', { title: 'Room', link: { url: '#' } }),
+      widget('image-gallery', { wp_gallery: [ADA], gallery_link: 'none' }),
+      widget('button', { text: 'Menu', link: { url: '' }, __dynamic__: { link: '[elementor-tag]' } })
+    );
+    expect(hrefs([rest])).toEqual(['/studio/', '<h3><a href="/studio/">Room</a></h3>', '/studio/', '']);
+    // A heading with a dynamic link and an address saved too keeps that one.
+    const tagged = widget('heading', { title: 'Rates', link: { url: '/pricing/' }, __dynamic__: { link: '[elementor-tag]' } });
+    expect(hrefs([card('/studio/', picture(), tagged)])).toEqual(['/studio/', '<h3><a href="/pricing/">Rates</a></h3>']);
+  });
+
+  it('opens what carries the card’s link in a new tab as the card did', () => {
+    const tab = container({ html_tag: 'a', link: { url: '/studio/', is_external: 'on' } }, picture(), widget('heading', { title: 'Room' }));
+    expect(elementorParts('builder', JSON.stringify([tab]))).toMatchObject([
+      { widgets: [{ href: '/studio/', newTab: true }, { html: '<h3><a href="/studio/" target="_blank">Room</a></h3>' }] }
+    ]);
+  });
+
+  it('gives a box of an icon the card’s link as its own, and leaves an element not set to a link alone', () => {
+    const box = widget('icon-box', { title_text: 'Rooms' });
+    const read = (settings: Record<string, unknown>) =>
+      (elementorParts('builder', JSON.stringify([container(settings, box)])) as Array<{ widgets: SoWidget[] }>)[0].widgets[0];
+    expect(read({ html_tag: 'a', link: { url: '/studio/', is_external: 'on' } })).toMatchObject({
+      items: [{ more: { label: 'Rooms', href: '/studio/', newTab: true } }]
+    });
+    expect(read({ html_tag: 'div', link: { url: '/studio/' } })).toMatchObject({ items: [{ more: null }] });
+    const own = widget('icon-box', { title_text: 'Rates', link: { url: '/pricing/' } });
+    expect(elementorParts('builder', JSON.stringify([card('/studio/', own)]))).toMatchObject([
+      { widgets: [{ items: [{ more: { href: '/pricing/', newTab: false } }] }], unkeptLinks: ['/studio/'] }
+    ]);
+  });
+
+  it('keeps a post’s card on its heading, whose pictures hold no links', async () => {
+    const { item, after } = await stay('post', [room('/studio/')]);
+    expect(item.body[1]).toMatchObject({ type: 'h2', spans: [{ text: 'Room', link: {} }] });
+    expect(JSON.stringify(Object.values(after.collections.posts.entries))).toContain(`"target":"${pageAt(after, '/studio/').id}"`);
+    expect(item.notes.filter((n) => /link/i.test(n))).toEqual([]);
+  });
+
+  it('keeps a hero card’s destination as its button', async () => {
+    const hero = container(
+      { html_tag: 'a', link: { url: '/studio/' }, background_background: 'classic', background_image: OVEN },
+      widget('heading', { title: 'Garden Studio' })
+    );
+    const { after } = await stay('page', [hero]);
+    expect(sections(after, '/stay/').find((n) => n.componentId === 'hero.split')?.props).toMatchObject({
+      primaryLabel: 'Garden Studio',
+      primaryLink: { type: 'page', target: pageAt(after, '/studio/').id }
+    });
+  });
+
+  it('labels a hero card’s button with its heading’s words, and keeps a full hero as it is', async () => {
+    const backdrop = { background_background: 'classic', background_image: OVEN, html_tag: 'a', link: { url: '/studio/' } };
+    const one = container(
+      backdrop,
+      widget('heading', { title: 'Bed &amp; <em>Breakfast</em>' }),
+      widget('button', { text: 'Prices', link: { url: '/pricing/' } })
+    );
+    expect(elementorParts('builder', JSON.stringify([one]))).toMatchObject([
+      { widgets: [{ frames: [{ buttons: [{ label: 'Prices' }, { label: 'Bed & Breakfast', href: '/studio/' }] }] }] }
+    ]);
+    // A button with no words is never shown: it neither takes a place nor carries the link.
+    const blank = container(backdrop, widget('heading', { title: 'Room' }), widget('button', { text: '', link: { url: '/studio/' } }));
+    expect(elementorParts('builder', JSON.stringify([blank]))).toMatchObject([
+      { widgets: [{ frames: [{ buttons: [{ label: '' }, { label: 'Room', href: '/studio/' }] }] }] }
+    ]);
+    const prices = widget('button', { text: 'Prices', link: { url: '/pricing/' } });
+    const full = container(backdrop, widget('heading', { title: 'Room' }), prices, prices);
+    const { item, after } = await stay('page', [full]);
+    expect(sections(after, '/stay/').some((n) => n.componentId === 'hero.split')).toBe(true);
+    expect(item.notes).toContain('The link “/studio/” was dropped with its Elementor container: nothing in it can hold the link.');
+  });
+
+  it('keeps a child heading’s own link, which a section’s heading would lose', async () => {
+    const priced = card('/studio/', picture(), widget('heading', { title: 'Pricing', link: { url: '/pricing/' } }));
+    const { after, item } = await stay('page', [priced]);
+    const main = JSON.stringify(sections(after, '/stay/'));
+    for (const route of ['/studio/', '/pricing/']) expect(main).toContain(`"target":"${pageAt(after, route).id}"`);
+    expect(item.notes.filter((n) => /link/i.test(n))).toEqual([]);
+    const bodies = sections(after, '/stay/').flatMap((n) => (n.props as { body?: RichText }).body ?? []);
+    expect(bodies.filter((x) => x.type === 'h3')).toMatchObject([
+      { spans: [{ text: 'Pricing', link: { target: pageAt(after, '/pricing/').id } }] }
+    ]);
+  });
+
+  it('names a destination nothing in the card can hold', async () => {
+    const words = card('/studio/', widget('text-editor', { editor: '<p>Quiet.</p>' }));
+    const dropped = 'The link “/studio/” was dropped with its Elementor container: nothing in it can hold the link.';
+    expect((await stay('page', [words])).item.notes).toContain(dropped);
+    expect((await stay('page', [card('/pricing/', widget('spacer')), picture()])).item.notes).toContain(
+      dropped.replace('studio', 'pricing')
+    );
+    // Alone in its layout, with nothing to show, its page still reads the content.
+    const alone = (await stay('page', [card('/studio/', widget('spacer'))])).item;
+    expect([alone.notes.includes(dropped), JSON.stringify(alone)]).toEqual([true, expect.stringContaining('Plain words.')]);
+    // A post's picture can't hold it either.
+    expect((await stay('post', [card('/studio/', picture())])).item.notes).toContain(dropped);
+  });
+});

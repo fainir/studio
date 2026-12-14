@@ -935,7 +935,7 @@ export async function wordpressSource(
     let hides = false;
     // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
     // One that can't be read leaves that copy, said to be all the import could read.
-    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes);
+    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'), elementorSizes, asPage);
     let builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     try {
       const pageBuilder = elementor === null ? pageBuilderParts(content, meta('panels_data')) : null;
@@ -948,7 +948,11 @@ export async function wordpressSource(
             : gutenbergParts(content)
           : null;
       if (blockEditor && !pageBuilder) builder = BLOCK_EDITOR;
-      const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? blockEditor ?? pageBuilder);
+      let parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? blockEditor ?? pageBuilder);
+      for (const href of (parts ?? []).flatMap((p) => ('widgets' in p ? (p.unkeptLinks ?? []) : [])))
+        links.add(href, 'was dropped with its Elementor container: nothing in it can hold the link.');
+      // A layout that shows nothing, its dropped links now named, reads its content as an empty one does.
+      if (parts?.every((p) => 'widgets' in p && !p.widgets.length && !p.hidden && p.unkeptLinks)) parts = null;
       if (!parts) {
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {

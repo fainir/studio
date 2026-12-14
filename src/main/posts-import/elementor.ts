@@ -9,7 +9,7 @@
  * Nothing read is trusted: the JSON is bounded in size, its nesting and widgets are counted, and every setting is
  * checked for its type where it is used.
  */
-import { LONE_SHORTCODES } from '@shared/html-reader';
+import { htmlToPlain, LONE_SHORTCODES } from '@shared/html-reader';
 import {
   MAX_ITEMS,
   phpUnserialize,
@@ -298,8 +298,84 @@ const HERO_WIDGETS = new Set(['heading', 'text-editor', 'button', 'spacer', 'div
 const HERO_TEXT = /^(?:[^<]|<\/?(?:p|br|strong|b|em|i|span)\b[^<>]*>)*$/i;
 const HERO_TEXT_CHARS = 400;
 
+/** Where a container that is a link goes. */
+type CardLink = { href: string; newTab: boolean };
+
+/** A container's own link (#6167): saved with its HTML tag set to a link; null for any other. */
+function cardLink(el: Obj): CardLink | null {
+  const s = obj(el.settings);
+  if (s.html_tag !== 'a') return null;
+  const link = linkOf(s.link);
+  return link.href && link.href !== '#' ? link : null;
+}
+
+/** An address that goes nowhere: none, or the `#` a link not yet filled in is often left as. */
+const unset = (href: string) => !href || href === '#';
+
+/** HTML's words as they are shown: its tags and shortcodes taken out, its entities read. */
+const shownWords = (html: string) => htmlToPlain(html, { autop: false, shortcodes: true }).replace(/\s+/g, ' ').trim();
+
+/**
+ * Keeps a linked container's destination (#6167) on what it held, since no section or text can be a link as a whole: each
+ * of its buttons and, on a page, its pictures with no link of its own, and the first heading or box title with none. On a
+ * page a linked heading is a subheading at most. A card that became a `hero` has it as a button, under its heading's
+ * words. A child's own link is never changed. False when nothing it held can carry it.
+ */
+function keepCardLink(card: CardLink, held: Read[], hero: SoWidget | null, asPage: boolean): boolean {
+  const { href, newTab } = card;
+  const free = held.filter((r) => !r.ownLink);
+  let kept = false;
+  for (const r of free)
+    for (const w of r.widgets) {
+      if (w.kind === 'button' && unset(w.button.href)) {
+        Object.assign(w.button, { href, newTab });
+        kept = true;
+      } else if (asPage && (r.type === 'image' || r.type === 'image-gallery') && w.kind === 'image' && unset(w.href)) {
+        // A post's pictures hold no links.
+        Object.assign(w, { href, newTab });
+        kept = true;
+      }
+    }
+  if (hero?.kind === 'hero') {
+    const frame = hero.frames[0];
+    // The hero shows two buttons at most.
+    const shown = frame.buttons.filter((b) => b.label);
+    if (shown.some((b) => b.href === href)) return true;
+    if (shown.length < 2) {
+      const label = shownWords(/<h([1-6])>[\s\S]*?<\/h\1>/.exec(frame.html)?.[0] ?? '');
+      if (label) {
+        frame.buttons.push({ label, href, newTab });
+        kept = true;
+      }
+    }
+    return kept;
+  }
+  let titled = false;
+  for (const r of held)
+    for (const w of r.widgets) {
+      if (r.type === 'heading' && w.kind === 'text') {
+        const [, level, inner] = /^<(h[1-6]|p)>([\s\S]*)<\/\1>$/.exec(w.html) ?? [];
+        if (!level) continue;
+        const own = /<a\b(?! href="#")/i.test(inner);
+        const words = own ? inner : unlinked(inner);
+        if (!own && (titled || r.ownLink || !shownWords(words))) continue;
+        const tag = asPage && (level === 'h1' || level === 'h2') ? 'h3' : level;
+        w.html = own
+          ? `<${tag}>${words}</${tag}>`
+          : `<${tag}><a href="${esc(href)}"${newTab ? ' target="_blank"' : ''}>${words}</a></${tag}>`;
+        if (!own) titled = true;
+      } else if (w.kind === 'features' && !titled && !r.ownLink) {
+        const item = w.items.find((f) => f.title && (!f.more || unset(f.more.href)));
+        if (!item) continue;
+        item.more = { label: item.title, href, newTab };
+        titled = true;
+      }
+    }
+  return kept || titled;
+}
+
 /** One top-level element's widgets, each with the Elementor type it was, the element it is in, and its place there. */
-type Read = { type: string; widgets: SoWidget[]; parent: unknown; at: number };
+type Read = { type: string; widgets: SoWidget[]; parent: unknown; at: number; ownLink?: true };
 
 /**
  * An element whose picture is a backdrop (a classic background) behind a heading and a little plain text with at most
@@ -403,11 +479,15 @@ function merged(widgets: SoWidget[]): SoWidget[] {
  * (#6166): WordPress never shows it, and the import never brings it back. One hidden on only some is brought for every
  * size, as a section can't keep the sizes it was for: the part says so (`hidden`, `someDevices`) for the import's notes,
  * and whether the sizes were guessed from the layout, the site not saying (`sizesGuessed`).
+ *
+ * A container that is a link keeps its destination on what it holds (#6167, keepCardLink), as a page or, `asPage`
+ * false, a post can show it. A destination nothing can carry is in `unkeptLinks`, for the import's notes.
  */
 export function elementorParts(
   editMode: string | undefined,
   data: string | undefined,
-  siteDevices?: number
+  siteDevices?: number,
+  asPage = true
 ): SoPart[] | 'damaged' | 'empty' | null {
   if (editMode?.trim() !== 'builder') return null;
   const raw = data?.trim() ?? '';
@@ -429,6 +509,14 @@ export function elementorParts(
   const devices = siteDevices ?? DEFAULT_DEVICES;
   let hidden = false;
   let someDevices = false;
+  const unkeptLinks: string[] = [];
+  /** What a linked container inside another holds, which keeps its own destination and never takes the outer one. */
+  const claimed = new Set<Read>();
+  const keep = (card: CardLink, held: Read[], hero: SoWidget | null = null) => {
+    const own = held.filter((r) => !claimed.has(r));
+    own.forEach((r) => claimed.add(r));
+    if (!keepCardLink(card, own, hero, asPage)) unkeptLinks.push(card.href);
+  };
   /**
    * The widgets of `items`, in the order the page shows them: each element's own, then those inside it. `masked`: the
    * screen sizes an element they are in hides them on.
@@ -457,12 +545,22 @@ export function elementorParts(
             cut = true;
             return;
           }
-          into.push({ type, widgets, parent, at });
+          // Where its own settings send it, though no address here says so: a gallery's pictures, which open their
+          // files unless set to open nothing, and a link filled in by a dynamic tag.
+          const s = obj(el.settings);
+          const ownLink = type === 'image-gallery' ? s.gallery_link !== 'none' : !!obj(s.__dynamic__).link;
+          into.push({ type, widgets, parent, at, ...(ownLink ? { ownLink: true as const } : {}) });
         }
         // A widget holding elements of its own (nested tabs, a nested accordion) brings what they hold, its own
         // titles named as left out.
         if (list(el.elements).length) walk(el.elements, depth + 1, into, el, mask);
-      } else walk(el.elements, depth + 1, into, el, mask);
+      } else {
+        const start = into.length;
+        walk(el.elements, depth + 1, into, el, mask);
+        // A top-level card waits until it is known whether it is a hero.
+        const card = depth ? cardLink(el) : null;
+        if (card) keep(card, into.slice(start));
+      }
     }
   };
   const widgets: SoWidget[] = [];
@@ -472,6 +570,8 @@ export function elementorParts(
     const read: Read[] = [];
     walk([top], 0, read);
     const hero = heroOf(obj(top), read);
+    const card = cardLink(obj(top));
+    if (card && obj(top).elType !== 'widget' && (hiddenOn(obj(obj(top).settings)) & devices) !== devices) keep(card, read, hero);
     const own = hero ? [hero] : merged(headed(read).flatMap((r) => r.widgets));
     // A gallery counts as its heading and pictures, as they were read; one that doesn't fit is them again, as far as fits.
     for (const x of own) {
@@ -492,14 +592,15 @@ export function elementorParts(
   // A layout none of whose elements could be read is a damaged one; one with no widget in it at all brings its content.
   if (!known) return 'damaged';
   // Nothing shown on any screen size is a layout that shows nothing, never its content's copy of what it hides.
-  if (!produced && !cut && !hidden) return 'empty';
+  if (!produced && !cut && !hidden && !unkeptLinks.length) return 'empty';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
   return [
     {
       widgets,
       ...(hidden ? { hidden: true as const, ...(siteDevices === undefined ? { sizesGuessed: true as const } : {}) } : {}),
-      ...(someDevices ? { someDevices: true as const } : {})
+      ...(someDevices ? { someDevices: true as const } : {}),
+      ...(unkeptLinks.length ? { unkeptLinks } : {})
     }
   ];
 }

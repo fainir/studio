@@ -1502,7 +1502,18 @@ export function planPostImport(
 
   // The pages' IDs (#1847), before any address is planned.
   const textSection = pagesIn.length ? pageTextProps(state) : null;
-  const gallerySection = textSection ? pageGalleryProps(state) : null;
+  const found = textSection ? pageGalleryProps(state) : null;
+  /** Where a picture's link went, as the review names it: an imported page or post by its title. */
+  const linkName = (l: LinkValue): string => {
+    if (l.type === 'page' && l.target.startsWith(PAGE_LINK_PREFIX))
+      return pagesIn.find((p) => p.key === l.target.slice(PAGE_LINK_PREFIX.length))?.title ?? l.target;
+    if (l.type === 'entry' && l.target.startsWith(POST_LINK_PREFIX))
+      return source.posts.find((p) => p.key === l.target.slice(POST_LINK_PREFIX.length))?.title ?? l.target;
+    if (l.type === 'page') return state.pages[l.target]?.route ?? l.target;
+    if (l.type === 'entry') return findEntry(state, l.target)?.entry.title ?? l.target;
+    return l.type === 'document' ? (media.get(l.target)?.ref ?? l.target) : l.target;
+  };
+  const gallerySection = found ? { ...found, linkName } : null;
   const headingMax = textSection ? pageTextHeadingMax(state) : null;
   if (pagesIn.length && !textSection)
     skipped.push(
@@ -4623,6 +4634,7 @@ function planPageText(
     headingMax: number;
     links: boolean;
     opens: boolean;
+    linkName: (l: LinkValue) => string;
   } | null,
   updating = false,
   place: WidgetPlacer | null = null,
@@ -4665,6 +4677,8 @@ function planPageText(
   // Said as a picture's own loss below, never as words left plain.
   const relinkPicture = pageRelinker(pageIds, []);
   const filesGone = new Map<string, string>();
+  /** Where the pictures not shown at all went. */
+  const unshown: LinkValue[] = [];
   /** The heading over the pictures being taken, until the first of them kept starts a run of its own under it. */
   let held: RichBlock | null = null;
   const take = (b: RichBlock) => {
@@ -4672,8 +4686,11 @@ function planPageText(
     if (isImageBlock(b)) {
       if (!pictures) unplaced++;
       const kept = pictures?.keep(b);
-      if (!kept) return;
       const link = pictureLink(b);
+      if (!kept) {
+        if (link && !updating) unshown.push(link);
+        return;
+      }
       if (link !== undefined && !updating) {
         const file = link?.type === 'document' ? gallery!.media.get(link.target) : undefined;
         // A file that can't come in, with no address of the old site's to go to instead.
@@ -4974,6 +4991,13 @@ function planPageText(
   const lost = gallery?.links ? wereLinks.filter((b) => !pictureLink(b)).length : wereLinks.length;
   for (const b of wereLinks) if (!gallery?.links) delete (b as ImageBlock).link;
   const goesTo = pictureLinks(sections.flat()).flatMap((l) => asRead.get(l) ?? []);
+  // Each destination a picture can't take there is named, whatever else on the page still goes to it (#6167).
+  const staying = new Set(pictureLinks(sections.flat()));
+  const gone = linkNotes();
+  const dropped = [...unshown, ...[...asRead].flatMap(([now, read]) => (staying.has(now) ? [] : [read]))];
+  // With no gallery at all, only an address can be named: never a page's key in the export.
+  for (const l of dropped) if (gallery || l.type === 'url') gone.add(gallery?.linkName(l) ?? l.target, 'was dropped from its picture.');
+  notes.push(...gone.list());
   if (gallery?.links && lost)
     for (const [ref, problem] of [...filesGone].slice(0, MAX_REASONS_NOTED))
       notes.push(`A file a picture linked to (${ref.length > 80 ? `${ref.slice(0, 80)}…` : ref}) was not brought: ${problem}.`);
