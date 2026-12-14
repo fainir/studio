@@ -4584,7 +4584,10 @@ export const INTERACTIONS: Interaction[] = [
     outcome:
       'Show selection (the Compare sizes head’s button, or the Command Menu) scrolls every size’s page to the selection where that width shows it, clear of a header that stays at the top, and a size whose width hides it says so; it is asked for, never followed, so each size scrolls on its own between asks, and the canvas’s selection, focus and size stay as they were (#5874)',
     scenario: 'Business starter · none',
-    proof: [{ test: 'tests/unit/size-compare-browser.test.ts', kind: 'unit' }]
+    proof: [
+      { test: 'tests/unit/size-compare-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/compare-show-selection-bridge-browser.test.ts', kind: 'unit' }
+    ]
   },
   {
     id: 'preview.journey',

@@ -60,6 +60,11 @@ const SELECTION_LEAST = 2;
 const SMALL_SELECTION = 12;
 /** How far a selection's edge past the card's top or bottom is drawn beyond it, so the card's edge cuts its keylines. */
 const SELECTION_OVERHANG = 6;
+/**
+ * How long Show selection stays asked of a size whose page is loading (or loading again): it is shown once that page
+ * says it is ready, as the page itself waits this long for an element not there yet (the bridge's SCROLL_WAIT_MS).
+ */
+const SHOW_WAIT_MS = 3000;
 /** How long a double-click's second press may follow its first. */
 const DOUBLE_CLICK_MS = 500;
 /** Each press's question to its page, numbered across the pane's frames. */
@@ -366,11 +371,11 @@ function CompareFrame({
   height.current = card.pageHeight;
   // Whether the page is at its top or bottom, as it last said after a scroll: a page starts at its top.
   const edges = useRef({ top: true, bottom: false });
-  // Show selection (#5874): asked for the selection there is now (said where this width hides it), and one asked before
-  // the page was ready, shown as it is.
+  // Show selection (#5874): asked for the selection there is now (said where this width hides it), and when, so one
+  // asked while the page loads, or loads again, is shown once it is ready.
   const [showAsked, setShowAsked] = useState(false);
   const [absent, setAbsent] = useState(false);
-  const showPending = useRef(false);
+  const showAskedAt = useRef(-Infinity);
   // The selection's boxes on this page, in the page's pixels, as it last measured them for the selection asked about.
   const [boxes, setBoxes] = useState<FrameRect[]>([]);
   const want = useRef(selected);
@@ -399,7 +404,8 @@ function CompareFrame({
         if (JSON.stringify(m.payload.selectedDesc ?? null) !== JSON.stringify(want.current ?? null)) return;
         const next = want.current ? rectList(m.payload.selected).filter((r) => !r.anchor) : [];
         setBoxes((was) => sameRects(next, was));
-        setAbsent(!!want.current && next.length === 0);
+        // Hidden at this width: no box at all. One without a size of its own (an anchor) is still laid out here.
+        setAbsent(!!want.current && rectList(m.payload.selected).length === 0);
         return;
       }
       // What a press was on, on the page this frame shows now, handed to the canvas to pick.
@@ -438,9 +444,8 @@ function CompareFrame({
       postToFrame(el.current, origin, session, 'mode', { mode: 'preview' }, view.current);
       // The selection to measure, also after a full load, whose page starts knowing of none.
       if (want.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
-      // Show selection asked before the page was ready: shown now it is.
-      if (showPending.current && want.current) showLatest.current(want.current);
-      showPending.current = false;
+      // Show selection asked while the page loaded: shown now it is ready.
+      if (want.current && performance.now() - showAskedAt.current < SHOW_WAIT_MS) showLatest.current(want.current);
       clearTimeout(deadline);
       setFailed(false);
       setReady(true);
@@ -475,8 +480,8 @@ function CompareFrame({
         const desc = want.current;
         if (!desc) return;
         setShowAsked(true);
+        showAskedAt.current = performance.now();
         if (view.current) showLatest.current(desc);
-        else showPending.current = true;
       }),
     []
   );
@@ -487,7 +492,7 @@ function CompareFrame({
     setBoxes([]);
     setAbsent(false);
     setShowAsked(false);
-    showPending.current = false;
+    showAskedAt.current = -Infinity;
     if (view.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
   }, [wantKey, origin, session]);
 

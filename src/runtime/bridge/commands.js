@@ -44,6 +44,7 @@ import {
   scrollToDesc,
   showChange,
   shownTarget,
+  showsAsked,
   stopShowing,
   tookOverSince
 } from './scroll-to.js';
@@ -265,10 +266,12 @@ export function installCommands() {
             // What the editor asks to show has the last word over a scroll back still on its way, and over the place kept
             // for a placement's note going (#4511).
             giveWay();
-            const wanted = bridge.mode === 'edit' && desc && typeof desc.ctx === 'string' && typeof desc.node === 'string';
+            // Waited for and held in view in Edit, and on a size beside the canvas asked to show the selection (#5874).
+            const wanted = showsAsked() && desc && typeof desc.ctx === 'string' && typeof desc.node === 'string';
             // Where the page hides it (an inactive tab's panel, a closed disclosure, a dialog), what hides it is shown for
-            // the moment first, so it is scrolled to where it shows (#4516).
-            if (wanted) {
+            // the moment first, so it is scrolled to where it shows (#4516). Only in Edit: a size beside the canvas shows its
+            // page as visitors see it, nothing opened for the editor.
+            if (wanted && bridge.mode === 'edit') {
               askHidden(desc, after);
               reconcileHidden();
             }
