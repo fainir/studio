@@ -806,7 +806,7 @@ function richCopy(root) {
       if (out.href.length > 2100) throw new Error('too large');
       if (n.getAttribute('target') === '_blank') out.newTab = true;
       // A link that opens a library file rather than downloading it names the file's type.
-      if (n.hasAttribute('type')) {
+      if (n.hasAttribute('type') && !n.hasAttribute('download')) {
         out.open = true;
         out.mime = n.getAttribute('type').slice(0, 100);
       }

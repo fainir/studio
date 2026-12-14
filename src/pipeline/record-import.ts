@@ -48,7 +48,6 @@ import {
 } from '@shared/collections';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, readablePath, validateSegment } from '@shared/routes';
 import {
-  DOCUMENT_LINK_PREFIX,
   ENTRY_LINK_PREFIX,
   entryTarget,
   linkFromTarget,

@@ -287,7 +287,8 @@ const linkKey = (v: unknown, saved: boolean): string => {
       l.newTab === true,
       linkRels(l),
       termKey(l.term) || authorKey(l.authorId),
-      linkCount(l) ?? null
+      linkCount(l) ?? null,
+      ...(l.open === true ? ['open'] : [])
     ]);
   }
   if (v === null || v === undefined || v === '') return JSON.stringify(['none', '', '', false, [], '', null]);
@@ -298,7 +299,7 @@ const linkKey = (v: unknown, saved: boolean): string => {
   if (type === 'none') return JSON.stringify(['none', '', '', false, [], '', null]);
   const target = String(l.target ?? '').trim();
   const count = linkCount({ type, target, count: l.count } as LinkValue) ?? null;
-  if (type === 'document') return JSON.stringify([type, target, '', !!(l.open && l.newTab), [], '', count, !!l.open]);
+  if (type === 'document') return JSON.stringify([type, target, '', !!(l.open && l.newTab), [], '', count, ...(l.open ? ['open'] : [])]);
   return JSON.stringify([
     type,
     type === 'anchor' ? target.replace(/^#/, '') : target,

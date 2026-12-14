@@ -374,8 +374,8 @@ export function linkChecked(payload) {
   const web = one && /^https?:/i.test(href) && /^https?:/i.test(was.getAttribute('href'));
   const rels = web ? authoredRels(was) : [];
   const event = web ? was.getAttribute(LINK_EVENT_ATTR) : null;
-  // A link to a file left at its address still opens it: a new address is read as a download, as typed.
-  const type = one && was.getAttribute('href') === href ? was.getAttribute('type') : null;
+  // A link that opened a file still opens the one at its new address; an address that is no file ignores this.
+  const type = one && href.startsWith('/') ? was.getAttribute('type') : null;
   closeLinkEditor(true);
   document.execCommand('createLink', false, href);
   const sel = getSelection();

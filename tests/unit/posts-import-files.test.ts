@@ -531,3 +531,46 @@ describe('what the site does with a File block’s two actions (#6191)', () => {
     ).toEqual([{ type: 'p', spans: [{ text: 'Guide', link: { type: 'document', target: 'a_guide' } }] }]);
   });
 });
+
+describe('a File block however its markup is written (#6191)', () => {
+  const opts = {
+    image: () => null,
+    link: () => ({ type: 'document' as const, target: 'a_guide' }),
+    wordpress: { footnotes: [] }
+  };
+
+  it('keeps both actions when the classic editor wraps them in a paragraph, and a named download downloads', () => {
+    const html = `<div class="wp-block-file"><p><a href="${UP}/guide.pdf" target="_blank">Guide</a><a href="${UP}/guide.pdf" download="visitor.pdf">Save</a></p></div>`;
+    expect(links(htmlToRichText(html, opts))).toEqual([
+      ['Guide', { type: 'document', target: 'a_guide', open: true, newTab: true }],
+      ['Save', { type: 'document', target: 'a_guide' }]
+    ]);
+  });
+
+  it('keeps a new tab on the opening link when the import gives it its file', async () => {
+    const s = site();
+    const source = await readWordPress(
+      exportWith(`<div class="wp-block-file"><a href="${UP}/guide.pdf" target="_blank">Guide</a></div>`, { 'guide.pdf': PDF }),
+      {}
+    );
+    const plan = planPostImport(s, source, '2026-12-14');
+    const asset: AssetRecord = {
+      id: 'a_guide',
+      name: 'guide',
+      file: 'static/assets/guide-1a2b3c4d.pdf',
+      mime: 'application/pdf',
+      bytes: PDF.length,
+      hash: 'h1',
+      kind: 'document',
+      originalName: 'guide.pdf',
+      createdAt: '2026-01-01T00:00:00.000Z'
+    };
+    const ops = planOperations(plan, new Map([[source.media[0].key, 'a_guide']]), [asset]).map(
+      (op) => (validateOperation(op) as { op: EditOperation }).op
+    );
+    const { state } = applyOperations(s, ops);
+    expect(links(Object.values(state.collections.posts.entries)[0].body as RichText)).toEqual([
+      ['Guide', { type: 'document', target: 'a_guide', open: true, newTab: true }]
+    ]);
+  });
+});

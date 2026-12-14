@@ -253,7 +253,7 @@ function pastedRich(html, { loneParagraph = false, maxNodes = Infinity } = {}) {
         inner.href = href;
         inner.newTab = n.getAttribute('target') === '_blank';
         // A copied link that opens a library file names the file's type, and stays one that opens it.
-        inner.type = n.getAttribute('type') || '';
+        inner.type = (!n.hasAttribute('download') && n.getAttribute('type')) || '';
         inner.rel = authoredRels(n).join(' ');
       } else {
         delete inner.href;
