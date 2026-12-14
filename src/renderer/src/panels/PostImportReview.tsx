@@ -74,7 +74,8 @@ const FIELD_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]
   number: 'Number',
   boolean: 'Yes or no',
   date: 'Date',
-  link: 'Link'
+  link: 'Link',
+  enum: 'Choice'
 };
 /** What a list of each kind of custom field holds (#6204), as the review names it. */
 const LIST_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
@@ -90,7 +91,8 @@ const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number
   number: 'a number',
   boolean: 'yes or no',
   date: 'a date',
-  link: 'a web address'
+  link: 'a web address',
+  enum: 'a choice'
 };
 /** The custom fields a review changes to the kind the export says (#6144), by meta key. */
 const convertedFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f) => f.conflict?.conversion?.chosen).map((f) => f.key);

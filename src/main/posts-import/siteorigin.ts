@@ -30,6 +30,11 @@ const RICH_CHARS = 2_000_000;
 export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
 export type Obj = { [key: string]: Value };
 
+/** The order an array's keys were written in, on one read from PHP's serialized form whose keys a JS object reorders. */
+const KEY_ORDER = Symbol('keyOrder');
+/** `o`'s keys in the order PHP wrote them (`10`, `g`, `2`), where a JS object puts those that read as numbers first. */
+export const orderedKeys = (o: Obj): string[] => (o as { [KEY_ORDER]?: string[] })[KEY_ORDER] ?? Object.keys(o);
+
 // ---------------------------------------------------------------------------
 // PHP's serialized form
 // ---------------------------------------------------------------------------
@@ -139,6 +144,7 @@ function unserialize(text: string, lenient: boolean): Value | undefined {
       if (n < 0 || n > MAX_VALUES) fail();
       expect('{');
       const out: Obj = Object.create(null) as Obj;
+      const order = new Set<string>();
       let list = true;
       for (let i = 0; i < n; i++) {
         const k = value(depth + 1);
@@ -146,10 +152,16 @@ function unserialize(text: string, lenient: boolean): Value | undefined {
         if (k !== i) list = false;
         // A protected or private property's name starts with a NUL and its class: the name is what follows.
         const key = String(k).replace(/^\0[^\0]*\0/, '');
+        order.add(key);
         out[key] = value(depth + 1);
       }
       expect('}');
-      return list ? Object.values(out) : out;
+      if (list) return Object.values(out);
+      // Keys that read as numbers come first in a JS object whatever PHP's order: the order written is kept beside it.
+      const keys = [...order];
+      const own = Object.keys(out);
+      if (keys.some((k, i) => own[i] !== k)) Object.defineProperty(out, KEY_ORDER, { value: keys });
+      return out;
     }
     return fail();
   };

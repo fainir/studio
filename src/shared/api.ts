@@ -3682,8 +3682,8 @@ export interface PostImportCustomField {
   };
 }
 
-/** The kinds of field a WordPress import's custom fields become (#3879). */
-export type PostImportFieldKind = 'string' | 'number' | 'boolean' | 'date' | 'link';
+/** The kinds of field a WordPress import's custom fields become (#3879): a choice where ACF offers one (#6205). */
+export type PostImportFieldKind = 'string' | 'number' | 'boolean' | 'date' | 'link' | 'enum';
 
 export interface PostImportPreview {
   /** Names this review: only it can be imported, and only once. */

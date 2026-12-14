@@ -7,7 +7,7 @@
  */
 import type { LinkValue } from '@shared/types';
 import type { MetaRows, PostMeta } from './wordpress-meta';
-import { phpUnserialize } from './siteorigin';
+import { orderedKeys, phpUnserialize, type Obj } from './siteorigin';
 import type { WordPressItem } from './wordpress-site';
 
 /** One custom field's value as a post's meta holds it, with what its ACF field says of it, when the export has that. */
@@ -17,6 +17,8 @@ export interface SourceField {
   acf?: string;
   /** Its ACF field's label. */
   label?: string;
+  /** The choices its ACF select, radio buttons or button group offers, each stored value with its label (#6205). */
+  choices?: AcfChoice[];
   /**
    * Where its web address on the old site goes on the new one (#6136), read as a link in its text is: a post or page of
    * the import (by the `post:` or `page:` key it is read with), or an entry or page the project has. Only a link field
@@ -38,10 +40,18 @@ export type SourceFieldValue = Pick<SourceField, 'value' | 'link' | 'linkNotes'>
 /** A post's custom fields by their meta key. */
 export type SourceFields = Record<string, SourceField>;
 
+/** One choice an ACF field offers: the value a post keeps, and the label its editors and visitors saw. */
+export interface AcfChoice {
+  value: string;
+  label: string;
+}
+
 /** What an ACF field (an `acf-field` item of the export) says of the values it keeps. */
 export interface AcfField {
   type: string;
   label: string;
+  /** The one value each post keeps is one of these (#6205): a select of one, radio buttons or a button group. */
+  choices?: AcfChoice[];
   /** It is inside another field (a repeater's or a flexible content block's): its values are rows of that one. */
   nested: boolean;
 }
@@ -64,8 +74,8 @@ const PLUGIN_KEYS =
 /** The SEO Framework's switches, saved without a `_`: its own, read elsewhere (#6171), unless ACF defines a field of that name. */
 const PLUGIN_SWITCHES = new Set(['exclude_local_search', 'exclude_from_archive']);
 
-/** The kinds of collection field a custom field can become. */
-export type CustomFieldType = 'string' | 'number' | 'boolean' | 'date' | 'link';
+/** The kinds of collection field a custom field can become: a choice only from the choices ACF says it offers (#6205). */
+export type CustomFieldType = 'string' | 'number' | 'boolean' | 'date' | 'link' | 'enum';
 
 /** The words a credential's key holds, alone or as a pair: a key with one is never offered, even when it is a field. */
 const SECRET_WORDS = new Set([
@@ -138,14 +148,52 @@ export function keptFieldMeta(meta: PostMeta, acf: ReadonlyMap<string, AcfField>
   return kept;
 }
 
-/** What the review keeps of an `acf-field` item's settings: its type, all customFieldsOf reads of them. */
+/** A string as PHP's `serialize()` writes it: its length in bytes. */
+const phpString = (s: string) => `s:${new TextEncoder().encode(s).length}:"${s}";`;
+
+/**
+ * What the review keeps of an `acf-field` item's settings: its type and its choices (#6205), all customFieldsOf reads of
+ * them. A default value or an instruction may hold anything.
+ */
 export function acfSettingsKept(content: string): string {
   const settings = phpUnserialize(content.slice(0, 100_000));
-  const type =
-    settings && typeof settings === 'object' && !Array.isArray(settings) && typeof settings.type === 'string'
-      ? settings.type.slice(0, 40)
-      : '';
-  return type ? `a:1:{s:4:"type";s:${new TextEncoder().encode(type).length}:"${type}";}` : '';
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings) || typeof settings.type !== 'string') return '';
+  const type = settings.type.slice(0, 40);
+  if (!type) return '';
+  const choices = acfChoicesOf(type, settings);
+  const kept = choices
+    ? `${phpString('choices')}a:${choices.length}:{${choices.map((c) => phpString(c.value) + phpString(c.label)).join('')}}`
+    : '';
+  return `a:${choices ? 2 : 1}:{${phpString('type')}${phpString(type)}${kept}}`;
+}
+
+/** ACF field types whose one value is one of the choices they offer. */
+const CHOICE_TYPES = new Set(['select', 'radio', 'button_group']);
+/** The most choices read of one field: more than a choice field holds, so a longer list stays text. */
+const MAX_CHOICES = 100;
+
+/**
+ * The choices an ACF field of type `type` with `settings` offers, in its order, each value as a post keeps it and the
+ * label its editors saw (#6205); undefined for a field of another type, a select of several (whose posts keep a list),
+ * or one whose choices can't be read whole.
+ */
+function acfChoicesOf(type: string, settings: Obj): AcfChoice[] | undefined {
+  if (!CHOICE_TYPES.has(type)) return undefined;
+  const multiple = settings.multiple;
+  if (multiple === true || multiple === 1 || multiple === '1') return undefined;
+  const raw = settings.choices;
+  if (!raw || typeof raw !== 'object') return undefined;
+  // Keys 0, 1, 2... come back as a list.
+  const keys = Array.isArray(raw) ? raw.map((_, i) => String(i)) : orderedKeys(raw);
+  if (!keys.length || keys.length > MAX_CHOICES) return undefined;
+  const out: AcfChoice[] = [];
+  for (const [i, value] of keys.entries()) {
+    const label = Array.isArray(raw) ? raw[i] : raw[value];
+    if (typeof label !== 'string' && typeof label !== 'number') return undefined;
+    const text = String(label).replace(/\s+/g, ' ').trim().slice(0, 80);
+    out.push({ value, label: text || value });
+  }
+  return out;
 }
 
 /** ACF field types whose stored value is one plain value, and the kind of field each becomes. */
@@ -180,7 +228,16 @@ export function acfFieldOf(item: WordPressItem, fieldIds: ReadonlySet<string>): 
   const type =
     settings && typeof settings === 'object' && !Array.isArray(settings) && typeof settings.type === 'string' ? settings.type : '';
   if (!type) return null;
-  return [item.slug, { type, label: item.title.replace(/\s+/g, ' ').trim().slice(0, 80), nested: fieldIds.has(item.parent) }];
+  const choices = acfChoicesOf(type, settings as Obj);
+  return [
+    item.slug,
+    {
+      type,
+      label: item.title.replace(/\s+/g, ' ').trim().slice(0, 80),
+      ...(choices ? { choices } : {}),
+      nested: fieldIds.has(item.parent)
+    }
+  ];
 }
 
 /** A value PHP serialized or JSON holding a list or an object: never one plain value. */
@@ -267,7 +324,7 @@ export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField
     if (def && (def.nested || !Object.hasOwn(ACF_TYPES, def.type))) continue;
     out[key] = {
       value,
-      ...(def ? { acf: def.type, ...(def.label ? { label: def.label } : {}) } : {}),
+      ...(def ? { acf: def.type, ...(def.label ? { label: def.label } : {}), ...(def.choices ? { choices: def.choices } : {}) } : {}),
       // Kept more than once, even when only one of its rows holds a value: a list, as WordPress keeps it.
       ...(more.length || (rows?.get(key)?.length ?? 0) > 1 ? { more: more.map((v) => ({ value: v })) } : {})
     };

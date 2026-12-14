@@ -26,6 +26,7 @@ import type {
   EntryAuthorCredit,
   EntryDoc,
   EntryImport,
+  EnumProp,
   LinkValue,
   ListItem,
   PageDoc,
@@ -111,6 +112,7 @@ import {
   customFieldValue,
   fieldConversion,
   LIST_CELL,
+  mergedOptions,
   offerCustomFields,
   sourceNote,
   type CustomFieldOffer,
@@ -507,7 +509,10 @@ export interface PostImportPlan {
   customFields?: {
     offers: CustomFieldOffer[];
     existing: Record<string, unknown>;
-    /** The fields an earlier import made that the author chose to change to the kind this export says (#6144). */
+    /**
+     * The fields an earlier import made that the author chose to change to the kind this export says (#6144), and its
+     * choice fields whose choices this export relabels or adds to (#6205).
+     */
     changes?: FieldChange[];
     /**
      * The keys of the ticked fields the author made that say nothing of where their values come from: each takes its
@@ -1446,7 +1451,8 @@ const FIELD_KINDS: Record<CustomFieldOffer['type'], string> = {
   number: 'a number',
   boolean: 'yes or no',
   date: 'a date',
-  link: 'a web address'
+  link: 'a web address',
+  enum: 'one of its choices'
 };
 
 /** The links a post's custom field value holds: a link field's one, or a list of links' rows (#6204). */
@@ -2355,6 +2361,35 @@ export function planPostImport(
     if (!change) continue;
     fieldChanges.push(change);
     o.type = o.conflict.kind;
+  }
+  // A choice field an earlier import made for the key takes ACF's labels as this export has them, and the choices it
+  // lacks (#6205): every value it had stays, so no entry's choice moves. Content mode keeps the fields as they are.
+  for (const o of chosenFields) {
+    const field = ownFields[o.name];
+    // A list's one cell is the choice (#6204), its options the cell's.
+    const cellOf = (f: CollectionFieldSchema | undefined): EnumProp | undefined => {
+      const c = f?.type === 'list' ? (f.fields[LIST_CELL] as CollectionFieldSchema | undefined) : f;
+      return c?.type === 'enum' ? c : undefined;
+    };
+    const own = cellOf(field);
+    if (!o.existing || o.type !== 'enum' || !o.options || !own || !field || field.description !== sourceNote(o.key)) continue;
+    const withOptions = (options: EnumProp['options']): CollectionFieldSchema =>
+      (field.type === 'list' ? { ...field, fields: { ...field.fields, [LIST_CELL]: { ...own, options } } } : { ...own, options }) as CollectionFieldSchema;
+    if (contentModeOn(state) || fieldChanges.some((c) => c.name === o.name)) continue;
+    // Tried as the import makes it: a placed section's choice that this field fills may not offer a new one (and a
+    // value that isn't one of the field's is left out, as the post says). Then the labels alone.
+    const fits = (options: EnumProp['options'] | undefined) => {
+      if (!options || JSON.stringify(options) === JSON.stringify(own.options)) return false;
+      try {
+        const fields = { ...ownFields, [o.name]: withOptions(options) };
+        applyOperations(state, [{ type: 'collection.update', collectionId: existing!.settings.id, fields } as EditOperation]);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const options = [mergedOptions(own.options, o), mergedOptions(own.options, o, false)].find(fits);
+    if (options) fieldChanges.push({ name: o.name, schema: withOptions(options), values: {} });
   }
   const changed = new Map(fieldChanges.map((c) => [c.name, c.schema]));
   const unnoted = contentModeOn(state)
