@@ -140,12 +140,15 @@ export function DesignPicture({
   anyStyle,
   nameStyle = !anyStyle,
   stylePreview,
-  flick
+  flick,
+  lead
 }: {
   theme: DesignTheme;
   starter: StarterId;
   variation?: string;
   siteName?: string;
+  /** The key of the page to picture a kit by rather than its Home, where it has a cover of it (Welcome's, #5807). */
+  lead?: string;
   open?: boolean;
   /**
    * An installed kit's picture names its style on it: not on a gallery's card, where every picture is in the style it
@@ -185,6 +188,7 @@ export function DesignPicture({
         variation={variation}
         covers={kit?.coversIn(variation) ?? []}
         flick={flick}
+        lead={lead}
         nameStyle={nameStyle}
         // A card's picture is the card (tokens.css): a kit with no cover is drawn as its Home alone, edge to edge.
         homeOnly={anyStyle}
@@ -195,12 +199,27 @@ export function DesignPicture({
       <LayoutTemplate />
     </span>
   );
-  // A card in any style: the kit's own style first, when another was asked for (a theme's other designs in the style
-  // chosen for one), then each of its theme's other styles.
-  const { covers, named } =
-    anyStyle && kit ? coversToShow(theme, kit, variation) : { covers: kit?.coversIn(variation) ?? [], named: undefined };
+  const { covers, named } = anyStyle ? galleryCovers(theme, kit, variation) : { covers: kit?.coversIn(variation) ?? [], named: undefined };
   if (!hasCovers(covers)) return none;
-  return <KitCoverCard className="starter-art cover" pages={covers} variation={named} fallback={none} open={open} flick={flick} />;
+  return (
+    <KitCoverCard className="starter-art cover" pages={covers} lead={lead} variation={named} fallback={none} open={open} flick={flick} />
+  );
+}
+
+/**
+ * The covers a gallery card pictures `kit` by in style `variation` (DesignPicture's `anyStyle`, #5146): its own in that
+ * style, else, for a catalogue theme, in the kit's own style when another was asked for, else in the first of its
+ * theme's other styles that has any, `named` for the style they are in. Welcome's cards open their preview on the page
+ * these picture (#5807).
+ */
+export function galleryCovers(
+  theme: DesignTheme,
+  kit: DesignKit | undefined,
+  variation?: string
+): { covers: KitCoverPage[]; named?: ShownVariation } {
+  if (!kit) return { covers: [] };
+  const { covers, named } = coversToShow(theme, kit, variation);
+  return { covers, named };
 }
 
 /** Every button that previews a design is one hover target, including its caption. A tap opens the preview directly. */
@@ -208,9 +227,16 @@ export function DesignCard({
   theme,
   starter,
   variation,
+  lead,
   children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { theme: DesignTheme; starter: StarterId; variation?: string }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  theme: DesignTheme;
+  starter: StarterId;
+  variation?: string;
+  /** The page its picture shows rather than Home (DesignPicture). */
+  lead?: string;
+}) {
   const [hovered, setHovered] = useState(false);
   useEffect(() => {
     if (!hovered) return;
@@ -230,7 +256,7 @@ export function DesignCard({
       onPointerLeave={() => setHovered(false)}
       onPointerCancel={() => setHovered(false)}
     >
-      <DesignPicture theme={theme} starter={starter} variation={variation} anyStyle flick={hovered && !props.disabled} />
+      <DesignPicture theme={theme} starter={starter} variation={variation} lead={lead} anyStyle flick={hovered && !props.disabled} />
       {children}
     </button>
   );
@@ -1172,10 +1198,16 @@ export function DesignPreview({
   asideActions,
   blankAs,
   place,
-  onPlace
+  onPlace,
+  openOn
 }: {
   theme: DesignTheme;
   starter: StarterId;
+  /**
+   * The page of the kit to open on, by key, rather than Home (the page a Welcome card pictured, #5807): looked at again
+   * each time a new one is given.
+   */
+  openOn?: { kit: string; page: string } | null;
   /** The style chosen: '' for the kit's own (or the theme's default). */
   variation: string;
   onVariation: (id: string) => void;
@@ -1248,7 +1280,12 @@ export function DesignPreview({
   const covers = kit?.coversIn(drawnIn) ?? [];
   // The kit's page looked at, kept here so it is still chosen after a style drawn in no pictures is passed through, and
   // let go of once another starter is shown, so a kit chosen again opens on its Home as it did.
-  const [ownLooked, setOwnLooked] = useState<{ kit: string; page: string } | null>(null);
+  const [ownLooked, setOwnLooked] = useState<{ kit: string; page: string } | null>(openOn ?? null);
+  const opened = useRef(openOn);
+  if (opened.current !== openOn) {
+    opened.current = openOn;
+    if (openOn) setOwnLooked(openOn);
+  }
   const looked = place ? place.page : ownLooked;
   const setLooked = (page: { kit: string; page: string } | null) => (place && onPlace ? onPlace({ ...place, page }) : setOwnLooked(page));
   if (!place && ownLooked && ownLooked.kit !== kit?.id) setOwnLooked(null);

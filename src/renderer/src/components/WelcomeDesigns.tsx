@@ -7,18 +7,36 @@
  * It fills in as the catalogue is read, holding nothing of Welcome up (useWelcomeDesigns): while designs may still come
  * (the first check of a fresh install under way), their places are kept so nothing moves when they arrive.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type MouseEvent
+} from 'react';
 import { ArrowRight } from 'lucide-react';
 import { setState } from '../store';
 import { useI18n, type NamespaceText } from '../lib/i18n';
 import type { Design } from '../lib/design-gallery';
-import type { ChosenDesign, DesignPick } from '../lib/design-gallery-state';
-import { CoverNew, DesignCard, designMarks, DesignName } from './DesignGallery';
+import type { ChosenDesign } from '../lib/design-gallery-state';
+import { leadCover } from '@catalogue/kit-covers';
+import { CoverNew, DesignCard, designMarks, DesignName, galleryCovers } from './DesignGallery';
 import { CAPTION_DEFAULTS, captionHeight, chooseFirstRunLayout, type CaptionMetrics, type FirstRunLayout } from './first-run-layout';
-import { acrossThemes } from './welcome-picks';
+import { acrossThemes, leadPages } from './welcome-picks';
 
-/** The design a card opens on in the Themes view: opened there as its gallery would open it. */
-export const welcomeDesignChoice = (d: Design): DesignPick => ({ themeId: d.theme.id, starter: d.kit.id });
+/**
+ * The design a card opens on in the Themes view: opened there as its gallery would open it, on the page its picture
+ * shows (`page`, leadPages) when that isn't Home, so the preview carries on from the card rather than undoing it.
+ */
+export const welcomeDesignChoice = (d: Design, page?: string): ChosenDesign => ({
+  themeId: d.theme.id,
+  starter: d.kit.id,
+  ...(page ? { page } : {})
+});
 
 /**
  * What the way to every design says: how many there are once Welcome can't show them all, so a short row is never
@@ -96,6 +114,7 @@ function measureCaptions(grid: HTMLElement, seen: CaptionMetrics): CaptionMetric
   const copy = cards[0].querySelector<HTMLElement>('.design-copy');
   const nameEl = cards[0].querySelector<HTMLElement>('.design-name > strong');
   const kindEl = cards[0].querySelector<HTMLElement>('.welcome-design-kind');
+  const pagesEl = cards[0].querySelector<HTMLElement>('.welcome-design-pages');
   const go = cards[0].querySelector<HTMLElement>('.welcome-design-go');
   if (!copy || !nameEl) return seen;
   const ctx = document.createElement('canvas').getContext('2d');
@@ -107,6 +126,7 @@ function measureCaptions(grid: HTMLElement, seen: CaptionMetrics): CaptionMetric
   const c = getComputedStyle(copy);
   const n = getComputedStyle(nameEl);
   const k = kindEl ? getComputedStyle(kindEl) : null;
+  const pg = pagesEl ? getComputedStyle(pagesEl) : null;
   return {
     padBlock: parseFloat(c.paddingTop) + parseFloat(c.paddingBottom),
     padInline: parseFloat(c.paddingLeft) + parseFloat(c.paddingRight),
@@ -114,13 +134,19 @@ function measureCaptions(grid: HTMLElement, seen: CaptionMetrics): CaptionMetric
     colGap: parseFloat(c.columnGap) || 0,
     nameLine: parseFloat(n.lineHeight) || seen.nameLine,
     kindLine: (k && parseFloat(k.lineHeight)) || seen.kindLine,
+    pagesLine: (pg && parseFloat(pg.lineHeight)) || seen.pagesLine,
     go: Math.max(seen.go, go?.offsetWidth ?? 0),
     name: Math.max(seen.name, ...cards.map((card) => width(card.querySelector('.design-name > strong'), n.font))),
-    kind: Math.max(seen.kind, ...(k ? cards.map((card) => width(card.querySelector('.welcome-design-kind'), k.font)) : [0]))
+    kind: Math.max(seen.kind, ...(k ? cards.map((card) => width(card.querySelector('.welcome-design-kind'), k.font)) : [0])),
+    pages: Math.max(seen.pages, ...(pg ? cards.map((card) => width(card.querySelector('.welcome-design-pages'), pg.font)) : [0]))
   };
 }
 
-export function useFirstRunLayout(active: boolean): FirstRunLayout {
+/**
+ * A first run's grid, measured from the pane's room. `count`: how many designs the catalogue has, once known, so a
+ * catalogue that fits one row is set as one row of all of them (chooseFirstRunLayout).
+ */
+export function useFirstRunLayout(active: boolean, count: number | null = null): FirstRunLayout {
   const [layout, setLayout] = useState<FirstRunLayout>(() => ({ cols: 3, rows: window.innerHeight < 760 ? 1 : 2 }));
   const metrics = useRef<CaptionMetrics>(CAPTION_DEFAULTS);
   useLayoutEffect(() => {
@@ -140,7 +166,7 @@ export function useFirstRunLayout(active: boolean): FirstRunLayout {
         (foot ? foot.offsetHeight + (parseFloat(getComputedStyle(foot).marginTop) || 0) : 36);
       const top = grid.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
       const room = main.clientHeight - (parseFloat(getComputedStyle(main).paddingBottom) || 0) - top - below;
-      const next = chooseFirstRunLayout(grid.clientWidth, room, (card) => captionHeight(m, card), gap);
+      const next = chooseFirstRunLayout(grid.clientWidth, room, (card) => captionHeight(m, card), gap, count ?? undefined);
       setLayout((was) => (was.cols === next.cols && was.rows === next.rows ? was : next));
     };
     const observer = new ResizeObserver(measure);
@@ -148,7 +174,7 @@ export function useFirstRunLayout(active: boolean): FirstRunLayout {
     observer.observe(hero);
     measure();
     return () => observer.disconnect();
-  }, [active]);
+  }, [active, count]);
   return layout;
 }
 
@@ -200,8 +226,12 @@ export function WelcomeDesigns({
   // focus with it: the last card still there takes it, never the page.
   const grid = useRef<HTMLUListElement>(null);
   const focusedIn = useRef(false);
-  const { t } = useI18n('welcome');
+  const { t, locale } = useI18n('welcome');
   const picked = acrossThemes(designs, max, featured);
+  // The page each card pictures where its Home would read as another design's (Studio's Work beside Business).
+  const leads = useMemo(() => leadPages(designs), [designs]);
+  // Its pages as a sentence lists them, in the house's English (no serial comma, lib/list-of.ts) or the locale's own.
+  const pageList = useMemo(() => new Intl.ListFormat(locale.startsWith('en') ? 'en-GB' : locale, { type: 'conjunction' }), [locale]);
   const shown = picked.map((p) => p.design);
   const shownKeys = shown.map((d) => d.key).join('\n');
   useEffect(() => {
@@ -253,27 +283,48 @@ export function WelcomeDesigns({
       >
         {picked.map(({ design: d, kind }, i) => {
           const isNew = markNew && fresh.has(d.key);
+          const lead = leads.get(d.key);
+          // What the site is made of: its pages, then what it collects (a journal's posts), as a sentence lists them.
+          const made = [...d.kit.pages, ...(d.kit.collections ?? [])];
           return (
             <li key={d.key}>
               <DesignCard
                 theme={d.theme}
                 starter={d.kit.id}
                 variation={d.kit.variation}
+                lead={lead}
                 className="design-card welcome-design"
                 data-design={d.key}
                 disabled={disabled}
                 aria-labelledby={`${uid}-${i}-name`}
-                aria-describedby={[isNew && `${uid}-${i}-new`, kind && `${uid}-${i}-kind`, `${uid}-preview`].filter(Boolean).join(' ')}
-                onClick={(e) => browseDesigns(e, welcomeDesignChoice(d))}
+                aria-describedby={[
+                  isNew && `${uid}-${i}-new`,
+                  kind && `${uid}-${i}-kind`,
+                  made.length > 0 && `${uid}-${i}-pages`,
+                  `${uid}-preview`
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                // Its preview opens on the page its card pictures: the one picked, or whichever its release drew instead.
+                onClick={(e) =>
+                  browseDesigns(e, welcomeDesignChoice(d, leadCover(galleryCovers(d.theme, d.kit, d.kit.variation).covers, lead)?.page.key))
+                }
               >
                 {isNew && <CoverNew id={`${uid}-${i}-new`} />}
                 <span className="design-copy">
                   {/* The gallery's own name, then the kind of site the design is for: what a newcomer chooses by. Its
-                      theme and pages are the Themes view's and the preview's to say, so the picture keeps the card. */}
+                      theme is the Themes view's and the preview's to say, so the picture keeps the card. */}
                   <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
                   {kind && (
                     <span className="welcome-design-kind" id={`${uid}-${i}-kind`}>
                       {t(`siteType.${kind}`)}
+                      <span className="sr-only">.</span>
+                    </span>
+                  )}
+                  {/* Its pages, which tell two designs of one theme apart as much as their pictures. */}
+                  {made.length > 0 && (
+                    <span className="welcome-design-pages" id={`${uid}-${i}-pages`}>
+                      {pageList.format(made)}
                       <span className="sr-only">.</span>
                     </span>
                   )}
@@ -293,6 +344,7 @@ export function WelcomeDesigns({
             <span className="design-copy">
               <span className="welcome-design-line" />
               <span className="welcome-design-line short" />
+              <span className="welcome-design-line shorter" />
             </span>
           </li>
         ))}

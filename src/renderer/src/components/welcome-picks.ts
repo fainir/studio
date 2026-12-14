@@ -10,6 +10,41 @@ export interface ShownDesign {
   kind: SiteKind | undefined;
 }
 
+/**
+ * The page each design's card pictures instead of its Home (#5807), by design key: designs of one theme share its
+ * photographs and its Home's layout, so two of them pictured by their Homes read as one design. Of each theme's designs
+ * (all of `designs`, in their order, so a card's picture never changes as the window shows more or fewer of them), one
+ * keeps its Home: the first with no page of its own, else the first. Each other leads with the first of its own pages,
+ * one no other design of its theme has, that its release drew a desktop cover of (Studio's Work, beside Business). A
+ * design with no page of its own keeps its Home, and a theme with one design is pictured as it always was.
+ */
+export function leadPages(designs: readonly Design[]): Map<string, string> {
+  const byTheme = new Map<string, Design[]>();
+  for (const d of designs) byTheme.set(d.theme.id, [...(byTheme.get(d.theme.id) ?? []), d]);
+  const leads = new Map<string, string>();
+  for (const group of byTheme.values()) {
+    if (group.length < 2) continue;
+    // Each design's pages by key, Home first: as its kit lists them, else as its release drew them.
+    const covers = group.map((d) => d.kit.coversIn());
+    const pages = group.map((d, i) => d.kit.pageKeys ?? covers[i].map((p) => p.key));
+    // Its own pages: past its Home, ones no other design of the theme has, of which its release drew a desktop cover.
+    const own = pages.map((keys, i) =>
+      keys
+        .slice(1)
+        .filter((key) => !pages.some((other, j) => j !== i && other.includes(key)))
+        .filter((key) => covers[i].some((p) => p.key === key && p.desktop))
+    );
+    const home = Math.max(
+      0,
+      own.findIndex((keys) => keys.length === 0)
+    );
+    group.forEach((d, i) => {
+      if (i !== home && own[i].length > 0) leads.set(d.key, own[i][0]);
+    });
+  }
+  return leads;
+}
+
 /** Whether `a` sorts before `b`, element by element. */
 const earlier = (a: readonly number[], b: readonly number[]) => {
   const k = a.findIndex((v, i) => v !== b[i]);

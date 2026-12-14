@@ -248,7 +248,8 @@ export function StarterPicture({
   covers,
   flick,
   nameStyle = true,
-  homeOnly = false
+  homeOnly = false,
+  lead
 }: {
   starter: StarterId;
   siteName: string;
@@ -258,6 +259,8 @@ export function StarterPicture({
   flick?: boolean;
   nameStyle?: boolean;
   homeOnly?: boolean;
+  /** The key of the page to picture a kit by, where it has a cover of it (KitCoverCard), rather than Home. */
+  lead?: string;
 }) {
   const art = <StarterArt starter={starter} siteName={siteName} themeId={themeId} variation={variation} homeOnly={homeOnly} />;
   const theme = findTheme(themeId);
@@ -266,6 +269,7 @@ export function StarterPicture({
     <KitCoverCard
       className="starter-art cover"
       pages={covers}
+      lead={lead}
       flick={flick}
       variation={nameStyle ? installedVariation(theme, variation) : undefined}
       fallback={art}

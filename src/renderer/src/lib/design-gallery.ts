@@ -27,6 +27,10 @@ export interface DesignKit {
   tags: string[];
   /** The titles of its pages, Home first. */
   pages: string[];
+  /** Its pages' keys, in the order of `pages` (Home first), where the kit's release or listing gives them. */
+  pageKeys?: string[];
+  /** The names of the collections it makes (a journal's posts), where its release or listing names them. */
+  collections?: string[];
   /** The style variation it applies, one of its theme's. */
   variation?: string;
   /** Whether it has sample pictures to offer. */
@@ -125,6 +129,12 @@ export const designDownloadsFirst = (theme: Pick<DesignTheme, 'id' | 'download' 
 /** The starting points that aren't kits: a kit of the same ID could only be made as them (src/catalogue/starters.ts). */
 const NOT_KITS: ReadonlySet<string> = new Set(['blank', 'showcase']);
 
+/** A kit's named collections, as `DesignKit.collections`: absent when none is named. */
+function collectionNames(names: unknown[]): { collections?: string[] } {
+  const named = names.filter((n): n is string => typeof n === 'string' && n.trim() !== '');
+  return named.length ? { collections: named } : {};
+}
+
 /** An installed theme's kits, as New project makes them (startersFor), less any `refused` (a kit the engine can't make). */
 function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refused: ReadonlySet<string>): DesignTheme {
   const theme: ThemePack = choice.theme;
@@ -134,6 +144,7 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
     const kit = s.kit && !refused.has(s.id) && !NOT_KITS.has(s.id) ? theme.siteKits?.find((k) => k.id === s.id) : undefined;
     if (!kit) return [];
     const home = kit.pages.filter((p) => p.route === '/');
+    const pages = [...home, ...kit.pages.filter((p) => p.route !== '/')];
     return [
       {
         id: kit.id,
@@ -141,7 +152,9 @@ function installedTheme(choice: ProjectThemeChoice & { kind: 'installed' }, refu
         description: kit.description,
         siteTypes: [...(kit.siteTypes ?? [])],
         tags: [...(kit.tags ?? [])],
-        pages: [...home, ...kit.pages.filter((p) => p.route !== '/')].map((p) => p.title),
+        pages: pages.map((p) => p.title),
+        pageKeys: pages.map((p) => p.key),
+        ...collectionNames((kit.collections ?? []).map((c) => (c.settings as { name?: unknown } | undefined)?.name)),
         ...(kit.variation ? { variation: kit.variation } : {}),
         samples: !!s.samples,
         coversIn: (shown?: string) => installedKitCovers(offers, kit, shown, { pack: theme.id, exact: !!choice.exact })
@@ -188,17 +201,22 @@ function availableTheme(choice: ProjectThemeChoice & { kind: 'available' }): Des
     description: theme.description,
     download: true,
     ...(choice.installed ? { update: choice.installed.version } : {}),
-    kits: ordered.map((kit) => ({
-      id: kit.id,
-      name: kit.name,
-      description: kit.description,
-      siteTypes: [...kit.siteTypes],
-      tags: [...kit.tags],
-      pages: [...kit.pages.filter((p) => p.key === kit.home), ...kit.pages.filter((p) => p.key !== kit.home)].map((p) => p.title),
-      ...(kit.variation ? { variation: kit.variation } : {}),
-      samples: kit.samplePictures,
-      coversIn: (shown?: string) => catalogueKitCovers(offers, kit.id, shown)
-    })),
+    kits: ordered.map((kit) => {
+      const pages = [...kit.pages.filter((p) => p.key === kit.home), ...kit.pages.filter((p) => p.key !== kit.home)];
+      return {
+        id: kit.id,
+        name: kit.name,
+        description: kit.description,
+        siteTypes: [...kit.siteTypes],
+        tags: [...kit.tags],
+        pages: pages.map((p) => p.title),
+        pageKeys: pages.map((p) => p.key),
+        ...collectionNames((kit.collections ?? []).map((c) => c.name)),
+        ...(kit.variation ? { variation: kit.variation } : {}),
+        samples: kit.samplePictures,
+        coversIn: (shown?: string) => catalogueKitCovers(offers, kit.id, shown)
+      };
+    }),
     variations: offers.styleVariations.map((v) => ({ id: v.id, name: v.name, swatches: [...v.swatches] })),
     swatches: [],
     fonts: [...offers.fonts],

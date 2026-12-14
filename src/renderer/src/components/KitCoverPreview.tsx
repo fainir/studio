@@ -235,12 +235,13 @@ export function defaultKitCovers(theme: Pick<ThemePack, 'id' | 'siteKits' | 'def
 }
 
 /**
- * The kit at a glance: its Home page's desktop cover, the variation's name and swatches beside it. Decorative, for a
- * card that names the kit itself; `fallback` when the kit has no desktop cover. `open`
+ * The kit at a glance: its Home page's desktop cover (or page `lead`'s, leadCover), the variation's name and swatches
+ * beside it. Decorative, for a card that names the kit itself; `fallback` when the kit has no desktop cover. `open`
  * for the design a person chose, rather than one card of a gallery, so its picture goes ahead of the gallery's.
  */
 export function KitCoverCard({
   pages,
+  lead: leadPage,
   variation,
   fallback,
   className,
@@ -248,13 +249,14 @@ export function KitCoverCard({
   open
 }: {
   pages: readonly KitCoverPage[];
+  lead?: string;
   variation?: ShownVariation;
   fallback: ReactNode;
   className?: string;
   flick?: boolean;
   open?: boolean;
 }) {
-  const lead = leadCover(pages);
+  const lead = leadCover(pages, leadPage);
   if (!lead) return <>{fallback}</>;
   const full = flick !== undefined && flickPicture(lead.page);
   const preview = full && <FlickPreview key={full.widths[full.widths.length - 1].sha256} {...full} hovered={!!flick} />;

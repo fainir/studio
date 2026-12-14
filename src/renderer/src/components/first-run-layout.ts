@@ -19,10 +19,22 @@ export function firstRunCols(width: number): 2 | 3 | 4 {
  * would take at its own card width (`caption`), never by the grid on screen, so the choice cannot flip back and forth as
  * a different grid wraps its names differently.
  */
-export function chooseFirstRunLayout(width: number, room: number, caption: (cardWidth: number) => number, gap: number): FirstRunLayout {
+export function chooseFirstRunLayout(
+  width: number,
+  room: number,
+  caption: (cardWidth: number) => number,
+  gap: number,
+  count?: number
+): FirstRunLayout {
   // As many columns as cards of the narrowest width a picture is still read at (FIRST_RUN_CARD_MIN, the grid's own
   // minimum in Welcome.css) fit, so the grid this chooses is always the one CSS draws.
   const fit = Math.max(1, Math.floor((width + gap) / (FIRST_RUN_CARD_MIN + gap)));
+  // A catalogue of four designs or fewer (`count`, once known) is one row of all of them wherever they fit side by side
+  // (#5807): two a row would leave the last alone under the others, a design that reads as an afterthought.
+  if (count !== undefined && count > 0 && count <= 4) {
+    const cols = Math.max(3, count) as 3 | 4;
+    if (fit >= cols) return { cols, rows: 1 };
+  }
   const least = Math.min(firstRunCols(width), fit);
   for (let cols = least; cols <= Math.min(4, fit); cols++) {
     const card = (width - (cols - 1) * gap) / cols;
@@ -36,7 +48,7 @@ export function chooseFirstRunLayout(width: number, room: number, caption: (card
 /** The narrowest a first run's card is drawn (Welcome.css, `.welcome-hero .welcome-design-grid`). */
 export const FIRST_RUN_CARD_MIN = 176;
 
-/** What sets the height of a card's words: its box, its two lines, and the widest name, Preview and kind of site seen. */
+/** What sets the height of a card's words: its box, its lines, and the widest name, Preview, kind of site and pages seen. */
 export interface CaptionMetrics {
   padBlock: number;
   padInline: number;
@@ -44,9 +56,11 @@ export interface CaptionMetrics {
   colGap: number;
   nameLine: number;
   kindLine: number;
+  pagesLine: number;
   go: number;
   name: number;
   kind: number;
+  pages: number;
 }
 
 /**
@@ -58,11 +72,13 @@ export const CAPTION_DEFAULTS: CaptionMetrics = {
   padInline: 4,
   rowGap: 2,
   colGap: 12,
-  nameLine: 20,
+  nameLine: 22,
   kindLine: 18,
+  pagesLine: 17,
   go: 64,
   name: 120,
-  kind: 190
+  kind: 190,
+  pages: 200
 };
 
 /** How many lines `text` px of words take in `room` px, allowing for the space a line break leaves at a word's end. */
@@ -71,5 +87,11 @@ const linesFor = (text: number, room: number) => (text <= room ? 1 : Math.ceil(t
 /** The height of a card's words at `cardWidth`. */
 export function captionHeight(m: CaptionMetrics, cardWidth: number): number {
   const content = cardWidth - m.padInline;
-  return m.padBlock + linesFor(m.name, content - m.go - m.colGap) * m.nameLine + m.rowGap + linesFor(m.kind, content) * m.kindLine;
+  return (
+    m.padBlock +
+    linesFor(m.name, content - m.go - m.colGap) * m.nameLine +
+    m.rowGap +
+    linesFor(m.kind, content) * m.kindLine +
+    (m.pages > 0 ? m.rowGap + linesFor(m.pages, content) * m.pagesLine : 0)
+  );
 }
