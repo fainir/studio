@@ -265,7 +265,7 @@ export interface PlannedWidget {
   blocks?: true;
   /** Its options by axis (#3874), each one the design has. */
   variants?: Record<string, string>;
-  /** One that can stay out when the page has no room for it, its text going on in the page's (see SoSection.spare). */
+  /** One that can stay out when the page has no room for it, named in its notes (see SoSection.spare). */
   spare?: true;
 }
 
@@ -5460,6 +5460,7 @@ function planPageText(
   const gaps: number[] = [];
   const filled: PlannedWidget[] = [];
   let unfilled = 0;
+  const spareLeft: string[] = [];
   let gap = 0;
   let texts = 0;
   let kept = 0;
@@ -5469,20 +5470,19 @@ function planPageText(
     gaps.push(gap);
     texts++;
   };
-  run: for (const [i, r] of laid.entries()) {
+  run: for (const r of laid) {
     if ('widgets' in r) {
       // A widget's sections all come, or none: past the most a page is given, a later widget that fits still comes. Its
-      // spare sections can stay out for the rest to come, their words going on in the text under it (#6254).
+      // spare sections can stay out for the rest to come, each named in the notes (#6254).
       const fit = sectionsThatFit(r.widgets, MAX_PAGE_WIDGETS - filled.length);
       if (fit) {
         filled.push(...r.widgets.slice(0, fit).map((w) => ({ at: sections.length, ...w })));
         const list = listsOf.get(r.widgets);
         if (list?.paged) paged++;
         if (list?.sticky) sticky++;
-        const words = r.widgets.slice(fit).flatMap((w) => (w.props.body as RichBlock[] | undefined) ?? []);
-        const next = laid[i + 1];
-        if (words.length && next && 'text' in next) next.text.unshift(...words);
-        else if (words.length) laid.splice(i + 1, 0, { text: words });
+        for (const w of r.widgets.slice(fit))
+          for (const b of (w.props.body as RichBlock[] | undefined) ?? [])
+            if ('spans' in b) spareLeft.push(b.spans.map((x) => x.text).join(''));
       } else unfilled += r.widgets.length;
       continue;
     }
@@ -5564,6 +5564,11 @@ function planPageText(
     notes.push(
       `${unfilled === 1 ? `A ${p.builder ?? 'Page Builder'} section` : `${unfilled} ${p.builder ?? 'Page Builder'} sections`} past the ${MAX_PAGE_WIDGETS} a page is given ${unfilled === 1 ? 'was' : 'were'} left out.`
     );
+  // The links under testimonials that had no room left (#6254), each by its words.
+  if (spareLeft.length)
+    notes.push(
+      `${spareLeft.length === 1 ? 'A link' : `${spareLeft.length} links`} under its testimonials ${spareLeft.length === 1 ? 'was' : 'were'} left out, past the ${MAX_PAGE_WIDGETS} sections a page is given: ${spareLeft.map((t) => `“${t}”`).join(', ')}.`
+    );
   // A picture whose link can't be kept is one that opens full size, and says so: never without a word (#5976).
   const wereLinks = sections.flat().filter((b) => pictureLink(b) !== undefined);
   const lost = gallery?.links ? wereLinks.filter((b) => !pictureLink(b)).length : wereLinks.length;
@@ -5587,7 +5592,8 @@ function planPageText(
     );
   const headed =
     headingMax === null ? { sections, gaps, widgets: filled } : headedSections(sections, gaps, filled, texts, headingMax, notes);
-  return { ...headed, pictureLinks: goesTo, cut: cut || unfilled > 0, textCut: cut, sectionsCut: unfilled > 0 };
+  const sectionsCut = unfilled > 0 || spareLeft.length > 0;
+  return { ...headed, pictureLinks: goesTo, cut: cut || sectionsCut, textCut: cut, sectionsCut };
 }
 
 /**

@@ -804,8 +804,8 @@ export interface SoSection {
   /** Its options, by axis, where the design's own default isn't the widget's (#3874). */
   variants?: Record<string, string>;
   /**
-   * One of its widget's last, that can stay out when the page has no room left for it (#6254): its text (`body`) then
-   * goes on in the page's text under the rest.
+   * One of its widget's last, that can stay out when the page has no room left for it (#6254): each paragraph of its
+   * text (`body`) is then named in the page's notes.
    */
   spare?: true;
 }

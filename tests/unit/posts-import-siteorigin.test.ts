@@ -1208,7 +1208,7 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(again.pages[0].notes).toContain('2 Page Builder sections past the 24 a page is given were left out.');
   });
 
-  it('keeps a linked testimonial’s quote and portrait in the last section a page is given, its link going on in the text (#6254)', async () => {
+  it('keeps a linked testimonial’s quote and portrait in the last section a page is given, its link named in the notes (#6254)', async () => {
     const s = site();
     const cta = (n: number): [string, Record<string, unknown>] => [
       'SiteOrigin_Widget_Cta_Widget',
@@ -1231,14 +1231,17 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(grid.props.items).toMatchObject([
       { quote: 'Come and play.', name: 'Dev Nolan', portrait: { assetId: expect.stringMatching(/^a_so/) } }
     ]);
-    const after = shown.slice(shown.indexOf(grid) + 1);
-    expect(after.map((x) => x.componentId)).toEqual(['content.text']);
-    expect(text(after[0].props.body as RichText)).toEqual(['p:Dev Nolan, Tutor']);
-    expect(JSON.stringify(after[0].props.body)).toContain('https://tutors.example/dev');
-    expect(plan.pages[0].draft).toBeFalsy();
+    // Its link under it had no room: it is named.
+    expect(shown.indexOf(grid)).toBe(shown.length - 1);
+    expect(plan.pages[0].notes).toContain(
+      'A link under its testimonials was left out, past the 24 sections a page is given: “Dev Nolan, Tutor”.'
+    );
+    expect(plan.pages[0]).toMatchObject({
+      draft: true,
+      draftReason: 'it has more Page Builder sections than a page is given, so some were left out'
+    });
     // Updated, the sections it made are kept as they are.
-    const { plan: again, after: second } = commit(first, await read(items(), first), 'update');
-    expect(again.pages[0].notes.join(' ')).not.toContain('left out');
+    const { after: second } = commit(first, await read(items(), first), 'update');
     expect(sections(second, '/offers/').find((x) => x.componentId === 'testimonials.grid')?.id).toBe(grid.id);
   });
 
