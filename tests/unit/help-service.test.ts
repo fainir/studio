@@ -309,6 +309,24 @@ describe('loading nothing until a search', () => {
   });
 });
 
+describe('the same words', () => {
+  it('in another locale, or with another limit, are a search of their own', async () => {
+    const { service, counts, control } = setup();
+    control.hold = deferred();
+    const english = service.search(q('wordpress'));
+    const arabic = service.search(q('wordpress', { locale: 'ar' }));
+    const one = service.search(q('wordpress', { limit: 1 }));
+    control.hold.resolve();
+    const [en, ar, first] = await Promise.all([english, arabic, one]);
+    expect(en).toEqual(expected('wordpress'));
+    expect(ar).toEqual(searchHelp(HELP_BUNDLE, q('wordpress', { locale: 'ar' })));
+    expect(ar[0].articleTitle).toBe('استيراد موقع ووردبريس');
+    expect(en[0].articleTitle).toBe('Import a WordPress site');
+    expect(first).toEqual(en.slice(0, 1));
+    expect(counts.searched).toEqual(['wordpress', 'wordpress', 'wordpress']);
+  });
+});
+
 describe('the idle thread', () => {
   it('ends once, three idle minutes after the last search, whatever is listed, read or run on the shared threads meanwhile', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -739,9 +757,11 @@ describe('failure', () => {
     await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
     await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
     // Content with no English, which every article is written in first: damaged, not an empty Help.
-    files.set(RESOURCES.content, '{"locales":[]}');
-    await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
-    await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
+    for (const damaged of ['{"locales":[]}', '{"locales":[{"locale":"ar","articles":[]}]}']) {
+      files.set(RESOURCES.content, damaged);
+      await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
+      await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
+    }
     files.set(RESOURCES.content, '{"locales":[{"locale":"en","articles":7}]}');
     await expect(service.list('en')).rejects.toMatchObject({ code: 'unavailable' });
     await expect(service.read('importing.wordpress', 'en')).rejects.toMatchObject({ code: 'unavailable' });
