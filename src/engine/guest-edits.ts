@@ -130,13 +130,35 @@ export function reroutedForm(now: ProjectState, next: ProjectState, then: Projec
 /**
  * Why a guest's batch, leaving the project as `after`, does something only the host may, or null when it does not:
  * adds more than GUEST_BATCH_MAX_NEW_ELEMENTS elements, changes what only the host decides of a collection's entries
- * (guestEntryChange), changes where a contact form sends its messages (guestDestinationChange), or adds an embedded
+ * (guestEntryChange), changes where a contact form sends its messages (guestDestinationChange) or the section an old
+ * address sends visitors to (guestRedirectSectionChange), or adds an embedded
  * widget's scripts the site did not run before (#5511, engine/widgets.ts).
  */
 export function guestEditProblem(before: ProjectState, after: ProjectState): string | null {
   if (elements(after) - elements(before) > GUEST_BATCH_MAX_NEW_ELEMENTS)
     return `One edit may add at most ${GUEST_BATCH_MAX_NEW_ELEMENTS} elements.`;
-  return guestEntryChange(before, after) ?? guestDestinationChange(before, after) ?? (widgetChange(before, after) ? GUEST_WIDGET : null);
+  return (
+    guestEntryChange(before, after) ??
+    guestDestinationChange(before, after) ??
+    guestRedirectSectionChange(before, after) ??
+    (widgetChange(before, after) ? GUEST_WIDGET : null)
+  );
+}
+
+/**
+ * Why a guest's batch is refused for moving the section an old address sends visitors to (#6023): changing a section's
+ * anchor takes the site's redirects to it along, and the site's redirects are the host's.
+ */
+function guestRedirectSectionChange(before: ProjectState, after: ProjectState): string | null {
+  const was = new Map<string, unknown>();
+  for (const r of Array.isArray(before.site?.redirects) ? before.site.redirects : []) if (r && typeof r === 'object') was.set(r.from, r.to);
+  for (const r of Array.isArray(after.site?.redirects) ? after.site.redirects : [])
+    if (r && typeof r === 'object' && typeof r.to === 'string' && was.has(r.from)) {
+      const old = was.get(r.from);
+      if (typeof old === 'string' && old !== r.to && old.split('#')[0] === r.to.split('#')[0])
+        return `The old address ${r.from} sends visitors to this section, and only the host can change where it sends them. Leave the anchor as it is.`;
+    }
+  return null;
 }
 
 /**

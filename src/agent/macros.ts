@@ -37,7 +37,7 @@ import { FORM_SERVICES, NEWSLETTER_PROVIDERS, PLACEHOLDER_NAME, TURNSTILE_PROP, 
 import { applyOperation } from '@pipeline/apply';
 import { definitionPack } from '@engine/install';
 import { sameValue } from '@engine/restore';
-import { anchorsInUse, displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
+import { anchorCapable, anchorsInUse, displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
 import { sectionLinkUses } from '@engine/page-links';
 import { lockedAt, lockedInside } from '@engine/locks';
 import { definitionRole } from '@engine/insert-role';
@@ -1617,7 +1617,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   /** The anchors kept sections are giving up, each with the name it holds on the way. */
   const moving = new Map<string, string>();
   /** Each such section's own anchor write, made last. */
-  const settling: Array<{ op: EditOperation; at: { field: string; section: number } }> = [];
+  const settling: Array<{ op: EditOperation; at: { field: string; section: number } | null }> = [];
   const wantedAnchors = new Set(
     good.flatMap((c) =>
       c.content.flatMap((op) => (op.type === 'node.setContent' && op.field === 'anchor' ? [String(op.value ?? '').replace(/^#/, '')] : []))
@@ -1625,18 +1625,36 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   );
   const free = (id: string) =>
     !wantedAnchors.has(id) && !anchorsInUse(scratch, owner).has(id) && !sectionLinkUses(scratch, null, id).length;
+  const anchorOp = (c: (typeof good)[number]) =>
+    c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as
+      Extract<EditOperation, { type: 'node.setContent' }> | undefined;
+  const wantedAt = (c: (typeof good)[number]) => String(anchorOp(c)?.value ?? '').replace(/^#/, '');
   good.forEach((c, i) => {
     if (locked(c.nodeId)) return;
     const held = updates.get(i)?.anchor;
-    const next = c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as
-      Extract<EditOperation, { type: 'node.setContent' }> | undefined;
-    if (!held || !next || String(next.value ?? '').replace(/^#/, '') === held) return;
-    let temporary = `so-moving-${i}`;
-    for (let n = 2; !free(temporary); n++) temporary = `so-moving-${i}-${n}`;
+    const next = anchorOp(c);
+    const wanted = wantedAt(c);
+    if (!held || !next || wanted === held) return;
+    const at = contentAt(next, i);
+    // Only an anchor another section takes is let go early; one that is simply cleared waits for the rest.
+    const taken = good.some((o, j) => j !== i && wantedAt(o) === held);
+    if (!wanted && !taken) {
+      settling.push({ op: next, at });
+      return;
+    }
+    // A section whose code no longer places its anchor can still drop it, but holds no other on the way.
+    const def = c.node ? scratch.components[c.node.definitionId] : undefined;
+    if (!wanted && !anchorCapable(scratch, def)) {
+      push(next, at);
+      settling.push({ op: next, at: null });
+      return;
+    }
+    let temporary = `so-moving-${newId('a')}`;
+    while (!free(temporary)) temporary = `so-moving-${newId('a')}`;
     moving.set(held, temporary);
     wantedAnchors.add(temporary);
-    push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: temporary }, contentAt(next, i));
-    settling.push({ op: next, at: contentAt(next, i) });
+    push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: temporary }, at);
+    settling.push({ op: next, at });
   });
   /** A section's own values, without the anchor write `settling` makes last. */
   const ownContent = (c: (typeof good)[number]) => c.content.filter((op) => !settling.some((s) => s.op === op));
@@ -1798,7 +1816,8 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       fillSlots(c, slot.section);
     });
   }
-  for (const { op, at } of settling) push(op, at);
+  // Written above already when `at` is null.
+  for (const { op, at } of settling) if (at) push(op, at);
 
   // Everything compiled so far, on a draft: an engine error is reported against the section or block that made it.
   // Validate the full candidate page.update on a separate probe so pruning cannot leave side effects (such as header

@@ -1094,10 +1094,10 @@ export function authorityCheck(
   // The author's own private notes and to-do list are no part of the website, so no scope limits them (#2272).
   if (privateGrantCovers(ops, grants)) return null;
   const within = scopedAuthorityCheck(state, ops, authority, grants);
-  if (!ops.some(isAnchorEdit)) return within;
+  if (typeof within === 'string' || !ops.some(isAnchorEdit)) return within;
   // A changed anchor moves the links to it with it (#6023), wherever they are held, so each is judged on the draft too.
   return (draft, op) =>
-    (isAnchorEdit(op) ? anchorReach(draft, op, authority.label) : null) ?? (typeof within === 'function' ? within(draft, op) : within);
+    (typeof within === 'function' ? within(draft, op) : null) ?? (isAnchorEdit(op) ? anchorReach(draft, op, authority) : null);
 }
 
 const isAnchorEdit = (op: EditOperation): op is Extract<EditOperation, { type: 'node.setContent' }> =>
@@ -1105,23 +1105,36 @@ const isAnchorEdit = (op: EditOperation): op is Extract<EditOperation, { type: '
 
 /**
  * Why changing an anchor reaches past what an authority may change: the links and redirects that go to its element by
- * the ID it had follow it, from any page, the header or footer, or the site's redirects. Null when each of them is in
- * the tree the anchor is in, or when the engine refuses the change anyway.
+ * the ID it had follow it, from any page, the header or footer, or the site's redirects. A selection holds only what is
+ * inside the layers it selected; any other authority, the tree the anchor is in. Null when every one is held there, or
+ * when the engine refuses the change anyway.
  */
-function anchorReach(state: ProjectState, op: Extract<EditOperation, { type: 'node.setContent' }>, label: string): string | null {
-  const node = treeFor(state, op.owner)?.nodes[op.nodeId];
-  if (!node) return null;
+function anchorReach(
+  state: ProjectState,
+  op: Extract<EditOperation, { type: 'node.setContent' }>,
+  authority: Exclude<Authority, { kind: 'site' }>
+): string | null {
+  const tree = treeFor(state, op.owner);
+  const node = tree?.nodes[op.nodeId];
+  if (!tree || !node) return null;
   let followers: AnchorFollowers | null;
   try {
-    const { prev, next } = anchorChange(state, node, String(op.value ?? '').replace(/^#/, ''));
+    const { prev, next } = anchorChange(state, tree, node, String(op.value ?? '').replace(/^#/, ''));
     followers = anchorFollowers(state, op.owner, op.nodeId, prev, next);
   } catch {
     return null;
   }
   if (!followers) return null;
-  const outside = followers.links.filter((u) => u.owner.kind !== op.owner.kind || u.owner.id !== op.owner.id);
+  const selected =
+    authority.kind === 'selection'
+      ? new Set(selectionRoots(authority).flatMap((id) => (tree.nodes[id] ? subtreeIds(tree, id) : [])))
+      : null;
+  const outside = followers.links.filter(
+    (u) => u.owner.kind !== op.owner.kind || u.owner.id !== op.owner.id || (selected !== null && !(u.nodeId && selected.has(u.nodeId)))
+  );
   if (!outside.length && !followers.redirects.length) return null;
-  return `node.setContent anchor also changes ${named(outside, followers.redirects)}, which go${outside.length + followers.redirects.length === 1 ? 'es' : ''} to it by its anchor: more than ${label}. Leave the anchor as it is.`;
+  const n = outside.length + followers.redirects.length;
+  return `node.setContent anchor also changes ${named(outside, followers.redirects)}, which go${n === 1 ? 'es' : ''} to it by its anchor: more than ${authority.label}. Leave the anchor as it is.`;
 }
 
 function scopedAuthorityCheck(

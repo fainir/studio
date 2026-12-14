@@ -9,6 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateState } from '@pipeline/validate';
 import { checkAuthority } from '@agent/scope';
+import { guestEditProblem } from '@engine/guest-edits';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const pageOwner = (id: string): OwnerRef => ({ kind: 'page', id });
@@ -225,26 +226,34 @@ describe('changing a section’s Anchor ID', () => {
     expect(prop(renamed, about, banner, 'secondaryLink')).toEqual({ type: 'page', target: contact, anchor: 'find-us' });
   });
 
-  it('follows an anchor a placement takes from its design, renamed in the design or overridden and cleared in the placement', () => {
+  it('follows an anchor a placement takes from its design while it is the one that shows it, overridden and cleared', () => {
     const { s, home, hero } = site();
     const made = applyOperations(s, [{ type: 'component.create', name: 'Menu' }]);
     const def = made.results[0].definitionId as string;
     const root = made.state.components[def].tree!.rootIds[0];
-    const design: OwnerRef = { kind: 'component', id: def };
     const t = run(
       made.state,
-      { type: 'node.setContent', owner: design, nodeId: root, field: 'anchor', value: 'menu' },
+      { type: 'node.setContent', owner: { kind: 'component', id: def }, nodeId: root, field: 'anchor', value: 'menu' },
       { type: 'node.insert', owner: pageOwner(home), parentId: null, index: 1, newNodeId: 'n_menu', definitionId: def },
       { type: 'instance.setProp', owner: pageOwner(home), nodeId: hero, prop: 'primaryLink', value: { type: 'anchor', target: 'menu' } }
     );
     const link = (x: ProjectState) => prop(x, home, hero, 'primaryLink');
-    const inDesign = run(t, { type: 'node.setContent', owner: design, nodeId: root, field: 'anchor', value: 'carte' });
-    expect(link(inDesign)).toEqual({ type: 'anchor', target: 'carte' });
     const own = run(t, { type: 'node.setContent', owner: pageOwner(home), nodeId: 'n_menu', field: 'anchor', value: 'today' });
     expect(link(own)).toEqual({ type: 'anchor', target: 'today' });
     // Cleared, the placement shows its design's anchor again, and the link goes back with it.
     const back = run(own, { type: 'node.setContent', owner: pageOwner(home), nodeId: 'n_menu', field: 'anchor', value: '' });
     expect(link(back)).toEqual({ type: 'anchor', target: 'menu' });
+    // With a second placement showing the same ID, giving it one of its own never takes the first one's link.
+    const twice = run(t, {
+      type: 'node.insert',
+      owner: pageOwner(home),
+      parentId: null,
+      index: 2,
+      newNodeId: 'n_menu2',
+      definitionId: def
+    });
+    const second = run(twice, { type: 'node.setContent', owner: pageOwner(home), nodeId: 'n_menu2', field: 'anchor', value: 'lunch' });
+    expect(link(second)).toEqual({ type: 'anchor', target: 'menu' });
   });
 
   it('is beyond a run limited to the page when links elsewhere would follow it', () => {
@@ -259,5 +268,26 @@ describe('changing a section’s Anchor ID', () => {
       checkAuthority(own, [{ type: 'node.setContent', owner: pageOwner(home), nodeId: story, field: 'anchor', value: 'bowls' }], scope)
     ).toBeNull();
     expect(checkAuthority(s, [rename], { kind: 'site' })).toBeNull();
+    // A selection holds only its own layers: the hero's link to the selected section is outside it.
+    const selected = { kind: 'selection' as const, owner: pageOwner(home), nodeId: visit, label: 'the selected section' };
+    const local = run(s, {
+      type: 'instance.setProp',
+      owner: pageOwner(about),
+      nodeId: placed(s, 'cta.banner', s.pages[about]).id,
+      prop: 'secondaryLink',
+      value: { type: 'page', target: about }
+    });
+    expect(checkAuthority(local, [rename], selected)).toMatch(/^node\.setContent anchor also changes “Plan your visit” \(Home\)/);
+  });
+
+  it('is the host’s when a redirect would move with it, in a live session', () => {
+    const { s, home, visit } = site();
+    const t = structuredClone(s);
+    t.site.redirects = [{ from: '/hours/', to: '/#visiting-hours' }];
+    const after = run(t, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visit' });
+    expect(guestEditProblem(t, after)).toMatch(/^The old address \/hours\/ sends visitors to this section, and only the host/);
+    expect(
+      guestEditProblem(s, run(s, { type: 'node.setContent', owner: pageOwner(home), nodeId: visit, field: 'anchor', value: 'visit' }))
+    ).toBeNull();
   });
 });

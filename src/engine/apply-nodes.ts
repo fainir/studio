@@ -2126,7 +2126,7 @@ export function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): 
         );
       // Links and redirects that reach the node by the ID it renders follow it to its new one, or the change is
       // refused (#6023).
-      const { prev, next } = anchorChange(state, node, a);
+      const { prev, next } = anchorChange(state, tree, node, a);
       settleAnchorLinks(state, owner, node.id, prev, next);
       if (a) node.anchor = a;
       else delete node.anchor;
