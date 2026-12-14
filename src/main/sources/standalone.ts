@@ -30,6 +30,7 @@ import { GenerationCache } from '@generator/cache';
 import { SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import {
   cutTextText,
+  struckTextText,
   droppedLinksText,
   editsDrafts,
   missingPicturesText,
@@ -49,6 +50,7 @@ import { removeEmptyDirs, sha, toJson } from '../project/fsutil';
 import { createSyncRunner, SyncError, type SyncHandle, type SyncRunner } from './client';
 import {
   cutTextOf,
+  struckTextOf,
   droppedLinksOf,
   holdsSecret,
   missingPicturesOf,
@@ -548,6 +550,8 @@ async function syncSources(
     if (droppedLinks) log(`${source.name}: ${droppedLinksText(droppedLinks)}`);
     const { cutText } = cutTextOf(result, values);
     if (cutText) log(`${source.name}: ${cutTextText(cutText)}`);
+    const { struckText } = struckTextOf(result, values);
+    if (struckText) log(`${source.name}: ${struckTextText(struckText)}`);
     // Said on every sync until the pictures come: each sync tries them again.
     const { missingPictures } = missingPicturesOf(plan, result.records, values);
     if (missingPictures) log(`${source.name}: ${missingPicturesText(missingPictures)}`);

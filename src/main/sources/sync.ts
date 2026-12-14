@@ -8,6 +8,7 @@
 import { MAX_LIST_FIELD_ROWS, type AssetRecord, type ProjectState, type SourceDoc } from '@shared/types';
 import type {
   SourceCutText,
+  SourceStruckText,
   SourceDroppedLinks,
   SourceMissingPictures,
   SourceReply,
@@ -26,6 +27,7 @@ import { canonical } from './hash';
 import { validators } from './transport';
 import {
   cutTextText,
+  struckTextText,
   droppedLinksText,
   holdsSecretValue,
   missingPicturesText,
@@ -128,6 +130,17 @@ export function cutTextOf(result: Pick<SyncResult, 'records' | 'cutText'>, value
   return { cutText: holdsSecret(cutTextText(named), values) ? { ...named, titles: [] } : named };
 }
 
+/** The records whose text had words struck through (#6241), by the titles of the first few: none named when they would spell a secret. */
+export function struckTextOf(
+  result: Pick<SyncResult, 'records' | 'struckText'>,
+  values: readonly string[]
+): { struckText?: SourceStruckText } {
+  const s = result.struckText;
+  if (!s) return {};
+  const named: SourceStruckText = { records: s.records, titles: s.first.map((i) => result.records[i]?.title ?? '').filter(Boolean) };
+  return { struckText: holdsSecret(struckTextText(named), values) ? { ...named, titles: [] } : named };
+}
+
 /**
  * The pictures a sync left out (#5636), by the titles of the first few records, in the order the source gave them, whose
  * entries were written without one: none named when they would spell a secret.
@@ -151,7 +164,12 @@ const counts = (
   p: SyncPlan,
   revision: number,
   images: number,
-  links: { droppedLinks?: SourceDroppedLinks; cutText?: SourceCutText; missingPictures?: SourceMissingPictures } = {}
+  links: {
+    droppedLinks?: SourceDroppedLinks;
+    cutText?: SourceCutText;
+    struckText?: SourceStruckText;
+    missingPictures?: SourceMissingPictures;
+  } = {}
 ): Extract<SourceSyncResult, { ok: true }> => ({
   ok: true,
   revision,
@@ -528,6 +546,7 @@ async function readSample(
     kept: c.kept,
     ...droppedLinksOf(result, values),
     ...cutTextOf(result, values),
+    ...struckTextOf(result, values),
     ...shownTable(result.table, values),
     ...shownFeeds(result.feeds, values)
   };
@@ -832,7 +851,7 @@ async function syncWithSpool(
   };
   if (holdsSecret(textOf(result.records), values)) return leaked;
   // Put in words before anything is written, so a sync that lands always says it.
-  const links = { ...droppedLinksOf(result, values), ...cutTextOf(result, values) };
+  const links = { ...droppedLinksOf(result, values), ...cutTextOf(result, values), ...struckTextOf(result, values) };
   const now = (deps.now ?? (() => new Date()))();
   let plan: SyncPlan;
   try {

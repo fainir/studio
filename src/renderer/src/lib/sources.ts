@@ -25,6 +25,7 @@ import {
   BODY_FORMATS,
   CONVERTER_FORBIDDEN_NAMES,
   cutTextText,
+  struckTextText,
   droppedLinksText,
   freeSourceId,
   missingPicturesText,
@@ -716,6 +717,7 @@ export function syncSummary(name: string, r: Extract<SourceSyncResult, { ok: tru
     changed,
     r.droppedLinks && droppedLinksText(r.droppedLinks),
     r.cutText && cutTextText(r.cutText),
+    r.struckText && struckTextText(r.struckText),
     r.missingPictures && missingPicturesText(r.missingPictures)
   ]
     .filter(Boolean)

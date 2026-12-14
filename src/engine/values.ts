@@ -73,7 +73,7 @@ import { unknownIconMessage } from '@shared/icon-suggest';
 import { ASSET_ICON_PREFIX, assetIconProblem, parseAssetIcon } from '@shared/asset-icons';
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
-import { ENTRY_TEXT_LIMITS, TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
+import { CAPTION_MAX, ENTRY_TEXT_LIMITS, TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { shopifyBindingProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from '@shared/required';
 import { siteKeyTooLong } from '@shared/form-contract';
@@ -539,7 +539,7 @@ export const MAX_RICH_BLOCKS = 500;
 export const MAX_ENTRY_CHARS = ENTRY_TEXT_LIMITS.chars;
 export const MAX_ENTRY_BLOCKS = ENTRY_TEXT_LIMITS.blocks;
 /** The longest caption a picture in an article has. */
-export const MAX_CAPTION = 300;
+export const MAX_CAPTION = CAPTION_MAX;
 
 /**
  * Rich text in its stored form, from anything callers may send: a string (one block per line, with **bold**, *italic*,

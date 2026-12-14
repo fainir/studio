@@ -135,6 +135,21 @@ describe('a conditional read, as the worker runs it', () => {
     expect(r.ok && r.records.map((x) => x.body?.length)).toEqual([1, 1]);
   });
 
+  it('writes a record’s struck-through words out, and names the records that had any (#6241)', async () => {
+    const api = await server((_req, res) =>
+      send(res, {
+        items: [
+          { id: 1, name: 'Ana', text: '<p>A <del>£50</del> <ins>£30</ins> fee.</p>' },
+          { id: 2, name: 'Ben', text: '<p>Plain.</p>' }
+        ]
+      })
+    );
+    const config = { url: `${api.origin}/people`, itemsPath: 'items' };
+    const r = await run({ adapter: 'rest', config, mapping: { ...mapping, body: 'text', bodyFormat: 'html' } });
+    expect(r).toMatchObject({ ok: true, struckText: { records: 1, first: [0] } });
+    expect(r.ok && r.records[0].body).toEqual([{ type: 'p', spans: [{ text: 'A £30 (was £50) fee.' }] }]);
+  });
+
   it('asks a Sanity query conditionally', async () => {
     const api = await server((req, res) =>
       req.headers['if-none-match'] === ETAG
@@ -349,6 +364,20 @@ describe('a conditional sync of a project', () => {
     const r = await syncSource(deps, 'people');
     expect(r).toMatchObject({ ok: true, created: 2, cutText: { records: 1, titles: ['Ana'] } });
     expect(Object.keys(s.state.collections.team.entries)).toHaveLength(2);
+  });
+
+  it('names the records whose text had words struck through, never a secret (#6241)', async () => {
+    const { deps, answers } = await setup();
+    answers.push(async () => ({
+      records: [
+        { externalId: '1', title: 'Ana', body: [{ type: 'p', spans: [{ text: 'A £30 (was £50) fee.' }] }] },
+        { externalId: '2', title: 'Ben', body: [] }
+      ] as NormalizedRecord[],
+      images: [],
+      struckText: { records: 1, first: [0] }
+    }));
+    const r = await syncSource(deps, 'people');
+    expect(r).toMatchObject({ ok: true, created: 2, struckText: { records: 1, titles: ['Ana'] } });
   });
 
   it('keeps a read’s validators, asks with them next time, and lands a 304 as a sync that changed nothing', async () => {
