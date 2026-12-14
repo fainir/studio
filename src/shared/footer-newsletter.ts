@@ -8,10 +8,14 @@ import type { EditOperation } from '@shared/ops';
 import type { ComponentDefinition, GraphNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
 import { newId } from '@shared/ids';
+import { SIGNUP_FORM, isSignupForm } from '@shared/form-contract';
 
-/** The slot a footer declares for it, and the form it takes there. */
+/**
+ * The slot a footer declares for it, and the form it takes there: the Signup form, which offers the newsletter
+ * providers as well as the form services (form-contract.ts).
+ */
 export const FOOTER_NEWSLETTER_SLOT = 'newsletter';
-export const NEWSLETTER_FORM = 'block.signup';
+export const NEWSLETTER_FORM = SIGNUP_FORM;
 
 /** The heading level the sign-up starts at: beside the footer's column headings, which are second-level headings. */
 export const FOOTER_NEWSLETTER_HEADING = 'h2';
@@ -42,11 +46,8 @@ export function declaresFooterNewsletter(def: Pick<ComponentDefinition, 'slots'>
 }
 
 /** Whether a node is a placement of the Signup form, or of a copy of it made unique. */
-const isSignup = (state: ProjectState, node: GraphNode | undefined): boolean => {
-  if (node?.kind !== 'instance') return false;
-  const def = own(state.components, node.definitionId);
-  return def?.componentId === NEWSLETTER_FORM || def?.provenance?.componentId === NEWSLETTER_FORM;
-};
+const isSignup = (state: ProjectState, node: GraphNode | undefined): boolean =>
+  node?.kind === 'instance' && isSignupForm(own(state.components, node.definitionId));
 
 /**
  * The newsletter sign-up of a placement in the shared footer whose component declares the slot, or null for any other

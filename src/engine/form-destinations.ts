@@ -5,7 +5,7 @@
  * an entry's text (written in the editor, or synced from an outside CMS) sends visitors' messages anywhere else.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { FORM_DESTINATIONS, FORM_SERVICES, sendsFormMessages } from '@shared/form-contract';
+import { FORM_SERVICES, NEWSLETTER_PROVIDERS, formDestinations, sendsFormMessages, type NewsletterRegistry } from '@shared/form-contract';
 import { codeImports } from './code-imports';
 import { enclosingRepeatProp } from './tree';
 
@@ -19,8 +19,16 @@ export const propDefault = (def: ComponentDefinition | undefined, prop: string):
 /** The values (as routingText) that send a form nowhere: a setting left empty. */
 export const EMPTY_ROUTING = new Set(['undefined', 'null', '""']);
 
-/** A form's settings that decide where its messages go: the service it uses, and that service's own setting. */
-export const FORM_ROUTING_PROPS: readonly string[] = ['provider', ...new Set(Object.values(FORM_SERVICES).map((s) => s.prop))];
+/**
+ * A form's settings that decide where its messages go: the service it uses, that service's own setting, and every
+ * newsletter provider's settings (`registry`), whichever is chosen.
+ */
+export const formRoutingProps = (registry: NewsletterRegistry = NEWSLETTER_PROVIDERS): readonly string[] => [
+  'provider',
+  ...new Set([...Object.values(FORM_SERVICES).map((s) => s.prop), ...registry.props])
+];
+/** formRoutingProps for the newsletter providers the app ships. */
+export const FORM_ROUTING_PROPS: readonly string[] = formRoutingProps();
 
 /**
  * The properties of each component that decide where a contact form sends its messages: a form's service and its
@@ -30,12 +38,14 @@ export const FORM_ROUTING_PROPS: readonly string[] = ['provider', ...new Set(Obj
  * a repeat protects the list it repeats. Code decides in its source what it passes on, so code that places a form
  * (and is not one) has all its properties protected.
  */
-export function formDestinationProps(state: ProjectState): Map<string, Set<string>> {
+export function formDestinationProps(state: ProjectState, registry: NewsletterRegistry = NEWSLETTER_PROVIDERS): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   const defs = Object.values(state.components);
+  const destinations = formDestinations(registry);
+  const routing = formRoutingProps(registry);
   for (const d of defs) {
-    if (!sendsFormMessages(d) && !FORM_DESTINATIONS.some((k) => Object.hasOwn(d.properties, k))) continue;
-    out.set(d.id, new Set(FORM_ROUTING_PROPS.filter((k) => Object.hasOwn(d.properties, k))));
+    if (!sendsFormMessages(d) && !destinations.some((k) => Object.hasOwn(d.properties, k))) continue;
+    out.set(d.id, new Set(routing.filter((k) => Object.hasOwn(d.properties, k))));
   }
   const protect = (d: ComponentDefinition, prop: string | undefined): boolean => {
     if (!prop || !Object.hasOwn(d.properties, prop)) return false;
@@ -106,7 +116,7 @@ export type FormDestinationLookup = (definitionId: string, prop: string) => bool
  * often as it likes, and a project whose bindings never come near a form never walks its designs. Made for one state;
  * a later state (an edit made since) needs its own.
  */
-export function formDestinationLookup(state: ProjectState): FormDestinationLookup {
+export function formDestinationLookup(state: ProjectState, registry: NewsletterRegistry = NEWSLETTER_PROVIDERS): FormDestinationLookup {
   let props: Map<string, Set<string>> | undefined;
-  return (definitionId, prop) => (props ??= formDestinationProps(state)).get(definitionId)?.has(prop) ?? false;
+  return (definitionId, prop) => (props ??= formDestinationProps(state, registry)).get(definitionId)?.has(prop) ?? false;
 }

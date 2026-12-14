@@ -6,6 +6,7 @@
  */
 import type { EditOperation } from '@shared/ops';
 import type { GraphNode, OwnerKind, ProjectState } from '@shared/types';
+import { NEWSLETTER_PROVIDERS, type NewsletterRegistry } from '@shared/form-contract';
 import { EMPTY_ROUTING as EMPTY, formDestinationProps, propDefault as defaultOf, routingText as text } from './form-destinations';
 import { allTrees } from './tree';
 import { codeImports } from './code-imports';
@@ -39,10 +40,11 @@ function valueOf(state: ProjectState, n: Instance, prop: string): string {
 export function guestDestinationChange(
   before: ProjectState,
   after: ProjectState,
-  owners: readonly OwnerKind[] = ['page', 'shell']
+  owners: readonly OwnerKind[] = ['page', 'shell'],
+  newsletters: NewsletterRegistry = NEWSLETTER_PROVIDERS
 ): string | null {
-  const was = formDestinationProps(before);
-  const is = formDestinationProps(after);
+  const was = formDestinationProps(before, newsletters);
+  const is = formDestinationProps(after, newsletters);
   const edited = (kind: OwnerKind) => owners.includes(kind);
   // What the host set, by design and setting: a value used as one design's recipient is never another's.
   const allowed = new Set<string>();
