@@ -379,6 +379,8 @@ export function installCommands() {
             break;
           case 'beginTextEdit':
             setChrome(m.payload);
+            // Live writing (#5916) rings whatever text it types in: its page has no selection outline to show it.
+            bridge.ringEdits = m.payload.ring === true;
             beginTextEdit(
               m.payload.desc,
               m.payload.editId,

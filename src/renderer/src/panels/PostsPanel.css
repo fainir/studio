@@ -117,7 +117,7 @@
     background: var(--panel);
     flex: none;
   }
-  .post-bar > :is(.badge, .post-live-btn) {
+  .post-bar > .badge {
     flex: none;
   }
   /* The post's status against the website, in the toolbar's marks for the site's (#2649): live in green, going out
@@ -270,6 +270,70 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+  /* An open entry's bar (#5916): where it is and its status lead; then its tools, in two groups that keep their places
+     whatever the entry's state: how it is written (Write or Live writing, and Focus) at the start, what can be done with
+     it (Preview in site, its own publish step, more) at the end, with the room between them taking whatever the width
+     and the publish step leave. Wide, one row with Close at its end; narrower, the tools take a row of their own under
+     the crumb, status and Close, both rows ending at the same edge. */
+  .post-bar-tools {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px 8px;
+    margin-inline-start: 8px;
+  }
+  /* A record with no writing modes (a structured collection's entry) has none to show, and nothing at all for a guest. */
+  .post-bar-modes:empty,
+  .post-bar-tools:not(:has(button)) {
+    display: none;
+  }
+  /* The crumb gives way first, before the tools wrap or Close leaves the crumb's row: it starts from the room "Content ›"
+     and a few letters of the collection take, and grows into whatever the row has left, up to its full width. */
+  .post-bar:has(> .post-bar-tools) > .post-crumbs {
+    flex: 1000 0 11.5em;
+    min-width: 0;
+    max-width: max-content;
+  }
+  .post-bar:has(> .post-bar-tools) .post-crumbs li:nth-child(2) {
+    flex-shrink: 1;
+    min-width: 4.5em;
+  }
+  .post-bar-modes {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  /* Write and Live writing, one choice in the house tray, at the bar's 26px. */
+  .post-bar-modes > .segmented {
+    align-self: center;
+  }
+  .post-bar-modes > .segmented button {
+    height: 20px;
+  }
+  .post-bar-tools > .post-bar-actions {
+    flex: 0 1 auto;
+    margin-inline-start: auto;
+  }
+  /* Focus writing: its glyph, and its word where there is room for it; pressed, the house's pressed face. */
+  .post-bar .post-focus-btn {
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    gap: 5px;
+    padding: 0;
+  }
+  .post-bar .post-focus-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+  .post-focus-words {
+    display: none;
+  }
+  .post-bar .post-bar-more {
+    margin-inline-start: 0;
+  }
   /* Content's Close (#4932), at the bar's end whether or not actions come before it. */
   .post-leave {
     flex: none;
@@ -370,6 +434,31 @@
   .post-live-note > p {
     flex: 1 1 260px;
     margin: 0;
+  }
+  .post-live-note > svg {
+    margin-top: 3px;
+    color: var(--text-2);
+  }
+  /* Live writing's strip (#5916): one quiet line saying the page below is being written, not visited, and what takes
+     typing; once the caret lands, which field it is in, in the selection's tint, as the page rings that field. */
+  .post-live-note.post-live-strip {
+    padding: 6px 16px;
+    background: var(--panel-2);
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .post-live-strip strong {
+    color: var(--text);
+  }
+  .post-live-strip > svg {
+    margin-top: 1px;
+  }
+  .post-live-strip[data-typing] {
+    background: var(--accent-soft);
+  }
+  .post-live-strip[data-typing] > svg {
+    color: var(--accent-text);
   }
   /* The paper keeps a gutter of the canvas on both sides, however narrow the writer, so it always reads as a page. */
   .post-page {
@@ -635,6 +724,10 @@
   .post-tools-group:first-child {
     width: 124px;
   }
+  /* More formatting (#5916): only while the paper is too narrow for every tool in one row (below). */
+  .post-tools-group.post-tools-overflow {
+    display: none;
+  }
   .post-tools .post-style-btn {
     max-width: 100%;
     height: 28px;
@@ -897,12 +990,9 @@
       padding-inline: 28px;
     }
   }
-  /* A writer beside both side panels: Preview drops "in site" and Close shows its icon alone (its name stays), so the
-     bar keeps its one row a little longer. */
+  /* A collection's bar beside both side panels: Close shows its icon alone (its name stays), so the bar keeps its one row
+     a little longer; narrower, its actions take a row of their own, together at its end. */
   @container writer (max-width: 760px) {
-    .post-preview-where {
-      display: none;
-    }
     .post-bar:has(> .post-bar-actions) > .post-leave {
       width: 26px;
       padding: 0;
@@ -911,20 +1001,12 @@
       display: none;
     }
   }
-  /* Narrower, the bar takes two rows before anything in it is squeezed: the crumbs and status on the first, with Close at
-     its top end, and the whole group of actions on the second, together at its end. */
   @container writer (max-width: 700px) {
-    .post-bar {
-      flex-wrap: wrap;
-      padding: 6px 12px;
-    }
-    .post-scroll {
-      /* Room for the bar wrapped to four rows at high zoom (131px), not only two. */
-      scroll-padding-top: 140px;
-    }
     .post-bar:has(> .post-bar-actions) {
+      flex-wrap: wrap;
       position: relative;
-      padding-inline-end: 46px;
+      padding-block: 6px;
+      padding-inline: 12px 46px;
     }
     .post-bar > .post-bar-actions {
       flex-basis: 100%;
@@ -933,6 +1015,102 @@
       position: absolute;
       top: 9px;
       inset-inline-end: 12px;
+    }
+  }
+  /* An open entry's bar (#5916) keeps one row at every width it always had one (#4950), every word shown while there is
+     room. A little narrower, Preview drops "in site", then Focus and Close show their glyphs alone (their names stay);
+     narrower still, beside a draft's publish step, Preview does too. Above the two-row width the tools never wrap: the
+     room between their two groups closes up first. */
+  @container writer (min-width: 900px) {
+    .post-focus-words {
+      display: inline;
+    }
+    .post-bar .post-focus-btn {
+      width: auto;
+      padding-block: 0;
+      padding-inline: 6px 8px;
+    }
+  }
+  @container writer (max-width: 959.98px) {
+    .post-bar:has(> .post-bar-tools) .post-preview-where {
+      display: none;
+    }
+  }
+  @container writer (max-width: 899.98px) {
+    .post-bar:has(> .post-bar-tools) > .post-leave {
+      width: 26px;
+      padding: 0;
+    }
+    .post-bar:has(> .post-bar-tools) > .post-leave > .post-leave-words {
+      display: none;
+    }
+  }
+  @container writer (min-width: 700.02px) and (max-width: 779.98px) {
+    .post-bar:has([data-testid='post-publish']) .post-preview-btn {
+      width: 26px;
+      padding: 0;
+      justify-content: center;
+    }
+    .post-bar:has([data-testid='post-publish']) .post-preview-btn > span {
+      display: none;
+    }
+  }
+  /* Narrower than one row holds (#5916): two rows that end at the same edge. The first says where the entry is, its
+     status and the way out (Close, at its top end as in every Content state); the second holds its tools across the
+     whole width, how it is written at the start and what can be done with it at the end, so a draft's publish step comes
+     and goes at the end without moving anything else. */
+  @container writer (max-width: 700px) {
+    .post-bar:has(> .post-bar-tools) {
+      flex-wrap: wrap;
+      row-gap: 6px;
+      padding: 7px 12px 8px;
+    }
+    .post-bar > .post-bar-tools {
+      order: 1;
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      margin-inline-start: 0;
+    }
+    .post-bar:has(> .post-bar-tools) > .post-leave {
+      width: auto;
+      padding: 0 9px;
+    }
+    .post-bar:has(> .post-bar-tools) > .post-leave > .post-leave-words {
+      display: inline;
+    }
+    .post-scroll {
+      /* Room for the bar wrapped to four rows at high zoom (131px), not only two. */
+      scroll-padding-top: 140px;
+    }
+    /* Live writing's strip keeps the bar's edges. */
+    .post-live-note.post-live-strip {
+      padding-inline: 12px;
+    }
+  }
+  /* The tools' row with room to spare: Preview says where it shows the entry again, and Focus says its name. */
+  @container writer (min-width: 600px) and (max-width: 700px) {
+    .post-bar:has(> .post-bar-tools) .post-preview-where {
+      display: inline;
+    }
+    .post-focus-words {
+      display: inline;
+    }
+    .post-bar .post-focus-btn {
+      width: auto;
+      padding-block: 0;
+      padding-inline: 6px 8px;
+    }
+  }
+  /* The paper too narrow for every formatting tool in one row (538px of them, inside the paper's margins and the
+     scrollbar's gutter): the list item and insert tools wait in More formatting at the toolbar's end. */
+  @container writer (max-width: 636px) {
+    .post-tools .post-tool-extra,
+    .post-tools-group.post-tools-extra {
+      display: none;
+    }
+    .post-tools-group.post-tools-overflow {
+      display: inline-flex;
+      margin-inline-start: auto;
     }
   }
   /* A narrow writer (a small window, wide side panels): the paper keeps its text, not its margins. */
