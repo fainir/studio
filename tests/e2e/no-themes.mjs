@@ -199,8 +199,13 @@ for (const [question, heading, ref, reply] of [
   await box.fill(question);
   await box.press('Enter');
   await finder.getByText(reply).waitFor({ timeout: 60000 });
-  const { messages, active } = await win.evaluate(() => window.builder.ai.startupChatState());
-  assert.equal(active, null, 'the answer is finished');
+  // Its words are shown as they come: the answer is finished once the conversation holds it.
+  const { messages } = await eventually(async () => {
+    const state = await win.evaluate(() => window.builder.ai.startupChatState());
+    assert.equal(state.active, null, 'the answer is finished');
+    return state;
+  });
+  await finder.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'detached' });
   assert.deepEqual(messages.at(-1).helpSources, [{ ref }], 'it cites the section it read');
   assert.deepEqual(messages.at(-1).recommendations, [], 'and recommends no design');
 }

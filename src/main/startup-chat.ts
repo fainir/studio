@@ -293,13 +293,13 @@ export function createStartupChat(deps: StartupChatDeps) {
     let recommendations: RecommendedDesign[] = [];
     // The brief given with them: a later recommendation replaces both, so a card never carries another answer's brief.
     let brief: StartupBrief | undefined;
-    /** The Studio Help sections read in this run, for its answer to cite. */
+    /** The Studio Help sections read in this run, and those read before the last words it said, which its answer cites. */
     let helpSources: HelpSource[] = [];
+    let cited: HelpSource[] = [];
     let calls = 0;
     /** How many of `items` the run's requests so far carried: a picture among them the model has seen. */
     let sent = 0;
-    /** `cited`: what the model answered from. Left out where it never finished an answer, and only its designs are kept. */
-    const answer = (cited: readonly HelpSource[] = []) => {
+    const answer = () => {
       const message: StartupChatAssistantMessage = {
         role: 'assistant',
         runId: run.id,
@@ -307,7 +307,7 @@ export function createStartupChat(deps: StartupChatDeps) {
         model,
         recommendations: structuredClone(recommendations),
         ...(recommendations.length && brief ? { brief: { ...brief } } : {}),
-        ...(cited.length ? { helpSources: structuredClone([...cited]) } : {})
+        ...(cited.length ? { helpSources: structuredClone(cited) } : {})
       };
       messages = [...messages, run.user, message];
       end(run, { type: 'answer', message });
@@ -408,8 +408,11 @@ export function createStartupChat(deps: StartupChatDeps) {
       if (done.stopReason === 'refusal') return fail(run, { code: 'model', message: REFUSED });
       if (!done.toolCalls.length && done.stopReason === 'max_tokens') return fail(run, { code: 'model', message: CUT_SHORT });
       // A constrained model's text beside a call is the call's status, never part of the answer.
-      if (done.text.trim() && !(constrained && done.toolCalls.length)) said.push(done.text.trim());
-      if (!done.toolCalls.length) return answer(helpSources);
+      if (done.text.trim() && !(constrained && done.toolCalls.length)) {
+        said.push(done.text.trim());
+        cited = helpSources;
+      }
+      if (!done.toolCalls.length) return answer();
       // A reply that names one call ID twice can't be answered (each result answers its call by ID), nor kept.
       if (new Set(done.toolCalls.map((c) => c.id)).size !== done.toolCalls.length) return fail(run, { code: 'model', message: MALFORMED });
       if (step === MAX_MODEL_STEPS) break;

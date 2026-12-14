@@ -13,7 +13,9 @@ import {
 import { editorI18n, setEditorLocale } from '../../src/renderer/src/lib/i18n';
 
 /** Welcome's words, as useI18n('welcome') reads them. */
-const t: Parameters<typeof startupSteps>[1] = (key, ...params) => editorI18n.translate(`welcome.${key}` as never, ...(params as [never]));
+const t = ((key: string, params?: never) => editorI18n.translate(`welcome.${key}` as never, params as never)) as Parameters<
+  typeof startupSteps
+>[1];
 
 const MODEL: StartupChatModel = { source: 'openai', id: 'gpt-a', label: 'GPT A', vision: false, leavesComputer: true };
 const user = (runId: string, text: string) => ({ role: 'user' as const, runId, text });

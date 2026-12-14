@@ -47,8 +47,9 @@ const manual = () =>
 
 type Row = { section: string; title: string; heading?: string };
 type Result = Record<string, unknown>;
-/** One reply of a scripted model: words, or the calls it makes from the last result it was sent. */
-type Turn = string | ((last: Result, req: CanonicalModelRequest) => [name: string, args: unknown] | [name: string, args: unknown][]);
+type Call = [name: string, args: unknown];
+/** One reply of a scripted model: words, or the words or calls it makes from the last result it was sent. */
+type Turn = string | ((last: Result, req: CanonicalModelRequest) => string | Call | Call[] | { text: string; call: Call });
 
 const search =
   (query: string): Turn =>
@@ -61,6 +62,8 @@ const readHeaded =
     if (!row) throw new Error(`No "${heading}" among ${JSON.stringify(r)}`);
     return [READ_HELP, { section: row.section }];
   };
+/** Answer with what the section just read says: steps from the manual, not from the script. */
+const retell: Turn = (r) => String(r.text);
 /** The models there are: hosted, on this computer with the minimal prompt, and held to a grammar. */
 const PROFILES: Record<string, Partial<ModelCapabilities>> = {
   native: {},
@@ -87,25 +90,26 @@ function scripted(turns: Turn[], caps: Partial<ModelCapabilities>) {
       requests.push(structuredClone(req));
       const turn = turns.shift();
       if (turn === undefined) throw new Error('The script has ended.');
-      if (typeof turn === 'string') {
-        yield { type: 'text', delta: turn };
-        yield { type: 'done', stopReason: 'end', text: turn, toolCalls: [] };
+      const last = req.items.at(-1)!;
+      const reply = typeof turn === 'string' ? turn : turn(last.kind === 'tool_result' ? (JSON.parse(last.content) as Result) : {}, req);
+      if (typeof reply === 'string') {
+        yield { type: 'text', delta: reply };
+        yield { type: 'done', stopReason: 'end', text: reply, toolCalls: [] };
         return;
       }
-      const last = req.items.at(-1)!;
-      const wanted = turn(last.kind === 'tool_result' ? (JSON.parse(last.content) as Result) : {}, req);
-      const list = (Array.isArray(wanted[0]) ? wanted : [wanted]) as [string, unknown][];
+      const { text, call: wanted } = Array.isArray(reply) ? { text: '', call: reply } : reply;
+      const list = (Array.isArray(wanted[0]) ? wanted : [wanted]) as Call[];
       const toolCalls = list.map(([name, args]) => {
         const call = { id: `call-${++ids}`, name, arguments: JSON.stringify(args) };
         if (!constrained) return call;
-        const reply = { brief_status: 'Working', action: { tool: name, args } };
-        expect(new Ajv2020({ strict: false }).validate(envelopeSchema(req.tools), reply)).toBe(true);
-        const parsed = parseEnvelope(JSON.stringify(reply));
+        const envelope = { brief_status: 'Working', action: { tool: name, args } };
+        expect(new Ajv2020({ strict: false }).validate(envelopeSchema(req.tools), envelope)).toBe(true);
+        const parsed = parseEnvelope(JSON.stringify(envelope));
         if (!parsed.ok) throw new Error(parsed.problem);
         return { ...call, name: parsed.tool, arguments: parsed.args };
       });
       for (const call of toolCalls) yield { type: 'tool_call', call };
-      yield { type: 'done', stopReason: 'tool_use', text: '', toolCalls };
+      yield { type: 'done', stopReason: 'tool_use', text, toolCalls };
     }
   };
   return { adapter, requests };
@@ -194,16 +198,17 @@ describe('a question on Welcome about how to do something', () => {
         [
           search('import wordpress new project'),
           readHeaded(NEW_HEADING),
-          'On Welcome, choose WordPress site… under Import, pick the file, then choose a design.',
+          retell,
           search('import wordpress existing project'),
           readHeaded(EXISTING_HEADING),
-          'Open the project, then choose Import… from the command menu.'
+          retell
         ],
         { caps }
       );
       const fresh = await w.ask('Hey, how do I import my old site from WordPress?');
       expect(fresh).toMatchObject({ helpSources: [{ ref: NEW }], recommendations: [] });
-      expect(fresh.text).toContain('WordPress site…');
+      expect(fresh.text).toContain('On Welcome, choose WordPress site… under Import');
+      expect(fresh.text).toContain('Nothing is added until you confirm the review.');
       const read = lastResult(w.requests[2]);
       expect(read.result.text).toContain('choose WordPress site… under Import');
       // No project, so no revision, and no reference or editor destination for a model to repeat.
@@ -212,7 +217,8 @@ describe('a question on Welcome about how to do something', () => {
 
       const existing = await w.ask('And into a project I already have?');
       expect(existing).toMatchObject({ helpSources: [{ ref: EXISTING }], recommendations: [] });
-      expect(lastResult(w.requests[5]).result.text).toContain('Import… from the command menu');
+      expect(existing.text).toContain('Import… from the command menu');
+      expect(existing.text).not.toContain('On Welcome');
       // The first answer still cites its own section, and no design was looked at for either.
       expect(w.chat.state().messages.map((m) => (m.role === 'assistant' ? m.helpSources : null))).toEqual([
         null,
@@ -224,6 +230,10 @@ describe('a question on Welcome about how to do something', () => {
       for (const r of w.requests) {
         expect(r.tools.map((t) => t.name)).toEqual(expect.arrayContaining([SEARCH_HELP, READ_HELP, 'search_designs', 'recommend_designs']));
         expect(r.maxOutputTokens).toBeGreaterThanOrEqual(MIN_OUTPUT_TOKENS);
+        // The minimal prompt leaves out what the parameters say of themselves, and keeps what each tool does.
+        const offered = r.tools.find((t) => t.name === READ_HELP)!;
+        expect(/"description"/.test(JSON.stringify(offered.parameters))).toBe(caps.prompt !== 'minimal');
+        expect(offered.description).not.toBe('');
       }
     });
 
@@ -241,6 +251,24 @@ describe('a question on Welcome about how to do something', () => {
       expect(answer.recommendations).toEqual([]);
     });
   }
+
+  it('cites each section it read, and nothing else its words name', async () => {
+    let found: Row[] = [];
+    const read = (heading: string): Turn => {
+      return () => [READ_HELP, { section: found.find((s) => s.heading === heading)!.section }];
+    };
+    const w = welcome(manual(), [
+      search('import wordpress'),
+      (r, req) => {
+        found = r.sections as Row[];
+        return (read(EXISTING_HEADING) as Exclude<Turn, string>)(r, req);
+      },
+      read(NEW_HEADING),
+      read(EXISTING_HEADING),
+      'Either way works. See help:importing.wordpress#pictures and https://example.com/help#file-types.'
+    ]);
+    expect((await w.ask('What are the ways to import from WordPress?')).helpSources).toEqual([{ ref: NEW }, { ref: EXISTING }]);
+  });
 
   it('cites nothing for a search alone, or a section ID kept from the answer before', async () => {
     let kept = '';
@@ -342,12 +370,22 @@ describe('a question that asks for a design as well', () => {
     expect(answer.recommendations.map((d) => d.kitId)).toEqual(['business']);
   });
 
-  it('keeps the designs but cites nothing when the model never finishes its answer', async () => {
+  it('keeps the designs when the model never finishes, citing only what it read before the last it said', async () => {
     const again = search('import wordpress');
-    const w = welcome(manual(), [recommend, again, readHeaded(NEW_HEADING), again, again, again], { inventory });
-    const answer = await w.ask('How do I bring my WordPress site, and which design suits a plumber?');
-    expect(answer.recommendations.map((d) => d.kitId)).toEqual(['business']);
-    expect(answer).not.toHaveProperty('helpSources');
+    for (const [retold, sources] of [
+      [false, undefined],
+      [true, [{ ref: NEW }]]
+    ] as const) {
+      const help = manual();
+      const next: Turn = retold ? (r) => ({ text: String(r.text), call: [SEARCH_HELP, { query: 'import wordpress' }] }) : again;
+      // The last read comes back after the last words, so neither run cites it.
+      const w = welcome(help, [recommend, again, readHeaded(NEW_HEADING), next, readHeaded(EXISTING_HEADING), again], { inventory });
+      const answer = await w.ask('How do I bring my WordPress site, and which design suits a plumber?');
+      expect(help.read.mock.calls.map(([ref]) => ref)).toEqual([NEW, EXISTING]);
+      expect(answer.recommendations.map((d) => d.kitId)).toEqual(['business']);
+      expect(answer.text.includes('On Welcome')).toBe(retold);
+      expect(answer.helpSources).toEqual(sources);
+    }
   });
 });
 
@@ -423,7 +461,8 @@ describe('the instructions a question is answered by', () => {
   it('send it to the manual alone, and ask for no brief, search or recommendation', () => {
     const [, how, design] = STARTUP_SYSTEM_PROMPT.split('\n');
     for (const name of [SEARCH_HELP, READ_HELP]) expect(how).toContain(name);
-    expect(how).toMatch(/search or recommend no designs, unless they ask for a design too/);
+    expect(how).toMatch(/Unless they ask for a design too, stop there: ask nothing about the site, and search or recommend no designs/);
+    expect(how).toMatch(/never say you opened, imported or changed anything/);
     expect(how).toMatch(/new project, unless they ask about a project they already have/);
     expect(how).toMatch(/never make up steps/);
     expect(design).toMatch(/^To choose a design/);
