@@ -663,8 +663,7 @@ export function SavedVersionsPanel({
   );
 
   // Pages opened from this version's review, which is kept to go back to (#5897).
-  // A version deleted meanwhile has no review to go back to.
-  const keptReview = !!viewing && open?.version.id === viewing.id && list.some((v) => v.id === viewing.id);
+  const keptReview = !!viewing && open?.version.id === viewing.id;
   const footer = viewing ? (
     <>
       <button className="btn" onClick={() => back(viewing.id, 'view')} disabled={busy}>

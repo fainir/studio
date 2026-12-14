@@ -189,7 +189,7 @@ async function run(mode) {
     assert.ok(post.includes('The earlier ending.') && !post.includes('A later ending.'), `the post as it was saved: ${post}`);
     assert.equal(
       await view.getByRole('combobox', { name: 'Page' }).locator('option:checked').textContent(),
-      'Start with the chair (/posts/start-with-the-chair/)',
+      'Start with the chair (/blog/start-with-the-chair/)',
       'the post is the one chosen'
     );
     await footer.getByRole('button', { name: 'Back to review' }).click();
