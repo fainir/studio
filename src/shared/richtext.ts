@@ -34,7 +34,21 @@ export interface RichTextBlock {
   spans: RichSpan[];
   /** A block of code's language, as a fence names it (```` ```bash ````): only on `pre`, absent when none is named. */
   lang?: string;
+  /**
+   * Only on a heading (`h2`, `h3`, `h4`): the ID it renders, which a link to that part of the page names (#6258), as an
+   * imported page's subheading keeps the one it had. One text gives an ID to one heading at most.
+   */
+  id?: string;
 }
+
+/** The IDs a heading in rich text can render: as a node's anchor (see engine/upsert.ts). */
+export const HEADING_ID_RE = /^[A-Za-z][\w-]{0,60}$/;
+const HEADINGS: readonly string[] = ['h2', 'h3', 'h4'];
+/** Whether a block of `type` can render an ID (see RichTextBlock.id). */
+export const takesHeadingId = (type: string): boolean => HEADINGS.includes(type);
+/** The ID a block of rich text renders (see RichTextBlock.id), or undefined. */
+export const blockId = (b: RichBlock): string | undefined =>
+  takesHeadingId(b.type) && typeof (b as RichTextBlock).id === 'string' ? (b as RichTextBlock).id : undefined;
 
 export { codeLang };
 /** The language a fence's opening line names: the first word after its backticks, when it is a language name. */
@@ -137,6 +151,7 @@ export function isRichBlock(v: unknown): v is RichBlock {
     caption?: unknown;
     decorative?: unknown;
     lang?: unknown;
+    id?: unknown;
   };
   if (typeof b.type !== 'string') return false;
   // A picture's fields are each what they claim to be: text damaged by a hand edit is no picture, and is reported.
@@ -162,6 +177,8 @@ export function isRichBlock(v: unknown): v is RichBlock {
     );
   // Only a block of code names a language, and only one a fence could.
   if (b.lang !== undefined && (b.type !== 'pre' || !codeLang(b.lang))) return false;
+  // Only a heading renders an ID, and only one a link can name (#6258).
+  if (b.id !== undefined && (!takesHeadingId(b.type) || typeof b.id !== 'string' || !HEADING_ID_RE.test(b.id))) return false;
   return TEXT_BLOCKS.includes(b.type) && Array.isArray(b.spans);
 }
 
@@ -202,8 +219,12 @@ export function withoutArticleForms(blocks: RichText, { keepSectionHeadings = fa
       const own = !b.depth || !top;
       if (own) top = b.type;
       out.push({ type: top!, items: b.items.map(plain), ...(own && b.start !== undefined ? { start: b.start } : {}) });
-    } else if (isTextBlock(b))
-      out.push({ type: b.type === 'h2' && !keepSectionHeadings ? 'h3' : b.type === 'pre' ? 'p' : b.type, spans: plain(b.spans) });
+    } else if (isTextBlock(b)) {
+      const type = b.type === 'h2' && !keepSectionHeadings ? 'h3' : b.type === 'pre' ? 'p' : b.type;
+      // A heading keeps its ID as the heading it becomes (#6258).
+      const id = blockId(b);
+      out.push({ type, spans: plain(b.spans), ...(id && takesHeadingId(type) ? { id } : {}) });
+    }
   }
   return mergeLists(cleanBlocks(out));
 }
@@ -371,6 +392,8 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
     if (!!n && typeof n === 'object' && !(isListBlock(n) && !n.items.some((it) => Array.isArray(it) && cleanSpans(it).length))) ahead = n;
   }
   const numbers = new ListNumbers();
+  /** The IDs the text's headings have so far (see RichTextBlock.id). */
+  const ids = new Set<string>();
   /** Where a list left with no items began: the items that go on from it begin there. */
   let began: { depth: number; start: number } | null = null;
   for (let k = 0; k < blocks.length; k++) {
@@ -415,7 +438,12 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
       continue;
     } else {
       const spans = cleanSpans(b.spans);
-      if (spans.length) out.push({ type: b.type, spans });
+      // A heading keeps its ID, but only the first of two with the same one does (#6258): one ID names one place.
+      const id = takesHeadingId(b.type) && typeof b.id === 'string' && HEADING_ID_RE.test(b.id) && !ids.has(b.id) ? b.id : undefined;
+      if (spans.length) {
+        if (id) ids.add(id);
+        out.push({ type: b.type, spans, ...(id ? { id } : {}) });
+      }
     }
     // A block that shows nothing parts no lists.
     if (out.length > before) {

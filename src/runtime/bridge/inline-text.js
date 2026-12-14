@@ -467,6 +467,9 @@ const RICH_TAGS = new Set([
   'sub',
   'sup'
 ]);
+/** The headings rich text gives an ID of their own (#6258), and the IDs it gives: as RichTextBlock.id. */
+const HEADING_ID_TAGS = new Set(['h2', 'h3', 'h4']);
+const HEADING_ID = /^[A-Za-z][\w-]{0,60}$/;
 /** Rich text rebuilt from what richCopy made of it, as elements of this page: null when it is not such a copy. */
 function richBuild(copy) {
   let budget = 4000;
@@ -480,6 +483,8 @@ function richBuild(copy) {
     if (typeof n.i === 'boolean') el.style.fontStyle = n.i ? 'italic' : 'normal';
     if (tag === 'ul' && n.check === true) el.classList.add('so-rich--check');
     if (tag === 'ol' && Number.isInteger(n.start)) el.setAttribute('start', n.start);
+    // A heading keeps the ID links to it name (#6258).
+    if (HEADING_ID_TAGS.has(tag) && typeof n.id === 'string' && HEADING_ID.test(n.id)) el.id = n.id;
     // A link keeps where it goes, as the browser reads it: a page or web address, an email or a phone number, never a script.
     if (tag === 'a' && typeof n.href === 'string' && n.href.length <= 2100 && linkable(n.href)) {
       el.setAttribute('href', n.href);
@@ -802,6 +807,7 @@ function richCopy(root) {
     if (out.tag === 'ul' && n.classList.contains('so-rich--check')) out.check = true;
     const start = out.tag === 'ol' ? listStart(n) : undefined;
     if (start !== undefined) out.start = start;
+    if (HEADING_ID_TAGS.has(out.tag) && n.id && HEADING_ID.test(n.id)) out.id = n.id;
     if (out.tag === 'a' && n.hasAttribute('href')) {
       out.href = n.getAttribute('href');
       if (out.href.length > 2100) throw new Error('too large');

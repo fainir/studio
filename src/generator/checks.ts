@@ -42,7 +42,17 @@ import {
   stateInitial,
   type Condition
 } from '@shared/types';
-import { isRichBlock, richTextToPlain, sameRichText, spanRuns, toRichText, type RichSpan, type RichText } from '@shared/richtext';
+import {
+  isRichBlock,
+  richTextToPlain,
+  sameRichText,
+  spanRuns,
+  toRichText,
+  blockId,
+  type RichBlock,
+  type RichSpan,
+  type RichText
+} from '@shared/richtext';
 import { cellSpans, publishesTable } from '@shared/table-cells';
 import { itemActionHidden } from '@engine/item-actions';
 import type { EditOperation } from '@shared/ops';
@@ -544,6 +554,13 @@ function childRenders(state: ProjectState, frame: Frame, n: GraphNode & { kind: 
   return !kids.length || kids.some((k) => nodeRenders(state, frame, k, seen));
 }
 
+/** The IDs the headings of a rich text value render (see RichTextBlock.id), as often as they do. */
+const headingIds = (value: unknown): string[] =>
+  (Array.isArray(value) ? (value as RichBlock[]) : []).flatMap((b) => {
+    const id = b && typeof b === 'object' ? blockId(b) : undefined;
+    return id ? [id] : [];
+  });
+
 export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) {
   let frames = 0;
   // An entry's page: its feeds default to its collection and leave it out, as the generator writes them.
@@ -595,6 +612,8 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
         break;
       case 'text':
         visit.text?.(n, frame.scope, reportId, !!frame.def, frame.def);
+        // Its headings' own IDs render with it (#6258).
+        if (n.rich && visit.id) for (const id of headingIds(evaluate(n.text, frame.scope))) visit.id(id, reportId);
         break;
       case 'element':
         for (const c of n.children) walk(frame, c, inner);
@@ -760,6 +779,10 @@ export function walkRendered(state: ProjectState, tree: NodeTree, visit: Visit) 
           );
           // Code that places `so_id` as an id (a converted section does, on its root) carries the placement's id.
           if (ownId && SO_ID_ATTR.test(def.source ?? '')) visit.id?.(ownId, reportId);
+          // So do the headings of the rich text it is given, each with its own ID (#6258).
+          if (visit.id)
+            for (const [k, p] of Object.entries(def.properties))
+              if (p.type === 'richtext') for (const id of headingIds(props[k])) visit.id(id, reportId);
           // Code places its slot content where its own markup says; count all of it as rendered, as often as it likes,
           // but what a layout SiteOrigin Studio ships shows once (shippedOnceSlots) shows as often as the placement does, within
           // it (the component the pointer is in, for a drop anywhere in it). Placed in a list's item, it is shown within

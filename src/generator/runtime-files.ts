@@ -651,11 +651,12 @@ export const RICHTEXT_SVELTE = `<script>
 					{#if block.caption}<figcaption>{block.caption}</figcaption>{/if}
 				</figure>
 			{:else if block.type === 'h2'}
-				<h2>{@render inline(block.spans)}</h2>
+				<!-- A heading's own ID (#6258), which links to that part of the page name. -->
+				<h2 id={block.id}>{@render inline(block.spans)}</h2>
 			{:else if block.type === 'h3'}
-				<h3>{@render inline(block.spans)}</h3>
+				<h3 id={block.id}>{@render inline(block.spans)}</h3>
 			{:else if block.type === 'h4'}
-				<h4>{@render inline(block.spans)}</h4>
+				<h4 id={block.id}>{@render inline(block.spans)}</h4>
 			{:else if block.type === 'h5'}
 				<h5>{@render inline(block.spans)}</h5>
 			{:else if block.type === 'blockquote'}

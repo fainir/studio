@@ -109,8 +109,8 @@ describe('the HTML reader', () => {
     expect(read({ headingIds: true })).toEqual([
       ['h2', 'Course prices', 'fees', false],
       ['h2', 'Welcome', 'intro', false],
-      // An h3 heads no section.
-      ['h3', 'Small', null, false],
+      // An h3 heads no section, but keeps its own ID in the text (#6258).
+      ['h3', 'Small', 'small', false],
       // An ID a paragraph has too is said to be shared, which names neither.
       ['p', 'Terms.', null, false],
       ['h2', 'Deposit', 'deposit', true],

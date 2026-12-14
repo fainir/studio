@@ -77,6 +77,8 @@ const MAX_DEPTH = 16;
  *  refuses (#1447). */
 const MAX_TEXT = 150000;
 const MAX_HREF = 2100;
+/** A heading's ID (see RichTextBlock.id) never runs longer. */
+const MAX_ID = 61;
 
 /** Validate an untrusted copy from the preview; null when it is malformed or too large. */
 export function richDom(v: unknown): RichDomNode[] | null {
@@ -99,6 +101,7 @@ export function richDom(v: unknown): RichDomNode[] | null {
       (e.rel === undefined || (Array.isArray(e.rel) && e.rel.length <= 3 && e.rel.every((t) => typeof t === 'string' && t.length <= 20))) &&
       (e.event === undefined || (typeof e.event === 'string' && e.event.length <= 200)) &&
       (e.href === undefined || (typeof e.href === 'string' && e.href.length <= MAX_HREF)) &&
+      (e.id === undefined || (typeof e.id === 'string' && e.id.length <= MAX_ID)) &&
       list(e.children, depth + 1)
     );
   };

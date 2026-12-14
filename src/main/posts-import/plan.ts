@@ -74,6 +74,7 @@ import {
   addressKey
 } from '@shared/routes';
 import {
+  blockId,
   cleanBlocks,
   cleanSpans,
   isImageBlock,
@@ -4216,7 +4217,8 @@ function sharedHeadingIds(blocks: RichText): Set<string> {
   const seen = new Set<string>();
   const out = new Set<string>();
   for (const b of blocks) {
-    const id = headingId(b);
+    // A subheading's too (#6258).
+    const id = blockId(b);
     if (id === undefined) continue;
     if (seen.has(id) || (b as AnchoredHeading).shared) out.add(id);
     seen.add(id);
@@ -4254,7 +4256,9 @@ function plannedSections(
     const t = texts[i];
     const pageId = ids.get(p.key);
     const kept = new Set<string>();
-    if (anchored && pageId && !here.has(p.key)) {
+    /** The subheadings' IDs it keeps in its sections' text (#6258). */
+    const subs = new Set<string>();
+    if (pageId && !here.has(p.key)) {
       const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
       // Home below the sections it keeps has their IDs too; Home or a starter's page whose sections all go, those of the
       // header and footer it shows.
@@ -4268,14 +4272,22 @@ function plannedSections(
         : bare
           ? new Set([...shell, ...pageIds(bare, pageId, undefined, true)])
           : new Set([...pageIds(state, pageId, undefined, true), ...anchorsInUse(state, { kind: 'page', id: pageId })]);
-      for (const section of taken ? t.sections : []) {
+      const free = (id: string | undefined): id is string =>
+        !!id && SECTION_ANCHOR_RE.test(id) && !t.twice.has(id) && !taken!.has(id) && !kept.has(id) && !subs.has(id);
+      for (const section of anchored && taken ? t.sections : []) {
         const id = !isGallerySection(section) && section[0] ? headingId(section[0]) : undefined;
-        if (id && SECTION_ANCHOR_RE.test(id) && !t.twice.has(id) && !taken!.has(id)) kept.add(id);
+        if (free(id)) kept.add(id);
       }
+      // A subheading keeps its ID within its section's text, where it is a heading still, under the same rules (#6258).
+      for (const section of taken ? t.sections : [])
+        for (const b of isGallerySection(section) ? [] : section) {
+          const id = b.type === 'h2' ? undefined : blockId(b);
+          if (free(id)) subs.add(id);
+        }
     }
     // A page an earlier import made, which this one leaves or updates (#6265): a link keeps a section its source still
     // heads and the page already has, as that import gave it. The page's anchors stay as they are.
-    const linkable = new Set(kept);
+    const linkable = new Set([...kept, ...subs]);
     if (pageId && here.has(p.key) && Object.hasOwn(state.pages, pageId)) {
       const has = new Set(anchorsOf(state.pages[pageId]));
       for (const section of t.sections) {
@@ -4286,9 +4298,12 @@ function plannedSections(
     if (linkable.size && pageId) out.set(pageId, linkable);
     t.sections = t.sections.map((section) =>
       section.map((b, k) => {
-        const id = headingId(b);
-        if (id === undefined || (k === 0 && kept.has(id) && !isGallerySection(section))) return b;
-        const plain: RichBlock = { type: 'h2', spans: (b as AnchoredHeading).spans };
+        const id = blockId(b);
+        if (id === undefined || (k === 0 && b.type === 'h2' && kept.has(id) && !isGallerySection(section))) return b;
+        const sub = b.type !== 'h2' && subs.has(id) && !isGallerySection(section);
+        // The first block with it keeps it: a heading a picture parts is one heading still.
+        if (sub) subs.delete(id);
+        const plain: RichBlock = { type: b.type as AnchoredHeading['type'], spans: (b as AnchoredHeading).spans, ...(sub ? { id } : {}) };
         return plain;
       })
     );

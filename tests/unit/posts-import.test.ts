@@ -8,7 +8,7 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, stat
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createHash } from 'node:crypto';
-import type { ProjectState, RichText } from '@shared/types';
+import type { ProjectState, RichSpan, RichText } from '@shared/types';
 import { createStarterState, isUntouchedStarterPage } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
@@ -5886,7 +5886,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const after = applyOperations(s, ops).state;
     const target = at(after, '/inscriptions/')!;
     // Each heading with an ID of its own heads a section that takes it as its anchor: never one two headings share, an
-    // h3's (which heads no section), or one the page's layout has already.
+    // h3's (which heads no section, and keeps its ID in its text instead, #6258), or one the page's layout has already.
     const anchors = target.rootIds.flatMap((id) => {
       const n = target.nodes[id];
       return n.kind === 'instance' && after.components[n.definitionId].componentId === 'content.text'
@@ -5913,13 +5913,13 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       { type: 'page', target: target.id, newTab: true, anchor: 'fees' },
       { type: 'page', target: target.id, anchor: 'places' },
       { type: 'page', target: target.id },
-      { type: 'page', target: target.id },
+      { type: 'page', target: target.id, anchor: 'small' },
       { type: 'page', target: target.id },
       { type: 'page', target: target.id }
     ]);
     const home = plan.pages.find((p) => p.title === 'Accueil')!;
     expect(home.notes.filter((n) => n.includes('opens its page at the top'))).toEqual(
-      ['gone', 'small', 'twice', 'main'].map(
+      ['gone', 'twice', 'main'].map(
         (id) => `The link “/inscriptions/#${id}” opens its page at the top: an imported page has no section “#${id}” to go to.`
       )
     );
@@ -5949,6 +5949,84 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(resolveLink(stored, { state: after } as never)).toEqual({ href: '/inscriptions/#places' });
     const moved = applyOperations(after, [{ type: 'page.update', pageId: target.id, route: '/courses/' }]).state;
     expect(resolveLink(stored, { state: moved } as never)).toEqual({ href: '/courses/#places' });
+  });
+
+  it('keeps a subheading’s ID in its section’s text, and the links to it, from classic and block markup (#6258)', async () => {
+    const s = site();
+    const classic =
+      '<h2 id="ready">Where to meet</h2><p>At the green courtyard door.</p>' +
+      '<h3 id="hours">Reception times</h3><p>Nine to five.</p>' +
+      '<h4 id="pickup">Instrument collection</h4><p>Bring the slip.</p>' +
+      '<h3 id="twice">Morning</h3><p>Early.</p><h4 id="twice">Evening</h4><p>Late.</p>' +
+      '<h3 id="main">Main hall</h3><p>Upstairs.</p>' +
+      '<h2 id="night">Evening classes</h2><p>From six.</p>';
+    const blocks =
+      '<!-- wp:heading {"anchor":"ready"} --><h2 class="wp-block-heading" id="ready">Where to meet</h2><!-- /wp:heading --><p>Door.</p>' +
+      '<!-- wp:heading {"level":3,"anchor":"hours"} --><h3 class="wp-block-heading" id="hours">Reception times</h3><!-- /wp:heading --><p>Nine.</p>' +
+      '<!-- wp:heading {"level":4,"anchor":"pickup"} --><h4 class="wp-block-heading" id="pickup">Instrument collection</h4><!-- /wp:heading --><p>Slip.</p>' +
+      '<!-- wp:heading {"anchor":"night"} --><h2 class="wp-block-heading" id="night">Evening classes</h2><!-- /wp:heading --><p>Six.</p>';
+    const ids = ['ready', 'hours', 'pickup', 'night'];
+    const links = (slug: string) => ids.map((id) => `<a href="/${slug}/#${id}">${slug} ${id}</a>`).join(' ');
+    const file = wxr([
+      page(
+        10,
+        live('Accueil', 'accueil', 'https://old.example/'),
+        `<p>${links('classic')} ${links('blocks')} <a href="/classic/#twice">twice</a> <a href="/classic/#main">main</a></p>`
+      ),
+      page(11, live('Classic', 'classic', 'https://old.example/classic/'), classic),
+      page(12, live('Blocks', 'blocks', 'https://old.example/blocks/'), blocks)
+    ]);
+    const plan = selectPlan(planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'replace' }), 'skip');
+    expect(plan.problems).toEqual([]);
+    const ops = planOperations(plan, new Map());
+    for (const op of ops) expect(validateOperation(op)).toMatchObject({ ok: true });
+    expect(JSON.stringify(ops)).not.toMatch(/"href"|"shared"/);
+    const after = applyOperations(s, ops).state;
+    const textOf = (route: string) =>
+      at(after, route)!.rootIds.flatMap((id) => {
+        const n = at(after, route)!.nodes[id];
+        return n.kind === 'instance' && Array.isArray(n.props.body) ? (n.props.body as RichText) : [];
+      });
+    const headings = (route: string) =>
+      textOf(route).flatMap((b) =>
+        b.type === 'h3' || b.type === 'h4' ? [[b.type, (b as { spans: RichSpan[] }).spans[0].text, b.id ?? null]] : []
+      );
+    // Each subheading stays a subheading at its own level, with its ID where only it has that one and the page has
+    // none of its own by it: never one two elements share, or the layout's.
+    expect(headings('/classic/')).toEqual([
+      ['h3', 'Reception times', 'hours'],
+      ['h4', 'Instrument collection', 'pickup'],
+      ['h3', 'Morning', null],
+      ['h4', 'Evening', null],
+      ['h3', 'Main hall', null]
+    ]);
+    expect(headings('/blocks/')).toEqual([
+      ['h3', 'Reception times', 'hours'],
+      ['h4', 'Instrument collection', 'pickup']
+    ]);
+    const linksOf = (body: RichText) => body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [x.link] : []));
+    const classicPage = at(after, '/classic/')!;
+    const blocksPage = at(after, '/blocks/')!;
+    // Every link to a heading with an ID keeps its section, the H2s' as before and now the H3s' and H4s'.
+    expect(linksOf(textOf('/'))).toEqual([
+      ...ids.map((anchor) => ({ type: 'page', target: classicPage.id, anchor })),
+      ...ids.map((anchor) => ({ type: 'page', target: blocksPage.id, anchor })),
+      { type: 'page', target: classicPage.id },
+      { type: 'page', target: classicPage.id }
+    ]);
+    // A target that is not there, or not one place, is still named.
+    const home = plan.pages.find((p) => p.title === 'Accueil')!;
+    expect(home.notes.filter((n) => n.includes('opens its page at the top'))).toEqual(
+      ['twice', 'main'].map(
+        (id) => `The link “/classic/#${id}” opens its page at the top: an imported page has no section “#${id}” to go to.`
+      )
+    );
+    expect(sectionLinks(after)).toEqual([]);
+    // The link follows its page when the page moves.
+    const stored = linksOf(textOf('/'))[1];
+    expect(resolveLink(stored, { state: after } as never)).toEqual({ href: '/classic/#hours' });
+    const moved = applyOperations(after, [{ type: 'page.update', pageId: classicPage.id, route: '/guide/' }]).state;
+    expect(resolveLink(stored, { state: moved } as never)).toEqual({ href: '/guide/#hours' });
   });
 
   it('gives a heading’s ID to Home’s section when the sections it replaces had it, and keeps it taken below those it keeps (#5967)', async () => {
