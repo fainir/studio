@@ -53,6 +53,25 @@ describe('a page builder’s layout beside the copy of it in an item’s text (#
     });
   });
 
+  it('finds figures the text gives in another order, however the layout parts them, and keeps a shortcode’s words apart', () => {
+    expect(
+      wordsDiffer('<h3>Adults</h3><p>£45</p><h3>Children</h3><p>£15</p>', '<h3>Adults</h3><p>£15</p><h3>Children</h3><p>£45</p>')
+    ).toEqual({
+      layout: 'Adults £45 Children £15',
+      text: 'Adults £15 Children £45'
+    });
+    expect(
+      wordsDiffer('<p>Adults <a href="/a">£45</a>, children <a href="/c">£15</a></p>', '<p>Adults £15, children £45</p>')
+    ).not.toBeNull();
+    expect(wordsDiffer('<p>Adults</p><p>45 €</p><p>Children</p><p>15 €</p>', '<p>Adults 15 €</p><p>Children 45 €</p>')).not.toBeNull();
+    // Nested tabs writing every label before the panels: only prices keep their order.
+    expect(wordsDiffer('<h3>Day 1</h3><p>£45</p><h3>Day 2</h3><p>£50</p>', '<p>Day 1 Day 2</p><p>£45</p><p>£50</p>')).toBeNull();
+    // Tabs writing their labels twice keep every figure in its order.
+    expect(wordsDiffer('<h3>2024</h3><p>£45</p><h3>2025</h3><p>£50</p>', '<p>2024 2025</p><p>2024 £45</p><p>2025 £50</p>')).toBeNull();
+    // A shortcode Elementor's copy keeps as written, which the import leaves out of the layout.
+    expect(wordsDiffer('<p>Book today</p>', '<p>Book [availability days="7"] today</p>')).toBeNull();
+  });
+
   it('says nothing of text left empty, or a layout with no words, as neither is a copy to differ from', () => {
     expect(wordsDiffer('<p>Kitchen £34</p>', '')).toBeNull();
     expect(wordsDiffer('<p>Kitchen £34</p>', '<p>&nbsp;</p><!-- wp:spacer /-->')).toBeNull();

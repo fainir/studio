@@ -3098,7 +3098,7 @@ describe('a page builder the site has turned off, from a compressed database dum
     ).toBeUndefined();
     // A network's list says what it runs for all its sites, an empty list of the site's own beside it; one that can't be
     // read says nothing.
-    const network = async (local: string, sitewide: string) =>
+    const network = async (local: string, sitewide: string, inNetwork: number | null = 1) =>
       (
         await readDumpSite(
           chunks(
@@ -3109,7 +3109,10 @@ describe('a page builder the site has turned off, from a compressed database dum
                   name: 'sitemeta',
                   columns: cols('#meta_id #site_id meta_key meta_value'),
                   rows: [[1, 1, 'active_sitewide_plugins', sitewide]]
-                }
+                },
+                ...(inNetwork === null
+                  ? []
+                  : [{ name: 'blogs', columns: cols('#blog_id #site_id domain path'), rows: [[1, inNetwork, 'riverside.example', '/']] }])
               ]),
               'utf8'
             )
@@ -3117,9 +3120,15 @@ describe('a page builder the site has turned off, from a compressed database dum
           { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } }
         )
       ).pageBuilders;
-    expect(await network(ser([]), ser({ 'elementor/elementor.php': 1700000000 }))).toEqual({ elementor: true, pageBuilder: false });
+    const elementorFor = ser({ 'elementor/elementor.php': 1700000000 });
+    expect(await network(ser([]), elementorFor)).toEqual({ elementor: true, pageBuilder: false });
     expect(await network(ser(['akismet/akismet.php']), ser({}))).toEqual({ elementor: false, pageBuilder: false });
     expect(await network(ser(['akismet/akismet.php']), ser(['elementor/elementor.php']))).toBeUndefined();
+    // Never another network's list: the site's row must put it in the network whose list it is.
+    expect(await network(ser([]), elementorFor, null)).toBeUndefined();
+    expect(await network(ser([]), elementorFor, 2)).toBeUndefined();
+    // Nor a network's list alone, with no list of the site's own.
+    expect(await network('', ser({ 'akismet/akismet.php': 1700000000 }))).toBeUndefined();
     const site = await readDumpSite(
       chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(['siteorigin-panels/siteorigin-panels.php'])]]))
     );
