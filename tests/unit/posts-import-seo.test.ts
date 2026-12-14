@@ -13,6 +13,8 @@ import { entryFile, generateProject, generateSitemap, pageFile } from '@generato
 import { gzipSync } from 'node:zlib';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
+import { postMeta } from '../../src/main/posts-import/wordpress-meta';
+import { wordpressSeo } from '../../src/main/posts-import/wordpress-seo';
 import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { dumpOfSite } from './wordpress-dump-fixture';
@@ -965,6 +967,30 @@ describe('the SEO plugin a database backup names as the site’s active one (#61
       [undefined, []]
     ]);
     expect(rankMath.pages!.map((p) => [p.seo, p.socialImages])).toEqual([[undefined, undefined]]);
+  });
+
+  it('follows the front page’s title with the tagline, as The SEO Framework did (#6171)', () => {
+    const about = {
+      title: 'Home',
+      site: 'Orchard Rooms',
+      excerpt: '',
+      protected: false,
+      categories: [],
+      tags: [],
+      categorySlugs: new Map(),
+      listedSlugs: new Set<string>(),
+      date: null,
+      modified: null,
+      author: '',
+      language: 'en-US'
+    };
+    const title = (frontTagline?: string) =>
+      wordpressSeo(postMeta([['_genesis_title', 'Stay with us']]), { ...about, frontTagline }, '', undefined).seo?.title;
+    expect([title(), title('Rooms by the orchard'), title('')]).toEqual([
+      'Stay with us - Orchard Rooms',
+      'Stay with us - Rooms by the orchard',
+      'Stay with us'
+    ]);
   });
 
   it('reads The SEO Framework alone when it is the one the site runs, and never beside another (#6171)', async () => {

@@ -260,7 +260,8 @@ export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField
     if (!values.length) continue;
     const [value, ...more] = values;
     const def = acfOf(key);
-    if (!def && PLUGIN_SWITCHES.has(key)) continue;
+    // ACF's reference beside it says it is the site's own, whether or not the export defines the field.
+    if (PLUGIN_SWITCHES.has(key) && !meta.get(`_${key}`)?.trim().startsWith('field_')) continue;
     // A field inside another, or one ACF keeps as something other than one plain value (a picture's ID, the posts a
     // relationship names), is left to the author.
     if (def && (def.nested || !Object.hasOwn(ACF_TYPES, def.type))) continue;

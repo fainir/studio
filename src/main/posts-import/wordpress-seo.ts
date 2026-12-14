@@ -62,6 +62,8 @@ export interface SeoItem {
   site: string;
   /** The site's tagline: empty when it has none. */
   tagline: string;
+  /** Its tagline, given for the static front page alone, whose title The SEO Framework follows with it instead (#6171). */
+  frontTagline?: string;
   /** The excerpt the author wrote, as plain text. */
   excerpt: string;
   /** Its excerpt is held back, as the plugins hold back a password-protected post's. */
@@ -464,8 +466,9 @@ function fill(raw: string, plugin: (typeof PLUGINS)[number], meta: PostMeta, abo
   const text = decodeEntities(raw.slice(0, META_CHARS), true);
   const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, META_CHARS);
   if (!plugin.token) {
-    const branded = isTitle && plugin.bareTitle && about.site && metaText(meta, plugin.bareTitle) !== '1';
-    return { text: oneLine(branded ? `${text} ${SEPARATOR} ${about.site}` : text) };
+    const after = about.frontTagline ?? about.site;
+    const branded = isTitle && plugin.bareTitle && after && metaText(meta, plugin.bareTitle) !== '1';
+    return { text: oneLine(branded ? `${text} ${SEPARATOR} ${after}` : text) };
   }
   const found = new Map<string, string>();
   const used = new Set<Value>();
