@@ -4,7 +4,8 @@ import type { Catalog } from '../../types';
 /**
  * Welcome: its ways to start or open a project, and its list of recent projects (Welcome.tsx), what its assistant does
  * in Studio Help (`finder.help.*`, startup-chat-view.ts), and the label of each kind of site a site kit is for
- * (`siteType.<id>`, one for every ID of SITE_TYPES in catalogue/content.ts).
+ * (`siteType.<id>`, one for every ID of SITE_TYPES in catalogue/content.ts), with the words a search finds a kind by
+ * beyond its label (`siteTypeSearch.<id>`), where its label sums them up.
  */
 export default {
   'actions.newProject': 'New project…',
@@ -95,8 +96,8 @@ export default {
   'hero.blankLead': 'Rather start from scratch?',
   'hero.blank': 'Start from a blank site',
   'designs.label': 'Theme designs',
-  'designs.browse': 'Browse themes',
-  'designs.browseAll': { one: 'Browse themes', other: 'Browse all themes' },
+  'designs.browse': 'Browse designs',
+  'designs.browseAll': { one: 'Browse 1 design', other: 'Browse all {count} designs' },
   'designs.more': 'Start a new site from a theme design',
   'designs.viewMore': { one: 'View 1 more design', other: 'View {count} more designs' },
   'designs.viewAll': 'View all designs',
@@ -109,10 +110,12 @@ export default {
   'siteType.business': 'Business and services',
   'siteType.portfolio': 'Portfolio and creative work',
   'siteType.publication': 'Blog and publication',
-  'siteType.hospitality': 'Restaurants, cafés and venues',
+  'siteType.hospitality': 'Places to eat, stay and visit',
   'siteType.shop': 'Shop',
   'siteType.community': 'Community and nonprofit',
   'siteType.personal': 'Personal',
   'siteType.product': 'Product and app',
-  'siteType.other': 'Other'
+  'siteType.other': 'Other',
+  // The words a search still finds the kind by that its label sums up: a café or restaurant is a place to eat.
+  'siteTypeSearch.hospitality': 'Restaurants, cafés and venues'
 } as const satisfies Catalog & Record<`siteType.${SiteType}`, string>;

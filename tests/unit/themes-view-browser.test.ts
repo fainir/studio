@@ -367,7 +367,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // Its progress and Cancel, while it runs, whatever the filters say: a kind of site leaves out the other theme.
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor();
     await expect.poll(() => plain.getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');
-    await choose(kindFacet(), 'Restaurants, cafés and venues');
+    await choose(kindFacet(), 'Places to eat, stay and visit');
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Plain']);
     // Cancel asks main to stop that install.
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).click();
@@ -467,7 +467,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await search.fill('fjord');
     await expect.poll(cards).toEqual(['Fjord Garden']);
     await search.fill('cafe');
-    // Both Harbor kits match the translated hospitality label. Only Café has a Menu page.
+    // Both Harbor kits match the words the translated hospitality label sums up. Only Café has a Menu page.
     await expect.poll(cards).toEqual(['Café', 'Gallery']);
     await search.fill('cafe menu');
     await expect.poll(cards).toEqual(['Café']);
@@ -497,7 +497,9 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(await cards()).toEqual(['Café']);
     const history = await calls('app.searchDesigns');
     expect(history.map((c) => c[1])).toEqual(['gallery', 'menu']);
-    expect(history[1][2]).toContain('Restaurants, cafés and venues');
+    // Each kind of site by its label, the places to eat also by the words their label sums up.
+    expect(history[1][2]).toContain('Places to eat, stay and visit Restaurants, cafés and venues');
+    expect(history[1][2]).toContain('Business and services');
 
     const next = entry('next', 'Next', [{ id: 'kitchen', name: 'Kitchen' }], 20);
     await page.evaluate(
@@ -869,6 +871,14 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // Top picks: by rating alone, with no featured designs leading.
     await choose(sortFacet(), 'Top picks');
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
+    // On this computer's few designs, unrated, are a showcase with no Sort, and that doesn't let go of the order chosen:
+    // the catalogue's designs are by top picks again.
+    const local = page.getByRole('button', { name: 'On this computer' });
+    await local.click();
+    await expect.poll(() => page.locator('.np-sort-facet').count()).toBe(0);
+    await local.click();
+    await expect.poll(sortShown).toBe('Top picks');
+    await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
     await choose(sortFacet(), 'Newest');
     await expect.poll(async () => (await cards()).slice(0, 4)).toEqual(['Studio', 'Wedding', 'Bakery', 'Conference']);
     await choose(sortFacet(), 'Name');
@@ -915,8 +925,9 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await page.locator('#opener').click();
     await themes().waitFor();
     await expect.poll(async () => (await fresh()).sort()).toEqual([...recent, 'Quay'].sort());
-    // The sort chosen before is let go of with the view: Hot again.
-    expect(await sortShown()).toBe('Hot');
+    // The sort chosen is the session's, not the view's: it opens again in it, by name.
+    expect(await sortShown()).toBe('Name');
+    await expect.poll(async () => (await cards())[0]).toBe('Accountant');
   });
 
   it('offers no Newest order for a catalogue without dates, and keeps the index’s order (#5149)', async () => {

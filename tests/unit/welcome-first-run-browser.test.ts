@@ -196,9 +196,18 @@ describe.skipIf(!browserInstalled)('First-run Welcome keyboard', { timeout: 30_0
     const { page, close } = await open();
     try {
       expect(await page.evaluate(`document.activeElement?.id`)).toBe('welcome-hero-title');
-      // A heading, not a control: it draws no ring, and the hero has no button of its own over the designs.
+      // A heading, not a control: it draws no ring. The hero's only controls are the designs' own, at the heading's end:
+      // their Sort, kept in place while the catalogue is read, and the way to all of them.
       expect(await page.evaluate(`getComputedStyle(document.activeElement).outlineStyle`)).toBe('none');
-      expect(await page.locator('.welcome-hero .hero-copy button').count()).toBe(0);
+      const copy = page.locator('.welcome-hero .hero-copy');
+      expect(await copy.locator('button').count()).toBe(2);
+      expect(await copy.locator('.welcome-designs-tools button').count()).toBe(2);
+      expect(await copy.getByRole('combobox', { name: /^Sort\b/ }).count()).toBe(1);
+      expect(await copy.getByRole('button', { name: 'Browse designs', exact: true }).count()).toBe(1);
+      // Tab goes on to them, still in the hero, not to the rail.
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(`!!document.activeElement?.closest('.welcome-hero .welcome-designs-tools .np-sort-facet')`)).toBe(true);
+      expect(await page.evaluate(`document.activeElement?.getAttribute('role')`)).toBe('combobox');
     } finally {
       await close();
     }

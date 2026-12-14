@@ -68,7 +68,8 @@ import { switchScheme, useEditorScheme } from './lib/appearance';
 import { perfMark, perfMarkOnce } from './lib/perf';
 import { useWelcomeDesigns } from './lib/new-designs';
 import { closeThemes, ThemesView } from './components/ThemesView';
-import { acrossThemes } from './components/welcome-picks';
+import { welcomePicks } from './components/welcome-picks';
+import { setDesignSort } from './lib/design-gallery-sort';
 import {
   browseDesigns,
   moreLabel,
@@ -77,7 +78,8 @@ import {
   useKnownThemes,
   useTallWelcome,
   useWideWelcome,
-  WelcomeDesigns
+  WelcomeDesigns,
+  WelcomeDesignsTools
 } from './components/WelcomeDesigns';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
@@ -1511,6 +1513,18 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                       : t('hero.pitchCount', { count: designCount })
                     : t('hero.pitchDesigns')}
               </p>
+              {/* The order the designs are in and the way to all of them, at the end of the words over them: in sight
+                  from the start, and quieter than the designs they order. */}
+              {hasShowcase && (
+                <WelcomeDesignsTools
+                  sort={showcase.sort}
+                  sorts={showcase.sorts}
+                  total={knownDesigns}
+                  shown={Math.min(firstRunMax, showcase.designs.length)}
+                  pending={showcase.pending}
+                  disabled={!!opening}
+                />
+              )}
               {/* With designs on show the cards are the choice to make and the counted way to the rest ends them, so the
                   heading needs no button of its own. Alone, the hero starts a project, filled, with focus on it. */}
               {!hasShowcase && (
@@ -1586,6 +1600,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                 <WelcomeDesigns
                   className="hero-designs"
                   designs={showcase.designs}
+                  ordered={showcase.ordered}
                   featured={showcase.featured}
                   fresh={showcase.fresh}
                   pending={showcase.pending}
@@ -1620,14 +1635,16 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                           type="button"
                           className="btn welcome-designs-more"
                           disabled={!!opening}
-                          // The rest of the designs: the gallery carries on from the ones above, every design still in it.
-                          onClick={(e) =>
+                          // The rest of the designs: the gallery carries on from the ones above, every design still in it,
+                          // in the order Home shows them.
+                          onClick={(e) => {
+                            setDesignSort(showcase.sort);
                             browseDesigns(
                               e,
                               null,
-                              acrossThemes(showcase.designs, firstRunMax, showcase.featured).map((p) => p.design.key)
-                            )
-                          }
+                              welcomePicks(showcase.designs, firstRunMax, showcase.featured, showcase.ordered).map((p) => p.design.key)
+                            );
+                          }}
                         >
                           {label}
                           <ArrowRight aria-hidden="true" />
@@ -1799,6 +1816,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
                   <WelcomeDesigns
                     className="recent-designs"
                     designs={showcase.designs}
+                    ordered={showcase.ordered}
+                    sort={{ value: showcase.sort, options: showcase.sorts }}
                     featured={showcase.featured}
                     fresh={showcase.fresh}
                     pending={showcase.pending}

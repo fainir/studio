@@ -1237,7 +1237,6 @@ function NewProjectForm({
     designs: gallery.designs,
     found,
     discovery: gallery.discovery,
-    checking,
     matches: gallery.matches
   });
   // What the author told the startup assistant (#5341), when the design arrived from one of its recommendations and is

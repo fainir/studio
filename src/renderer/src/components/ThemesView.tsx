@@ -167,7 +167,7 @@ export function ThemesView({
     controls
   } = gallery;
   // The order the designs are in (#5149), as New project's gallery has it: lib/design-gallery-sort.ts.
-  const { sort, options: sorts, setSort, ordered } = useGallerySort({ designs, found, discovery, checking, matches: gallery.matches });
+  const { sort, options: sorts, setSort, ordered } = useGallerySort({ designs, found, discovery, matches: gallery.matches });
   // The designs seen as the view opened: what marks a design New for as long as it is open (#5149). Whether one appeared
   // recently is asked of the clock as the designs come, so one published after the view opened is recent too.
   const [seenBefore] = useState(seenDesigns);

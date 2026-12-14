@@ -424,9 +424,9 @@ describe('New project gallery', () => {
     expect(ranked[1]).toBe(tagged);
     expect(await search([described, tagged], { query: '' })).toEqual([described, tagged]);
     // A kind of site is found by the words it is shown by.
-    const words = (t: string) => (t === 'hospitality' ? 'Restaurants, cafés and venues' : t);
-    expect((await search(designs, { query: 'restaurants', typeLabel: words })).map((d) => d.kit.id)).toEqual(['cafe']);
-    expect(await search(designs, { query: 'restaurants' })).toEqual([]);
+    const words = (t: string) => (t === 'hospitality' ? 'Places to eat, stay and visit' : t);
+    expect((await search(designs, { query: 'stay', typeLabel: words })).map((d) => d.kit.id)).toEqual(['cafe']);
+    expect(await search(designs, { query: 'stay' })).toEqual([]);
     // A theme's description is about all its designs at once, so it finds none of them.
     expect(await search(designs, { theme: 'harbor', query: 'calm' })).toEqual([]);
   });

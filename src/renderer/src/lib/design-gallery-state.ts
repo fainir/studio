@@ -31,7 +31,7 @@ import {
   type DesignTheme
 } from './design-gallery';
 import { designDiscovery } from './design-order';
-import { useI18n } from './i18n';
+import { useI18n, type NamespaceText } from './i18n';
 import { useProjectThemes } from './project-themes';
 
 /**
@@ -85,12 +85,21 @@ export interface DesignGalleryOptions {
   refused?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/**
+ * What a search finds a kind of site by: its label, and where the label sums up words people still search by
+ * (`siteTypeSearch.<id>`), those words too, so a café is found among the places to eat.
+ */
+function typeSearchLabel(t: NamespaceText<'welcome'>['t'], id: SiteType): string {
+  const label = t(`siteType.${id}`);
+  return id === 'hospitality' ? `${label} ${t('siteTypeSearch.hospitality')}` : label;
+}
+
 /** Never let a late answer replace a newer query, a cleared search, or a different set of releases. */
 function useDesignSearch(themes: readonly DesignTheme[], query: string, scope: DesignSearchScope, held?: string) {
   const { t } = useI18n('welcome');
   const text = fold(query);
   const request = useMemo(
-    () => (text ? { text, themes, scope, held, labels: SITE_TYPES.map((id) => t(`siteType.${id}`)) } : null),
+    () => (text ? { text, themes, scope, held, labels: SITE_TYPES.map((id) => typeSearchLabel(t, id)) } : null),
     [text, themes, scope, held, t]
   );
   const [answer, setAnswer] = useState<{ request: NonNullable<typeof request>; matches: GalleryMatches } | null>(null);

@@ -83,8 +83,8 @@ export default {
   'hero.blankLead': '想從零開始？',
   'hero.blank': '從空白網站開始',
   'designs.label': '佈景主題設計',
-  'designs.browse': '瀏覽佈景主題',
-  'designs.browseAll': { other: '瀏覽全部佈景主題' },
+  'designs.browse': '瀏覽設計',
+  'designs.browseAll': { other: '瀏覽全部 {count} 個設計' },
   'designs.more': '從佈景主題設計開始一個新網站',
   'designs.viewMore': { other: '查看另外 {count} 個設計' },
   'designs.viewAll': '查看全部設計',
@@ -97,10 +97,11 @@ export default {
   'siteType.business': '企業與服務',
   'siteType.portfolio': '作品集與創意作品',
   'siteType.publication': '部落格與出版物',
-  'siteType.hospitality': '餐廳、咖啡館與場地',
+  'siteType.hospitality': '餐飲、住宿與遊覽',
   'siteType.shop': '商店',
   'siteType.community': '社群與非營利組織',
   'siteType.personal': '個人',
   'siteType.product': '產品與應用程式',
-  'siteType.other': '其他'
+  'siteType.other': '其他',
+  'siteTypeSearch.hospitality': '餐廳、咖啡館與場地'
 } satisfies Translation<typeof english>;

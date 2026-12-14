@@ -1,8 +1,9 @@
 /**
- * Welcome's showcase of designs (#5151): the first designs of the Themes view's Hot order, each by its real cover,
- * opening its preview in the Themes view, and a way to see them all there. A first run leads with it, under its own
- * heading, and ends it with the one way to the rest, counted (moreLabel); with projects it follows them at every length
- * of list, with Browse all themes beside its heading, so starting another site from a design is always in the same place.
+ * Welcome's showcase of designs (#5151): the first designs of the order chosen (the Themes view's, Hot until another is
+ * chosen), each by its real cover, its name and the kind of site it is for, opening its preview in the Themes view.
+ * Over the designs, the Sort they are in and the way to all of them (WelcomeDesignsTools): beside a first run's heading,
+ * and beside the designs' own heading under a returning person's projects, so starting another site from a design is
+ * always in the same place. A first run's designs end with the way to the rest, counted (moreLabel).
  *
  * It fills in as the catalogue is read, holding nothing of Welcome up (useWelcomeDesigns): while designs may still come
  * (the first check of a fresh install under way), their places are kept so nothing moves when they arrive.
@@ -15,8 +16,10 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
-  type MouseEvent
+  type MouseEvent,
+  type RefObject
 } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { setState } from '../store';
@@ -24,9 +27,11 @@ import { useI18n, type NamespaceText } from '../lib/i18n';
 import type { Design } from '../lib/design-gallery';
 import type { ChosenDesign } from '../lib/design-gallery-state';
 import { leadCover } from '@catalogue/kit-covers';
-import { CoverNew, DesignCard, designMarks, DesignName, galleryCovers } from './DesignGallery';
+import type { DesignSort } from '../lib/design-order';
+import { setDesignSort } from '../lib/design-gallery-sort';
+import { CoverNew, DesignCard, designMarks, DesignName, DesignSortFacet, galleryCovers } from './DesignGallery';
 import { CAPTION_DEFAULTS, captionHeight, chooseFirstRunLayout, type CaptionMetrics, type FirstRunLayout } from './first-run-layout';
-import { acrossThemes, leadPages } from './welcome-picks';
+import { leadPages, welcomePicks } from './welcome-picks';
 
 /**
  * The design a card opens on in the Themes view: opened there as its gallery would open it, on the page its picture
@@ -114,7 +119,6 @@ function measureCaptions(grid: HTMLElement, seen: CaptionMetrics): CaptionMetric
   const copy = cards[0].querySelector<HTMLElement>('.design-copy');
   const nameEl = cards[0].querySelector<HTMLElement>('.design-name > strong');
   const kindEl = cards[0].querySelector<HTMLElement>('.welcome-design-kind');
-  const pagesEl = cards[0].querySelector<HTMLElement>('.welcome-design-pages');
   const go = cards[0].querySelector<HTMLElement>('.welcome-design-go');
   if (!copy || !nameEl) return seen;
   const ctx = document.createElement('canvas').getContext('2d');
@@ -126,7 +130,6 @@ function measureCaptions(grid: HTMLElement, seen: CaptionMetrics): CaptionMetric
   const c = getComputedStyle(copy);
   const n = getComputedStyle(nameEl);
   const k = kindEl ? getComputedStyle(kindEl) : null;
-  const pg = pagesEl ? getComputedStyle(pagesEl) : null;
   return {
     padBlock: parseFloat(c.paddingTop) + parseFloat(c.paddingBottom),
     padInline: parseFloat(c.paddingLeft) + parseFloat(c.paddingRight),
@@ -134,11 +137,9 @@ function measureCaptions(grid: HTMLElement, seen: CaptionMetrics): CaptionMetric
     colGap: parseFloat(c.columnGap) || 0,
     nameLine: parseFloat(n.lineHeight) || seen.nameLine,
     kindLine: (k && parseFloat(k.lineHeight)) || seen.kindLine,
-    pagesLine: (pg && parseFloat(pg.lineHeight)) || seen.pagesLine,
     go: Math.max(seen.go, go?.offsetWidth ?? 0),
     name: Math.max(seen.name, ...cards.map((card) => width(card.querySelector('.design-name > strong'), n.font))),
-    kind: Math.max(seen.kind, ...(k ? cards.map((card) => width(card.querySelector('.welcome-design-kind'), k.font)) : [0])),
-    pages: Math.max(seen.pages, ...(pg ? cards.map((card) => width(card.querySelector('.welcome-design-pages'), pg.font)) : [0]))
+    kind: Math.max(seen.kind, ...(k ? cards.map((card) => width(card.querySelector('.welcome-design-kind'), k.font)) : [0]))
   };
 }
 
@@ -186,8 +187,84 @@ export function browseDesigns(e: MouseEvent<HTMLButtonElement>, design?: ChosenD
   setState({ themesOpen: true, themesOpener: e.currentTarget, themesDesign: design ?? null, themesAfter: after ?? null });
 }
 
+/**
+ * Welcome's Sort, which marks `handOff` if it goes while it has focus (a catalogue that answers with one order only
+ * takes it away), for the way to all the designs to take focus instead. Its cleanup runs before it leaves the page.
+ */
+function WelcomeSort({ handOff, ...facet }: { handOff: RefObject<boolean> } & ComponentProps<typeof DesignSortFacet>) {
+  const box = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(
+    () => () => {
+      if (box.current?.contains(document.activeElement)) handOff.current = true;
+    },
+    [handOff]
+  );
+  return (
+    <span ref={box} className="welcome-designs-sort">
+      <DesignSortFacet {...facet} />
+    </span>
+  );
+}
+
+/**
+ * Over Welcome's designs, at their end: the order they are in, the Themes view's Sort (which of the whole catalogue's
+ * designs Home shows, and the order the Themes view opens in), and the way to all of them, counted once Home can't show
+ * them all. Shown while the catalogue is read too, so nothing moves when it answers.
+ */
+export function WelcomeDesignsTools({
+  sort,
+  sorts,
+  total,
+  shown,
+  pending = false,
+  disabled = false
+}: {
+  sort: DesignSort;
+  sorts: readonly DesignSort[];
+  /** The catalogue is still to answer: the Sort keeps its place, so nothing moves when its orders come. */
+  pending?: boolean;
+  /** How many designs there are, once known (useKnownDesigns), and how many Home shows. */
+  total: number | null;
+  shown: number;
+  disabled?: boolean;
+}) {
+  const { t } = useI18n('welcome');
+  const showSort = sorts.length > 1 || pending;
+  // The Sort gone with focus on it: the way to all the designs beside it takes focus, never the page.
+  const browse = useRef<HTMLButtonElement>(null);
+  const handOff = useRef(false);
+  useLayoutEffect(() => {
+    const handing = handOff.current;
+    handOff.current = false;
+    if (!showSort && handing) browse.current?.focus();
+  }, [showSort]);
+  return (
+    <div className="welcome-designs-tools">
+      {showSort && <WelcomeSort handOff={handOff} value={sort} options={sorts} onChange={setDesignSort} />}
+      {/* The whole catalogue from its start, in the order chosen: the way on from the designs at the foot carries on
+          after the ones shown instead. */}
+      <button
+        ref={browse}
+        type="button"
+        className="btn welcome-browse"
+        disabled={disabled}
+        onClick={(e) => {
+          // The gallery opens in the order Home shows, which is Hot where Home doesn't offer the one chosen there (Name).
+          setDesignSort(sort);
+          browseDesigns(e);
+        }}
+      >
+        {browseLabel(t, total ?? shown, shown)}
+        <ArrowRight aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 export function WelcomeDesigns({
   designs,
+  ordered,
+  sort,
   featured,
   fresh,
   pending,
@@ -200,6 +277,13 @@ export function WelcomeDesigns({
   className = ''
 }: {
   designs: readonly Design[];
+  /** Every design in the order chosen, where it is another than Hot: the first of them are shown (welcomePicks). */
+  ordered?: readonly Design[];
+  /**
+   * The order the designs are in and the orders offered, with the designs' own heading (`title`): the Sort beside it.
+   * A first run's is beside Welcome's own heading.
+   */
+  sort?: { value: DesignSort; options: readonly DesignSort[] };
   /** The designs the catalogue features, by key: shown first, in its order (acrossThemes). */
   featured?: ReadonlySet<string>;
   fresh: ReadonlySet<string>;
@@ -226,12 +310,11 @@ export function WelcomeDesigns({
   // focus with it: the last card still there takes it, never the page.
   const grid = useRef<HTMLUListElement>(null);
   const focusedIn = useRef(false);
-  const { t, locale } = useI18n('welcome');
-  const picked = acrossThemes(designs, max, featured);
-  // The page each card pictures where its Home would read as another design's (Studio's Work beside Business).
+  const { t } = useI18n('welcome');
+  const picked = welcomePicks(designs, max, featured, ordered);
+  // The page each card pictures where its Home would read as another design's (Studio's Work beside Business), worked
+  // out over the Hot order whatever the order chosen, so a design keeps its picture as the order changes.
   const leads = useMemo(() => leadPages(designs), [designs]);
-  // Its pages as a sentence lists them, in the house's English (no serial comma, lib/list-of.ts) or the locale's own.
-  const pageList = useMemo(() => new Intl.ListFormat(locale.startsWith('en') ? 'en-GB' : locale, { type: 'conjunction' }), [locale]);
   const shown = picked.map((p) => p.design);
   const shownKeys = shown.map((d) => d.key).join('\n');
   useEffect(() => {
@@ -259,10 +342,14 @@ export function WelcomeDesigns({
       {title && (
         <header className="welcome-designs-head">
           <h2 id={`${uid}-title`}>{title}</h2>
-          <button type="button" className="btn welcome-browse" disabled={disabled} onClick={(e) => browseDesigns(e)}>
-            {browseLabel(t, known ?? designs.length, shown.length)}
-            <ArrowRight aria-hidden="true" />
-          </button>
+          <WelcomeDesignsTools
+            sort={sort?.value ?? 'hot'}
+            sorts={sort?.options ?? ['hot']}
+            total={known}
+            shown={shown.length}
+            pending={pending}
+            disabled={disabled}
+          />
         </header>
       )}
       <ul
@@ -284,8 +371,6 @@ export function WelcomeDesigns({
         {picked.map(({ design: d, kind }, i) => {
           const isNew = markNew && fresh.has(d.key);
           const lead = leads.get(d.key);
-          // What the site is made of: its pages, then what it collects (a journal's posts), as a sentence lists them.
-          const made = [...d.kit.pages, ...(d.kit.collections ?? [])];
           return (
             <li key={d.key}>
               <DesignCard
@@ -297,14 +382,7 @@ export function WelcomeDesigns({
                 data-design={d.key}
                 disabled={disabled}
                 aria-labelledby={`${uid}-${i}-name`}
-                aria-describedby={[
-                  isNew && `${uid}-${i}-new`,
-                  kind && `${uid}-${i}-kind`,
-                  made.length > 0 && `${uid}-${i}-pages`,
-                  `${uid}-preview`
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
+                aria-describedby={[isNew && `${uid}-${i}-new`, kind && `${uid}-${i}-kind`, `${uid}-preview`].filter(Boolean).join(' ')}
                 // Its preview opens on the page its card pictures: the one picked, or whichever its release drew instead.
                 onClick={(e) =>
                   browseDesigns(e, welcomeDesignChoice(d, leadCover(galleryCovers(d.theme, d.kit, d.kit.variation).covers, lead)?.page.key))
@@ -312,19 +390,13 @@ export function WelcomeDesigns({
               >
                 {isNew && <CoverNew id={`${uid}-${i}-new`} />}
                 <span className="design-copy">
-                  {/* The gallery's own name, then the kind of site the design is for: what a newcomer chooses by. Its
-                      theme is the Themes view's and the preview's to say, so the picture keeps the card. */}
+                  {/* The gallery's own name, then the kind of site the design is for: what a newcomer chooses by, and all
+                      the card says. Its theme and its pages are the Themes view's and the preview's to say, so the
+                      picture keeps the card. */}
                   <DesignName name={d.kit.name} id={`${uid}-${i}-name`} newId={`${uid}-${i}-new`} />
                   {kind && (
                     <span className="welcome-design-kind" id={`${uid}-${i}-kind`}>
                       {t(`siteType.${kind}`)}
-                      <span className="sr-only">.</span>
-                    </span>
-                  )}
-                  {/* Its pages, which tell two designs of one theme apart as much as their pictures. */}
-                  {made.length > 0 && (
-                    <span className="welcome-design-pages" id={`${uid}-${i}-pages`}>
-                      {pageList.format(made)}
                       <span className="sr-only">.</span>
                     </span>
                   )}
@@ -344,7 +416,6 @@ export function WelcomeDesigns({
             <span className="design-copy">
               <span className="welcome-design-line" />
               <span className="welcome-design-line short" />
-              <span className="welcome-design-line shorter" />
             </span>
           </li>
         ))}

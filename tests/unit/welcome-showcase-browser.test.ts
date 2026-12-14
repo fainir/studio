@@ -223,10 +223,18 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       const total = (await cardKeys(page)).length + Number((await hero.locator('.welcome-designs-more').innerText()).match(/\d+/)?.[0]);
       expect(await hero.locator('.welcome-designs-more').innerText()).toMatch(/^View \d+ more designs?$/);
       expect(await hero.locator('.hero-copy p').first().innerText()).toContain(`any of ${total} designs`);
-      // Their arrival leaves focus where it was, and the counted foot is the one way to the rest: no button over them.
+      // Their arrival leaves focus where it was. The heading's line ends with their Sort and the way to all of them,
+      // counted; the foot carries on after the ones shown.
       expect(await page.evaluate(`document.activeElement?.id`)).toBe('welcome-hero-title');
-      expect(await hero.getByRole('button', { name: 'Browse all themes' }).count()).toBe(0);
-      // Tab goes from the heading to the first design.
+      const tools = hero.locator('.hero-copy .welcome-designs-tools');
+      expect(await tools.getByRole('combobox', { name: /^Sort\b/ }).count()).toBe(1);
+      expect(await tools.getByRole('button', { name: `Browse all ${total} designs`, exact: true }).count()).toBe(1);
+      // Tab goes from the heading to the Sort, the way to all of them, then the first design.
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(`!!document.activeElement?.closest('.hero-copy .np-sort-facet')`)).toBe(true);
+      expect(await page.evaluate(`document.activeElement?.getAttribute('role')`)).toBe('combobox');
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(`document.activeElement?.classList.contains('welcome-browse')`)).toBe(true);
       await page.keyboard.press('Tab');
       expect(await page.evaluate(`document.activeElement?.closest('.welcome-design')?.getAttribute('data-design')`)).toBe(FEATURED[0]);
       await page.keyboard.press('Shift+Tab');
@@ -235,6 +243,24 @@ describe.skipIf(!browserInstalled)('Welcome leads with the theme showcase (#5151
       await expect.poll(() => cardKeys(page)).toEqual(FEATURED.slice(0, 3));
       const foot = await hero.locator('.welcome-designs-more').boundingBox();
       expect(foot && foot.y + foot.height).toBeLessThanOrEqual(600);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('hands focus from the Sort to Browse when the catalogue answers with one order only', async () => {
+    const { page, errors, close } = await open([]);
+    try {
+      await expect.poll(() => page.evaluate(`document.activeElement?.id`)).toBe('welcome-hero-title');
+      // While the catalogue is read, the Sort keeps its place: Tab reaches it.
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(`!!document.activeElement?.closest('.hero-copy .np-sort-facet')`)).toBe(true);
+      // Nothing dated and nothing rated: Hot is the one order, so the Sort goes, and focus with it to the way to all.
+      const undated = THEMES.map(({ firstPublishedAt: _, kitDebuts: __, rating: ___, ...t }) => t as ThemeCatalogueEntry);
+      await answer(page, view({ themes: undated }));
+      await expect.poll(() => page.locator('.hero-copy .np-sort-facet').count()).toBe(0);
+      expect(await page.evaluate(`document.activeElement?.classList.contains('welcome-browse')`)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await close();

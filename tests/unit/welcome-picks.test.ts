@@ -11,7 +11,7 @@ import type { ProjectThemeChoice } from '@catalogue/theme-choices';
 import { designKey, designThemes, galleryDesigns, type Design } from '../../src/renderer/src/lib/design-gallery';
 import { designRanks, sortByPriority } from '@catalogue/design-priority';
 import { designDiscovery, sortDesigns } from '../../src/renderer/src/lib/design-order';
-import { acrossThemes, leadPages } from '../../src/renderer/src/components/welcome-picks';
+import { acrossThemes, cardKind, leadPages, welcomePicks } from '../../src/renderer/src/components/welcome-picks';
 import { galleryCatalogue } from './fixtures/gallery-catalogue';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
@@ -139,5 +139,31 @@ describe('the page each Welcome card pictures (#5807)', () => {
   it('only leads with an own page its release drew a desktop cover of', () => {
     const list = [paged('t', 'business', ['home', 'about']), paged('t', 'studio', ['home', 'work', 'about'], ['home', 'about'])];
     expect(leadPages(list).size).toBe(0);
+  });
+});
+
+describe('the designs Welcome shows in another order (Sort)', () => {
+  const list = [
+    design('a', 'one', ['business', 'portfolio']),
+    design('a', 'two', ['other']),
+    design('b', 'one', ['other', 'shop']),
+    design('c', 'one', ['publication'])
+  ];
+
+  it('keeps the curated range in the Hot order', () => {
+    expect(keys(welcomePicks(list, 3, new Set([list[3].key])))).toEqual(keys(acrossThemes(list, 3, new Set([list[3].key]))));
+  });
+
+  it('shows the first of another order as they come, whatever the featured designs and themes', () => {
+    const ordered = [list[2], list[1], list[0], list[3]];
+    expect(keys(welcomePicks(list, 3, new Set([list[3].key]), ordered))).toEqual(['b/one', 'a/two', 'a/one']);
+    expect(welcomePicks(list, 0, undefined, ordered)).toEqual([]);
+  });
+
+  it('says one kind of site a card is for, the same in any order, and none for Other alone', () => {
+    expect(list.map(cardKind)).toEqual(['business', undefined, 'shop', 'publication']);
+    const ordered = [list[3], list[2], list[1], list[0]];
+    for (const picked of [welcomePicks(list, 4), welcomePicks(list, 4, undefined, ordered)])
+      for (const { design: d, kind } of picked) expect(kind).toBe(cardKind(d));
   });
 });

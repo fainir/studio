@@ -124,14 +124,14 @@ export default {
   'hero.blankLead': 'تفضّل البدء من الصفر؟',
   'hero.blank': 'ابدأ بموقع فارغ',
   'designs.label': 'تصاميم القوالب',
-  'designs.browse': 'تصفّح القوالب',
+  'designs.browse': 'تصفّح التصاميم',
   'designs.browseAll': {
-    zero: 'تصفّح جميع القوالب',
-    one: 'تصفّح القوالب',
-    two: 'تصفّح جميع القوالب',
-    few: 'تصفّح جميع القوالب',
-    many: 'تصفّح جميع القوالب',
-    other: 'تصفّح جميع القوالب'
+    zero: 'تصفّح جميع التصاميم',
+    one: 'تصفّح التصميم',
+    two: 'تصفّح التصميمين',
+    few: 'تصفّح جميع التصاميم الـ{count}',
+    many: 'تصفّح جميع التصاميم الـ{count}',
+    other: 'تصفّح جميع التصاميم الـ{count}'
   },
   'designs.more': 'ابدأ موقعًا جديدًا من تصميم قالب',
   'designs.viewMore': {
@@ -152,10 +152,11 @@ export default {
   'siteType.business': 'الأعمال والخدمات',
   'siteType.portfolio': 'معارض الأعمال والمشاريع الإبداعية',
   'siteType.publication': 'مدونة ومنشورات',
-  'siteType.hospitality': 'مطاعم ومقاهٍ وأماكن الفعاليات',
+  'siteType.hospitality': 'أماكن للأكل والإقامة والزيارة',
   'siteType.shop': 'متجر',
   'siteType.community': 'مجتمع ومنظمات غير ربحية',
   'siteType.personal': 'شخصي',
   'siteType.product': 'منتج وتطبيق',
-  'siteType.other': 'أخرى'
+  'siteType.other': 'أخرى',
+  'siteTypeSearch.hospitality': 'مطاعم ومقاهٍ وأماكن الفعاليات'
 } satisfies Translation<typeof english>;
