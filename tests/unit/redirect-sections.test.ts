@@ -74,6 +74,30 @@ describe('missing sections redirects lead to', () => {
     expect(chain.message).toMatch(/for \/summer\//);
   });
 
+  it('names the redirect in the middle of a chain that names the section', () => {
+    const s = run(
+      site(),
+      { type: 'redirect.add', from: '/c/', to: '/about/' },
+      { type: 'redirect.add', from: '/b/', to: '/c/#team' },
+      { type: 'redirect.add', from: '/a/', to: '/b/' }
+    );
+    expect(missingRedirectSections(s).map((m) => [m.from, m.by])).toEqual([
+      ['/b/', '/b/'],
+      ['/a/', '/b/']
+    ]);
+    expect(createRedirectTracer(s)('/a/')!.section).toMatchObject({ status: 'missing', by: '/b/' });
+  });
+
+  it('holds #top to its spelling, as the build does', () => {
+    expect(findings(run(site(), { type: 'redirect.add', from: '/summer/', to: '/about/#TOP' }))).toHaveLength(1);
+  });
+
+  it('only warns on a Node.js server, which follows no redirect page', () => {
+    const s = run(site(), { type: 'site.update', deployTarget: 'node' }, { type: 'redirect.add', from: '/summer/', to: '/about/#team' });
+    expect(findings(s)).toEqual([expect.objectContaining({ severity: 'warning', message: expect.stringMatching(/top of the page/) })]);
+    expect(createRedirectTracer(s)('/summer/')!.section).toMatchObject({ status: 'missing', stops: false });
+  });
+
   it('takes the section nearest the end of a chain, as the website does', () => {
     const s = run(
       withTeam(site()),
@@ -139,6 +163,32 @@ describe('a page whose IDs only the build knows', () => {
   });
 });
 
+describe('IDs the project’s own code may leave out', () => {
+  it('does not take an ID project code writes inside a condition for found', () => {
+    const s = structuredClone(
+      run(
+        site(),
+        {
+          type: 'component.createCode',
+          name: 'Team list',
+          source: '<script>\n  let { show = false } = $props();\n</script>\n\n{#if show}<h2 id="team">Team</h2>{/if}\n',
+          properties: {}
+        },
+        { type: 'redirect.add', from: '/summer/', to: '/about/#team' }
+      )
+    );
+    const def = Object.values(s.components).find((d) => d.owner === 'project')!;
+    const about = s.pages[aboutId(s)];
+    const node = makeInstance(def, {});
+    about.nodes[node.id] = node;
+    about.rootIds.push(node.id);
+    expect(createRedirectTracer(s)('/summer/')!.section).toMatchObject({ status: 'unknown', id: 'team' });
+    // Nor is another ID it never writes taken for unchecked: that code has no ID it works out.
+    s.site.redirects = [{ from: '/summer/', to: '/about/#crew', custom: true }];
+    expect(findings(s)).toHaveLength(1);
+  });
+});
+
 describe('Import redirects', () => {
   const plan = (s: ProjectState, text: string) => planRedirectImport(s, parseRedirectImport(text));
 
@@ -148,10 +198,21 @@ describe('Import redirects', () => {
     expect(p.rows[0].problem).toBeUndefined();
     expect(p.rows[0].note).toBeUndefined();
     expect(p.rows[0].section).toEqual({
+      stops: true,
       missing: true,
       text: expect.stringMatching(/About \(\/about\/\) has no section with the ID “team”/)
     });
     expect(plan(withTeam(site()), '/summer/ /about/#team 301').rows[0].section).toBeUndefined();
+  });
+
+  it('names the redirect already kept that names the section, for a line leading through it', () => {
+    const s = run(site(), { type: 'redirect.add', from: '/summer/', to: '/about/#team' });
+    const row = plan(s, '/campaign/ /summer/').rows[0];
+    expect(row.section).toMatchObject({
+      missing: true,
+      stops: true,
+      text: expect.stringMatching(/comes from the redirect from \/summer\//)
+    });
   });
 
   it('checks the section at the end of a chain made by the lines pasted together', () => {
@@ -190,6 +251,19 @@ describe('a build stopped by a redirect to a missing section', () => {
     const r = explainBuildFailure(live, { error: 'Prerendering failed', logs: [refusal('/studio/about/', 'team', '/studio/summer/')] });
     expect(r.message).toMatch(/the redirect from \/summer\/ sends visitors to #team on About/);
     expect(r.fixes).toEqual([{ kind: 'site', field: 'redirects', from: '/summer/' }]);
+  });
+
+  it('reads an ID with a space, as SvelteKit prints a decoded %20', () => {
+    const live = publishedState(run(site(), { type: 'redirect.add', from: '/summer/', to: '/about/#team%20bio' }));
+    const r = explainBuildFailure(live, { error: 'Prerendering failed', logs: [refusal('/studio/about/', 'team bio', '/studio/summer/')] });
+    expect(r.fixes).toEqual([{ kind: 'site', field: 'redirects', from: '/summer/' }]);
+  });
+
+  it('never blames a redirect for a header link its page shows to another page', () => {
+    const live = publishedState(run(withTeam(site()), { type: 'redirect.add', from: '/summer/', to: '/about/#team' }));
+    const r = explainBuildFailure(live, { error: 'Prerendering failed', logs: [refusal('/studio/contact/', 'team', '/studio/summer/')] });
+    expect(r.fixes).toBeUndefined();
+    expect(r.message).not.toMatch(/redirect/);
   });
 
   it('names each redirect the build named, and leaves a page’s own link to Project health', () => {

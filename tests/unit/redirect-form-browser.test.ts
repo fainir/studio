@@ -351,7 +351,9 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     );
     await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/a/');
     await page.getByRole('button', { name: 'Change the redirect from /c/' }).click();
-    await expect.poll(() => page.getByRole('button', { name: 'Edit the redirect from /c/' }).count()).toBe(0);
+    // The redirect's form takes the test's place, at the destination that names the section.
+    await expect.poll(() => page.locator('.so-trace').count()).toBe(0);
+    await expect.poll(() => page.locator('.so-redirect-path-input').inputValue()).toBe('/about/#team');
   });
 
   it('puts only the rows in view in the page from 150 on, and the one Project health asks for (#4551)', async () => {

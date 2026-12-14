@@ -10,7 +10,7 @@ import type { ImportLine } from '@shared/redirect-import';
 import { isDraftEntry, isScheduledEntry, siteEntries } from '@shared/collections';
 import { oldAddressPath, pastedDestination, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
-import { createSectionCheck } from '@generator/redirect-sections';
+import { buildFollowsRedirect, createSectionCheck, sectionNamer } from '@generator/redirect-sections';
 import { redirectAdd } from './apply-redirects';
 import { isDraftPage } from './published-state';
 
@@ -24,8 +24,11 @@ export type ImportRow = { line: number; text: string } & (
   | { problem: string; from?: undefined; note?: undefined; section?: undefined }
 );
 
-/** A section an added line sends visitors to that its page does not have (`missing`), or that only the build can check. */
-export type ImportSection = { missing: boolean; text: string };
+/**
+ * A section an added line sends visitors to that its page does not have (`missing`, with `stops` when the website
+ * export stops on it), or that only the build can check.
+ */
+export type ImportSection = { missing: boolean; stops?: boolean; text: string };
 
 export interface RedirectImportPlan {
   rows: ImportRow[];
@@ -128,17 +131,24 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
     // The section each one that arrives sends visitors to, against the IDs its page will have (#5729): the build stops on
     // a redirect to a section its page does not have, so one is never taken for found.
     const check = createSectionCheck(working);
+    const namer = sectionNamer(working, working.site.redirects ?? []);
     const sections = new Map<string, ImportSection>();
     for (const r of live) {
       const key = r.from.toLowerCase();
       if (!added.has(key) || notes.has(key) || !r.hash) continue;
       const found = check({ to: r.to, page: r.page }, r.hash);
-      if (found?.status === 'missing')
+      if (found?.status === 'missing') {
+        // The redirect to change: this line's, or the one further along the way that names the section.
+        const by = namer(r.rule);
+        const own = by.toLowerCase() === key;
+        const stops = buildFollowsRedirect(working, r.from);
+        const effect = stops ? 'so the website export stops on this redirect' : 'so visitors land at the top of the page';
         sections.set(key, {
           missing: true,
-          text: `${r.title} (${r.to}) has no section with the ID “${found.id}”, so the website export stops on this redirect. Choose a section the page has, or remove #${found.id}.`
+          stops,
+          text: `${r.title} (${r.to}) has no section with the ID “${found.id}”, ${effect}. ${own ? `Choose a section the page has, or remove #${found.id}.` : `The section comes from the redirect from ${by}: choose a section the page has for it, or remove #${found.id} from it.`}`
         });
-      else if (found?.status === 'unknown')
+      } else if (found?.status === 'unknown')
         sections.set(key, {
           missing: false,
           text: `Whether ${r.title} has a section with the ID “${found.id}” is only checked when the website is built.`

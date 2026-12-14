@@ -381,8 +381,9 @@ export function redirectDiagnostic(p: Exclude<RedirectProblem, { kind: 'invalid'
 
 /**
  * A redirect that sends visitors to a section its page does not have (missingRedirectSections, #5729), said at its row
- * under Redirects: the build follows the link on the redirect's page and stops on it, as on any link to a missing
- * section. A file's old address has no such page, so visitors only land at the top of the page.
+ * under Redirects: a static website's build follows the link on the redirect's page and stops on it, as on any link to
+ * a missing section. Where the build follows none (a file's old address, a Node.js server), visitors only land at the
+ * top of the page.
  */
 export function redirectSectionDiagnostic(m: MissingRedirectSection): Diagnostic {
   const where = `#${m.id} on ${m.page.title} (${m.page.route})`;
@@ -390,13 +391,13 @@ export function redirectSectionDiagnostic(m: MissingRedirectSection): Diagnostic
     m.by.toLowerCase() === m.from.toLowerCase()
       ? `The old address ${m.from} sends visitors to ${where}, but that page has no section with that ID`
       : `The old address ${m.from} leads through ${m.by} to ${where}, but that page has no section with that ID`;
-  const effect = m.file ? 'so visitors land at the top of the page' : 'so the website export stops on it';
+  const effect = m.stops ? 'so the website export stops on it' : 'so visitors land at the top of the page';
   const fix =
     m.by.toLowerCase() === m.from.toLowerCase()
       ? `Choose a section ${m.page.title} has, or remove #${m.id}, in Site settings under Redirects.`
       : `Choose a section ${m.page.title} has for ${m.by}, or remove #${m.id} from it, in Site settings under Redirects.`;
   return {
-    severity: m.file ? 'warning' : 'error',
+    severity: m.stops ? 'error' : 'warning',
     code: 'REDIRECT_SECTION_MISSING',
     message: `${lead}, ${effect}. ${fix}`,
     site: redirectPlace(m.from)

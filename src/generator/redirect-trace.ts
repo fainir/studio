@@ -9,7 +9,7 @@
 import type { ProjectState } from '@shared/types';
 import { splitRedirectTarget, traceRedirect, type RedirectTrace } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
-import { createSectionCheck, type RedirectSection } from './redirect-sections';
+import { buildFollowsRedirect, createSectionCheck, type RedirectSection } from './redirect-sections';
 import { websiteFileAt } from './website-files';
 import { holdingState } from './holding';
 import { holdingMode } from '@shared/site-visibility';
@@ -22,7 +22,7 @@ const MAINTENANCE_FILES = ['/robots.txt', '/favicon.ico'];
  * whether the page they land on has it, and which redirect names it (`by`). The website's build stops on a redirect
  * to a section its page does not have, so landing on the page is not taken for landing on the section.
  */
-export type CheckedTrace = RedirectTrace & { section?: RedirectSection & { by: string } };
+export type CheckedTrace = RedirectTrace & { section?: RedirectSection & { by: string; stops: boolean } };
 
 /** A tracer for one project state: its published state is worked out once, the first time an address needs it. */
 export function createRedirectTracer(state: ProjectState): (input: string) => CheckedTrace | null {
@@ -41,7 +41,8 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Ch
       { to: trace.end.to, page: trace.end.kind === 'page' ? trace.end.page : undefined },
       splitRedirectTarget(by.to).hash
     );
-    return section ? { ...trace, section: { ...section, by: by.from } } : trace;
+    // The website's page at the address asked for links straight to the end: the build follows it there, if any.
+    return section ? { ...trace, section: { ...section, by: by.from, stops: buildFollowsRedirect(from, trace.hops[0].from) } } : trace;
   };
   return (input) => {
     const trace = traceRedirect(state, input);

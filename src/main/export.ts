@@ -3573,7 +3573,7 @@ export function blankPageWarnings(state: ProjectState): string[] {
  * and a report to copy into a support request. When the build refused a link to a missing section (SvelteKit's
  * prerender checks every #fragment), the links Project health found lead the details.
  */
-const MISSING_ID = /no element with id|handleMissingId|prerender_missing_id/i;
+const MISSING_ID = /no element with `?id|handleMissingId|prerender_missing_id/i;
 
 export function explainBuildFailure(
   state: ProjectState,
@@ -3622,7 +3622,20 @@ export function explainBuildFailure(
  * SvelteKit's refusal of links to a missing section: the address and ID, with or without backticks around them (it
  * has said both), then the pages holding such links, one per line ("  - /studio/summer/").
  */
-const MISSING_SECTION = /links to `?([^`\s#]*)#([^`\s]*?)`?, but no element with `?id="([^"]*)"`? exists on `?([^`\s:]+?)`?(?::|\s|$)/;
+const MISSING_SECTION = [
+  // SvelteKit 3: every part in backticks, so the ID can hold what a decoded section can (a space, for %20).
+  /links to `([^`]*)#([^`]*)`, but no element with `id="([^"]*)"` exists on `([^`]*)`/,
+  // Earlier wording: nothing quoted but the ID.
+  /links to (\S*?)#\S*?, but no element with id="([^"]*)" exists on (\S+?)(?:\s|$)/
+];
+
+/** The ID and page a line says the build found no section for, or null. */
+function missingSectionLine(line: string): { id: string; path: string } | null {
+  const quoted = MISSING_SECTION[0].exec(line);
+  if (quoted) return { id: quoted[3], path: quoted[4] };
+  const plain = MISSING_SECTION[1].exec(line);
+  return plain ? { id: plain[2], path: plain[3] } : null;
+}
 const REFERRER_LINE = /^\s*-\s+(\S+)\s*$/;
 
 /**
@@ -3638,26 +3651,33 @@ export function redirectSectionFailure(
   const pages = redirectPages(state);
   if (!pages.length) return null;
   const mount = siteMount(state.site);
-  const unmounted = (path: string) => (mount && (path === mount || path.startsWith(`${mount}/`)) ? path.slice(mount.length) || '/' : path);
+  const decoded = (path: string) => {
+    try {
+      return decodeURI(path);
+    } catch {
+      return path;
+    }
+  };
+  // An address as the website has it, its sub-path taken off and its escapes read, as the documents keep it.
+  const unmounted = (printed: string) => {
+    const path = decoded(printed);
+    return (mount && (path === mount || path.startsWith(`${mount}/`)) ? path.slice(mount.length) || '/' : path).toLowerCase();
+  };
   const byFrom = new Map(pages.map((r) => [r.from.toLowerCase(), r]));
   const found: { from: string; id: string; title: string; to: string; line: string }[] = [];
   const lines = entries.flatMap((e) => e.split('\n'));
   for (let i = 0; i < lines.length; i++) {
-    const m = MISSING_SECTION.exec(lines[i]);
+    const m = missingSectionLine(lines[i]);
     if (!m) continue;
-    const id = m[3];
+    const { id } = m;
+    const at = unmounted(m.path);
     for (let j = i + 1; j < lines.length; j++) {
       const ref = REFERRER_LINE.exec(lines[j]);
       if (!ref) break;
-      let path = ref[1];
-      try {
-        path = decodeURI(path);
-      } catch {
-        // Kept as printed.
-      }
-      const r = byFrom.get(unmounted(path).toLowerCase());
-      // The redirect's own section, so a link in a page at an address a redirect once had is never taken for it.
-      if (!r || sectionId(r.hash) !== id || found.some((f) => f.from === r.from)) continue;
+      const r = byFrom.get(unmounted(ref[1]));
+      // The redirect's own link: to the page the build refused, with its section. A redirect's page also shows the
+      // header and footer, whose own links the build names it for too.
+      if (!r || r.to.toLowerCase() !== at || sectionId(r.hash) !== id || found.some((f) => f.from === r.from)) continue;
       found.push({ from: r.from, id, title: r.page?.title ?? r.entry?.entry.title ?? r.title, to: r.to, line: lines[i].trim() });
     }
   }

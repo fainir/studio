@@ -193,8 +193,8 @@ export function RedirectImportDialog({
         {said.length > 0 && (
           <ul className="so-import-lines" aria-label="Lines with something to know">
             {said.slice(0, shown).map((r) => (
-              <li key={r.line} className={`so-import-line is-${r.problem !== undefined || r.section?.missing ? 'error' : 'warning'}`}>
-                {r.problem !== undefined || r.section?.missing ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
+              <li key={r.line} className={`so-import-line is-${r.problem !== undefined || r.section?.stops ? 'error' : 'warning'}`}>
+                {r.problem !== undefined || r.section?.stops ? <CircleAlert aria-hidden="true" /> : <TriangleAlert aria-hidden="true" />}
                 <span className="so-import-where">Line {r.line}</span> <code className="so-import-text-line">{r.text}</code>{' '}
                 <span className="so-import-why">
                   <span className="sr-only">{r.problem !== undefined ? 'Can’t be added: ' : 'Will be added, but: '}</span>
@@ -336,13 +336,14 @@ const arrives = (t: RedirectTrace) =>
   t.end.kind === 'page' || t.end.kind === 'entry' ? !t.end.draft : ['archive', 'feed', 'external', 'file'].includes(t.end.kind);
 
 /**
- * How a way's last line reads: arriving (`ok`), arriving at a page without the section the redirects name (`error`,
- * which stops the website export, #5729) or at one whose sections only the build can check (`warning`), nowhere
- * (`error`), or with no redirect and nothing there (`none`).
+ * How a way's last line reads: arriving (`ok`), arriving at a page without the section the redirects name (`error`
+ * where the website export stops on it, #5729, else `warning`) or at one whose sections only the build can check
+ * (`warning`), nowhere (`error`), or with no redirect and nothing there (`none`).
  */
 function verdict(t: CheckedTrace): 'ok' | 'warning' | 'error' | 'none' {
   if (!arrives(t)) return t.end.kind === 'none' ? 'none' : 'error';
-  return t.section?.status === 'missing' ? 'error' : t.section?.status === 'unknown' ? 'warning' : 'ok';
+  if (t.section?.status === 'missing') return t.section.stops ? 'error' : 'warning';
+  return t.section?.status === 'unknown' ? 'warning' : 'ok';
 }
 
 /** What a way's section says, after where it lands, when the page lacks it or only the build can check it. */
@@ -351,10 +352,19 @@ function sectionText(t: CheckedTrace): ReactNode {
   if (!s || s.status === 'present') return null;
   const title = t.end.kind === 'page' || t.end.kind === 'entry' || t.end.kind === 'archive' ? t.end.title : '';
   return s.status === 'missing' ? (
-    <>
-      {' '}
-      But {title} has no section with the ID “{s.id}”, so the website export stops on the redirect from <code>{s.by}</code>, which names it.
-    </>
+    s.stops ? (
+      <>
+        {' '}
+        But {title} has no section with the ID “{s.id}”, so the website export stops on the redirect from <code>{s.by}</code>, which names
+        it.
+      </>
+    ) : (
+      <>
+        {' '}
+        But {title} has no section with the ID “{s.id}”, which the redirect from <code>{s.by}</code> names, so visitors land at the top of
+        the page.
+      </>
+    )
   ) : (
     <>
       {' '}
