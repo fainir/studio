@@ -325,7 +325,9 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       // A name is the placement's only when the script takes it from `$props()` under its own name; Svelte refuses
       // another declaration of it at the top of the script, so nothing else there can stand in for it.
       const props = ownProps(source);
-      const made = (name: string) => !props.has(name) || new RegExp(`\\{@const\\s+${name.replace(/\$/g, '\\$')}\\b`).test(source);
+      // `{@const name = …}` or `{@const { name } = …}` makes a value of the markup's own.
+      const made = (name: string) =>
+        !props.has(name) || new RegExp(`\\{@const\\s+[^=}]*?(?<![\\w$])${name.replace(/\$/g, '\\$')}(?![\\w$])`).test(source);
       // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
       if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
       else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
@@ -346,40 +348,35 @@ function ownProps(source: string): Set<string> {
   const known = ownPropsCache.get(source);
   if (known) return known;
   const out = new Set<string>();
-  const call = /\}\s*(?::[^=;]*)?=\s*\$props\s*\(\s*\)/.exec(source);
-  if (call) {
-    // Back from the destructuring's closing brace to its opening one, over the braces of defaults in between.
-    let depth = 0;
-    let open = -1;
-    for (let i = call.index; i >= 0; i--) {
-      if (source[i] === '}') depth++;
-      else if (source[i] === '{' && --depth === 0) {
-        open = i;
+  // Comments say nothing about what the script takes; strings are kept, as the scan below steps over them.
+  const src = source.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/[^\n]*/g, (c) => ' '.repeat(c.length));
+  const call = /\$props\s*\(\s*\)/.exec(src);
+  // Back from the call to the nearest `let {` or `const {` before it, the destructuring, a type after it aside.
+  const head = call ? [...src.slice(0, call.index).matchAll(/\b(?:let|const)\s*\{/g)].pop() : undefined;
+  const open = head ? head.index + head[0].length - 1 : -1;
+  if (call && open >= 0) {
+    // Each entry at the top level, up to the brace that closes the destructuring: `name`, `name = default`,
+    // `name: alias`, `...rest`.
+    let d = 0;
+    let start = open + 1;
+    const entry = (t: string) => {
+      const m = /^\s*([A-Za-z_$][\w$]*)\s*(=|$)/.exec(t);
+      if (m) out.add(m[1]);
+    };
+    for (let i = open + 1; i < call.index; i++) {
+      const c = src[i];
+      if (c === '"' || c === "'" || c === '`') {
+        const q = src.indexOf(c, i + 1);
+        if (q < 0) break;
+        i = q;
+      } else if ('([{'.includes(c)) d++;
+      else if (')]}'.includes(c) && --d < 0) {
+        entry(src.slice(start, i));
         break;
+      } else if (c === ',' && d === 0) {
+        entry(src.slice(start, i));
+        start = i + 1;
       }
-    }
-    if (open >= 0) {
-      // Each entry at the top level: `name`, `name = default`, `name: alias`, `...rest`.
-      let d = 0;
-      let start = open + 1;
-      const entry = (t: string) => {
-        const m = /^\s*([A-Za-z_$][\w$]*)\s*(=|$)/.exec(t);
-        if (m) out.add(m[1]);
-      };
-      for (let i = open + 1; i < call.index; i++) {
-        const c = source[i];
-        if (c === '"' || c === "'" || c === '`') {
-          const q = source.indexOf(c, i + 1);
-          if (q < 0) break;
-          i = q;
-        } else if ('([{'.includes(c)) d++;
-        else if (')]}'.includes(c)) d--;
-        else if (c === ',' && d === 0) {
-          entry(source.slice(start, i));
-          start = i + 1;
-        }
-      }
-      entry(source.slice(start, call.index));
     }
   }
   if (ownPropsCache.size >= 64) ownPropsCache.delete(ownPropsCache.keys().next().value!);
@@ -388,7 +385,7 @@ function ownProps(source: string): Set<string> {
 }
 
 /**
- * Whether an `{#each}` or `{#snippet}` block is still open at `at` in a source. A block tag in a script, a style or a
+ * Whether an `{#each}`, `{#snippet}` or `{#await}` block is still open at `at` in a source. A block tag in a script, a style or a
  * comment opens or closes nothing; the script goes first, so a string in it that reads like a comment's start can't
  * hide the markup after it.
  */
@@ -398,12 +395,12 @@ function inBlock(source: string, at: number): boolean {
     .slice(0, at)
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, blank)
     .replace(/<!--[\s\S]*?-->/g, blank);
-  const open = { each: 0, snippet: 0 };
-  for (const m of before.matchAll(/\{([#/])(each|snippet)\b/g)) {
-    const kind = m[2] as 'each' | 'snippet';
+  const open = { each: 0, snippet: 0, await: 0 };
+  for (const m of before.matchAll(/\{([#/])(each|snippet|await)\b/g)) {
+    const kind = m[2] as 'each' | 'snippet' | 'await';
     open[kind] = Math.max(0, open[kind] + (m[1] === '#' ? 1 : -1));
   }
-  return open.each > 0 || open.snippet > 0;
+  return open.each > 0 || open.snippet > 0 || open.await > 0;
 }
 
 /**

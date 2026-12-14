@@ -248,6 +248,8 @@ describe('numbers among a button’s words (#6075)', () => {
     expect(numbersInText('Call 030 123456 / 116117', 5).map((n) => n.text)).toEqual(['030 123456', '116117']);
     expect(contactMismatch('Call 030 123456 / 116117', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(shown('Call 06221/54321').map((n) => n[0])).toEqual(['06221/54321']);
+    // A bracketed note after the number is words.
+    expect(shown('Call +1 555 0134 (24/7)')).toEqual([['+1 555 0134', '+15550134']]);
     // A bracket the number never closes stays with the words.
     expect(shown('Call (021 555 0142, any time')).toEqual([['021 555 0142', '0215550142']]);
     // Short codes, rooms, times and dates are words.
@@ -461,6 +463,12 @@ describe('contact details keep their link with the visible address or number', (
     expect(scripted(`let { actionLabel, actionLink: officeLink } = $props(); const { actionLink } = hotline;`)).toEqual([]);
     expect(scripted(`let { actionLabel } = $props(); const actionLink = $derived(hotline);`)).toEqual([]);
     expect(scripted(`const x = 1;`)).toEqual([]);
+    // Comments and a type for the properties say nothing about which the script takes.
+    expect(
+      scripted(
+        `let { actionLabel, /* where it calls */ actionLink = null }: { actionLabel: string; so_text?: (n: string) => string } = $props();`
+      )
+    ).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     expect(
       scripted(
         `let { actionLabel = 'Call', actionLink = { type: 'tel', target: '' } } = $props(); function to(item) { const actionLink = item.link; return actionLink; }`
@@ -485,6 +493,8 @@ describe('contact details keep their link with the visible address or number', (
       `<SoLink link={actionLink} data-so-text={so_text?.('heading')}>{actionLabel}</SoLink>`,
       `{@const actionLabel = 'Call'}${marked}`,
       `{@const actionLink = { type: 'tel', target: '1' }}${marked}`,
+      `{@const { actionLink } = regionalOffice}${marked}`,
+      `{#await regionalLink then actionLink}${marked}{/await}`,
       `{#snippet button(actionLabel)}${marked}{/snippet}`,
       `{#each rows as actionLink}${marked}{/each}`,
       `{#each rows as actionLabel}<!-- {/each} -->${marked}{/each}`,

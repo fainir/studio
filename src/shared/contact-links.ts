@@ -121,6 +121,10 @@ export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan
         b--;
       } else break;
     }
+    // A bracketed note after the number's digits ("+1 555 0134 (24/7)") is words: a number's brackets come before
+    // its last digits.
+    const note = /\s*\([^()]*\)$/.exec(raw.slice(a, b));
+    if (note && digitCount(raw.slice(a, b - note[0].length)) >= 3) b -= note[0].length;
     const t = raw.slice(a, b);
     const end = start + b;
     if (

@@ -2708,7 +2708,9 @@ export function contactLinkDiagnostics(state: ProjectState, live: ProjectState =
     return p;
   };
   const given = (v: unknown, fallback: unknown) => (v === undefined || v === null ? fallback : v);
-  for (const { owner, tree, label } of websiteTrees(live)) {
+  // The website's trees and the project's own designs they place, whose sections a Site details change reaches too.
+  const trees = renderedTrees(live).filter((t) => t.owner.kind !== 'component' || live.components[t.owner.id]?.owner !== 'theme');
+  for (const { owner, tree, label } of trees) {
     for (const n of shownNodes(tree)) {
       if (n.kind !== 'instance') continue;
       const def = Object.hasOwn(live.components, n.definitionId) ? live.components[n.definitionId] : undefined;

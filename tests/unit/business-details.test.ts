@@ -235,6 +235,18 @@ describe('the site’s business details on its pages', () => {
       { prop: 'actionLabel' },
       { prop: 'items', itemId: row.id, field: 'value' }
     ]);
+    // A section inside one of the project's own designs is flagged there.
+    const wrapped = apply(s, {
+      type: 'component.createFromNode',
+      owner: { kind: 'page', id: contactPage(s).id },
+      nodeId: contactSection(s).id,
+      name: 'Contact block'
+    } as EditOperation);
+    const design = Object.values(wrapped.components).find((d) => d.name === 'Contact block')!;
+    expect(contactLinkDiagnostics(wrapped).filter((d) => d.owner?.kind === 'component')).toMatchObject([
+      { owner: { kind: 'component', id: design.id }, at: { prop: 'actionLabel' } },
+      { owner: { kind: 'component', id: design.id }, at: { prop: 'items', field: 'value' } }
+    ]);
     // Words put right clear it.
     s = apply(s, ...callAction(s, 'Call +27 21 555 0150', '+27215550150'));
     expect(contactLinkDiagnostics(s).map((d) => d.at)).toEqual([{ prop: 'items', itemId: row.id, field: 'value' }]);
