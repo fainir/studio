@@ -602,6 +602,23 @@ describe('two spellings of one accented address (#6120)', () => {
     expect(traceRedirect(s, '/caf%C3%A9/')?.landing).toBe('/au-port/');
     expect(traceRedirect(s, '/cafe%CC%81/')).toMatchObject({ hops: [], end: { kind: 'none', otherwise: COMPOSED } });
     expect(traceRedirect(s, APART)).toMatchObject({ hops: [], end: { kind: 'none' } });
+    expect(traceRedirect(s, APART)?.end).not.toHaveProperty('otherwise');
+    // One kept with its accent typed apart is found at that spelling alone.
+    const apart = run(site(), { type: 'redirect.add', from: APART_CAFE, pageId: 'pg_port00001' });
+    expect(traceRedirect(apart, '/cafe%CC%81/')?.landing).toBe('/au-port/');
+    expect(traceRedirect(apart, '/caf%C3%A9/')).toMatchObject({ hops: [], end: { kind: 'none', otherwise: APART_CAFE } });
+  });
+
+  it('keeps a page moved along out of an old address spelled with its accents apart', () => {
+    const s = run(
+      site(),
+      { type: 'page.create', pageId: 'pg_drafts001', title: 'Drafts', route: '/drafts/' },
+      { type: 'page.create', pageId: 'pg_guide0001', title: 'Guide', route: '/drafts/\u30ac\u30a4\u30c9/', parentId: 'pg_drafts001' },
+      { type: 'redirect.add', from: '/news/\u30ab\u3099\u30a4\u30c9/', to: '/contact/' }
+    );
+    expect(refusal(s, { type: 'page.update', pageId: 'pg_drafts001', route: '/news/' })).toMatch(
+      /would move “Guide” to \/news\/\u30ac\u30a4\u30c9\/, an old address kept working for visitors going to \/contact\//
+    );
   });
 
   it('is an error in Project health when a hand-edited project keeps both, and the website keeps the first', () => {

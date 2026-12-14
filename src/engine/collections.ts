@@ -151,15 +151,15 @@ const excepted = (o: RouteOwner, except: Except) =>
 
 /**
  * What holds each address of the site, built once for an operation that checks many (moving a collection, numbering
- * a slug), so the check is one lookup per address. Compared as case-insensitive file systems do.
+ * a slug), so the check is one lookup per address. Compared as disks that fold names do (addressKey).
  */
 function routeIndex(state: ProjectState): (route: string, except?: Except) => RouteOwner | undefined {
   const byRoute = new Map<string, RouteOwner[]>();
   for (const o of routeOwners(state)) {
-    const key = o.route.toLowerCase();
+    const key = addressKey(o.route);
     byRoute.set(key, [...(byRoute.get(key) ?? []), o]);
   }
-  return (route, except = {}) => byRoute.get(route.toLowerCase())?.find((o) => !excepted(o, except));
+  return (route, except = {}) => byRoute.get(addressKey(route))?.find((o) => !excepted(o, except));
 }
 
 /** What already holds `route`, apart from the claims `except` names. */
@@ -2382,7 +2382,7 @@ function keepOldAddress(state: ProjectState, c: Collection, entry: EntryDoc, fro
   if (route === undefined) fail(`${label}: entries of ${c.settings.name} have no pages, so no old address can send visitors to one.`);
   const err = from === '/' ? 'the Home page keeps its own address.' : oldEntryAddressProblem(from);
   if (err) fail(`${label}: ${from.slice(0, 80)} cannot be kept as its old address: ${err}`);
-  if (from.toLowerCase() === route!.toLowerCase()) fail(`${label}: ${from} is its own address, not an old one.`);
+  if (addressKey(from) === addressKey(route!)) fail(`${label}: ${from} is its own address, not an old one.`);
   refuseTaken(state, from, {}, 'old address');
   const archive = archiveRouteOwner(state, from);
   if (archive) fail(`${from} is kept for ${archive.label}. Choose another old address.`);

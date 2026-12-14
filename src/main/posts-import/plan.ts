@@ -65,7 +65,8 @@ import {
   slugify,
   validateRoute,
   validateSegment,
-  isFileAddress
+  isFileAddress,
+  addressKey
 } from '@shared/routes';
 import {
   cleanBlocks,
@@ -618,7 +619,8 @@ export interface ArchiveSeen {
   updatePending?: true;
 }
 
-const lower = (s: string) => s.toLowerCase();
+// Addresses as the engine compares them (addressKey), so the review predicts what saving allows (#6120).
+const lower = addressKey;
 
 /**
  * An old site's address the imported text still links to, with how many posts (and pages) link to it. `to` is where

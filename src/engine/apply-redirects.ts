@@ -312,8 +312,9 @@ export function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResu
   const ownedAlias =
     owner?.kind === 'collection' &&
     owner.collectionId === op.archiveOf &&
-    (!isArchiveAddressOf(state.collections[owner.collectionId], from) ||
-      (typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, from) !== null));
+    // Read at its key: an archive's address spelled with its accents apart is still that archive's.
+    (!isArchiveAddressOf(state.collections[owner.collectionId], addressKey(from)) ||
+      (typeof ownPrefix === 'string' && authorArchiveTail(ownPrefix, addressKey(from)) !== null));
   // One in the collection's archive folders where no archive page is, nor will be once a post is published (a renamed
   // or removed term's old address, #5734), may still lead to one of the collection's archive pages: the collection
   // keeps it, as it keeps a renamed term's own (see below).

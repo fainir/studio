@@ -718,10 +718,9 @@ describe('exporting a project with a draft', () => {
     const dir = temp('project');
     const start = createStarterState('business', 'Bookshop', false);
     const about = Object.values(start.pages).find((p) => p.title === 'About')!.id;
-    // "ガ" in one letter for the page, and in two for the old address: one folder to a disk that reads them alike.
-    const [page, apart] = ['/\u30ac/', '/\u30ab\u3099/'];
+    // "ガ" in two letters: an old address with no folder of its own (a page at "/ガ/" in one letter would refuse it, #6120).
+    const apart = '/\u30ab\u3099/';
     const state = applyOperations(start, [
-      { type: 'page.create', pageId: 'pg_moth00001', title: 'Moths', route: page },
       { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/', draft: true },
       { type: 'redirect.add', from: apart, pageId: 'pg_winter01' },
       { type: 'redirect.add', from: '/Agenda/', pageId: about }
