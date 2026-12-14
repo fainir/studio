@@ -9,7 +9,6 @@ import { diagnosticKey } from '@pipeline/validate';
 import { isSampleFinding } from '@pipeline/sample-content';
 import { hasStorefront } from '@engine/storefront-templates';
 import { runsOnNode } from '@shared/deploy-target';
-import { isDraftPage } from '@engine/published-state';
 import { STOREFRONT_PAGES } from '@shared/storefront/routes';
 import type { SiteDoc } from '@shared/types';
 
@@ -224,11 +223,15 @@ const draftsNote = (publishedOnly: boolean) =>
  * those without pages of their own included.
  */
 function projectDrafts(state: ProjectState): { pages: number; entries: SiteEntry[] } {
-  const pages = Object.values(state.pages).filter((p) => isDraftPage(state, p)).length;
+  // As isDraftPage (engine/published-state.ts) has it: the home page is never left out.
+  const pages = Object.values(state.pages).filter((p) => p.draft === true && p.id !== state.site.homePageId).length;
+  // A malformed collection holds nothing the export could leave out, as publishedState reads it.
   const entries = Object.values(state.collections ?? {}).flatMap((collection) =>
-    Object.values(collection.entries ?? {})
-      .filter((entry) => !entry || typeof entry !== 'object' || isDraftEntry(entry))
-      .map((entry): SiteEntry => ({ collection, entry, route: '' }))
+    collection?.settings && collection.entries && typeof collection.entries === 'object'
+      ? Object.values(collection.entries)
+          .filter((entry) => !entry || typeof entry !== 'object' || isDraftEntry(entry))
+          .map((entry): SiteEntry => ({ collection, entry, route: '' }))
+      : []
   );
   return { pages, entries };
 }
