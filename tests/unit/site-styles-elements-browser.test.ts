@@ -1,7 +1,8 @@
 /**
- * Site styles > Elements (#5386): the site's defaults for its headings, paragraphs, links and buttons, each choice one
- * edit and one undo step, keeping the element's other choices; a faint colour said beside its element; and Review
- * listing them, so Reset all takes them back. The real panel and store run in a real browser; what the panel sends is
+ * Site styles > Elements (#5386, #5943): the site's defaults for its headings, paragraphs, links and buttons, each drawn
+ * as the site draws it and said in words, the site's choices told from the theme's own, each choice one edit and one
+ * undo step, keeping the element's other choices; a reset for a whole element; two levels drawn alike said to; a faint
+ * colour said beside its element; and Review listing them, so Reset all takes them back. The real panel and store run in a real browser; what the panel sends is
  * applied by a real project session.
  */
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -141,8 +142,16 @@ describe.skipIf(!browserInstalled)('Site styles’ Elements (#5386)', { timeout:
     await page.evaluate(`window.replies.shift()({ ok: true, revision: ${revision}, results: [] })`);
     await show(state, revision);
   };
-  const field = (element: string, name: string) =>
-    page.getByRole('group', { name: element, exact: true }).getByRole('combobox', { name, exact: true });
+  const row = (element: string) => page.getByRole('group', { name: element, exact: true });
+  const field = (element: string, name: string) => row(element).getByRole('combobox', { name, exact: true });
+  /** What a row says its element is drawn in. */
+  const said = (element: string) => row(element).locator('.ss-el-meta').innerText();
+  /** Open an element's row at its fields, as a click on its head does. */
+  const open = async (element: string) => {
+    const toggle = row(element).locator('.ss-el-toggle');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('true');
+  };
   /** Choose, and take the one edit the panel sent for it. */
   const choose = async (select: ReturnType<typeof field>, value: string): Promise<Call> => {
     await page.evaluate('window.calls.length = 0');
@@ -160,22 +169,64 @@ describe.skipIf(!browserInstalled)('Site styles’ Elements (#5386)', { timeout:
         "[...document.querySelectorAll('#site-styles-panel-tok-elements [data-element]')].map((e) => e.dataset.element)"
       )
     ).toEqual(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a', 'button']);
+    // Closed, a row shows its element and no fields.
+    expect(await page.locator('#site-styles-panel-tok-elements select').count()).toBe(0);
     for (const [element, names] of [
       ['Heading 2', ['Text style', 'Color']],
       ['Paragraphs', ['Text style', 'Color']],
-      ['Links', ['Color', 'Underline', 'Focus ring']],
+      ['Links', ['Color', 'Underline on links standing alone', 'Focus ring']],
       ['Buttons', ['Focus ring']]
     ] as const) {
-      const boxes = page.getByRole('group', { name: element, exact: true }).getByRole('combobox');
+      await open(element);
+      const boxes = row(element).getByRole('combobox');
       expect(await boxes.count(), element).toBe(names.length);
       for (const name of names) expect(await field(element, name).inputValue(), `${element} ${name}`).toBe('');
+      // One open at a time.
+      expect(await page.locator('#site-styles-panel-tok-elements .ss-el-toggle[aria-expanded="true"]').count()).toBe(1);
     }
-    expect(await field('Heading 2', 'Text style').locator('option').first().textContent()).toBe('The theme’s own');
-    expect(await field('Links', 'Underline').locator('option').allTextContents()).toEqual([
-      'The theme’s own',
+    // Each says what the theme's own is.
+    await open('Heading 2');
+    expect(await field('Heading 2', 'Text style').locator('option').first().textContent()).toBe('Heading 2 (the theme’s own)');
+    expect(await field('Heading 2', 'Color').locator('option').first().textContent()).toBe('Primary text (the theme’s own)');
+    await open('Links');
+    expect(await field('Links', 'Underline on links standing alone').locator('option').allTextContents()).toEqual([
+      'Always (the theme’s own)',
       'Always',
-      'On hover and focus, outside text'
+      'On hover and focus'
     ]);
+    expect(await field('Links', 'Focus ring').locator('option').allTextContents()).toEqual(['2px (the theme’s own)', 'Stronger, 3px']);
+    // Untouched, each row says the theme's own in words, and has nothing to reset.
+    expect(await said('Heading 2')).toBe('Theme: Heading 2 in Primary text');
+    expect(await said('Links')).toBe('Theme: Brand, always underlined, 2px focus ring');
+    expect(await said('Buttons')).toBe('Theme: 2px focus ring');
+    expect(await page.locator('#site-styles-panel-tok-elements .reset-dot').count()).toBe(0);
+    // The toggle's name starts with the words it shows.
+    expect(await row('Paragraphs').locator('.ss-el-toggle').innerText()).toMatch(/^Text/);
+  });
+
+  it('says the site’s choices apart from the theme’s, resets a whole element in one step, and says two levels drawn alike', async () => {
+    const session = await ProjectSession.create(dir, createStarterState('business', 'Test Studio', false));
+    await show(session.state);
+    await open('Heading 2');
+    const [batch, opts] = await choose(field('Heading 2', 'Text style'), 'text.h3');
+    expect((await session.apply(batch, opts)).ok).toBe(true);
+    await answer(session.state, session.revision);
+    // Its choice said as it is, the theme's colour said as the theme's; Heading 3, untouched, now looks the same.
+    await expect.poll(() => said('Heading 2')).toBe('Heading 3 in the theme’s Primary text. Looks the same as H3');
+    await expect.poll(() => said('Heading 3')).toBe('Theme: Heading 3 in Primary text. Looks the same as H2');
+    expect(await row('Heading 2').locator('.ss-el-chosen').allTextContents()).toEqual(['Heading 3']);
+    // The row's reset takes every field of it back, as one edit.
+    await page.evaluate('window.calls.length = 0');
+    await row('Heading 2').getByRole('button', { name: "Set Heading 2 back to the theme's look", exact: true }).click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    const [reset, resetOpts] = await page.evaluate<Call>('window.calls[0]');
+    expect(reset.operations).toEqual([{ type: 'token.setElementDefault', tag: 'h2', patch: { textStyle: null, color: null } }]);
+    expect(resetOpts.label).toBe('Reset Heading 2 to the theme’s own');
+    expect((await session.apply(reset, resetOpts)).ok).toBe(true);
+    expect(session.state.tokens.elementDefaults ?? {}).toEqual({});
+    await answer(session.state, session.revision);
+    await expect.poll(() => said('Heading 2')).toBe('Theme: Heading 2 in Primary text');
+    await expect.poll(() => said('Heading 3')).toBe('Theme: Heading 3 in Primary text');
   });
 
   it('writes one undoable edit for each choice, keeping the element’s other choices', async () => {
@@ -204,6 +255,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Elements (#5386)', { timeout:
       ]
     ] as const;
     for (const [select, value, after, label] of steps) {
+      await open(label.endsWith('Links') ? 'Links' : 'Heading 2');
       const [batch, opts] = await choose(select(), value);
       expect(batch.operations).toHaveLength(1);
       expect(batch.operations[0].type).toBe('token.setElementDefault');
@@ -226,20 +278,26 @@ describe.skipIf(!browserInstalled)('Site styles’ Elements (#5386)', { timeout:
   it('says a colour too faint on the page beside its element, and lists the elements in Review for Reset all', async () => {
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test Studio', false));
     await show(session.state);
+    await open('Paragraphs');
     const [batch, opts] = await choose(field('Paragraphs', 'Color'), 'color.surface');
     expect((await session.apply(batch, opts)).ok).toBe(true);
     await answer(session.state, session.revision);
-    const warning = page.getByRole('group', { name: 'Paragraphs', exact: true }).locator('[data-element-contrast]');
+    const warning = row('Paragraphs').locator('[data-element-contrast]');
     await expect
       .poll(() => warning.innerText())
       .toMatch(
         /^Paragraph text [a-z ]+ has a contrast of [\d.]+:1, below the 4\.5:1 that keeps it readable, and is low in 3 more places\.$/
       );
+    // The colour field is described by the advice, and the advice arrives in a polite live region, so it is heard there.
+    const warningId = await warning.getAttribute('id');
+    expect(await field('Paragraphs', 'Color').getAttribute('aria-describedby')).toBe(warningId);
+    expect(await warning.locator('xpath=..').getAttribute('aria-live')).toBe('polite');
     // A readable one says nothing.
     const [fix, fixOpts] = await choose(field('Paragraphs', 'Color'), 'color.text');
     expect((await session.apply(fix, fixOpts)).ok).toBe(true);
     await answer(session.state, session.revision);
     await expect.poll(() => warning.count()).toBe(0);
+    expect(await field('Paragraphs', 'Color').getAttribute('aria-describedby')).toBeNull();
     // Review, in Basics, lists them beside the other changes.
     await page.locator('#site-styles-tab-tok-basics').click();
     const review = page.locator('#site-styles-panel-tok-basics');
@@ -256,6 +314,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Elements (#5386)', { timeout:
     // The destination a paragraph colour's contrast finding gives (lib/destinations.ts), opened as its button opens it.
     await page.evaluate("window.openDestination({ kind: 'colors', scheme: 'light', element: 'p' })");
     await expect.poll(() => page.locator('.ss-head [role="tab"][aria-selected="true"]').textContent()).toBe('Elements');
+    // The row it is about opens to show it.
+    await expect.poll(() => row('Paragraphs').locator('.ss-el-toggle').getAttribute('aria-expanded')).toBe('true');
     await expect
       .poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('data-element-field') ?? null"))
       .toBe('p:color');
