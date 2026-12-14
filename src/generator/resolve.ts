@@ -156,7 +156,10 @@ export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveCont
     case 'page': {
       const page = ctx.state.pages[link.target];
       if (!page) return null;
-      href = page.route + (link.anchor ? `#${link.anchor}` : '');
+      href =
+        page.route +
+        (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '') +
+        (link.anchor ? `#${link.anchor}` : '');
       break;
     }
     case 'url':

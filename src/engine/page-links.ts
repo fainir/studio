@@ -105,7 +105,7 @@ export function sectionLinkUses(state: ProjectState, pageId: string | null, anch
 }
 
 /** All a link to a section holds: a value with anything else in it is a component's own data that only looks like one. */
-const SECTION_LINK_KEYS = new Set(['type', 'target', 'anchor', 'newTab']);
+const SECTION_LINK_KEYS = new Set(['type', 'target', 'anchor', 'query', 'newTab']);
 export const sectionLinkShape = (v: object) => Object.keys(v).every((k) => SECTION_LINK_KEYS.has(k));
 
 /**

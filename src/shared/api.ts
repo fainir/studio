@@ -2704,7 +2704,7 @@ export interface ChatMessage {
      */
     unfinished?: Array<{ title: string; route?: string; existing?: string[] }>;
     /** Links still waiting for a page to take their route; a "continue" request connects them when it does. */
-    pendingLinks?: Array<{ route: string; pageId: string; nodeId: string; prop: string; itemId?: string; field?: string }>;
+    pendingLinks?: Array<{ route: string; pageId: string; nodeId: string; prop: string; itemId?: string; field?: string; query?: string }>;
     /** The turn was a read-only question: it read the site and could not change it. */
     ask?: boolean;
     /** Fields the AI located for the answer, each offered as "Open in inspector". */

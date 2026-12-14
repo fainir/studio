@@ -487,7 +487,8 @@ function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null 
   const anchor = l.anchor ? `#${l.anchor}` : '';
   switch (l.type) {
     case 'page':
-      return `${Object.hasOwn(pages, l.target) ? pages[l.target].route : l.target}${anchor}`;
+      // Its query (an import's, #6136) before its section, so a value read and sent back keeps both.
+      return `${Object.hasOwn(pages, l.target) ? pages[l.target].route : l.target}${l.query ?? ''}${anchor}`;
     case 'entry':
       return anchor ? null : `${ENTRY_LINK_PREFIX}${l.target}${l.query ?? ''}`;
     case 'collection':

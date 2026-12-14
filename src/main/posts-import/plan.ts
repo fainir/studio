@@ -1030,12 +1030,19 @@ function importedFrom(source: ParsedSource, p: SourcePost, address?: string): { 
 
 /**
  * The project's pages as the reader links to them, by ID. A WordPress page that filled Home (#2155) is there by the ID
- * the reader knows it by too, so a later export's link to it goes to Home.
+ * the reader knows it by too, so a later export's link to it goes to Home. For a WordPress export (`moved`, #6136), so
+ * is each address the site sends on to a page for good, after every page's own: the export's link to a page that moved
+ * here goes to it where it is now, as a link to a post the project has already does wherever that post is. A folder's
+ * own posts come before any page's address, so its reader never takes one.
  */
-export function readerPages(state: ProjectState): RichPages {
+export function readerPages(state: ProjectState, moved = false): RichPages {
   const out: RichPages = Object.fromEntries(Object.values(state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
   for (const p of Object.values(state.pages))
     if (p.importedFrom && !Object.hasOwn(out, p.importedFrom)) out[p.importedFrom] = { id: p.id, route: p.route };
+  if (moved)
+    for (const r of state.site.redirects ?? [])
+      if (r.pageId && !r.temporary && Object.hasOwn(state.pages, r.pageId) && !Object.hasOwn(out, `moved:${r.from}`))
+        out[`moved:${r.from}`] = { id: r.pageId, route: r.from };
   return out;
 }
 
@@ -1250,17 +1257,29 @@ function termLinksFor(
     })
   );
   if ([...all].every((k) => live.has(k))) return { posts, pages };
+  const settled = (l: LinkValue | undefined): LinkValue | undefined =>
+    l?.type !== 'collection' || !(l.term || l.authorId) || l.target !== plan.collection.id || !all.has(key(l)) || live.has(key(l))
+      ? undefined
+      : { type: 'collection', target: l.target, ...(l.newTab ? { newTab: true } : {}) };
   const settle = (b: RichBlock) =>
     mapRuns(b, (run) =>
       run.map((s) => {
-        const l = s.link;
-        if (l?.type !== 'collection' || !(l.term || l.authorId) || l.target !== plan.collection.id || !all.has(key(l)) || live.has(key(l)))
-          return s;
-        return { ...s, link: { type: 'collection', target: l.target, ...(l.newTab ? { newTab: true } : {}) } };
+        const to = settled(s.link);
+        return to ? { ...s, link: to } : s;
       })
     );
+  // A link field's archive goes to the index the same way (#6136).
+  const settleValues = (values: PlannedPost['values']) => {
+    if (!values) return values;
+    let out: Record<string, unknown> | undefined;
+    for (const [name, v] of Object.entries(values)) {
+      const to = v && typeof v === 'object' ? settled(v as LinkValue) : undefined;
+      if (to) (out ??= { ...values })[name] = to;
+    }
+    return out ?? values;
+  };
   return {
-    posts: posts.map((p) => ({ ...p, body: p.body.map(settle) })),
+    posts: posts.map((p) => ({ ...p, body: p.body.map(settle), ...(p.values ? { values: settleValues(p.values) } : {}) })),
     pages: pages.map((p) => ({ ...p, sections: p.sections.map((section) => section.map(settle)) }))
   };
 }
@@ -2017,14 +2036,32 @@ export function planPostImport(
     // A draft already here that updating publishes is told of its links too, for when it is; so is a page already here
     // linked to by its ID.
     if (!arrivesDraft.get(p.key) || updatePublishes.has(p.key)) {
-      notes.push(...draftPostNotes(texts[i].linked, texts[i].linkedEntries));
+      // Its link fields' posts and pages (#6136) as well as its text's.
+      const fieldLinks =
+        already.has(p.key) && p.unread
+          ? []
+          : chosenFields.flatMap((o) => (o.type === 'link' && p.customFields?.[o.key]?.link ? [p.customFields[o.key].link!] : []));
+      const keyed = (type: LinkValue['type'], prefix: string) =>
+        fieldLinks.flatMap((l) => (l.type === type && l.target.startsWith(prefix) ? [l.target.slice(prefix.length)] : []));
+      const linkedEntries = new Set([
+        ...texts[i].linkedEntries,
+        ...fieldLinks.flatMap((l) => (l.type === 'entry' && !l.target.startsWith(POST_LINK_PREFIX) ? [l.target] : []))
+      ]);
+      const projectPages = new Set([
+        ...texts[i].projectPages,
+        ...fieldLinks.flatMap((l) => (l.type === 'page' && Object.hasOwn(state.pages, l.target) ? [l.target] : []))
+      ]);
+      notes.push(...draftPostNotes(new Set([...texts[i].linked, ...keyed('entry', POST_LINK_PREFIX)]), linkedEntries));
       notes.push(
         ...draftPageNotes([
-          ...texts[i].linkedPages,
-          ...[...texts[i].projectPages].flatMap((id) => (keyOfPage.has(id) ? [keyOfPage.get(id)!] : []))
+          ...new Set([
+            ...texts[i].linkedPages,
+            ...keyed('page', PAGE_LINK_PREFIX),
+            ...[...projectPages].flatMap((id) => (keyOfPage.has(id) ? [keyOfPage.get(id)!] : []))
+          ])
         ])
       );
-      for (const id of texts[i].projectPages) {
+      for (const id of projectPages) {
         if (keyOfPage.has(id)) continue;
         const pg = state.pages[id];
         if (pg.draft && id !== state.site.homePageId)
@@ -2091,10 +2128,23 @@ export function planPostImport(
     for (const o of was && p.unread ? [] : chosenFields) {
       const f = p.customFields && Object.hasOwn(p.customFields, o.key) ? p.customFields[o.key] : undefined;
       if (!f) continue;
-      const v = customFieldValue(o, f);
+      let v = customFieldValue(o, f);
+      // A link to a post or page of the import goes to its entry or page (#6136); one to a page it doesn't bring keeps
+      // the old site's address, which the review lists with the others kept.
+      const linked = o.type === 'link' && f.link && v && typeof v === 'object' ? relinkField(v, entryIds, pageIds) : undefined;
+      if (linked === null) v = { type: 'url', target: f.value };
+      else if (linked) {
+        v = linked;
+        for (const n of f.linkNotes ?? []) notes.push(n.replace(/^The link /, `Its ${o.label} link `));
+      }
+      // An entry or page the import makes is not in the project yet: it is checked when the import is.
+      const made =
+        linked &&
+        ((linked.type === 'entry' && !findEntry(state, linked.target)) ||
+          (linked.type === 'page' && !Object.hasOwn(state.pages, linked.target)));
       let kept: unknown;
       try {
-        kept = v === undefined ? undefined : fieldValue(state, fieldSchemas.get(o.name)!, v, o.label);
+        kept = v === undefined ? undefined : made ? v : fieldValue(state, fieldSchemas.get(o.name)!, v, o.label);
       } catch {
         kept = undefined;
       }
@@ -2973,6 +3023,12 @@ export function planPostImport(
       return to ? { ...span, link: { ...to, ...(span.link!.newTab ? { newTab: true } : {}) } } : span;
     };
     for (const p of posts) p.body = p.body.map((b) => mapRuns(b, (spans) => spans.map(relinkArchive)));
+    // A link field's address of an archive goes to it too (#6136), so the review leaves none listed that a field keeps.
+    for (const p of posts)
+      for (const [name, v] of Object.entries(p.values ?? {})) {
+        const to = v && typeof v === 'object' && (v as LinkValue).type === 'url' ? archiveLink((v as LinkValue).target) : null;
+        if (to) p.values![name] = to;
+      }
     for (const p of pages) p.sections = p.sections.map((section) => section.map((b) => mapRuns(b, (spans) => spans.map(relinkArchive))));
     // Those go to the website's own pages now, so the review no longer lists them among the old site's.
     // A Page Builder section's link stays at its address (#2154), as a gallery's picture's does: a section's links can't
@@ -3295,9 +3351,9 @@ function plannedPageHere(
 }
 
 /**
- * The links to `site` the posts' and pages' text still has, by address, each counted once per post or page that
- * has it: most linked first. One to an old address the import keeps working for a post (`kept`, by the website's route
- * in lowercase, the folder it is published in, `mount`, taken off) says where it sends visitors.
+ * The links to `site` the posts' and pages' text and the posts' link fields still have, by address, each counted once
+ * per post or page that has it: most linked first. One to an old address the import keeps working for a post (`kept`,
+ * by the website's route in lowercase, the folder it is published in, `mount`, taken off) says where it sends visitors.
  */
 function linksToOldSite(
   posts: PlannedPost[],
@@ -3324,7 +3380,10 @@ function linksToOldSite(
       counts.set(u, n);
     }
   };
-  for (const p of posts) count(p.body, 'posts');
+  // A post's custom fields' links are counted as its text's are (#6136).
+  const fieldLinks = (p: PlannedPost): LinkValue[] =>
+    Object.values(p.values ?? {}).filter((v): v is LinkValue => !!v && typeof v === 'object' && (v as LinkValue).type === 'url');
+  for (const p of posts) count([...p.body, ...linkBlock(fieldLinks(p))], 'posts');
   // A page's sections' links are counted as its text's are (#2154).
   for (const p of pages)
     count(
@@ -4013,6 +4072,22 @@ function planBody(
       `${unlinked === 1 ? 'A picture in its text was a link, and is a picture alone now' : `${unlinked} pictures in its text were links, and are pictures alone now`}: a post’s pictures hold no links.`
     );
   return { blocks, cut };
+}
+
+/**
+ * A custom field's link to a post or page of the import (#6136) pointed at its entry or page, by the ID it is made with,
+ * or null for a page the import doesn't bring; any other link as it is.
+ */
+function relinkField(link: LinkValue, entryIds: Map<string, string>, pageIds: Map<string, string>): LinkValue | null {
+  if (link.type === 'entry' && link.target.startsWith(POST_LINK_PREFIX)) {
+    const target = entryIds.get(link.target.slice(POST_LINK_PREFIX.length));
+    return target ? { ...link, target } : null;
+  }
+  if (link.type === 'page' && link.target.startsWith(PAGE_LINK_PREFIX)) {
+    const target = pageIds.get(link.target.slice(PAGE_LINK_PREFIX.length));
+    return target ? { ...link, target } : null;
+  }
+  return link;
 }
 
 /** A span's link to a post of the import pointed at its entry, by the ID it is made with: one without keeps its words. */
@@ -5209,10 +5284,17 @@ export function planOperations(
         return id ? [{ ...b, assetId: id }] : [];
       })
     );
+  // A new post's link to another entry the import makes (#6136) is set once every entry it may go to exists.
+  const linksEntry = (v: unknown) => !!v && typeof v === 'object' && (v as LinkValue).type === 'entry';
+  const valuesOf = (p: PlannedPost, later: boolean) => {
+    const out = Object.fromEntries(Object.entries(p.values ?? {}).filter(([, v]) => linksEntry(v) === later));
+    return Object.keys(out).length ? out : undefined;
+  };
   for (const p of plan.posts) {
     if (p.existing) continue;
     const featured = p.featured ? assetIds.get(p.featured) : undefined;
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
+    const values = valuesOf(p, false);
     ops.push({
       type: 'entry.create',
       collectionId: c.id,
@@ -5227,7 +5309,7 @@ export function planOperations(
       ...(p.excerpt ? { excerpt: p.excerpt } : {}),
       ...(featured ? { featuredImage: featured, ...(p.featuredAlt ? { featuredImageAlt: p.featuredAlt } : {}) } : {}),
       terms: p.terms,
-      ...(p.values ? { values: p.values } : {}),
+      ...(values ? { values } : {}),
       ...(p.linksEntries ? {} : { body: body(p) }),
       ...seoFields(p.seo),
       ...(socialImage ? { socialImage } : {}),
@@ -5265,7 +5347,17 @@ export function planOperations(
         ...seoFields(p.seo, true),
         ...(socialImage ? { socialImage } : {})
       } as EditOperation);
-    } else if (p.linksEntries) ops.push({ type: 'entry.update', collectionId: c.id, entryId: p.entryId, body: body(p) } as EditOperation);
+    } else {
+      const values = valuesOf(p, true);
+      if (p.linksEntries || values)
+        ops.push({
+          type: 'entry.update',
+          collectionId: c.id,
+          entryId: p.entryId,
+          ...(p.linksEntries ? { body: body(p) } : {}),
+          ...(values ? { values } : {})
+        } as EditOperation);
+    }
   }
   // The pages' text once every entry it may link to exists, a new page's galleries between its text sections (#2230),
   // whose names count only them.

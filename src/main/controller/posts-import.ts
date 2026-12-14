@@ -1133,7 +1133,8 @@ export class PostsImport {
       }
       // The pages the reader links to and the project the plan is made against are the same revision of it.
       const revision = s.revision;
-      const pages = readerPages(s.state);
+      // A WordPress export's links to a page that moved here go to it where it is now (#6136).
+      const pages = readerPages(s.state, kind === 'wordpress');
       let source: ParsedSource;
       const read = perf.span('posts.read', { kind });
       try {

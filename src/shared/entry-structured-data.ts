@@ -328,10 +328,12 @@ function siteLinkUrl(site: EntrySite, link: Record<string, unknown>): string | n
   if (link.type === 'page') {
     const page = Object.hasOwn(site.pages, target) ? site.pages[target] : undefined;
     if (!page || typeof page.route !== 'string' || (page.draft === true && page.id !== site.site.homePageId)) return null;
-    if (typeof link.anchor !== 'string' || !link.anchor) return base + routeUrl(page.route);
+    // Its query goes with it, as an entry's does (#6136).
+    const at = base + routeUrl(page.route) + (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '');
+    if (typeof link.anchor !== 'string' || !link.anchor) return at;
     // A section's ID as an address spells it; one that can't be spelled (a hand edit) goes nowhere.
     try {
-      return `${base}${routeUrl(page.route)}#${encodeURIComponent(link.anchor)}`;
+      return `${at}#${encodeURIComponent(link.anchor)}`;
     } catch {
       return null;
     }

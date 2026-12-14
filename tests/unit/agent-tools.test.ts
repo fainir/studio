@@ -7557,6 +7557,106 @@ describe('a run limited to one page (#513)', () => {
       expect(memory.pendingLinks).toEqual([]);
     });
 
+    it('keeps the query a link to a page still to come was sent with, and one to Home (#6136)', async () => {
+      const state = createStarterState('business', 'Test', false);
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const memory = newMacroMemory();
+      const link = (target: string) => ({ type: 'page', target, query: '?ref=007140' });
+      const out = await runUpsert(
+        {
+          slug: 'listings',
+          sections: [
+            {
+              componentId: 'layout.split',
+              slots: {
+                primary: [
+                  {
+                    componentId: 'block.callout',
+                    props: { heading: 'Book a visit', actionLabel: 'Request a viewing', actionLink: link('/viewings/') }
+                  }
+                ],
+                secondary: [
+                  {
+                    componentId: 'block.callout',
+                    props: { heading: 'Welcome', actionLabel: 'Home', actionLink: link('/') }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        host,
+        'c1',
+        memory
+      );
+      expect(out.ok).toBe(true);
+      const listings = () => pageAt(now(), '/listings/')!;
+      const split = listings().rootIds[0];
+      const [viewing] = slotIds(listings(), split, 'primary');
+      const [home] = slotIds(listings(), split, 'secondary');
+      expect(block(listings(), home).props.actionLink).toEqual({ type: 'page', target: now().site.homePageId, query: '?ref=007140' });
+      expect(memory.pendingLinks).toEqual([
+        { route: '/viewings/', pageId: listings().id, nodeId: viewing, prop: 'actionLink', query: '?ref=007140' }
+      ]);
+      expect((await runUpsert({ slug: 'viewings', sections: [{ componentId: 'intro.page' }] }, host, 'c2', memory)).ok).toBe(true);
+      expect(block(listings(), viewing).props.actionLink).toEqual({
+        type: 'page',
+        target: pageAt(now(), '/viewings/')!.id,
+        query: '?ref=007140'
+      });
+      // One that is no query is refused when it is sent, never kept to fail the call that makes its page.
+      const refused = await runUpsert(
+        {
+          slug: 'more',
+          sections: [
+            {
+              componentId: 'layout.split',
+              slots: {
+                primary: [
+                  {
+                    componentId: 'block.callout',
+                    props: { heading: 'Tour', actionLabel: 'Book', actionLink: { type: 'page', target: '/tours/', query: 'ref=1' } }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        host,
+        'c3',
+        memory
+      );
+      expect(refused.ok).toBe(false);
+      // Nor one longer than a link keeps.
+      const long = await runUpsert(
+        {
+          slug: 'longer',
+          sections: [
+            {
+              componentId: 'layout.split',
+              slots: {
+                primary: [
+                  {
+                    componentId: 'block.callout',
+                    props: {
+                      heading: 'Tour',
+                      actionLabel: 'Book',
+                      actionLink: { type: 'page', target: '/tours/', query: `?${'a'.repeat(2000)}` }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        host,
+        'c4',
+        memory
+      );
+      expect(long.ok).toBe(false);
+      expect(memory.pendingLinks.some((p) => p.route === '/tours/')).toBe(false);
+    });
+
     it('updates a section’s blocks in place, sets a slot it sends and keeps the ones it leaves out', async () => {
       let state = createStarterState('business', 'Test', false);
       const { host, state: now } = hostFor(state, { kind: 'site' });

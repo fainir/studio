@@ -53,10 +53,10 @@ import {
   type SourceTerm,
   type SourceWidget
 } from './source';
-import { entryLink, importedPageLink, linkNotes, lostFrom, pageLink, postLink, reportNotes } from './notes';
+import { entryLink, importedPageLink, linkNotes, lostFrom, pageLink, postLink, reportNotes, type LinkNotes } from './notes';
 import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
-import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField } from './wordpress-fields';
+import { acfFieldOf, acfSettingsKept, customFieldsOf, keptFieldMeta, type AcfField, type SourceFields } from './wordpress-fields';
 import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
 import {
   authorSlug,
@@ -736,49 +736,16 @@ export async function wordpressSource(
     if (emit && posts.length >= POSTS_PER_BATCH) emit(posts.splice(0, posts.length));
   };
   /**
-   * An item's text as the project keeps it, with what reading it left out or changed, or why it could not be read. A
-   * page's text links to a post's entry as a post's does (#2278). A page's Page Builder or Elementor widgets fill
-   * sections of the site's design where they can (#2154, #2491); a post's go into its text. `builder` names the one that
-   * made its layout.
+   * How a link to `href` in an item whose address is `base` is kept: to a post or page of the import, an entry or page
+   * the project has, a file of the site's uploads, or else its address as it is. What it can't carry is named in
+   * `notes`; `lost` says what becomes of one whose address can't be kept at all. A link a custom field holds
+   * (`field`, #6136) keeps its query on a page, as a link field can.
    */
-  const readText = (
-    item: WordPressItem,
-    itemMeta: PostMeta,
-    asPage = false
-  ):
-    | {
-        body: RichText;
-        widgets?: SourceWidget[];
-        builder?: string;
-        galleryHeadings?: SourcePage['galleryHeadings'];
-        shortcodes: string[];
-        notes: string[];
-        /** Its layout hides on every screen size what its content's plain copy shows (#6166): its teaser is never read. */
-        hides?: true;
-      }
-    | { failed: string } => {
-    const report = emptyReport();
-    const footnotes = footnotesOf(itemMeta);
-    // A relative address is read from the item's own address, as a browser on the old site read it.
-    const ownLink = item.link;
-    let base = siteOrigin ? `${siteOrigin}/` : 'relative://site/';
-    try {
-      const own = new URL(ownLink, base);
-      if (own.origin === new URL(base).origin) base = own.href;
-    } catch {
-      // The site's root, then.
-    }
-    const links = linkNotes();
-    /** Links named above whose words alone are kept, which the report's count then leaves out. */
-    let namedLost = 0;
-    const link = (href: string, newTab: boolean, rel: string[] = [], picture = false): LinkValue | null => {
-      const lost = (href: string): null => {
-        if (!picture) namedLost++;
-        links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
-        return null;
-      };
+  const siteLink =
+    (base: string, links: LinkNotes, field: boolean, lost: (href: string, picture: boolean) => null) =>
+    (href: string, newTab: boolean, rel: string[] = [], picture = false): LinkValue | null => {
       const t = href.trim();
-      if (t.startsWith('#') && t.length > 1) return linkFromTarget(t, pages, newTab) ?? lost(t);
+      if (t.startsWith('#') && t.length > 1) return linkFromTarget(t, pages, newTab) ?? lost(t, picture);
       if (!t || /^(mailto|tel):/i.test(t) || t.startsWith('#')) return linkFromTarget(t, pages, newTab);
       let url: URL;
       try {
@@ -826,8 +793,8 @@ export async function wordpressSource(
               .filter((pair) => !new URLSearchParams(`&${pair}`).has(selector))
               .join('&')}`;
       const rest = query.length > 1 ? query : '';
-      // Its section waits for the page's to be known (#5967).
-      if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links, true);
+      // Its section waits for the page's to be known (#5967), a link field's having no text to wait for.
+      if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links, !field, field);
       if (found) return postLink(found.key, t, query, section, newTab, links);
       // A post the project has that the import's limits leave out (#3652), at its address as the export gives it.
       const left = p === null && !selected ? leftHere.get(sitePath(url.pathname).toLowerCase()) : undefined;
@@ -847,15 +814,79 @@ export async function wordpressSource(
       // A page an earlier import of this site brought, still in the project, by its ID: wherever it is now.
       const earlierPage = p !== null && siteKey && inSite(url) && atHome(url) ? importedPageId(siteKey, p) : undefined;
       if (earlierPage && Object.hasOwn(pages, earlierPage))
-        return pageLink(pages[earlierPage].route, t, rest, section, pages, newTab, links);
+        return pageLink(pages[earlierPage].route, t, rest, section, pages, newTab, links, field);
       // A page of the project at the same address, its section kept; never for an address WordPress read by its query.
-      const page = selected || route === null ? null : pageLink(route, t, url.search, section, pages, newTab, links);
+      const page = selected || route === null ? null : pageLink(route, t, url.search, section, pages, newTab, links, field);
       if (page) return page;
       // Somewhere else on the old site: kept at its full address, which the review lists with the others the posts keep
       // (see planPostImport), since the new site may replace the old one there.
-      if (url.protocol === 'relative:') return url.search || section ? lost(t) : null;
+      if (url.protocol === 'relative:') return url.search || section ? lost(t, picture) : null;
       return linkFromTarget(url.href, pages, newTab, rel);
     };
+  /**
+   * A post's custom fields (#3879), each web address on the old site among them read as a link in its text is (#6136):
+   * to the post or page it goes to there, wherever that is now, with what the link can't carry named. A file of the
+   * site's uploads, or anywhere else on the old site, keeps its address, which the review lists with the others kept.
+   */
+  const withFieldLinks = (fields: SourceFields | undefined): SourceFields | undefined => {
+    if (!fields || !siteOrigin) return fields;
+    const out: SourceFields = {};
+    for (const [key, f] of Object.entries(fields)) {
+      out[key] = f;
+      let url: URL;
+      try {
+        url = new URL(f.value);
+      } catch {
+        continue;
+      }
+      if (!/^https?:\/\/\S+$/i.test(f.value) || url.origin !== siteOrigin || isUploadsFile(url)) continue;
+      const notes = linkNotes();
+      const link = siteLink(`${siteOrigin}/`, notes, true, () => null)(f.value, false);
+      if (link && link.type !== 'url') out[key] = { ...f, link, ...(notes.list().length ? { linkNotes: notes.list() } : {}) };
+    }
+    return out;
+  };
+  /**
+   * An item's text as the project keeps it, with what reading it left out or changed, or why it could not be read. A
+   * page's text links to a post's entry as a post's does (#2278). A page's Page Builder or Elementor widgets fill
+   * sections of the site's design where they can (#2154, #2491); a post's go into its text. `builder` names the one that
+   * made its layout.
+   */
+  const readText = (
+    item: WordPressItem,
+    itemMeta: PostMeta,
+    asPage = false
+  ):
+    | {
+        body: RichText;
+        widgets?: SourceWidget[];
+        builder?: string;
+        galleryHeadings?: SourcePage['galleryHeadings'];
+        shortcodes: string[];
+        notes: string[];
+        /** Its layout hides on every screen size what its content's plain copy shows (#6166): its teaser is never read. */
+        hides?: true;
+      }
+    | { failed: string } => {
+    const report = emptyReport();
+    const footnotes = footnotesOf(itemMeta);
+    // A relative address is read from the item's own address, as a browser on the old site read it.
+    const ownLink = item.link;
+    let base = siteOrigin ? `${siteOrigin}/` : 'relative://site/';
+    try {
+      const own = new URL(ownLink, base);
+      if (own.origin === new URL(base).origin) base = own.href;
+    } catch {
+      // The site's root, then.
+    }
+    const links = linkNotes();
+    /** Links named above whose words alone are kept, which the report's count then leaves out. */
+    let namedLost = 0;
+    const link = siteLink(base, links, false, (href, picture) => {
+      if (!picture) namedLost++;
+      links.add(href, `${lostFrom(picture)}: its address could not be kept.`);
+      return null;
+    });
     const { content } = item;
     // Classic posts are stored without paragraphs; block-editor posts have them.
     const blocks = content.includes('<!-- wp:');
@@ -1121,7 +1152,7 @@ export async function wordpressSource(
     const shared = sharing(wordpressSocialImages(meta));
     const read = readText(item, meta);
     // Its own custom fields (#3879), which the author may choose to bring.
-    const customFields = customFieldsOf(meta, acf);
+    const customFields = withFieldLinks(customFieldsOf(meta, acf));
     if (customFields && Object.values(customFields).some((f) => f.acf)) acfValues = true;
     const custom = customFields ? { customFields } : {};
     // An event's status, schedule, cost and venue (#6155), which its page showed beside its text.

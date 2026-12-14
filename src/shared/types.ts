@@ -192,8 +192,9 @@ export interface LinkValue {
   /** Optional in-page anchor for page links. */
   anchor?: string;
   /**
-   * What follows an entry's address, from its "?" on ("?mode=briefing"): kept on `entry` links only, as the address
-   * spells it (see linkQuery), and left out when there is none.
+   * What follows an entry's or a page's address, from its "?" on ("?mode=briefing"): kept on `entry` and `page` links
+   * only, as the address spells it (see linkQuery), and left out when there is none. Rich text keeps one on an entry's
+   * link alone; a link field keeps a page's too (#6136).
    */
   query?: string;
   /**

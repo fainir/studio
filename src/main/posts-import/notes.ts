@@ -139,6 +139,23 @@ export function entryLink(target: string, href: string, query: string, section: 
 }
 
 /**
+ * The query a link to a page keeps: none in text, where only a link to an imported post keeps one; in a link field
+ * (`field`, #6136), the query as an entry link keeps it, within the most one holds. What it can't keep is named.
+ */
+function pageQuery(href: string, query: string, field: boolean, notes: LinkNotes): { query?: string } {
+  if (!query) return {};
+  const kept = field ? linkQuery(query) : '';
+  if (kept && kept.length <= MAX_LINK_QUERY) return { query: kept };
+  notes.add(
+    href,
+    field
+      ? 'goes to its page without its query, which is too long to keep.'
+      : `goes to its page without “${shownHref(query)}”: only a link to an imported post keeps a query.`
+  );
+  return {};
+}
+
+/**
  * A link to a section of a page the import brings (#5967), as its text was read: its section is kept as its `anchor`
  * until the import knows the sections that page is given, `href` being the address the text wrote. settledSection
  * makes it a link like any other.
@@ -150,34 +167,6 @@ const SECTION_ID_RE = /^[A-Za-z][\w-]*$/;
 
 /** What a link to an imported page that names a section it has no section for is told. */
 const atTop = (section: string) => `opens its page at the top: an imported page has no section “${shownHref(section)}” to go to.`;
-
-/**
- * A link to the imported page `page` (#1847): a page's link keeps no query. Its sections are not known until the page
- * is planned: with `later`, one named by an ID is kept for then (see SectionLink), and otherwise the link opens the
- * page at the top. What it can't carry is named.
- */
-export function importedPageLink(
-  page: string,
-  href: string,
-  query: string,
-  section: string,
-  newTab: boolean,
-  notes: LinkNotes,
-  later = false
-): LinkValue {
-  if (query) notes.add(href, `goes to its page without “${shownHref(query)}”: only a link to an imported post keeps a query.`);
-  const link: LinkValue = { type: 'page', target: `${PAGE_LINK_PREFIX}${page}`, ...(newTab ? { newTab: true } : {}) };
-  // As a browser reads it: `#%70laces` goes to `places`.
-  let id = section.slice(1);
-  try {
-    id = decodeURIComponent(id);
-  } catch {
-    // Read as written.
-  }
-  if (later && SECTION_ID_RE.test(id)) return { ...link, anchor: id, href } as SectionLink;
-  if (section) notes.add(href, atTop(section));
-  return link;
-}
 
 /**
  * A link as it is stored, once the sections of the pages the import brings are known (#5967): one to an imported page's
@@ -193,8 +182,37 @@ export function settledSection(link: LinkValue, sections: ReadonlySet<string> | 
 }
 
 /**
- * A link to the project's page at `path`, or null when none has that address. It keeps a section ID; a query, or a
- * section that is no ID, is named.
+ * A link to the imported page `page` (#1847): only a link field's keeps a query (see pageQuery). Its sections are not
+ * known until the page is planned: with `later`, one named by an ID is kept for then (see SectionLink), and otherwise
+ * the link opens the page at the top. What it can't carry is named.
+ */
+export function importedPageLink(
+  page: string,
+  href: string,
+  query: string,
+  section: string,
+  newTab: boolean,
+  notes: LinkNotes,
+  later = false,
+  field = false
+): LinkValue {
+  const kept = pageQuery(href, query, field, notes);
+  const link: LinkValue = { type: 'page', target: `${PAGE_LINK_PREFIX}${page}`, ...kept, ...(newTab ? { newTab: true } : {}) };
+  // As a browser reads it: `#%70laces` goes to `places`.
+  let id = section.slice(1);
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    // Read as written.
+  }
+  if (later && SECTION_ID_RE.test(id)) return { ...link, anchor: id, href } as SectionLink;
+  if (section) notes.add(href, atTop(section));
+  return link;
+}
+
+/**
+ * A link to the project's page at `path`, or null when none has that address. It keeps a section ID, and a link
+ * field's its query (see pageQuery); what it can't carry is named.
  */
 export function pageLink(
   path: string,
@@ -203,12 +221,13 @@ export function pageLink(
   section: string,
   pages: RichPages,
   newTab: boolean,
-  notes: LinkNotes
+  notes: LinkNotes,
+  field = false
 ): LinkValue | null {
   const whole = linkFromTarget(`${path}${section}`, pages, newTab);
   const page = whole ?? (section ? linkFromTarget(path, pages, newTab) : null);
   if (!page) return null;
-  if (query) notes.add(href, `goes to its page without “${shownHref(query)}”: only a link to an imported post keeps a query.`);
+  const kept = pageQuery(href, query, field && page.type === 'page', notes);
   if (section && !whole) notes.add(href, `opens its page at the top: “${shownHref(section)}” is not a section ID.`);
-  return page;
+  return { ...page, ...kept };
 }

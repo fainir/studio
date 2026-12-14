@@ -25,6 +25,7 @@ import { slotChildren } from '@shared/types';
 import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
+import { linkQuery, MAX_LINK_QUERY } from '@shared/richtext';
 import { archivePages } from '@shared/archives';
 import { newId } from '@shared/ids';
 import { isLanguageCode, pageLanguage, translationPeers } from '@shared/languages';
@@ -188,6 +189,8 @@ export interface PendingLink {
   prop: string;
   itemId?: string;
   field?: string;
+  /** The query the link was sent with, which it keeps once its page exists (#6136). */
+  query?: string;
 }
 
 /** What the macro tools remember during one run. */
@@ -466,7 +469,7 @@ const pageAtRoute = (state: ProjectState, route: string): PageDoc | undefined =>
  * An internal link written as a route. Returns the link to store, and the route when its page does not
  * exist yet. Anything that is not a route is left for the value normalizer.
  */
-function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pendingRoute?: string } {
+function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pendingRoute?: string; query?: string } {
   const raw =
     typeof v === 'string'
       ? v
@@ -474,7 +477,10 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
         ? String((v as LinkValue).target ?? '')
         : null;
   if (raw === null || !raw || Object.hasOwn(state.pages, raw) || raw === '/') {
-    if (raw === '/') return { value: { type: 'page', target: state.site.homePageId } };
+    if (raw === '/') {
+      const query = v && typeof v === 'object' ? (v as LinkValue).query : undefined;
+      return { value: { type: 'page', target: state.site.homePageId, ...(query ? { query } : {}) } };
+    }
     return { value: v };
   }
   if (!ROUTE_LIKE.test(raw)) return { value: v };
@@ -482,8 +488,10 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
   if (validateRoute(route)) return { value: v };
   const page = pageAtRoute(state, route);
   if (page) {
-    const { anchor, newTab } = (v && typeof v === 'object' ? v : {}) as Partial<LinkValue>;
-    return { value: { type: 'page', target: page.id, ...(anchor ? { anchor } : {}), ...(newTab ? { newTab } : {}) } };
+    const { anchor, query, newTab } = (v && typeof v === 'object' ? v : {}) as Partial<LinkValue>;
+    return {
+      value: { type: 'page', target: page.id, ...(anchor ? { anchor } : {}), ...(query ? { query } : {}), ...(newTab ? { newTab } : {}) }
+    };
   }
   // A collection's index (the blog at /blog/), or one of its terms' archive (#3140), is no page still to come: the link
   // goes to it. Neither has sections, so one sent with an anchor is left for the value normalizer to refuse.
@@ -500,7 +508,17 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
         ...(newTab ? { newTab } : {})
       }
     };
-  return { value: { type: 'none', target: '' }, pendingRoute: route };
+  // A page still to come keeps the query it was sent with (#6136) for when it is made: one that is no query is left for
+  // the value normalizer to refuse now, never to fail the call that makes the page.
+  const sent: unknown = v && typeof v === 'object' ? (v as LinkValue).query : undefined;
+  const query = typeof sent === 'string' ? linkQuery(sent) : '';
+  if (
+    sent !== undefined &&
+    sent !== '' &&
+    (typeof sent !== 'string' || !sent.startsWith('?') || sent.includes('#') || query.length > MAX_LINK_QUERY)
+  )
+    return { value: v };
+  return { value: { type: 'none', target: '' }, pendingRoute: route, ...(query ? { query } : {}) };
 }
 
 /** A required link can never wait for its page: an empty link is no value for it. */
@@ -512,6 +530,7 @@ export interface DeferredLink {
   prop: string;
   itemIndex?: number;
   field?: string;
+  query?: string;
 }
 
 const same = (a: unknown, b: unknown) => a !== undefined && b !== undefined && JSON.stringify(a) === JSON.stringify(b);
@@ -589,7 +608,7 @@ export function checkProps(
         issues.push({ field: `${path}.${k}`, message: waitingRequired(schema, r.pendingRoute) });
         continue;
       }
-      if (r.pendingRoute) deferred.push({ route: r.pendingRoute, prop: k });
+      if (r.pendingRoute) deferred.push({ route: r.pendingRoute, prop: k, ...(r.query ? { query: r.query } : {}) });
       out[k] = r.value;
       checkValue(() => normalizeScalar(schema, r.value, state, schema.label, storedProp(k)), `${path}.${k}`, issues);
       continue;
@@ -606,7 +625,7 @@ export function checkProps(
           waiting = true;
           continue;
         }
-        if (r.pendingRoute) deferred.push({ route: r.pendingRoute, prop: k, field: f });
+        if (r.pendingRoute) deferred.push({ route: r.pendingRoute, prop: k, field: f, ...(r.query ? { query: r.query } : {}) });
         copy[f] = r.value;
       }
       out[k] = copy;
@@ -636,7 +655,8 @@ export function checkProps(
           if (r.pendingRoute && fs.required) {
             issues.push({ field: `${path}.${k}[${i}].${f}`, message: waitingRequired(fs, r.pendingRoute) });
             waiting.add(`${i}|${f}`);
-          } else if (r.pendingRoute) deferred.push({ route: r.pendingRoute, prop: k, itemIndex: i, field: f });
+          } else if (r.pendingRoute)
+            deferred.push({ route: r.pendingRoute, prop: k, itemIndex: i, field: f, ...(r.query ? { query: r.query } : {}) });
           copy[f] = r.value;
         }
         return copy;
@@ -789,7 +809,7 @@ function pendingLinkOps(
       nodeId: p.nodeId,
       prop: p.prop,
       ...(p.itemId ? { itemId: p.itemId, field: p.field } : p.field !== undefined ? { field: p.field } : {}),
-      value: { type: 'page', target: pageId }
+      value: { type: 'page', target: pageId, ...(p.query ? { query: p.query } : {}) }
     });
   }
   return { ops, filled };
@@ -1951,13 +1971,29 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   for (const { nodeId, deferred } of placements) {
     for (const d of deferred) {
       if (d.itemIndex === undefined) {
-        memory.pendingLinks.push({ route: d.route, pageId, nodeId, prop: d.prop, ...(d.field !== undefined ? { field: d.field } : {}) });
+        memory.pendingLinks.push({
+          route: d.route,
+          pageId,
+          nodeId,
+          prop: d.prop,
+          ...(d.field !== undefined ? { field: d.field } : {}),
+          ...(d.query ? { query: d.query } : {})
+        });
         continue;
       }
       // An item's ID as the saved page has it: a new item's is made as it is written.
       const list = (saved?.nodes[nodeId] as InstanceNode | undefined)?.props[d.prop] as ListItem[] | undefined;
       const itemId = list?.[d.itemIndex]?.id;
-      if (itemId) memory.pendingLinks.push({ route: d.route, pageId, nodeId, prop: d.prop, itemId, field: d.field });
+      if (itemId)
+        memory.pendingLinks.push({
+          route: d.route,
+          pageId,
+          nodeId,
+          prop: d.prop,
+          itemId,
+          field: d.field,
+          ...(d.query ? { query: d.query } : {})
+        });
     }
   }
   memory.drafts.delete(route);
