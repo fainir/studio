@@ -9,6 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@pipeline/apply';
 import { findTheme } from '@catalogue/index';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { CLIP } from './webm-clip';
@@ -45,7 +46,7 @@ const ENTRY = [
   'let root;',
   'let url;',
   "const runtime = () => (url ? { state: 'ready', url } : { state: 'starting' });",
-  "const snapshot = (state, missing) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: missing, conflicts: [], localState: {}, recentExports: [], runtime: runtime() });",
+  "const snapshot = (state, missing) => ({ workspaceKey: 'w', dir: '/project', state, revision, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: window.usage ?? {}, missingAssets: missing, conflicts: [], localState: {}, recentExports: [], runtime: runtime() });",
   'const draw = (hidden, dialog) => flushSync(() => root.render(h(Fragment, null, h(Hideable, { hidden }, h(AssetsPanel, { narrow: false })), dialog ? h(Modal, { title: "A dialog", onClose: () => {} }, "Words") : null)));',
   'window.so = {',
   '  mount: (state, missing, devUrl) => {',
@@ -356,6 +357,32 @@ describe.skipIf(!browserInstalled)('videos in Assets (#4642)', { timeout: 30_000
       await so(page, 'receive', library(video('kiln', 'Kiln', 'static/assets/broken.webm')));
       await expect.poll(() => asked).toContain('/assets/broken.webm');
       await expect.poll(() => facts(page, 'kiln').textContent()).not.toContain('×');
+    } finally {
+      await close();
+    }
+  });
+
+  it('tells a download link from a player before a video is replaced (#5986)', async () => {
+    const state = library(video('kiln', 'Kiln'), video('tour', 'Tour'));
+    const home = state.pages[state.site.homePageId];
+    const add = (componentId: string, props: Record<string, unknown>) =>
+      ({ type: 'node.insert', owner: { kind: 'page' as const, id: home.id }, componentId, props }) as const;
+    const used = applyOperations(state, [add('block.video', { title: 'Tour', url: { assetId: 'kiln' } })]).state;
+    const linked = applyOperations(used, [add('content.text', { body: '[Download the clip](document:kiln)' })]).state;
+    const { page, close } = await open(library(video('kiln', 'Kiln'), video('tour', 'Tour')));
+    try {
+      // oxlint-disable-next-line eslint/no-eval -- the page runs this text as written
+      await page.evaluate(() => (0, eval)('window.usage = { kiln: 2 }'));
+      await so(page, 'receive', linked);
+      const kiln = row(page, 'kiln');
+      await expect.poll(() => kiln.locator('.doc-state').textContent()).toBe('Used in 1 player and 1 download link');
+      await kiln.locator('.doc-toggle').click();
+      const text = () => kiln.locator('.doc-body').innerText();
+      await expect.poll(text).toContain('1 player and 1 download link use the new file.');
+      expect(await text()).toContain('Use another video in 1 player and 1 download link');
+      expect(await text()).toContain('This changes what plays and what downloads.');
+      expect(await kiln.locator('.doc-places .times').allTextContents()).toEqual(expect.arrayContaining(['Player', 'Download link']));
+      if (process.env.ASSET_SHOT) await page.locator('.side-panel').screenshot({ path: process.env.ASSET_SHOT });
     } finally {
       await close();
     }
