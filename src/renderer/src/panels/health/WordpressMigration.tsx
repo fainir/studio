@@ -263,7 +263,8 @@ function detail(r: ParityRow): ReactNode {
     case 'feed-entries':
       return (
         <>
-          Its redirect leads to {there}, the RSS feed, which has nothing to list yet. Publish a post in a collection that is in the feed and has no password.
+          Its redirect leads to {there}, the RSS feed, which has nothing to list yet. Publish a post in a collection that is in the feed and
+          has no password.
         </>
       );
     case 'case':

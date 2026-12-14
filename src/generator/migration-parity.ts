@@ -28,7 +28,8 @@ export type ParityOutcome = (typeof PARITY_OUTCOMES)[number];
  * the website's own differs from it in capital letters, which many hosts tell apart (`case`), or nothing is there
  * (`none`).
  */
-export type UnmappedReason = 'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'feed-url' | 'feed-entries' | 'loop' | 'invalid' | 'case' | 'none';
+export type UnmappedReason =
+  'outside' | 'query' | 'draft' | 'scheduled' | 'missing' | 'pending' | 'feed-url' | 'feed-entries' | 'loop' | 'invalid' | 'case' | 'none';
 
 /** One of the old site's addresses, and how it fares. */
 export interface ParityRow {

@@ -204,7 +204,11 @@ describe('migrationParity', () => {
   });
 
   it('names the gap that keeps the feed away from a redirect to it (#6098)', () => {
-    const feed = run(site(), { type: 'redirect.add', from: '/feed/', to: '/rss.xml' }, { type: 'collection.create', collectionId: 'posts' });
+    const feed = run(
+      site(),
+      { type: 'redirect.add', from: '/feed/', to: '/rss.xml' },
+      { type: 'collection.create', collectionId: 'posts' }
+    );
     const posted = run(feed, { type: 'entry.create', collectionId: 'posts', entryId: 'en_levain', title: 'Levain', draft: false });
     // A published post is there already: only the address is missing.
     expect(fares(posted, '/feed/')).toEqual({ outcome: 'unmapped', reason: 'feed-url', to: '/rss.xml' });
