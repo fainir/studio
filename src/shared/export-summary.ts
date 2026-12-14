@@ -205,6 +205,27 @@ function listTitles(pages: PageDoc[], all: PageDoc[]): string {
   return joinAnd(pages.map((p) => (all.some((o) => o.id !== p.id && key(o) === key(p)) ? `${p.title} (${p.route})` : p.title)));
 }
 
+/**
+ * Where the drafts the website leaves out go (#5830): they stay in the author's own project, and the editable project
+ * carries them too unless its Published content only switch (`publishedOnly`) leaves them out of it as well.
+ */
+const draftsNote = (publishedOnly: boolean) =>
+  publishedOnly ? 'Drafts stay in your project; the editable project leaves them out too.' : 'Drafts stay in your project and go in the editable project.';
+
+/**
+ * What the editable project with published content only leaves out of the project (#5830), counted so a sender can
+ * check it without unpacking the copy: "This copy leaves out 2 draft pages, 19 draft entries from Posts and 3 draft
+ * entries from Projects. Your project keeps them." Empty when there are no drafts.
+ */
+export function publishedOnlyDraftsText(plan: { drafts: readonly PageDoc[]; draftEntries: SiteEntry[] }): string {
+  const n = plan.drafts.length;
+  const pagesPart = n ? `${n} draft ${n === 1 ? 'page' : 'pages'}` : '';
+  const entriesPart = entryCounts(plan.draftEntries, 'draft entry');
+  if (!pagesPart && !entriesPart) return '';
+  const both = pagesPart && entriesPart ? `${pagesPart}${/ and /.test(entriesPart) ? ',' : ' and'} ${entriesPart}` : pagesPart || entriesPart;
+  return `This copy leaves out ${both}. Your project keeps ${n + plan.draftEntries.length === 1 ? 'it' : 'them'}.`;
+}
+
 /** A line of the summary: its lead is set in bold, and what follows (a space first, when there is any) is not. */
 export interface SummaryLine {
   lead: string;
@@ -229,7 +250,8 @@ export interface PagesSummaryText {
 export function pagesSummaryText(
   plan: { published: PageDoc[]; drafts: PageDoc[]; publishedEntries: SiteEntry[]; draftEntries: SiteEntry[] },
   store: StorePages | null = null,
-  indexes: readonly EmptyIndex[] = []
+  indexes: readonly EmptyIndex[] = [],
+  publishedOnly = false
 ): PagesSummaryText {
   const { published, drafts, publishedEntries, draftEntries } = plan;
   const all = [...published, ...drafts];
@@ -248,7 +270,7 @@ export function pagesSummaryText(
       published: line,
       drafts: {
         lead: `${drafts.length === 1 ? '1 draft is' : `${drafts.length} drafts are`} left out${long ? '.' : ':'}`,
-        rest: `${long ? '' : ` ${listTitles(drafts, all)}.`}${alsoLeftOut && ` ${alsoLeftOut}`} Drafts stay in the editable project; hiding a page from search engines doesn’t leave it out.`
+        rest: `${long ? '' : ` ${listTitles(drafts, all)}.`}${alsoLeftOut && ` ${alsoLeftOut}`} ${draftsNote(publishedOnly)} Hiding a page from search engines doesn’t leave it out.`
       }
     };
   }
@@ -257,7 +279,7 @@ export function pagesSummaryText(
     long,
     published: line,
     drafts:
-      draftEntries.length > 0 ? { lead: draftEntriesSentence(draftEntries, false), rest: ' Drafts stay in the editable project.' } : null
+      draftEntries.length > 0 ? { lead: draftEntriesSentence(draftEntries, false), rest: ` ${draftsNote(publishedOnly)}` } : null
   };
 }
 

@@ -33,6 +33,7 @@ import {
   pagesSummaryText,
   publishChecksText,
   publishedEntriesSentence,
+  publishedOnlyDraftsText,
   sampleContactsLine,
   sampleItemsText,
   siteOwnRoutes,
@@ -62,7 +63,7 @@ const blog = () =>
 const entriesOf = (s: ProjectState, drafts: boolean): SiteEntry[] => siteEntries(s).filter((e) => (e.entry.draft !== false) === drafts);
 const page = (title: string, route = `/${title.toLowerCase()}/`) => ({ id: `pg_${title}${route}`, title, route }) as PageDoc;
 const pages = (...titles: string[]) => titles.map((t) => page(t));
-const NOTE = 'Drafts stay in the editable project; hiding a page from search engines doesn’t leave it out.';
+const NOTE = 'Drafts stay in your project and go in the editable project. Hiding a page from search engines doesn’t leave it out.';
 
 describe('entries in the export summary', () => {
   it('says nothing about entries when the site has none', () => {
@@ -197,7 +198,7 @@ describe('the words of the summary', () => {
     ).toEqual({
       long: true,
       published: { lead: 'The website publishes 7 pages.', rest: ' It also publishes 2 entries from Posts.' },
-      drafts: { lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' }
+      drafts: { lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in your project and go in the editable project.' }
     });
   });
 
@@ -233,7 +234,51 @@ describe('the words of the summary', () => {
     // Only entries are left out: the note about hiding a page from search engines has nothing to say.
     expect(
       pagesSummaryText({ published: pages('Home'), drafts: [], publishedEntries: [], draftEntries: entriesOf(s, true) }).drafts
-    ).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' });
+    ).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in your project and go in the editable project.' });
+  });
+});
+
+describe('where the drafts go, with and without Published content only (#5830)', () => {
+  const twoCollections = () =>
+    site(
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'collection.create', collectionId: 'projects' },
+      entry('posts', 'en_aaaa1', false),
+      entry('posts', 'en_aaaa2', true),
+      entry('posts', 'en_aaaa3', true),
+      entry('projects', 'en_bbbb1', true)
+    );
+
+  it('tells the working project apart from the editable project on the website card', () => {
+    const s = blog();
+    const plan = { published: pages('Home'), drafts: pages('Winter'), publishedEntries: entriesOf(s, false), draftEntries: entriesOf(s, true) };
+    expect(pagesSummaryText(plan).drafts?.rest).toBe(` Winter. 1 draft entry from Posts is also left out. ${NOTE}`);
+    // With Published content only on, the editable project is not said to keep what it leaves out.
+    expect(pagesSummaryText(plan, null, [], true).drafts?.rest).toBe(
+      ' Winter. 1 draft entry from Posts is also left out. Drafts stay in your project; the editable project leaves them out too. Hiding a page from search engines doesn’t leave it out.'
+    );
+    const entriesOnly = { ...plan, drafts: [] };
+    expect(pagesSummaryText(entriesOnly, null, [], true).drafts).toEqual({
+      lead: '1 draft entry from Posts is left out.',
+      rest: ' Drafts stay in your project; the editable project leaves them out too.'
+    });
+    for (const on of [false, true]) expect(pagesSummaryText(entriesOnly, null, [], on).drafts?.rest).not.toMatch(/stay in the editable project/);
+  });
+
+  it('counts what the editable project leaves out, by collection', () => {
+    const s = twoCollections();
+    const draftEntries = entriesOf(s, true);
+    expect(publishedOnlyDraftsText({ drafts: [], draftEntries })).toBe(
+      'This copy leaves out 2 draft entries from Posts and 1 draft entry from Projects. Your project keeps them.'
+    );
+    expect(publishedOnlyDraftsText({ drafts: pages('Winter', 'Spring'), draftEntries })).toBe(
+      'This copy leaves out 2 draft pages, 2 draft entries from Posts and 1 draft entry from Projects. Your project keeps them.'
+    );
+    expect(publishedOnlyDraftsText({ drafts: pages('Winter'), draftEntries: draftEntries.slice(0, 1) })).toBe(
+      'This copy leaves out 1 draft page and 1 draft entry from Posts. Your project keeps them.'
+    );
+    expect(publishedOnlyDraftsText({ drafts: pages('Winter'), draftEntries: [] })).toBe('This copy leaves out 1 draft page. Your project keeps it.');
+    expect(publishedOnlyDraftsText({ drafts: [], draftEntries: [] })).toBe('');
   });
 });
 
@@ -478,7 +523,7 @@ describe('a collection’s index published with nothing on it (#4213)', () => {
     const { text, result, pages: n } = summary(s);
     expect(text.published.rest).toMatch(/\. It also publishes an empty index for Posts at \/blog\/\.$/);
     // The draft is still said to stay behind, after it.
-    expect(text.drafts).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' });
+    expect(text.drafts).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in your project and go in the editable project.' });
     expect(result).toBe(`${n} pages and an empty index for Posts at /blog/`);
   });
 

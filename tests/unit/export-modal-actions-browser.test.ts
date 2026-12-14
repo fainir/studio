@@ -1068,7 +1068,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       'The website publishes 3 pages: Home, About and Contact. It also publishes an empty index for Posts at /blog/.'
     );
     expect(await page.getByTestId('export-drafts').innerText()).toBe(
-      '1 draft entry from Posts is left out. Drafts stay in the editable project.'
+      '1 draft entry from Posts is left out. Drafts stay in your project and go in the editable project.'
     );
     // Published, the entry is what the index lists.
     await page.evaluate(
@@ -1121,6 +1121,17 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await card.getByTestId('export-source-photo-privacy').innerText()).toBe(
       'Removes where photos, videos and recordings were made, and the camera and device details.'
     );
+    // The two cards agree on where the drafts go (#5830): the website card no longer says the editable project keeps
+    // them, and the editable card counts what it leaves out.
+    expect(await card.getByTestId('export-source-drafts').innerText()).toBe(
+      'This copy leaves out 1 draft page and 1 draft entry from Posts. Your project keeps them.'
+    );
+    const websiteDrafts = page.getByTestId('export-drafts');
+    expect(await websiteDrafts.innerText()).toContain('Drafts stay in your project; the editable project leaves them out too.');
+    await choice.click();
+    expect(await websiteDrafts.innerText()).toContain('Drafts stay in your project and go in the editable project.');
+    expect(await card.getByTestId('export-source-drafts').count()).toBe(0);
+    await choice.click();
     await card.click();
     await page.waitForFunction('window.__sourceCalls.length === 2');
     expect(await page.evaluate('window.__sourceCalls')).toEqual(['["folder"]', '["folder",null,{"publishedOnly":true}]']);

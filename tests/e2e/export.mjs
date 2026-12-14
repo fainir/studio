@@ -1588,7 +1588,7 @@ for (let open = 0; open < 2; open++) {
   await allPages.click();
   assert.equal(
     (await modal.locator('.export-card').getByTestId('export-drafts').innerText()).trim(),
-    `${heldPhrase} left out. Drafts stay in the editable project.`,
+    `${heldPhrase} left out. Drafts stay in your project and go in the editable project.`,
     'the summary says the draft posts are left out'
   );
   for (const [i, e] of recent.entries()) {
