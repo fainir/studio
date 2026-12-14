@@ -374,7 +374,6 @@ const STATES: State[] = [
     act: async (p) => {
       const note = p.getByLabel('Note to the writer');
       await note.fill('Could the hours say we open at 9am? The rest of the introduction reads well.');
-      await note.evaluate((el) => el.scrollIntoView({ block: 'end' }));
     },
     shows: 'Note to the writer'
   },
@@ -482,13 +481,11 @@ describe.skipIf(!browserInstalled || !OUT)('Review Inbox design captures (#5958)
           await expect.poll(() => dialog.locator('[aria-busy="true"], .spinner').count()).toBe(0);
           await expect
             .poll(() =>
-              p.evaluate(() =>
-                [...document.querySelectorAll<HTMLImageElement>('.review-photo img')].every((i) => i.complete && i.naturalWidth > 0)
-              )
+              p.evaluate<boolean>(`[...document.querySelectorAll('.review-photo img')].every((i) => i.complete && i.naturalWidth > 0)`)
             )
             .toBe(true);
           await p.mouse.move(1, 1);
-          await p.evaluate(() => document.fonts.ready);
+          await p.evaluate('document.fonts.ready');
           await p.waitForTimeout(150);
           const file = join(OUT, `${state.name}--${size}--${theme}.png`);
           await p.screenshot({ path: file });
