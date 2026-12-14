@@ -631,11 +631,12 @@ describe('capturing a review edition', () => {
     const title = (route: string) => (r.ok ? r.edition.routes.find((p) => p.route === route)!.title : '');
     expect(sent).toEqual([
       { id: 'capture-1', phase: 'build' },
-      { id: 'capture-1', phase: 'capture', done: 0, total: 4, route: '/', title: title('/'), label: 'Desktop' },
-      { id: 'capture-1', phase: 'capture', done: 1, total: 4, route: '/', title: title('/'), label: 'Phone' },
-      { id: 'capture-1', phase: 'capture', done: 2, total: 4, route: '/about/', title: title('/about/'), label: 'Desktop' },
-      { id: 'capture-1', phase: 'capture', done: 3, total: 4, route: '/about/', title: title('/about/'), label: 'Phone' },
-      { id: 'capture-1', phase: 'saving', done: 4, total: 4 }
+      // Each picture tried and not taken is named by its place in the capture (#5931): Home at Phone here.
+      { id: 'capture-1', phase: 'capture', done: 0, total: 4, missed: [], route: '/', title: title('/'), label: 'Desktop' },
+      { id: 'capture-1', phase: 'capture', done: 1, total: 4, missed: [], route: '/', title: title('/'), label: 'Phone' },
+      { id: 'capture-1', phase: 'capture', done: 2, total: 4, missed: [1], route: '/about/', title: title('/about/'), label: 'Desktop' },
+      { id: 'capture-1', phase: 'capture', done: 3, total: 4, missed: [1], route: '/about/', title: title('/about/'), label: 'Phone' },
+      { id: 'capture-1', phase: 'saving', done: 4, total: 4, missed: [1] }
     ]);
     expect(keptWhenSaving).toEqual([]);
   });
@@ -681,9 +682,10 @@ describe('capturing a draft page (#1848)', () => {
     const r = await c.captureReviewEdition({ routes: ['/', '/secret-plans/'], drafts: ['pg_draft'] });
     expect(r).toMatchObject({ ok: true, message: 'Captured 4 pictures.' });
     if (!r.ok) return;
+    // A draft is recorded by its page's ID, so a later round reuses that draft and no other (#5931).
     expect(r.edition.routes).toEqual([
       { route: '/', title: 'Home' },
-      { route: '/secret-plans/', title: 'Secret plans', draft: true }
+      { route: '/secret-plans/', title: 'Secret plans', draft: true, pageId: 'pg_draft' }
     ]);
     // The draft was served as a page of its own, not the not-found page.
     expect(seen.map((x) => [new URL(x.url).pathname, x.status])).toEqual([
@@ -790,8 +792,8 @@ describe('capturing a draft page (#1848)', () => {
     // Asked for again where they are now, both are captured, each under its own title.
     const r = await c.captureReviewEdition({ routes: ['/secret-plans/', '/other-plans/'], drafts: ['pg_other', 'pg_draft'] });
     expect(r.ok && r.edition.routes).toEqual([
-      { route: '/secret-plans/', title: 'Other plans', draft: true },
-      { route: '/other-plans/', title: 'Secret plans', draft: true }
+      { route: '/secret-plans/', title: 'Other plans', draft: true, pageId: 'pg_other' },
+      { route: '/other-plans/', title: 'Secret plans', draft: true, pageId: 'pg_draft' }
     ]);
   });
 
@@ -825,7 +827,7 @@ describe('capturing a draft page (#1848)', () => {
     const r = await c.captureReviewEdition({ routes: ['/', '/about/'], drafts: [about] });
     expect(r.ok && r.edition.routes).toEqual([
       { route: '/', title: 'Home' },
-      { route: '/about/', title: 'About', draft: true }
+      { route: '/about/', title: 'About', draft: true, pageId: about }
     ]);
   });
 });
@@ -890,7 +892,7 @@ describe('capturing a draft collection entry (#2327)', () => {
     if (!r.ok) return;
     expect(r.edition.routes).toEqual([
       { route: '/blog/opening-day/', title: 'Opening day' },
-      { route: '/blog/summer-hours/', title: 'Summer hours', draft: true }
+      { route: '/blog/summer-hours/', title: 'Summer hours', draft: true, entryId: 'en_next' }
     ]);
     expect(seen.map((x) => [new URL(x.url).pathname, x.status])).toEqual([
       ['/client/blog/opening-day/', 200],

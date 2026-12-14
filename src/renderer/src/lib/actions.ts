@@ -3417,8 +3417,10 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
       return void openProjectSettings('description');
     case 'export':
       return chatDialog({ kind: 'export' });
-    case 'client_review':
-      return chatDialog({ kind: 'export', section: 'review' });
+    case 'client_review': {
+      const opening = getState().snapshot?.workspaceKey;
+      return opening ? chatDialog({ kind: 'client-review', opening }) : undefined;
+    }
     case 'share':
       return setState({ shareOpen: true });
     case 'redirects':

@@ -1,0 +1,854 @@
+@layer components {
+  /* Client review (#5931): a dialog of its own, as Share's other ways are. The rounds on the left (New round, then each
+     captured round, newest first) and the view chosen on the right, as the Review Inbox lays out its threads. Each side
+     scrolls on its own, and the round being prepared puts its pages and the round's pictures side by side, so nothing
+     scrolls inside something else that scrolls. Type follows the dialogs': titles 13px, secondary lines 12/16. */
+  .modal:has(> .modal-body > .client-review) {
+    width: min(1080px, calc(100vw - 48px));
+  }
+  .modal-body:has(> .client-review) {
+    display: flex;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .client-review {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(192px, 220px) minmax(0, 1fr);
+    gap: 16px;
+    min-height: 0;
+    height: min(600px, calc(100vh - 200px));
+    font-size: 13px;
+  }
+
+  /* The rounds: rows, not cards. The one shown takes the selected row's tint and a full ring. */
+  .client-review-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    overflow-y: auto;
+    margin: -4px;
+    padding: 4px;
+  }
+  .client-review-rail ul {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .client-review-rail-title {
+    margin: 12px 0 4px;
+    padding-inline: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .client-review-rail-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+  }
+  .client-review-rail-item:hover:not([aria-disabled='true']) {
+    background: var(--hover);
+  }
+  .client-review-rail-item[aria-current='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .client-review-rail-item[aria-disabled='true'] {
+    cursor: default;
+  }
+  /* Drawn inside the row, so the rail's edge never cuts it. */
+  .client-review-rail-item:focus-visible {
+    outline-offset: -2px;
+  }
+  .client-review-rail-item[aria-disabled='true']:not([aria-current='true']) {
+    color: var(--disabled-ink);
+  }
+  .client-review-rail-item > strong {
+    max-width: 100%;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .client-review-rail-item > :is(time, .client-review-rail-holds) {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .client-review-rail-item[aria-disabled='true']:not([aria-current='true']) > :is(time, .client-review-rail-holds) {
+    color: var(--disabled-ink);
+  }
+  .client-review-rail-item > .client-review-rail-holds {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .client-review-rail-item .badge {
+    height: 18px;
+  }
+  /* Said before the note, shown after it, so the rows' names line up. */
+  .client-review-rail-item > .client-review-rail-missing {
+    order: 1;
+    margin-top: 2px;
+  }
+  /* The start of the round's note, on one line: two rounds of the same pages tell apart by what was asked. */
+  .client-review-rail-note {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    font-style: italic;
+  }
+  .client-review-rail-item[aria-disabled='true']:not([aria-current='true']) > .client-review-rail-note {
+    color: var(--disabled-ink);
+  }
+  .client-review-rail-count {
+    margin-inline-start: 6px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .client-review-load-failed {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .client-review-load-failed .client-review-empty {
+    display: flex;
+    gap: 6px;
+    color: var(--red-ink);
+  }
+  .client-review-load-failed svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+  }
+  .client-review-new {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+  }
+  .client-review-new > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  /* A round is being prepared while another is shown: New round says so. */
+  .client-review-new-note {
+    margin-inline-start: auto;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-2);
+  }
+  .client-review-rail > .client-review-empty {
+    padding-inline: 10px;
+  }
+
+  .client-review-main {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .client-review-empty {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+
+  /* The round being prepared: every page to choose from on the left, the round itself on the right. */
+  .client-review-compose {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+  }
+  /* As tall as what it holds, up to the height there is: a small site's band of words follows its short list. */
+  .client-review-compose-grid {
+    flex: 0 1 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 1.1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 20px;
+    min-height: 0;
+  }
+  .client-review-pages {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .client-review-pages > legend,
+  .client-review-scope > h3 {
+    float: inline-start;
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .client-review-scope > h3 {
+    float: none;
+  }
+  .client-review-pages-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 24px;
+  }
+  /* Only the list gives way to the height; the heading, the bulk choices and the search keep theirs. */
+  .client-review-pages > :not(.client-review-page-list) {
+    flex: none;
+  }
+  .client-review-pages > legend + .client-review-pages-head {
+    margin-top: -2px;
+  }
+  .client-review-count {
+    color: var(--text-2);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* The bulk choices on the Pages line, so the count (which grows while searching) and the search keep a line each. */
+  .client-review-bulk {
+    position: absolute;
+    inset-block-start: -3px;
+    inset-inline-end: 0;
+    display: flex;
+    gap: 2px;
+  }
+  .client-review-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .client-review-search > svg {
+    position: absolute;
+    inset-inline-start: 8px;
+    width: 14px;
+    height: 14px;
+    color: var(--text-2);
+    pointer-events: none;
+  }
+  .client-review-search > .input {
+    width: 100%;
+    padding-inline: 28px;
+  }
+  .client-review-search-clear {
+    position: absolute;
+    inset-inline-end: 2px;
+  }
+  /* The one list that scrolls on this side: as tall as its pages, up to the height the side has. */
+  .client-review-page-list {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 2px;
+    list-style: none;
+    overflow-y: auto;
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .client-review-page-list label {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: var(--r-sm);
+  }
+  .client-review-page-list input[type='checkbox'] {
+    flex: none;
+    margin-top: 1px;
+  }
+  .client-review-pages:not(:disabled) .client-review-page-list label:hover {
+    background: var(--hover);
+  }
+  .client-review-pages:disabled label {
+    cursor: default;
+    color: var(--disabled-ink);
+  }
+  .client-review-pages:disabled :is(.client-review-route, .client-review-count) {
+    color: var(--disabled-ink);
+  }
+
+  /* A way past a long list, shown only when it has focus (a skip link): over the top of what it skips. */
+  .client-review-pages,
+  .client-review-section {
+    position: relative;
+  }
+  .client-review-skip:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .client-review-skip:focus-visible {
+    position: absolute;
+    z-index: 3;
+    inset-inline-start: 8px;
+    margin-top: 32px;
+    padding: 4px 10px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    color: var(--accent-text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: var(--shadow-md);
+  }
+  .client-review-pages > .client-review-skip:focus-visible {
+    margin-top: 72px;
+  }
+
+  /* A page: its title (after Draft, when it is one) and its address under it, so long and similar titles keep both. */
+  .client-review-page-name {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  /* Draft sits in the title's first line, so a long title wraps under it and lines up with the others. */
+  .client-review-page-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .client-review-draft {
+    height: 18px;
+    margin-inline-end: 6px;
+    vertical-align: 1px;
+  }
+  .client-review-route {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+
+  /* The round itself: its widths, its pictures, and its words for the reviewer, with room around for a field's focus
+     ring. A long round's table gives way first, scrolling under its held headings, so the name and note stay in view;
+     only a side too short for even that scrolls as a whole. */
+  .client-review-scope {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    margin: -4px;
+    padding: 4px;
+  }
+  .client-review-scope > * {
+    flex: none;
+  }
+  .client-review-widths {
+    container: widths / inline-size;
+  }
+  /* A narrow round keeps its widths on one line: the chips drop their pixels, which the table's headings still give. */
+  @container widths (max-width: 380px) {
+    .client-review-width .client-review-px {
+      display: none;
+    }
+    .client-review-custom > .input {
+      width: 68px;
+    }
+  }
+  /* It gives way down to its own height or 150px, whichever is less: a short round keeps no gap under its table. */
+  .client-review-scope > .client-review-section {
+    flex: 0 1 auto;
+    min-height: calc-size(max-content, min(size, 150px));
+  }
+  .client-review-scope .client-review-table-wrap {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    /* A control focused in a scrolled table is brought out from under the held headings. */
+    scroll-padding-block-start: 48px;
+  }
+  .client-review-widths {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  /* The round's words for the reviewer, under both columns and lined up with them: its name (and what the file can't
+     do) under the pages, its note under the round. */
+  .client-review-words {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 1.1fr);
+    gap: 8px 20px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .client-review-words-start {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .client-review-words .textarea {
+    height: 72px;
+    min-height: 72px;
+    max-height: 22vh;
+    resize: vertical;
+  }
+  .client-review-widths > legend {
+    float: inline-start;
+    padding: 0;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .client-review-width-toggles {
+    clear: both;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  /* A width is a filter toggle: on, it takes the accent's tint, edge and ink. */
+  .client-review-width[aria-pressed='true']:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-text);
+  }
+  .client-review-width[aria-pressed='true']:not(:disabled) .client-review-px {
+    color: inherit;
+  }
+  /* While a round is captured its widths can't change: drawn as unavailable, as every control is (tokens.css); the
+     table's columns say which widths it takes. */
+  .client-review-widths:disabled :is(legend, .client-review-px) {
+    color: var(--disabled-ink);
+  }
+  .client-review-px {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+  }
+  .client-review-custom {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .client-review-custom > .input {
+    width: 76px;
+  }
+  .client-review-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--red-ink);
+  }
+  .client-review-error > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+  }
+  .client-review-aside {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .client-review-aside > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+  }
+  .client-review-scope-empty {
+    padding: 16px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--r-md);
+    text-align: center;
+  }
+
+  /* The pictures: a row for each page, a column for each width. */
+  .client-review-table-wrap {
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .client-review-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+  }
+  .client-review-table :is(th, td):last-child {
+    padding-inline-end: 12px;
+  }
+  .client-review-table :is(th, td):first-child {
+    padding-inline-start: 10px;
+  }
+  /* A long round keeps its widths in view as it scrolls. */
+  .client-review-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+  }
+  .client-review-table thead th:first-child {
+    border-start-start-radius: var(--r-md);
+  }
+  .client-review-table thead th:last-child {
+    border-start-end-radius: var(--r-md);
+  }
+  .client-review-table th,
+  .client-review-table td {
+    padding: 6px 8px;
+    text-align: start;
+    vertical-align: middle;
+  }
+  .client-review-table thead th {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+    white-space: nowrap;
+    border-bottom: 1px solid var(--border);
+  }
+  .client-review-table tbody tr + tr > * {
+    border-top: 1px solid var(--border);
+  }
+  .client-review-table tbody th {
+    font-weight: 400;
+    max-width: 0;
+    width: 100%;
+  }
+  .client-review-table-width {
+    text-align: center;
+  }
+  .client-review-table :is(th, td):not(:first-child):not(.client-review-table-remove) {
+    padding-inline: 4px;
+  }
+  .client-review-table :is(th, td):last-child:not(.client-review-table-remove) {
+    padding-inline-end: 12px;
+  }
+  .client-review-table thead .client-review-table-width {
+    text-align: center;
+  }
+  .client-review-table-width > span {
+    display: block;
+    line-height: 16px;
+  }
+  .client-review-table-width > .client-review-px {
+    font-size: 11px;
+  }
+  .client-review-table td {
+    text-align: center;
+  }
+  .client-review-table :is(th, td).client-review-table-remove {
+    width: 40px;
+    padding-inline: 4px 8px;
+  }
+  .client-review-remove-slot {
+    display: inline-block;
+    width: 24px;
+    height: 24px;
+    vertical-align: middle;
+  }
+  .client-review-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+  }
+  .client-review-cell svg {
+    width: 14px;
+    height: 14px;
+  }
+  .client-review-cell .spinner {
+    width: 14px;
+    height: 14px;
+  }
+  /* A picture to take is drawn as a picture; one waiting its turn while the round is captured, fainter. */
+  .client-review-cell.is-planned {
+    color: var(--text-2);
+  }
+  .client-review-cell.is-pending {
+    color: var(--text-3);
+  }
+  .client-review-cell.is-taken {
+    color: var(--text);
+  }
+  .client-review-cell.is-missing {
+    color: var(--amber);
+    background: var(--amber-soft);
+  }
+
+  /* A captured round. */
+  .client-review-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0 -4px -4px;
+    padding: 0 4px 4px;
+    scroll-padding-block-start: 48px;
+  }
+  .client-review-detail-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .client-review-detail-head > h3 {
+    margin: 0;
+    font-size: 15px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .client-review-meta {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  .client-review-ref {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+  }
+  .client-review-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .client-review-section > h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .client-review-note {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .client-review-outcome .export-note-body {
+    gap: 6px;
+  }
+  .client-review-outcome.is-done > svg {
+    color: var(--text);
+  }
+  /* A round kept with pictures missing: news, in amber, never a plain success. */
+  .client-review-outcome.is-partial > svg {
+    color: var(--amber);
+  }
+  .client-review-saved {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .client-review-missing {
+    list-style: none;
+    margin: 2px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-weight: 400;
+  }
+  .client-review-missing li {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .client-review-missing li > svg,
+  .scope-note .client-review-missing li > svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-top: 2px;
+    align-self: flex-start;
+    color: var(--amber);
+  }
+
+  /* The footer: what is happening (or why Capture waits) on the left, the round's actions on the right. */
+  .client-review-status {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    text-wrap: pretty;
+  }
+  .client-review-hold {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text);
+  }
+  .client-review-hold > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--text-2);
+  }
+  .client-review-scope-line {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    font-size: 13px;
+  }
+  /* While a round is captured: how far it has got, where its name and note were. */
+  .client-review-progress-block {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border-radius: var(--r-md);
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .client-review-progress-block > strong {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .client-review-progress-now {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    overflow-wrap: anywhere;
+  }
+  .client-review-progress {
+    width: 100%;
+    height: 6px;
+    appearance: none;
+    border: 0;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--border-strong);
+  }
+  .client-review-progress::-webkit-progress-bar {
+    background: var(--border-strong);
+  }
+  .client-review-progress::-webkit-progress-value {
+    background: var(--accent-fill);
+  }
+
+  /* A narrow dialog: the round's side goes under the pages. */
+  /* A short window (1024×640): the composer's table goes compact, so a small round's pages all show. Its addresses are
+     left to the page list beside it, where every chosen page shows its own; the bulk choices take less room. */
+  @media (max-height: 720px) {
+    .client-review-scope .client-review-table :is(th, td) {
+      padding-block: 3px;
+    }
+    .client-review-scope .client-review-table tbody .client-review-page-name:not(.is-ambiguous) .client-review-route {
+      display: none;
+    }
+    .client-review-scope > .client-review-section {
+      min-height: calc-size(max-content, min(size, 104px));
+    }
+
+    .client-review-scope .client-review-table thead .client-review-table-width > span {
+      line-height: 14px;
+    }
+    .client-review-scope .client-review-table-wrap {
+      scroll-padding-block-start: 40px;
+    }
+    .client-review-bulk .btn-sm {
+      padding-inline: 6px;
+    }
+    /* The round given a little more of the width than the list beside it, and a shorter note box (it still grows when
+       dragged). */
+    .client-review {
+      grid-template-columns: minmax(176px, 200px) minmax(0, 1fr);
+    }
+    .client-review-compose-grid,
+    .client-review-words {
+      grid-template-columns: minmax(0, 0.9fr) minmax(300px, 1.2fr);
+    }
+    .client-review-words .textarea {
+      height: 56px;
+      min-height: 56px;
+    }
+  }
+
+  /* Too narrow for two columns: one, the whole of it scrolling, the page list at a height of its own. */
+  @container (max-width: 600px) {
+    .client-review-compose {
+      overflow-y: auto;
+    }
+    .client-review-compose-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+      flex: none;
+    }
+    .client-review-page-list {
+      max-height: 240px;
+    }
+    .client-review-scope {
+      overflow: visible;
+    }
+    .client-review-words {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

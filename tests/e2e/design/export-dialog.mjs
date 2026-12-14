@@ -294,37 +294,9 @@ await openDialog();
 await modal.getByTestId('export-unexported').waitFor();
 await shot('unexported', '.modal [data-testid="export-unexported"]', LIGHT, { reveal: true });
 
-// ---- Client review pages: opened, a round captured for real, and its edition saved as one file ----
-await modal.getByRole('button', { name: 'Client review pages' }).click();
-await modal.locator('.client-review-pages li').first().waitFor();
-await win.locator('.modal .client-review').evaluate((el) => el.scrollIntoView({ block: 'start' }));
-await shot('client-review', '.modal .client-review-pages li');
-await modal.getByLabel('Round name (optional)').fill('First look for Aroha');
-await modal
-  .getByLabel('Note for the reviewer (optional)')
-  .fill('The new home page and the pricing copy. Reply with anything that reads wrong.');
-await modal.getByRole('button', { name: /^Capture (page|\d+ pages)$/ }).click();
-await modal.locator('.client-review-hint .spinner').waitFor({ timeout: 30000 });
-await shot('client-review-capturing', '.modal .client-review-hint .spinner', LIGHT);
-await withTimeout(modal.locator('.client-review-outcome').waitFor({ timeout: BUILD_MS }), BUILD_MS + 5000, 'The review capture');
-await pause(400);
-await win.locator('.modal .client-review-actions').evaluate((el) => el.scrollIntoView({ block: 'start' }));
-await shot('client-review-captured', '.modal .client-review-editions li');
-await app.evaluate(({ dialog }, parent) => {
-  dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${parent}/harbour-lane-studio-review.html` });
-}, exportsDir);
-await modal
-  .getByRole('button', { name: /^Save as one file/ })
-  .first()
-  .click();
-await withTimeout(
-  modal.locator('.client-review-outcome .export-path').waitFor({ timeout: BUILD_MS }),
-  BUILD_MS + 5000,
-  'Saving the review'
-);
-await pause(400);
-await win.locator('.modal .client-review-actions').evaluate((el) => el.scrollIntoView({ block: 'start' }));
-await shot('client-review-saved', '.modal .client-review-outcome .export-path', LIGHT);
+// ---- Client review: its own dialog (#5931), captured by client-review.mjs; here, only the row that leads to it ----
+await modal.locator('.export-client-review').scrollIntoViewIfNeeded();
+await shot('client-review-row', '.modal .export-client-review', LIGHT);
 await closeDialog();
 
 // ---- Stress: many pages and drafts with long titles, and a small window ----

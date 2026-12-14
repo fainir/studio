@@ -109,7 +109,7 @@ describe('places Chat opens in the editor (#1937)', () => {
     expect(lastToast()).toBe('Close the open dialog to see Find and replace.');
   });
 
-  it('opens the code workspace only with Developer mode on, and neither it nor Client review pages for a guest', () => {
+  it('opens the code workspace only with Developer mode on, and neither it nor Client review for a guest', () => {
     openFromChat({ kind: 'view', view: 'code_workspace' }, () => true);
     expect(store.getState().modal).toBeNull();
     expect(lastToast()).toMatch(/Developer mode on/);
@@ -123,7 +123,7 @@ describe('places Chat opens in the editor (#1937)', () => {
     expect(lastToast()).toMatch(/^Client review pages belong to the project's own computer/);
     store.setState({ remote: { phase: 'idle' } });
     openFromChat({ kind: 'view', view: 'client_review' }, () => true);
-    expect(store.getState().modal).toEqual({ kind: 'export', section: 'review' });
+    expect(store.getState().modal).toEqual({ kind: 'client-review', opening: 'w#1' });
   });
 
   it('opens API endpoints at their variables only with Developer mode on, never for a guest, read again first (#3062)', async () => {

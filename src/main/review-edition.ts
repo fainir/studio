@@ -80,14 +80,18 @@ export interface ReviewEditionInput {
   beforeCommit?: () => void;
   /** Runs the quick step that puts the edition in place (holding the project's ownership while it runs). */
   commit?: (publish: () => Promise<void>) => Promise<void>;
-  /** Told before each picture is taken (`done` of `total` tried so far, taken or not), and once every picture is in, before the edition is put in place. */
+  /**
+   * Told before each picture is taken (`done` of `total` tried so far, taken or not, with the places of those not taken
+   * in `missed`), and once every picture is tried, before the edition is put in place.
+   */
   onProgress?: (p: ReviewShotProgress) => void;
   now?: () => Date;
 }
 
 /** Where picturing an edition has got to: the picture about to be taken, or every picture taken and the edition being kept. */
 export type ReviewShotProgress =
-  { step: 'shot'; done: number; total: number; page: ReviewPage; width: ReviewWidth } | { step: 'saving'; done: number; total: number };
+  | { step: 'shot'; done: number; total: number; missed: number[]; page: ReviewPage; width: ReviewWidth }
+  | { step: 'saving'; done: number; total: number; missed: number[] };
 
 /** Picture every page at every width and put the edition in place; returns its manifest and folder. */
 export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ manifest: ReviewEditionManifest; dir: string }> {
@@ -100,11 +104,12 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
   const siteDigest = await reviewSiteDigest(input.site);
   const captures: ReviewCapture[] = [];
   const total = input.pages.length * input.widths.length;
+  const missed = () => captures.flatMap((c, i) => (c.status === 'captured' ? [] : [i]));
   for (const [i, page] of input.pages.entries()) {
     for (const w of input.widths) {
       const { width } = w;
       signal?.throwIfAborted();
-      input.onProgress?.({ step: 'shot', done: captures.length, total, page, width: w });
+      input.onProgress?.({ step: 'shot', done: captures.length, total, missed: missed(), page, width: w });
       const url = new URL(routeUrl(page.route).slice(1), input.server).href;
       const shot: ReviewShot = await input.shoot(url, width).catch((e: unknown) => ({
         ok: false as const,
@@ -130,7 +135,7 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
     }
   }
   signal?.throwIfAborted();
-  input.onProgress?.({ step: 'saving', done: captures.length, total });
+  input.onProgress?.({ step: 'saving', done: captures.length, total, missed: missed() });
   const body = {
     siteName: input.siteName,
     ...input.words,
@@ -265,7 +270,14 @@ function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
     hex(o.contentDigest) &&
     Array.isArray(o.routes) &&
     o.routes.length > 0 &&
-    o.routes.every((p) => text(p?.route) && text(p?.title) && (p.draft === undefined || p.draft === true)) &&
+    o.routes.every(
+      (p) =>
+        text(p?.route) &&
+        text(p?.title) &&
+        (p.draft === undefined || p.draft === true) &&
+        (p.pageId === undefined || (p.draft === true && text(p.pageId))) &&
+        (p.entryId === undefined || (p.draft === true && text(p.entryId)))
+    ) &&
     Array.isArray(o.widths) &&
     o.widths.length > 0 &&
     o.widths.every((w) => text(w?.label) && Number.isInteger(w?.width) && w.width >= MIN_REVIEW_WIDTH && w.width <= MAX_REVIEW_WIDTH) &&

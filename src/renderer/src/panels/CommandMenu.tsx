@@ -691,6 +691,8 @@ export function CommandMenu() {
   const covered = useStore(pageCanvasCovered);
   // Where the menu was opened from, read before it takes the focus (as useDialogFocus does).
   const [fromLayers] = useState(() => !!dialogOpener().closest('.layers-tree, .layers-picked'));
+  // What the menu was opened from, for a dialog it hands over to (Client review) to return to when it closes.
+  const [openedFrom] = useState(() => dialogOpener());
   const cmds = useMemo<Cmd[]>(() => {
     if (!snap) return [];
     const st = snap.state;
@@ -1342,11 +1344,14 @@ export function CommandMenu() {
             {
               id: 'client-review',
               label: 'Client review pages…',
-              keywords: 'pictures screenshots capture edition share client',
-              action: 'Open Client review pages in Publish',
+              keywords: 'pictures screenshots capture edition round share client',
+              action: 'Open Client review',
               group: 'Project',
               icon: <FileImage />,
-              run: () => setState({ modal: { kind: 'export', section: 'review' } })
+              run: () => {
+                const opening = useStore.getState().snapshot?.workspaceKey;
+                if (opening) setState({ modal: { kind: 'client-review', opening, opener: openedFrom } });
+              }
             },
             // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
             {

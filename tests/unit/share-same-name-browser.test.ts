@@ -205,14 +205,14 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     await dialog.getByRole('tab', { name: 'Live session' }).click();
     expect(await dialog.getByRole('radio', { name: '8 hours' }).getAttribute('aria-checked')).toBe('true');
 
-    // Client review: its own words and button, which opens Client review pages in Publish.
+    // Client review: its own words and button, which opens the Client review dialog (#5931).
     await dialog.getByRole('tab', { name: 'Client review' }).click();
     expect(await selected()).toBe('Client review');
     const review = dialog.getByRole('tabpanel', { name: 'Client review' });
     expect(await review.innerText()).toContain('without a live session');
     expect(await dialog.getByRole('button', { name: 'Start live session' }).count()).toBe(0);
     await review.getByRole('button', { name: 'Choose review pages…' }).click();
-    expect(await p.evaluate('window.__store.getState().modal')).toEqual({ kind: 'export', section: 'review' });
+    expect(await p.evaluate('window.__store.getState().modal?.kind')).toBe('client-review');
     expect(await p.evaluate('window.__store.getState().shareOpen')).toBe(false);
     // Focus waits on the Share button, where the dialog it opens returns it.
     expect(await p.evaluate('document.activeElement?.classList.contains("share-btn")')).toBe(true);

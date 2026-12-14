@@ -264,12 +264,13 @@ export type Modal =
     }
   | {
       kind: 'export';
-      section?: 'review';
       tab?: PublishTab;
       /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus;
       /** What focus goes back to, when another dialog hands over to it: Settings › Hosting's Open Publish (#5249). */
       opener?: HTMLElement | null;
     }
+  /** Client review (#5931): rounds of pictures of chosen pages for a client, of the project open as `opening`. */
+  | { kind: 'client-review'; opening: string; opener?: HTMLElement | null }
   /** Contributor links (#4344), of the project open as `opening`; from Content, with a collection's new entries chosen. */
   | { kind: 'contributors'; opening: string; collectionId?: string }
   /**
