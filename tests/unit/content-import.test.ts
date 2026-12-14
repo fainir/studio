@@ -38,7 +38,14 @@ describe('importOffer (#3695)', () => {
   });
 
   it('takes a spreadsheet or JSON file into a collection of records, and Posts of records an export’s pages too', () => {
-    expect(importOffer(withPosts, { collectionId: 'courses' })).toEqual({ formats: ['records'], note: null, refused: false });
+    // A WordPress site's posts too, as its records (#6142), while its records have text and pages of their own.
+    expect(importOffer(withPosts, { collectionId: 'courses' })).toEqual({ formats: ['records', 'wordpress'], note: null, refused: false });
+    for (const change of [{ hasBody: false }, { pages: { detail: false, archive: false } }])
+      expect(importOffer(changed(withPosts, 'courses', change), { collectionId: 'courses' })).toEqual({
+        formats: ['records'],
+        note: null,
+        refused: false
+      });
     const records = changed(withPosts, 'posts', { kind: 'structured' });
     expect(importOffer(records, { collectionId: 'posts' })).toEqual({ formats: ['records', 'wordpress'], note: null, refused: false });
     // Content's Import, naming no collection, is the project's own Posts once it has one.

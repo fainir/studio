@@ -1079,6 +1079,13 @@ const COLLECTION_SETTINGS = {
   archiveDates: COLLECTION_ARCHIVE_DATES,
   structuredData: COLLECTION_STRUCTURED_DATA,
   cardFields: COLLECTION_CARD_FIELDS,
+  layoutFields: z
+    .array(z.string().min(1).max(80))
+    .max(30)
+    .optional()
+    .describe(
+      "Records only: the custom fields its entry pages' starting layout shows, by name, in place of every field; the rest are kept for the editor alone, off its pages. On an update, only while its layout is still the starting one nobody has edited, which it then makes again; a layout made so no longer follows later field changes. Set cardFields too so its index cards leave the rest out."
+    ),
   comments: COLLECTION_COMMENTS
 };
 

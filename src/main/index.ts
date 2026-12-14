@@ -2143,7 +2143,9 @@ function postImportChoices(v: unknown): PostImportChoices {
     convertFields,
     linkFields,
     typeBases,
-    removeStarterContent
+    removeStarterContent,
+    into,
+    shownFields
   } = v as {
     settings?: unknown;
     content?: unknown;
@@ -2158,6 +2160,8 @@ function postImportChoices(v: unknown): PostImportChoices {
     linkFields?: unknown;
     typeBases?: unknown;
     removeStarterContent?: unknown;
+    into?: unknown;
+    shownFields?: unknown;
   };
   const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
   const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
@@ -2204,7 +2208,12 @@ function postImportChoices(v: unknown): PostImportChoices {
     ...(Array.isArray(keepPages) ? { keepPages: keptPosts(keepPages) } : {}),
     ...(Array.isArray(convertFields) ? { convertFields: metaKeys(convertFields) } : {}),
     // The fields whose values are read as links to the posts they name (#6146).
-    ...(Array.isArray(linkFields) ? { linkFields: metaKeys(linkFields) } : {})
+    ...(Array.isArray(linkFields) ? { linkFields: metaKeys(linkFields) } : {}),
+    // A custom post type going into a collection made for it, or null for the review's own (#6142), which the controller
+    // takes only when the review offered it: one too long to be a type is kept as far as it can be refused.
+    ...(into === null ? { into } : typeof into === 'string' ? { into: into.slice(0, 40) } : {}),
+    // And the fields its pages show (#6142).
+    ...(Array.isArray(shownFields) ? { shownFields: metaKeys(shownFields) } : {})
   };
 }
 

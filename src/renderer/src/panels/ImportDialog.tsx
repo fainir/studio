@@ -116,7 +116,11 @@ function destination(state: ProjectState, target: ContentImportTarget, formats: 
 
 /** What the drop area reads here, said under its lead: the formats, in a sentence. */
 function takes(formats: ImportFormat[], target: ContentImportTarget, state: ProjectState): string {
-  if (formats.includes('records')) return 'A spreadsheet (.csv) or JSON file, a row for each entry.';
+  // A collection of records takes a WordPress site's posts as its records too (#6142).
+  if (formats.includes('records'))
+    return formats.includes('wordpress')
+      ? 'A spreadsheet (.csv) or JSON file, a row for each entry, or a WordPress export, database dump or backup.'
+      : 'A spreadsheet (.csv) or JSON file, a row for each entry.';
   const kinds = [
     formats.includes('wordpress') && 'a WordPress export, database dump or backup',
     formats.includes('markdown') && 'a folder of Markdown posts',

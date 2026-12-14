@@ -42,8 +42,17 @@ export function importOffer(
   const pages = id === blogId;
   const records = collectionKind(state.collections[id].settings) === 'structured';
   const problem = records ? recordImportTargetProblem(state, id) : postImportTargetProblem(state, id);
+  // A collection of records takes a WordPress site's posts as records too (#6142), while they have text and pages.
   if (!problem)
-    return { formats: records ? (pages ? ['records', 'wordpress'] : ['records']) : ['wordpress', 'markdown'], note: null, refused: false };
+    return {
+      formats: records
+        ? pages || !postImportTargetProblem(state, id, true)
+          ? ['records', 'wordpress']
+          : ['records']
+        : ['wordpress', 'markdown'],
+      note: null,
+      refused: false
+    };
   return pages
     ? { formats: ['wordpress'], note: `${problem} An export of pages alone can still be imported.`, refused: false }
     : { formats: [], note: problem, refused: true };

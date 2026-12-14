@@ -3767,8 +3767,21 @@ export interface PostImportPreview {
    * order: what the fields would hold, for the author to check before importing.
    */
   customFieldSample?: PostImportFieldSample[];
-  /** The collection the posts go into: made by the import when `create`. */
-  collection: { id: string; name: string; route: string; create: boolean };
+  /**
+   * The collection the posts go into: made by the import when `create`. `records`: it holds records rather than
+   * articles (#6142), so the custom fields the import adds stay off its pages and index cards unless chosen to show
+   * (PostImportChoices.shownFields); `edited` when its layout has been edited, and shows only the fields placed in it.
+   * `forType`: made for the posts of that custom post type, chosen with PostImportChoices.into in place of `from`, the
+   * collection the review was opened for.
+   */
+  collection: {
+    id: string;
+    name: string;
+    route: string;
+    create: boolean;
+    records?: { edited?: true };
+    forType?: { type: string; from: string };
+  };
   posts: PostImportPreviewPost[];
   /** A WordPress export's ordinary pages (#1847), each becoming a page of the site; those imported before are skipped or updated with the posts. */
   pages: PostImportPreviewPage[];
@@ -4110,6 +4123,19 @@ export interface PostImportChoices {
   typeBases?: Record<string, string>;
   /** Whether the starter's sample content the review names (PostImportPreview.starterContent) goes with the import (#6130). */
   removeStarterContent?: boolean;
+  /**
+   * A custom post type of a WordPress review (PostImportPreview.postTypes) whose posts go into a new collection of records
+   * made for it (#6142), named for the type and at its old addresses, rather than into the collection the review was
+   * opened for: chosen by reading the review again, its posts then come alone, without the site's pages, menus or
+   * settings. null goes back to that collection; left out, a read again keeps the review's choice.
+   */
+  into?: string | null;
+  /**
+   * Into a collection of records (PostImportPreview.collection.records, #6142), the ticked custom fields the import adds,
+   * by meta key, that its entries' pages and index cards show: every other it adds is kept for the editor alone. Given
+   * when importing; left out, none shows.
+   */
+  shownFields?: string[];
 }
 
 /**

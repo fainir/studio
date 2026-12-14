@@ -2597,6 +2597,70 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     expect(await stale).toEqual({ ok: false });
     expect(await c.commitPostImport(next.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
   });
+
+  it('sends a custom type into a collection of records made for it, at its old addresses, its fields shown only once chosen (#6142)', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const client = '<wp:postmeta><wp:meta_key>client</wp:meta_key><wp:meta_value><![CDATA[Harbour Inn]]></wp:meta_value></wp:postmeta>';
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('<wp:post_type><![CDATA[portfolio]]></wp:post_type>', `$&${client}`));
+    const r = await c.reviewPostImport('wordpress', key(), null, file);
+    if (!r.ok) throw new Error(r.message);
+    const into = (id: string, type: string, types = [type]) =>
+      c.refreshPostImport(id, key(), types, undefined, false, [], undefined, { into: type });
+    const refused = { ok: false, message: 'Those posts can’t be imported into a collection of their own.' };
+    // Not the blog's own type, one the export doesn't have, or with another type beside it.
+    expect(await into(r.preview.id, 'post')).toEqual(refused);
+    expect(await into(r.preview.id, 'event', ['portfolio'])).toEqual(refused);
+    expect(await into(r.preview.id, 'portfolio', ['post', 'portfolio'])).toEqual(refused);
+
+    const made = await into(r.preview.id, 'portfolio');
+    if (!made.ok) throw new Error(made.message);
+    expect(made.preview.collection).toEqual({
+      id: 'portfolios',
+      name: 'Portfolios',
+      route: '/portfolio/',
+      create: true,
+      records: {},
+      forType: { type: 'portfolio', from: 'Posts' }
+    });
+    // Its posts alone, each at the address it had: the site's pages come with the blog's import.
+    expect(env.withPages.at(-1)).toBe(false);
+    expect(made.preview.pages).toEqual([]);
+    expect(made.preview.posts.map((p) => [p.title, p.route, p.redirectFrom])).toEqual([
+      ['Wedding cake', '/portfolio/wedding-cake/', undefined],
+      ['Birthday cake', '/portfolio/birthday-cake/', undefined]
+    ]);
+    // Read again with a field ticked, it stays where it was chosen to go.
+    const tick = (id: string) => c.refreshPostImport(id, key(), ['portfolio'], undefined, false, [], ['client']);
+    const ticked = await tick(made.preview.id);
+    if (!ticked.ok) throw new Error(ticked.message);
+    expect(ticked.preview.collection.forType).toEqual({ type: 'portfolio', from: 'Posts' });
+    expect(ticked.preview.customFields?.find((f) => f.key === 'client')).toMatchObject({ chosen: true });
+    // Only a field the import adds can be shown: asking for another uses the review up, as any refused import does.
+    expect(await c.commitPostImport(ticked.preview.id, key(), false, 'skip', { shownFields: ['price'] })).toEqual({
+      ok: false,
+      message: 'Those custom fields can’t be shown on its pages.'
+    });
+    expect(c.snapshot()!.state.collections.portfolios).toBeUndefined();
+
+    const again = await c.reviewPostImport('wordpress', key(), null, file);
+    if (!again.ok) throw new Error(again.message);
+    const madeAgain = await into(again.preview.id, 'portfolio');
+    if (!madeAgain.ok) throw new Error(madeAgain.message);
+    const chosen = await tick(madeAgain.preview.id);
+    if (!chosen.ok) throw new Error(chosen.message);
+    expect(await c.commitPostImport(chosen.preview.id, key(), false, 'skip', { shownFields: ['client'] })).toMatchObject({
+      ok: true,
+      imported: 2
+    });
+    const portfolios = c.snapshot()!.state.collections.portfolios;
+    expect(portfolios.settings).toMatchObject({ name: 'Portfolios', kind: 'structured', route: '/portfolio/', singularName: 'Portfolio' });
+    expect(Object.keys(portfolios.settings.fields)).toEqual(['client']);
+    expect(JSON.stringify(portfolios.settings.template)).toContain('"$entry":"field.client"');
+    expect(Object.values(portfolios.entries).map((e) => e.values.client)).toEqual(['Harbour Inn', 'Harbour Inn']);
+    expect(c.snapshot()!.state.collections.posts).toBeUndefined();
+  });
 });
 
 describe('a long read (#3691)', { timeout: 60_000 }, () => {
