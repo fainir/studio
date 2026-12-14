@@ -38,3 +38,4 @@
 *.wav binary
 *.ogg binary
 *.m4a binary
+*.safetensors binary
