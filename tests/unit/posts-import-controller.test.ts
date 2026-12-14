@@ -2401,6 +2401,65 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     ]);
   });
 
+  it('takes away a ticked field’s values a later export leaves empty, names them first, and undoes it (#6307)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const original = readFileSync(file, 'utf8');
+    const meta = (k: string, v: string) =>
+      `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
+    // Each portfolio item's tiers, in order: none for one whose value was taken away.
+    const withTiers = (values: Array<string | undefined>) => {
+      let n = 0;
+      writeFileSync(
+        file,
+        original.replace(/<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g, (m) => {
+          const v = values[n++];
+          return `${v === undefined ? '' : meta('tiers', v)}${m}`;
+        })
+      );
+    };
+    const review = async () => {
+      const r = await c.reviewPostImport('wordpress', key(), 'work', file);
+      if (!r.ok) throw new Error(r.message);
+      const types = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
+      if (!types.ok) throw new Error(types.message);
+      const ticked = await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['tiers']);
+      if (!ticked.ok) throw new Error(ticked.message);
+      return ticked.preview;
+    };
+    const work = () => c.snapshot()!.state.collections.work;
+    const values = () =>
+      Object.values(work().entries)
+        .map((e) => [e.title, e.values])
+        .sort();
+    withTiers(['2', '3']);
+    expect(await c.commitPostImport((await review()).id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+    const before = values();
+    // The second item's tiers emptied at the source: the review names the value it takes away.
+    withTiers(['2', '']);
+    const emptied = await review();
+    expect(emptied.posts.map((p) => [p.title, p.differs ?? [], p.compare?.fields ?? []]).sort()).toEqual([
+      ['Birthday cake', ['fields'], [{ label: 'Tiers', here: '3', incoming: '' }]],
+      ['Wedding cake', [], []]
+    ]);
+    const r = await c.commitPostImport(emptied.id, key(), false, 'update');
+    expect(r).toMatchObject({ ok: true, updated: 2 });
+    expect(values()).toEqual([
+      ['Birthday cake', {}],
+      ['Wedding cake', { tiers: 2 }]
+    ]);
+    // The same export again is the same as here.
+    const same = await review();
+    expect(same.posts.every((p) => !p.differs)).toBe(true);
+    c.cancelPostImport(same.id);
+    // Undoing the update brings the value back.
+    if (!r.ok) throw new Error(r.message);
+    expect((await c.stepHistory(r.entryId!, 'undo', { revision: r.revision }, key())).ok).toBe(true);
+    expect(values()).toEqual(before);
+  });
+
   it('keeps a choice for each kind one field may change to, as each post type shows it (#6144)', async () => {
     const c = await open();
     await portfolioCollection(c);

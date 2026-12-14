@@ -35,6 +35,7 @@ import { clipAtWord } from '@shared/clip-text';
 import type { SourceMedia } from './source';
 import type { PlannedPost, PostImportPlan } from './plan';
 import { fileFallback } from './notes';
+import { LIST_CELL } from './custom-fields';
 
 /** What a comparison reads besides the two posts: the source's pictures and files, the library, and term names. */
 export interface CompareContext {
@@ -84,6 +85,9 @@ export function fieldWords(
   };
 }
 
+/** Whether an entry holds a value in a custom field (#6307): one left out, or an empty list or text, shows nothing. */
+export const heldValue = (v: unknown): boolean => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length);
+
 /** What kind of value a field holds, said where two values of different kinds would otherwise read the same. */
 const kindSaid = (v: unknown) =>
   typeof v === 'string' ? 'text' : typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'yes or no' : 'link';
@@ -94,6 +98,27 @@ const kindSaid = (v: unknown) =>
  */
 function valueShown(v: unknown, f: { schema?: CollectionFieldSchema }, linkSaid: (l: LinkValue) => string): { text: string; blank?: true } {
   if (v === undefined || v === null) return { text: '' };
+  // A list's rows (#6204), in order, each by its first cell as that cell's field shows it (#6307).
+  if (Array.isArray(v)) {
+    const cells = f.schema?.type === 'list' ? Object.entries(f.schema.fields) : [];
+    const [name, cell] = cells.length ? cells[0] : [LIST_CELL, undefined];
+    const schema = cell ? { schema: cell as CollectionFieldSchema } : {};
+    return {
+      text: v
+        .map(
+          (r) =>
+            valueShown(
+              r && typeof r === 'object' && Object.hasOwn(r, name) ? (r as Record<string, unknown>)[name] : undefined,
+              schema,
+              linkSaid
+            ).text
+        )
+        .filter(Boolean)
+        // Each row quoted when one holds a comma, so rows that differ never read the same.
+        .map((r, _, all) => (all.some((x) => x.includes(',')) ? `“${r}”` : r))
+        .join(', ')
+    };
+  }
   if (typeof v === 'string') {
     if (!v.trim()) return { text: '', blank: true };
     const options = f.schema && 'options' in f.schema && Array.isArray(f.schema.options) ? f.schema.options : [];
@@ -472,7 +497,8 @@ export function comparePost(
   let fieldRoom = limit.chars;
   for (const [k, v] of Object.entries(p.values ?? {})) {
     const before = was.values && Object.hasOwn(was.values, k) ? was.values[k] : undefined;
-    if (JSON.stringify(v) === JSON.stringify(before)) {
+    // A value taken away (#6307) from an entry that holds none changes nothing.
+    if (JSON.stringify(v) === JSON.stringify(before) || (v === null && !heldValue(before))) {
       fieldsSame++;
       continue;
     }

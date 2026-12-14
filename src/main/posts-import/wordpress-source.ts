@@ -64,6 +64,7 @@ import {
   acfSettingsKept,
   customFieldsOf,
   ACF_TYPES,
+  heldFieldKeys,
   keptFieldMeta,
   POST_ID,
   type AcfField,
@@ -1668,7 +1669,8 @@ export async function wordpressSource(
     // Its own custom fields (#3879), which the author may choose to bring.
     const customFields = withFieldLinks(customFieldsOf(meta, acf, item.metaRows));
     if (customFields && Object.values(customFields).some((f) => f.acf)) acfValues = true;
-    const custom = customFields ? { customFields } : {};
+    const heldFields = heldFieldKeys(meta, item.metaRows, customFields);
+    const custom = { ...(customFields ? { customFields } : {}), ...(heldFields.length ? { heldFields } : {}) };
     // An event's status, schedule, cost and venue (#6155), which its page showed beside its text.
     const event = eventDetails(item.type, meta, venues, language, !('failed' in read));
     // A published one whose old address the source leaves in doubt (#6180): never counted as kept, and the author told.

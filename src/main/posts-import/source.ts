@@ -223,6 +223,8 @@ export interface SourcePost {
   seo?: SourceSeo;
   /** A WordPress post's own custom fields (#3879), by meta key: what the review offers to make fields of the collection. */
   customFields?: SourceFields;
+  /** Its meta keys that hold something no custom field could be read from (#6307): their values here stay. */
+  heldFields?: string[];
   /** What the migration record keeps of a WordPress post (#5770), when there is any. */
   migration?: SourceMigration;
   /** What reading it left out or changed, in plain words. */
