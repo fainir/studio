@@ -23,7 +23,7 @@ None of these files is packaged from here: `electron-builder.yml` ships only the
 - `buildQueryData()`: each token's query weight, its own code value squared, as `query_weights`.
 - `compilePostings(sections)`: for every token, the sections whose vector has it, in section order, with that weight.
 
-**The query scorer**, `src/shared/help-search/shimmer/scorer.ts`, loads the original `tokenizer.json` text and those two files with `loadShimmerScorer()`. A query's vector is the square root of each token's count times its query weight, and a section's score is the dot product with its vector. `search()` returns the sections that share a token with the query, best first, ten by default, each with the share of the query it has. `release()` drops everything the scorer holds. The scorer imports no Node built-in and none of the encoder, so a plain JavaScript worker can run it on macOS (arm64 and x64), Windows x64 and Linux x64. It needs no Python, GPU, native runtime, network or model download.
+**The query scorer**, `src/shared/help-search/shimmer/scorer.ts`, loads the original `tokenizer.json` text and those two files with `loadShimmerScorer()`. A query's vector is the square root of each token's count times its query weight, and a section's score is the dot product with its vector. `search()` returns the sections that share a token with the query, best first, ten by default, each with how much of the query it has and how far that rests on more than one word. `release()` drops everything the scorer holds. The scorer imports no Node built-in and none of the encoder, so a plain JavaScript worker can run it on macOS (arm64 and x64), Windows x64 and Linux x64. It needs no Python, GPU, native runtime, network or model download.
 
 Both compiled files use the safetensors container, with string metadata naming their format and version, the Shimmer revision, the tokenizer's SHA-256 and a digest of all three pinned files. The scorer refuses anything else, including files compiled from another revision, from other model files at the same revision, or for another tokenizer. It also refuses weights that are negative or not finite, a section reference that repeats, and postings out of range or out of order.
 
@@ -57,7 +57,7 @@ Uncompressed, as `tests/unit/shimmer-encoder.test.ts` and `tests/unit/help-seman
 | Query data: 30,000 float32 weights, plus a header of about 400 bytes                                |                 120,392 |
 | Postings: 30,001 uint32 offsets, then 8 bytes per posting, plus a header and the section references | 120,004 + 8 per posting |
 
-The first two articles, 10 sections, have 1,850 postings, so their file is 135,844 bytes and the three files together are 704,460. The seven sample sections of the reference data have 401 postings. A section has a posting for each token its vector reaches: its own tokens and their neighbours, about three times its distinct tokens in that sample.
+On 2026-12-14 the two published articles, 10 sections, had 2,033 postings, so their file was 137,308 bytes and the three files together were 705,924. The seven sample sections of the reference data have 401 postings. A section has a posting for each token its vector reaches: its own tokens and their neighbours, about three times its distinct tokens in that sample.
 
 ## The tokenizer
 

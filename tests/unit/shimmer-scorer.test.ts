@@ -84,9 +84,9 @@ describe('the query scorer', () => {
     // Not lowered by how much else was asked, nor raised by a word written twice or one no section has.
     expect(support('import wordpress zebra')).toBeCloseTo(low / high, 6);
     for (const one of ['import', 'import import', 'import zebra']) expect(support(one), one).toBe(0);
-    // `webfont` reaches the fonts section by its pieces, which are one word.
-    expect(model.tokenizer.tokenize('webfont', null).length).toBeGreaterThan(1);
-    expect(scorer.search('webfont')[0]).toMatchObject({ ref: 'fonts', support: 0 });
+    // One word in several pieces, each of which the section has.
+    expect(model.tokenizer.tokenize('netlify', null).length).toBeGreaterThan(1);
+    expect(scorer.search('netlify')[0]).toMatchObject({ ref: 'publish-netlify', coverage: 1, support: 0 });
   });
 
   it('answers the help question with the WordPress import section first, and returns at most the limit', () => {
