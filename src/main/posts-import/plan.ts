@@ -148,6 +148,10 @@ import {
   type SourceTaxonomy,
   type SourceTerm,
   type SourceWidget,
+  importedTermLabel,
+  namesakeLabel,
+  namesakeLabels,
+  namesakeNumbered,
   ownGrouping
 } from './source';
 import {
@@ -1769,13 +1773,88 @@ export function planPostImport(
     parentsOver[g.id] = new Set();
     byLabel.set(g.id, new Map(Object.entries(taxonomies[g.id]?.terms ?? {}).map(([id, v]) => [termNameKey(v.label), id])));
   }
+  const termLabel = importedTermLabel;
+  /** A source term's slug as the import tells it from another's: decoded, in any case, never folded further (`café`). */
+  const slugKey = (slug: string) => slug.toLowerCase();
+  // The names two or more of a grouping's terms share at the source, each a term of its own there by its slug (two
+  // child categories called Field notes under different parents, #6282): never one term here, whatever their name.
+  // The source says so of a term another of the site has the name of, though no post here is filed under that one.
+  const sharedNames = new Map<TaxonomyId, Set<string>>();
+  for (const g of groupings) {
+    const slugsOf = new Map<string, Set<string>>();
+    const shared = new Set<string>();
+    for (const p of source.posts)
+      for (const t of sourceTerms(p, g.source)) {
+        if (!t.slug) continue;
+        const key = termNameKey(termLabel(t.label));
+        slugsOf.set(key, (slugsOf.get(key) ?? new Set()).add(slugKey(t.slug)));
+        if (t.namesake) shared.add(key);
+      }
+    for (const [key, slugs] of slugsOf) if (slugs.size > 1) shared.add(key);
+    sharedNames.set(g.id, shared);
+  }
+  /** Whether `term` is one of the terms that share their name at the source, which its slug alone tells apart. */
+  const sharesName = (tax: TaxonomyId, term: Pick<SourceTerm, 'label' | 'slug' | 'namesake'>) =>
+    !!term.slug && (!!term.namesake || !!sharedNames.get(tax)?.has(termNameKey(termLabel(term.label))));
+  // Each term here by the WordPress slug an import made it of (CollectionTerm.wordpressSlug, #6282), and the slug of
+  // each: a source term of that slug is that term, whatever either is called now, and no other is.
+  const termOf = (slug: string) => (source.siteKey ? `${source.siteKey} ${slug}` : slug);
+  const stampKey = (stamp: string) => stamp.slice(0, stamp.indexOf(' ') + 1) + slugKey(stamp.slice(stamp.indexOf(' ') + 1));
+  const ownSite = (owner?: string) => owner?.startsWith(stampKey(termOf(''))) ?? false;
+  const bySourceSlug = new Map<TaxonomyId, Map<string, string>>();
+  const ownerSlug = new Map<TaxonomyId, Map<string, string>>();
+  for (const g of groupings) {
+    const here = Object.entries(taxonomies[g.id]?.terms ?? {}).flatMap(([id, term]) =>
+      term.wordpressSlug ? [[stampKey(term.wordpressSlug), id] as const] : []
+    );
+    bySourceSlug.set(g.id, new Map(here));
+    ownerSlug.set(g.id, new Map(here.map(([slug, id]) => [id, slug])));
+  }
+  /**
+   * Term `id` of grouping `tax` is source term `slug`'s: for the rest of the import, and, when `keep` (one of a shared
+   * name, which its slug alone tells apart), for every later import too.
+   */
+  const claim = (tax: TaxonomyId, id: string, slug: string, keep: boolean) => {
+    bySourceSlug.get(tax)!.set(stampKey(termOf(slug)), id);
+    ownerSlug.get(tax)!.set(id, stampKey(termOf(slug)));
+    const term = taxonomies[tax].terms[id];
+    if (keep && term.wordpressSlug !== termOf(slug)) {
+      taxonomies[tax].terms[id] = { ...term, wordpressSlug: termOf(slug) };
+      taxChanged = true;
+    }
+    return id;
+  };
+  /** The key a term past the most a grouping takes is counted by: its slug when its name is shared. */
+  const overKey = (slug: string) => `\u0000${slugKey(slug)}`;
   const termId = (tax: TaxonomyId, term: SourceTerm, make = true): string | null => {
     const t = taxonomies[tax];
     if (!t) return null;
-    // Cut at 80 characters, never at a word: two names that differ before then stay two terms.
-    const label = term.label.trim().normalize('NFC').slice(0, 80).trim();
     const index = byLabel.get(tax)!;
-    const found = index.get(termNameKey(label));
+    const slug = term.slug ? stampKey(termOf(term.slug)) : '';
+    if (slug && bySourceSlug.get(tax)!.has(slug)) return bySourceSlug.get(tax)!.get(slug)!;
+    let label = termLabel(term.label);
+    let shared = sharesName(tax, term);
+    let found: string | undefined;
+    if (!shared) {
+      // A term of its name, unless another WordPress term is that one.
+      const match = index.get(termNameKey(label));
+      if (match && !(slug && ownSite(ownerSlug.get(tax)!.get(match)))) found = match;
+      // A category's parent filed through its children (#6285) is left out rather than told apart from that one.
+      else if (match && term.inherited && !newTermIds[tax].includes(match)) return null;
+      // One whose name another's term has here is told apart from it as one of a shared name is.
+      else shared = !!match;
+    } else {
+      // The term an earlier import made of its slug before another of the site had its name: still called by it alone.
+      const was = lower(term.slug!);
+      const before = Object.hasOwn(t.terms, was) ? t.terms[was] : undefined;
+      if (before && !before.wordpressSlug && !ownerSlug.get(tax)!.has(was) && termNameKey(before.label) === termNameKey(label))
+        return make ? claim(tax, was, term.slug!, true) : was;
+    }
+    if (shared) {
+      const names = namesakeLabels(term.label, term.parent, term.slug!);
+      label = names.find((n) => !index.has(termNameKey(n))) ?? names[names.length - 1];
+      for (let n = 10; index.has(termNameKey(label)); n++) label = namesakeLabel(term.label, namesakeNumbered(term.slug!, n));
+    }
     // A device's name ("aux"), which no ID can be, is numbered, as a name the collection has already is.
     // A name in another script keeps its words (#5733): "京都" is filed under 京都, never a numbered "term".
     const native = addressSlug(label);
@@ -1791,9 +1870,10 @@ export function planPostImport(
     // A category's parent filed through its children (#6285) joins only a term of its own here: made now, or of its slug.
     const ownId = (id: string) => newTermIds[tax].includes(id) || id === stem || id.replace(/-\d+$/, '') === stem.slice(0, 50);
     if (found && term.inherited && !ownId(found)) return null;
-    if (found || !make) return found ?? null;
+    if (found) return slug ? claim(tax, found, term.slug!, false) : found;
+    if (!make) return null;
     if (index.size >= MAX_TERMS) {
-      (term.inherited ? parentsOver : over)[tax].add(termNameKey(label));
+      (term.inherited ? parentsOver : over)[tax].add(shared && term.slug ? overKey(term.slug) : termNameKey(label));
       return null;
     }
     let id = stem;
@@ -1801,6 +1881,7 @@ export function planPostImport(
       id = /^[\x00-\x7f]*$/.test(stem) ? `${stem.slice(0, 50)}-${n}` : numberedSlug(stem, n);
     t.terms[id] = { label };
     index.set(termNameKey(label), id);
+    if (slug) claim(tax, id, term.slug!, true);
     newTerms[tax].push(label);
     newTermIds[tax].push(id);
     taxChanged = true;
@@ -3910,16 +3991,22 @@ export function planPostImport(
         collectionId,
         entryIds,
         pageIds,
-        termId: (from, label) => {
+        termId: (from, label, slug, namesake) => {
           // The grouping that source's terms fill, when it has room (#6153).
           const tax = filing.find((g) => g.source === from)?.id;
-          const id = tax ? byLabel.get(tax)?.get(termNameKey(label.trim().normalize('NFC').slice(0, 80))) : undefined;
-          return tax && id ? { taxonomy: tax, id } : undefined;
+          if (!tax) return undefined;
+          // The term of its slug, made now or by an earlier import (#6282).
+          const made = slug ? bySourceSlug.get(tax)!.get(stampKey(termOf(slug))) : undefined;
+          if (made) return { taxonomy: tax, id: made };
+          // One another term of the source has the name of is never guessed by its name, nor one another's term is.
+          if (slug && sharesName(tax, { label, slug, ...(namesake ? { namesake: true as const } : {}) })) return undefined;
+          const id = byLabel.get(tax)?.get(termNameKey(termLabel(label)));
+          return id && !(slug && ownSite(ownerSlug.get(tax)!.get(id))) ? { taxonomy: tax, id } : undefined;
         },
-        noRoom: (from, label) => {
+        noRoom: (from, label, slug) => {
           const tax = filing.find((g) => g.source === from)?.id;
-          const key = termNameKey(label.trim().normalize('NFC').slice(0, 80));
-          return !!tax && (over[tax].has(key) || parentsOver[tax].has(key));
+          const key = termNameKey(termLabel(label));
+          return !!tax && [slug ? overKey(slug) : key, key].some((k) => over[tax].has(k) || parentsOver[tax].has(k));
         },
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),

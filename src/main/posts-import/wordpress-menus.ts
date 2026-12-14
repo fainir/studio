@@ -5,6 +5,7 @@
  * (plan.ts) turns them into links of the project's header or footer menu.
  */
 import { htmlToPlain } from '@shared/html-reader';
+import { termNameKey } from '@shared/collections';
 import { parseBlocks, type Block } from './gutenberg';
 import { clipLabel } from './menus';
 import { ownGrouping, type SourceGrouping, type SourceMenu, type SourceMenuItem, type SourceMenuTarget } from './source';
@@ -497,7 +498,13 @@ function targetOf(
     } catch {
       // As written.
     }
-    return { target: { kind: 'term', taxonomy, label: plain(term.name), slug }, fallback };
+    // Another term of its taxonomy of its name, which only its slug tells it from (#6282).
+    const name = termNameKey(plain(term.name));
+    const namesake = site.terms.some((t) => t.taxonomy === term.taxonomy && t.id !== term.id && termNameKey(plain(t.name)) === name);
+    return {
+      target: { kind: 'term', taxonomy, label: plain(term.name), slug, ...(namesake ? { namesake: true as const } : {}) },
+      fallback
+    };
   }
   if (type === 'post_type_archive') return { target: { kind: 'index', postType: object } };
   // A custom link, by its address.

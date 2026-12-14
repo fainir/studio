@@ -57,12 +57,12 @@ export interface MenuLinks {
   /** The page each of the import's pages becomes (Home, or a starter page it takes the place of, included), by its key. */
   pageIds: ReadonlyMap<string, string>;
   /**
-   * The grouping and term a category, tag or term of one of a WordPress site's own taxonomies (#6153) of that name is
-   * in the collection after the import, if it is one there.
+   * The grouping and term a category, tag or term of one of a WordPress site's own taxonomies (#6153) of that name and
+   * slug is in the collection after the import, if it is one there: by its slug where another term shares its name (#6282).
    */
-  termId(taxonomy: SourceGrouping, label: string): { taxonomy: string; id: string } | undefined;
-  /** Whether a term of that name is one its grouping had no room for (#6153). */
-  noRoom?(taxonomy: SourceGrouping, label: string): boolean;
+  termId(taxonomy: SourceGrouping, label: string, slug?: string, namesake?: boolean): { taxonomy: string; id: string } | undefined;
+  /** Whether a term of that name (and slug, where another shares its name: #6282) is one its grouping had no room for (#6153). */
+  noRoom?(taxonomy: SourceGrouping, label: string, slug?: string): boolean;
   /** The post types the import brings as posts. */
   postTypes: ReadonlySet<string>;
   /** The old site's key, which the project knows its earlier imports by. */
@@ -154,11 +154,11 @@ function menuLink(
       return page ? { link: { type: 'page', target: page, ...tab }, ...shop } : { why: target.why ?? 'its page is not imported', ...shop };
     }
     case 'term': {
-      const term = at.termId(target.taxonomy, target.label);
+      const term = at.termId(target.taxonomy, target.label, target.slug, target.namesake);
       const what = target.taxonomy === 'categories' ? 'category' : target.taxonomy === 'tags' ? 'tag' : 'term';
       return term
         ? { link: { type: 'collection', target: at.collectionId, term, ...tab } }
-        : at.noRoom?.(target.taxonomy, target.label)
+        : at.noRoom?.(target.taxonomy, target.label, target.slug)
           ? { why: `its ${what} (${target.label}) is one its grouping has no room for` }
           : { why: `its ${what} (${target.label}) comes with no imported post` };
     }

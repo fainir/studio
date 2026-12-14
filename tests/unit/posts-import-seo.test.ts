@@ -744,7 +744,11 @@ describe('SEO template placeholders filled from the item (#2231)', () => {
       )
     );
     expect(source.posts.map((p) => p.seo?.description)).toEqual(['Bread', 'Bread', undefined, 'Oats', 'News: News, News']);
-    expect(source.posts[4].categories.map((c) => c.label)).toEqual(['News']);
+    // Two categories of one name are two terms, each with its own slug (#6282).
+    expect(source.posts[4].categories.map((c) => [c.label, c.slug])).toEqual([
+      ['News', 'bread'],
+      ['News', 'grain']
+    ]);
   });
 
   it('takes SEOPress’s first category past a stale mark where the export lists the post’s categories', async () => {

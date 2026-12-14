@@ -36,6 +36,44 @@ export interface SourceTerm {
    * after every term a post is filed under itself, and is left off, never stopping the import, when there is none.
    */
   inherited?: true;
+  /**
+   * The name of the term it is under at the source, when it is under another: what tells it apart from another term of
+   * its grouping that has its name (two child categories called Field notes under different parents, #6282).
+   */
+  parent?: string;
+  /** Another term of its grouping at the source has its name (#6282): its slug alone tells them apart. */
+  namesake?: true;
+}
+
+/** `text` cut to `n` UTF-16 units, never through a character that takes two. */
+const cutText = (text: string, n: number) => text.slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
+
+/** A term's name as an import gives it: cut at 80 characters, never at a word, so two that differ before then stay two. */
+export const importedTermLabel = (label: string): string => cutText(label.trim().normalize('NFC'), 80).trim();
+
+/**
+ * The name an import gives a term another term of its grouping has the name of at the source, told apart by `by` (the
+ * name of the term it is under, or its slug), within 80 characters (#6282): `Field notes (Waterfront)`.
+ */
+export function namesakeLabel(label: string, by: string): string {
+  const suffix = ` (${cutText(by, 40).trim()})`;
+  return `${cutText(importedTermLabel(label), 80 - suffix.length).trim()}${suffix}`;
+}
+
+/**
+ * The names an import may give a term of `label` another term of its grouping has the name of (#6282), in the order it
+ * takes the first one free: by the name of the term it is under (`parent`), by its slug (a long one's end, which tells it
+ * from another of the same start), then numbered.
+ */
+export function namesakeLabels(label: string, parent: string | undefined, slug: string): string[] {
+  const tail = slug.length > 40 ? slug.slice(-40).replace(/^[^\p{L}\p{N}]+/u, '') : slug;
+  const by = [...new Set([parent ? importedTermLabel(parent) : '', tail].filter(Boolean))];
+  return [...by, ...Array.from({ length: 8 }, (_, i) => namesakeNumbered(tail, i + 2))].map((x) => namesakeLabel(label, x));
+}
+
+/** A namesake's slug numbered `n` (#6282): its start, cut so the number always stays in its name. */
+export function namesakeNumbered(slug: string, n: number): string {
+  return `${cutText(slug, 30)} ${n}`;
 }
 
 /**
@@ -677,7 +715,7 @@ export interface SourceSiteFiles {
  */
 export type SourceMenuTarget =
   | { kind: 'post' | 'page'; postId: string; key?: string; why?: string }
-  | { kind: 'term'; taxonomy: SourceGrouping; label: string; slug: string }
+  | { kind: 'term'; taxonomy: SourceGrouping; label: string; slug: string; namesake?: true }
   /**
    * A post type's index here. `postsPage`: in the place of the old site's posts page (#4102, #6127), as its old address
    * is, whichever post types are imported.

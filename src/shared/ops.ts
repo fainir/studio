@@ -991,7 +991,8 @@ const COLLECTION_SETTINGS = {
               label: z.string().min(1).max(80),
               seoTitle: limited(TEXT_LIMITS.seoTitle).optional(),
               description: limited(TEXT_LIMITS.pageDescription).optional(),
-              noindex: z.boolean().optional()
+              noindex: z.boolean().optional(),
+              wordpressSlug: z.string().min(1).max(700).optional()
             })
           )
           .optional(),
