@@ -794,8 +794,7 @@ export function postLive(
   else if (!host) {
     const since = unexported?.entries.find((e) => e.id === entryId);
     at = unexported === undefined || since?.added ? 'queued' : since ? 'export-changed' : 'exported';
-  }
-  else if (host.state === 'never') at = 'queued';
+  } else if (host.state === 'never') at = 'queued';
   else if (!host.entries) at = host.state === 'live' ? 'live' : 'unknown';
   else at = host.entries[entryId] === 'new' ? 'queued' : host.entries[entryId] ? 'waiting' : 'live';
   return running && host && (at === 'queued' || at === 'waiting' || at === 'unknown') ? 'publishing' : at;
