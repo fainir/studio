@@ -484,7 +484,7 @@ const link = z.object({
   anchor: z.string().optional(),
   query: z.string().optional(),
   newTab: z.boolean().optional(),
-  open: z.boolean().optional().describe('document only: opens the file in the browser instead of downloading it.'),
+  open: z.boolean().optional(),
   rel: z.array(z.enum(LINK_RELS)).optional().describe('url only: what the link says about the site it goes to (a paid link is sponsored).'),
   count: z
     .object({ event: z.string().max(LINK_EVENT_MAX).optional() })
