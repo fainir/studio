@@ -617,3 +617,42 @@ describe('Storyblok rich text', () => {
     expect(richTextOf(STORYBLOK, 'html')?.[0]).toEqual({ type: 'h2', spans: [{ text: 'Spring planting' }] });
   });
 });
+
+describe('a Ghost gallery card', () => {
+  const picture = (src: string, alt: string) => `<div class="kg-gallery-image"><img alt="${alt}" src="https://ghost.example/${src}"></div>`;
+  const gallery = (caption: string) =>
+    `<figure class="kg-card kg-gallery-card"><div class="kg-gallery-container"><div class="kg-gallery-row">${picture('kitchen.jpg', 'Assembly area, kitchen')}${picture('dining.jpg', 'Assembly area, dining')}${picture('studio.jpg', 'Assembly area, studio')}</div></div><figcaption>${caption}</figcaption></figure>`;
+  const single =
+    '<figure class="kg-card kg-image-card kg-card-hascaption"><img alt="Gate" src="https://ghost.example/gate.jpg"><figcaption>The north gate</figcaption></figure>';
+
+  it('keeps the caption its pictures share once, after them, with its links (#6240)', () => {
+    const read: LinkRead = { dropped: 0 };
+    const blocks = htmlRichText(
+      gallery(
+        '<p dir="ltr"><span style="white-space: pre-wrap;">Meet us at the </span><a href="https://ghost.example/map">gate nearest the kitchen</a>.</p>'
+      ) + single,
+      read
+    );
+    expect(blocks).toMatchObject([
+      { type: 'image', alt: 'Assembly area, kitchen' },
+      { type: 'image', alt: 'Assembly area, dining' },
+      { type: 'image', alt: 'Assembly area, studio' },
+      {
+        type: 'p',
+        spans: [
+          { text: 'Meet us at the ' },
+          { text: 'gate nearest the kitchen', link: { type: 'url', target: 'https://ghost.example/map' } },
+          { text: '.' }
+        ]
+      },
+      { type: 'image', alt: 'Gate', caption: 'The north gate' }
+    ]);
+    expect(blocks).toHaveLength(5);
+    for (const b of blocks.slice(0, 3)) expect(b).not.toHaveProperty('caption');
+    expect(read.dropped).toBe(0);
+  });
+
+  it('adds nothing after pictures whose shared caption holds no words', () => {
+    expect(htmlRichText(gallery('<p><br></p>')).map((b) => b.type)).toEqual(['image', 'image', 'image']);
+  });
+});
