@@ -11,7 +11,8 @@
  * what passed itself rather than writing the paste into the page. Its scripts run on the published site alone, after
  * the visitor's consent where the site asks for it, and only for snippets the author placed (engine/widgets.ts).
  */
-import { isBinding, type ComponentDefinition } from './types';
+import { isBinding, type ComponentDefinition, type OwnerRef } from './types';
+import type { EditOperation } from './ops';
 import { BOOKING_PRESETS, type BookingPreset } from './booking-presets';
 
 /** Embedded content, as its address names it. */
@@ -586,3 +587,9 @@ export function embedBookingDefaults(
   if (!preset) return null;
   return { size: 'fixed', height: Math.min(EMBED_HEIGHT.max, Math.max(EMBED_HEIGHT.min, Math.round(preset.height))), preset };
 }
+
+/** The one edit that gives a placement a booking calendar's height (embedBookingDefaults): its fixed size and height together. */
+export const embedBookingOps = (owner: OwnerRef, nodeId: string, defaults: { size: 'fixed'; height: number }): EditOperation[] => [
+  { type: 'instance.setProp', owner, nodeId, prop: 'size', value: defaults.size },
+  { type: 'instance.setProp', owner, nodeId, prop: 'height', value: defaults.height }
+];

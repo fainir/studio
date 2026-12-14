@@ -26,10 +26,11 @@ vi.mock('@shared/booking-presets', () => ({ BOOKING_PRESETS: presets }));
 // and the committed themes registered on it as the app registers them.
 vi.resetModules();
 await (await import('../../src/main/packs/installed')).loadBundledPacks(resolve(import.meta.dirname, '..', '..'));
-const { BOOKING_PRESETS: production } = await vi.importActual<typeof import('@shared/booking-presets')>('@shared/booking-presets');
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@pipeline/apply');
-const { checkEmbedUrl, embedBookingDefaults, embedFieldNotes, parseEmbedUrl } = await import('@shared/embed');
+const { checkEmbedUrl, embedBookingDefaults, embedBookingOps, embedFieldNotes, embedHiddenProps, parseEmbedUrl } =
+  await import('@shared/embed');
+const { defFile } = await import('@shared/component-paths');
 const { bookingHosts, embedFrameSvelte, embedJs, EMBED_FRAME_FILE, EMBED_HELPER_FILE } = await import('@generator/embed');
 const { consentPolicy, showsConsent, widgetHosts } = await import('@generator/privacy-consent');
 const { consentChange } = await import('@pipeline/consent-review');
@@ -85,15 +86,18 @@ describe('the booking services both readers recognise', () => {
   beforeAll(async () => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-booking-reader-')));
     writeFileSync(join(dir, 'package.json'), '{"type":"module"}');
-    writeFileSync(join(dir, EMBED_HELPER_FILE), embedJs());
+    // The reader as a published site writes it, which reads the services the app knows.
+    writeFileSync(
+      join(dir, EMBED_HELPER_FILE),
+      generateProject(withEmbed(blank(), CALENDAR).state).get(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`)!
+    );
     site = await import(pathToFileURL(join(dir, EMBED_HELPER_FILE)).href);
   });
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('are none in the app as it ships, so no address is a booking until a service is added', () => {
-    expect(production).toEqual([]);
-    expect(parseEmbedUrl(CALENDAR, production)).toEqual({ src: CALENDAR, host: 'booking.example' });
-    expect(embedJs(new Map(), false, production)).toContain('const BOOKINGS = [];');
+  it('make no address a booking while they name no service', () => {
+    expect(parseEmbedUrl(CALENDAR, [])).toEqual({ src: CALENDAR, host: 'booking.example' });
+    expect(embedJs(new Map(), false, [])).toContain('const BOOKINGS = [];');
   });
 
   it.each(PASTES)('read %j as the same content in the editor and on the site', (paste, booking) => {
@@ -183,22 +187,28 @@ describe('what the inspector says of a booking calendar', () => {
       expect(embedBookingDefaults(def, { url: CALENDAR, height: { $prop: 'tall' } })).toBeNull();
     }
     expect(embedBookingDefaults(undefined, { url: CALENDAR })).toBeNull();
-    // Another component, with no fixed size to choose, has none to offer.
-    const { state } = withEmbed(blank(), CALENDAR);
-    const other = Object.values(state.components).find((d) => d.componentId === 'media.video')!;
-    expect(embedBookingDefaults(other, { url: CALENDAR })).toBeNull();
+    // An embed whose design offers no fixed size has none to offer.
+    const { def } = withEmbed(blank(), CALENDAR);
+    const ratios = structuredClone(def);
+    if (ratios.properties.size?.type === 'enum')
+      ratios.properties.size.options = ratios.properties.size.options.filter((o) => o?.value !== 'fixed');
+    expect(embedBookingDefaults(ratios, { url: CALENDAR })).toBeNull();
   });
 
   it('gives a booking calendar its height as one edit, which shows the Height field', () => {
     const { state, node, def } = withEmbed(blank(), CALENDAR);
     const offer = embedBookingDefaults(def, node.props)!;
-    const r = applyOperations(state, [
-      { type: 'instance.setProp', owner: home(state), nodeId: node.id, prop: 'size', value: offer.size },
-      { type: 'instance.setProp', owner: home(state), nodeId: node.id, prop: 'height', value: offer.height }
+    const ops = embedBookingOps(home(state), node.id, offer);
+    expect(ops).toEqual([
+      { type: 'instance.setProp', owner: home(state), nodeId: node.id, prop: 'size', value: 'fixed' },
+      { type: 'instance.setProp', owner: home(state), nodeId: node.id, prop: 'height', value: 680 }
     ]);
-    expect(r.error).toBeUndefined();
+    const r = applyOperations(state, ops);
     const after = r.state.pages[r.state.site.homePageId].nodes[node.id] as InstanceNode;
     expect(after.props).toMatchObject({ size: 'fixed', height: 680 });
+    // The Height field shows once the frame reads it, and nothing more is offered.
+    expect(embedHiddenProps(def, after.props)).toEqual([]);
+    expect(embedHiddenProps(def, node.props)).toEqual(['height']);
     expect(embedBookingDefaults(def, after.props)).toBeNull();
   });
 });
@@ -239,6 +249,8 @@ describe('a booking calendar on a site that asks for consent', () => {
     const policy = (hosts: string[]) => consentPolicy('', false, [], hosts);
     expect(policy(['booking.example'])).not.toBe(policy([]));
     expect(policy(['book.example.net', 'booking.example'])).not.toBe(policy(['booking.example']));
+    // By which sites, not how many: a calendar moved to another service asks again.
+    expect(policy(['book.example.net'])).not.toBe(policy(['booking.example']));
     // A calendar from a site a widget already loads from is still a new thing to ask about.
     expect(policy(['booking.example'])).not.toBe(consentPolicy('', false, ['booking.example']));
     // What a site without calendars asks is fingerprinted as it always was.
@@ -267,7 +279,17 @@ describe('a booking calendar on a site that asks for consent', () => {
     };
     custom.components[own.id] = own;
     expect(bookingHosts(custom)).toEqual(everything);
-    // A copy of the theme's embed that still hands its url to the frame reads its placements' addresses.
+    // So could one a design gives an embed design it places from its code.
+    const wrapper = structuredClone(state);
+    wrapper.components['custom.wrapper'] = {
+      ...structuredClone(def),
+      id: 'custom.wrapper',
+      componentId: 'custom.wrapper',
+      provenance: undefined,
+      source: `<script>import CompactEmbed from './${defFile(def).split('/').pop()}';</script><CompactEmbed url="https://booking.example/x" />`
+    };
+    expect(bookingHosts(wrapper)).toEqual(everything);
+    // A copy of the theme's embed that still hands its url to the frame reads its placements' addresses, and its default.
     const copy = structuredClone(state);
     copy.components['copy.embed'] = {
       ...structuredClone(def),
@@ -276,16 +298,36 @@ describe('a booking calendar on a site that asks for consent', () => {
       provenance: { componentId: def.componentId }
     } as ComponentDefinition;
     expect(bookingHosts(copy)).toEqual([]);
+    // Its placement, moved onto the copy, reads as the copy's.
+    const placed = structuredClone(copy);
+    const moved = placed.pages[placed.site.homePageId].nodes[node.id] as InstanceNode;
+    moved.definitionId = 'copy.embed';
+    moved.props.url = 'https://book.example.net/harbour';
+    expect(bookingHosts(placed)).toEqual(['book.example.net']);
+    const defaulted = structuredClone(copy);
+    defaulted.components['copy.embed'].properties.url = {
+      ...defaulted.components['copy.embed'].properties.url!,
+      default: 'https://tall.example/rooms'
+    };
+    expect(bookingHosts(defaulted)).toEqual(['tall.example']);
+  });
+
+  it('asks nothing of a site whose theme designs show no calendar', () => {
+    const business = applyOperations(createStarterState('business', 'Bookings', false), [
+      { type: 'site.update', privacyConsent: true }
+    ]).state;
+    expect(bookingHosts(business)).toEqual([]);
   });
 
   it('is named when a batch stops the site asking, so the author allows exactly that', () => {
-    const before = withEmbed(asking(), CALENDAR).state;
+    const { state: before, node } = withEmbed(asking(), CALENDAR);
     const after = applyOperations(before, [{ type: 'site.update', privacyConsent: false }]).state;
     const change = consentChange(before, after);
     expect(change?.loads).toEqual(['booking calendars from booking.example']);
-    // A site with nothing else waiting keeps the key it always had.
-    const widgetOnly = consentChange(asking(), applyOperations(asking(), [{ type: 'site.update', privacyConsent: false }]).state);
-    expect(widgetOnly).toBeNull();
+    expect(change?.key).toBe(`consent\u0000${JSON.stringify(['', false, '', [], ['booking.example']])}`);
+    // Read from the site the batch leaves: a calendar it also removes releases nothing.
+    const gone = applyOperations(after, [{ type: 'node.remove', owner: home(after), nodeId: node.id }]).state;
+    expect(consentChange(before, gone)).toBeNull();
   });
 
   it('stays listed in the handover README', () => {
@@ -300,6 +342,9 @@ describe('the frame that shows a booking calendar', () => {
   it('gates it on the visitor’s yes and the placement’s Show, with one listener for its life', () => {
     const clean = embedFrameSvelte(false);
     expect(() => compile(clean, { generate: 'client', filename: EMBED_FRAME_FILE })).not.toThrow();
+    expect(clean).toContain('let consented = $state(!EMBEDS_ASK);');
+    // A withdrawn yes forgets the press only on what waited for it: other content the visitor opened stays open.
+    expect(clean).toContain("if (!consented && source && (source.widget || source.booking)) shown = '';");
     expect(clean).toContain('const waits = $derived(!!source && (!!source.widget || !!source.booking) && !consented);');
     expect(clean).toContain('const loads = $derived(mounted && !waits && (!clickToLoad || (!!shown && shown === showing)));');
     expect(clean).toContain('{#if loads && !source.widget}');

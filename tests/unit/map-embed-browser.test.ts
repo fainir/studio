@@ -513,7 +513,7 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
         const before = await site.locator('iframe').elementHandle();
         await site.evaluate(`window.setProps({ title: 'Book a consultation' })`);
         await expect.poll(() => site.locator('iframe').getAttribute('title')).toBe('Book a consultation');
-        expect(await before!.evaluate((f) => f.isConnected)).toBe(true);
+        expect(await before!.evaluate((f) => (f as unknown as { isConnected: boolean }).isConnected)).toBe(true);
         await settle(site);
         expect(hosts).toEqual([CALENDAR]);
         // Another address loads once, at once or on its own press; going back never loads the first unasked.
@@ -554,6 +554,18 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
       expect(await accepted.site.locator('[data-so-consent="open"]').count()).toBe(0);
     } finally {
       await accepted.page.close();
+    }
+    // Other content the visitor opened never waited for their yes, so a first Reject leaves it open.
+    const generic = await open({ kind: 'embed', url: BOOKING, title: 'Book a consultation' });
+    try {
+      await generic.site.getByRole('button', { name: /Show content/ }).click();
+      await expect.poll(() => frames(generic.site)).toBe(1);
+      await generic.site.evaluate(reject);
+      await settle(generic.site);
+      expect(await frames(generic.site)).toBe(1);
+      expect(generic.hosts).toEqual([BOOKING]);
+    } finally {
+      await generic.page.close();
     }
     // The editor never frames it, whatever the visitor's choice or the placement says.
     const editor = await open({ kind: 'embed', variant: 'dev', url: CALENDAR, title: 'Book a call', clickToLoad: false }, { editor: true });

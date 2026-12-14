@@ -12,6 +12,7 @@ import { BOOKING_PRESETS, type BookingPreset } from '@shared/booking-presets';
 import { CONSENT_CHOICE_ATTR, asksConsent } from '@shared/integrations';
 import { siteWidgets } from '@engine/widgets';
 import { allTrees } from '@engine/tree';
+import { defFile } from '@shared/component-paths';
 import { derived } from './cache';
 import { CONSENT_CHOICE_EVENT } from './turnstile';
 
@@ -62,9 +63,19 @@ export function bookingHosts(state: ProjectState, presets: readonly BookingPrese
   // The theme's embed, or a copy that still hands its url to the frame, shows what its placements say.
   const passesUrl = (def: ComponentDefinition) =>
     isEmbedContract(def.componentId) || (isEmbedContract(def.provenance?.componentId) && passesProps(def.source, 'EmbedFrame', ['url']));
+  // The files of the designs that show the frame, by the name a code component imports one by.
+  const embedFiles = Object.values(components)
+    .filter((d) => d && (passesUrl(d) || showsEmbed(d)))
+    .map((d) => `/${defFile(d).split('/').pop()}`);
   for (const def of Object.values(components)) {
+    if (!def) continue;
     if (passesUrl(def)) add(def.properties?.url?.default);
-    else if (showsEmbed(def)) unknown = true;
+    // Code that shows the frame itself, or places a design that does, hands it an address of its own.
+    else if (
+      showsEmbed(def) ||
+      (def.kind === 'code' && typeof def.source === 'string' && embedFiles.some((f) => (def.source as string).includes(f)))
+    )
+      unknown = true;
   }
   if (!unknown)
     for (const { tree } of allTrees(state))
@@ -289,8 +300,9 @@ export function embedFrameSvelte(instrument = false): string {
 		if (!EMBEDS_ASK) return;
 		const heard = () => {
 			consented = document.documentElement.getAttribute('${CONSENT_CHOICE_ATTR}') === 'accept';
-			// A withdrawn yes forgets the press too: a later yes never loads what waits unasked.
-			if (!consented) shown = '';
+			// A withdrawn yes forgets the press on what waits for it, so a later yes never loads it unasked. Other content the
+			// visitor opened stays open: it never waited for their yes.
+			if (!consented && source && (source.widget || source.booking)) shown = '';
 		};
 		heard();
 		document.addEventListener('${CONSENT_CHOICE_EVENT}', heard);

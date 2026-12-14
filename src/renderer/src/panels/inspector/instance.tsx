@@ -44,7 +44,7 @@ import {
   showsWithGoogle,
   type MapPlaceProp
 } from '@shared/map';
-import { isEmbedContract, embedBookingDefaults, embedFieldNotes } from '@shared/embed';
+import { isEmbedContract, embedBookingDefaults, embedBookingOps, embedFieldNotes } from '@shared/embed';
 import { listsEntries, entryQuery } from '@shared/entry-feed';
 import { SHOW_OWN_STYLE_EVENT, showItemStyle } from '../../lib/open-destination';
 import { scopeForWidth, placementStyleControls, partStacksInCode } from '@shared/styles';
@@ -891,14 +891,7 @@ export function InstanceInspector({
   const booking = embed && !readOnly && !inContentMode ? embedBookingDefaults(def, node.props) : null;
   // Its own step in History.
   const useBookingHeight = (b: NonNullable<typeof booking>) =>
-    applyWith(
-      undefined,
-      [
-        { type: 'instance.setProp', owner, nodeId: node.id, prop: 'size', value: b.size },
-        { type: 'instance.setProp', owner, nodeId: node.id, prop: 'height', value: b.height }
-      ],
-      `Give ${subjectWords(state, here)} a booking calendar’s height`
-    );
+    applyWith(undefined, embedBookingOps(owner, node.id, b), `Give ${subjectWords(state, here)} a booking calendar’s height`);
   // A renamed section still says what it is: the name is the author's, the kind line the component's.
   const what =
     node.name && node.name !== def.name ? def.name : noun === 'component' ? 'Component' : shell ? `Shared ${owner.id}` : 'Section';

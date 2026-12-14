@@ -505,7 +505,7 @@ export function IntegrationFields({
             ? waiting.length
               ? `Waits until a visitor accepts: ${listed(waiting)}.`
               : 'Nothing here waits for consent yet, so visitors are not asked.'
-            : 'Turn on to ask each visitor before analytics, advertising and embedded widgets load.'
+            : 'Turn on to ask each visitor before analytics, advertising, embedded widgets and booking calendars load.'
         }
         info="Integrations, the forms’ Cloudflare Turnstile checks, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
