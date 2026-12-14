@@ -3440,7 +3440,7 @@ export function PostImportReviewModal({
             <p className="post-import-choice-note">
               {`Each is linked to ${preview.collection.name} as its version in that language, so its posts keep their language and the way it is written`}
               {preview.editions!.chosen && preview.editions!.sets > 0
-                ? ', and each post’s versions in other languages are linked as its translations, which name each other for search engines.'
+                ? ', and each post’s versions in other languages are linked as its translations: each names the others for search engines, and the site’s language switcher, where it shows one, leads between them.'
                 : '.'}
             </p>
             {preview.editions!.chosen && (

@@ -270,6 +270,49 @@ describe('a Polylang export’s posts in their own languages (#6313)', () => {
     // Its category is added to the journal's own.
     expect(Object.values(after.collections.journal.settings.taxonomies.categories.terms).map((t) => t.label)).toEqual(['recits']);
     expect(translationGroup(after.collections['posts-ar'].settings)).toBe(translationGroup(after.collections.posts.settings));
+
+    // Imported again with the English post tagged, updating them: the French post is given no tag, in a grouping the
+    // journal is given too.
+    const tagged = ITEMS.map((i) =>
+      i.includes('<wp:post_id>20<')
+        ? i.replace('<content:encoded>', '<category domain="post_tag" nicename="sea"><![CDATA[sea]]></category><content:encoded>')
+        : i
+    );
+    const again = planPostImport(after, await read(exportOf(tagged), after), '2026-11-25', {
+      frontPage: 'replace',
+      settings: ['language']
+    });
+    const updated = commit(after, again, 'update');
+    expect(validateState(updated).filter((d) => d.severity === 'error')).toEqual([]);
+    expect(Object.keys(updated.collections.journal.settings.taxonomies).sort()).toEqual(['categories', 'tags']);
+    expect(entry(updated, 'Harbour voices').terms?.tags).toEqual(['sea']);
+  });
+
+  it('keeps an old archive address that is its language’s archive’s, and links the posts to that archive', async () => {
+    const s = createStarterState('business', 'Harbour', false);
+    // The French post links to its category, whose old address (a category base of "fr/blog/category") is its archive's
+    // in the French collection.
+    const linked = ITEMS.map((i) =>
+      i.includes('<wp:post_id>21<')
+        ? i.replace('<p>Voix du port.</p>', '<p>Voix du port, <a href="https://old.example/fr/blog/category/recits/">récits</a>.</p>')
+        : i
+    );
+    const source = await read(exportOf(linked), s);
+    source.wordpressFolders = { category: 'fr/blog/category', tag: 'tag', author: 'author' };
+    const plan = planPostImport(s, source, '2026-11-24', { frontPage: 'replace', settings: ['language'] });
+    expect(plan.problems).toEqual([]);
+    expect(plan.archiveRedirects.find((r) => r.from === '/fr/blog/category/recits/')).toBeUndefined();
+    expect(plan.archiveSeen?.find((a) => a.address === '/fr/blog/category/recits/')).toMatchObject({
+      status: 'matched',
+      archiveOf: 'posts-fr'
+    });
+    // The French category's archive is the French collection's, which the link goes to.
+    const french = plan.posts.find((p) => p.title === 'Voix du port')!;
+    expect(french.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [sp.link] : []))).toEqual([
+      { type: 'collection', target: 'posts-fr', term: { taxonomy: 'categories', id: 'recits' } }
+    ]);
+    const after = commit(s, plan);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
   it('keeps every post in the collection, in its language, when the author unticks it', async () => {

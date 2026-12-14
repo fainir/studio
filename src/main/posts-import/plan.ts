@@ -835,6 +835,8 @@ export interface ArchiveSeen {
   authorId?: string;
   reason?: string;
   keys: string[];
+  /** The language's collection whose archive it is (#6313), when it isn't the one imported into. */
+  archiveOf?: string;
   /** Its address is in a folder guessed for an export (archiveGuessed, #6294): the migration record leaves it out. */
   unverified?: true;
   /**
@@ -1773,6 +1775,13 @@ export function planPostImport(
     taken.set(lower(e.route), { kind: 'collection', route: e.route, collectionId: e.id, label: `the ${e.name} collection` });
   /** Whether `at` is in the archive folders of a collection the import makes for a language. */
   const editionArchives = (at: string) => newEditions.some((e) => underArchiveFolder(e.route, at, folders));
+  /** The language's collection a term's posts are all in, whose archive is the term's while it has one. */
+  const archivedIn = (keys: readonly string[]) => {
+    const [only, ...more] = new Set(keys.map((k) => placeOf.get(k)?.id ?? collectionId));
+    const at = more.length ? undefined : [...placed].find((e) => e.id === only);
+    const c = at && Object.hasOwn(state.collections, at.id) ? state.collections[at.id] : undefined;
+    return at && (!c || (hasArchivePages(c.settings) && hasTermArchives(c.settings))) ? at : undefined;
+  };
   const skipped = [...source.skipped];
   const addedTaxonomies: TaxonomyId[] = [];
   const claimedTaxonomies: TaxonomyId[] = [];
@@ -3670,10 +3679,12 @@ export function planPostImport(
         sent.set(asked, null);
         if (from !== null) spelled.set(asked, { from, address });
       }
+      // A term whose posts are all in a language's collection is that one's (#6313).
+      const edition = tax ? archivedIn(term.keys) : undefined;
       const to = author
         ? authorArchiveRoute(route, profileSlug.get(author)!, 1)
         : tax
-          ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1)
+          ? archiveRoute(edition?.route ?? route, { taxonomy: tax, id: term.id }, 1)
           : route;
       // What the migration record says of it (#5770): a term's, an author's, or the old posts page's (no term at all).
       const see = (status: ArchiveSeen['status'], reason?: string, waiting?: Pick<ArchiveSeen, 'pending' | 'updatePending'>) =>
@@ -3687,6 +3698,7 @@ export function planPostImport(
           ...(author ? { authorId: author } : {}),
           ...(reason ? { reason } : {}),
           keys: term.keys,
+          ...(edition ? { archiveOf: edition.id } : {}),
           ...(unverified ? { unverified: true as const } : {}),
           ...waiting
         });
@@ -3697,7 +3709,7 @@ export function planPostImport(
       // Set aside for a Public URL to bring back: saved while none says where the website is, or outside where it is.
       const setAside = () => {
         if (full()) return;
-        archiveAsides.push({ from: address, to, keys: term.keys });
+        archiveAsides.push({ from: address, to, keys: term.keys, ...(edition ? { archiveOf: edition.id } : {}) });
         // As planOperations saves it: one the website's folder takes, spelled as it is kept, is saved only without a
         // Public URL.
         if (!state.site.baseUrl || from === null || !!redirectSourceProblem(from) || lower(normalizeOldAddress(from)) !== lower(from))
@@ -3796,10 +3808,11 @@ export function planPostImport(
       // An author's old archive address can stay in the collection's own author folder (#4333): an author's archive
       // there, once one is, takes the address from it.
       const reserved =
-        underArchiveFolder(route, from, folders) &&
-        // Read at its key, as the engine reads it: an archive's address with its accents typed apart is the archive's.
-        archivePathTail(route, lower(from), folders) !== null &&
-        !(!tax && authorArchiveTail(route, lower(from)));
+        (underArchiveFolder(route, from, folders) &&
+          // Read at its key, as the engine reads it: an archive's address with its accents typed apart is the archive's.
+          archivePathTail(route, lower(from), folders) !== null &&
+          !(!tax && authorArchiveTail(route, lower(from)))) ||
+        editionArchives(from);
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
@@ -3807,7 +3820,7 @@ export function planPostImport(
       sent.set(asked, to);
       if (own) ownArchives.add(k);
       see('redirect');
-      archiveRedirects.push({ from, to, ...waiting() });
+      archiveRedirects.push({ from, to, ...waiting(), ...(edition ? { archiveOf: edition.id } : {}) });
       archiveSources[k] = sourceOf(term.keys);
       keepLaterPages(k);
       return to;
@@ -3904,7 +3917,7 @@ export function planPostImport(
           )
             continue;
           sent.set(key, laterTo);
-          archiveRedirects.push({ from: later, to: laterTo, ...waiting() });
+          archiveRedirects.push({ from: later, to: laterTo, ...waiting(), ...(edition ? { archiveOf: edition.id } : {}) });
           archiveSources[key] = { ...sourceOf(keys), numbered: { series: seriesKey, page: at, ...(first ? { first } : {}) } };
           archiveSeen.push({ ...row, address: `${address}page/${n}/`, route: later, status: 'redirect', to: laterTo, keys });
           archivePageSizes ??= { ...(oldSize !== undefined ? { there: oldSize } : {}), here: size };
@@ -4054,10 +4067,9 @@ export function planPostImport(
         const update = termsOn && liveUpdating(old.taxonomy, term.id);
         if (skip) live.skip.add(`${old.taxonomy}\n${term.id}`);
         if (update) live.update.add(`${old.taxonomy}\n${term.id}`);
+        const target = archivedIn(term.keys)?.id ?? collectionId;
         to =
-          skip || update
-            ? { type: 'collection', target: collectionId, term: { taxonomy: old.taxonomy, id: term.id } }
-            : { type: 'collection', target: collectionId };
+          skip || update ? { type: 'collection', target, term: { taxonomy: old.taxonomy, id: term.id } } : { type: 'collection', target };
       }
       local.set(url, to);
       return to;
@@ -4299,18 +4311,6 @@ export function planPostImport(
         }
       })
     : [];
-  // An old archive address only posts of one language's collection bring goes to that collection's archive (#6313):
-  // the collection imported into has none of its posts.
-  const homeOfPost = new Map(posts.map((p) => [p.key, p.collectionId ?? collectionId]));
-  const routeOfCollection = new Map([...placeOf.values()].map((at) => [at.id, at.route]));
-  const archiveHome = (to: string, keys: readonly string[] = []) => {
-    const homes = new Set(keys.flatMap((k) => (homeOfPost.has(k) ? [homeOfPost.get(k)!] : [])));
-    const [only] = homes;
-    const at = homes.size === 1 ? routeOfCollection.get(only) : undefined;
-    return at && lower(to).startsWith(lower(route)) ? { to: `${at}${to.slice(route.length)}`, archiveOf: only } : {};
-  };
-  for (const r of archiveRedirects) Object.assign(r, archiveHome(r.to, archiveSources[lower(r.from)]?.keys));
-  for (const r of archiveAsides) Object.assign(r, archiveHome(r.to, r.keys));
   const plan: PostImportPlan = {
     ...(front
       ? {
@@ -6937,9 +6937,12 @@ export function planOperations(
     const filed = plan.posts.filter((p) => p.collectionId === e.id);
     if (!filed.length) continue;
     const used = new Map<string, Set<string>>();
+    // Every grouping a post names, with no term too, which the engine reads in its collection.
     for (const p of filed)
-      for (const [tax, ids] of Object.entries(p.terms))
-        for (const id of ids ?? []) (used.get(tax) ?? used.set(tax, new Set()).get(tax)!).add(id);
+      for (const [tax, ids] of Object.entries(p.terms)) {
+        const set = used.get(tax) ?? used.set(tax, new Set()).get(tax)!;
+        for (const id of ids ?? []) set.add(id);
+      }
     const valued = Object.keys(allFields).filter((k) => filed.some((p) => p.values && Object.hasOwn(p.values, k)));
     if (e.create) {
       ops.push({
@@ -7351,7 +7354,11 @@ function withTermsUsed(
   for (const [tax, ids] of used) {
     const from = Object.hasOwn(all, tax) ? all[tax] : undefined;
     if (!from) continue;
-    const into = Object.hasOwn(out, tax) ? out[tax] : (out[tax] = { ...from, terms: {} });
+    if (!Object.hasOwn(out, tax)) {
+      out[tax] = { ...from, terms: {} };
+      changed = true;
+    }
+    const into = out[tax];
     for (const id of ids) {
       if (Object.hasOwn(into.terms, id) || !Object.hasOwn(from.terms, id)) continue;
       into.terms[id] = { ...from.terms[id] };
