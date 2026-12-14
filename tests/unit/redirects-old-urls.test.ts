@@ -571,14 +571,27 @@ describe('issue 6121: a page whose old address has an accent', () => {
     // Each lost address is the review's once, linked to or not, brought by the post filed under that spelling's tag.
     expect(plan.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/cafe\u0301/']);
     expect(plan.archiveLostSources['/tag/cafe\u0301/']).toEqual([plan.posts[1].key]);
-    // A redirect the site keeps already at the second spelling goes on working there, and is named so.
-    const kept = run(state, { type: 'redirect.add', from: '/tag/cafe\u0301/', to: '/contact/' });
-    const again = planPostImport(kept, await readWordPress(file, {}, () => undefined, undefined, true), '2026-11-24');
-    expect((again.archiveSeen ?? []).filter((a) => a.kind === 'tag').map((a) => [a.address, a.status])).toEqual([
-      ['/tag/caf\u00e9/', 'unmapped'],
-      ['/tag/cafe\u0301/', 'existing']
+    // A redirect the site keeps already at the second spelling, leading to its archive, goes on working there.
+    const replan = async (to: string) =>
+      planPostImport(
+        run(state, { type: 'redirect.add', from: '/tag/cafe\u0301/', to }),
+        await readWordPress(file, {}, () => undefined, undefined, true),
+        '2026-11-24'
+      );
+    const archive = tags[1].to!;
+    const again = await replan(archive);
+    expect((again.archiveSeen ?? []).filter((a) => a.kind === 'tag').map((a) => [a.address, a.status, a.to])).toEqual([
+      ['/tag/caf\u00e9/', 'unmapped', expect.any(String)],
+      ['/tag/cafe\u0301/', 'existing', archive]
     ]);
     expect(again.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/caf\u00e9/']);
+    // One leading anywhere else doesn't serve the archive: both spellings are left out.
+    const elsewhere = await replan('/contact/');
+    expect((elsewhere.archiveSeen ?? []).filter((a) => a.kind === 'tag').map((a) => [a.address, a.status])).toEqual([
+      ['/tag/caf\u00e9/', 'unmapped'],
+      ['/tag/cafe\u0301/', 'unmapped']
+    ]);
+    expect(elsewhere.archiveRedirectsLost.map((r) => r.from)).toEqual(['/tag/caf\u00e9/', '/tag/cafe\u0301/']);
     // What the import makes is what saving allows: one redirect, at the first spelling.
     const s = run(state, ...planOperations(plan, new Map()));
     expect((s.site.redirects ?? []).filter((r) => r.from.startsWith('/tag/'))).toMatchObject([{ from: '/tag/caf\u00e9/' }]);

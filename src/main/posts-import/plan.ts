@@ -2882,9 +2882,11 @@ export function planPostImport(
         return null;
       };
       if (twin !== undefined) {
-        // One the site keeps already at this very spelling goes on working there (an earlier import's, or the author's).
+        // One the site keeps already at this very spelling, leading to the archive, goes on working there; one leading
+        // anywhere else (another page, a draft, nowhere) is left out as any other spelling is.
         const own = kept.get(lower(from!));
-        const stays = own?.from === from;
+        const end = own?.from === from ? endOf(own) : undefined;
+        const stays = typeof end?.to === 'string' && splitRedirectTarget(end.to).path === to;
         const reason = `some hosts read it and ${twin.address}, another of the old site’s addresses, as one address`;
         if (stays) see('existing');
         else {
