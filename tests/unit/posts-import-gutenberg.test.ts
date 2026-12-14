@@ -945,6 +945,13 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
   });
 
   it('never makes a Posts section of a Query Loop whose message for no results stays, its words kept as the page’s', async () => {
+    // The same loop with its message as WordPress writes it is one.
+    const s0 = site();
+    expect(
+      sections(commit(s0, await read(wxr([STORIES(queryLoop({})), ...POSTS], [], TERMS), s0)).after, '/stories/').some(
+        (x) => x.componentId === 'blog.posts'
+      )
+    ).toBe(true);
     for (const opener of ['<!--wp:query-no-results -->', '<!--wp:query-no-results {"className":"notice"} -->']) {
       const s = site();
       const lookalike = queryLoop({})
@@ -965,7 +972,13 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
   it('says a list it can’t bring was left out beside one it reads more leniently than WordPress', async () => {
     const s = site();
     const both = '<!--wp:latest-posts /-->\n<!-- wp:latest-posts {"selectedAuthor":2} /-->';
-    const { plan } = commit(s, await read(wxr([STORIES(both), ...POSTS], [], TERMS), s));
+    const { plan, after } = commit(s, await read(wxr([STORIES(both), ...POSTS], [], TERMS), s));
+    expect(sections(after, '/stories/').filter((x) => x.componentId === 'blog.posts')).toHaveLength(1);
+    // Its settings' end spaced, as the layouts read it too.
+    const spaced = both.replace('<!--wp:latest-posts /-->', '<!-- wp:latest-posts / -->');
+    expect((await read(wxr([STORIES(spaced), ...POSTS], [], TERMS), s)).pages![0].notes).toContain(
+      'A list of posts WordPress filled in where it was shown was left out: a Posts section can’t list the posts it chose.'
+    );
     expect(plan.pages[0].notes).toContain(
       'A list of posts WordPress filled in where it was shown was left out: a Posts section can’t list the posts it chose.'
     );
@@ -1061,6 +1074,9 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       `${q(`<!-- wp:group {broken -->${msg.replace('query-no-results -->', 'query-no-results {"className":"notice"} -->')}`)}<p>Keep</p>`,
       `<!-- editorial <!-- wp:query-no-results --><p>Keep</p><!-- /wp:query-no-results -->`,
       '<!--\vwp:query-no-results --><p>Keep</p><!-- /wp:query-no-results -->',
+      '<!--\fwp:query-no-results --><p>Keep</p><!-- /wp:query-no-results -->',
+      // A comment a browser ends at `--!>`, whose settings WordPress's older parser reads on into the next.
+      '<!-- wp:query-no-results {broken --!><p>Keep</p><!-- editorial {} --><!-- /wp:query-no-results -->',
       `<!-- \v/wp:group -->${q(msg)}`,
       // After a closer with none open, which leaves the rest as plain HTML.
       `A<!-- /wp:query -->${msg}B`,

@@ -127,6 +127,21 @@ function settings(raw: string): Record<string, unknown> | null {
 const isSpace = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v';
 const NAME = /[a-z][a-z0-9_-]*/y;
 
+/**
+ * Where an HTML comment opened at a place ends, as a browser ends it: at `-->` or `--!>`, or at once for `<!-->` and
+ * `<!--->`. The next `--!>` is found once for every place before it, so reading a text through stays linear.
+ */
+function commentEnds(text: string): (start: number) => number {
+  let bang: number | null = null;
+  return (start) => {
+    if (text.startsWith('>', start + 4)) return start + 5;
+    if (text.startsWith('->', start + 4)) return start + 6;
+    if (bang === null || (bang >= 0 && bang < start + 4)) bang = text.indexOf('--!>', start + 4);
+    const a = text.indexOf('-->', start + 4);
+    return bang >= 0 && (a < 0 || bang < a) ? bang + 4 : a < 0 ? -1 : a + 3;
+  };
+}
+
 type Token = { start: number; end: number; closer: boolean; lone: boolean; name: string };
 
 /**
@@ -206,17 +221,18 @@ export function withoutListMessages(text: string): { text: string; damaged: bool
   // Each block comment must be one whole HTML comment, else none is taken out.
   if (/[\v\f]/.test(text)) return { text, damaged: true };
   let comment = text.indexOf('<!--');
+  const commentEnd = commentEnds(text);
   // Where the message being cut opened, and how many blocks were open around it (-1: none is being cut).
   let from = -1;
   let depth = -1;
   for (const t of blockTokens(text)) {
     // The HTML comment it starts in, which must be its own.
     while (comment >= 0 && comment < t.start) {
-      const end = text.indexOf('-->', comment + 4);
+      const end = commentEnd(comment);
       if (end < 0) return { text, damaged: true };
-      comment = text.indexOf('<!--', end + 3);
+      comment = text.indexOf('<!--', end);
     }
-    if (comment !== t.start || text.indexOf('-->', t.start + 4) + 3 !== t.end) return { text, damaged: true };
+    if (comment !== t.start || commentEnd(t.start) !== t.end) return { text, damaged: true };
     if (t.lone) {
       if (from < 0 && t.name === 'query-no-results' && !t.closer) cut.push([t.start, t.end]);
       continue;
@@ -252,7 +268,7 @@ export function withoutListMessages(text: string): { text: string; damaged: bool
  * read as leniently as its layouts are, so each one they make a Posts section of is counted.
  */
 export function postListCount(text: string): number {
-  return (text.match(/<!--\s*wp:(?:core\/)?(?:query|latest-posts)(?=\s+(?:\{|\/?-->)|\/?-->)/g) ?? []).length;
+  return (text.match(/<!--\s*wp:(?:core\/)?(?:query|latest-posts)(?=\s+(?:\{|\/?\s*-->)|\/?\s*-->)/g) ?? []).length;
 }
 
 // ---------------------------------------------------------------------------
