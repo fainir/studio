@@ -135,7 +135,8 @@ function withContent(state: ProjectState): ProjectState {
     // A route it keeps from when it had pages claims nothing.
     people: collection({ id: 'people', name: 'People', route: '/people/', pages: { detail: false, archive: false } }, [
       entry('en_ada1', 'ada-lovelace', 'Ada Lovelace', 1),
-      { ...entry('en_grace', 'grace-hopper', 'Grace Hopper', 2), title: 7 as unknown as string, excerpt: 'Compilers.' }
+      { ...entry('en_grace', 'grace-hopper', 'Grace Hopper', 2), title: 7 as unknown as string, excerpt: 'Compilers.' },
+      { ...entry('en_later', 'morning-announcement', 'Morning announcement', 3), publishAt: '2999-05-14T13:05:00Z' }
     ])
   };
   return state;
@@ -365,6 +366,12 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     expect((await enter()).post).toEqual({ collectionId: 'people', entryId: 'en_ada1' });
     await type('noise bylaw 0');
     await expect.poll(() => first().textContent()).toContain('Draft');
+  });
+
+  it('says a post waiting for its time is scheduled, never a draft', async () => {
+    await type('Morning announcement');
+    await expect.poll(() => first().locator('.cmdk-badge').allTextContents()).toEqual(['Scheduled']);
+    expect(errors).toEqual([]);
   });
 
   it('lists a few of a large collection, and the rest from Show more', async () => {

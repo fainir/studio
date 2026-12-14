@@ -640,6 +640,11 @@
   .entry-cell-quiet {
     color: var(--text-2);
   }
+  /* A scheduled time too long for its column, as some languages write it, goes under its badge, never cut (#6009). */
+  .entry-cell-text:has(> time) {
+    white-space: normal;
+    line-height: 16px;
+  }
   .entry-cell-check {
     margin: 0;
     vertical-align: middle;

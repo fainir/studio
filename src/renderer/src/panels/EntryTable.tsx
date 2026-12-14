@@ -12,12 +12,13 @@ import {
 } from 'react';
 import { ArrowDown, ArrowUp, ChevronRight, Pencil } from 'lucide-react';
 import type { Collection, ProjectState } from '@shared/types';
-import { todayDate } from '@shared/dates';
+import { instantMs, todayDate } from '@shared/dates';
+import { isScheduledEntry } from '@shared/collections';
 import { commitOps, confirmDialog, copyTextAction, dismissToast, getState, markDraft, toast, toastWithId } from '../store';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Marked } from '../components/ListText';
 import { isImeComposing } from '../lib/ime';
-import { publishReview, type PostRow } from '../lib/posts';
+import { formatScheduledTime, publishReview, type PostRow } from '../lib/posts';
 import { boundSite } from '../lib/publish-changes';
 import { isSettling, registerFlush, registerUnsent, reportRefused, retainRefused, trackApply } from '../lib/pending';
 import {
@@ -107,9 +108,10 @@ interface Editing {
 }
 
 /** How wide each kind of column starts, in pixels: a fixed layout, so drawing rows as they scroll in never moves it. */
-function widthOf(c: EntryColumn): number {
+function widthOf(c: EntryColumn, scheduling: boolean): number {
   if (c.kind === 'title') return 260;
-  if (c.kind === 'status') return 120;
+  // With a time beside its Scheduled badge (#6009), the status takes the room for both.
+  if (c.kind === 'status') return scheduling ? 260 : 120;
   if (c.kind === 'date') return 150;
   switch (c.editor) {
     case 'number':
@@ -831,8 +833,15 @@ export function EntryTable({
       return e.draft !== false ? (
         <span className="badge">Draft</span>
       ) : r.scheduled ? (
-        // Out of drafts, but left out of the website until its time (#5504).
-        <span className="badge">Scheduled</span>
+        // Out of drafts, but left out of the website until its time (#5504), said with it (#6009).
+        <>
+          <span className="badge">Scheduled</span>{' '}
+          {instantMs(e.publishAt) !== undefined && (
+            <time className="entry-cell-quiet" dateTime={e.publishAt}>
+              {formatScheduledTime(e.publishAt, language, true)}
+            </time>
+          )}
+        </>
       ) : (
         <span className="entry-cell-quiet">Ready</span>
       );
@@ -918,7 +927,8 @@ export function EntryTable({
     );
   };
 
-  const total = 44 + columns.reduce((n, c) => n + widthOf(c), 0);
+  const scheduling = Object.values(collection.entries).some((e) => isScheduledEntry(e));
+  const total = 44 + columns.reduce((n, c) => n + widthOf(c, scheduling), 0);
   const blocks: Array<RowBlock<RowShape>> = [
     {
       key: 'cols',
@@ -926,7 +936,7 @@ export function EntryTable({
         <colgroup>
           <col style={{ width: 44 }} />
           {columns.map((c) => (
-            <col key={c.key} style={{ width: widthOf(c) }} />
+            <col key={c.key} style={{ width: widthOf(c, scheduling) }} />
           ))}
         </colgroup>
       )

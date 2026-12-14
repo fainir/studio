@@ -108,7 +108,7 @@ export function entryColumns(collection: Collection): EntryColumn[] {
   const cols: EntryColumn[] = [
     { key: 'title', label: 'Title', kind: 'title', editor: 'text' },
     { key: 'status', label: 'Status', kind: 'status', editor: 'status' },
-    { key: 'date', label: article ? 'Published' : 'Updated', kind: 'date', editor: 'date' }
+    { key: 'date', label: article ? 'Publication date' : 'Updated', kind: 'date', editor: 'date' }
   ];
   if (article) cols.push({ key: 'author', label: 'Author', kind: 'author', editor: null });
   const taxonomies = collection.settings.taxonomies;

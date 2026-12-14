@@ -91,11 +91,14 @@ export function scheduledTimeOf(value: string): string | undefined {
   return Number.isFinite(ms) && localTimeValue(instantText(ms)) === value.slice(0, 16) ? instantText(ms) : undefined;
 }
 
-/** A scheduled time (#5504) as the author reads it, on this computer's clock ("3 March 2027, 9:00 am"), or '' for none. */
-export function formatScheduledTime(publishAt: string | undefined, language: string | undefined): string {
+/**
+ * A scheduled time (#5504) as the author reads it, on this computer's clock ("3 March 2027, 9:00 am"), or '' for none.
+ * `compact` shortens the month, for a list's row.
+ */
+export function formatScheduledTime(publishAt: string | undefined, language: string | undefined, compact = false): string {
   const ms = instantMs(publishAt);
   if (ms === undefined) return '';
-  const opts: Intl.DateTimeFormatOptions = { dateStyle: 'long', timeStyle: 'short' };
+  const opts: Intl.DateTimeFormatOptions = { dateStyle: compact ? 'medium' : 'long', timeStyle: 'short' };
   try {
     return new Intl.DateTimeFormat([language?.trim() || 'en', 'en'], opts).format(ms);
   } catch {
@@ -202,6 +205,8 @@ export interface PostRow {
   draft: boolean;
   /** Out of drafts, but scheduled for a time still ahead (#5504): not on the website yet. */
   scheduled: boolean;
+  /** A scheduled row's time, as stored (`publishAt`): what its list shows and says in place of its date. */
+  publishAt?: string;
   route: string;
   /** While finding: the first of the fields (PostField) that has the words (the list shows that field). */
   matched?: PostField;
@@ -552,7 +557,12 @@ export function postRows(
   const byRank = (a: EntryDoc, b: EntryDoc) => rank.get(a.id)! - rank.get(b.id)!;
   const date = (e: EntryDoc) => (typeof e.publishedAt === 'string' ? e.publishedAt : '');
   const sorted = [...found];
-  if (sort === 'newest') sorted.sort((a, b) => (date(a) !== date(b) ? (date(a) < date(b) ? 1 : -1) : byRank(a, b)));
+  // Under Scheduled the dates that matter are the release times, so either date sort puts the next release first; a
+  // time that names no moment never comes, so it goes last.
+  const release = (e: EntryDoc) => instantMs(e.publishAt) ?? Number.MAX_SAFE_INTEGER;
+  if (filter.status === 'scheduled' && (sort === 'newest' || sort === 'oldest'))
+    sorted.sort((a, b) => release(a) - release(b) || byRank(a, b));
+  else if (sort === 'newest') sorted.sort((a, b) => (date(a) !== date(b) ? (date(a) < date(b) ? 1 : -1) : byRank(a, b)));
   else if (sort === 'oldest') sorted.sort((a, b) => (date(a) !== date(b) ? (date(a) < date(b) ? -1 : 1) : byRank(a, b)));
   else if (sort === 'title') sorted.sort((a, b) => words(a.title).localeCompare(words(b.title)) || byRank(a, b));
   return sorted.map((e) => ({
@@ -561,6 +571,7 @@ export function postRows(
     date: date(e),
     draft: e.draft !== false,
     scheduled: isScheduledEntry(e, now),
+    ...(isScheduledEntry(e, now) ? { publishAt: e.publishAt } : {}),
     route: entryRoute(collection, e) ?? '',
     ...(matched.has(e.id)
       ? (({ field, text, label }) => ({ matched: field, matchedText: text, ...(label ? { matchedLabel: label } : {}) }))(matched.get(e.id)!)

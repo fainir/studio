@@ -14,7 +14,15 @@ import { Marked, found, fold, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
 import { SourceStaleBadge, syncAgainLabel, SyncTime } from './SourceSyncNote';
 import { isImeComposing } from '../lib/ime';
-import { postStatuses, listedCollection, postSummarizer, type PostRow, type PostStatus, type PostSummary } from '../lib/posts';
+import {
+  postStatuses,
+  listedCollection,
+  formatScheduledTime,
+  postSummarizer,
+  type PostRow,
+  type PostStatus,
+  type PostSummary
+} from '../lib/posts';
 import { useScheduleTick } from '../lib/schedule-tick';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, pluralNoun } from '@shared/content';
 import {
@@ -286,10 +294,20 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     () => !!state && Object.keys(collection.entries).some((e) => !!entryPicture(state, collection, e)),
     [state, collection]
   );
-  const datedRows = useMemo(
+  const storedDates = useMemo(
     () => Object.values(collection.entries).some((e) => isCalendarDate(isArticleCollection(collection) ? e.publishedAt : e.updatedAt)),
     [collection]
   );
+  // A scheduled entry's time takes the column too, while it waits.
+  const datedRows = storedDates || view.totals.scheduled > 0;
+  // Turned to Scheduled, the list starts at its top, where the next release is; returned to, it stays where it was.
+  const shownStatus = useRef(status);
+  useLayoutEffect(() => {
+    if (shownStatus.current === status) return;
+    shownStatus.current = status;
+    const box = tabled ? listRef.current : scrollRef.current;
+    if (status === 'scheduled' && box) box.scrollTop = 0;
+  }, [status, tabled]);
   /** The list is scrolled under its find and filter: a rule then says rows run on underneath, as the sidebar's does. */
   const [scrolled, setScrolled] = useState(false);
   /** A find or filter narrowed the list since it showed: its status region then says when the whole list is back. */
@@ -597,9 +615,14 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     const why = matchLine(r, words);
     const updated = isCalendarDate(entry?.updatedAt) ? entry.updatedAt : null;
     // An article is dated by its publication; a record by when it was last revised, where it says. Only a
-    // real calendar day is shown: one written wrong by hand is left out, never a crash.
-    const when =
-      dated && isCalendarDate(r.date)
+    // real calendar day is shown: one written wrong by hand is left out, never a crash. A scheduled entry is dated by
+    // when it is released instead (#6009).
+    const release = r.scheduled ? formatScheduledTime(r.publishAt, language, true) : '';
+    const when = r.scheduled
+      ? release
+        ? { at: r.publishAt!, text: release, label: '' }
+        : null
+      : dated && isCalendarDate(r.date)
         ? { at: r.date, text: shortDate(r.date, language, { withYear: true }), label: '' }
         : updated
           ? { at: updated, text: shortDate(updated, language, { withYear: true }), label: 'Updated ' }
@@ -620,9 +643,11 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
     ) : (
       (why?.node ?? own)
     );
-    const spoken = [r.draft ? 'draft' : r.scheduled ? 'scheduled' : 'ready', when && `${when.label.toLowerCase()}${when.text}`]
-      .filter(Boolean)
-      .join(', ');
+    const spoken = r.scheduled
+      ? release
+        ? `scheduled for ${formatScheduledTime(r.publishAt, language)}`
+        : 'scheduled'
+      : [r.draft ? 'draft' : 'ready', when && `${when.label.toLowerCase()}${when.text}`].filter(Boolean).join(', ');
     return (
       <div
         key={r.id}

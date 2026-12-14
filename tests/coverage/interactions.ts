@@ -6740,6 +6740,7 @@ export const INTERACTIONS: Interaction[] = [
       'panel:Posts › writer › Category',
       'panel:Posts › Filter',
       'panel:Posts › options › Sort',
+      'item:Posts:Next release first',
       'item:Posts:Show full titles',
       'item:Posts:<data>'
     ],

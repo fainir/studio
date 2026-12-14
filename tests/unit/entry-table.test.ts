@@ -110,7 +110,7 @@ describe('the collection table view', () => {
     expect(col(s, 'field.course').options?.map((o) => o.label)).toEqual(['Starter', 'Main', 'Dessert']);
     // An article collection's date is its publication.
     const posts = run(s, [{ type: 'collection.create', collectionId: 'posts' }]).collections.posts;
-    expect(entryColumns(posts).find((c) => c.key === 'date')?.label).toBe('Published');
+    expect(entryColumns(posts).find((c) => c.key === 'date')?.label).toBe('Publication date');
   });
 
   it('shows an article’s byline, categories and tags, read here and sorted by their text (#5308)', () => {
@@ -143,7 +143,7 @@ describe('the collection table view', () => {
     expect(cols.map((c) => [c.key, c.label, c.editor])).toEqual([
       ['title', 'Title', 'text'],
       ['status', 'Status', 'status'],
-      ['date', 'Published', 'date'],
+      ['date', 'Publication date', 'date'],
       ['author', 'Author', null],
       ['terms.categories', 'Categories', null],
       ['terms.tags', 'Tags', null]
@@ -186,7 +186,7 @@ describe('the collection table view', () => {
     const s = createStarterState('journal', 'Test Journal', false, 'foundation');
     const journal = s.collections.journal;
     const cols = entryColumns(journal);
-    expect(cols.map((c) => c.label)).toEqual(['Title', 'Status', 'Published', 'Author', 'Categories', 'Tags']);
+    expect(cols.map((c) => c.label)).toEqual(['Title', 'Status', 'Publication date', 'Author', 'Categories', 'Tags']);
     const kitchen = Object.values(journal.entries).find((e) => e.title === 'Three questions to ask before you plan a kitchen')!;
     expect(cols.slice(3).map((c) => cellText(s, journal, kitchen, c))).toEqual(['Hannah Wells', 'Planning', 'Kitchens, Lighting']);
   });

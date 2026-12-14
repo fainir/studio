@@ -2,7 +2,7 @@
  * The collections and entries the command menu goes to (#2297), found as pages are: by the words of a title or a
  * collection's name in any order, or by a slug or address.
  */
-import { hasArchivePages, entryRoute, isDraftEntry, orderedEntries, pagesPrefix } from '@shared/collections';
+import { hasArchivePages, entryRoute, orderedEntries, pagesPrefix } from '@shared/collections';
 import type { ProjectState } from '@shared/types';
 import { fold } from '@shared/fold';
 import { isAddress } from './page-switch';
@@ -17,7 +17,6 @@ export interface ContentTarget {
   /** Where the website publishes it; none for what has no page of its own. */
   address?: string;
   slug?: string;
-  draft?: boolean;
   /** Its name and slug, and everything it is found by, folded once for every search of this snapshot. */
   foldedName: string;
   foldedSlug: string;
@@ -80,8 +79,7 @@ export function contentTargets(state: ProjectState): ContentTarget[] {
           name: text(entry.title) || slug || entry.id,
           collectionName,
           address: slug ? entryRoute(collection, entry) : undefined,
-          slug,
-          draft: isDraftEntry(entry)
+          slug
         };
         return target(found, collectionName);
       })

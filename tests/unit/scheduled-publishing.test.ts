@@ -22,6 +22,7 @@ import { guestEditProblem } from '@engine/guest-edits';
 import { parseRedirectImport } from '@shared/redirect-import';
 import { planRedirectImport } from '@engine/redirect-import';
 import { cellText } from '../../src/renderer/src/lib/entry-table';
+import { entryListView } from '../../src/renderer/src/lib/entry-list';
 import { leaveOutDrafts } from '../../src/main/export';
 import { websitePrint } from '../../src/main/later-edits';
 import { ProjectSession } from '../../src/main/project/session';
@@ -278,6 +279,43 @@ describe('the Posts workspace', () => {
     // A collection scheduling nothing keeps its three filters, but for the one chosen.
     expect(postStatuses(postCounts(posts), 'all').map((x) => x.id)).toEqual(['all', 'published', 'drafts']);
     expect(postStatuses(postCounts(posts), 'scheduled').map((x) => x.id)).toContain('scheduled');
+  });
+
+  it('lists the next release first under Scheduled, each row with its time beside its article date (#6009)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2026-12-01T00:00:00Z'));
+    const post = (id: string, title: string, publishedAt: string, publishAt: string) => create(id, title, { publishedAt, publishAt });
+    const s = run(
+      seoSite().state,
+      post('en_morning', 'Morning announcement', '2026-12-10', '2027-05-14T13:05:00Z'),
+      post('en_regular', 'Regular', '2025-05-06', '2027-03-07T17:30:00Z'),
+      // As text these two sort the other way round: the offset puts this one first.
+      post('en_later', 'Later', '2024-01-02', '2026-12-14T23:30:00Z'),
+      // The newest article date of the two, so neither date sort lands on the release order by chance.
+      post('en_first', 'First', '2024-01-03', '2026-12-14T22:15:00Z')
+    );
+    const posts = s.collections.posts;
+    // As a file written by hand may hold it: as text this sorts after Later's, as a moment before it.
+    posts.entries.en_first.publishAt = '2026-12-15T00:15:00+02:00';
+    // A time that names no moment never comes: last.
+    posts.entries.en_broken = { ...posts.entries.en_later, id: 'en_broken', slug: 'broken', title: 'Broken', publishAt: 'soon' };
+    const order = ['en_first', 'en_later', 'en_regular', 'en_morning', 'en_broken'];
+    for (const sort of ['newest', 'oldest'] as const)
+      expect(postRows(posts, '', sort, { status: 'scheduled' }).map((r) => r.id)).toEqual(order);
+    expect(entryListView(posts, '', 'scheduled').rows.map((r) => r.id)).toEqual(order);
+    // A sort by title is still by title, and the whole list by article date.
+    expect(postRows(posts, '', 'title', { status: 'scheduled' }).map((r) => r.title)).toEqual([
+      'Broken',
+      'First',
+      'Later',
+      'Morning announcement',
+      'Regular'
+    ]);
+    const all = postRows(posts, '', 'newest', {}).map((r) => r.id);
+    expect(all.indexOf('en_morning')).toBeLessThan(all.indexOf('en_regular'));
+    const regular = postRows(posts, '', 'newest', {}).find((r) => r.id === 'en_regular');
+    expect(regular).toMatchObject({ date: '2025-05-06', publishAt: '2027-03-07T17:30:00.000Z' });
+    expect(postRows(posts, '', 'newest', {}).find((r) => r.id === 'en_spring')).not.toHaveProperty('publishAt');
   });
 
   it('says a scheduled post is scheduled, never a draft, even where it is still live', () => {

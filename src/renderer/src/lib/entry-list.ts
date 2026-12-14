@@ -39,7 +39,8 @@ export function entryListView(
   collections: Record<string, Collection> = {},
   directory: Pick<ProjectState, 'authors'> = {}
 ): EntryListView {
-  const sort = entryListSort(collection);
+  // Records keep their own order, but under Scheduled the next release leads, as in a collection of articles.
+  const sort = status === 'scheduled' ? 'newest' : entryListSort(collection);
   const finding = !!query.trim();
   const totals = postCounts(collection);
   const kept = finding ? postRows(collection, query, sort, {}, collections, directory) : null;
