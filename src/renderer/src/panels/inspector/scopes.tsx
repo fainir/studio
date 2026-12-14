@@ -14,6 +14,9 @@ import {
 } from '@shared/shell-languages';
 import { columnLayoutPart, partStacksInCode } from '@shared/styles';
 import { forLabel, refTo } from '../../lib/edit-label';
+import { entriesCount, entryNounLower } from '@shared/content';
+import { hiddenBecause, partReach, partRules, partShown } from '../../lib/layout-parts';
+import { sampleEntries } from '@shared/template-view';
 import { getState, applyOps, setState, commitOps, useStore } from '../../store';
 import { Tooltip } from '../../components/Tooltip';
 import { useMenu } from '../../components/ui';
@@ -168,6 +171,8 @@ export function OwnerScope({
   const selection = useStore((s) => s.selection);
   const layoutOf = useStore((s) => s.templateMode?.collectionId ?? null);
   const layoutIndex = useStore((s) => !!s.templateMode?.archive);
+  const templateMode = useStore((s) => (s.templateMode?.collectionId === owner.id ? s.templateMode : null));
+  const sample = templateMode?.entryId ?? null;
   if (owner.kind === 'shell') {
     // The selected node of this part, as its own tree holds it: a language's own version reaches that language's pages.
     const nodeId =
@@ -236,11 +241,67 @@ export function OwnerScope({
       </Scope>
     );
   if (owner.kind === 'template') {
-    const c = state.collections[owner.id];
+    const c = Object.hasOwn(state.collections, owner.id) ? state.collections[owner.id] : undefined;
     const n = c ? Object.keys(c.entries).length : 0;
+    const noun = entryNounLower(c);
+    // The part selected in this layout (the section a part inside a component sits in), if any.
+    const at =
+      selection?.owner.kind === 'template' && selection.owner.id === owner.id ? (selection.instancePath[0] ?? selection.nodeId) : null;
+    // A part shown only on some entries reaches only those (#5922): said as a count, with why the entry on the page
+    // does not show it when it does not. Its own rule and those of the parts it is inside count.
+    const rules = at && c ? partRules(state, owner.id, at) : [];
+    const reach = rules.length ? partReach(state, owner.id, rules) : undefined;
+    const shown = rules.length && c && sample && Object.hasOwn(c.entries, sample) ? partShown(state, c, c.entries[sample], rules) : null;
+    const all = n === 1 ? `its 1 ${noun}` : `all ${entriesCount(c, n)}`;
+    // Who an edit reaches is said apart from where the part shows now (#5922): a style given to a part shown on only
+    // some entries is the layout's, and reaches an entry that comes to show it too.
+    const now =
+      reach === null
+        ? ' A condition set by hand decides where it shows.'
+        : reach && reach.shown < n && n > 1
+          ? reach.shown === 0
+            ? ' Shown on none of them now.'
+            : ` Shown on ${reach.shown} of them now.`
+          : '';
+    const text =
+      n === 0
+        ? `No ${noun} uses it yet.`
+        : !at
+          ? n === 1
+            ? `1 ${noun} uses it.`
+            : `All ${entriesCount(c, n)} use it.`
+          : `Changes apply to ${all}.${now}`;
+    const hiddenHere = !!shown && !shown.shown && !!c;
+    // A post that does show it, to look at it on: the first the layout can be shown with.
+    const showing =
+      hiddenHere && c ? sampleEntries(state, owner.id).find((e) => e.id !== sample && partShown(state, c, e, rules)?.shown) : undefined;
     return (
-      <Scope tone="shared" icon={<Users />} aside={aside}>
-        <strong>{c?.settings.name ?? 'Collection'} layout.</strong> Changes show on {n === 1 ? 'its 1 entry' : `all ${n} of its entries`}.
+      <Scope
+        tone="shared"
+        icon={<Users />}
+        aside={
+          showing ? (
+            <button
+              type="button"
+              className="btn btn-sm insp-scope-action"
+              data-testid="scope-show-with"
+              onClick={() => templateMode && setState({ templateMode: { ...templateMode, entryId: showing.id } })}
+            >
+              Show a {noun} with it
+            </button>
+          ) : (
+            aside
+          )
+        }
+      >
+        <span id="insp-template-reach">
+          <strong>{c?.settings.name ?? 'Collection'} layout.</strong> {text}
+          {hiddenHere && shown && !shown.shown && c && (
+            <span className="insp-scope-line" data-testid="scope-hidden-here">
+              Hidden here: {hiddenBecause(c, shown.failed).replace(/^its /, `this ${noun}’s `).replace(/^it /, `this ${noun} `)}.
+            </span>
+          )}
+        </span>
       </Scope>
     );
   }

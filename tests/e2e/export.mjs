@@ -629,7 +629,7 @@ assert.equal(
   'the picker still has focus after two posts opened'
 );
 // Layers show the layout between the shared header and footer.
-await eventually(async () => assert.match(await win.locator('.layers-tree').innerText(), /Layout of every entry/), 10000);
+await eventually(async () => assert.match(await win.locator('.layers-tree').innerText(), /Layout of every \w+/), 10000);
 // Its title picked on the canvas is the layout's, showing each post's own title.
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });
 await showRightPanel(win, 'inspect');

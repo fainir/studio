@@ -5,7 +5,7 @@
  * entries whose field has a value (a featured image, an author), has none, or is (or is not) one value (a choice, a
  * yes/no field, a number). A layout's container can also hide when everything inside it is hidden.
  */
-import { Fragment, useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   Collection,
   ConditionValue,
@@ -44,6 +44,8 @@ import { loopMembers, loopScope } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { getTree } from '@engine/tree';
 import { applyOps } from '../store';
+import { entryNounLower, pluralNoun } from '@shared/content';
+import { isAre, withField } from '../lib/layout-parts';
 import { Field, Section, SwitchRow } from '../components/ui';
 import { comparisonInput, shownLiteral, startValue, type ConditionSource } from '../lib/conditions';
 import { entryRead, entryRuleOps, readEntryRule, type EntryRule, type EntryTest } from '../lib/entry-conditions';
@@ -173,6 +175,112 @@ function readerFor(state: ProjectState, owner: OwnerRef, node: GraphNode): Reade
   return { key: '$entry', collection, fields: entryFieldSchemas(collection) };
 }
 
+/** What one of the things a reader reads is called: a list's item, or the collection's own noun ("post", "project"). */
+function rowNoun(reader: Reader): string {
+  return reader.list ? reader.list.itemLabel.toLowerCase() : entryNounLower(reader.collection);
+}
+
+/**
+ * One place of a basic element in a collection's layout, chosen where it is edited (#5922): what it shows of each entry,
+ * or its own value, whose editor (`children`, with no label of its own) shows under the choice. A link has no value of
+ * its own until one is set, so "No link" is a choice of its own and "A link set here" opens the editor. Outside a
+ * layout, or for a place that cannot show an entry's field, the editor shows as it always does (`fallback`).
+ */
+export function EntrySource({
+  state,
+  owner,
+  node,
+  field,
+  label,
+  children,
+  fallback
+}: {
+  state: ProjectState;
+  owner: OwnerRef;
+  node: GraphNode;
+  field: 'text' | 'link' | 'image' | 'label';
+  label: string;
+  children: ReactNode;
+  fallback: ReactNode;
+}) {
+  const reader = readerFor(state, owner, node);
+  // Which part a link was asked for here: kept to that part, so another selected in its place starts without one.
+  const [setHereFor, setSetHere] = useState<string | null>(null);
+  const setHere = setHereFor === `${node.id}:${field}`;
+  const place = reader ? placesOf(state, reader.collection, node, reader.fields).find((p) => p.field === field) : undefined;
+  if (!reader || !place) return <>{fallback}</>;
+  const { collection, key } = reader;
+  const row = rowNoun(reader);
+  const options = fitting(collection, reader.fields, node, place);
+  const current = entryRead(place.value, key);
+  const id = `entry-field-${node.id}-${field}`;
+  const link = field === 'link';
+  const r = node as unknown as Record<string, unknown>;
+  const linked = link && !current && !!r.link && (r.link as { type?: unknown }).type !== 'none';
+  const value = current || (link ? (linked || setHere ? 'here' : '') : '');
+  const own = { text: 'Text typed here', image: 'An image chosen here', label: 'A label typed here', link: 'A link set here' }[field];
+  const labelOf = (f: string) => (Object.hasOwn(reader.fields, f) ? reader.fields[f].label : entryFieldLabel(collection, f));
+  const choose = (v: string) => {
+    if (v === 'here' || (v === '' && !link)) {
+      setSetHere(v === 'here' ? `${node.id}:${field}` : null);
+      if (current) unbind();
+      return;
+    }
+    setSetHere(null);
+    if (v === '') {
+      // No link: unbound, and with none of its own.
+      const ops: EditOperation[] = [];
+      if (current) ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'link', binding: null });
+      ops.push({ type: 'node.setContent', owner, nodeId: node.id, field: 'link', value: { type: 'none', target: '' } });
+      void applyOps(ops, 'No link');
+      return;
+    }
+    const ops: EditOperation[] = [
+      { type: 'node.setBinding', owner, nodeId: node.id, field, binding: key === '$entry' ? { $entry: v } : { $item: v } }
+    ];
+    // A text showing a date states it for machines too (a <time>); showing anything else, it states none.
+    if (node.kind === 'text' && !node.rich && field === 'text') {
+      if (!reader.list && isEntryDateField(collection, v))
+        ops.push({
+          type: 'node.setBinding',
+          owner,
+          nodeId: node.id,
+          field: 'datetime',
+          binding: key === '$entry' ? { $entry: v } : { $item: v }
+        });
+      else if (entryRead(node.datetime, key))
+        ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: null });
+    }
+    void applyOps(ops, `Show each ${row}’s ${labelOf(v).toLowerCase()}`);
+  };
+  const unbind = () => {
+    const ops: EditOperation[] = [{ type: 'node.setBinding', owner, nodeId: node.id, field, binding: null }];
+    if (node.kind === 'text' && field === 'text' && entryRead(node.datetime, key))
+      ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: null });
+    void applyOps(ops, `Use ${label.toLowerCase()} set here`);
+  };
+  return (
+    <div className="field insp-entry-source" data-field={field}>
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <select id={id} className="select" value={value} data-testid={`entry-field-${field}`} onChange={(e) => choose(e.target.value)}>
+        {link && <option value="">No link</option>}
+        <option value={link ? 'here' : ''}>
+          {own}, the same on every {row}
+        </option>
+        {current && !options.includes(current) && <option value={current}>{labelOf(current)} (does not fit)</option>}
+        {options.map((f) => (
+          <option key={f} value={f}>
+            Each {row}’s {labelOf(f).toLowerCase()}
+          </option>
+        ))}
+      </select>
+      {!current && (!link || value === 'here') && <div className="insp-entry-source-own">{children}</div>}
+    </div>
+  );
+}
+
 export function EntryFieldsSection({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: GraphNode }) {
   const reader = readerFor(state, owner, node);
   if (!reader) return null;
@@ -184,7 +292,7 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
       ? reader.fields
       : Object.fromEntries(Object.entries(reader.fields).filter(([f]) => !entryRowsBindingProblem(collection, f)));
   const labelOf = (f: string) => (Object.hasOwn(reader.fields, f) ? reader.fields[f].label : list ? f : entryFieldLabel(collection, f));
-  const row = list ? list.itemLabel.toLowerCase() : 'entry';
+  const row = rowNoun(reader);
   const shown = (v: unknown) => entryRead(v, key);
   const ref = (field: string) => (key === '$entry' ? { $entry: field } : { $item: field });
   const places = placesOf(state, collection, node, fields);
@@ -205,17 +313,24 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
         ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: ref(field) });
       else if (shown(node.datetime)) ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: null });
     }
-    void applyOps(ops, field ? `Show ${labelOf(field)}` : `Unbind ${place.label}`);
+    void applyOps(ops, field ? `Show each ${row}’s ${labelOf(field).toLowerCase()}` : `Use ${place.label.toLowerCase()} set here`);
   };
   return (
-    <Section title={list ? `${list.itemLabel} content` : 'Entry content'} id="entry-fields" level={4}>
-      <p className="faint insp-note">
-        {list
-          ? `This repeats once for each ${row} of the entry’s “${list.label}”. Choose what it shows of each ${row}.`
-          : key === '$item'
-            ? `This repeats once for each entry of ${collection.settings.name} its list shows. Choose what it shows of each entry.`
-            : `Every entry of ${collection.settings.name} is shown with this layout. Choose what this shows of each entry.`}
-      </p>
+    // A part with nothing of the entry to show (a container) has only when it shows here, and is titled for that.
+    <Section
+      title={list ? `${list.itemLabel} content` : places.length ? `From each ${row}` : `Which ${pluralNoun(row)} show it`}
+      id="entry-fields"
+      level={4}
+    >
+      {/* A layout's own entry needs no sentence: the scope notice above says every entry shows it (#5922). A row of a
+          list or a loop does, as it repeats. */}
+      {key === '$item' && (
+        <p className="faint insp-note">
+          {list
+            ? `This repeats once for each ${row} of the ${entryNounLower(collection)}’s “${list.label}”. Choose what it shows of each ${row}.`
+            : `This repeats once for each ${row} of ${collection.settings.name} its list shows. Choose what it shows of each ${row}.`}
+        </p>
+      )}
       {places.map((place) => {
         const options = fitting(collection, fields, node, place);
         const current = shown(place.value);
@@ -363,6 +478,17 @@ function ListFieldMap({
   );
 }
 
+/** Whether a basic element's places are chosen where they are edited (EntrySource): a text, image or button that reads entries. */
+export function entryPlaced(state: ProjectState, owner: OwnerRef, node: GraphNode): boolean {
+  return (node.kind === 'text' || node.kind === 'image' || node.kind === 'link') && !!readerFor(state, owner, node);
+}
+
+/** The Show choice of a part of a collection's layout (or a loop's row), on its own: where its fields are chosen inline. */
+export function EntryShow({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: GraphNode }) {
+  const reader = readerFor(state, owner, node);
+  return reader ? <EntryShowRule owner={owner} node={node} reader={reader} /> : null;
+}
+
 const TEST_WORDS: Record<EntryTest, string> = { set: 'has a value', unset: 'has no value', eq: 'is', ne: 'is not' };
 
 /**
@@ -373,7 +499,7 @@ const TEST_WORDS: Record<EntryTest, string> = { set: 'has a value', unset: 'has 
 function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNode; reader: Reader }) {
   const { collection, fields, key, list } = reader;
   const rule = readEntryRule(node, key);
-  const row = list ? list.itemLabel.toLowerCase() : 'entry';
+  const row = rowNoun(reader);
   // A value just typed is committed as its field loses focus, which choosing "is" or "is not" makes it do, before the
   // project has answered: that choice keeps the value typed, not the one shown a moment before (as ConditionControls).
   const typed = useRef<{ field: string; value: ConditionValue } | null>(null);
@@ -409,25 +535,24 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
       if (!r) typed.current = null;
     });
   };
-  const pickField = (f: string) => {
-    if (!f) return save(null);
-    // Another field keeps a has/has-no-value test; a value compared with one field rarely fits another.
-    save({ field: f, test: rule && rule !== 'other' && rule.test === 'unset' ? 'unset' : 'set' });
-  };
   const current = rule && rule !== 'other' ? rule : null;
-  const pickTest = (test: EntryTest) => {
+  // One choice says the whole rule (#5922): every entry, entries with a field, without it, or whose field is (or is not)
+  // a value, which then asks which.
+  const choiceOf = (r: EntryRule | null) => (!r ? '' : r.test === 'set' || r.test === 'unset' ? `${r.test}:${r.field}` : `cmp:${r.field}`);
+  const choose = (v: string) => {
+    if (!v) return save(null);
+    const at = v.indexOf(':');
+    const test = v.slice(0, at);
+    const f = v.slice(at + 1);
+    if (test === 'set' || test === 'unset') return save({ field: f, test });
+    const schema = schemaOf(f);
+    const value = current && current.field === f && current.value !== undefined ? current.value : schema ? startValue(schema) : undefined;
+    if (value === undefined) return;
+    save({ field: f, test: current && current.field === f && current.test === 'ne' ? 'ne' : 'eq', value });
+  };
+  const pickTest = (test: 'eq' | 'ne') => {
     if (!current) return;
-    if (test === 'set' || test === 'unset') return save({ field: current.field, test });
-    // "Is" and "is not" swap keeping the value; a has-a-value test starts from the field's default.
-    const schema = schemaOf(current.field);
-    const value =
-      current.test === 'eq' || current.test === 'ne'
-        ? typed.current?.field === current.field
-          ? typed.current.value
-          : current.value
-        : schema
-          ? startValue(schema)
-          : undefined;
+    const value = typed.current?.field === current.field ? typed.current.value : current.value;
     if (value === undefined) return;
     save({ field: current.field, test, value });
   };
@@ -446,55 +571,67 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
         : terms(current.field)
           ? 'Compared with all its names, in the order they were given, separated by commas: “Craft, News”.'
           : undefined;
+  const words = (f: string, test: EntryTest) => {
+    const many = pluralNoun(row);
+    const name = fields[f].label.toLowerCase();
+    return test === 'set'
+      ? `On ${many} with ${withField(name)}`
+      : test === 'unset'
+        ? `On ${many} without ${withField(name)}`
+        : `On ${many} whose ${name}…`;
+  };
+  // Whether the post on the page shows it, and why not, is said once, in the scope notice at the head of the
+  // Inspector (#5922), which stays in view while this choice changes.
   return (
     <Field label="Show" controlId={id}>
       <select
         id={id}
         className="select"
-        value={rule === 'other' ? 'other' : (current?.field ?? '')}
+        value={rule === 'other' ? 'other' : choiceOf(current)}
         data-testid="entry-field-when"
-        onChange={(e) => pickField(e.target.value)}
+        // The scope notice says where it shows now, and why not on the entry on the page: read with the choice.
+        aria-describedby={key === '$entry' ? 'insp-template-reach' : undefined}
+        onChange={(e) => choose(e.target.value)}
       >
-        <option value="">{list ? `In every ${row}` : 'On every entry'}</option>
+        <option value="">{list ? `In every ${row}` : `On every ${row}`}</option>
         {rule === 'other' && (
           <option value="other" disabled>
-            Under a condition set elsewhere
+            Under a condition set by hand
           </option>
         )}
-        {current && !schemaOf(current.field) && <option value={current.field}>{current.field} (gone)</option>}
+        {current && !schemaOf(current.field) && <option value={choiceOf(current)}>{current.field} (gone)</option>}
         {Object.keys(fields).map((f) => (
-          <option key={f} value={f}>
-            Only where {fields[f].label.toLowerCase()}…
-          </option>
+          <optgroup key={f} label={fields[f].label}>
+            <option value={`set:${f}`}>{words(f, 'set')}</option>
+            <option value={`unset:${f}`}>{words(f, 'unset')}</option>
+            {(inputOf(f) || (current?.field === f && compared)) && <option value={`cmp:${f}`}>{words(f, 'eq')}</option>}
+          </optgroup>
         ))}
       </select>
-      {current && (
+      {compared && current && (
         <div className="insp-condition-test">
           <select
             className="select"
-            aria-label="Show test"
+            aria-label={`Whether its ${nameOf(current.field)} ${isAre(nameOf(current.field))} or ${isAre(nameOf(current.field))} not the value`}
             data-testid="entry-field-when-test"
             value={current.test}
-            onChange={(e) => pickTest(e.target.value as EntryTest)}
+            onChange={(e) => pickTest(e.target.value as 'eq' | 'ne')}
           >
-            <option value="set">{TEST_WORDS.set}</option>
-            <option value="unset">{TEST_WORDS.unset}</option>
-            {(input || current.test === 'eq') && <option value="eq">{TEST_WORDS.eq}</option>}
-            {(input || current.test === 'ne') && <option value="ne">{TEST_WORDS.ne}</option>}
+            <option value="eq">{isAre(nameOf(current.field)) === 'are' ? 'Are' : 'Is'}</option>
+            <option value="ne">{isAre(nameOf(current.field)) === 'are' ? 'Are not' : 'Is not'}</option>
           </select>
-          {compared &&
-            (input && schema ? (
-              <ConditionValueInput
-                key={`${node.id}:${current.field}:${current.test}`}
-                source={sourceOf(current.field)!}
-                value={current.value}
-                label="Show value"
-                testId="entry-field-when-value"
-                onChange={(value) => save({ field: current.field, test: current.test, value })}
-              />
-            ) : (
-              <span className="faint">{JSON.stringify(current.value)}</span>
-            ))}
+          {input && schema ? (
+            <ConditionValueInput
+              key={`${node.id}:${current.field}:${current.test}`}
+              source={sourceOf(current.field)!}
+              value={current.value}
+              label={`Value its ${nameOf(current.field)} is compared with`}
+              testId="entry-field-when-value"
+              onChange={(value) => save({ field: current.field, test: current.test, value })}
+            />
+          ) : (
+            <span className="faint">{JSON.stringify(current.value)}</span>
+          )}
           {hint && <div className="field-hint">{hint}</div>}
         </div>
       )}
@@ -525,7 +662,7 @@ export function EntryBoundNote({
   if (!reader || !field) return null;
   return (
     <p className="faint insp-note" data-testid="entry-bound-note">
-      {label}: each {'list' in reader && reader.list ? reader.list.itemLabel.toLowerCase() : 'entry'}’s{' '}
+      {label}: each {'list' in reader && reader.list ? reader.list.itemLabel.toLowerCase() : entryNounLower(reader.collection)}’s{' '}
       {(reader.fields[field]?.label ?? entryFieldLabel(reader.collection, field)).toLowerCase()}.
     </p>
   );

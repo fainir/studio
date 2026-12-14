@@ -87,7 +87,7 @@ describe('Entry content Show control', () => {
     expect(node.when).toEqual({ ref: { $entry: 'field.availability' }, eq: 'lead-time' });
     expect(readEntryRule(node, '$entry')).toEqual({ field: 'field.availability', test: 'eq', value: 'lead-time' });
     const markup = html(compared, node);
-    expect(selected(markup, 'entry-field-when')).toBe('field.availability');
+    expect(selected(markup, 'entry-field-when')).toBe('cmp:field.availability');
     expect(selected(markup, 'entry-field-when-test')).toBe('eq');
     expect(selected(markup, 'entry-field-when-value')).toBe('lead-time');
     const other = run(s, {
@@ -192,7 +192,7 @@ describe('Entry content Show control', () => {
     expect(tree(s)[id].unless).toBeUndefined();
   });
 
-  it('shows what it cannot read as one rule as set elsewhere', () => {
+  it('shows what it cannot read as one rule as set by hand', () => {
     const s = blog();
     const node = structuredClone(named(s, 'Links'));
     node.when = { $entry: 'title' };
@@ -242,8 +242,9 @@ describe('Entry content Show control', () => {
     const id = named(s, 'Links').id;
     const without = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'unless', binding: { $entry: 'field.featured' } });
     let markup = html(without, nodes(without)[id]);
-    expect(selected(markup, 'entry-field-when')).toBe('field.featured');
-    expect(selected(markup, 'entry-field-when-test')).toBe('unset');
+    // Has or has no value is said in the one choice, with no Is or Is not beside it.
+    expect(selected(markup, 'entry-field-when')).toBe('unset:field.featured');
+    expect(markup).not.toContain('entry-field-when-test');
     // Off is a value: "is not off" or "is off" never reads as "has a value", which off fails.
     const notOff = run(s, {
       type: 'node.setBinding',
@@ -254,6 +255,7 @@ describe('Entry content Show control', () => {
       ne: false
     });
     markup = html(notOff, nodes(notOff)[id]);
+    expect(selected(markup, 'entry-field-when')).toBe('cmp:field.featured');
     expect(selected(markup, 'entry-field-when-test')).toBe('ne');
     expect(selected(markup, 'entry-field-when-value')).toBe('off');
     const on = run(s, {
@@ -278,9 +280,10 @@ describe('Entry content Show control', () => {
     // Rich text, a link or a picture is only ever tested for having a value.
     const image = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'featuredImage' } });
     markup = html(image, nodes(image)[id]);
-    expect(selected(markup, 'entry-field-when-test')).toBe('set');
-    const tests = markup.match(/<select[^>]*data-testid="entry-field-when-test"[^>]*>([\s\S]*?)<\/select>/)![1];
-    expect([...tests.matchAll(/value="([^"]*)"/g)].map((m) => m[1])).toEqual(['set', 'unset']);
+    expect(selected(markup, 'entry-field-when')).toBe('set:featuredImage');
+    const choices = markup.match(/<select[^>]*data-testid="entry-field-when"[^>]*>([\s\S]*?)<\/select>/)![1];
+    const forImage = [...choices.matchAll(/value="([^"]*featuredImage)"/g)].map((m) => m[1]);
+    expect(forImage).toEqual(['set:featuredImage', 'unset:featuredImage']);
   });
 
   it('reads a collection loop row’s field the same way', () => {
@@ -296,7 +299,7 @@ describe('Entry content Show control', () => {
     const id = box.results[0].nodeId as string;
     s = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $item: 'field.featured' }, eq: false });
     const markup = html(s, nodes(s)[id]);
-    expect(selected(markup, 'entry-field-when')).toBe('field.featured');
+    expect(selected(markup, 'entry-field-when')).toBe('cmp:field.featured');
     expect(selected(markup, 'entry-field-when-test')).toBe('eq');
     expect(selected(markup, 'entry-field-when-value')).toBe('off');
     // A row is settled as the page renders, after the layout's containers: one repeated for each entry never collapses.

@@ -34,7 +34,9 @@ import {
   deleteSelection
 } from '../../lib/actions';
 import { unlinkedAt } from '../../lib/unlinked';
-import { EntryFieldsSection, EntryBoundNote } from '../EntryFields';
+import { EntryFieldsSection, EntryBoundNote, EntryShow, EntrySource, entryPlaced } from '../EntryFields';
+import { partSource } from '../../lib/layout-parts';
+import { entryNounLower } from '@shared/content';
 import { LoopSourceControls } from '../CollectionListControls';
 import { elementKind, Header, LEVEL, Problem, Problems, Section, type Tokens } from './chrome';
 import {
@@ -186,11 +188,120 @@ export function PrimitiveInspector({
         ]
       : groupStyle
   );
+  // A place's editor, on its own: shown as it is, or under the choice of what it shows of each entry (EntrySource).
+  const inline = entryPlaced(state, owner, node);
+  const source = partSource(state, { owner, instancePath: selection.instancePath, nodeId: node.id });
+  const tagChoice = node.kind === 'text' && !node.rich && !isBinding(node.tag) && (
+    <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />
+  );
+  const textEditor =
+    node.kind === 'text' ? (
+      <div data-field="text">
+        {/* The node's place, as its copy-text field has it: what is typed here is kept for a crash (#3838). */}
+        <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+          {node.rich && !isBinding(node.text) ? (
+            <Field label="Text" hint="Or double-click the text on the page to edit it there." controlId={`${node.id}-text`}>
+              <RichTextField
+                id={`${node.id}-text`}
+                describedBy={`${node.id}-text-note`}
+                value={richTextToMarkdown(toRichText(node.text), state.pages)}
+                onCommit={(v, edit) => content('text', v, edit)}
+                pages={state.pages}
+              />
+            </Field>
+          ) : (
+            <Field label="Text" hint="Or double-click the text on the page to edit it there.">
+              <DraftInput
+                prose
+                multiline
+                rows={2}
+                recover={`${owner.kind}:${owner.id}:${node.id}|text`}
+                value={
+                  Array.isArray(node.text)
+                    ? richTextToMarkdown(toRichText(node.text), state.pages)
+                    : isBinding(node.text)
+                      ? ''
+                      : String(node.text)
+                }
+                onCommit={(v) => content('text', v)}
+              />
+            </Field>
+          )}
+        </FieldHome>
+      </div>
+    ) : null;
+  const textLink =
+    node.kind === 'text' && !isBinding(node.link) ? (
+      <div className="field" data-field="link" role="group" aria-labelledby={`${node.id}-dest`}>
+        <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
+          Link
+        </label>
+        <LinkEditor
+          value={node.link ?? { type: 'none', target: '' }}
+          onChange={(v, edit) => content('link', v, edit)}
+          state={state}
+          label={kind.name}
+          kindId={`${node.id}-link-kind`}
+          words={isBinding(node.text) || Array.isArray(node.text) ? undefined : String(node.text ?? '')}
+        />
+      </div>
+    ) : null;
+  const imageEditor =
+    node.kind === 'image' && !isBinding(node.image) ? (
+      <div className="field" role="group" aria-label="Image" data-field="image">
+        <FieldHome root={`${owner.kind}:${owner.id}:${node.id}:image`} alive={nodeAlive(owner, node.id)}>
+          <ImageEditor value={node.image} onChange={(v, edit) => content('image', v, edit)} state={state} />
+        </FieldHome>
+      </div>
+    ) : null;
+  const labelEditor =
+    node.kind === 'link' ? (
+      <div data-field="label">
+        <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+          <Field label="Label">
+            <DraftInput
+              prose
+              wrap
+              className="input input-wrap"
+              recover={`${owner.kind}:${owner.id}:${node.id}|label`}
+              value={String(node.label)}
+              onCommit={(v) => content('label', v)}
+            />
+          </Field>
+        </FieldHome>
+      </div>
+    ) : null;
+  const buttonLink =
+    node.kind === 'link' && !isBinding(node.link) ? (
+      <div className="field" data-field="link" role="group" aria-labelledby={`${node.id}-dest`}>
+        <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
+          Link
+        </label>
+        <LinkEditor
+          value={node.link}
+          onChange={(v, edit) => content('link', v, edit)}
+          state={state}
+          label={kind.name}
+          kindId={`${node.id}-link-kind`}
+          words={isBinding(node.label) ? undefined : String(node.label ?? '')}
+        />
+      </div>
+    ) : null;
   return (
     <>
       <Header
         title={title}
-        kind={title.toLowerCase().startsWith(kind.name.toLowerCase()) ? 'Basic element' : `Basic ${kind.name.toLowerCase()} element`}
+        kind={
+          // In a collection's layout, what it shows of each entry leads: a field of the entry is told from a fixed part
+          // of the design (#5922).
+          source === 'fixed'
+            ? `${kind.name}, the same on every ${entryNounLower(state.collections[owner.id])}`
+            : source
+              ? `${kind.name}, from ${source.full}`
+              : title.toLowerCase().startsWith(kind.name.toLowerCase())
+                ? 'Basic element'
+                : `Basic ${kind.name.toLowerCase()} element`
+        }
         tone={owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : owner.kind === 'component' ? 'definition' : 'local'}
         icon={kind.icon}
         actions={
@@ -214,104 +325,61 @@ export function PrimitiveInspector({
           <LoopSourceControls state={state} owner={owner} node={node} />
         </Section>
       )}
-      <EntryFieldsSection state={state} owner={owner} node={node} />
+      {!inline && <EntryFieldsSection state={state} owner={owner} node={node} />}
       <Section title="Content" id="prim-content" level={LEVEL}>
-        <EntryBoundNote
-          state={state}
-          owner={owner}
-          node={node}
-          value={node.kind === 'text' ? node.text : node.kind === 'image' ? node.image : undefined}
-          label={node.kind === 'image' ? 'Image' : 'Text'}
-        />
-        {node.kind === 'text' && !node.rich && !isBinding(node.tag) && (
-          <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />
+        {!inline && (
+          <EntryBoundNote
+            state={state}
+            owner={owner}
+            node={node}
+            value={node.kind === 'text' ? node.text : node.kind === 'image' ? node.image : undefined}
+            label={node.kind === 'image' ? 'Image' : 'Text'}
+          />
         )}
-        {node.kind === 'text' && !isBinding(node.text) && (
-          <>
-            <div data-field="text">
-              {/* The node's place, as its copy-text field has it: what is typed here is kept for a crash (#3838). */}
-              <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
-                {node.rich && !isBinding(node.text) ? (
-                  <Field label="Text" hint="Or double-click the text on the page to edit it there." controlId={`${node.id}-text`}>
-                    <RichTextField
-                      id={`${node.id}-text`}
-                      describedBy={`${node.id}-text-note`}
-                      value={richTextToMarkdown(toRichText(node.text), state.pages)}
-                      onCommit={(v, edit) => content('text', v, edit)}
-                      pages={state.pages}
-                    />
-                  </Field>
-                ) : (
-                  <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-                    <DraftInput
-                      prose
-                      multiline
-                      rows={2}
-                      recover={`${owner.kind}:${owner.id}:${node.id}|text`}
-                      value={
-                        Array.isArray(node.text)
-                          ? richTextToMarkdown(toRichText(node.text), state.pages)
-                          : isBinding(node.text)
-                            ? ''
-                            : String(node.text)
-                      }
-                      onCommit={(v) => content('text', v)}
-                    />
-                  </Field>
-                )}
-              </FieldHome>
-            </div>
-          </>
-        )}
+        {!inline && tagChoice}
+        {/* In a collection's layout, each place says first what it shows of each entry, or its own value (#5922). */}
+        {node.kind === 'text' &&
+          (inline ? (
+            <EntrySource state={state} owner={owner} node={node} field="text" label={node.rich ? 'Rich text' : 'Text'} fallback={null}>
+              {textEditor}
+            </EntrySource>
+          ) : (
+            !isBinding(node.text) && textEditor
+          ))}
+        {inline && tagChoice}
         {/* Plain words can lead somewhere as a whole, inside their own tag: a heading stays a heading (#5040). */}
-        {node.kind === 'text' && !node.rich && (
-          <>
-            <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />
-            {!isBinding(node.link) && (
-              <div className="field" data-field="link" role="group" aria-labelledby={`${node.id}-dest`}>
-                <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
-                  Link
-                </label>
-                <LinkEditor
-                  value={node.link ?? { type: 'none', target: '' }}
-                  onChange={(v, edit) => content('link', v, edit)}
-                  state={state}
-                  label={kind.name}
-                  kindId={`${node.id}-link-kind`}
-                  words={isBinding(node.text) || Array.isArray(node.text) ? undefined : String(node.text ?? '')}
-                />
-              </div>
-            )}
-          </>
-        )}
-        {node.kind === 'image' && !isBinding(node.image) && (
-          <div className="field" role="group" aria-label="Image" data-field="image">
-            <FieldHome root={`${owner.kind}:${owner.id}:${node.id}:image`} alive={nodeAlive(owner, node.id)}>
-              <ImageEditor value={node.image} onChange={(v, edit) => content('image', v, edit)} state={state} />
-            </FieldHome>
-          </div>
-        )}
+        {node.kind === 'text' &&
+          !node.rich &&
+          (inline ? (
+            <EntrySource state={state} owner={owner} node={node} field="link" label="Link" fallback={null}>
+              {textLink}
+            </EntrySource>
+          ) : (
+            <>
+              <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />
+              {!isBinding(node.link) && textLink}
+            </>
+          ))}
+        {node.kind === 'image' &&
+          (inline ? (
+            <EntrySource state={state} owner={owner} node={node} field="image" label="Image" fallback={null}>
+              {imageEditor}
+            </EntrySource>
+          ) : (
+            !isBinding(node.image) && imageEditor
+          ))}
         {node.kind === 'link' && (
           <>
-            {isBinding(node.label) ? (
+            {inline ? (
+              <EntrySource state={state} owner={owner} node={node} field="label" label="Label" fallback={null}>
+                {labelEditor}
+              </EntrySource>
+            ) : isBinding(node.label) ? (
               <EntryBoundNote state={state} owner={owner} node={node} value={node.label} label="Label" />
             ) : (
-              <div data-field="label">
-                <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
-                  <Field label="Label">
-                    <DraftInput
-                      prose
-                      wrap
-                      className="input input-wrap"
-                      recover={`${owner.kind}:${owner.id}:${node.id}|label`}
-                      value={String(node.label)}
-                      onCommit={(v) => content('label', v)}
-                    />
-                  </Field>
-                </FieldHome>
-              </div>
+              labelEditor
             )}
-            <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />
+            {!inline && <EntryBoundNote state={state} owner={owner} node={node} value={node.link} label="Link" />}
             {/* A button that copies or calls an endpoint goes nowhere: that is chosen under When clicked. */}
             {node.clickAction && (
               <p className="insp-note muted" data-field="link">
@@ -319,21 +387,14 @@ export function PrimitiveInspector({
                 to its link under When clicked to give it one.
               </p>
             )}
-            {!isBinding(node.link) && !node.clickAction && (
-              <div className="field" data-field="link" role="group" aria-labelledby={`${node.id}-dest`}>
-                <label className="field-label" id={`${node.id}-dest`} htmlFor={`${node.id}-link-kind`}>
-                  Link
-                </label>
-                <LinkEditor
-                  value={node.link}
-                  onChange={(v, edit) => content('link', v, edit)}
-                  state={state}
-                  label={kind.name}
-                  kindId={`${node.id}-link-kind`}
-                  words={isBinding(node.label) ? undefined : String(node.label ?? '')}
-                />
-              </div>
-            )}
+            {!node.clickAction &&
+              (inline ? (
+                <EntrySource state={state} owner={owner} node={node} field="link" label="Link" fallback={null}>
+                  {buttonLink}
+                </EntrySource>
+              ) : (
+                !isBinding(node.link) && buttonLink
+              ))}
             <Field label="Appearance">
               <select className="select" value={String(node.appearance)} onChange={(e) => content('appearance', e.target.value)}>
                 <option value="primary">Primary button</option>
@@ -373,6 +434,8 @@ export function PrimitiveInspector({
             <AddExpandableButton state={state} owner={owner} node={node} />
           </>
         )}
+        {/* Which entries show it, last: it is about the whole element, after what it shows. */}
+        {inline && <EntryShow state={state} owner={owner} node={node} />}
       </Section>
       {node.kind === 'link' && (
         <Section

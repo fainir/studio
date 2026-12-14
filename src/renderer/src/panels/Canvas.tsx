@@ -1,4 +1,5 @@
 import './Canvas.css';
+import { partSource } from '../lib/layout-parts';
 import { registerCanvasSurface } from '../lib/canvas-capture';
 import { computedValues, provideComputedStyle } from '../lib/computed-style';
 import { commentModeOn, shownPins, trackedPins } from '../lib/comment-pins';
@@ -305,6 +306,17 @@ setShownPageReturn(showEditedPage);
  * The part of the selected code placement its Style → Part edits, for the page to mark apart from the selection's
  * outline (#4179): only while editing with the Inspector showing that selection. Its Content stays where it is.
  */
+/** Below this zoom, a selected box shorter on screen than HANDLE_MIN_H pixels draws no spacing handles or move grip (#5922). */
+const HANDLE_ZOOM = 0.75;
+const HANDLE_MIN_H = 64;
+/** The room on screen a spacing handle needs between the selected box and the words beside it, below HANDLE_ZOOM. */
+const HANDLE_CLEAR = 16;
+
+/** What the chip and the hover label say of a part of a collection's layout that shows the entry: "from post". */
+function sourceWords(source: ReturnType<typeof partSource>): { short: string; full: string } | null {
+  return source && source !== 'fixed' ? source : null;
+}
+
 /** No spacing at all, for a box whose handles are only its component's own (SpacingHandles' componentOnly). */
 function noSpacing(desc: BridgeDesc): FrameSpacing {
   const none = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -5103,6 +5115,11 @@ export function Canvas() {
   // (#3768).
   const selPad = editing && pad ? 5 : pad;
   const selLabel = selection && state ? chromeLabel(state, selection) : '';
+  // A part of a collection's layout that shows the entry says so on hover too, before it is selected (#5922).
+  const hoverLabel = (st: Parameters<typeof chromeLabel>[0], h: ElementRef) => {
+    const from = templateMode ? sourceWords(partSource(st, h)) : null;
+    return from ? `${chromeLabel(st, h)} ${from.short}` : chromeLabel(st, h);
+  };
   // Only on the inserted element's own outline, and not once it is being moved or its text typed.
   const arriving = !!arrival && !!selection && arrival.key === refKey(selection) && !reorder && !editing;
   // Spacing handles sit on the selected box itself (not its outline's breathing room), while editing and not while
@@ -5459,8 +5476,29 @@ export function Canvas() {
     // Where the handles are drawn: the box the page measured for them (a code placement's root element, which its wrapper's
     // outline may be larger than), else the selection's.
     const spaceRect = (spaceFor && spacing?.layout?.box) || rects.selected[0];
+    // Zoomed well out, a short box (a line or two of text) is smaller on screen than its handles: drawn, they cover the
+    // words above and below it and outweigh what they belong to (#5922). The Style panel's spacing rows still set it,
+    // and its handles return at a zoom where they fit.
+    // Its own height on screen, without the room its outline keeps around text; or words above or below it closer
+    // than a handle needs, which the handles on that edge would cover.
+    const ownBox = rects.selected[0] ? toBox(rects.selected[0]) : null;
+    const tightNeighbours =
+      !!ownBox &&
+      selNear.some(
+        (b) =>
+          b.left < ownBox.left + ownBox.width &&
+          b.left + b.width > ownBox.left &&
+          Math.max(b.top - (ownBox.top + ownBox.height), ownBox.top - (b.top + b.height)) < HANDLE_CLEAR
+      );
+    // A box this small also takes the chip at its quietest; words close by only move the handles aside.
+    const boxSmall = z < HANDLE_ZOOM && selBoxes.length > 0 && selBoxes[0].height - selPad * 2 < HANDLE_MIN_H;
+    // A handle being dragged or stepped from the keyboard stays, whatever the box shrinks to: taking it away mid-change
+    // would end the change unsaved.
+    const handleHeld = dragging || !!document.activeElement?.closest('.ov-space-group');
+    const handlesCrowd = !handleHeld && (boxSmall || (z < HANDLE_ZOOM && selBoxes.length > 0 && tightNeighbours));
     const spaceShown =
       selBoxes.length > 0 &&
+      !handlesCrowd &&
       (spaceFor || componentOnly) &&
       !!state &&
       !editing &&
@@ -5801,7 +5839,7 @@ export function Canvas() {
               {!staleFrame && marksOnFrame() && <OwnCursorChat boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
               {/* Under the rest of the editor's marks, so a hover's name, an Add button or a spacing handle it meets keeps
                   its press. */}
-              {placeGrip && <OutlineGrip place={placeGrip} onGrip={onGrip} />}
+              {placeGrip && !handlesCrowd && <OutlineGrip place={placeGrip} onGrip={onGrip} />}
               {hovering &&
                 hovBoxes.map((b, i) => (
                   <div key={`h${i}`} className="ov-box ov-hover" style={{ ...b, clipPath: headerClip(hovHeaders, b) }} />
@@ -5855,7 +5893,7 @@ export function Canvas() {
                     fits && fits.at !== 'inside' && state && hover
                       ? tagBeside(
                           b,
-                          tagWidth(chromeLabel(state, hover)),
+                          tagWidth(hoverLabel(state, hover)),
                           { at: fits.at, right: nearEdge },
                           { width: frameW, height: frameH * z },
                           hovHeaders,
@@ -5871,7 +5909,7 @@ export function Canvas() {
                     fits?.at === 'inside' && !hovLeaf && state && hover
                       ? tagInside(
                           b,
-                          Math.min(TAG_MAX_W, tagWidth(chromeLabel(state, hover))),
+                          Math.min(TAG_MAX_W, tagWidth(hoverLabel(state, hover))),
                           { top: fits.top, right: nearEdge },
                           { width: frameW, height: frameH * z },
                           hovHeaders,
@@ -5928,7 +5966,7 @@ export function Canvas() {
                           {state && hover && (
                             <>
                               {kindIcon(state, hover, hovTag)}
-                              <span className="ov-label-text">{chromeLabel(state, hover)}</span>
+                              <span className="ov-label-text">{hoverLabel(state, hover)}</span>
                             </>
                           )}
                         </span>
@@ -6184,6 +6222,8 @@ export function Canvas() {
                 from={toolbarFrom}
                 name={defRoot ? state.components[definitionMode!.definitionId].name : selLabel}
                 icon={kindIcon(state, selection)}
+                source={templateMode && !defRoot ? sourceWords(partSource(state, selection)) : null}
+                quiet={boxSmall}
                 parent={
                   isPart && !definitionMode
                     ? chromeLabel(state, {
