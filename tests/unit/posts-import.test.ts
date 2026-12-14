@@ -6677,6 +6677,9 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
         'i-bool.md': post('title: Bool\ndate: 2024-03-01\nexpiryDate: false'),
         'j-null.md': post('title: Null\ndate: 2024-03-01\nexpiryDate: null\nunpublishDate: 2024-04-01'),
         'k-table.md': `+++\ntitle = "Table"\ndate = 2024-03-01\n[expiryDate]\nx = 1\n+++\nText`,
+        'm-space.md': post('title: Space\ndate: 2024-03-01\nexpiryDate: 2999-01-01 oops'),
+        'n-written.md': post('title: Written\ndate: 2024-03-01\nexpiryDate: 15 Oct 2999'),
+        'o-undated.md': post('title: Undated\nexpiryDate: 2999-01-01'),
         'l-own-draft-future.md': post('title: Draft future\ndate: 2024-03-01\ndraft: true\nexpiryDate: 2999-01-01')
       }),
       {}
@@ -6694,8 +6697,12 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
       ['Bool', true, 'its expirydate “false” is not a date, such as 2024-03-01'],
       ['Null', true, 'it expired on 2024-04-01'],
       ['Table', true, 'its expirydate setting could not be read'],
-      ['Draft future', true, undefined]
+      ['Draft future', true, undefined],
+      ['Space', true, 'its expirydate “2999-01-01 oops” is not a date, such as 2024-03-01'],
+      ['Written', false, undefined],
+      ['Undated', true, 'it has no publication date']
     ]);
+    expect(by('Undated').notes.join(' ')).not.toContain('still to come');
     expect(by('Draft future').notes.join(' ')).not.toContain('still to come');
     expect(by('Future').notes.join(' ')).toContain('Its expirydate (2999-01-01) is still to come');
     expect(by('Expiry').notes.join(' ')).not.toContain('Left out its frontmatter');
