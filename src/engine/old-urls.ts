@@ -62,7 +62,7 @@ function placeFinder(state: ProjectState): (r: SiteRedirect, at: string) => bool
     if (owner?.kind !== 'collection') return true;
     const { settings } = state.collections[owner.collectionId];
     const author = hasAuthorArchives(settings) && typeof settings.route === 'string' ? authorArchiveTail(settings.route, at) : null;
-    return !(author && authorWithSlug(projectAuthors(state), author.slug)) && keepsInArchive(state, owner.collectionId, r, at);
+    return !(author?.page === 1 && authorWithSlug(projectAuthors(state), author.slug)) && keepsInArchive(state, owner.collectionId, r, at);
   };
 }
 

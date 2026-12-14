@@ -220,6 +220,11 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     expect(rulesOf(publish(renamed, old))).toEqual(
       expect.arrayContaining(['/blog/first-supper/ /blog/blog/dinner/ 301', '/blog/blog/first-supper/ /blog/blog/second-supper/ 301'])
     );
+    // One only the domain's root has room for, as no address of the website is "index" alone, is kept for there.
+    const indexed = await imported(site(), old, `${old}/index/`);
+    const [first] = Object.values(indexed.collections.posts.entries).filter((e) => e.title === 'First supper');
+    const welcome = run(indexed, { type: 'entry.update', collectionId: 'posts', entryId: first.id, slug: 'welcome' });
+    expect(rulesOf(publish(welcome, 'https://harbourkitchen.example'))).toContain('/blog/index/ /blog/welcome/ 301');
     // Nor is a permalink in a category's folder lost to the archive pages the website has there until then.
     const filed = `${old}/category/recipes/supper/`;
     const under = await imported(site(), old, filed);
@@ -321,6 +326,10 @@ describe('issue 5961: a WordPress site in a folder imported before the Public UR
     );
     expect(errors(regrouped).filter((d) => d.severity === 'error')).toEqual([]);
     expect(rulesOf(publish(returned, OLD))).toContain('/newsletter/tag/salt/ /newsletter/blog/tag/sea-salt/ 301');
+    // One at a later page of an author's archive, which has none, is nobody else's.
+    const later = `${OLD}/blog/author/rose/page/2/`;
+    const paged = run(library, { type: 'redirect.add', from: later, to: '/blog/tag/salt/', archiveOf: 'posts', oldUrl: later });
+    expect(rulesOf(publish(paged, OLD))).toContain('/newsletter/blog/author/rose/page/2/ /newsletter/blog/tag/salt/ 301');
     // One set aside, sent to another page of the archive, is still the archive's.
     const aside = publish(s, 'https://harbourkitchen.example/library');
     const { from } = redirectFrom(aside, '/newsletter/author/rose/');
