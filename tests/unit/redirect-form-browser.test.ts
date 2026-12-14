@@ -335,6 +335,11 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     expect(await page.locator('.so-trace-end').innerText()).toMatch(
       /Visitors land on About at \/about\/\?ref=mail#team, through 3 redirects, sent straight there in one \(temporary \(302\)\)\./
     );
+    // About has no section with that ID (#5729): no green check, and the redirect naming it is a click away.
+    expect(await page.locator('.so-trace-end').getAttribute('class')).toContain('is-error');
+    expect(await page.locator('.so-trace-end').innerText()).toMatch(
+      /About has no section with the ID “team”, so the website export stops on the redirect from \/c\//
+    );
     await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/never-was/');
     expect(await page.locator('.so-trace-end').innerText()).toMatch(
       /No page, file or redirect the editor knows of is at this address, so visitors see the not-found page, unless a file or route of the project’s own code answers it\./
@@ -344,6 +349,9 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     expect(await page.locator('.so-trace-end').innerText()).toMatch(
       /The website has its crawler rules \(robots\.txt\) here \(\/robots\.txt\)/
     );
+    await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/a/');
+    await page.getByRole('button', { name: 'Change the redirect from /c/' }).click();
+    await expect.poll(() => page.getByRole('button', { name: 'Edit the redirect from /c/' }).count()).toBe(0);
   });
 
   it('puts only the rows in view in the page from 150 on, and the one Project health asks for (#4551)', async () => {

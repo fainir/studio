@@ -456,7 +456,7 @@ export function RedirectAddressTest({
           {trace.section?.status === 'missing' && onEdit && (
             <p className="so-trace-note">
               <button type="button" className="btn btn-sm" onClick={() => onEdit(trace.section!.by)}>
-                Edit the redirect from {trace.section.by}
+                Change the redirect from {trace.section.by}
               </button>
             </p>
           )}

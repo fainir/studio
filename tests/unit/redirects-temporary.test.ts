@@ -150,6 +150,9 @@ describe('a redirect to an address with a query or a section', () => {
   const added = () =>
     run(
       site(),
+      // Docs has the section the redirect names (#5729).
+      { type: 'node.insert', owner: { kind: 'page', id: 'pg_docs00001' }, parentId: null, primitive: 'stack', newNodeId: 'n_auth' },
+      { type: 'node.setContent', owner: { kind: 'page', id: 'pg_docs00001' }, nodeId: 'n_auth', field: 'anchor', value: 'Authentication' },
       { type: 'redirect.add', from: '/annual-gpu-plans/', to: '/pricing/?term=annual' },
       { type: 'redirect.add', from: '/docs/auth/', to: '/Docs#Authentication' }
     );

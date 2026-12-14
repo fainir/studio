@@ -12,7 +12,7 @@ import { validateState } from '@pipeline/validate';
 import { parseRedirectImport } from '@shared/redirect-import';
 import { siteEntries } from '@shared/collections';
 import { planRedirectImport } from '@engine/redirect-import';
-import { createRedirectTracer } from '@engine/redirect-trace';
+import { createRedirectTracer } from '@generator/redirect-trace';
 import { publishedState } from '@engine/published-state';
 import { createSectionCheck, missingRedirectSections, sectionId } from '@generator/redirect-sections';
 import { explainBuildFailure, sectionLinkWarnings } from '../../src/main/export';
