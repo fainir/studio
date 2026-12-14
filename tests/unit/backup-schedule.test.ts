@@ -882,16 +882,21 @@ describe('automatic backups', () => {
     expect(backupSummary(status)).toMatchObject({ tone: 'danger', title: 'Backup settings couldn’t be read.' });
     // Nothing the author asks for is written over them.
     expect(await t.backups.setFolder('o2', t.folder)).toMatchObject({ ok: false, message: status.unreadable });
-    // Whole again: a save keeps the record, and the next look takes it with no problem said.
-    writeFileSync(t.storeFile, whole);
+    // A save while they can't be read is owed all the same, though nothing can be written yet.
     t.backups.changed(t.session);
     await settle();
-    expect(await t.record()).toMatchObject({ folder: t.folder, intervalHours: 24, pending: true });
+    expect(readFileSync(t.storeFile, 'utf8')).toBe(whole.slice(0, -23));
+    // Whole again: the next look takes the record with no problem said, keeps the save as owed, and backs it up when due.
+    writeFileSync(t.storeFile, whole);
     await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
     await settle();
     const now = t.backups.status(t.session)!;
     expect(now.unreadable).toBeUndefined();
     expect(now.automatic).toMatchObject({ folder: t.folder, count: 1 });
+    expect(await t.record()).toMatchObject({ folder: t.folder, intervalHours: 24, pending: true });
+    await vi.advanceTimersByTimeAsync(24 * HOUR);
+    await settle();
+    expect(archive.writes).toHaveLength(2);
   });
 
   it('look at the folder again a while later, and stop counting backups removed there', async () => {

@@ -523,8 +523,19 @@ export class ProjectBackups {
           was.unreadable !== o.unreadable ||
           was.provider !== o.folder.provider ||
           was.sameDisk !== o.folder.sameDisk));
+    // Read again after they couldn't be (#6462): what is owed, on record or saved meanwhile, is planned and kept.
+    if (looked && was.unreadable && !o.unreadable) this.recovered(o);
     if (moved) this.deps.broadcast();
     this.planRecheck(o);
+  }
+
+  /** The records could be read again: a backup owed by them or by a save made while they couldn't is planned, and kept. */
+  private recovered(o: Opening): void {
+    const r = o.record;
+    if (!r || r.folder === null) return;
+    if (r.lastAt === null || r.pending) o.pending = true;
+    else if (o.pending) void this.deps.store.update(o.key, (x) => (x && !x.pending ? { ...x, pending: true } : x)).catch(() => undefined);
+    this.schedule(o);
   }
 
   /** Plan the next backup: when the interval has passed, a failure's retry is due, and saves have settled. */

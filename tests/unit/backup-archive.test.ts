@@ -859,15 +859,36 @@ describe('the records of every project’s backups', () => {
     const written = JSON.parse(readFileSync(file, 'utf8')) as { projects: Record<string, unknown> };
     expect(written.projects).toEqual({ [a]: record('/Volumes/A'), [b]: record('/Volumes/B'), [c]: unusable });
     expect(await store.get(c)).toBeNull();
-    // Never moved over, and forgotten only with its folder.
-    expect(await store.move(a, c)).toBe(false);
+    // Forgotten only with its folder.
     await store.forgetFolder('/sites/c');
     expect(Object.keys((JSON.parse(readFileSync(file, 'utf8')) as { projects: object }).projects).sort()).toEqual([a, b].sort());
-    // Replaced by a record of the project's own once one is made.
+    // Replaced by a record that can be used: one of its own, or one moved there.
     writeFileSync(file, whole);
-    const again = new BackupStore(() => file);
-    await again.update(c, () => record('/Volumes/C'), { asked: true });
+    await new BackupStore(() => file).update(c, () => record('/Volumes/C'), { asked: true });
     expect(await new BackupStore(() => file).get(c)).toEqual(record('/Volumes/C'));
+    writeFileSync(file, whole);
+    expect(await new BackupStore(() => file).move(a, c)).toBe(true);
+    expect(await new BackupStore(() => file).get(c)).toEqual(record('/Volumes/A'));
+    // A file put back after none was found is read, never written over.
+    rmSync(file);
+    const fresh = new BackupStore(() => file);
+    expect(await fresh.get(a)).toBeNull();
+    writeFileSync(file, whole);
+    await fresh.update(b, () => record('/Volumes/B'), { asked: true });
+    expect(await new BackupStore(() => file).get(a)).toEqual(record('/Volumes/A'));
+    // A change taken but not written is written by the next update, though that one changes nothing more.
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      const retry = new BackupStore(() => file);
+      await retry.get(a);
+      chmodSync(dirname(file), 0o555);
+      try {
+        await expect(retry.update(a, (r) => r && { ...r, pending: false })).rejects.toThrow();
+      } finally {
+        chmodSync(dirname(file), 0o755);
+      }
+      expect(await retry.update(a, (r) => r)).toEqual({ ...record('/Volumes/A'), pending: false });
+      expect(await new BackupStore(() => file).get(a)).toEqual({ ...record('/Volumes/A'), pending: false });
+    }
   });
 
   it('forget every project kept for a folder made anew, and only those (#6439)', async () => {

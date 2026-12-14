@@ -532,6 +532,8 @@ interface Records {
 export class BackupStore {
   /** The records as read once, then as changed: one read however many ask at once, so no change lands in a copy. */
   private cache: Promise<Records> | null = null;
+  /** Records taken but not yet written (a write that failed): a change that leaves one as it is still writes it. */
+  private unwritten = new Set<string>();
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly file: () => string) {}
@@ -562,8 +564,12 @@ export class BackupStore {
         return { records, others };
       },
       (e: NodeJS.ErrnoException) => {
-        // None there (no such file, or a file where a folder of its path would be): no records yet.
-        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return { records: {}, others: {} };
+        // None there (no such file, or a file where a folder of its path would be): no records yet, read again next time,
+        // so a file put back meanwhile (one set right by hand) is read, never written over.
+        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') {
+          this.cache = null;
+          return { records: {}, others: {} };
+        }
         // Couldn't be read now: read again next time, never taken as no records.
         this.cache = null;
         throw new BackupRecordsUnreadable(file, e.code ?? e.message);
@@ -577,6 +583,9 @@ export class BackupStore {
     const others = Object.fromEntries(Object.entries(read.others).filter(([k]) => !(k in records) && !dropped.includes(k)));
     await atomicWrite(this.file(), JSON.stringify({ projects: { ...others, ...records } }, null, 2), { mode: 0o600 });
     read.others = others;
+    this.unwritten.clear();
+    // Written: kept as read from now on.
+    this.cache ??= Promise.resolve(read);
   }
 
   async get(key: string): Promise<BackupRecord | null> {
@@ -599,7 +608,7 @@ export class BackupStore {
       const all = read.records;
       const was = all[key] ?? null;
       const next = change(was);
-      if (next === was) return next;
+      if (next === was && !this.unwritten.has(key)) return next;
       const after = { ...all };
       if (next) after[key] = next;
       else delete after[key];
@@ -607,7 +616,12 @@ export class BackupStore {
         if (next) all[key] = next;
         else delete all[key];
       };
-      if (!opts.asked) take();
+      if (!opts.asked) {
+        take();
+        this.unwritten.add(key);
+        // Counted in this app run whether or not it is written: what was read is kept as changed (no file read as none).
+        this.cache ??= Promise.resolve(read);
+      }
       await this.write(read, after, next ? [] : [key]);
       if (opts.asked) take();
       return next;
@@ -618,14 +632,14 @@ export class BackupStore {
 
   /**
    * Give the record kept as `from` to `to` (a project whose folder moved, #6364), and write the records. Nothing changes
-   * when there is none as `from`, or `to` has one of its own already (one that can't be used too): whether it was moved.
+   * when there is none as `from`, or `to` has one of its own already (one that can't be used is replaced): whether it was moved.
    */
   async move(from: string, to: string): Promise<boolean> {
     const run = this.writes.then(async () => {
       const read = await this.load();
       const all = read.records;
       const record = all[from];
-      if (from === to || !record || all[to] || to in read.others) return false;
+      if (from === to || !record || all[to]) return false;
       const after = { ...all, [to]: record };
       delete after[from];
       await this.write(read, after);
