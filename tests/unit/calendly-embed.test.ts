@@ -199,6 +199,13 @@ describe('the settings written into a Calendly link', () => {
     expect(calendlyLink(box(`${LINK}?a1=${'旅'.repeat(250)}`))).toBeNull();
   });
 
+  it('never turn a setting on by changing another', () => {
+    const odd = `${LINK}??hide_gdpr_banner=1`;
+    expect(calendlyLink(odd)).toBe(odd);
+    expect(withCalendlySetting(odd, 'primary_color', '000000')).toBe(`${odd}&primary_color=000000`);
+    expect(withCalendlySetting(`${LINK}?a=1&?hide_gdpr_banner`, 'hide_gdpr_banner', '')).toBe(`${LINK}?a=1&?hide_gdpr_banner`);
+  });
+
   it('are offered for Calendly alone', () => {
     expect(calendlyLink('https://cal.com/harbour')).toBeNull();
     expect(calendlyLink('https://calendly.com/login')).toBeNull();

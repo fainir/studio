@@ -181,6 +181,26 @@ describe.skipIf(!browserInstalled)('Calendly’s settings in the Inspector (#578
     expect((await sent())[1]).toEqual(set(placed, `${LINK}?hide_event_type_details=1&hide_gdpr_banner=1`));
   });
 
+  it('builds on the address the project now holds, not on a save of another still on its way', async () => {
+    const placed = project(LINK);
+    await show(placed);
+    await page.evaluate(() => ((globalThis as unknown as { held: unknown[] }).held = []));
+    const banner = page.getByRole('switch', { name: 'Hide Calendly’s cookie banner' });
+    await banner.click();
+    const other = 'https://calendly.com/harbour/follow-up';
+    const node = placed.state.pages[placed.owner.id].nodes[placed.nodeId] as { props: Record<string, unknown> };
+    node.props.url = other;
+    await show(placed);
+    await banner.click();
+    await expect
+      .poll(async () => {
+        await page.evaluate(() => (globalThis as unknown as { held: Array<() => void> }).held.splice(0).forEach((done) => done()));
+        return (await sent()).length;
+      })
+      .toBe(2);
+    expect((await sent())[1]).toEqual(set(placed, `${other}?hide_gdpr_banner=1`));
+  });
+
   it('keeps a typed scheme-less address as the full link', async () => {
     const placed = project('');
     await show(placed);
@@ -207,5 +227,6 @@ describe.skipIf(!browserInstalled)('Calendly’s settings in the Inspector (#578
     const content = project(LINK);
     await show({ ...content, state: { ...content.state, manifest: { ...content.state.manifest, editingMode: 'content' } } });
     expect(await page.getByRole('switch', { name: 'Hide Calendly’s cookie banner' }).count()).toBe(0);
+    expect(await page.getByRole('textbox', { name: 'Text color' }).count()).toBe(0);
   });
 });

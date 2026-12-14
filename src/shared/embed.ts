@@ -614,10 +614,10 @@ export function withCalendlySetting(src: string, key: CalendlySetting, value: st
   const pieces = u.search
     .slice(1)
     .split('&')
-    .filter((piece) => piece && !new URLSearchParams(piece).has(key));
+    .filter((piece) => piece && !new URLSearchParams(`&${piece}`).has(key));
   if (value) pieces.push(`${key}=${encodeURIComponent(value)}`);
-  u.search = pieces.join('&');
-  const next = calendlyAddress(u);
+  // Written as text: the URL's own setter would take a "?" off the first setting's name, making it another one.
+  const next = calendlyAddress(new URL(`${u.origin}${u.pathname}?${pieces.join('&')}`));
   return next && next.length <= MAX_URL ? next : src;
 }
 
