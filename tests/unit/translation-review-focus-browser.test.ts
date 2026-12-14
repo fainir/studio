@@ -22,11 +22,13 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Inspector } from ${renderer('panels/Inspector')};`,
+  `import { openEditorDestination } from ${renderer('lib/open-destination')};`,
   `import { useStore } from ${renderer('store')};`,
   'const snapshot = { state: window.__project, revision: 1, workspaceKey: "w1", conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [] };',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: window.__start, snapshot }));",
   "flushSync(() => createRoot(document.getElementById('dock-panel-inspect')).render(h(Inspector)));",
   'window.__page = () => useStore.getState().pageId;',
+  'window.__go = (dest) => openEditorDestination(dest);',
   // The project changing under the Inspector, as an edit would leave it.
   'window.__set = (state) => flushSync(() => useStore.setState({ snapshot: { ...snapshot, state, revision: 2 } }));'
 ].join('\n');
@@ -137,20 +139,16 @@ describe.skipIf(!browserInstalled)('Back to review, from a version opened to com
       });
     });
     await page.goto(`${SITE}/`);
-    await page.locator('[data-section="page-translation-review"] [data-translation-review]').first().waitFor();
+    await page.locator('[data-section="page-translation-review"] .insp-translation').first().waitFor();
   };
 
-  const focused = () =>
-    page.evaluate(() => {
-      const el = document.activeElement as HTMLElement;
-      return { ...el.dataset, id: el.id };
-    });
+  const focused = () => page.evaluate<Record<string, string>>('({ ...document.activeElement.dataset, id: document.activeElement.id })');
   /** Waits for the comparison to hand focus to the way back, then takes it with Enter and waits for the review. */
   const goBack = async (source: string, review: string) => {
-    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-back-to-review'));
+    await page.waitForFunction("document.activeElement?.hasAttribute('data-back-to-review')");
     expect(await page.evaluate('window.__page()')).toBe(source);
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => !!document.activeElement?.matches('.insp-translation'));
+    await page.waitForFunction("document.activeElement?.matches('.insp-translation')");
     expect(await page.evaluate('window.__page()')).toBe(review);
   };
   /** The Language section open too, so its own row of each version is there to be focused by mistake. */
@@ -165,7 +163,7 @@ describe.skipIf(!browserInstalled)('Back to review, from a version opened to com
     await open(change(change(site.state, ar, 'نص جديد'), fr, 'Nouveau texte'), en);
     await openLanguage();
     const rows = page.locator('[data-section="page-translation-review"] [data-translation-review]');
-    expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('data-translation-review')))).toEqual([ar, fr]);
+    await expect.poll(() => Promise.all([0, 1].map((i) => rows.nth(i).getAttribute('data-translation-review')))).toEqual([ar, fr]);
     await rows.first().focus();
     await page.keyboard.press('Tab');
     expect(await focused()).toMatchObject({ translationReview: fr });
@@ -207,7 +205,7 @@ describe.skipIf(!browserInstalled)('Back to review, from a version opened to com
     await open(state, en);
     await page.locator(`[data-section="page-translation-review"] [data-waiting-review="${fr}"]`).focus();
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-back-to-review'));
+    await page.waitForFunction("document.activeElement?.hasAttribute('data-back-to-review')");
     // French is checked against English meanwhile, so English no longer lists it as waiting.
     const checked = { ...state.pages[fr].translationReview };
     delete checked[en];
@@ -216,5 +214,14 @@ describe.skipIf(!browserInstalled)('Back to review, from a version opened to com
     );
     await goBack(fr, en);
     expect(await focused()).toMatchObject({ translationReview: ar });
+  });
+  it('goes to a waiting version when the review lists no changed one', async () => {
+    const site = threeLanguages();
+    const { en } = site;
+    const state = change(site.state, en, 'New words');
+    await open(state, site.ar);
+    await page.evaluate(`window.__go(${json({ kind: 'pageSeo', pageId: en, field: 'translationReview' })})`);
+    await page.waitForFunction("document.activeElement?.matches('[data-waiting-review]')");
+    expect(await focused()).toMatchObject({ waitingReview: site.ar });
   });
 });
