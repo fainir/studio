@@ -192,7 +192,6 @@ import type { Keeper } from '@engine/validation-cache';
 import { scheduleClock } from '@shared/collections';
 
 export { statTrusted };
-export { otherProjectIn, replacedInfo, replacedReopenMessage } from './session-lock';
 
 export {
   BEFORE_THEME,

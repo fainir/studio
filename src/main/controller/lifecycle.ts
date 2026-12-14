@@ -90,17 +90,8 @@ import {
   replaceEmptyFolder,
   writeExportedSources
 } from '../export';
-import {
-  LOCAL_DIR,
-  NO_LOCK,
-  otherProjectIn,
-  ProjectLockedError,
-  ProjectSession,
-  replacedInfo,
-  replacedReopenMessage,
-  ThemeUnavailableError,
-  type AiTurnCommitted
-} from '../project/session';
+import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type AiTurnCommitted } from '../project/session';
+import { otherProjectIn, replacedInfo, replacedReopenMessage } from '../project/replaced-project';
 import type { DesignPin } from '../project/session-branches';
 import { KeptScan } from '../project/settled-scan';
 import { cliChangeCutShort } from '../project-cli/transaction';

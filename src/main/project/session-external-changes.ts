@@ -13,7 +13,7 @@ import { themePinProblem } from '@catalogue/index';
 import type { Diagnostic } from '@pipeline/validate';
 import { checkSvelteSource } from '../codecheck-offload';
 import { safeJoin, toJson } from './fsutil';
-import { otherProjectIn } from './session-lock';
+import { otherProjectIn } from './replaced-project';
 import {
   MANIFEST_FILE,
   componentDocPath,
