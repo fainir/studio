@@ -5291,6 +5291,8 @@ function planPageText(
         kept.link = link && !gone ? (relinkPicture([relinkPost({ text: ' ', link }, entryIds)])[0].link ?? null) : null;
         if (link && kept.link) asRead.set(kept.link, link);
       }
+      // With no pictures open there are none to part: words waiting stay where they are, before these.
+      if (!held && !(last && 'pictures' in last)) stand();
       if (held) {
         runs.push({ pictures: [kept], heading: held });
         held = null;
@@ -5317,9 +5319,9 @@ function planPageText(
     release();
     waiting.splice(0).forEach(take);
   };
-  /** `b` taken where it comes: any block but a picture ends the pictures, and the words waiting go before it. */
+  /** `b` taken where it comes: a block the text keeps, other than a picture, ends the pictures, the words waiting first. */
   const flow = (b: RichBlock) => {
-    if (!isImageBlock(b)) stand();
+    if (!isImageBlock(b) && !isRuleBlock(b)) stand();
     take(b);
   };
   // Each widget where it is among the text: in the sections it fills, or as text when the design can't hold it there.

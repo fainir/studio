@@ -1433,6 +1433,24 @@ describe('importing a SiteOrigin Image Grid (#6255)', () => {
     expect(plan.pages[0].draft).toBeFalsy();
   });
 
+  it('parts no gallery at a dividing line the page drops, and moves no links below a later grid', async () => {
+    const s = site();
+    const def = catalogueComponent(s, 'media.gallery')!;
+    const list = def.properties.images as ListProp;
+    s.components[def.id] = { ...def, properties: { ...def.properties, images: { ...list, min: 2 } } };
+    const page = (...widgets: Array<[string, Record<string, unknown>]>) =>
+      wxr(
+        [entry('page', 20, 'Concerts', 'concerts', '', meta('panels_data', ser(layout(...widgets)))), ...items(grid([])).slice(1)],
+        [files[0], files[2]]
+      );
+    const rule: [string, Record<string, unknown>] = ['SiteOrigin_Widget_Editor_Widget', { text: '<hr>' }];
+    const divided = commit(s, await read(page(grid([dates[0], dates[1]]), rule, grid([dates[2]])), s)).after;
+    expect(galleryImages(divided)).toHaveLength(2);
+    const other = site();
+    const later = commit(other, await read(page(grid([dates[1]]), grid([dates[0], dates[2]])), other)).after;
+    expect(sections(later, '/concerts/').map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery']);
+  });
+
   it('keeps the pictures either side of a missing one in a gallery that shows two or more', async () => {
     const s = site();
     const def = catalogueComponent(s, 'media.gallery')!;
