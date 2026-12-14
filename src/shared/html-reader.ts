@@ -1445,8 +1445,11 @@ function struckLines(children: HNode[]): HNode[] {
   const out: HNode[] = [];
   let run: HNode[] = [];
   const close = () => {
-    if (run.some((n) => textOf(n).trim())) out.push({ tag: 's', attrs: {}, children: run });
-    else out.push(...run);
+    if (run.some((n) => textOf(n).trim())) {
+      const line: HElement = { tag: 's', attrs: {}, children: run };
+      STRUCK_LINES.add(line);
+      out.push(line);
+    } else out.push(...run);
     run = [];
   };
   for (const c of children) {
@@ -1461,9 +1464,14 @@ function struckLines(children: HNode[]): HNode[] {
   return out;
 }
 
+/** The lines struckLines made, each counted once with the passage it was part of. */
+const STRUCK_LINES = new WeakSet<HElement>();
+
 /** Text that runs on into what follows it, or what comes before it: a correction there is inside a word or a number. */
 const RUNS_ON = /[\p{L}\p{N}\p{Sc}]$/u;
 const RUNS_FROM = /^(?:[\p{L}\p{N}]|[.,]\p{N})/u;
+/** The text written right beside a correction, when it is text: an element beside it is a word of its own. */
+const besideText = (n: HNode | undefined): string => (typeof n === 'string' ? n : '');
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** The elements of `tag` within `el`, leaving out those within a `skip` element. */
@@ -1928,7 +1936,7 @@ function convert(
     } else if (tag === 'sup' || tag === 'sub') out.push(...raised(node, convertKids, report));
     else if (isStruck(node)) {
       const words = !!textOf(node).trim();
-      if (words) report.struck++;
+      if (words && !STRUCK_LINES.has(node)) report.struck++;
       if (!opts.struckInWords || !words || pre || within.struck) out.push({ tag: 'span', children: kids() });
       // Whole blocks, or lines a break parts: each run of words is said struck on its own.
       else if (!holdsWordsAlone(node)) out.push({ tag: 'span', children: convertKids(struckLines(node.children)) });
@@ -1942,9 +1950,9 @@ function convert(
         const replaced = () => ({ tag: 'span', children: convert((next as HElement).children, opts, report, false, places, inside) });
         const after = nodes[(pair ? j : i) + 1];
         // A correction inside a word or a number (`£<del>50</del><ins>30</ins>.00`) keeps it whole: what it reads now.
-        if (RUNS_ON.test(i ? textOf(nodes[i - 1]) : '') || RUNS_FROM.test(after === undefined ? '' : textOf(after))) {
-          if (pair) out.push(replaced());
-        } else if (pair) out.push(replaced(), ' (was ', { tag: 'span', children: struckKids() }, ')');
+        // A struck passage with no replacement is always said, so nothing withdrawn is lost without a word.
+        if (pair && (RUNS_ON.test(besideText(nodes[i - 1])) || RUNS_FROM.test(besideText(after)))) out.push(replaced());
+        else if (pair) out.push(replaced(), ' (was ', { tag: 'span', children: struckKids() }, ')');
         else out.push('(struck through: ', { tag: 'span', children: struckKids() }, ')');
         if (pair) i = j;
       }

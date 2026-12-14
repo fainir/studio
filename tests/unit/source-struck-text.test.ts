@@ -62,18 +62,20 @@ describe('struck-through words in a source’s HTML (#6241)', () => {
     expect(plain('<del><p>Tickets cost £50.</p></del><p>Tickets cost £30.</p>', read)).toBe(
       '(struck through: Tickets cost £50.)\n\nTickets cost £30.'
     );
-    expect(read.struck).toBeGreaterThan(0);
-    const list = htmlRichText('<del><ul><li>Monday</li><li>Tuesday <em>late</em></li></ul><img src="https://example.com/a.jpg"></del>');
-    expect(list).toEqual([
-      {
-        type: 'ul',
-        items: [[{ text: '(struck through: Monday)' }], [{ text: '(struck through: Tuesday ' }, { text: 'late', em: true }, { text: ')' }]]
-      },
-      { type: 'image', assetId: '$image:https://example.com/a.jpg', alt: '' }
-    ]);
+    // Counted once, as the one passage it was.
+    expect(read.struck).toBe(1);
+    const list = htmlRichText('<del><ol><li>Monday</li><li>Tuesday <em>late</em></li></ol><img src="https://example.com/a.jpg"></del>');
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({
+      type: 'ol',
+      items: [[{ text: '(struck through: Monday)' }], [{ text: '(struck through: Tuesday ' }, { text: 'late', em: true }, { text: ')' }]]
+    });
+    expect(list[1]).toEqual({ type: 'image', assetId: '$image:https://example.com/a.jpg', alt: '' });
     // Lines a break parts are each said on their own, so the brackets never take in the next line.
     expect(plain('<p>Fee: <del>£50<br>per person</del> £30</p>')).toBe('Fee: (struck through: £50)\n(struck through: per person) £30');
     expect(plain('<p>Fee: <del>£50</del><ins>£30<br></ins>Booking required.</p>')).toBe('Fee: (struck through: £50)£30\nBooking required.');
+    // Words beside a block are a line of their own, said whole whatever the block begins with.
+    expect(plain('<del>Old opening hours<p>Monday</p></del>')).toBe('(struck through: Old opening hours)\n\n(struck through: Monday)');
     // An empty struck element is nothing to say.
     const none: LinkRead = { dropped: 0 };
     expect(plain('<p>A<s> </s>B</p>', none)).toBe('A B');
@@ -84,15 +86,24 @@ describe('struck-through words in a source’s HTML (#6241)', () => {
     const read: LinkRead = { dropped: 0 };
     expect(plain('<p>Enter <del>AB</del><ins>CD</ins>123.</p>', read)).toBe('Enter CD123.');
     expect(plain('<p>Now £<del>50</del><ins>30</ins>.00 each.</p>')).toBe('Now £30.00 each.');
-    expect(plain('<p>The colo<s>u</s>r.</p>')).toBe('The color.');
+    expect(plain('<p>Version 1<del>0</del><ins>1</ins>.</p>')).toBe('Version 11.');
     // Counted all the same, so the sync names the record.
     expect(read.struck).toBe(1);
+    // A struck passage with no replacement is always said, inside a word or beside another element.
+    expect(plain('<p>The colo<s>u</s>r.</p>')).toBe('The colo(struck through: u)r.');
+    expect(plain('<p><strong>Fee</strong><del>£50</del></p>')).toBe('Fee(struck through: £50)');
+    expect(plain('<p><del>Monday</del><s>Tuesday</s></p>')).toBe('(struck through: Monday)(struck through: Tuesday)');
+    expect(plain('<p>Fee <del>£50</del><ins>30<br></ins>now</p>')).toBe('Fee (struck through: £50)30\nnow');
+    // A pair beside another element, not its words, is said in full.
+    expect(plain('<p><strong>Fee</strong><del>£50</del><ins>£30</ins></p>')).toBe('Fee£30 (was £50)');
   });
 
   it('never makes a caption longer than a picture’s may be', () => {
     const long = 'x'.repeat(296);
-    const [image] = htmlRichText(`<figure><img src="https://example.com/a.jpg"><figcaption>${long} <s>£50</s></figcaption></figure>`);
+    const read: LinkRead = { dropped: 0 };
+    const [image] = htmlRichText(`<figure><img src="https://example.com/a.jpg"><figcaption>${long} <s>£50</s></figcaption></figure>`, read);
     expect(image).toMatchObject({ type: 'image', caption: `${long} £50` });
+    expect(read.struck).toBe(1);
   });
 
   it('says a struck passage in a picture’s caption in words too', () => {
