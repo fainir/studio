@@ -145,7 +145,10 @@ export interface ReadHtmlOptions {
   pictureLinks?: true;
   /** Filled with the blocks of the text each top heading (`<h1>`) with words became, in order (#5977): a picture in one parts it into several. */
   topHeadings?: RichBlock[][];
-  /** True to keep the ID of each section heading (`<h1>` and `<h2>`) as its block's `id` (see AnchoredHeading). */
+  /**
+   * True to keep the ID of each section heading (`<h1>` and `<h2>`) as its block's `id` (see AnchoredHeading), or the ID
+   * of the element it opens when it has none (see wrapperIdsOnHeadings).
+   */
   headingIds?: true;
   /** The address the page's own are read from, which its pictures' and links' are read from to tell a link to the picture itself. */
   base?: string;
@@ -2050,10 +2053,13 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   // Code shows its shortcodes as written: they are read only outside it.
   if (opts.shortcodes) text = outsideCode(text, (t) => readShortcodes(t, report, opts.gallery));
   if (opts.autop) text = autop(text);
-  const scan: PostScan | undefined = opts.wordpress
-    ? { nodes: 0, ids: new Set(), own: new Set(), twice: new Set(), numbered: new Set(), block: false }
-    : undefined;
+  // A section heading's ID needs the text's other IDs too, to tell one two elements have (#5967).
+  const scan: PostScan | undefined =
+    opts.wordpress || opts.headingIds
+      ? { nodes: 0, ids: new Set(), own: new Set(), twice: new Set(), numbered: new Set(), block: false }
+      : undefined;
   const parsed = parseHtml(text, report, scan, true, !!opts.wordpress, opts.published);
+  if (opts.headingIds) wrapperIdsOnHeadings(parsed);
   const places = opts.wordpress && scan ? postPlaces(parsed, opts.wordpress.footnotes, report, scan, opts) : undefined;
   const linked: LinkedPictures = { pictures: [], anchors: new Map() };
   const tree = convert(parsed, opts, report, false, places, { linked });
@@ -2111,6 +2117,36 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
     const picture: LinkedImageBlock = { ...b, assetId: key, link };
     return picture;
   });
+}
+
+/** The elements that only hold a part of a page, whose ID a heading opening them can take (see wrapperIdsOnHeadings). */
+const HEADING_WRAPPERS = new Set(['div', 'section', 'article', 'header', 'hgroup', 'main']);
+
+/**
+ * Give each section heading (`<h1>`, `<h2>`) without an ID that opens an element with one, such as
+ * `<section id="booking"><h2>…`, that element's ID (#6265): a link to the element goes to the part the heading heads.
+ * The heading may sit inside wrappers of its own without IDs (`<div id="fees"><div class="container"><h2>…`). An ID
+ * on anything else, or on an element whose first content is not such a heading, stays where it was.
+ */
+function wrapperIdsOnHeadings(nodes: HNode[]): void {
+  for (const n of nodes) {
+    if (typeof n === 'string') continue;
+    const id = n.attrs.id;
+    if (id && HEADING_WRAPPERS.has(n.tag)) {
+      let at: HElement = n;
+      for (;;) {
+        const first = at.children.find((c) => typeof c !== 'string' || c.trim());
+        if (!first || typeof first === 'string') break;
+        if (first.tag === 'h1' || first.tag === 'h2') {
+          if (!first.attrs.id) first.attrs.id = id;
+          break;
+        }
+        if (first.attrs.id || !HEADING_WRAPPERS.has(first.tag)) break;
+        at = first;
+      }
+    }
+    wrapperIdsOnHeadings(n.children);
+  }
 }
 
 /**

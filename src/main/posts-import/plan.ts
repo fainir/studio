@@ -2094,9 +2094,15 @@ export function planPostImport(
   // Home or a starter's page whose sections the import takes the place of is as a new page is, its IDs free for the import's.
   const cleared = new Set([...(intoHome && homeReplaced ? [intoHome.key] : []), ...replacing.keys()]);
   const sectionsOf = plannedSections(state, sourcePages, pageTexts, pageIds, pagesHere, cleared, headingMax !== null);
-  for (const t of pageTexts) {
+  for (const [i, t] of pageTexts.entries()) {
     const notes = linkNotes();
-    const settle = (link: LinkValue) => settledSection(link, sectionsOf.get(link.target), notes);
+    const own = pageIds.get(sourcePages[i].key);
+    // A link to a section of its own page goes there on the page, as the old site's `#booking` did (#6265).
+    const settle = (link: LinkValue): LinkValue => {
+      const settled = settledSection(link, sectionsOf.get(link.target), notes);
+      if (settled === link || settled.type !== 'page' || settled.target !== own || !settled.anchor) return settled;
+      return { type: 'anchor', target: settled.anchor, ...(settled.newTab ? { newTab: true } : {}) };
+    };
     t.sections = t.sections.map((section) => settledLinks(section, settle));
     t.widgets = t.widgets.map((w) => ({ ...w, props: mapPropValues(w.props, { link: settle }) as Record<string, unknown> }));
     t.notes.push(...notes.list());
