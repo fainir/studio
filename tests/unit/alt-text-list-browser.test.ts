@@ -50,7 +50,8 @@ const BRIDGE = `
       if (path === 'project.apply') {
         window.applied.push(args[0].operations);
         window.revisions.push(args[0].expectedRevision);
-        return Promise.resolve({ ok: true, revision: 2, results: [] });
+        const done = { ok: true, revision: 2, results: [] };
+        return window.holdApply ? new Promise((resolve) => { window.releaseApply = () => resolve(done); }) : Promise.resolve(done);
       }
       return path === 'on' ? () => {} : Promise.resolve(undefined);
     }
@@ -182,6 +183,21 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     await page.getByRole('radio', { name: /All images/ }).click();
     expect(await row(heroId).locator('.alt-list-words').textContent()).toBe(WORDS);
     expect(await page.locator('.alt-list-row').count()).toBe(altRows(after).length);
+  });
+
+  it('holds the filter while a save is in flight', async () => {
+    const { state } = project();
+    await open(state);
+    await page.getByRole('radio', { name: /All images/ }).click();
+    const described = page.locator('.alt-list-row[data-status="described"]').first();
+    await described.getByRole('button', { name: /^Edit the alt text/ }).click();
+    await page.locator('.alt-list-edit textarea').fill(WORDS);
+    await page.evaluate('window.holdApply = true');
+    await page.locator('.alt-list-edit').getByRole('button', { name: 'Save' }).click();
+    await page.waitForFunction('window.applied.length === 1');
+    await page.getByRole('radio', { name: /No alt text/ }).click();
+    expect(await page.getByRole('radio', { name: /All images/ }).getAttribute('aria-checked')).toBe('true');
+    await page.evaluate('window.releaseApply()');
   });
 
   it('leaves the editor on Escape and keeps the dialog open, and saves nothing for empty words', async () => {
