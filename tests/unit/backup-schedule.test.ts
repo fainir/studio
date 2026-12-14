@@ -439,6 +439,42 @@ describe('automatic backups', () => {
     await settle();
     expect(archive.writes).toHaveLength(2);
     expect(t.backups.status(t.session)!.automatic).toMatchObject({ waiting: BACKUP_CONFLICT, failure: null });
+
+    // Made weekly while it is held: not due for a week, so not said to be held until it is.
+    await t.backups.setSchedule('o1', 168, 1);
+    expect(t.backups.status(t.session)!.automatic!.waiting).toBeUndefined();
+  });
+
+  it('keep the older backups when a file comes into conflict as the newest is made (#6419)', async () => {
+    let wait: string | null = null;
+    const t = setUp({ waitReason: () => wait });
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    await t.backups.setSchedule('o1', 24, 1);
+    await vi.advanceTimersByTimeAsync(BACKUP_SETTLE_MS);
+    await settle();
+    expect(readdirSync(t.folder)).toHaveLength(1);
+
+    // Heard of once the files were copied, as the ZIP is written.
+    archive.auto = false;
+    await vi.advanceTimersByTimeAsync(HOUR);
+    const asked = t.backups.backUpNow('o1');
+    await settle();
+    expect(archive.writes).toHaveLength(2);
+    wait = BACKUP_CONFLICT;
+    archive.writes[1]!.resolve();
+    expect(await asked).toEqual({ ok: true });
+    expect(readdirSync(t.folder)).toHaveLength(2);
+    expect(archive.pruned).toHaveLength(1);
+    expect(t.backups.status(t.session)!.automatic!.pruneProblem).toMatch(/two versions to choose between/);
+
+    // Chosen, and backed up: the older ones go as the number kept says, and nothing more is said of them.
+    wait = null;
+    archive.auto = true;
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    expect(readdirSync(t.folder)).toHaveLength(1);
+    expect(t.backups.status(t.session)!.automatic!.pruneProblem).toBeNull();
   });
 
   it('stop when the project closes: a backup being made is called off, said as such, and still owed', async () => {

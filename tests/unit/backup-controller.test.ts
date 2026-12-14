@@ -274,6 +274,15 @@ describe('automatic backups of the open project', () => {
     expect(await c.backUpNow(opening)).toEqual({ ok: true });
     expect(readdirSync(folder)).toHaveLength(1);
     expect(readdirSync(folder)).not.toEqual(kept);
+
+    // A generated file edited outside the app: the folder holds its text and the documents it is made from, so it
+    // holds nothing back.
+    session.conflicts.push({
+      path: 'src/routes/+page.svelte',
+      reason: 'Generated file was edited outside SiteOrigin Studio.',
+      kind: 'generated'
+    });
+    expect(await c.backUpNow(opening)).toEqual({ ok: true });
   });
 
   it('say a failure when the folder is gone, and editing goes on', async () => {

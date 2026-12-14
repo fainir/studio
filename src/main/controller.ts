@@ -581,9 +581,10 @@ export class Controller {
         if (this.aiBusy()) return 'Wait for the AI to finish, then back up again.';
         if (session.saveUnfinished) return 'A save did not finish. Choose Retry in Project health, then back up again.';
         if (session.saveFailure) return 'A change could not be saved, so a backup would leave it out. Project health says what went wrong.';
-        // A file with two versions to choose between (#6419): a backup copies only the one in the folder, and pruning
-        // would remove the older backups that still hold the other, so none is made until the owner chooses.
-        if (session.conflicts.length) return BACKUP_CONFLICT;
+        // A document with two versions to choose between (#6419): a backup copies only the one in the folder, and
+        // pruning would remove the older backups that still hold the other, so none is made until the owner chooses. A
+        // generated file's conflict is left out: the folder holds its edited text and the documents it is made from.
+        if (session.conflicts.some((c) => c.kind === 'canonical')) return BACKUP_CONFLICT;
         return null;
       },
       // Documents saved before and missing from the folder now (#6376): a backup made from the folder is without them.
@@ -596,7 +597,8 @@ export class Controller {
         const mark = () => ({ revision: session.revision, epoch: this.lifecycle.changeEpochs.get(session) ?? 0 });
         // The AI at work, a save unfinished or a file in conflict: what is on disk may not last (an AI request can be
         // called off, a conflict settled the other way), so nothing copied while it is counts. Asked in both turns, as either can start while the files are copied.
-        const unsettled = () => this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure || session.conflicts.length > 0;
+        const unsettled = () =>
+          this.aiBusy() || !!session.saveUnfinished || !!session.saveFailure || session.conflicts.some((c) => c.kind === 'canonical');
         const begun = await session.exclusive(async () => {
           if (this.session !== session) throw new Error('The project was closed before it was backed up.');
           if (unsettled()) throw new BackupRaced();

@@ -42,6 +42,10 @@ const RACES_SAID = 3;
 const KEPT_CHANGING =
   'The project kept changing while it was being copied, so it wasn’t backed up. Another app may be writing to a file in the project all the time.';
 
+/** Why older backups were kept: a file came into conflict as the newest one was made (#6419). */
+const CONFLICT_KEPT = (folder: string) =>
+  `Older backups in ${folder} were kept: a file has two versions to choose between, and the newest backup may hold only one of them.`;
+
 /** Why older backups were kept: the folder couldn't say the newest one's name is on its drive. */
 const UNSYNCED = (folder: string) =>
   `Older backups in ${folder} were kept: the drive couldn’t confirm the newest one was saved, so the folder may hold more than you chose.`;
@@ -514,6 +518,8 @@ export class ProjectBackups {
       r.failure ? r.failure.at + Math.min(BACKUP_RETRY_MS, interval) : 0,
       now + BACKUP_SETTLE_MS
     );
+    // Not due for a while (the interval changed while it was held): no longer said to be held.
+    if (at - now > BACKUP_WAIT_MS) o.waiting = null;
     o.timer = setTimeout(() => {
       o.timer = null;
       void this.run(o, false);
@@ -613,7 +619,12 @@ export class ProjectBackups {
       // Older backups go only once this one's name is known to last (its folder synced); kept, they are said to be.
       if (ours(added) && !abort.signal.aborted && !synced)
         await this.deps.store.update(o.key, (x) => (x && x.folder === folder ? { ...x, pruneProblem: UNSYNCED(folder) } : x));
-      if (ours(added) && !abort.signal.aborted && synced) {
+      // A conflict heard of only once the files were copied (#6419): the older backups may hold the version this one
+      // lacks, so they are kept, and said to be, until a backup is made with it chosen.
+      const conflicted = this.deps.waitReason(o.session) === BACKUP_CONFLICT;
+      if (ours(added) && !abort.signal.aborted && synced && conflicted)
+        await this.deps.store.update(o.key, (x) => (x && x.folder === folder ? { ...x, pruneProblem: CONFLICT_KEPT(folder) } : x));
+      if (ours(added) && !abort.signal.aborted && synced && !conflicted) {
         // As many as are to be kept when each goes: a number raised meanwhile is kept to.
         const keep = () => Math.max(added.keep, this.current === o && o.record?.folder === folder ? o.record.keep : 0);
         const pruned = await pruneBackups(folder, added.files, keep, abort.signal);

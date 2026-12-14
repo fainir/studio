@@ -98,6 +98,8 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
       title: 'The last automatic backup failed.',
       detail: [
         auto.failure.message,
+        // Held since (#6419): why the retry isn't made either.
+        auto.waiting && !auto.running ? auto.waiting : null,
         // One made without files the site uses isn't called good: what it lacks, and the one that has them, are said.
         auto.lastAt ? `The last ${auto.lacking ? '' : 'good '}backup was made ${when(auto.lastAt)}.` : null,
         auto.lacking ? lackingNote(auto.lacking, auto.lastComplete) : null,
