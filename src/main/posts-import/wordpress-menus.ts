@@ -362,8 +362,11 @@ function blockTarget(
   homePath: string
 ): { target: SourceMenuTarget; fallback?: string } {
   const found = targetOf(spec, site, targets, types, ctx, origin, homePath);
-  if (spec.type !== 'custom' && spec.url && found.target.kind === 'lost' && !found.fallback)
-    return targetOf({ type: 'custom', object: 'custom', objectId: '', url: spec.url }, site, targets, types, ctx, origin, homePath);
+  if (spec.type !== 'custom' && spec.url && found.target.kind === 'lost' && !found.fallback) {
+    const byUrl = targetOf({ type: 'custom', object: 'custom', objectId: '', url: spec.url }, site, targets, types, ctx, origin, homePath);
+    // An address that can't be kept says no more than the ID did: the ID's reason, naming a type the export lacks (#6203).
+    return byUrl.target.kind === 'lost' && found.target.absentType ? found : byUrl;
+  }
   return found;
 }
 
@@ -429,6 +432,8 @@ const TYPE_CHARS = 40;
 function missingTarget(object: string, id: string, types: ReadonlySet<string> | null): SourceMenuTarget {
   const type = object.slice(0, TYPE_CHARS);
   if (!type || !/^[\w-]+$/.test(type)) return { kind: 'lost', why: 'what it links to is not in the export' };
+  // A media file never comes as a page, whatever an export holds of them.
+  if (object === 'attachment') return { kind: 'lost', why: 'it links to a media file, which the import doesn’t bring as a page' };
   const which = /^\d+$/.test(id) ? `“${type}” item ${id}` : `a “${type}” item`;
   if (!types || types.has(object)) return { kind: 'lost', why: `it links to ${which}, which is not in the export` };
   return { kind: 'lost', why: `it links to ${which}, and the export has no “${type}” items`, absentType: type };

@@ -66,8 +66,8 @@ describe('the WordPress menus’ links to post types the export has none of (#62
     expect(custom).toContain('allow “letting_team” and “rental” to be exported, then export All content again');
     expect(custom).toContain('backup');
     expect(custom).not.toContain('“page”');
-    const own = absentTypesAdvice(absentTypes(['page']));
-    expect(own).toBe('An export of only some of the content leaves them out: export All content to bring them.');
+    for (const own of [absentTypesAdvice(absentTypes(['page'])), absentTypesAdvice(absentTypes(['post', 'page']))])
+      expect(own).toBe('An export of only some of the content leaves them out: export All content to bring them.');
   });
 
   it('says what an export with nothing else to import is missing', () => {

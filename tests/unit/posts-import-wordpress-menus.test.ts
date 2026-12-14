@@ -126,11 +126,12 @@ describe('WordPress menus read from an export (#3706)', () => {
       ...MENU_ITEMS,
       { id: 401, menu: 'main', order: 11, type: 'post_type', object: 'letting_team', objectId: 61 },
       { id: 402, menu: 'main', order: 12, type: 'post_type', object: 'letting_team', objectId: 62 },
-      { id: 403, menu: 'main', order: 13, type: 'post_type', object: 'post', objectId: 905 }
+      { id: 403, menu: 'main', order: 13, type: 'post_type', object: 'post', objectId: 905 },
+      { id: 404, menu: 'main', order: 14, type: 'post_type', object: 'attachment', objectId: 906 }
     ]);
     const state = fresh();
     const src = await source(state, readWxr(xml, 'export.xml'));
-    expect(src.menus![0].items.slice(-3).map((it) => [it.label, it.target])).toEqual([
+    expect(src.menus![0].items.slice(-4).map((it) => [it.label, it.target])).toEqual([
       [
         'Untitled',
         { kind: 'lost', why: 'it links to “letting_team” item 61, and the export has no “letting_team” items', absentType: 'letting_team' }
@@ -140,10 +141,12 @@ describe('WordPress menus read from an export (#3706)', () => {
         { kind: 'lost', why: 'it links to “letting_team” item 62, and the export has no “letting_team” items', absentType: 'letting_team' }
       ],
       // A post the export lacks, of a type it has: an item missing, not its type.
-      ['Untitled', { kind: 'lost', why: 'it links to “post” item 905, which is not in the export' }]
+      ['Untitled', { kind: 'lost', why: 'it links to “post” item 905, which is not in the export' }],
+      // A media file never comes as a page: no export would bring it.
+      ['Untitled', { kind: 'lost', why: 'it links to a media file, which the import doesn’t bring as a page' }]
     ]);
     const [main] = checkPlan(state, planPostImport(state, src, '2026-12-14', { check: false }));
-    expect(main.preview.items.slice(-3).map((it) => it.absentType ?? null)).toEqual(['letting_team', 'letting_team', null]);
+    expect(main.preview.items.slice(-4).map((it) => it.absentType ?? null)).toEqual(['letting_team', 'letting_team', null, null]);
     // The rest of the menu still comes.
     expect(main.preview.header).toMatchObject({ links: 6 });
   });
@@ -162,6 +165,29 @@ describe('WordPress menus read from an export (#3706)', () => {
       kind: 'lost',
       why: 'it links to “letting_team” item 61, which is not in the export'
     });
+    const backup = await wordpressSource(readWxr(xml, 'export.xml'), {
+      label: 'site.wpress',
+      pictures: folderLookup('/nowhere', '/nowhere'),
+      pages: pagesOf(state),
+      withPages: true,
+      readFrom: 'backup'
+    });
+    expect(backup.menus![0].items.at(-1)!.target).toEqual(src.menus![0].items.at(-1)!.target);
+  });
+
+  it('keeps the type a block menu’s link names when its address can’t be kept either (#6203)', async () => {
+    const link = (id: number, url: string) =>
+      `<!-- wp:navigation-link {"label":"Adviser ${id}","type":"letting_team","id":${id},"url":"${url}","kind":"post-type"} /-->`;
+    const xml = postsPageExport().replace(
+      '</channel>',
+      `${navigation(50, 'Header navigation', link(61, 'javascript:void(0)') + link(62, ''))}</channel>`
+    );
+    const src = await source(fresh(), readWxr(xml, 'export.xml'));
+    const nav = src.menus!.find((m) => m.name === 'Header navigation')!;
+    expect(nav.items.map((it) => it.target)).toEqual([
+      { kind: 'lost', why: 'it links to “letting_team” item 61, and the export has no “letting_team” items', absentType: 'letting_team' },
+      { kind: 'lost', why: 'it links to “letting_team” item 62, and the export has no “letting_team” items', absentType: 'letting_team' }
+    ]);
   });
 
   it('says what the menus link to when an export has nothing else to import (#6203)', async () => {
