@@ -333,6 +333,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Remark42 comments on th
       ['zh-CN', 'zh'],
       ['de-AT', 'de'],
       ['pt-PT', 'bp'],
+      ['pt', 'bp'],
       ['xx', 'en']
     ].entries()) {
       await go(entry(`l${i}`, { language }));
@@ -341,11 +342,16 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Remark42 comments on th
     }
   });
 
-  it('keeps a chosen dark theme on a light page', async () => {
+  it('keeps a chosen dark theme on a light page, whatever the page moves to', async () => {
     await open();
-    await go(entry('one', {}, { theme: 'dark' }));
+    await go(entry('one', { scheme: 'toggle' }, { theme: 'dark' }));
     await shows('one');
     expect(await theme()).toBe('dark');
+    await tab.evaluate(`document.documentElement.setAttribute('data-so-theme', 'dark')`);
+    await tab.evaluate(`document.documentElement.setAttribute('data-so-theme', 'light')`);
+    await tab.waitForTimeout(100);
+    expect(await theme()).toBe('dark');
+    expect(await log()).toMatchObject({ created: 1 });
   });
 
   it('offers Load comments again when the script can’t be had, and loads it on a press once it can', async () => {
@@ -369,7 +375,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Remark42 comments on th
   it.each([
     ['runs but is not Remark42’s', 'window.notRemark42 = true'],
     ['throws as it mounts', 'window.REMARK42 = { createInstance() { throw new Error("Remark42: Site ID is undefined.") } }']
-  ])('offers Load comments again, and again on a press, for a script that %s', async (_, body) => {
+  ])('offers Load comments again, and again on a press, for a script that %s, and loads Remark42’s once it is back', async (_, body) => {
     instead = (route, url) => {
       if (url.pathname !== '/web/embed.js') return false;
       void route.fulfill({ contentType: 'text/javascript', body });
@@ -384,6 +390,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Remark42 comments on th
     await expect.poll(() => load().isVisible()).toBe(true);
     expect(await tab.getByRole('alert').innerText()).toBe(words.actionFailed);
     expect(await frames()).toBe(0);
+    instead = () => false;
+    await load().click();
+    await shows('one');
   });
 
   it('takes no other server’s script for this one’s when this one’s is not Remark42’s', async () => {
@@ -435,6 +444,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Remark42 comments on th
     await answer('accept');
     await expect.poll(() => runs().length).toBe(1);
     await answer('reject');
+    expect(await tab.evaluate(`'remark_config' in window`)).toBe(false);
     await script.arrive();
     expect(await tab.evaluate('window.remark42Log')).toBeUndefined();
     expect(await frames()).toBe(0);

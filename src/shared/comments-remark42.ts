@@ -131,10 +131,17 @@ function next() {
 	if (!thread || thread.handle || loading) return;
 	if (taken(thread)) return fail(thread, new Error('Remark42 can’t mount: the page has another element with the ID ' + ID));
 	const create = servers.get(thread.host);
-	if (!create) return load(thread);
+	if (!create) {
+		// A script run while the page is still parsing puts its mounting off until it has, out of reach of abandon: it is
+		// added only once the page has parsed.
+		if (document.readyState === 'loading') return void document.addEventListener('DOMContentLoaded', () => next(), { once: true });
+		return load(thread);
+	}
 	try {
 		thread.handle = as(thread, () => create({ ...thread.config }));
 	} catch (error) {
+		// A script that can't mount is loaded afresh on a retry rather than kept.
+		servers.delete(thread.host);
 		fail(thread, error);
 	}
 }
@@ -176,9 +183,7 @@ function load(thread) {
 		}
 		next();
 	};
-	script.onload = () =>
-		// A script that runs while the page is still loading mounts once it has.
-		document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', () => settle(), { once: true }) : settle();
+	script.onload = () => settle();
 	script.onerror = () => settle(new Error('Remark42 could not be loaded from ' + host));
 	document.head.append(script);
 }
