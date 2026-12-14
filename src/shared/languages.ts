@@ -217,10 +217,13 @@ export function homeSections(state: Pick<ProjectState, 'site' | 'pages'>): HomeS
     (p) => state.site.pageOrder.includes(p.id) && !(p.draft === true && p.id !== state.site.homePageId)
   );
   if (members.length < 2 || new Set(members.map((p) => languageKey(pageLanguage(state.site, p)))).size < members.length) return [];
-  return members
-    .filter((p) => p.route !== home.route && routeSegments(p.route).length > 0)
-    .map((p) => ({ route: p.route, language: pageLanguage(state.site, p), pageId: p.id }))
-    .sort((a, b) => routeSegments(b.route).length - routeSegments(a.route).length || (a.route < b.route ? -1 : a.route > b.route ? 1 : 0));
+  return (
+    members
+      // A damaged translation with no address names no section, rather than stopping every list that asks.
+      .filter((p) => typeof p.route === 'string' && p.route !== home.route && routeSegments(p.route).length > 0)
+      .map((p) => ({ route: p.route, language: pageLanguage(state.site, p), pageId: p.id }))
+      .sort((a, b) => routeSegments(b.route).length - routeSegments(a.route).length || (a.route < b.route ? -1 : a.route > b.route ? 1 : 0))
+  );
 }
 
 /** What a collection's language is read from: its own, and the address its pages are under. */
