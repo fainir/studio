@@ -290,11 +290,108 @@ describe('an interrupted save that cannot be read (#1435)', () => {
     expect((await reopen(dir)).state.site.name).toBe('Persist');
   });
 
-  it('opens a project whose journal is read but empty, as before', async () => {
+  it('opens a project whose journal is empty, setting it aside as a save that may have been part way (#6425)', async () => {
     const { dir, s } = await make();
     await s.close();
     writeFileSync(join(dir, '.siteorigin', 'journal.json'), '');
-    expect((await reopen(dir)).state.site.name).toBe('Persist');
+    const again = await reopen(dir);
+    expect(again.state.site.name).toBe('Persist');
+    expect(again.recoveryNotes.join(' ')).toMatch(/Part of it may already be in your files/);
+    expect(again.saveFailure).toMatchObject({ kind: 'partial' });
+    expect(existsSync(join(dir, '.siteorigin', 'journal.json'))).toBe(false);
+  });
+});
+
+/**
+ * A save of three documents (#6425) stopped after the first two were replaced, before the third: its journal and the
+ * versions it was writing as the crash left them.
+ */
+async function stoppedPartWay() {
+  const { dir, s } = await make();
+  const [first, second] = s.state.site.pageOrder;
+  await s.close();
+  const paths = [`siteorigin/pages/${first}.json`, `siteorigin/pages/${second}.json`, SITE];
+  const before = paths.map((p) => readFileSync(join(dir, p), 'utf8'));
+  const after = before.map((t, i) =>
+    toJson({ ...JSON.parse(t), ...(i < 2 ? { title: `Sunrise at 8 (${i})` } : { description: 'Sunrise at 8' }) })
+  );
+  for (const t of after) writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(t)}.json`), t);
+  const journal = JSON.stringify({
+    schemaVersion: SCHEMA_VERSION,
+    writes: paths.map((path, i) => ({ path, blob: sha(after[i]), before: sha(before[i]) })),
+    deletes: []
+  });
+  writeFileSync(join(dir, '.siteorigin/journal.json'), journal);
+  writeFileSync(join(dir, paths[0]), after[0]);
+  writeFileSync(join(dir, paths[1]), after[1]);
+  return { dir, paths, before, after, journal };
+}
+
+describe('an interrupted save stopped part way (#6425)', () => {
+  it('stops opening on a version it cannot read just now, keeping the save to finish once it can', async () => {
+    const { dir, paths, before, after, journal } = await stoppedPartWay();
+    const real = fsp.readFile.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
+    let failed = 0;
+    vi.spyOn(fsp, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      if (!failed && String(args[0]).endsWith(`${sha(after[0])}.json`)) {
+        failed++;
+        throw Object.assign(new Error('injected read failure'), { code: 'EIO' });
+      }
+      return real(...args);
+    }) as typeof fsp.readFile);
+    await expect(reopen(dir)).rejects.toThrow(/could not be read just now/);
+    expect(failed).toBe(1);
+    vi.restoreAllMocks();
+    // Nothing was set aside or changed: the journal waits for an opening that can finish it.
+    expect(readFileSync(join(dir, '.siteorigin/journal.json'), 'utf8')).toBe(journal);
+    expect(readFileSync(join(dir, paths[2]), 'utf8')).toBe(before[2]);
+    expect(existsSync(join(dir, '.siteorigin/recovery/partial-save.json'))).toBe(false);
+    const again = await reopen(dir);
+    for (const [i, p] of paths.entries()) expect(readFileSync(join(dir, p), 'utf8')).toBe(after[i]);
+    expect(again.state.site.description).toBe('Sunrise at 8');
+    expect(again.saveFailure).toBeNull();
+    expect(existsSync(join(dir, '.siteorigin/journal.json'))).toBe(false);
+  });
+
+  it('sets a damaged journal aside saying part of it may be in the files, and says so until they are checked', async () => {
+    const { dir, journal } = await stoppedPartWay();
+    writeFileSync(join(dir, '.siteorigin/journal.json'), journal.slice(0, journal.length / 2));
+    const again = await reopen(dir);
+    const notes = again.recoveryNotes.join(' ');
+    expect(notes).toMatch(/Part of it may already be in your files/);
+    expect(notes).not.toMatch(/not changed/);
+    expect(again.saveFailure).toMatchObject({ kind: 'partial' });
+    // Where what is left of it was kept is said.
+    const aside = readdirSync(join(dir, '.siteorigin/recovery')).filter((f) => f.startsWith('journal-'));
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(join(dir, '.siteorigin/recovery', aside[0]), 'utf8')).toBe(journal.slice(0, journal.length / 2));
+    expect(again.saveFailure!.message).toContain(`.siteorigin/recovery/${aside[0]}`);
+    await again.close();
+    // Every opening says so until the files are checked.
+    const later = await reopen(dir);
+    expect(later.saveFailure).toMatchObject({ kind: 'partial' });
+    expect(await later.settlePartialSave()).toEqual({ ok: true });
+    expect(later.saveFailure).toBeNull();
+    await later.close();
+    expect((await reopen(dir)).saveFailure).toBeNull();
+  });
+
+  it('names the files a save missing data had already changed, and says nothing changed when none had', async () => {
+    const { dir, paths, after } = await stoppedPartWay();
+    rmSync(join(dir, '.siteorigin/history/blobs', `${sha(after[2])}.json`));
+    const again = await reopen(dir);
+    const notes = again.recoveryNotes.join(' ');
+    expect(notes).toContain(`It had already changed ${paths[0]}, ${paths[1]}`);
+    expect(notes).not.toMatch(/not changed/);
+    expect(again.saveFailure).toMatchObject({ kind: 'partial', message: expect.stringContaining(paths[1]) });
+
+    const untouched = await stoppedPartWay();
+    writeFileSync(join(untouched.dir, untouched.paths[0]), untouched.before[0]);
+    writeFileSync(join(untouched.dir, untouched.paths[1]), untouched.before[1]);
+    rmSync(join(untouched.dir, '.siteorigin/history/blobs', `${sha(untouched.after[2])}.json`));
+    const clean = await reopen(untouched.dir);
+    expect(clean.recoveryNotes.join(' ')).toMatch(/Your files were not changed/);
+    expect(clean.saveFailure).toBeNull();
   });
 });
 

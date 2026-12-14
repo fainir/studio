@@ -291,6 +291,37 @@ describe('automatic backups of the open project', () => {
     expect(await c.backUpNow(opening)).toEqual({ ok: true });
   });
 
+  it('wait while part of an interrupted save may be in the files, keeping the last backup made before it (#6425)', async () => {
+    const project = await makeProject();
+    const first = controller();
+    expect((await first.trustAndOpen(project)).ok).toBe(true);
+    await backupKnown(first);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await first.chooseBackupFolder(first.openingKey!)).toEqual({ ok: true });
+    expect(await first.backUpNow(first.openingKey!)).toEqual({ ok: true });
+    const kept = readdirSync(folder);
+    expect(kept).toHaveLength(1);
+    await first.close();
+    controllers.splice(controllers.indexOf(first), 1);
+
+    // A save whose journal a crash left damaged: which of its files it had replaced cannot be known.
+    writeFileSync(join(project, '.siteorigin/journal.json'), '{"schemaVersion":');
+    const c = controller();
+    expect((await c.trustAndOpen(project)).ok).toBe(true);
+    const opening = c.openingKey!;
+    await backupKnown(c);
+    expect(c.snapshot()!.saveFailure).toMatchObject({ kind: 'partial' });
+    expect(await c.backUpNow(opening)).toMatchObject({ ok: false, message: expect.stringMatching(/Part of an interrupted save/) });
+    expect(readdirSync(folder)).toEqual(kept);
+
+    // Checked by the author: backups go on.
+    expect(await c.settlePartialSave(`${opening}x`)).toMatchObject({ ok: false });
+    expect(await c.settlePartialSave(opening)).toEqual({ ok: true });
+    expect(c.snapshot()!.saveFailure ?? null).toBeNull();
+    expect(await c.backUpNow(opening)).toEqual({ ok: true });
+  });
+
   it('say a failure when the folder is gone, and editing goes on', async () => {
     const project = await makeProject();
     const c = controller();

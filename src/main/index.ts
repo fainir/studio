@@ -2879,6 +2879,7 @@ function registerIpc() {
   handle('project:resync', () => controller.resyncEditor());
   handle('project:reloadFromDisk', () => controller.reloadFromDisk());
   handle('project:retrySave', (opening: unknown) => controller.retrySave(opening));
+  handle('project:settlePartialSave', (opening: unknown) => controller.settlePartialSave(opening));
   // Automatic backups (#5514): the folder is chosen here, never named by the editor.
   handle('project:chooseBackupFolder', (opening: unknown) => controller.chooseBackupFolder(opening));
   handle('project:setBackupSchedule', (opening: unknown, hours: unknown, keep: unknown) =>

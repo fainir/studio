@@ -48,6 +48,15 @@ describe('the save indicator after a save fails (#753)', () => {
     expect(readOnly.next).toBe('Close and reopen the project to finish saving “Two pages”. Changes you make until then are not saved.');
   });
 
+  it('names a save set aside part way, never as one that left the files unchanged (#6425)', () => {
+    const n = saveFailureNotice({ kind: 'partial', message: 'The interrupted save had already changed siteorigin/site.json.' });
+    expect(n.text).toBe('Save incomplete');
+    expect(n.what).toMatch(/part of it may already be in your files/);
+    expect(n.what).not.toMatch(/unchanged/);
+    expect(n.next).toMatch(/Backups wait until you mark them as checked/);
+    expect(saveFailureNotice({ kind: 'partial', message: '' }, false).next).not.toMatch(/mark them/);
+  });
+
   it('is announced as it appears, and as a later save clears it', () => {
     expect(saveStatusAnnouncement('saved', 'failed')).toMatch(/^Save failed/);
     // A save in flight after the failure settles from the failure, not from "saved".

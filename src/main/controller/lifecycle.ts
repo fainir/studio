@@ -2841,6 +2841,19 @@ export class ProjectLifecycle {
     return s.retrySave();
   }
 
+  /**
+   * The author has checked the files a save set aside part way may have left out of step (#6425), in the project
+   * `opening` names, never another opened since (ProjectSession.settlePartialSave).
+   */
+  async settlePartialSave(opening: unknown): Promise<{ ok: boolean; message?: string }> {
+    const s = this.context.session;
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey)
+      return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    const r = await s.settlePartialSave();
+    if (r.ok && this.context.session === s) this.peers.snapshots.broadcast();
+    return r;
+  }
+
   /** Read the project documents from disk now, as the file watcher does (an edit was refused because its file changed). */
   async reloadFromDisk(): Promise<{ ok: boolean; message?: string }> {
     const s = this.context.session;
@@ -6636,6 +6649,8 @@ export class ProjectLifecycle {
     if (this.context.aiBusy()) return 'Wait for the AI to finish before duplicating the project.';
     if (s.saveUnfinished)
       return 'A save did not finish, so the project’s files may be out of date. Choose Retry in Project health to finish it, then duplicate the project.';
+    if (s.saveFailure?.kind === 'partial')
+      return 'Part of an interrupted save may be in your files, so they may not match each other. Check them in Project health, then duplicate the project.';
     if (s.saveFailure)
       return 'A change could not be saved, so the copy would leave it out. Make the change again (Project health says what went wrong), then duplicate the project.';
     return null;
