@@ -46,10 +46,10 @@ The teacher runs on a host that serves the open weights through an OpenAI-compat
 
 A launch teaches in one of two modes, `SITEORIGIN_TEACHER_MODE`:
 
-| Mode | Teacher | For |
-| --- | --- | --- |
-| `strong` (default) | Kimi K3.1 Pro | Complex tasks: several pages, layout and design work, anything that takes judgment |
-| `fast` | DeepSeek V4.1 Flash | Simpler tasks: a text change, a setting, a single section, at a fraction of the cost |
+| Mode               | Teacher             | For                                                                                  |
+| ------------------ | ------------------- | ------------------------------------------------------------------------------------ |
+| `strong` (default) | Kimi K3.1 Pro       | Complex tasks: several pages, layout and design work, anything that takes judgment   |
+| `fast`             | DeepSeek V4.1 Flash | Simpler tasks: a text change, a setting, a single section, at a fraction of the cost |
 
 Either way the judge filters what it recorded afterwards (below), and each exported trajectory names its `teacher` and
 `teacherMode`. A script that drives the app picks the mode task by task (`teacher.mode` on a driver session).

@@ -8,9 +8,10 @@
  * A launch names its teacher with SITEORIGIN_TEACHER_BASE_URL and SITEORIGIN_TEACHER_MODEL, and the judge its model
  * with SITEORIGIN_JUDGE_BASE_URL and SITEORIGIN_JUDGE_MODEL: only a host and model listed here is used, so a recording
  * says which open model wrote it and nothing else can be mistaken for one.
+ *
+ * This module imports nothing: the test driver and teacher scripts load it under plain Node, which resolves no
+ * extensionless import.
  */
-
-import { localKeyProblem } from './local';
 
 export type TeacherHostId = 'fireworks' | 'together' | 'deepseek';
 
@@ -127,11 +128,13 @@ export function isApprovedEndpoint(id: unknown, role: 'teacher' | 'judge' = 'tea
 /**
  * The teacher (or judge) the environment names, with its key, or why it cannot be used. The base URL and model default
  * to Kimi K3.1 Pro on Fireworks; the key is the role's own variable, else the host's (`FIREWORKS_API_KEY`). The answer
- * never holds the key's value in its words.
+ * never holds the key's value in its words. `keyProblem` is @shared/local's localKeyProblem, passed in by every caller
+ * (this module imports nothing), so a key that looks like OpenAI's or Anthropic's is never sent to another host.
  */
 export function readTeacherEndpoint(
   env: Record<string, string | undefined>,
-  role: 'teacher' | 'judge' = 'teacher'
+  role: 'teacher' | 'judge',
+  keyProblem: (key: string) => string | null
 ): TeacherEndpoint | { refused: string } {
   const vars = role === 'teacher' ? TEACHER_ENV : JUDGE_ENV;
   const baseURL = trimmed(env[vars.baseURL]?.trim() || DEFAULT_TEACHER.baseURL);
@@ -150,7 +153,7 @@ export function readTeacherEndpoint(
   const key = env[vars.key]?.trim() || env[host.keyEnv]?.trim();
   if (!key) return { refused: `no key for ${host.name}: set ${vars.key} or ${host.keyEnv}.` };
   // An OpenAI or Anthropic key pasted in the wrong place is never sent to another host.
-  if (localKeyProblem(key))
+  if (keyProblem(key))
     return { refused: `the key for ${host.name} looks like an OpenAI or Anthropic key, which is never sent to another host.` };
   return { host: host.id, model, baseURL: host.baseURL, key };
 }

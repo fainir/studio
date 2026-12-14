@@ -7,6 +7,7 @@
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { localKeyProblem } from '@shared/local';
 import { readTeacherEndpoint, teacherHostName } from '@shared/teacher-endpoints';
 import { judgeRuns, parseJudgeArgs, readExistingVerdicts, readTrajectories, verdictWriter } from './learning/judge';
 
@@ -15,7 +16,7 @@ if ('error' in args) {
   console.error(args.error);
   process.exit(2);
 }
-const endpoint = readTeacherEndpoint(process.env, 'judge');
+const endpoint = readTeacherEndpoint(process.env, 'judge', localKeyProblem);
 if ('refused' in endpoint) {
   console.error(`The judge can't be used: ${endpoint.refused}`);
   process.exit(2);

@@ -6,6 +6,7 @@ import type { ChatRecorder, ChatRecord } from '@agent/learning';
 import { isTeacherTarget, TEACHER_TARGETS, type TeacherTarget } from '@agent/teacher';
 import { readTeacherEndpoint, TEACHER_ENV, teacherHostName, type TeacherEndpoint } from '@shared/teacher-endpoints';
 import { stableHash } from '@shared/ids';
+import { localKeyProblem } from '@shared/local';
 
 /**
  * Learning mode (#1566): an opt-in recorder that writes every AI chat, step by step, to JSONL files on this computer,
@@ -136,7 +137,7 @@ export function readLearningConfig(
   if (ordinary)
     return off(`${dir} is the folder ordinary recordings go to, ${ordinary}, or inside it: name a folder of teacher recordings' own.`);
   // Only an open model teaches (@shared/teacher-endpoints): never the provider Settings name.
-  const endpoint = readTeacherEndpoint(env);
+  const endpoint = readTeacherEndpoint(env, 'teacher', localKeyProblem);
   if ('refused' in endpoint) return off(`the teacher can't be reached: ${endpoint.refused}`);
   const note = env[TEACHER_ENV.note]?.trim();
   return { ...ordinaryConfig(env, dir), teacher: asked, endpoint, ...(note ? { note } : {}) };

@@ -19,6 +19,7 @@ import {
 import { applyVerdicts, type ExportResult, type StudentExample, type TrajectoryExample } from '@agent/learning-export';
 import type { WireMessage } from '@agent/student-wire';
 import { judgeRuns, parseJudgeArgs, readExistingVerdicts } from '../../scripts/learning/judge';
+import { localKeyProblem } from '@shared/local';
 import { DEEPSEEK_FLASH_FIREWORKS, KIMI_FIREWORKS, readTeacherEndpoint, teacherModeOf } from '@shared/teacher-endpoints';
 
 const dirs: string[] = [];
@@ -683,29 +684,48 @@ describe('judging an export', () => {
 
   it('teaches with the strong model or the fast one, as the launch chooses, and judges with the strong one', () => {
     const key = { FIREWORKS_API_KEY: 'fw_test_value' };
-    expect(readTeacherEndpoint(key)).toMatchObject({ host: 'fireworks', model: KIMI_FIREWORKS });
-    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'strong' })).toMatchObject({ model: KIMI_FIREWORKS });
-    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' })).toMatchObject({ model: DEEPSEEK_FLASH_FIREWORKS });
+    expect(readTeacherEndpoint(key, 'teacher', localKeyProblem)).toMatchObject({ host: 'fireworks', model: KIMI_FIREWORKS });
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'strong' }, 'teacher', localKeyProblem)).toMatchObject({
+      model: KIMI_FIREWORKS
+    });
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)).toMatchObject({
+      model: DEEPSEEK_FLASH_FIREWORKS
+    });
     expect(teacherModeOf({ host: 'fireworks', model: DEEPSEEK_FLASH_FIREWORKS })).toBe('fast');
     expect(teacherModeOf({ host: 'fireworks', model: KIMI_FIREWORKS })).toBe('strong');
     // A model named outright wins over the mode; a mode the host has no model for, or no mode at all, is refused.
-    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast', SITEORIGIN_TEACHER_MODEL: KIMI_FIREWORKS })).toMatchObject({
+    expect(
+      readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast', SITEORIGIN_TEACHER_MODEL: KIMI_FIREWORKS }, 'teacher', localKeyProblem)
+    ).toMatchObject({
       model: KIMI_FIREWORKS
     });
-    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'quick' })).toHaveProperty('refused');
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'quick' }, 'teacher', localKeyProblem)).toHaveProperty('refused');
     const deepseek = { SITEORIGIN_TEACHER_BASE_URL: 'https://api.deepseek.com/v1', DEEPSEEK_API_KEY: 'ds_test_value' };
-    expect(readTeacherEndpoint({ ...deepseek, SITEORIGIN_TEACHER_MODE: 'fast' })).toMatchObject({ model: 'deepseek-flash' });
-    expect(readTeacherEndpoint(deepseek)).toHaveProperty('refused', expect.stringContaining('no strong teacher'));
+    expect(readTeacherEndpoint({ ...deepseek, SITEORIGIN_TEACHER_MODE: 'fast' }, 'teacher', localKeyProblem)).toMatchObject({
+      model: 'deepseek-flash'
+    });
+    expect(readTeacherEndpoint(deepseek, 'teacher', localKeyProblem)).toHaveProperty(
+      'refused',
+      expect.stringContaining('no strong teacher')
+    );
     // The judge is the strong model whatever mode the launch teaches in.
-    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' }, 'judge')).toMatchObject({ model: KIMI_FIREWORKS });
+    expect(readTeacherEndpoint({ ...key, SITEORIGIN_TEACHER_MODE: 'fast' }, 'judge', localKeyProblem)).toMatchObject({
+      model: KIMI_FIREWORKS
+    });
+  });
+
+  it('imports nothing, so the test driver and teacher scripts load it under plain Node', () => {
+    // Plain Node resolves no extensionless import, and the web tsconfig allows no `.ts` one.
+    const source = readFileSync(join(import.meta.dirname, '../../src/shared/teacher-endpoints.ts'), 'utf8');
+    expect(source).not.toMatch(/^\s*(import|export)\b[^;]*\bfrom\s/m);
   });
 
   it('never sends an OpenAI or Anthropic key to an open model’s host', () => {
     const pasted = `sk-proj-${'x'.repeat(40)}`;
-    const r = readTeacherEndpoint({ SITEORIGIN_JUDGE_API_KEY: pasted }, 'judge');
+    const r = readTeacherEndpoint({ SITEORIGIN_JUDGE_API_KEY: pasted }, 'judge', localKeyProblem);
     expect(r).toHaveProperty('refused', expect.stringContaining('OpenAI or Anthropic'));
     expect(JSON.stringify(r)).not.toContain(pasted);
-    expect(readTeacherEndpoint({ FIREWORKS_API_KEY: 'fw_test_value' }, 'judge')).toMatchObject({ host: 'fireworks' });
+    expect(readTeacherEndpoint({ FIREWORKS_API_KEY: 'fw_test_value' }, 'judge', localKeyProblem)).toMatchObject({ host: 'fireworks' });
   });
 
   it('stops asking about any run once the judge refuses its key or model', async () => {

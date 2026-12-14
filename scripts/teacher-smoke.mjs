@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Session, TEACHER_TARGET } from '../tests/driver/session.ts';
 import { isTeacherTarget, TEACHER_TARGETS, studentModel } from '../src/shared/ai-students.ts';
+import { localKeyProblem } from '../src/shared/local.ts';
 import { readTeacherEndpoint, TEACHER_MODES } from '../src/shared/teacher-endpoints.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -44,7 +45,7 @@ if (SCRIPTED) delete process.env.SITEORIGIN_DRIVER_LIVE;
 if (!SCRIPTED && process.env.SITEORIGIN_DRIVER_LIVE !== '1')
   throw new Error('A live teacher smoke costs money: set SITEORIGIN_DRIVER_LIVE=1 and the teacher’s key, or pass --scripted.');
 if (!TEACHER_MODES.includes(opts.mode)) throw new Error(`Choose --mode from ${TEACHER_MODES.join(', ')}.`);
-const TEACHER = readTeacherEndpoint({ ...process.env, SITEORIGIN_TEACHER_MODE: opts.mode });
+const TEACHER = readTeacherEndpoint({ ...process.env, SITEORIGIN_TEACHER_MODE: opts.mode }, 'teacher', localKeyProblem);
 if (!SCRIPTED && 'refused' in TEACHER) throw new Error(`The teacher can't be used: ${TEACHER.refused}`);
 if (!isTeacherTarget(opts.target)) throw new Error(`Choose --target from ${TEACHER_TARGETS.join(', ')}.`);
 // How long the run may take once the session is ready, as the driver's live limit allows (LIVE_LIMITS: up to 900 s).
