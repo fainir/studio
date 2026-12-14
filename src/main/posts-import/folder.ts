@@ -479,11 +479,9 @@ const monthOf = (word: string): number => {
   const w = word.toLowerCase();
   return FULL_MONTHS.findIndex((n) => w === n || w === n.slice(0, 3) || (w === 'sept' && n === 'september')) + 1;
 };
-/** What may follow a written date: a time, with or without a zone (`10:00`, `10:00:00 GMT`, `10:00 PM`). */
-const TIME_TAIL = String.raw`(?:[ \t,T]+(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[ \t]*[AaPp][Mm])?(?:[ \t]*(?:Z|UTC|UT|GMT|[ECMP][SD]T|[+-](?:[01]\d|2[0-3]):?[0-5]\d))?)?`;
 const WEEKDAY = String.raw`(?:(?:mon|tues?|wed(?:nes)?|thur?s?|fri|sat(?:ur)?|sun)(?:day)?\.?,?[ \t]+)?`;
 const WRITTEN_DAY = new RegExp(
-  String.raw`^${WEEKDAY}(?:([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?([A-Za-z]{3,9})\.?),?[ \t]+(\d{4})(${TIME_TAIL})$`,
+  String.raw`^${WEEKDAY}(?:([A-Za-z]{3,9})\.?[ \t]+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?[ \t]+(?:of[ \t]+)?([A-Za-z]{3,9})\.?),?[ \t]+(\d{4})(?!\d)(.*)$`,
   'i'
 );
 /** Whether a setting is written as a day (`Feb 30 2024`), whether or not the calendar has it: the note says so. */
@@ -496,19 +494,21 @@ const looksDated = (t: string): boolean =>
  * time zone.
  */
 function day(v: FrontValue | undefined): string | null {
-  return dayAndTime(v)?.day ?? null;
+  const at = dayAndTime(v);
+  // Words after a written date that are no time of day make it no date.
+  return at && (at.iso || !at.rest || timeOf(at.rest)) ? at.day : null;
 }
 
-/** The calendar day of a date, and what is written after it: a time of day, or nothing. */
-function dayAndTime(v: FrontValue | undefined): { day: string; rest: string } | null {
+/** The calendar day a date opens with, whether as ISO 8601 writes one, and what is written after it: a time of day, or nothing. */
+function dayAndTime(v: FrontValue | undefined): { day: string; iso: boolean; rest: string } | null {
   const t = typeof v === 'string' ? v.trim() : '';
-  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return isCalendarDate(t.slice(0, 10)) ? { day: t.slice(0, 10), rest: t.slice(10).trimEnd() } : null;
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return isCalendarDate(t.slice(0, 10)) ? { day: t.slice(0, 10), iso: true, rest: t.slice(10) } : null;
   const m = WRITTEN_DAY.exec(t);
   if (!m) return null;
   const month = monthOf(m[1] ?? m[4]);
   if (!month) return null;
   const d = `${m[5]}-${String(month).padStart(2, '0')}-${(m[2] ?? m[3]).padStart(2, '0')}`;
-  return isCalendarDate(d) ? { day: d, rest: m[6] } : null;
+  return isCalendarDate(d) ? { day: d, iso: false, rest: m[6] } : null;
 }
 
 /**
@@ -520,6 +520,37 @@ const CLOCK =
 /** Hours from UTC of the zones a written date may name. */
 const ZONE_HOURS: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7 };
 const HOUR_MS = 3_600_000;
+
+/** A time of day as CLOCK reads one: `HH:MM`, its seconds, and its zone's name and offset from UTC when it gives them. */
+interface TimeOfDay {
+  clock: string;
+  second: number;
+  zone?: { name: string; offset: number };
+}
+
+/** The time of day written after a date, or null when it is none. `24:00` is the end of its day. */
+function timeOf(rest: string): TimeOfDay | null {
+  const m = CLOCK.exec(rest);
+  if (!m) return null;
+  const half = m[4]?.toLowerCase();
+  const written = Number(m[1]);
+  const hour = half && written <= 12 ? (written % 12) + (half === 'pm' ? 12 : 0) : written;
+  const minute = Number(m[2]);
+  const second = Number(m[3] ?? 0);
+  if (minute > 59 || second >= 60 || (hour > 23 && !(hour === 24 && !minute && !second))) return null;
+  const two = (n: number) => String(n).padStart(2, '0');
+  const time = { clock: `${two(hour)}:${two(minute)}`, second };
+  if (m[5]) {
+    const name = m[5].toUpperCase();
+    return { ...time, zone: { name: name === 'Z' || name === 'UT' ? 'UTC' : name, offset: (ZONE_HOURS[name] ?? 0) * HOUR_MS } };
+  }
+  if (!m[6]) return time;
+  const hours = Number(m[7]);
+  const minutes = Number(m[8] ?? 0);
+  if (hours > 23 || minutes > 59) return null;
+  const offset = (m[6] === '-' ? -1 : 1) * (hours * HOUR_MS + minutes * 60_000);
+  return { ...time, zone: { name: `UTC${m[6]}${two(hours)}:${two(minutes)}`, offset } };
+}
 
 /**
  * The day a post is held until when `v`, a date, is still to come, as a reader is told it: with its time and zone as
@@ -533,38 +564,21 @@ function stillAhead(v: FrontValue | undefined, now: number, today: string): stri
   const at = dayAndTime(v);
   if (!at) return undefined;
   if (!at.rest) return at.day > today ? at.day : undefined;
-  const m = CLOCK.exec(at.rest);
-  const pm = m?.[4]?.toLowerCase();
-  const hour = Number(m?.[1]);
-  const minute = Number(m?.[2]);
-  const second = Number(m?.[3] ?? 0);
-  // `24:00` is the end of its day.
-  const midnight = hour === 24 && minute === 0 && second === 0;
-  const offHours = Number(m?.[7] ?? 0);
-  const offMinutes = Number(m?.[8] ?? 0);
-  if (!m || minute > 59 || second >= 60 || offHours > 23 || offMinutes > 59 || (pm ? hour < 1 || hour > 12 : hour > 23 && !midnight))
-    // The day ends last at UTC-12:00, 36 hours after it starts in UTC.
-    return Date.parse(at.day) + 36 * HOUR_MS > now ? `“${String(v).trim().slice(0, 40)}”` : undefined;
-  const two = (n: number) => String(n).padStart(2, '0');
-  const clock = `${two(pm ? (hour % 12) + (pm === 'pm' ? 12 : 0) : hour)}:${two(minute)}`;
+  const time = timeOf(at.rest);
+  // The day ends last at UTC-12:00, 36 hours after it starts in UTC.
+  if (!time) return Date.parse(at.day) + 36 * HOUR_MS > now ? `“${String(v).trim().slice(0, 40)}”` : undefined;
+  const { clock, second, zone } = time;
   const utc = Date.parse(`${at.day}T${clock}:00Z`) + second * 1000;
-  const name = m[5]?.toUpperCase();
-  let moment: number;
-  let zone = '';
-  if (name) {
-    moment = utc - (ZONE_HOURS[name] ?? 0) * HOUR_MS;
-    zone = ` (${name === 'Z' || name === 'UT' ? 'UTC' : name})`;
-  } else if (m[6]) {
-    moment = utc - (m[6] === '-' ? -1 : 1) * (offHours + offMinutes / 60) * HOUR_MS;
-    zone = ` (UTC${m[6]}${two(offHours)}:${two(offMinutes)})`;
-  } else {
+  let moment = utc - (zone?.offset ?? 0);
+  if (!zone) {
     const local = Date.parse(`${at.day}T${clock}:00`) + second * 1000;
     // An hour the clocks go through twice is taken the second time.
     const again = new Date(local + HOUR_MS).getHours() === new Date(local).getHours();
     moment = Math.max(utc, again ? local + HOUR_MS : local);
   }
   if (moment <= now) return undefined;
-  return `${at.day} at ${clock}${second >= 1 ? `:${two(Math.floor(second))}` : ''}${zone}`;
+  const seconds = second >= 1 ? `:${String(Math.floor(second)).padStart(2, '0')}` : '';
+  return `${at.day} at ${clock}${seconds}${zone ? ` (${zone.name})` : ''}`;
 }
 
 /** The settings a post's date is read from, first to last. */
@@ -1002,7 +1016,9 @@ function scheduleOf(
     break;
   }
   const other = publish !== undefined && (PUBLISH_KEYS as readonly string[]).includes(dateKey ?? '');
-  const written = other ? undefined : dateKey ? data[dateKey] : (dated ?? undefined);
+  // A date setting whose time can't be read gives the post no date, but its day still holds it.
+  const key = dateKey ?? DATE_KEYS.find((k) => dayAndTime(data[k]));
+  const written = other ? undefined : ((key && data[key]) ?? dated ?? undefined);
   // The publication time is what holds a post, so it is named ahead of a date the post was written on.
   const ahead = stillAhead(publish, now, today) ?? stillAhead(written, now, today);
   return ahead ? `it was scheduled for ${ahead}, not yet published` : undefined;

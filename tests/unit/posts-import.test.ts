@@ -7002,7 +7002,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       const reasons = async (tz: string, now: string, settings: string[]) => {
         process.env.TZ = tz;
         vi.setSystemTime(Date.parse(now));
-        const files = settings.map((s, i) => [`p${i}.md`, post(`title: P${i}\n${s}`)]);
+        const files = settings.map((s, i) => [`p${String(i).padStart(2, '0')}.md`, post(`title: P${i}\n${s}`)]);
         const source = await readMarkdownFolder(mdFolder(Object.fromEntries(files)), {});
         return source.posts.map((p) => [p.date, p.draft ? p.draftReason : 'public']);
       };
@@ -7063,6 +7063,19 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       expect(await reasons('UTC', '2026-12-14T11:59:59Z', ['publishDate: 2026-12-13T21h'])).toEqual([
         ['2026-12-13', held('“2026-12-13T21h”')]
       ]);
+      // A date written out, its time one this can't read, holds a post its file's name would date and publish.
+      const named = async (now: string, date: string) => {
+        vi.setSystemTime(Date.parse(now));
+        const source = await readMarkdownFolder(mdFolder({ '2026-12-10-post.md': post(`title: Named\ndate: ${date}`) }), {});
+        return [source.posts[0].date, source.posts[0].draft ? source.posts[0].draftReason : 'public'];
+      };
+      expect(await named('2026-12-14T21:30:00Z', '14 Dec 2026 24:00 +02:00')).toEqual([
+        '2026-12-14',
+        held('2026-12-14 at 24:00 (UTC+02:00)')
+      ]);
+      expect(await named('2026-12-14T18:30:00Z', '14 Dec 2026 21:00 +02')).toEqual(['2026-12-14', held('2026-12-14 at 21:00 (UTC+02:00)')]);
+      expect(await named('2026-12-14T19:00:00Z', '14 Dec 2026 21:00 +02')).toEqual(['2026-12-14', 'public']);
+      expect(await named('2026-12-14T18:30:00Z', '14 Dec 2026 21:00 CET')).toEqual(['2026-12-10', held('“14 Dec 2026 21:00 CET”')]);
       // A date alone is this computer's day: already the 15th in Auckland, still the 14th in UTC.
       for (const [tz, due] of [
         ['Pacific/Auckland', 'public'],
