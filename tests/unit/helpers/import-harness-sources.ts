@@ -138,12 +138,14 @@ function importTable(
   if (plan.problems.length) return { refused: plan.problems.join(' ') };
   const after = applyOperations(state, checked(landedOperations(state, plan), label)).state;
   noBlocking(state, after, `importing ${label}`);
-  // Check 4: the same file again, skipping what is here. A record is only known again by its slug cell: each one with
-  // none (or with no column mapped to the slug) is added again, as the review says it will be, and no other is.
+  // Check 4: the same file again, skipping what is here. A record is only known again by its slug cell, or by the
+  // Webflow item its entry remembers (#6271): each one with neither (or with no column mapped to the slug) is added
+  // again, as the review says it will be, and no other is.
   const again = planRecordImport(after, 'records', table, mapping, 'skip');
   expect(again.problems, `importing ${label} again`).toEqual([]);
   const slugAt = mapping.indexOf('slug');
-  const unnamed = (row: number) => slugAt < 0 || !String(table.rows[row]?.[slugAt] ?? '').trim();
+  const items = new Set(plan.records.flatMap((r) => (r.op.type === 'entry.create' && r.op.imported?.kind === 'webflow' ? [r.row] : [])));
+  const unnamed = (row: number) => (slugAt < 0 || !String(table.rows[row]?.[slugAt] ?? '').trim()) && !items.has(row);
   const creates = (p: RecordImportPlan) => p.records.filter((r) => r.op.type === 'entry.create').map((r) => r.row);
   expect(creates(again), `records importing ${label} again adds`).toEqual(creates(plan).filter(unnamed));
   const twice = applyOperations(after, checked(landedOperations(after, again), label)).state;

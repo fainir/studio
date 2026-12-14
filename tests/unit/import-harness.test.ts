@@ -280,7 +280,7 @@ describe('the import harness’s Webflow readers (#5609)', () => {
     }
   });
 
-  it('adds an item with no slug again on a second import, its picture the library image the first one added', async () => {
+  it('knows an item with no slug again on a second import by its Webflow item, its picture the library image the first one added', async () => {
     const dir = scratch();
     try {
       const file = join(dir, 'unnamed.csv');
