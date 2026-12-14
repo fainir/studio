@@ -140,6 +140,7 @@ describe('seoOverview', () => {
     expect(row(rows, TAG)).toMatchObject({ level: 'warning' });
     expect(row(rows, TAG).problems).toContain('title-duplicate');
     expect(row(rows, TAG).title).toMatchObject({ fallback: false, duplicates: 2 });
+    expect(row(rows, CATEGORY).title).toMatchObject({ fallback: false, duplicates: 2 });
     expect(row(rows, SPRING).title.peers).toEqual(['Spring (category in Posts)', 'Spring (tag in Posts)']);
     expect(row(rows, TAG).title.peers).toEqual(['Spring (category in Posts)', 'Spring pottery classes']);
     expect(auditText(shared)).toEqual(overviewText(shared));

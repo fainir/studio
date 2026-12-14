@@ -1,6 +1,5 @@
 import './SeoView.css';
 import {
-  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
