@@ -44,6 +44,8 @@ export interface ShimmerHit {
 export interface ShimmerScorer {
   /** The Shimmer revision both data files were compiled from. */
   readonly revision: string;
+  /** The digest of the model's files (configuration, codes and tokenizer) both data files were compiled from. */
+  readonly modelSha256: string;
   /** The section references, in the order they were compiled. Throws once released. */
   readonly sections: readonly string[];
   /** A query's vector, as Model2Vec's `encode_query` gives it. */
@@ -66,7 +68,7 @@ interface Loaded {
 
 /**
  * Load the scorer from its three pieces of data. Everything is checked before it is used: each file's format and
- * version, that both were compiled from the same Shimmer revision and from this exact tokenizer (by SHA-256), every
+ * version, that both were compiled from the same Shimmer revision, the same model files and this exact tokenizer, every
  * shape, that weights are finite and non-negative, and that the postings are in range and ordered. Anything else
  * throws a {@link ShimmerDataError}.
  */
@@ -80,6 +82,9 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
   if (checkHeader(postings, 'postings', SHIMMER_POSTINGS_FORMAT, tokenizerSha256) !== revision) {
     throw new ShimmerDataError(`postings were compiled from Shimmer ${postings.metadata.revision}, the query data from ${revision}`);
   }
+  const modelSha256 = query.metadata.model_sha256;
+  if (!modelSha256 || postings.metadata.model_sha256 !== modelSha256)
+    throw new ShimmerDataError('postings and query data were compiled from different model files');
   onlyTensors(query, 'query data', ['query_weights']);
   onlyTensors(postings, 'postings', ['offsets', 'section_ids', 'weights']);
 
@@ -138,6 +143,7 @@ export function loadShimmerScorer(data: ShimmerScorerData): ShimmerScorer {
 
   return {
     revision,
+    modelSha256,
     get sections() {
       return use().sections;
     },

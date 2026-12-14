@@ -48,6 +48,8 @@ export interface ShimmerModel {
   /** The text of `tokenizer.json`, which the app ships as it is. */
   tokenizerText: string;
   tokenizerSha256: string;
+  /** SHA-256 over the three files' own, so data from another configuration differs even at the same revision. */
+  modelSha256: string;
   maxLength: number | null;
   k1: number;
   normCoefficient: number;
@@ -160,6 +162,7 @@ export function readShimmerModel(files: { revision: string; tokenizer: string; m
     tokenizer,
     tokenizerText: files.tokenizer,
     tokenizerSha256: sha256(files.tokenizer),
+    modelSha256: sha256([files.config, files.model, files.tokenizer].map(sha256).join('\n')),
     ...config,
     indptr,
     indices,
@@ -221,8 +224,8 @@ function int64Offsets(tensor: SafetensorsTensor): Uint32Array {
   return out;
 }
 
-function sha256(text: string): string {
-  return createHash('sha256').update(text, 'utf8').digest('hex');
+function sha256(data: string | Uint8Array): string {
+  return createHash('sha256').update(data).digest('hex');
 }
 
 const f32 = Math.fround;
@@ -317,7 +320,13 @@ export function compilePostings(
 }
 
 function header(model: ShimmerModel, format: string): Record<string, string> {
-  return { format, version: SHIMMER_FORMAT_VERSION, revision: model.revision, tokenizer_sha256: model.tokenizerSha256 };
+  return {
+    format,
+    version: SHIMMER_FORMAT_VERSION,
+    revision: model.revision,
+    tokenizer_sha256: model.tokenizerSha256,
+    model_sha256: model.modelSha256
+  };
 }
 
 /**

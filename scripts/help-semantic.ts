@@ -7,6 +7,7 @@
 import { HELP_BASE_LOCALE, resolveHelpSections, type HelpCorpus } from '../src/shared/help-docs/corpus';
 import type { HelpSemanticEntry } from '../src/shared/help-docs/package';
 import {
+  HELP_CONTENT_DIGEST_KEY,
   HELP_SECTIONS_DIGEST_KEY,
   HELP_SEMANTIC_FILES,
   type HelpSemanticManifest,
@@ -62,15 +63,20 @@ interface HelpSemanticBuild {
   assets: Record<HelpSemanticPart, Uint8Array>;
 }
 
-/** Encodes `corpus` with the pinned model in `modelDir`. Throws `ShimmerDataError` when a pinned file isn't the reviewed one. */
-export function compileHelpSemantic(corpus: HelpCorpus, modelDir = SHIMMER_ASSETS): HelpSemanticBuild {
+/**
+ * Encodes `corpus`, whose compiled content file has the SHA-256 `contentSha256`, with the pinned model in `modelDir`. Throws `ShimmerDataError` when a pinned file isn't the reviewed one.
+ */
+export function compileHelpSemantic(corpus: HelpCorpus, contentSha256: string, modelDir = SHIMMER_ASSETS): HelpSemanticBuild {
   const model = loadPinnedShimmerModel(modelDir);
   const sections = helpSemanticSections(corpus);
   const sectionsSha256 = helpSectionsDigest(sections);
   const assets: Record<HelpSemanticPart, Uint8Array> = {
     tokenizer: new TextEncoder().encode(model.tokenizerText),
     query: buildQueryData(model),
-    postings: compilePostings(model, sections, { [HELP_SECTIONS_DIGEST_KEY]: sectionsSha256 })
+    postings: compilePostings(model, sections, {
+      [HELP_SECTIONS_DIGEST_KEY]: sectionsSha256,
+      [HELP_CONTENT_DIGEST_KEY]: contentSha256
+    })
   };
   const files = Object.fromEntries(
     (Object.keys(HELP_SEMANTIC_FILES) as HelpSemanticPart[]).map((part) => [
@@ -82,7 +88,7 @@ export function compileHelpSemantic(corpus: HelpCorpus, modelDir = SHIMMER_ASSET
   const semantic: HelpSemanticManifest = {
     locale: 'en',
     normalization: HELP_SEMANTIC_NORMALIZATION,
-    model: { repo: model.repo, revision: model.revision },
+    model: { repo: model.repo, revision: model.revision, sha256: model.modelSha256 },
     vocabulary: model.tokenizer.vocabSize,
     sections: sections.length,
     postings: readSafetensors(assets.postings, HELP_SEMANTIC_FILES.postings).tensors.get('weights')!.shape[0],

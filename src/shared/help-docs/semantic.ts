@@ -25,8 +25,12 @@ export type HelpSemanticPart = keyof typeof HELP_SEMANTIC_FILES;
 
 const PARTS = Object.keys(HELP_SEMANTIC_FILES) as HelpSemanticPart[];
 
-/** The postings' header entry that holds the manifest's `sectionsSha256`. */
+/**
+ * The postings' header entries for the Help they were compiled from: the manifest's `sectionsSha256`, and the SHA-256
+ * of the content a reader reads. Neither covers the other: the content leaves out an article's aliases.
+ */
 export const HELP_SECTIONS_DIGEST_KEY = 'help_sections_sha256';
+export const HELP_CONTENT_DIGEST_KEY = 'help_content_sha256';
 
 /** What the manifest says of the semantic data. */
 export interface HelpSemanticManifest {
@@ -34,7 +38,8 @@ export interface HelpSemanticManifest {
   locale: 'en';
   /** How a section's words were put together and normalized before encoding. */
   normalization: string;
-  model: { repo: string; revision: string };
+  /** `sha256` covers the model's configuration, codes and tokenizer, and the query data and postings name it too. */
+  model: { repo: string; revision: string; sha256: string };
   /** The tokens of the vocabulary, the sections encoded, and the postings between them. */
   vocabulary: number;
   sections: number;
@@ -57,8 +62,16 @@ function entryProblems(manifest: HelpManifest): string[] {
   const entry: unknown = manifest.semantic;
   if (!isRecord(entry) || !isDigest(manifest.sectionsSha256)) return ['manifest.json does not describe the semantic data'];
   const problems: string[] = [];
-  if (!isRecord(entry.model) || typeof entry.model.revision !== 'string')
+  if (!isRecord(entry.model) || typeof entry.model.revision !== 'string' || !isDigest(entry.model.sha256))
     problems.push("manifest.json does not name the semantic data's model");
+  const parameters = isRecord(entry.parameters) ? entry.parameters : {};
+  if (
+    entry.locale !== 'en' ||
+    typeof entry.normalization !== 'string' ||
+    !['k1', 'normCoefficient', 'lengthExponent', 'poolExponent'].every((k) => Number.isFinite(parameters[k])) ||
+    !(parameters.maxLength === null || Number.isSafeInteger(parameters.maxLength))
+  )
+    problems.push('manifest.json does not say how the semantic data was encoded');
   const files = isRecord(entry.files) ? entry.files : {};
   for (const part of PARTS) {
     const listed = files[part];
@@ -90,11 +103,18 @@ export function loadHelpSemantic(manifest: HelpManifest, assets: Record<HelpSema
 
   try {
     const postings = readSafetensors(assets.postings, HELP_SEMANTIC_FILES.postings);
-    const compiledFrom = postings.metadata[HELP_SECTIONS_DIGEST_KEY];
-    if (compiledFrom !== manifest.sectionsSha256)
-      return refuse(
-        `${HELP_SEMANTIC_FILES.postings} was compiled from other Help sections (${compiledFrom ?? 'none named'}) than manifest.json names (${manifest.sectionsSha256})`
-      );
+    const mixed = (
+      [
+        ['sections', HELP_SECTIONS_DIGEST_KEY, manifest.sectionsSha256],
+        ['content', HELP_CONTENT_DIGEST_KEY, manifest.files.content.sha256]
+      ] as const
+    ).flatMap(([what, key, named]) => {
+      const from = postings.metadata[key];
+      return from === named
+        ? []
+        : `${HELP_SEMANTIC_FILES.postings} was compiled from other Help ${what} (${from ?? 'none named'}) than manifest.json names (${named})`;
+    });
+    if (mixed.length) return refuse(...mixed);
     const scorer = loadShimmerScorer({
       tokenizer: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(assets.tokenizer),
       queryData: assets.query,
@@ -103,6 +123,7 @@ export function loadHelpSemantic(manifest: HelpManifest, assets: Record<HelpSema
     const differs = (
       [
         ['model revision', semantic.model.revision, scorer.revision],
+        ['model digest', semantic.model.sha256, scorer.modelSha256],
         ['vocabulary size', semantic.vocabulary, postings.tensors.get('offsets')!.shape[0] - 1],
         ['number of sections', semantic.sections, scorer.sections.length],
         ['number of postings', semantic.postings, postings.tensors.get('weights')!.shape[0]]

@@ -67,6 +67,9 @@ export interface HelpPackageFile {
   text: string;
 }
 
+/** The text `part` of `bundle` is written as: a line of JSON without indentation, ending in a newline. */
+export const helpPartText = (bundle: HelpBundle, part: HelpPart): string => `${JSON.stringify(bundle[part])}\n`;
+
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /**
@@ -82,7 +85,7 @@ export function packHelp(
   const parts = (Object.keys(HELP_PART_FILES) as HelpPart[]).map((part) => ({
     part,
     file: HELP_PART_FILES[part],
-    text: `${JSON.stringify(bundle[part])}\n`
+    text: helpPartText(bundle, part)
   }));
   const files = Object.fromEntries(
     parts.map(({ part, file, text }) => [part, { file, sha256: sha256Hex(text), bytes: utf8Bytes(text) }])

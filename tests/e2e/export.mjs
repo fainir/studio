@@ -2082,12 +2082,14 @@ function scan(root, label) {
   const leaked = all.filter((f) => readFileSync(join(root, f)).includes(CANARY));
   assert.deepEqual(leaked, [], `${label} export contains no saved or private API key`);
   // Nor any of Studio Help (#5804), whatever it might be named there.
-  const help = all.filter((f) =>
-    STUDIO_HELP.has(
-      createHash('sha256')
-        .update(readFileSync(join(root, f)))
-        .digest('hex')
-    )
+  const help = all.filter(
+    (f) =>
+      /\.safetensors$|(^|\/)tokenizer\.json$/.test(f) ||
+      STUDIO_HELP.has(
+        createHash('sha256')
+          .update(readFileSync(join(root, f)))
+          .digest('hex')
+      )
   );
   assert.deepEqual(help, [], `${label} export has none of Studio Help's files`);
   const bridged = all.filter((f) => /\.(html|js|mjs|ts|svelte)$/.test(f) && EDITOR_MARKUP.test(readFileSync(join(root, f), 'utf8')));

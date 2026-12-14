@@ -25,7 +25,7 @@ None of these files is packaged from here: `electron-builder.yml` ships only the
 
 **The query scorer**, `src/shared/help-search/shimmer/scorer.ts`, loads the original `tokenizer.json` text and those two files with `loadShimmerScorer()`. A query's vector is the square root of each token's count times its query weight, and a section's score is the dot product with its vector. `search()` returns the sections that share a token with the query, best first, ten by default. `release()` drops everything the scorer holds. The scorer imports no Node built-in and none of the encoder, so a plain JavaScript worker can run it on macOS (arm64 and x64), Windows x64 and Linux x64. It needs no Python, GPU, native runtime, network or model download.
 
-Both compiled files use the safetensors container, with string metadata naming their format and version, the Shimmer revision and the tokenizer's SHA-256. The scorer refuses anything else, including files compiled from another revision or for another tokenizer. It also refuses weights that are negative or not finite, a section reference that repeats, and postings out of range or out of order.
+Both compiled files use the safetensors container, with string metadata naming their format and version, the Shimmer revision, the tokenizer's SHA-256 and a digest of all three pinned files. The scorer refuses anything else, including files compiled from another revision, from other model files at the same revision, or for another tokenizer. It also refuses weights that are negative or not finite, a section reference that repeats, and postings out of range or out of order.
 
 ## What a build ships
 
@@ -39,7 +39,7 @@ Every main build encodes Help (`scripts/help-semantic.ts`, called by the plugin 
 
 **What is encoded.** The English sections, in catalogue order: the vocabulary is English. As in the keyword index, an article's title and aliases go on its first section, followed by that section's heading, if it has one, and its text. Every other section has its heading and text. The words are normalized to NFC with one space between them. `HELP_SEMANTIC_NORMALIZATION` names that recipe: change it whenever the recipe changes.
 
-**What ties it together.** `manifest.json` names the model's repository and revision, the scoring parameters, the sizes of the vocabulary, sections and postings, and each file's size and SHA-256. The tokenizer's is the published file's. `sectionsSha256` is the digest of the encoded sections and the normalization, and the postings carry the same digest in their header. So postings from another compilation are refused even when the section references and the content are the same, as after a change to an alias. `loadHelpSemantic()` in `src/shared/help-docs/semantic.ts` checks all of it. The build runs that check on its own output before writing it, and a search runs it on the installed files.
+**What ties it together.** `manifest.json` names the model's repository, revision and digest, the scoring parameters, the sizes of the vocabulary, sections and postings, and each file's size and SHA-256. The tokenizer's is the published file's. `sectionsSha256` is the digest of the encoded sections and the normalization, and the postings carry it in their header with the SHA-256 of `content.json`. So postings from another compilation are refused even when the section references are the same. The two digests cover different things: the content has no aliases, and the sections have no Markdown. `loadHelpSemantic()` in `src/shared/help-docs/semantic.ts` checks all of it. The build runs that check on its own output before writing it, and `npm run help:check -- --built` runs it on what a build wrote. Search will run it on the installed files once it ranks with them (#5808).
 
 **When a build fails.** A pinned file that is missing, or that `source.json` does not match, fails the build with the file's path and how to restore it.
 
@@ -54,10 +54,10 @@ Uncompressed, as `tests/unit/shimmer-encoder.test.ts` and `tests/unit/help-seman
 | Data                                                                                                |                   Bytes |
 | --------------------------------------------------------------------------------------------------- | ----------------------: |
 | `tokenizer.json`, as published                                                                      |                 448,224 |
-| Query data: 30,000 float32 weights, plus a header of about 300 bytes                                |                 120,312 |
+| Query data: 30,000 float32 weights, plus a header of about 400 bytes                                |                 120,392 |
 | Postings: 30,001 uint32 offsets, then 8 bytes per posting, plus a header and the section references | 120,004 + 8 per posting |
 
-The first two articles, 10 sections, have 1,850 postings, so their file is 135,676 bytes and the three files together are 704,212. The seven sample sections of the reference data have 401 postings. A section has a posting for each token its vector reaches: its own tokens and their neighbours, about three times its distinct tokens in that sample.
+The first two articles, 10 sections, have 1,850 postings, so their file is 135,844 bytes and the three files together are 704,460. The seven sample sections of the reference data have 401 postings. A section has a posting for each token its vector reaches: its own tokens and their neighbours, about three times its distinct tokens in that sample.
 
 ## The tokenizer
 

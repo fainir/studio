@@ -469,7 +469,8 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
         const path = rel ? `${rel}/${e.name}` : e.name;
         return e.isDirectory() ? walk(at, path) : [path];
       });
-    const renderer = join(electronApp.getAppPath(), 'out', 'renderer');
+    const out = join(electronApp.getAppPath(), 'out');
+    const renderer = join(out, 'renderer');
     return {
       version: electronApp.getVersion(),
       manifest,
@@ -479,6 +480,8 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
         return { file: f.file, sha256: createHash('sha256').update(data).digest('hex'), bytes: data.length };
       }),
       listed: walk(dir),
+      // Whatever else the archive's build output holds under the names of the model's files or its reference data.
+      modelFiles: walk(out).filter((f) => /\.safetensors$|(^|\/)(tokenizer|source|reference|codepoints)[^/]*\.json$/.test(f)),
       // The scorer names its files' formats, so a bundle that took it in holds the name.
       editorScripts: walk(renderer).filter((f) => /\.m?js$/.test(f)).length,
       inEditor: walk(renderer).filter(
@@ -504,8 +507,18 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   );
   assert.ok(help.editorScripts > 0, 'the packaged editor has scripts');
   assert.deepEqual(help.inEditor, [], "the editor's page carries none of the semantic data or its scorer");
-  for (const dir of ['app.asar.unpacked', 'resources', '.'])
-    assert.ok(!existsSync(join(resources, dir, 'help-search')), `the model Help is encoded with does not ship in ${dir}`);
+  assert.deepEqual(
+    help.modelFiles.sort(),
+    help.semantic.map((f) => `main/help/${f.file}`).sort(),
+    'the archive holds no other part of the model Help is encoded with, nor its reference data'
+  );
+  const besideArchive = readdirSync(resources, { recursive: true, encoding: 'utf8' });
+  assert.ok(besideArchive.includes('THIRD_PARTY_NOTICES.txt'), "the app's resources are listed");
+  assert.deepEqual(
+    besideArchive.filter((f) => /\.safetensors$|(^|[\\/])(help-search|shimmer)([\\/]|$)/.test(f)),
+    [],
+    'nothing of that model ships beside the archive'
+  );
   assert.match(
     readFileSync(join(resources, 'THIRD_PARTY_NOTICES.txt'), 'utf8'),
     new RegExp(`^${helpManifest.semantic.model.repo} ${helpManifest.semantic.model.revision}\nLicence: MIT$`, 'm'),

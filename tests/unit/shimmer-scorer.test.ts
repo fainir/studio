@@ -196,6 +196,7 @@ describe('the data the scorer refuses', () => {
     ],
     ['another format', { queryData: queryFile({ format: 'siteorigin-shimmer-postings' }) }, /not siteorigin-shimmer-query/],
     ['another format version', { postings: postingsFile({ version: '2' }) }, /version "2"/],
+    ['data from other model files', { postings: postingsFile({ model_sha256: '0'.repeat(64) }) }, /different model files/],
     ['data from another revision', { postings: postingsFile({ revision: '0'.repeat(40) }) }, /compiled from Shimmer 0{40}/],
     ['another tokenizer', { tokenizer: `${tokenizerText()}\n` }, /another tokenizer/],
     ['an invalid max_length', { queryData: queryFile({ max_length: '-1' }) }, /max_length/],

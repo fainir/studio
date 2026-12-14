@@ -112,8 +112,9 @@ describe('the semantic data a build ships', () => {
     const refuse = () => {
       throw new Error('network access');
     };
-    vi.stubGlobal('fetch', refuse);
-    vi.spyOn(Socket.prototype, 'connect').mockImplementation(refuse);
+    const fetched = vi.fn(refuse);
+    vi.stubGlobal('fetch', fetched);
+    const connected = vi.spyOn(Socket.prototype, 'connect').mockImplementation(refuse);
     const out = join(scratch, 'real');
     await viteBuild(REAL, out, '0.0.0-test');
     const dir = join(out, 'help');
@@ -153,10 +154,14 @@ describe('the semantic data a build ships', () => {
     // Uncompressed sizes: two fixed tables, and 8 bytes a posting over the offsets and a small header.
     const { tokenizer, query, postings } = manifest.semantic.files;
     expect(tokenizer.bytes).toBe(448_224);
-    expect(query.bytes).toBe(120_312);
+    // 30,000 float32 weights and a header.
+    expect(query.bytes).toBe(120_392);
     expect(postings.bytes - 120_004 - 8 * manifest.semantic.postings).toBeGreaterThan(0);
     expect(postings.bytes - 120_004 - 8 * manifest.semantic.postings).toBeLessThan(600 + 100 * manifest.semantic.sections);
     semantic.value.release();
+    // Nor did anything try the network and carry on without it.
+    expect(fetched).not.toHaveBeenCalled();
+    expect(connected).not.toHaveBeenCalled();
   });
 
   it('gives identical files for identical inputs, whatever the files are named and however lines are wrapped', () => {
@@ -165,10 +170,12 @@ describe('the semantic data a build ships', () => {
     const moved = source();
     cpSync(join(moved, 'en', 'pictures.md'), join(moved, 'en', 'zz.md'));
     rmSync(join(moved, 'en', 'pictures.md'));
+    expect(buildHelp(moved, '1.2.3')).toEqual(first);
     edit(moved, 'zz', ' to crop it', '\nto  crop it');
-    const again = buildHelp(moved, '1.2.3');
-    expect(again.manifest.sectionsSha256).toBe(first.manifest.sectionsSha256);
-    expect(again.manifest.semantic).toEqual(first.manifest.semantic);
+    const wrapped = buildHelp(moved, '1.2.3');
+    expect(wrapped.manifest.sectionsSha256).toBe(first.manifest.sectionsSha256);
+    const all = (b: HelpBuild) => scorerOf(b).search('crop a picture of the old site', 100);
+    expect(all(wrapped)).toEqual(all(first));
   });
 
   it('puts an article’s title and aliases on the section it opens at, and normalizes the words', () => {
@@ -193,6 +200,21 @@ describe('the semantic data a build ships', () => {
       { ref: 'b#late', text: 'Late Stay.' }
     ]);
     expect(helpSectionsDigest(sections)).not.toBe(helpSectionsDigest([...sections].reverse()));
+  });
+
+  it('encodes the English words alone, whatever a translation says', () => {
+    const root = source();
+    const english = buildHelp(root, '1.2.3');
+    mkdirSync(join(root, 'ar'));
+    writeFileSync(
+      join(root, 'ar', 'p.md'),
+      '---\nid: media.pictures\ntitle: lighthouse\nsummary: S.\n---\n\n## lighthouse {#crop}\n\nlighthouse\n'
+    );
+    const both = buildHelp(root, '1.2.3');
+    expect(searchHelp(both.bundle, { text: 'lighthouse', locale: 'ar' }).map((h) => h.ref)).toContain('media.pictures#crop');
+    expect(both.manifest.sectionsSha256).toBe(english.manifest.sectionsSha256);
+    expect(scorerOf(both).sections).toEqual(scorerOf(english).sections);
+    expect(scorerOf(both).search('lighthouse', 100)).toEqual(scorerOf(english).search('lighthouse', 100));
   });
 });
 
@@ -243,31 +265,39 @@ describe('rebuilding the semantic data', () => {
     const watcher = (await build({ ...config, build: { ...config.build, watch: {} } })) as Rolldown.RolldownWatcher;
     try {
       const events: string[] = [];
+      let started = 0;
       watcher.on('event', (event) => {
+        if (event.code === 'BUNDLE_START') started++;
         if (event.code === 'ERROR') events.push(event.error.message);
         if (event.code === 'BUNDLE_END') events.push('built');
         if ('result' in event) void event.result?.close();
       });
-      const postings = () => readFileSync(join(out, 'help', 'semantic', 'postings.safetensors'));
       await vi.waitFor(() => expect(events.join('\n')).toMatch(/model\.safetensors is missing/), { timeout: 20_000 });
-      // Each change is written again until the watcher, which may still be settling after a build, has seen it.
-      await vi.waitFor(
-        () => {
-          cpSync(join(SHIMMER_ASSETS, 'model.safetensors'), join(pins, 'model.safetensors'));
-          expect(events).toContain('built');
-        },
-        { timeout: 20_000, interval: 1000 }
-      );
-      const first = postings();
+      // A change is written again until the watcher, which may still be settling after a build, starts another one.
+      const change = async (write: () => void) => {
+        const before = started;
+        await vi.waitFor(
+          () => {
+            if (started === before) write();
+            expect(started).toBeGreaterThan(before);
+          },
+          { timeout: 20_000, interval: 1000 }
+        );
+      };
+      /** The section the finished build finds for the word an edit adds. */
+      const lighthouse = async () => {
+        expect(events.at(-1)).toBe('built');
+        const opened = await openInstalledHelpSemantic(join(out, 'help'), '1.2.3');
+        if (opened.status !== 'ok') throw new Error(opened.problems.join('\n'));
+        return opened.value.search('lighthouse')[0]?.ref;
+      };
+      await change(() => cpSync(join(SHIMMER_ASSETS, 'model.safetensors'), join(pins, 'model.safetensors')));
+      await vi.waitFor(async () => expect(await lighthouse()).toBeUndefined(), { timeout: 20_000 });
+      edit(root, 'pictures', 'to crop it', 'to crop it like a lighthouse');
       const file = join(root, 'en', 'pictures.md');
-      const edited = readFileSync(file, 'utf8').replace('to crop it', 'to crop it like a lighthouse');
-      await vi.waitFor(
-        () => {
-          writeFileSync(file, edited);
-          expect(postings().equals(first)).toBe(false);
-        },
-        { timeout: 20_000, interval: 1000 }
-      );
+      const edited = readFileSync(file, 'utf8');
+      await change(() => writeFileSync(file, edited));
+      await vi.waitFor(async () => expect(await lighthouse()).toBe('media.pictures#crop'), { timeout: 20_000 });
     } finally {
       await watcher.close();
     }
@@ -289,7 +319,7 @@ describe('inputs that do not belong together', () => {
     }
   );
 
-  it('fails the build on a pinned file source.json does not name, and on pins it cannot read', () => {
+  it('fails the build on a pinned file that changed or is not listed, and on pins it cannot read', () => {
     const changed = model();
     const file = join(changed, 'tokenizer.json');
     writeFileSync(file, `${readFileSync(file, 'utf8')}\n`);
@@ -297,6 +327,11 @@ describe('inputs that do not belong together', () => {
     expect(run).toThrow(HelpSemanticBuildError);
     expect(run).toThrow(/tokenizer\.json does not match source\.json: it is 448225 bytes .* names 448224 bytes/);
     expect(run).toThrow(restore);
+    const unlisted = model();
+    const pinned = JSON.parse(readFileSync(join(unlisted, 'source.json'), 'utf8')) as { files: Record<string, unknown> };
+    delete pinned.files['config.json'];
+    writeFileSync(join(unlisted, 'source.json'), JSON.stringify(pinned));
+    expect(() => buildHelp(source(), '1.2.3', unlisted)).toThrow(/config\.json does not match source\.json: .* does not list it/);
     for (const broken of ['{', 'null', '{"repo":"minishlab/shimmer","revision":"main","files":{}}']) {
       const pins = model();
       writeFileSync(join(pins, 'source.json'), broken);
@@ -320,9 +355,60 @@ describe('inputs that do not belong together', () => {
       /^semantic\/postings\.safetensors does not match manifest\.json/
     );
     // With what the manifest says of them as well.
-    expect(refusal({ ...a.manifest, semantic: b.manifest.semantic }, assetsOf(b))).toBe(
+    const named = { ...a.manifest, semantic: b.manifest.semantic };
+    expect(refusal(named, assetsOf(b))).toBe(
       `semantic/postings.safetensors was compiled from other Help sections (${b.manifest.sectionsSha256}) than manifest.json names (${a.manifest.sectionsSha256})`
     );
+  });
+
+  it('refuses the whole of another compilation’s semantic data beside this one’s words', () => {
+    const root = source();
+    const a = buildHelp(root, '1.2.3').manifest;
+    edit(root, 'pictures', 'to crop it', 'to crop it like a lighthouse');
+    const b = buildHelp(root, '1.2.3');
+    const { sectionsSha256, semantic } = b.manifest;
+    expect(refusal({ ...a, sectionsSha256, semantic }, assetsOf(b))).toBe(
+      `semantic/postings.safetensors was compiled from other Help content (${b.manifest.files.content.sha256}) than manifest.json names (${a.files.content.sha256})`
+    );
+  });
+
+  it('refuses query data from another configuration of the same model', () => {
+    const root = source();
+    const a = buildHelp(root, '1.2.3');
+    const pins = model();
+    repin(pins, 'config.json', '"max_length": 2048', '"max_length": 1');
+    const b = buildHelp(root, '1.2.3', pins);
+    expect(b.manifest.semantic.model.revision).toBe(a.manifest.semantic.model.revision);
+    const files = { ...a.manifest.semantic.files, query: b.manifest.semantic.files.query };
+    expect(refusal({ ...a.manifest, semantic: { ...a.manifest.semantic, files } }, { ...assetsOf(a), query: assetsOf(b).query })).toMatch(
+      /postings and query data were compiled from different model files/
+    );
+    const { model: other } = b.manifest.semantic;
+    expect(refusal({ ...a.manifest, semantic: { ...a.manifest.semantic, model: other } }, assetsOf(a))).toMatch(/model digest is/);
+  });
+
+  it('fails a Vite build whose semantic data does not belong together, before anything is written', async () => {
+    const root = source();
+    const other = buildHelp(root, '1.2.3');
+    edit(root, 'pictures', 'to crop it', 'to crop it like a lighthouse');
+    vi.resetModules();
+    vi.doMock('../../scripts/help-semantic', () => ({
+      compileHelpSemantic: () => ({
+        entry: { sectionsSha256: other.manifest.sectionsSha256, semantic: other.manifest.semantic },
+        assets: assetsOf(other)
+      })
+    }));
+    try {
+      const { helpCataloguePlugin: mixing } = await import('../../scripts/help-build');
+      const out = join(scratch, 'mixed');
+      await expect(build({ ...viteConfig(root, out, '1.2.3'), plugins: [mixing(root, '1.2.3')] })).rejects.toThrow(
+        /semantic search data can't be built: semantic\/postings\.safetensors was compiled from other Help content/
+      );
+      expect(existsSync(join(out, 'help'))).toBe(false);
+    } finally {
+      vi.doUnmock('../../scripts/help-semantic');
+      vi.resetModules();
+    }
   });
 
   it('refuses query data or postings from another model, and a manifest that miscounts them', () => {
@@ -372,7 +458,13 @@ describe('Help without its semantic data', () => {
       return opened.value.manifest;
     };
     const manifest = await works();
-    for (const semantic of [null, {}, { ...manifest.semantic, files: { tokenizer: {} } }]) {
+    for (const semantic of [
+      null,
+      {},
+      { ...manifest.semantic, files: { tokenizer: {} } },
+      { ...manifest.semantic, locale: 'fr' },
+      { ...manifest.semantic, parameters: null }
+    ]) {
       writeFileSync(join(dir, HELP_MANIFEST_FILE), JSON.stringify({ ...manifest, semantic }));
       await works();
       const opened = await openInstalledHelpSemantic(dir, '1.2.3');

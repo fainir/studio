@@ -14,9 +14,10 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileHelp } from '../src/shared/help-docs/bundle';
 import { readHelpCorpus, type HelpCorpus, type HelpSourceFile } from '../src/shared/help-docs/corpus';
-import { packHelp, type HelpManifest, type HelpPackageFile } from '../src/shared/help-docs/package';
+import { helpPartText, packHelp, type HelpManifest, type HelpPackageFile } from '../src/shared/help-docs/package';
 import { HELP_SEMANTIC_FILES, loadHelpSemantic, type HelpSemanticPart } from '../src/shared/help-docs/semantic';
 import type { HelpBundle } from '../src/shared/help-docs/types';
+import { sha256Hex } from '../src/shared/sha256';
 import { ShimmerDataError } from '../src/shared/help-search/shimmer/errors';
 import { compileHelpSemantic } from './help-semantic';
 import { SHIMMER_ASSETS, SHIMMER_FILES } from './help-search/shimmer-encoder';
@@ -33,11 +34,8 @@ export function appVersion(): string {
   return (JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { version: string }).version;
 }
 
-/**
- * Every Markdown file under `root`, at any depth, with its path relative to `root` (`/`-separated) and its text, in
- * path order. Which of them are articles is `readHelpCorpus`'s to decide.
- */
-export function readHelpSources(root: string): { files: HelpSourceFile[]; paths: string[]; dirs: string[] } {
+/** Every Markdown file and every folder under `root`, at any depth, absolute and in path order, with none of them read. */
+function listHelpSources(root: string): { paths: string[]; dirs: string[] } {
   const paths: string[] = [];
   const dirs: string[] = [];
   const walk = (dir: string) => {
@@ -49,10 +47,17 @@ export function readHelpSources(root: string): { files: HelpSourceFile[]; paths:
     }
   };
   walk(root);
-  const files = paths
-    .map((full) => ({ path: relative(root, full).split(sep).join('/'), source: readFileSync(full, 'utf8') }))
+  return { paths: paths.sort(), dirs: dirs.sort() };
+}
+
+/**
+ * Every Markdown file under `root` with its path relative to `root` (`/`-separated) and its text, in path order. Which
+ * of them are articles is `readHelpCorpus`'s to decide.
+ */
+function readHelpSources(root: string): HelpSourceFile[] {
+  return listHelpSources(root)
+    .paths.map((full) => ({ path: relative(root, full).split(sep).join('/'), source: readFileSync(full, 'utf8') }))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { files, paths: paths.sort(), dirs: dirs.sort() };
 }
 
 /** A Help source that can't ship: every problem in it, one per line, as `documentation/<file> <line>:<column> <message>`. */
@@ -88,15 +93,14 @@ export interface HelpBuild {
  * `modelDir`. Throws `HelpBuildError` or `HelpSemanticBuildError`.
  */
 export function buildHelp(root = HELP_SOURCE_DIR, version = appVersion(), modelDir = SHIMMER_ASSETS): HelpBuild {
-  const { files: sources } = readHelpSources(root);
-  const corpus = readHelpCorpus(sources);
+  const corpus = readHelpCorpus(readHelpSources(root));
   // Named from the checkout when the source is in it (documentation/en/…), so an editor can open each problem's place.
   const inRepo = relative(repo, root);
   const shown = (inRepo && !inRepo.startsWith('..') && !isAbsolute(inRepo) ? inRepo : root).split(sep).join('/');
   if (corpus.problems.length) throw new HelpBuildError(corpus.problems.map((p) => `${shown}/${p.file} ${p.line}:${p.column} ${p.message}`));
   if (!corpus.locales.get('en')?.size) throw new HelpBuildError([`${shown} has no English article (en/)`]);
   const bundle = compileHelp(corpus);
-  const { entry, assets } = semanticOf(corpus, modelDir);
+  const { entry, assets } = semanticOf(corpus, sha256Hex(helpPartText(bundle, 'content')), modelDir);
   const packed = packHelp(bundle, version, entry);
   // What ships is opened as the app opens it, so data that doesn't belong together fails here and not in the app.
   const opened = loadHelpSemantic(packed.manifest, assets);
@@ -110,9 +114,9 @@ export function buildHelp(root = HELP_SOURCE_DIR, version = appVersion(), modelD
   };
 }
 
-function semanticOf(corpus: HelpCorpus, modelDir: string) {
+function semanticOf(corpus: HelpCorpus, contentSha256: string, modelDir: string) {
   try {
-    return compileHelpSemantic(corpus, modelDir);
+    return compileHelpSemantic(corpus, contentSha256, modelDir);
   } catch (err) {
     if (err instanceof ShimmerDataError) throw new HelpSemanticBuildError(err.message);
     throw err;
@@ -141,10 +145,10 @@ export function helpCataloguePlugin(root = HELP_SOURCE_DIR, version?: string, mo
     name: 'siteorigin-help-catalogue',
     buildStart(this: HelpPluginContext) {
       built = null;
-      // Before anything can fail, so a watching build waits for the fix: every file and folder stays watched.
-      const { paths, dirs } = readHelpSources(root);
-      const model = ['source.json', ...SHIMMER_FILES].map((name) => join(modelDir, name));
-      for (const path of [...dirs, ...paths, modelDir, ...model]) this.addWatchFile(path);
+      // Before any file is read, so a watching build that fails on one waits for its fix.
+      for (const path of [modelDir, ...['source.json', ...SHIMMER_FILES].map((name) => join(modelDir, name))]) this.addWatchFile(path);
+      const { paths, dirs } = listHelpSources(root);
+      for (const path of [...dirs, ...paths]) this.addWatchFile(path);
       try {
         built = buildHelp(root, version ?? appVersion(), modelDir);
       } catch (err) {
