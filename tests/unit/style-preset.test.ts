@@ -13,6 +13,7 @@ import { applyOperations } from '@pipeline/apply';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { madeDarkPalette } from '@engine/apply-site';
 import { applyStylePreset, captureStylePreset, previewStylePreset } from '@engine/style-preset';
+import { reusedNote } from '../../src/renderer/src/panels/preset-reused';
 import { presetIsEmpty, readPresetStyles, readSavedStyle, type PresetStyles } from '@shared/style-preset';
 import { ProjectSession } from '../../src/main/project/session';
 import { packsGeneration } from '@catalogue/index';
@@ -141,7 +142,11 @@ describe('applying saved styles', () => {
     const again = previewStylePreset(after, styles);
     expect(again.changed).toBe(false);
     expect(again.added).toEqual([]);
-    expect(again.reused.map((r) => r.id).sort()).toEqual(['color.custom-badge', 'color.custom-sea-2']);
+    // Named as the site has them, with the saved name beside one the site calls something else (#5913).
+    expect([...again.reused].sort((x, y) => x.id.localeCompare(y.id))).toEqual([
+      { id: 'color.custom-badge', label: 'Badge' },
+      { id: 'color.custom-sea-2', label: 'Sea 2', savedLabel: 'Sea' }
+    ]);
     expect(apply(after, styles).state.tokens).toEqual(after.tokens);
   });
 
@@ -404,7 +409,7 @@ describe('applying saved styles', () => {
     expect(after.tokens.darkOverrides?.['color.custom-sea-2']).toBe('#4fd1e4');
     // The same dark colour too is the same style.
     const same = run(b, { type: 'token.set', tokenId: 'color.custom-sea', value: '#4fd1e4', scheme: 'dark' });
-    expect(previewStylePreset(same, captureStylePreset(a)).reused.map((r) => r.id)).toEqual(['color.custom-sea']);
+    expect(previewStylePreset(same, captureStylePreset(a)).reused).toEqual([{ id: 'color.custom-sea', label: 'Sea' }]);
   });
 
   it('points a variable read with a fallback, or as VAR(), at a moved style', () => {
@@ -677,6 +682,19 @@ describe('applying saved styles', () => {
     expect(apply(dark, lightMisfit).state.tokens.darkOverrides?.['color.custom-badge']).toBe('#654321');
   });
 
+  it('names a style found under its own ID as the site calls it now, with the saved name beside it (#5913)', () => {
+    const styles = captureStylePreset(run(fresh(), { type: 'token.create', group: 'color', label: 'Action', value: '#cb3454' }));
+    const once = apply(fresh(), styles).state;
+    const renamed = run(once, { type: 'token.rename', tokenId: 'color.custom-action', label: 'Brand pink' });
+    const plan = previewStylePreset(renamed, styles);
+    expect(plan.changed).toBe(false);
+    expect(plan.reused).toEqual([{ id: 'color.custom-action', label: 'Brand pink', savedLabel: 'Action' }]);
+    expect(reusedNote(plan.reused, 'the saved style')).toBe('Already here: “Brand pink” (“Action” in the saved style).');
+    // Only the case or the spaces differing is the same name.
+    const recased = run(once, { type: 'token.rename', tokenId: 'color.custom-action', label: 'action' });
+    expect(previewStylePreset(recased, styles).reused).toEqual([{ id: 'color.custom-action', label: 'action' }]);
+  });
+
   it('reuses, on a second apply, a moved text style that reads its own metrics', () => {
     const caption = (size: string) =>
       run(fresh(), {
@@ -690,7 +708,7 @@ describe('applying saved styles', () => {
     const second = custom(once, 'text.custom-caption-2')?.value as Record<string, unknown>;
     expect(second.lineHeight).toBe('var(--so-text-custom-caption-2-size, 1em)');
     const plan = previewStylePreset(once, styles);
-    expect(plan.reused.map((r) => r.id)).toEqual(['text.custom-caption-2']);
+    expect(plan.reused).toEqual([{ id: 'text.custom-caption-2', label: 'Caption 2', savedLabel: 'Caption' }]);
     expect(plan.changed).toBe(false);
   });
 

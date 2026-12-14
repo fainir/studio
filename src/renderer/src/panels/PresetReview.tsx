@@ -9,6 +9,7 @@ import type { PresetChange, PresetPlan, PresetSetting } from '@engine/style-pres
 import { FONT_DISPLAY_CHOICES } from '@shared/fonts';
 import { ELEMENT_DEFAULT_LABELS } from '@shared/element-defaults';
 import { describe as describeMotion } from './SiteMotion';
+import { reusedNote } from './preset-reused';
 import './PersonalStyles.css';
 
 const PALETTES: Record<string, string> = {
@@ -101,10 +102,13 @@ export function PlanReview({
   plan,
   testId,
   pathOf,
+  source,
   children
 }: {
   plan: PresetPlan;
   testId: string;
+  /** What the styles come from, as the review names it beside a style the site calls something else: "the file". */
+  source: string;
   /** Where a style came from, said beside it when it is left out: a tokens file's path for it. */
   pathOf?: (id: string) => string | undefined;
   children?: ReactNode;
@@ -166,7 +170,7 @@ export function PlanReview({
           </ul>
         </section>
       )}
-      {plan.reused.length > 0 && <p className="ps-note">Already here: {plan.reused.map((r) => `“${r.label}”`).join(', ')}.</p>}
+      {plan.reused.length > 0 && <p className="ps-note">{reusedNote(plan.reused, source)}</p>}
       {plan.skipped.length > 0 && (
         <section aria-labelledby={`${uid}-skipped`}>
           <h3 id={`${uid}-skipped`}>Left out</h3>

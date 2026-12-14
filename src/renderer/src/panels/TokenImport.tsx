@@ -173,7 +173,7 @@ function TokenImportDialog({
         {parsed?.dark && <DarkReport dark={parsed.dark} name={file.dark?.name ?? ''} />}
         {parsed && !coming && <p className="ps-note">None of its tokens is one Site styles can take.</p>}
         {parsed && coming > 0 && plan && (
-          <PlanReview plan={plan} testId="token-import-review" pathOf={(id) => paths.get(id)}>
+          <PlanReview plan={plan} testId="token-import-review" source="the file" pathOf={(id) => paths.get(id)}>
             <p className="ps-hint">
               {figma
                 ? 'Variables named like this theme’s styles (such as color/brand or spacing/md) set them; the rest are added as your own styles.'
