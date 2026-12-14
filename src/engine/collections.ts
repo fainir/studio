@@ -667,9 +667,14 @@ const isKeptAlias = (r: SiteRedirect | undefined): r is KeptAlias =>
  * (#4333), which an author's archive page may hide only until author pages are off: in each such loop the first of
  * the collections' old addresses in it that a test of `prefer`, tried in order, picks out is dropped (else the first
  * of them), so the loop ends where that one was. Any other loop is left as it is. `eligible` names the old addresses
- * whose loops are broken instead: a term's archive's (#5734).
+ * whose loops are broken instead: those of a grouping's folder as it goes (#5734).
  */
-function breakAliasLoops(state: ProjectState, list: SiteRedirect[], prefer: ReadonlyArray<(r: KeptAlias) => boolean>): SiteRedirect[] {
+function breakAliasLoops(
+  state: ProjectState,
+  list: SiteRedirect[],
+  prefer: ReadonlyArray<(r: KeptAlias) => boolean>,
+  eligible?: (r: KeptAlias) => boolean
+): SiteRedirect[] {
   const inAuthorFolder = (r: KeptAlias) => {
     const prefix = Object.hasOwn(state.collections, r.archiveOf) ? state.collections[r.archiveOf].settings.route : undefined;
     return (
@@ -702,7 +707,7 @@ function breakAliasLoops(state: ProjectState, list: SiteRedirect[], prefer: Read
       .slice(on.get(at))
       .map((key) => ours.get(key))
       .filter((r): r is KeptAlias => r !== undefined);
-    if (!members.some(inAuthorFolder)) continue;
+    if (!members.some(eligible ?? inAuthorFolder)) continue;
     const gone = prefer.reduce<KeptAlias | undefined>((found, test) => found ?? members.find(test), undefined) ?? members[0];
     if (gone) drop.add(gone);
   }
@@ -817,6 +822,14 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
   // it had once they are back.
   const off = !hasArchivePages(settings) || !hasTermArchives(settings);
   const waiting = off || (!ownPages.size && !!termArchiveAwaiter(state)(collectionId, archiveRoute(prefix, term, 1).toLowerCase()));
+  // Never to anything else at a new address meanwhile (a page or redirect made there while the archive pages are off).
+  // An old address the collection keeps there is no way on: none leading there goes through it (see resolveRedirects).
+  const elsewhere = (to: string, index: ReturnType<typeof routeIndex>) => {
+    if (ownPages.has(to.toLowerCase())) return false;
+    const there = index(to, { collectionId });
+    return !!there && !(there.kind === 'redirect' && 'archiveOf' in there && there.archiveOf === collectionId);
+  };
+  const before = routeIndex(state);
   let list = keptAddresses(state).flatMap((r): SiteRedirect[] => {
     if (!ours(r)) return [r];
     const target = splitRedirectTarget(r.to);
@@ -824,6 +837,7 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
     if (!at || at.id !== was) return [r];
     const to = archiveRoute(prefix, term, at.page);
     if (to.toLowerCase() === r.from.toLowerCase()) return [];
+    if (elsewhere(to, before)) return [r];
     return [{ ...r, to: to + target.query + target.hash }];
   });
   const holder = routeIndex({ ...state, site: { ...state.site, redirects: list } });
@@ -832,11 +846,7 @@ export function keepTermArchiveAddresses(state: ProjectState, collectionId: stri
     if (pages.has(route)) continue;
     const to = archiveRoute(prefix, term, at.page);
     if (to.toLowerCase() === route || !(ownPages.has(to.toLowerCase()) || waiting)) continue;
-    // Never to anything else at the new address meanwhile (a page made there while the archive pages are off). An old
-    // address the collection keeps there is no way on: none leading there goes through it (see resolveRedirects).
-    const there = ownPages.has(to.toLowerCase()) ? undefined : holder(to, { collectionId });
-    if (there && !(there.kind === 'redirect' && 'archiveOf' in there && there.archiveOf === collectionId)) continue;
-    if (holder(route, { collectionId })) continue;
+    if (elsewhere(to, holder) || holder(route, { collectionId })) continue;
     list.push({ from: route, to, archiveOf: collectionId });
   }
   // Old addresses that lead round into each other (two terms that swapped IDs) all stay, each for the visitors it was
@@ -1545,26 +1555,21 @@ export function collectionUpdate(
       if (added.length) releaseArchiveAddresses(state, c.settings.id, c.settings.route, archiveFolders({ taxonomies }), added);
       refuseFolderClash(state, c.settings.route, c.settings.id, added, 'Choose another ID for the grouping, or move that first.', false);
     }
-    // A grouping it no longer has takes its terms' archives with it: an old address kept from one of its terms' to
-    // another's (a rename's, #5734) leads nowhere now, and two that swapped would lead round into each other.
+    // A grouping it no longer has takes its terms' archives with it, and with them what kept the old addresses there
+    // from leading through each other (see resolveRedirects): two kept leading round into each other through its
+    // folder (two terms that swapped IDs) would loop, so one leading into it gives way. Any other stays as it was.
     if (op.taxonomies !== undefined) {
       const left = new Set(archiveFolders({ taxonomies }));
       const removed = archiveFolders(c.settings).filter((f) => !left.has(f));
       const prefixes = [was.route, c.settings.route].filter((p): p is string => typeof p === 'string');
       const inside = (route: string) =>
-        prefixes.find((p) => removed.some((f) => route.toLowerCase().startsWith(`${p}${f}/`.toLowerCase())));
-      const kept = keptAddresses(state);
-      const list = kept.filter(
-        (r) =>
-          !(
-            r?.archiveOf === c.settings.id &&
-            typeof r.from === 'string' &&
-            typeof r.to === 'string' &&
-            inside(r.from) !== undefined &&
-            inside(r.from) === inside(splitRedirectTarget(r.to).path)
-          )
-      );
-      if (removed.length && list.length !== kept.length) setKeptAddresses(state, list);
+        prefixes.some((p) => removed.some((f) => route.toLowerCase().startsWith(`${p}${f}/`.toLowerCase())));
+      const into = (r: KeptAlias) => inside(splitRedirectTarget(r.to).path);
+      if (removed.length) {
+        const kept = keptAddresses(state);
+        const list = breakAliasLoops(state, kept, [into], (r) => r.archiveOf === c.settings.id && (into(r) || inside(r.from)));
+        if (list !== kept) setKeptAddresses(state, list);
+      }
     }
     // Read against the groupings it will have: a default's text may link to a term this very change adds (#2278).
     const had = c.settings.taxonomies;

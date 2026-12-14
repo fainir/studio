@@ -414,8 +414,8 @@ describe("a renamed term's archive", () => {
         tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } }
       }
     } as EditOperation);
-    // Their archives went with the grouping, and so did the old addresses kept from one to the other.
-    expect((removed.site.redirects ?? []).filter((r) => r.from.startsWith('/journal/topics/'))).toEqual([]);
+    // Their archives went with the grouping, and one of the two old addresses leading round into each other with them.
+    expect((removed.site.redirects ?? []).filter((r) => r.from.startsWith('/journal/topics/'))).toHaveLength(1);
     expect(resolveRedirects(removed, 'website').problems.filter((p) => p.kind === 'loop' || p.kind === 'self')).toEqual([]);
     expect(validateState(removed).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
     // Nor once the collection moves after.
@@ -477,6 +477,61 @@ describe("a renamed term's archive", () => {
       { type: 'collection.update', collectionId: 'posts', route: '/notes/' } as EditOperation
     );
     expect(sent(moved)['/journal/tag/retired/']).toBe('/notes/tag/books/');
+  });
+
+  it('keeps any other old address kept in a removed grouping’s folder, and breaks a loop across two as each goes', () => {
+    const groupings = (more: Record<string, unknown>) =>
+      ({
+        type: 'collection.update',
+        collectionId: 'posts',
+        taxonomies: {
+          categories: { label: 'Categories', terms: { news: { label: 'News' } } },
+          tags: { label: 'Tags', terms: { reading: { label: 'Reading' }, plans: { label: 'Plans' } } },
+          ...more
+        }
+      }) as EditOperation;
+    const topics = { topics: { label: 'Topics', terms: { craft: { label: 'Craft' } } } };
+    const subjects = { subjects: { label: 'Subjects', terms: { making: { label: 'Making' } } } };
+    const s = run(journal(), groupings({ ...topics, ...subjects }), {
+      type: 'entry.update',
+      collectionId: 'posts',
+      entryId: 'en_one',
+      terms: { topics: ['craft'], subjects: ['making'] }
+    } as EditOperation);
+    // One leading from a parent folder there to Craft's archive, as an import of old addresses adds: no loop, so it stays.
+    const imported = structuredClone(s);
+    imported.site.redirects = [{ from: '/journal/topics/parent/craft/', to: '/journal/topics/craft/', archiveOf: 'posts' }];
+    expect(run(imported, groupings(subjects)).site.redirects).toEqual(imported.site.redirects);
+    // Two kept by hand across the groupings, leading round into each other once each term is called Old.
+    const crossed = run(
+      s,
+      { type: 'redirect.add', from: '/journal/topics/old/', to: '/journal/subjects/making/' } as EditOperation,
+      { type: 'redirect.add', from: '/journal/subjects/old/', to: '/journal/topics/craft/' } as EditOperation,
+      renameTerm('topics', 'craft', 'Old'),
+      renameTerm('subjects', 'making', 'Old')
+    );
+    const gone = run(crossed, groupings(subjects), groupings({}));
+    expect(validateState(gone).filter((d) => d.code === 'REDIRECT_LOOP')).toEqual([]);
+    expect(resolveRedirects(gone, 'website').problems.filter((p) => p.kind === 'loop')).toEqual([]);
+  });
+
+  it('never sends an old address kept for a renamed term on to anything else at its new address', () => {
+    const art = run(
+      journal(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Art' } as EditOperation,
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_one', terms: { tags: ['art'] } } as EditOperation
+    );
+    const imported = structuredClone(art);
+    imported.site.redirects = [{ from: '/legacy-tags/art/', to: '/journal/tag/art/', archiveOf: 'posts' }];
+    const s = run(
+      exported(imported),
+      { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as EditOperation,
+      { type: 'page.create', pageId: 'pg_art', title: 'Art', route: '/journal/tag/art/' } as EditOperation,
+      { type: 'redirect.add', from: '/journal/tag/sketch/', to: 'https://unrelated.example/' } as EditOperation
+    );
+    const renamed = run(exported(s), renameTerm('tags', 'art', 'Sketch'));
+    expect(renamed.site.redirects!.find((r) => r.from === '/legacy-tags/art/')?.to).toBe('/journal/tag/art/');
+    expect(sent(renamed)['/legacy-tags/art/']).toBe('/journal/tag/art/');
   });
 
   it('keeps the addresses when renamed while the term archives are off, working once they are on', () => {
