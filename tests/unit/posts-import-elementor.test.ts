@@ -489,6 +489,23 @@ describe('reading Elementor layouts', () => {
       'A',
       '<p>&nbsp;</p>'
     ]);
+    // A card after the tabs never joins the last panel's cards, under its label.
+    const box = (title_text: string) => widget('icon-box', { title_text });
+    const outside = [
+      container({}, { ...widget('nested-tabs', { tabs: [{ tab_title: 'One' }] }), elements: [container({}, box('In'))] }, box('Out'))
+    ];
+    expect((elementorParts('builder', JSON.stringify(outside)) as Array<{ widgets: SoWidget[] }>)[0].widgets).toHaveLength(3);
+    // Nor do cards after tabs inside a panel join the cards of the inner panel.
+    const tabs = (...elements: unknown[]) => ({ ...widget('nested-tabs', { tabs: [{ tab_title: 'T' }] }), elements });
+    const within = [container({}, tabs(container({}, tabs(container({}, box('In'))), box('After'))))];
+    expect((elementorParts('builder', JSON.stringify(within)) as Array<{ widgets: SoWidget[] }>)[0].widgets).toHaveLength(4);
+    // What a linked container in a panel claimed stays its own: the one around the tabs never links it too.
+    const to = (name: string) => ({ html_tag: 'a', link: { url: `https://${name}.example/` } });
+    const inner = container(to('inner'), widget('heading', { title: 'A' }), widget('heading', { title: 'B' }));
+    const around = [container(to('outer'), { ...widget('nested-tabs', { tabs: [{ tab_title: 'One' }] }), elements: [inner] })];
+    const linked = JSON.stringify((elementorParts('builder', JSON.stringify(around)) as Array<{ widgets: SoWidget[] }>)[0].widgets);
+    expect(linked).toContain('https://inner.example/');
+    expect(linked).not.toContain('https://outer.example/');
     // A blank label is said beside a mismatch too.
     expect(nested('nested-tabs', { tabs: [{ tab_title: '' }] }, panel('A'), panel('B')).notes).toContain(
       'A tab had no label: it is headed with its number.'

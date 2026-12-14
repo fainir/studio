@@ -523,8 +523,8 @@ export function panelsMetaLayout(serialized: string): SoWidget[] | 'damaged' | n
 const LAYOUT_BLOCK = '<!-- wp:siteorigin-panels/layout-block';
 const LAYOUT_BLOCK_END = '<!-- /wp:siteorigin-panels/layout-block -->';
 
-/** A widget, and whether it is in a panel of a nested Elementor widget, under that panel's label (#6168). */
-export type PanelWidget = SoWidget & { panel?: true };
+/** A widget, and which panel of a nested Elementor widget it is in (the innermost), under that panel's label (#6168). */
+export type PanelWidget = SoWidget & { panel?: number };
 
 /** A piece of a post's text: its own HTML, or a Page Builder layout found in it, in the order the text has them. */
 /**

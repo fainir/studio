@@ -513,6 +513,7 @@ function merged(widgets: PanelWidget[]): PanelWidget[] {
     if (
       last?.kind === 'features' &&
       w.kind === 'features' &&
+      last.panel === w.panel &&
       !!last.pictures === !!w.pictures &&
       [...last.items, ...w.items].every((f) => f.title) &&
       last.items.length + w.items.length <= MAX_ITEMS
@@ -521,6 +522,7 @@ function merged(widgets: PanelWidget[]): PanelWidget[] {
     else if (
       last?.kind === 'testimonials' &&
       w.kind === 'testimonials' &&
+      last.panel === w.panel &&
       [...last.items, ...w.items].every((t) => wordsOf(t.html)) &&
       last.items.length + w.items.length <= MAX_ITEMS
     )
@@ -578,6 +580,7 @@ export function elementorParts(
     if (!keepCardLink(card, own, hero, asPage)) unkeptLinks.push(card.href);
   };
   const notes = new Set<string>();
+  let panelsRead = 0;
   /**
    * The widgets of `items`, in the order the page shows them: each element's own, then those inside it. `masked`: the
    * screen sizes an element they are in hides them on.
@@ -617,7 +620,12 @@ export function elementorParts(
               // A type of its own: never a hero's heading, nor one that heads the widget under it.
               into.push({ type: 'nested-label', widgets: [{ kind: 'text', title: labels[i], html: '', autop: false }], parent: el, at: i });
             } else bare.push(labels[i]);
-            for (const r of panel) into.push({ ...r, widgets: r.widgets.map((w) => ({ ...w, panel: true })) });
+            // Marked where it is: a linked container knows what it has claimed by the read itself (#6167).
+            const id = ++panelsRead;
+            for (const r of panel) {
+              for (const w of r.widgets) w.panel ??= id;
+              into.push(r);
+            }
             if (cut) return;
           }
           const left = bare.concat(extra);
