@@ -1,5 +1,6 @@
 import type { PageDoc, ProjectState, Collection, EntryDoc, SiteRedirect } from '@shared/types';
-import { resolveRedirects } from '@shared/redirects';
+import { redirectRecords, resolveRedirects, type OverruledRedirect } from '@shared/redirects';
+import { archivePages } from '@shared/archives';
 import { isDraftEntry } from '@shared/collections';
 import { liveShell } from './tree';
 import { creditedAuthorIds, projectAuthors } from '@shared/authors';
@@ -70,6 +71,34 @@ export function publishedState(state: ProjectState): ProjectState {
   const { published: _published, ...rest } = state;
   void _published;
   return { ...rest, site, collections, pages: Object.fromEntries(Object.entries(state.pages).filter(([id]) => !drafts.has(id))) };
+}
+
+/**
+ * The site's redirects as the website it exports has them (#6014): resolveRedirects for the website, with each one a
+ * collection's archive page takes the address of only once drafts are left out (one leading to a draft page, which
+ * publishedState drops) among the `overruled`, as the generator, working them out again, has it.
+ */
+export function websiteRedirects(state: ProjectState): ReturnType<typeof resolveRedirects> {
+  const first = resolveRedirects(state, 'website');
+  const published = publishedState(state);
+  if (published === state || (!first.live.length && !first.problems.length)) return first;
+  const archives = new Map(archivePages(published).map((a) => [a.route.toLowerCase(), a]));
+  const taken = new Set([...first.live, ...first.problems].map((r) => r.from.toLowerCase()).filter((from) => archives.has(from)));
+  if (!taken.size) return first;
+  const stays = (r: { from: string }) => !taken.has(r.from.toLowerCase());
+  const known = new Set(first.overruled.map((o) => o.rule));
+  return {
+    live: first.live.filter(stays),
+    problems: first.problems.filter(stays),
+    overruled: [
+      ...first.overruled,
+      ...redirectRecords(state).flatMap((rule): OverruledRedirect[] =>
+        stays(rule) || known.has(rule)
+          ? []
+          : [{ from: rule.from, rule, by: { kind: 'archive', archive: archives.get(rule.from.toLowerCase())! } }]
+      )
+    ]
+  };
 }
 
 /**

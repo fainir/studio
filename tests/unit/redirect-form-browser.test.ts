@@ -265,6 +265,38 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
     await expect.poll(() => text('/category/internal/')).not.toMatch(/not exported until/);
   });
 
+  it('says with the tester that an archive has an old address now, not its redirect (#6014)', async () => {
+    const ops: EditOperation[] = [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'City' },
+      {
+        type: 'entry.create',
+        collectionId: 'posts',
+        entryId: 'en_directions',
+        title: 'Directions',
+        publishedAt: '2026-04-02',
+        draft: false,
+        terms: { tags: ['city'] }
+      }
+    ];
+    const state = structuredClone(ops.reduce((s, op) => applyOperations(s, [op]).state, before));
+    // As renaming the tag that had it leaves it.
+    state.site.redirects = [{ from: '/blog/tag/city/', to: '/about/', archiveOf: 'posts', grouping: 'tags' }];
+    await page.evaluate((s) => {
+      const w = globalThis as unknown as { after: unknown; take: () => void };
+      w.after = s;
+      w.take();
+    }, state);
+    const row = page.locator('[data-from="/blog/tag/city/"] .so-redirect-main');
+    await row.waitFor();
+    expect(await row.innerText()).toMatch(/Not in use: visitors see the “City” archive of Posts at this address/);
+    await page.getByRole('button', { name: 'Test an address' }).click();
+    await page.getByRole('textbox', { name: 'Address', exact: true }).fill('/blog/tag/city/');
+    expect(await page.locator('.so-trace-end').innerText()).toMatch(
+      /visitors see it, with no redirect\. The redirect saved for this address, to \/about\/, isn’t used: what is here takes precedence\./
+    );
+  });
+
   it('adds a temporary redirect to an address with a query, and refuses a query on its own (#2238)', async () => {
     await page.getByRole('button', { name: 'Add redirect' }).click();
     await page.getByRole('textbox', { name: 'Old address' }).fill('/annual-gpu-plans/');

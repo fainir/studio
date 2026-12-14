@@ -56,6 +56,9 @@ async function openTarget(target: NonNullable<ChangedPartTarget>, onOpen: () => 
     case 'site':
       openSiteSettings();
       return;
+    case 'redirect':
+      openSiteSettings(null, { section: 'site-redirects', control: `[data-from="${CSS.escape(target.from)}"] .so-redirect-edit` });
+      return;
     case 'styles':
       openSiteStyles();
       return;

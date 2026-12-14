@@ -1,7 +1,8 @@
 import { entryAuthorIds, entryByline } from '@shared/authors';
 import { createHash } from 'node:crypto';
-import { publishedState } from '@engine/published-state';
-import { eachStateClock } from '@shared/collections';
+import { publishedState, websiteRedirects } from '@engine/published-state';
+import { eachStateDay } from '@shared/generation-day';
+import { holderName } from '@shared/redirects';
 import type { UnexportedChanges, WebsiteChanges } from '@shared/api';
 import type { AssetRecord, CollectionDoc, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EndpointDigest } from './project/endpoints';
@@ -86,8 +87,8 @@ const assetPart = ({
 /** A collection's settings as their part: without who new posts are credited to (#4327), which no page shows. */
 const settingsPart = ({ defaultAuthorId: _defaultAuthorId, ...own }: CollectionDoc) => (void _defaultAuthorId, own);
 
-/** Kept for each state while its scheduled entries stay as they are on the website (#5504): one whose time comes is in it. */
-const prints = eachStateClock<WebsitePrint>();
+/** Kept for each state on one day, while its scheduled entries stay as they are on the website (#5504): one whose time comes is in it. */
+const prints = eachStateDay<WebsitePrint>();
 
 /** The print of the website `state` would build now (see WebsitePrint). */
 export function websitePrint(state: ProjectState): WebsitePrint {
@@ -137,8 +138,30 @@ function printOf(state: ProjectState): WebsitePrint {
     if (!asset || typeof asset !== 'object') continue;
     print[`asset:${id}`] = { h: digestOf(asset, assetPart), n: asset.name, ...(asset.kind === 'font' ? { f: true as const } : {}) };
   }
+  for (const { from, by } of websiteRedirects(state).overruled) {
+    // Only what visitors get in place of the redirect: a file says so in Project health, and a draft gives them nothing.
+    if (by.kind === 'file' || (by.kind === 'entry' && by.draft)) continue;
+    const what =
+      by.kind === 'page'
+        ? by.page.id
+        : by.kind === 'entry'
+          ? by.entry.entry.id
+          : [by.archive.collectionId, by.archive.term ?? null, by.archive.authorId ?? null, by.archive.page];
+    print[`${TAKEN}${from}`] = { h: digest(JSON.stringify([by.kind, what])), n: holderName(state, by) };
+  }
   return print;
 }
+
+/**
+ * An old address something on the website has in place of its redirect (#6014), named by what has it: kept in a print
+ * so the first publish after an address is taken over can say so. It follows from the other parts, so it is never a
+ * change by itself (websiteParts).
+ */
+const TAKEN = 'taken:';
+
+/** A print without what only follows from the rest of it: what tells whether two websites are the same. */
+export const websiteParts = (print: WebsitePrint): WebsitePrint =>
+  Object.fromEntries(Object.entries(print).filter(([key]) => !key.startsWith(TAKEN)));
 
 const ENDPOINT = 'endpoint:';
 
@@ -168,6 +191,7 @@ export function changedParts(then: WebsitePrint, now: WebsitePrint): string[] {
   const changed: string[] = [];
   const asset = (a: PrintedPart | undefined, b: PrintedPart | undefined) => (a && b ? a.h !== b.h : !!(a?.f || b?.f));
   for (const key of new Set([...Object.keys(then), ...Object.keys(now)])) {
+    if (key.startsWith(TAKEN)) continue;
     const a = Object.hasOwn(then, key) ? then[key] : undefined;
     const b = Object.hasOwn(now, key) ? now[key] : undefined;
     if (key.startsWith('asset:') ? asset(a, b) : a?.h !== b?.h) changed.push(key);
@@ -206,6 +230,9 @@ export function unexportedChanges(then: WebsitePrint, now: WebsitePrint): Websit
     else if (key === 'header' || key === 'footer' || key === 'site' || key === 'styles') shared.push({ kind: key });
   }
   if (media) shared.push({ kind: 'media' });
+  for (const [key, part] of Object.entries(now))
+    if (key.startsWith(TAKEN) && (!Object.hasOwn(then, key) || then[key].h !== part.h))
+      shared.push({ kind: 'address', route: key.slice(TAKEN.length), name: part.n ?? '' });
   if (endpoints.size) {
     const had = routes(then);
     const has = routes(now);

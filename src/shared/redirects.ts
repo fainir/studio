@@ -17,7 +17,8 @@
  * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
  * the whole way temporary.
  */
-import { archivePages, authorArchiveAwaiter, isTermArchiveAddress, termArchiveAwaiter } from './archives';
+import { archivePages, authorArchiveAwaiter, archiveTerms, isTermArchiveAddress, termArchiveAwaiter, type ArchivePage } from './archives';
+import { projectAuthors } from './authors';
 import { archiveFolders, isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
 import { fileAddressProblem, isFileAddress, readablePath, validateRoute, validateSegment } from './routes';
 import { RSS_HREF, siteFeedGap } from './rss-files';
@@ -70,6 +71,35 @@ export type RedirectProblem =
   | { kind: 'pending'; from: string; to: string }
   | { kind: 'invalid'; from: string }
   | { kind: 'chain'; from: string; via: string[]; hops: number; to: string; temporary?: true };
+
+/**
+ * A redirect the website leaves out since its old address is in use (#6014), with what has the address: a page, a
+ * collection entry (a draft one keeps its address too, though visitors find nothing there), a collection's archive page
+ * or a file of the library. It stays kept, and sends visitors on again once nothing else has its address.
+ */
+export type OverruledRedirect = { from: string; rule: SiteRedirect; by: AddressHolder };
+export type AddressHolder =
+  | { kind: 'page'; page: PageDoc }
+  | { kind: 'entry'; entry: SiteEntry; draft: boolean }
+  | { kind: 'archive'; archive: ArchivePage }
+  | { kind: 'file'; file: AssetRecord };
+
+/** What has an address, as a sentence names it: “Services”, the “City” archive of Posts, page 2 of the index of Posts. */
+export function holderName(state: ProjectState, by: AddressHolder): string {
+  if (by.kind === 'page') return `“${by.page.title}”`;
+  if (by.kind === 'entry') return `“${by.entry.entry.title}”`;
+  if (by.kind === 'file') return `the file “${by.file.name}”`;
+  const { collectionId, term, authorId, page } = by.archive;
+  const collection = state.collections[collectionId];
+  const of = collection?.settings?.name || collectionId;
+  const label = term
+    ? (archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id)?.label ?? term.id)
+    : authorId !== undefined
+      ? (projectAuthors(state)[authorId]?.name ?? authorId)
+      : undefined;
+  const series = label === undefined ? `the index of ${of}` : `the “${label}” archive of ${of}`;
+  return page > 1 ? `page ${page} of ${series}` : series;
+}
 
 /**
  * A loop of old addresses as it reads from `from`, back round to where it started ("/a/ → /b/ → /a/"): starting at
@@ -304,7 +334,7 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
   const entryAt = new Map(entries.map((e) => [e.route.toLowerCase(), e]));
   // A collection's archive pages, by address: places an address can lead to, worked out only when one might. Archive
   // pages never depend on redirects to other addresses, so working them out here never comes back round.
-  let archives: Map<string, { route: string; title: string }> | undefined;
+  let archives: Map<string, { route: string; title: string; archive: ArchivePage }> | undefined;
   // Only an address under a collection's own can be one of its archive pages: any other never needs them worked out.
   const prefixes = Object.values(state.collections ?? {}).flatMap((c) =>
     typeof c?.settings?.route === 'string' ? [c.settings.route.toLowerCase()] : []
@@ -314,7 +344,7 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     archives ??= new Map(
       archivePages(state).map((p) => [
         p.route.toLowerCase(),
-        { route: p.route, title: state.collections[p.collectionId]?.settings?.name ?? p.route }
+        { route: p.route, title: state.collections[p.collectionId]?.settings?.name ?? p.route, archive: p }
       ])
     );
     return archives.get(key);
@@ -332,30 +362,43 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
     !!(awaitedAuthor ??= authorArchiveAwaiter(state))(collectionId, at);
   // Whether the website has its feed, worked out only when a redirect leads there.
   let feed: boolean | undefined;
-  // The redirects kept, by their old address in lowercase, as case-insensitive file systems compare them.
-  const rules = new Map<string, SiteRedirect>();
-  for (const r of list) {
-    const key = r.from.toLowerCase();
-    if (redirectSourceProblem(r.from) || pageAt.has(key) || entryAt.has(key) || libraryFileAt(state, r.from) || rules.has(key)) continue;
-    // One that leads to a page or an entry that is gone holds nothing, as it always has.
-    if (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) continue;
-    if (r.entryId !== undefined && !entryById.has(r.entryId)) continue;
-    if (r.to !== undefined && archiveAt(key)) continue;
-    rules.set(key, r);
-  }
   /**
    * What the website has at an address (lowercase) besides a redirect: a page, a collection entry or an archive page.
    * A draft at an archive page's address is kept back, and the archive page is what the website has there.
    */
-  const placeAt = (at: string): { to: string; title: string; page?: PageDoc; entry?: SiteEntry } | undefined => {
+  const placeAt = (at: string): { to: string; title: string; page?: PageDoc; entry?: SiteEntry; archive?: ArchivePage } | undefined => {
     const page = pageAt.get(at);
     const entry = entryAt.get(at);
     const archive = (page && !draftPage(page)) || (entry && !isDraftEntry(entry.entry)) ? undefined : archiveAt(at);
     if (page && !(archive && draftPage(page))) return { to: page.route, title: page.title, page };
     if (entry && !(archive && isDraftEntry(entry.entry))) return { to: entry.route, title: entry.entry.title, entry };
-    if (archive) return { to: archive.route, title: archive.title };
+    if (archive) return { to: archive.route, title: archive.title, archive: archive.archive };
     return undefined;
   };
+  /** What has an old address in place of the redirect `r` kept there: a page or entry always, an archive page where `r` leads to an address. */
+  const holderOf = (key: string, r: SiteRedirect): AddressHolder | undefined => {
+    const file = libraryFileAt(state, r.from);
+    if (file) return { kind: 'file', file };
+    if (!pageAt.has(key) && !entryAt.has(key) && (r.to === undefined || !archiveAt(key))) return undefined;
+    const place = placeAt(key)!;
+    if (place.page) return { kind: 'page', page: place.page };
+    if (place.entry) return { kind: 'entry', entry: place.entry, draft: isDraftEntry(place.entry.entry) };
+    return { kind: 'archive', archive: place.archive! };
+  };
+  // The redirects kept, by their old address in lowercase, as case-insensitive file systems compare them.
+  const rules = new Map<string, SiteRedirect>();
+  // Those left out since something else has their address.
+  const overruled: OverruledRedirect[] = [];
+  for (const r of list) {
+    const key = r.from.toLowerCase();
+    if (redirectSourceProblem(r.from) || rules.has(key)) continue;
+    // One that leads to a page or an entry that is gone holds nothing, as it always has.
+    if (r.pageId !== undefined && !Object.hasOwn(state.pages, r.pageId)) continue;
+    if (r.entryId !== undefined && !entryById.has(r.entryId)) continue;
+    const by = holderOf(key, r);
+    if (by) overruled.push({ from: r.from, rule: r, by });
+    else rules.set(key, r);
+  }
   /** Where one redirect leads by itself: somewhere, nowhere, or on to another old address (`next`). */
   const step = (key: string): Outcome | { next: string } => {
     const r = rules.get(key)!;
@@ -397,24 +440,24 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
       ? { ok: false, kind: 'pending', to }
       : { ok: false, kind: 'missing', to };
   };
-  return { rules, step, placeAt, draftAt, draftPage };
+  return { rules, overruled, step, placeAt, draftAt, draftPage };
 }
 
 /**
  * Every old address the website keeps working, followed to where it sends visitors, with what keeps the others from
- * working. One that a page or an entry uses now, that is not a valid route, or that leads to a page or entry that is
- * gone, is left out without a problem (Project health names those already): a page or entry always wins its route,
- * and the first redirect kept at an address wins it. One leading to another address is left out at the address of a
- * collection's archive page, which is what the website has there. Drafts are places like any other here: the website
- * leaves out the redirects that end at one (see publishedState). In the `website` view a draft page wins no route.
+ * working, and those something else has the address of now (`overruled`, #6014). One that is not a valid route, or that
+ * leads to a page or entry that is gone, is left out without a problem (Project health names those already): a page or
+ * entry always wins its route, and the first redirect kept at an address wins it. One leading to another address is
+ * overruled at the address of a collection's archive page, which is what the website has there. Drafts are places like
+ * any other here: the website leaves out the redirects that end at one (see publishedState). In the `website` view a draft page wins no route.
  */
 export function resolveRedirects(
   state: ProjectState,
   view: RedirectView = 'preview'
-): { live: LiveRedirect[]; problems: RedirectProblem[] } {
+): { live: LiveRedirect[]; problems: RedirectProblem[]; overruled: OverruledRedirect[] } {
   const list = redirectRecords(state);
-  if (!list.length) return { live: [], problems: [] };
-  const { rules, step } = redirectGraph(state, view, list);
+  if (!list.length) return { live: [], problems: [], overruled: [] };
+  const { rules, overruled, step } = redirectGraph(state, view, list);
   const outcomes = new Map<string, Outcome>();
   const from = (key: string) => rules.get(key)!.from;
   /** Follows `start` to its end without recursing, so however long a chain is, it is walked once. */
@@ -502,7 +545,7 @@ export function resolveRedirects(
     };
     live.push(o.page ? { ...base, page: o.page } : o.entry ? { ...base, entry: o.entry } : base);
   }
-  return { live, problems };
+  return { live, problems, overruled };
 }
 
 /**

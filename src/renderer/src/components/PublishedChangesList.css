@@ -47,6 +47,13 @@
     font-size: 12px;
     color: var(--text-3);
   }
+  /* An old address says what visitors see there now: a sentence, which wraps under the address. */
+  .published-changes-item[data-key^='address:'] {
+    flex-wrap: wrap;
+  }
+  .published-changes-item[data-key^='address:'] .published-changes-kind {
+    flex: 0 1 auto;
+  }
   .published-changes-item .badge {
     flex: none;
   }

@@ -5,6 +5,7 @@ import { REDIRECT_PATH_MAX, type EditOperation } from '@shared/ops';
 import { isDraftEntry, isScheduledEntry, siteEntries, type SiteEntry } from '@shared/collections';
 import { scheduledMoment } from '../lib/posts';
 import {
+  holderName,
   loopText,
   redirectRecords,
   redirectTargetKey,
@@ -13,10 +14,11 @@ import {
   splitRedirectTarget,
   AT_OLD_ADDRESS,
   type LiveRedirect,
+  type OverruledRedirect,
   type RedirectProblem
 } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
-import { isDraftPage } from '@engine/published-state';
+import { isDraftPage, websiteRedirects } from '@engine/published-state';
 import { runsOnNode } from '@shared/deploy-target';
 import { ArrowRight, CircleAlert, Search, TriangleAlert, X } from 'lucide-react';
 import { Field, Segmented, useLockedFields } from '../components/ui';
@@ -133,6 +135,17 @@ function Marked({ text, words }: { text: string; words: string }): ReactNode {
     from = at + words.length;
   }
   return parts.length ? [...parts, text.slice(from)] : text;
+}
+
+/** Why a redirect is not in use: what has its address now, and when the redirect works again. A file's is Project health's to say. */
+function overruledText(state: ProjectState, { by }: OverruledRedirect): string | null {
+  if (by.kind === 'file') return null;
+  const holder = holderName(state, by);
+  if (by.kind === 'entry' && by.draft)
+    return isScheduledEntry(by.entry.entry)
+      ? `Not in use: ${holder}, scheduled for ${scheduledMoment(by.entry.entry.publishAt, state.site.language)}, has this address, so visitors see the not-found page until then`
+      : `Not in use: the draft ${holder} has this address, so visitors see the not-found page`;
+  return `Not in use: visitors see ${holder} at this address, which takes precedence. The redirect works again if nothing else is here.`;
 }
 
 const listed = (items: string[]) =>
@@ -293,7 +306,7 @@ export function RedirectsFields({
   const list = redirectRecords(state);
   // Worked out once per project state and day (#4227: a term's archive may wait on another), never per keystroke in the
   // form, as the website has them: one kept at a draft's address still sends visitors on.
-  const resolved = resolvedOn(state, () => resolveRedirects(state, 'website'));
+  const resolved = resolvedOn(state, () => websiteRedirects(state));
   const live = useMemo(() => new Map(resolved.live.map((r) => [r.from, r])), [resolved]);
   const resolvedProblems = useMemo(() => new Map(resolved.problems.map((p) => [`${p.kind}:${p.from}`, p])), [resolved]);
   // The old addresses waiting for a term's archive to have a published post, with that archive's address (#2784).
@@ -301,6 +314,8 @@ export function RedirectsFields({
     () => new Map(resolved.problems.flatMap((p) => (p.kind === 'pending' ? [[p.from, p.to] as const] : []))),
     [resolved]
   );
+  // The old addresses something else has now, with what has each (#6014): the website leaves their redirects out.
+  const overruled = useMemo(() => new Map(resolved.overruled.map((o) => [o.from.toLowerCase(), o])), [resolved]);
   // The drafts by address: one at an old address takes it over once it is published (#1363).
   const draftAt = useMemo(
     () => new Map(Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [[p.route.toLowerCase(), p] as const] : []))),
@@ -956,6 +971,8 @@ export function RedirectsFields({
     const where = destination(state, entryById, r, live.get(r.from));
     const throughTemporary = !r.temporary && live.get(r.from)?.temporary;
     const heir = draftAt.get(r.from.toLowerCase());
+    const taken = overruled.get(r.from.toLowerCase());
+    const takenText = taken && !goneOf(r) ? overruledText(state, taken) : null;
     const found = findings(r.from);
     const severity = severityOf(r);
     const isEditing = draft?.from === r.from;
@@ -1001,7 +1018,7 @@ export function RedirectsFields({
             </code>
             <span className="so-redirect-to">
               <ArrowRight className="so-redirect-arrow" aria-hidden="true" />
-              <span className="sr-only">sends visitors to</span>
+              <span className="sr-only">{taken ? 'would send visitors to' : 'sends visitors to'}</span>
               <span className={`so-redirect-dest${where.title === undefined && !where.gone ? ' is-path' : ''}`}>
                 {where.gone ? (
                   <span className="so-redirect-gone">{where.gone}</span>
@@ -1034,6 +1051,7 @@ export function RedirectsFields({
             </span>
           </div>
           {/* Whether it ships leads: an author scanning for what is held back never reads past who added it. */}
+          {takenText && <div className="so-redirect-meta so-redirect-held">{takenText}</div>}
           {(where.draft || waiting.has(r.from)) && (
             <div className="so-redirect-meta so-redirect-held">
               {where.scheduled
@@ -1052,6 +1070,7 @@ export function RedirectsFields({
             {r.temporary || throughTemporary ? ' ' : ''}
             {r.temporary || throughTemporary ? <span className="badge">Temporary (302)</span> : 'permanent (301)'}
             {throughTemporary ? ' through a temporary one' : ''}
+            {taken ? ' when in use' : ''}
           </div>
           {heir && <div className="so-redirect-meta">Draft “{heir.title}” takes it over once published</div>}
         </div>
@@ -1251,6 +1270,10 @@ export function RedirectsFields({
       {testing && (
         <RedirectAddressTest
           state={state}
+          unused={(address) => {
+            const o = overruled.get(address.toLowerCase());
+            return o && destination(state, entryById, o.rule, undefined).path;
+          }}
           onEdit={
             locked
               ? undefined

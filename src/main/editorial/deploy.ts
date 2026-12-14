@@ -16,7 +16,7 @@
  */
 import { canonicalJson, digest64 } from '@shared/editorial/bytes';
 import type { PublishedAttest } from './keys';
-import type { WebsitePrint } from '../later-edits';
+import { websiteParts, type WebsitePrint } from '../later-edits';
 import type { PublishRecord } from '../publish-status';
 
 /** The target a publish went to: provider, account, kind and site, and the way it was published. */
@@ -41,14 +41,15 @@ export interface EditorialDeployGuard {
 }
 
 /** Whether two prints are of the very same website: the same parts, each with the same content. */
-export function samePrint(a: WebsitePrint, b: WebsitePrint): boolean {
+export function samePrint(one: WebsitePrint, other: WebsitePrint): boolean {
+  const [a, b] = [websiteParts(one), websiteParts(other)];
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
   return keys.every((k) => Object.hasOwn(b, k) && a[k].h === b[k].h);
 }
 
 /** A print's digest, as PublishedAttest keeps it: the same for the same website, part for part. */
-export const printDigest = (print: WebsitePrint): Promise<string> => digest64(new TextEncoder().encode(canonicalJson(print)));
+export const printDigest = (print: WebsitePrint): Promise<string> => digest64(new TextEncoder().encode(canonicalJson(websiteParts(print))));
 
 /** The deployment an unattended deploy may replace, and what it was made from. */
 export interface DeployBaseline {

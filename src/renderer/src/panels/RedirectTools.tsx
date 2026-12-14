@@ -381,10 +381,13 @@ function sectionText(t: CheckedTrace): ReactNode {
  */
 export function RedirectAddressTest({
   state,
+  unused,
   onClose,
   onEdit
 }: {
   state: ProjectState;
+  /** Where the redirect kept at an address would lead, when the website leaves it out since something else is there (#6014). */
+  unused?: (address: string) => string | undefined;
   onClose: () => void;
   /** Open a redirect's form, by its old address: the one naming a section its page does not have. */
   onEdit?: (from: string) => void;
@@ -396,6 +399,13 @@ export function RedirectAddressTest({
   const clock = useScheduleTick();
   const tracer = useMemo(() => createRedirectTracer(state), [state, clock]);
   const trace = useMemo(() => tracer(address), [tracer, address]);
+  const saved = trace && !trace.hops.length ? unused?.(trace.path) : undefined;
+  const savedText = saved !== undefined && (
+    <>
+      {' '}
+      The redirect saved for this address, to <code>{saved}</code>, isn’t used: what is here takes precedence.
+    </>
+  );
   return (
     <section className="so-trace" aria-labelledby={`${uid}-title`}>
       <div className="so-trace-head">
@@ -428,6 +438,7 @@ export function RedirectAddressTest({
         {trace ? (
           <>
             {endText(trace, state.site.language)}
+            {savedText}
             {sectionText(trace)}
           </>
         ) : (
@@ -461,6 +472,7 @@ export function RedirectAddressTest({
             ) : null}
             <span>
               {endText(trace, state.site.language)}
+              {savedText}
               {sectionText(trace)}
             </span>
           </p>

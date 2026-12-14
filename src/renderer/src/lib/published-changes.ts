@@ -1,8 +1,13 @@
 import type { PublishedChanges, PublishStatus } from '@shared/api';
 
-/** Where a changed part of the website leads in the editor: a page, a post, Site settings or Site styles; or nowhere. */
+/** Where a changed part leads in the editor: a page, a post, Site settings (or a redirect there) or Site styles; or nowhere. */
 export type ChangedPartTarget =
-  { kind: 'page'; pageId: string } | { kind: 'entry'; entryId: string } | { kind: 'site' } | { kind: 'styles' } | null;
+  | { kind: 'page'; pageId: string }
+  | { kind: 'entry'; entryId: string }
+  | { kind: 'site' }
+  | { kind: 'redirect'; from: string }
+  | { kind: 'styles' }
+  | null;
 
 /** One line of what changed since the last publish (#5310): what it is called, whether it is new or gone, and where it leads. */
 export interface ChangedPart {
@@ -26,13 +31,22 @@ export interface StillThere {
 const NOWHERE: StillThere = { page: () => false, entry: () => false };
 
 /**
- * What changed in the website since its last publish, a line each (#5310): its pages, then its posts, then what their
- * pages share, then its hand-written files. Something deleted leads nowhere; one made a draft again still opens.
+ * What changed in the website since its last publish, a line each (#5310): the old addresses taken over from their
+ * redirects, its pages, then its posts, then what their pages share, then its hand-written files. Something deleted leads nowhere; one made a draft again still opens.
  */
 export function changedParts(changes: PublishedChanges, there: StillThere = NOWHERE): ChangedPart[] {
   const change = (p: { added?: true; removed?: true }, kept = false) =>
     p.removed ? { change: kept ? ('draft' as const) : ('removed' as const) } : p.added ? { change: 'new' as const } : {};
   const out: ChangedPart[] = [];
+  // An address taken over from its redirect leads (#6014): it follows from an edit that doesn't say so.
+  for (const part of changes.shared)
+    if (part.kind === 'address')
+      out.push({
+        key: `address:${part.route}`,
+        label: part.route,
+        kind: `Visitors see ${part.name} here, not its redirect`,
+        target: { kind: 'redirect', from: part.route }
+      });
   for (const p of changes.pages) {
     const kept = !!p.removed && there.page(p.id);
     out.push({
@@ -80,6 +94,9 @@ export function changedParts(changes: PublishedChanges, there: StillThere = NOWH
           kind: 'Collection settings',
           target: null
         });
+        break;
+      case 'address':
+        // Said first, above.
         break;
       case 'endpoint':
         out.push({ key: `endpoint:${part.route}`, label: part.route, kind: 'API endpoint', ...change(part), target: null });
