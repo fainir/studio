@@ -474,6 +474,28 @@ describe('applying imported tokens', () => {
     expect(previewStylePreset(after, r.styles).changed).toBe(false);
   });
 
+  it('names the site’s own style a repeat import found, not the file’s label (#5913)', () => {
+    let s = fresh();
+    for (const [group, type, name, v] of [
+      ['color', 'color', 'action', '#cb3454'],
+      ['spacing', 'dimension', 'inset', '12px']
+    ] as const)
+      s = applyOperations(s, [
+        { type: 'token.applyPreset', styles: read({ [group]: { $type: type, [name]: { $value: v } } }, s).styles }
+      ]).state;
+    const file = {
+      color: { $type: 'color', action: { $value: '#952d07' } },
+      spacing: { $type: 'dimension', inset: { $value: '20px' } }
+    };
+    s = applyOperations(s, [{ type: 'token.applyPreset', styles: read(file, s).styles }]).state;
+    const again = previewStylePreset(s, read(file, s).styles);
+    expect(again.changed).toBe(false);
+    const action = again.reused.find((x) => x.id.startsWith('color.'));
+    const inset = again.reused.find((x) => x.id.startsWith('spacing.'));
+    expect(action).toEqual({ id: 'color.custom-action-2', label: 'Action 2', savedLabel: 'Action' });
+    expect(inset).toEqual({ id: 'spacing.custom-inset-2', label: 'Inset 2', savedLabel: 'Inset' });
+  });
+
   it('finds a font style brought in again, though the project spells the font its own way', () => {
     let s = fresh();
     const file = { font: { $type: 'fontFamily', brand: { $value: 'Inter' } } };

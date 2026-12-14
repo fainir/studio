@@ -166,7 +166,7 @@ export function PlanReview({
           </ul>
         </section>
       )}
-      {plan.reused.length > 0 && <p className="ps-note">Already here: {plan.reused.map((r) => `“${r.label}”`).join(', ')}.</p>}
+      {plan.reused.length > 0 && <p className="ps-note">Already here: {plan.reused.map((r) => (r.savedLabel ? `“${r.label}” (“${r.savedLabel}” in the file)` : `“${r.label}”`)).join(', ')}.</p>}
       {plan.skipped.length > 0 && (
         <section aria-labelledby={`${uid}-skipped`}>
           <h3 id={`${uid}-skipped`}>Left out</h3>

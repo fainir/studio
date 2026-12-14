@@ -141,7 +141,11 @@ describe('applying saved styles', () => {
     const again = previewStylePreset(after, styles);
     expect(again.changed).toBe(false);
     expect(again.added).toEqual([]);
-    expect(again.reused.map((r) => r.id).sort()).toEqual(['color.custom-badge', 'color.custom-sea-2']);
+    // Named as the site has them, with the saved name beside one the site calls something else (#5913).
+    expect([...again.reused].sort((x, y) => x.id.localeCompare(y.id))).toEqual([
+      { id: 'color.custom-badge', label: 'Badge' },
+      { id: 'color.custom-sea-2', label: 'Sea 2', savedLabel: 'Sea' }
+    ]);
     expect(apply(after, styles).state.tokens).toEqual(after.tokens);
   });
 
@@ -404,7 +408,7 @@ describe('applying saved styles', () => {
     expect(after.tokens.darkOverrides?.['color.custom-sea-2']).toBe('#4fd1e4');
     // The same dark colour too is the same style.
     const same = run(b, { type: 'token.set', tokenId: 'color.custom-sea', value: '#4fd1e4', scheme: 'dark' });
-    expect(previewStylePreset(same, captureStylePreset(a)).reused.map((r) => r.id)).toEqual(['color.custom-sea']);
+    expect(previewStylePreset(same, captureStylePreset(a)).reused).toEqual([{ id: 'color.custom-sea', label: 'Sea' }]);
   });
 
   it('points a variable read with a fallback, or as VAR(), at a moved style', () => {
@@ -690,7 +694,7 @@ describe('applying saved styles', () => {
     const second = custom(once, 'text.custom-caption-2')?.value as Record<string, unknown>;
     expect(second.lineHeight).toBe('var(--so-text-custom-caption-2-size, 1em)');
     const plan = previewStylePreset(once, styles);
-    expect(plan.reused.map((r) => r.id)).toEqual(['text.custom-caption-2']);
+    expect(plan.reused).toEqual([{ id: 'text.custom-caption-2', label: 'Caption 2', savedLabel: 'Caption' }]);
     expect(plan.changed).toBe(false);
   });
 

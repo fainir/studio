@@ -74,8 +74,11 @@ export type PresetSetting =
 export interface PresetPlan {
   changes: PresetChange[];
   added: PresetAdded[];
-  /** The author's own styles the site already has, as the saved style has them. */
-  reused: Array<{ id: string; label: string }>;
+  /**
+   * The author's own styles the site already has, as the saved style has them: the site's style each is found as, by
+   * its ID and name there, and `savedLabel`, the saved style's name for it, when the site calls it something else.
+   */
+  reused: Array<{ id: string; label: string; savedLabel?: string }>;
   skipped: PresetSkip[];
   settings: PresetSetting[];
   /** Whether the site's styles are any different. */
@@ -686,7 +689,14 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
   return {
     changes,
     added,
-    reused: styles.custom.filter((t) => reused.has(t.id)).map((t) => ({ id: ids.get(t.id)!, label: t.label })),
+    reused: styles.custom
+      .filter((t) => reused.has(t.id))
+      .map((t) => {
+        const id = ids.get(t.id)!;
+        // Named as the site has it: a second import beside its own (`Action 2`) is found again as that one (#5913).
+        const label = state.tokens.custom.find((c) => c.id === id)?.label ?? t.label;
+        return label.trim() === t.label.trim() ? { id, label } : { id, label, savedLabel: t.label };
+      }),
     skipped,
     settings,
     changed: !sameValue(beforeTokens, state.tokens)
