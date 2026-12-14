@@ -42,10 +42,14 @@ export function LinkCountControls({
   const google = services.includes(integration('googleAnalytics').name)
     ? ' Google Analytics also records its own click or file_download event for it while Enhanced measurement has those on.'
     : '';
+  // Its script records every click that leaves the site by itself, so only a file of the site's own is recorded by name.
+  const ahrefs = services.includes(integration('ahrefs').name)
+    ? ' Ahrefs Web Analytics records links to other sites itself, by address. It lists a file once the event’s name is added under Tracked events there.'
+    : '';
   const hint = !value
     ? undefined
     : services.length
-      ? `Recorded in ${listed(services)} on the published site, never from the editor’s preview.${goal}${google}`
+      ? `Recorded in ${listed(services)} on the published site, never from the editor’s preview.${goal}${google}${ahrefs}`
       : `Recorded once the site has ${listed(EVENT_SERVICES).replace(/ and (?=[^,]*$)/, ' or ')}: add one in Site settings › Integrations.`;
   return (
     <div className="link-count">

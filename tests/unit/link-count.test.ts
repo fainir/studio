@@ -791,7 +791,8 @@ describe('a counted link on the published site', () => {
       'Microsoft Clarity',
       'Google Analytics',
       'PostHog',
-      'Matomo'
+      'Matomo',
+      'Ahrefs Web Analytics'
     ]);
     const fathom = run(none, {
       type: 'site.update',
@@ -841,7 +842,9 @@ describe('a counted link on the published site', () => {
       clarity: record('clarity'),
       gtag: record('googleAnalytics'),
       posthog: { capture: record('posthog') },
-      _paq: { push: record('matomo') }
+      _paq: { push: record('matomo') },
+      AhrefsAnalytics: { sendEvent: record('ahrefs') },
+      location: { host: 'away.test' }
     });
     const url = 'https://away.test/book';
     // As the page runs it, with the service's globals on the window.
@@ -854,7 +857,7 @@ describe('a counted link on the published site', () => {
     for (const i of INTEGRATIONS.filter((i) => i.event)) {
       send(i.event!(settings), loaded());
       // Nothing loaded: nothing fails (the services with a queue queue it).
-      expect(() => send(i.event!(settings), {})).not.toThrow();
+      expect(() => send(i.event!(settings), { location: { host: 'away.test' } })).not.toThrow();
     }
     expect(calls).toEqual({
       fathom: ['Book a call'],
@@ -866,7 +869,13 @@ describe('a counted link on the published site', () => {
       clarity: ['event', 'Book a call'],
       googleAnalytics: ['event', 'Book_a_call', { send_to: 'G-AB12CD34EF', link_url: url }],
       posthog: ['Book a call', { url }],
-      matomo: [['trackEvent', 'Links', 'Book a call', url]]
+      matomo: [['trackEvent', 'Links', 'Book a call', url]],
+      ahrefs: ['Book a call', { props: { url } }]
     });
+    // Ahrefs' script records a click on a link to another site itself (#5757): only the site's own address is sent.
+    delete calls.ahrefs;
+    const ahrefs = INTEGRATIONS.find((i) => i.id === 'ahrefs')!;
+    send(ahrefs.event!(settings), { ...loaded(), location: { host: 'riverside.test' } });
+    expect(calls.ahrefs).toBeUndefined();
   });
 });

@@ -2311,6 +2311,8 @@ export interface SiteIntegrations {
    * (https://example.com/matomo); `cookies` on lets it set cookies (absent: off, it runs without them).
    */
   matomo?: { siteId: string; host: string; cookies?: 'off' | 'on' };
+  /** Ahrefs Web Analytics, by the data key in its snippet. */
+  ahrefs?: { dataKey: string };
 }
 
 /**

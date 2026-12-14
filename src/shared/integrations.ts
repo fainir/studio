@@ -61,6 +61,11 @@
  *   Without cookies (`disableCookies`) unless the author chooses them. It counts only the page it starts on, so it
  *   hears of each page after it (Integration.pageChanges), as https://developer.matomo.org/guides/spa-tracking
  *   describes.
+ * - Ahrefs Web Analytics (#5757): its script with the project's data key (`data-key`), as
+ *   https://help.ahrefs.com/en/articles/10247870-about-ahrefs-web-analytics describes. It follows page changes made
+ *   without a reload itself, by the whole address: a jump to an anchor on the same page counts too, which none of its
+ *   documented settings stops. It also records clicks on links off the site and forms submitted by itself, so SiteOrigin
+ *   Studio has it record neither twice (AHREFS_FORMS, and its `event`).
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
@@ -92,7 +97,8 @@ export const INTEGRATION_IDS = [
   'googleAnalytics',
   'googleAds',
   'posthog',
-  'matomo'
+  'matomo',
+  'ahrefs'
 ] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
@@ -485,6 +491,48 @@ function clarityIdText(v: unknown): string {
   const id = /^(?:https:\/\/)?(?:www\.clarity\.ms\/tag\/|clarity\.microsoft\.com\/projects\/view\/)([A-Za-z0-9]+)(?:[/?#]|$)/i.exec(t)?.[1];
   return id ?? t;
 }
+/** Ahrefs Web Analytics' script, which reports (/api/event, and its own errors to /api/error) where it is served from. */
+export const AHREFS_SCRIPT = 'https://analytics.ahrefs.com/analytics.js';
+/** Room for its whole snippet pasted for the data key, which is kept as the key alone. */
+const AHREFS_PASTE_MAX = 1000;
+/** An Ahrefs data key: opaque, 22 characters of base64 in the ones given today, so nothing in it needs escaping. */
+const AHREFS_KEY = /^[A-Za-z0-9+/_-]{16,64}={0,2}$/;
+/** What an author may paste for the data key, each the whole of the paste: its attribute alone, or Ahrefs' script tag. */
+const AHREFS_PASTES = [
+  /^data-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))$/i,
+  /^<script(?=[^>]*\ssrc\s*=\s*["']?\s*(?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js)[^>]*\sdata-key\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))(?=[\s/>])[^>]*>\s*(?:<\/script\s*>)?$/i
+];
+/**
+ * What is typed for Ahrefs' data key, as kept: the key alone, also out of what AHREFS_PASTES takes, leaving out what is
+ * commented out around it. Anything pasted with more than that (another script, a second key) is kept as pasted, for its
+ * check to refuse: which key is meant is never guessed.
+ */
+function ahrefsKeyText(v: unknown): string {
+  const t = trimmed(v);
+  if (t.length > AHREFS_PASTE_MAX) return t;
+  const text = t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
+  if ((text.match(/(?<![\w-])data-key\b/gi) ?? []).length !== 1) return t;
+  for (const paste of AHREFS_PASTES) {
+    const key = paste.exec(text)?.slice(1).find(Boolean)?.trim();
+    if (key) return key;
+  }
+  return t;
+}
+/**
+ * Ahrefs' script reports every form submitted on the page itself, unless the submit is already cancelled as its own
+ * listener on the form runs (https://help.ahrefs.com/en/articles/11381932-tracked-events-in-ahrefs-web-analytics). A
+ * theme's form cancels each one and says itself once its service took the message (formEvent), but whichever listener
+ * was added first runs first, so Ahrefs' could count the attempt as well. So the submit of a form whose own code has
+ * started (it takes its checks over from the browser then, with novalidate, and says whether it is sending) reads as cancelled to the listeners on the
+ * form itself. It is never cancelled here: a project's own form marked the same way that the browser sends still goes.
+ * Before the form's code has started, the browser sends it and Ahrefs counts it.
+ */
+const AHREFS_FORMS = `<script>addEventListener('submit', (e) => {
+	// The prototype's method, in case a field of the form is named "matches".
+	if (!(e.target instanceof HTMLFormElement) || !Element.prototype.matches.call(e.target, '[data-keep-draft][aria-busy][novalidate]')) return;
+	const get = () => e.eventPhase === Event.AT_TARGET || Reflect.get(Event.prototype, 'defaultPrevented', e);
+	Object.defineProperty(e, 'defaultPrevented', { configurable: true, get });
+}, true);</script>`;
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
@@ -1572,6 +1620,44 @@ export const INTEGRATIONS: readonly Integration[] = [
     // An event in its Behaviour > Events report (category Links, the link's address as its name), through the
     // tracker's queue, so one before the tracker has loaded still counts.
     event: () => "(name, url) => (window._paq = window._paq || []).push(['trackEvent', 'Links', name, url])"
+  },
+  {
+    id: 'ahrefs',
+    name: 'Ahrefs Web Analytics',
+    category: 'cookieless',
+    rank: 10,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'SEO', 'free'],
+    summary: 'Privacy-first visit counts beside Ahrefs’ SEO tools.',
+    links: {
+      service: 'https://app.ahrefs.com/web-analytics',
+      setting: 'https://help.ahrefs.com/en/articles/10247870-about-ahrefs-web-analytics'
+    },
+    setup: `Add the site as a project in Ahrefs too. To see the forms sent, add “${FORM_EVENT_NAME}” as a custom event under Tracked events there. Clicks on links to other sites are counted there without any setup.`,
+    fields: [
+      {
+        key: 'dataKey',
+        label: 'Data key',
+        info: 'The data-key in the Web Analytics snippet, in your Ahrefs project’s settings. You can paste the whole <script> tag here.',
+        placeholder: 'AbCdEf0123456789+GhIjK',
+        max: AHREFS_PASTE_MAX,
+        missing: 'Enter the data key from the Web Analytics snippet in your Ahrefs project’s settings.',
+        takesAddress: true,
+        text: ahrefsKeyText,
+        problem: (v) =>
+          AHREFS_KEY.test(v) ? null : 'An Ahrefs data key is a code of about 22 letters, digits and signs, from its snippet’s data-key.'
+      }
+    ],
+    // The key is letters, digits and base64's signs alone, so it needs no escaping.
+    tags: (s) => `<script async src="${AHREFS_SCRIPT}" data-key="${s.dataKey}"></script>\n${AHREFS_FORMS}`,
+    origins: [new URL(AHREFS_SCRIPT).origin],
+    // Its callback runs once the event has been sent (or ignored, or failed).
+    formEvent: () => ({
+      ready: 'window.AhrefsAnalytics?.sendEvent',
+      send: `(form) => new Promise((done) => window.AhrefsAnalytics.sendEvent(${JSON.stringify(FORM_EVENT_NAME)}, { props: { form }, callback: () => done() }))`
+    }),
+    // Its script records each click on a link off the site by itself, so only one to the site's own address (a
+    // document) is sent, and only once the script has loaded.
+    event: () => '(name, url) => new URL(url).host === location.host && window.AhrefsAnalytics?.sendEvent?.(name, { props: { url } })'
   }
 ];
 

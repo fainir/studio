@@ -82,6 +82,9 @@ for (const a of queued) window.clarity(...a);`,
   'https://us-assets.i.posthog.com/static/array.js': `const queued = [...window.posthog];
 window.posthog = { capture: (name, properties) => calls.push(['posthog', name, properties]) };
 for (const [method, ...a] of queued) if (method === 'capture') window.posthog.capture(...a);`,
+  // Ahrefs' script listens to each form on the page itself, and counts a submit not cancelled by then.
+  'https://analytics.ahrefs.com/analytics.js': `window.AhrefsAnalytics = { sendEvent: (name, options) => { calls.push(['ahrefs', name, options.props]); setTimeout(options.callback, 10); } };
+for (const form of document.forms) form.addEventListener('submit', (e) => { if (!e.defaultPrevented) calls.push(['ahrefs', 'x-form-submit', form.id]); });`,
   'https://www.googletagmanager.com/gtag/js?id=G-TEST1234': GTAG,
   'https://www.googletagmanager.com/gtag/js?id=AW-123456789': GTAG
 };
@@ -114,7 +117,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head) }));
     await context.route(
-      /^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com)\//,
+      /^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com)\//,
       async (route) => {
         if (delay) await new Promise((done) => setTimeout(done, delay));
         const body = SCRIPTS[route.request().url()];
@@ -123,7 +126,7 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     );
     // Anything the stand-ins do not answer (a report) never leaves.
     await context.route(
-      /^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com)/,
+      /^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|gc\.zgo\.at|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com|analytics\.ahrefs\.com)/,
       (route) => route.abort()
     );
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
@@ -176,6 +179,36 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await open(publishedHead(site({ posthog: { apiKey: 'phc_AbCdEf0123456789' } })), 300);
     expect(await sent('contact')).toBe(1);
     await expect.poll(calls).toEqual([['posthog', 'Form submitted', { form: 'contact' }]]);
+  });
+
+  it('records a sent form once in Ahrefs, whose script counts submits itself, and never cancels one (#5757)', async () => {
+    await open(publishedHead(site({ ahrefs: { dataKey: '1Dzcrz0P33jiAmdWB+YnVg' } })));
+    // The theme's form, whose code starts after Ahrefs' listener is on it; a project's own form marked the same way, which
+    // the browser sends; the theme's before its code starts; and a form the theme's marks are not all on. Each has a field
+    // named as the method that reads its marks.
+    await tab.evaluate(`(() => {
+      for (const [id, marks] of [['theme', 'data-keep-draft aria-busy="false"'], ['starting', 'data-keep-draft aria-busy="false"'], ['own', 'data-keep-draft aria-busy="false" novalidate'], ['other', 'data-keep-draft novalidate']])
+        document.body.insertAdjacentHTML('beforeend', '<form id="' + id + '" ' + marks + '><input type="hidden" name="matches"><button>' + id + '</button></form>');
+      const script = document.createElement('script');
+      script.src = 'https://analytics.ahrefs.com/analytics.js';
+      return new Promise((done) => { script.onload = done; document.head.append(script); });
+    })()`);
+    await tab.evaluate(`(() => {
+      const form = document.getElementById('theme');
+      form.addEventListener('submit', (e) => e.preventDefault());
+      form.noValidate = true;
+      window.sent = [];
+      // Once every listener has run: whether the browser would send the form. None is sent here.
+      window.addEventListener('submit', (e) => { if (!e.defaultPrevented) { sent.push(e.target.id); e.preventDefault(); } });
+    })()`);
+    for (const name of ['theme', 'starting', 'own', 'other']) await tab.getByRole('button', { name, exact: true }).click();
+    expect(await tab.evaluate('window.sent')).toEqual(['starting', 'own', 'other']);
+    expect(await calls()).toEqual([
+      ['ahrefs', 'x-form-submit', 'starting'],
+      ['ahrefs', 'x-form-submit', 'other']
+    ]);
+    expect(await sent('contact')).toBe(1);
+    expect(((await calls()) as unknown[]).slice(2)).toEqual([['ahrefs', 'Form submitted', { form: 'contact' }]]);
   });
 
   it('records a sent form as the Google Ads conversion, beside Google Analytics’ event, each sent to its own ID alone (#3623)', async () => {

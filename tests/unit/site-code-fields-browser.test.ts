@@ -155,6 +155,19 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByRole('textbox', { name: 'Site ID' }).count()).toBe(0);
   });
 
+  it('keeps the data key alone out of Ahrefs’ snippet pasted whole (#5757)', async () => {
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Ahrefs Web Analytics' }).click();
+    const key = page.getByRole('textbox', { name: 'Data key' });
+    await key.fill('YOUR_DATA_KEY');
+    await page.keyboard.press('Enter');
+    expect(await page.getByRole('alert').textContent()).toMatch(/An Ahrefs data key is/);
+    expect(await patches()).toEqual([]);
+    await key.fill('<script src="https://analytics.ahrefs.com/analytics.js" data-key="1Dzcrz0P33jiAmdWB+YnVg" async></script>');
+    await page.keyboard.press('Enter');
+    expect(await patches()).toEqual([{ integrations: { ahrefs: { dataKey: '1Dzcrz0P33jiAmdWB+YnVg' } } }]);
+  });
+
   it('changes an added integration’s ID as it is left, and removes it with Remove', async () => {
     await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
     // Its summary says it is set up, with what, and whether it sets cookies; where the code goes is said once, over the list.
@@ -611,12 +624,13 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     'Pirsch',
     'Rybbit',
     'GoatCounter',
+    'Ahrefs Web Analytics',
     'Microsoft Clarity',
     'PostHog',
     'Google Analytics',
     'Google Ads'
   ];
-  const COOKIELESS = ALL.slice(0, 9);
+  const COOKIELESS = ALL.slice(0, 10);
 
   it('lists the added services first and groups the rest by what they are for, the most used first', async () => {
     await mount('integrations', site());
@@ -638,7 +652,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       'PostHog',
       'Google Ads'
     ]);
-    expect(await regions()).toEqual(['Added 2', 'Available to add 11']);
+    expect(await regions()).toEqual(['Added 2', 'Available to add 12']);
     expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
@@ -661,7 +675,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Google Analytics', 'Google Ads']);
     expect(await headings()).toEqual(['Advertising and Google']);
     // Nothing added, so only what is on offer is counted: what matches of all there is.
-    expect(await regions()).toEqual(['Available to add 2 of 13']);
+    expect(await regions()).toEqual(['Available to add 2 of 14']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
     await page.getByRole('button', { name: 'Show all services' }).click();

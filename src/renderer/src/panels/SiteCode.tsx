@@ -424,7 +424,8 @@ const MARKS: Readonly<Record<IntegrationId, string>> = {
   googleAnalytics: 'GA',
   googleAds: 'AD',
   posthog: 'PH',
-  matomo: 'MA'
+  matomo: 'MA',
+  ahrefs: 'AH'
 };
 
 /**

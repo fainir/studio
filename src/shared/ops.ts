@@ -2485,7 +2485,10 @@ export const OPERATION_SCHEMAS = {
           siteId: 'Matomo site ID, a number ("1").',
           host: 'https:// address of its Matomo Cloud ("https://example.matomo.cloud") or self-hosted Matomo, with its path if it has one ("https://example.com/matomo").',
           cookies: '"off" (default): no cookies; "on": cookies, so returning visitors are recognized.'
-        }).describe('Matomo (cookies only with cookies "on").')
+        }).describe('Matomo (cookies only with cookies "on").'),
+        ahrefs: integrationOp('ahrefs', { dataKey: 'data-key from its snippet, or the whole snippet.' }).describe(
+          'Ahrefs Web Analytics (no cookies).'
+        )
       })
       .strict()
       .optional()
