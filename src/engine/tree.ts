@@ -197,7 +197,7 @@ export function propLinkPairs(
   def: ComponentDefinition,
   { object, every = false }: { object?: string; every?: boolean } = {}
 ): Array<{ text: string; link: string }> {
-  const shown: Array<{ text: string; link: string }> = [];
+  const shown: Array<{ text: string; link: string; blocked?: true }> = [];
   const own = (b: unknown): string | undefined => {
     if (!isBinding(b) || !('$prop' in b) || typeof b.$prop !== 'string') return undefined;
     if (object === undefined) return b.field === undefined ? b.$prop : undefined;
@@ -213,14 +213,20 @@ export function propLinkPairs(
   const holder = object === undefined ? undefined : Object.hasOwn(def.properties, object) ? def.properties[object] : undefined;
   if (object !== undefined && holder?.type !== 'object') return [];
   const fields = holder?.type === 'object' ? holder.fields : def.properties;
-  const found = new Map<string, { text: string; link: string }>();
-  for (const { text, link } of shown) {
+  const found = new Map<string, { text: string; link: string; blocked?: true }>();
+  for (const { text, link, blocked } of shown) {
     const t = Object.hasOwn(fields, text) ? fields[text] : undefined;
     const l = Object.hasOwn(fields, link) ? fields[link] : undefined;
-    if (t?.type === 'string' && l?.type === 'link') found.set(`${text}\u0000${link}`, { text, link });
+    if (t?.type !== 'string' || l?.type !== 'link') continue;
+    // The same pair outside a block as well as inside one is the outside one's.
+    const key = `${text}\u0000${link}`;
+    const was = found.get(key);
+    found.set(key, blocked && (!was || was.blocked) ? { text, link, blocked } : { text, link });
   }
-  const pairs = [...found.values()];
-  return every ? pairs : pairs.filter((p) => pairs.filter((q) => q.link === p.link || q.text === p.text).length === 1);
+  const all = [...found.values()];
+  // A pair inside a block is never one itself, but its words or destination being shown there makes the others shared.
+  const pairs = all.filter((p) => !p.blocked).map(({ text, link }) => ({ text, link }));
+  return every ? pairs : pairs.filter((p) => all.filter((q) => q.link === p.link || q.text === p.text).length === 1);
 }
 
 /** `name.field` alone: an item's field, as a link's destination or its only content. */
@@ -255,7 +261,8 @@ const PROP_TEXT_HOOK = new RegExp(`^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*([
 /** Where codeItemLinks keeps the links whose text and destination are the design's own properties, not a list's. */
 const PROPS = '\u0000props';
 const codeLinkCache = new Map<string, CodeItemLink[]>();
-type CodeItemLink = { list: string; text: string; link: string };
+/** `blocked`: a link inside an each or snippet block, which pairs nothing but shares what it shows (propLinkPairs). */
+type CodeItemLink = { list: string; text: string; link: string; blocked?: true };
 
 /**
  * The links a code component draws for each item of a list, read from the marker that already tells the canvas which
@@ -265,14 +272,14 @@ type CodeItemLink = { list: string; text: string; link: string };
  * names the list, so no reading of the blocks around it is needed; a link whose marker, destination and content are not all the same item's, or whose tag spreads attributes
  * that could replace the link, pairs nothing.
  */
-function codeItemLinks(source: string, listProp: string): Array<{ text: string; link: string }> {
+function codeItemLinks(source: string, listProp: string): Array<{ text: string; link: string; blocked?: true }> {
   let links = codeLinkCache.get(source);
   if (!links) {
     links = readCodeItemLinks(source);
     if (codeLinkCache.size >= 64) codeLinkCache.delete(codeLinkCache.keys().next().value!);
     codeLinkCache.set(source, links);
   }
-  return links.filter((l) => l.list === listProp).map(({ text, link }) => ({ text, link }));
+  return links.filter((l) => l.list === listProp).map(({ text, link, blocked }) => ({ text, link, ...(blocked ? { blocked } : {}) }));
 }
 
 /**
@@ -316,8 +323,9 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       // Inside an each or snippet block the names may be the block's own (`{#each rows as actionLink}`), so only a link
       // outside every block pairs; a value the markup makes (`{@const}`) is its own anywhere.
       const made = (name: string) => new RegExp(`\\{@const\\s+${name.replace(/\$/g, '\\$')}\\b`).test(source);
-      if (inBlock(source, at)) continue;
-      if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
+      // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
+      if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
+      else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
       continue;
     }
     if (!shown || !hook || !link) continue;

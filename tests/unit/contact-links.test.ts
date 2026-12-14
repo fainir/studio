@@ -436,6 +436,13 @@ describe('contact details keep their link with the visible address or number', (
       `{#each rows as actionLink}x{/each}${marked}`
     ])
       expect(propLinkPairs(code(source)), source).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
+    // Words a button inside a block shows with another destination are shared, so neither button's pair is one.
+    const sticky = { ...shipped, properties: { ...shipped.properties, stickyLink: shipped.properties.actionLink } } as ComponentDefinition;
+    const stuck = `${marked}{#snippet bar()}<SoLink link={stickyLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>{/snippet}`;
+    expect(propLinkPairs({ ...sticky, source: stuck } as ComponentDefinition)).toEqual([]);
+    expect(propLinkPairs({ ...sticky, source: stuck } as ComponentDefinition, { every: true })).toEqual([
+      { text: 'actionLabel', link: 'actionLink' }
+    ]);
     // A marker naming another field, a value the markup makes itself, a link inside a loop or snippet, or an href of its
     // own pairs nothing.
     for (const source of [
