@@ -73,6 +73,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readProject } = await import('../../src/main/project/documents');
 const { backupSummary } = await import('@shared/backup');
+const { BACKUP_CONFLICT } = await import('../../src/main/controller/backups');
 const { SCHEMA_VERSION } = await import('@shared/types');
 const { sha, toJson } = await import('../../src/main/project/fsutil');
 
@@ -237,6 +238,42 @@ describe('automatic backups of the open project', () => {
     await backupKnown(recovered);
     for (let i = 0; i < 200 && !record().pending; i++) await new Promise((r) => setTimeout(r, 10));
     expect(record().pending).toBe(true);
+  });
+
+  it('make no backup while a file is in conflict, so the last one made is kept until the owner chooses (#6419)', async () => {
+    const project = await makeProject();
+    const c = controller();
+    expect((await c.trustAndOpen(project)).ok).toBe(true);
+    const opening = c.openingKey!;
+    await backupKnown(c);
+    const folder = temp('backups');
+    env.chosen = folder;
+    expect(await c.chooseBackupFolder(opening)).toEqual({ ok: true });
+    expect(await c.setBackupSchedule(opening, 1, 1)).toEqual({ ok: true });
+    expect(await c.backUpNow(opening)).toEqual({ ok: true });
+    const kept = readdirSync(folder);
+    expect(kept).toHaveLength(1);
+
+    // A post with two versions to choose between, as an interrupted save reopened against a synced copy leaves it.
+    const session = c.session!;
+    session.conflicts.push({ path: 'siteorigin/site.json', reason: 'Changed outside SiteOrigin Studio.', kind: 'canonical' });
+    expect(await c.backUpNow(opening)).toEqual({ ok: false, message: BACKUP_CONFLICT });
+    expect(readdirSync(folder)).toEqual(kept);
+    expect(c.snapshot()!.backup!.automatic!.failure).toBeNull();
+
+    // A conflict found while the files are copied: that copy is never made the backup.
+    session.conflicts.length = 0;
+    env.duringCopy = async () => {
+      session.conflicts.push({ path: 'siteorigin/site.json', reason: 'Changed outside SiteOrigin Studio.', kind: 'canonical' });
+    };
+    expect(await c.backUpNow(opening)).toEqual({ ok: false, message: BACKUP_CONFLICT });
+    expect(readdirSync(folder)).toEqual(kept);
+
+    // Chosen: backed up again.
+    session.conflicts.length = 0;
+    expect(await c.backUpNow(opening)).toEqual({ ok: true });
+    expect(readdirSync(folder)).toHaveLength(1);
+    expect(readdirSync(folder)).not.toEqual(kept);
   });
 
   it('say a failure when the folder is gone, and editing goes on', async () => {

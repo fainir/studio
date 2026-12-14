@@ -58,6 +58,8 @@ export interface AutomaticBackup {
   lastComplete: string | null;
   /** A backup is being made now. */
   running: boolean;
+  /** Why the automatic backup that is due is held, while it is (a file in conflict, a save that failed, the AI at work). */
+  waiting?: string;
 }
 
 export interface BackupStatus {
@@ -103,6 +105,13 @@ export function backupSummary(status: BackupStatus): { tone: BackupTone; title: 
       ]
         .filter(Boolean)
         .join(' ')
+    };
+  // Held until the owner acts (#6419): the backups in the folder are as they were, and no newer one protects the project.
+  if (auto?.waiting && !auto.running)
+    return {
+      tone: 'warn',
+      title: 'A backup is due, but it is waiting.',
+      detail: [auto.waiting, autoLine(auto), ...places].join(' ')
     };
   if (auto?.lacking && !auto.running)
     return {

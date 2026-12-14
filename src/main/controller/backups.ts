@@ -96,6 +96,13 @@ const HOUR = 3_600_000;
 export type BackupResult = { ok: true; warning?: string } | { ok: false; message: string };
 
 const CALLED_OFF = 'The backup was called off: the project closed, or its backups were changed.';
+
+/**
+ * Why no backup is made while a file has two versions to choose between (#6419): a ZIP holds only the one in the
+ * folder, and the backups pruned for it may be the only ones left with the other.
+ */
+export const BACKUP_CONFLICT =
+  'A file has two versions to choose between in Project health, and a backup made now would keep only one of them. Choose one there, then back up again: the backups already made are kept as they are until then.';
 const INSIDE = 'Choose a folder outside the project: a backup inside it would be copied into every backup after it.';
 const REOPENED = 'The project was closed or opened again. Try again.';
 
@@ -122,6 +129,8 @@ interface Opening {
   looks: number;
   /** Automatic copies in a row the project changed during (RACES_SAID). */
   races: number;
+  /** Why the automatic backup that is due is held (BackupDeps.waitReason), while it is. */
+  waiting: string | null;
 }
 
 export class ProjectBackups {
@@ -162,7 +171,8 @@ export class ProjectBackups {
       running: null,
       checked: false,
       looks: 0,
-      races: 0
+      races: 0,
+      waiting: null
     };
     this.current = o;
     await this.refresh(o);
@@ -271,6 +281,7 @@ export class ProjectBackups {
             failure: r.failure,
             pruneProblem: r.pruneProblem,
             lacking: files.at(-1)?.lacking ?? 0,
+            ...(o.waiting && !o.running ? { waiting: o.waiting } : {}),
             // Only one found in this folder, and still recorded there.
             lastComplete:
               files.at(-1)?.lacking && o.complete?.folder === r.folder && files.some((f) => f.name === o.complete!.name)
@@ -491,7 +502,11 @@ export class ProjectBackups {
     if (o.timer) clearTimeout(o.timer);
     o.timer = null;
     const r = o.record;
-    if (this.current !== o || !r || r.folder === null || o.running || o.session.readOnly || !o.pending) return;
+    if (this.current !== o || !r || r.folder === null || o.running || o.session.readOnly || !o.pending) {
+      // Nothing due: nothing held.
+      if (!o.running) o.waiting = null;
+      return;
+    }
     const now = Date.now();
     const interval = r.intervalHours * HOUR;
     const at = Math.max(
@@ -544,6 +559,11 @@ export class ProjectBackups {
       return { ok: false, message: CALLED_OFF };
     if (!asked) {
       const wait = this.deps.waitReason(o.session);
+      // Said while it is held, so the owner knows the backups in the folder are as they were (#6419).
+      if (wait !== o.waiting) {
+        o.waiting = wait;
+        if (wait) this.deps.broadcast();
+      }
       if (wait) {
         o.timer = setTimeout(() => {
           o.timer = null;
@@ -553,6 +573,7 @@ export class ProjectBackups {
         return { ok: false, message: wait };
       }
     }
+    o.waiting = null;
     const abort = new AbortController();
     o.running = abort;
     // What is saved from here on is for the next backup. The record keeps saying a backup is owed until one is recorded,
@@ -618,7 +639,13 @@ export class ProjectBackups {
     } catch (e) {
       if (abort.signal.aborted || this.current !== o || (e instanceof Error && e.message === CALLED_OFF))
         result = { ok: false, message: CALLED_OFF };
-      else if (e instanceof BackupRaced && (asked || ++o.races < RACES_SAID)) {
+      else if (e instanceof BackupRaced && this.deps.waitReason(o.session)) {
+        // A reason to wait arose as the files were copied (a conflict, a save that failed): said as it is, and the
+        // backup is held as one that was due then is.
+        const wait = this.deps.waitReason(o.session)!;
+        if (!asked) o.waiting = wait;
+        result = { ok: false, message: wait };
+      } else if (e instanceof BackupRaced && (asked || ++o.races < RACES_SAID)) {
         // Saved meanwhile: made again once saves settle, with nothing said.
         result = { ok: false, message: 'The project changed while it was being backed up. Back up again in a moment.' };
       } else {
