@@ -258,6 +258,20 @@ describe('layout inspection readability checks', () => {
   );
 
   it.skipIf(!browserInstalled)(
+    'measures a shop button only the editor’s samples turn off, as visitors will have it on (#5888)',
+    async () => {
+      const button = (mark: string) =>
+        `<p ${so('buy')}><button aria-disabled="true"${mark} style="color:#bbb;background:#fff;width:20px;height:20px;padding:0">Add</button></p>`;
+      const off = await inspect(button(''));
+      expect([...of(off, 'low-contrast'), ...of(off, 'small-tap-target')]).toEqual([]);
+      const sampled = await inspect(button(' data-so-shop-sampled=""'));
+      expect(of(sampled, 'low-contrast')).toHaveLength(1);
+      expect(of(sampled, 'small-tap-target')).toHaveLength(1);
+    },
+    30000
+  );
+
+  it.skipIf(!browserInstalled)(
     'checks tap targets only at phone width',
     async () => {
       const r = await inspect(pageWith(['tap']), 834);

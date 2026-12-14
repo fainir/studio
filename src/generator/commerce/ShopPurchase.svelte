@@ -20,9 +20,20 @@
 	);
 	// What adding one variant came to is never shown beside another.
 	const message = $derived(result.of === (shop?.variant?.id ?? '') ? result.message : '');
+	/* editor */
+	// A sample can be looked over as a product is, but not bought. The button says so to whoever reaches it, and in sight
+	// once it is pressed, for as long as that sample is the one shown (#5888).
+	const SAMPLE = 'This is a sample product, so it can’t be added to a cart.';
+	const unsold = $derived(state === 'available' && !!shop?.sampled);
+	let pressed = $state.raw('');
+	const said = $derived(unsold && pressed === shop.variant?.id);
+	/* /editor */
 
 	async function add() {
 		const variant = shop.variant;
+		/* editor */
+		if (unsold) return void (pressed = variant.id);
+		/* /editor */
 		if (busy || state !== 'available' || shop.sampled || !variant) return;
 		busy = true;
 		result = { of: variant.id, message: text().shopAdding };
@@ -45,9 +56,10 @@
 					<button type="button" aria-label={text().shopMore} disabled={amount >= 99} onclick={() => (quantity = amount + 1)}>+</button>
 				</div>
 			{/if}
-			<button type="button" class={['so-btn', 'so-btn--primary', 'shop-buy__button', buttonClass]} disabled={state !== 'available' || busy} onclick={add}>{state === 'sold-out' ? text().shopSoldOut : buttonLabel || text().shopAdd}</button>
+			<button type="button" class={['so-btn', 'so-btn--primary', 'shop-buy__button', buttonClass]} disabled={state !== 'available' || busy} onclick={add} /* editor */ aria-disabled={unsold || undefined} aria-describedby={unsold ? `${id}-s` : undefined} data-so-shop-sampled={unsold ? '' : undefined} /* /editor */>{state === 'sold-out' ? text().shopSoldOut : buttonLabel || text().shopAdd}</button>
 		</div>
-		<p class={['shop-buy__result', !message && 'so-visually-hidden']} role="status">{message}</p>
+<!-- editor -->{#if unsold}<span id="{id}-s" lang="en" hidden>{SAMPLE}</span>{/if}<!-- /editor -->
+		<p class={['shop-buy__result', !message /* editor */ && !said /* /editor */ && 'so-visually-hidden']} role="status">{message}<!-- editor -->{#if said}<span lang="en">{SAMPLE}</span>{/if}<!-- /editor --></p>
 	</div>
 {/if}
 
@@ -73,6 +85,11 @@
 		min-height: 44px;
 		justify-content: center;
 	}
+	/* editor */
+	.shop-buy__button[data-so-shop-sampled] {
+		cursor: not-allowed;
+	}
+	/* /editor */
 	.shop-buy__quantity {
 		display: inline-flex;
 		align-items: stretch;

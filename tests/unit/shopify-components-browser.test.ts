@@ -999,6 +999,90 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     }
   });
 
+  it('says at the button why a sample cannot be added, to a pointer, a keyboard and a screen reader (#5888)', async () => {
+    const SAMPLE = 'This is a sample product, so it can’t be added to a cart.';
+    for (const script of [editor, editorWithStore]) {
+      for (const [kind, button, status] of [
+        ['details', '.shop-buy__button', '.shop-buy__result'],
+        ['grid', '.shop-card__add:not(:disabled)', '.shop-card__status']
+      ]) {
+        for (const act of ['click', 'Enter', 'Space']) {
+          const { page, asked, errors } = await open(kind, { quickAdd: true }, () => null, { script, prepare: CART_CONFIG });
+          try {
+            const add = page.locator(button).first();
+            await add.waitFor();
+            // Off in the accessibility tree, with the reason, and still reached by Tab.
+            expect(await add.getAttribute('aria-disabled')).toBe('true');
+            expect(await add.evaluate((b) => document.getElementById(b.getAttribute('aria-describedby')!)?.textContent)).toBe(SAMPLE);
+            expect(await add.evaluate((b) => (b as HTMLButtonElement).disabled)).toBe(false);
+            expect(await page.getByText(SAMPLE).filter({ visible: true }).count()).toBe(0);
+            if (act === 'click') await add.click({ force: true });
+            else {
+              await add.focus();
+              await page.keyboard.press(act);
+            }
+            // Beside this button only.
+            await expect.poll(() => page.getByText(SAMPLE).filter({ visible: true }).count(), { message: `${kind} ${act}` }).toBe(1);
+            expect(await page.locator(status).first().innerText()).toBe(SAMPLE);
+            expect(asked).toEqual([]);
+            expect(await page.evaluate('!!window.cartOpen?.()')).toBe(false);
+            expect(errors).toEqual([]);
+          } finally {
+            await page.close();
+          }
+        }
+      }
+    }
+  });
+
+  it('drops what it said of a sample once another variant or product is shown, or the store’s own (#5888)', async () => {
+    const SAMPLE = 'This is a sample product, so it can’t be added to a cart.';
+    const details = await open('details', { product: bound('product', 'sourdough') }, () => null, { script: editorBakery });
+    const card = { ...NAMES[0], availableForSale: true };
+    const cards = await open('card', { product: card, sample: true, quickAddOn: true }, () => null, { script: editorWithStore });
+    const shown = (page: Page) => page.getByText(SAMPLE).filter({ visible: true }).count();
+    try {
+      await details.page.locator('.shop-buy__button').click({ force: true });
+      await expect.poll(() => text(details.page, '.shop-buy__result')).toBe(SAMPLE);
+      await pick(details.page, 'Large, whole');
+      await expect.poll(() => shown(details.page)).toBe(0);
+      expect(await details.page.locator('.shop-buy__button').getAttribute('aria-disabled')).toBe('true');
+
+      await cards.page.locator('.shop-card__add').click({ force: true });
+      await expect.poll(() => text(cards.page, '.shop-card__status')).toBe(SAMPLE);
+      const change = (props: object) => cards.page.evaluate(`window.change(${JSON.stringify({ quickAddOn: true, ...props })})`);
+      await change({ product: { ...card, id: NAMES[1].id }, sample: true });
+      await expect.poll(() => shown(cards.page)).toBe(0);
+      expect(await cards.page.locator('.shop-card__add').getAttribute('aria-disabled')).toBe('true');
+      // The same product, pressed as a sample, then read from the store.
+      await change({ product: card, sample: true });
+      await cards.page.locator('.shop-card__add').click({ force: true });
+      await expect.poll(() => shown(cards.page)).toBe(1);
+      await change({ product: card, sample: false });
+      await expect.poll(() => cards.page.locator('.shop-card__add').isEnabled()).toBe(true);
+      expect(await cards.page.getByText(SAMPLE).count()).toBe(0);
+    } finally {
+      await details.page.close();
+      await cards.page.close();
+    }
+  });
+
+  it('leaves the button of a store’s own product as it is, in the editor and the website (#5888)', async () => {
+    for (const script of [editorWithStore, website]) {
+      const { page } = await open('details', { product: BINDING }, (op) => (op === 'GetProduct' ? { data: { product: PRODUCT } } : null), {
+        script
+      });
+      try {
+        const add = page.locator('.shop-buy__button');
+        await expect.poll(() => add.isEnabled()).toBe(true);
+        for (const name of ['aria-disabled', 'aria-describedby', 'data-so-shop-sampled'])
+          expect(await add.getAttribute(name), name).toBeNull();
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
   it('shows samples in the editor with no store, and says where a block belongs', async () => {
     const { page, asked } = await open('grid', {}, () => null, { script: editor });
     const alone = await open('price', {}, () => null, { script: editor });
@@ -1115,11 +1199,14 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
         await page.getByRole('heading', { name: 'Butter croissant' }).waitFor();
         expect(await page.locator('fieldset').count()).toBe(0);
         expect(await text(page, '.shop-price')).toBe('$3.20');
-        expect(await page.locator('.shop-buy__button').isEnabled()).toBe(true);
+        // In stock, though a sample is never sold: off for that reason alone.
+        expect(await page.locator('.shop-buy__button').getAttribute('aria-disabled')).toBe('true');
+        expect(await page.locator('.shop-buy__button:disabled').count()).toBe(0);
         // Sold out, as the samples say.
         await page.evaluate(`window.change(${JSON.stringify({ product: bound('product', 'rye') })})`);
         await page.getByRole('heading', { name: 'Dark rye' }).waitFor();
-        expect(await page.locator('.shop-buy__button').isDisabled()).toBe(true);
+        expect(await page.locator('.shop-buy__button:disabled').count()).toBe(1);
+        expect(await page.locator('.shop-buy__button').getAttribute('aria-disabled')).toBeNull();
         expect(asked).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
@@ -1275,7 +1362,7 @@ describe('the shop components in an exported website', () => {
     const shop = [...files].filter(([path]) => path.startsWith(`${RUNTIME_DIR}/Shop`) || path.startsWith(`${RUNTIME_DIR}/shop`));
     expect(shop.length).toBeGreaterThan(10);
     for (const [path, source] of shop) {
-      expect(source, path).not.toMatch(/data-so-editor-only|data-so-shop|Sample product|<!-- \/?editor|\/\* \/?editor/);
+      expect(source, path).not.toMatch(/data-so-editor-only|data-so-shop|Sample product|This is a sample|<!-- \/?editor|\/\* \/?editor/);
       for (const m of source.matchAll(/from '([^']+)'/g)) expect(m[1], path).toMatch(/^(?:svelte$|\.{1,2}\/|\$app\/)/);
     }
     expect(files.get(`${RUNTIME_DIR}/shop-connection.js`)).toContain('export const samples = null;');
