@@ -1,5 +1,5 @@
 import type { SiteDoc } from '@shared/types';
-import { asksConsent, CONSENT_CHOICE_ATTR, usableIntegrations } from '@shared/integrations';
+import { asksConsent, CONSENT_PURPOSE_ATTRS, integrationPurpose, usableIntegrations } from '@shared/integrations';
 import { LINK_EVENT_ATTR, LINK_EVENT_MAX } from '@shared/link-count';
 
 /**
@@ -12,10 +12,10 @@ import { LINK_EVENT_ATTR, LINK_EVENT_MAX } from '@shared/link-count';
  * the head, it runs on a page served without SvelteKit's scripts (csr = false) as on any other, and one listener on
  * the document serves every page a visitor moves to without a reload.
  *
- * On a site that asks visitors for consent, it is in the head from the start, but records an event only while the
- * visitor's choice on <html> (CONSENT_CHOICE_ATTR, which the consent script keeps) is to accept: nothing before they
- * accept (nor queued, for a service to send once it loads), and nothing once they withdraw. The services' own
- * scripts wait for consent as ever (./privacy-consent). The editor's preview has neither the script nor the services.
+ * On a site that asks visitors for consent, it is in the head from the start, but records an event in a service only
+ * while the visitor's answer on <html> for that service's purpose (CONSENT_PURPOSE_ATTRS, which the consent script keeps)
+ * is yes: nothing before they accept (nor queued, for a service to send once it loads), and nothing once they withdraw.
+ * The services' own scripts wait for consent as ever (./privacy-consent). The editor's preview has neither the script nor the services.
  *
  * `recordEvent(name, url)` is the one way the script records an event, so a later action (a form sent) can use it too.
  */
@@ -38,9 +38,14 @@ const HELPERS: Readonly<Record<string, string>> = {
 const scriptString = (s: string) =>
   JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
-/** Each added service's call that records an event, in the order Site settings lists them. */
-export function eventCalls(site: Pick<SiteDoc, 'integrations'>): string[] {
-  return usableIntegrations(site).flatMap(({ integration: i, settings }) => (i.event ? [i.event(settings)] : []));
+/**
+ * Each added service's call that records an event, in the order Site settings lists them, with the attribute on <html>
+ * that says the visitor's answer for its purpose on a site that asks (CONSENT_PURPOSE_ATTRS).
+ */
+export function eventCalls(site: Pick<SiteDoc, 'integrations'>): Array<{ call: string; says: string }> {
+  return usableIntegrations(site).flatMap(({ integration: i, settings }) =>
+    i.event ? [{ call: i.event(settings), says: CONSENT_PURPOSE_ATTRS[integrationPurpose(i)] }] : []
+  );
 }
 
 /** Whether the published website records events: a service it has added records them. */
@@ -54,22 +59,23 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
   const calls = eventCalls(site);
   if (!calls.length) return '';
   const helpers = Object.entries(HELPERS)
-    .filter(([name]) => calls.some((c) => c.includes(`${name}(`)))
+    .filter(([name]) => calls.some((c) => c.call.includes(`${name}(`)))
     .map(([, source]) => `\n\t${source}`)
     .join('');
-  const consent = asksConsent(site)
-    ? `\n\t\t// Only while the visitor accepts: the consent script keeps their choice on <html>.\n\t\tif (d.documentElement.getAttribute(${scriptString(CONSENT_CHOICE_ATTR)}) !== 'accept') return;`
+  const asks = asksConsent(site);
+  const consent = asks
+    ? `\n\t\t\t// Only while the visitor accepts its purpose: the consent script keeps their answers on <html>.\n\t\t\tif (d.documentElement.getAttribute(says) !== 'accept') continue;`
     : '';
   return `<script>(() => {
 	const d = document, mark = Symbol.for('so-link-events');
 	if (d[mark]) return;
 	d[mark] = true;
 	const ATTR = ${scriptString(LINK_EVENT_ATTR)}, MAX = ${LINK_EVENT_MAX};${helpers}
-	// Each added service's own call. One that fails, or has not loaded, never stops the others or the click.
-	const SEND = [${calls.map((c) => `\n\t\t${c}`).join(',')}
+	// Each added service's own call${asks ? ', and the answer it goes by' : ''}. One that fails, or has not loaded, never stops the others or the click.
+	const SEND = [${calls.map((c) => `\n\t\t[${c.call}${asks ? `, ${scriptString(c.says)}` : ''}]`).join(',')}
 	];
-	const recordEvent = (name, url) => {${consent}
-		for (const send of SEND) {
+	const recordEvent = (name, url) => {
+		for (const [send${asks ? ', says' : ''}] of SEND) {${consent}
 			try {
 				const sent = send(name, url);
 				if (sent && typeof sent.catch === 'function') sent.catch(() => {});

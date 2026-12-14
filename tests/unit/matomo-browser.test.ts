@@ -256,6 +256,8 @@ describe.skipIf(!browserInstalled)('Matomo on the published website', { timeout:
 
   describe('on a site that asks for consent', () => {
     const asking = (settings: Record<string, string>) => publishedHead(site(settings, { type: 'site.update', privacyConsent: true }));
+    /** Counts clicks on a link of the page, as an author chooses to. */
+    const count = (id: string) => tab.evaluate(`document.getElementById('${id}').setAttribute('data-siteorigin-event', 'About us')`);
 
     it('counts nothing before the visitor accepts, then the page they accepted on and each one after', async () => {
       await open(asking({ cookies: 'on' }));
@@ -303,6 +305,19 @@ describe.skipIf(!browserInstalled)('Matomo on the published website', { timeout:
       expect(await tab.evaluate('window.tracked')).toBe(1);
     });
 
+    it('sends a counted link chosen before its tracker has loaded once it has', async () => {
+      await open(asking({ cookies: 'on' }));
+      const held = new Promise<void>((done) => (reached = done));
+      hold = new Promise((done) => (release = done));
+      await tab.click('[data-so-consent="accept"]');
+      await held;
+      await count('about');
+      await go('about');
+      expect(events).toEqual([]);
+      release!();
+      await expect.poll(() => events).toEqual([['Links', 'About us', `${SITE}/about/`]]);
+    });
+
     it('sends nothing its tracker queued if the yes is taken back before it loads, though the page holds up its reload', async () => {
       await open(
         `<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${asking({ cookies: 'on' })}`
@@ -311,19 +326,20 @@ describe.skipIf(!browserInstalled)('Matomo on the published website', { timeout:
       hold = new Promise((done) => (release = done));
       await tab.click('[data-so-consent="accept"]');
       await held;
+      await count('about');
       await go('about');
       const stayed = tab.waitForEvent('dialog').then((dialog) => dialog.dismiss());
       await tab.click('[data-so-consent="settings"]');
       await tab.click('[data-so-consent="reject"]');
       await stayed;
-      await tab.waitForFunction('document.documentElement.getAttribute("data-so-consent-choice") === "reject"');
+      await tab.waitForFunction('document.documentElement.getAttribute("data-so-consent-analytics") === "reject"');
       release!();
       await tab.waitForFunction('!Array.isArray(window._paq)');
       await go('contact');
       // The tracker has run the whole queue (it does so as it loads): it made no pageview, and leaving writes no cookie.
       expect(await tab.evaluate('window.tracked ?? 0')).toBe(0);
       await tab.evaluate('window.leaving()');
-      expect(hits).toEqual([]);
+      expect([hits, events]).toEqual([[], []]);
       expect(await pkCookies()).toEqual([]);
     });
   });

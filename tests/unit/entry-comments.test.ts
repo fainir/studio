@@ -216,7 +216,9 @@ describe('consent for comments', () => {
     const s = asking(journal());
     expect(showsConsent(asking(journal(null)))).toBe(false);
     expect(showsConsent(s)).toBe(true);
-    expect(publishedHead(s)).toContain('so-consent-tags');
+    // The region reads the visitor's answer itself: no tag waits in the head, only the script that asks.
+    expect(publishedHead(s)).toContain('data-so-consent-ui');
+    expect(publishedHead(s)).not.toContain('<template');
     const files = generateProject(s);
     // The layout shows the banner and the Privacy settings button (on the website, never under `vite dev`).
     const layout = files.get('src/routes/+layout.svelte')!;

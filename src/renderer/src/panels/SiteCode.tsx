@@ -22,8 +22,13 @@ import {
   integrationProblem,
   integrationSettings,
   integrationsPlacement,
+  PURPOSE_NAMES,
+  integrationPurpose,
+  purposeIntegrations,
+  runsAdvertising,
   setsCookies,
   usableIntegrations,
+  type ConsentPurpose,
   type Integration,
   type IntegrationCategory,
   type IntegrationField,
@@ -73,7 +78,7 @@ export function integrationsScope(
   const added = names.length > 2 ? `${names.length} added` : names.join(' and ');
   // Consent is said as what visitors meet: a banner only once something waits for it.
   const consent = asksConsent(site)
-    ? waitingFor(site, turnstile, widgets, bookings, comments).length
+    ? Object.values(waitingFor(site, turnstile, widgets, bookings, comments)).flat().length
       ? 'asks for consent'
       : 'consent on, nothing waiting'
     : '';
@@ -81,8 +86,9 @@ export function integrationsScope(
 }
 
 /**
- * What waits for a visitor's consent on a site that asks: the integrations that run, the forms' Turnstile check, the
- * embedded widgets, booking calendars and comments, then what the head code holds back.
+ * What waits for a visitor's yes to each purpose on a site that asks (generator/privacy-consent.ts): for Analytics, the
+ * integrations that run but the advertising ones, the forms' Turnstile check, the embedded widgets, booking calendars
+ * and comments, then what the head code holds back; for Marketing, the advertising integrations.
  */
 function waitingFor(
   site: SiteDoc,
@@ -90,15 +96,30 @@ function waitingFor(
   widgets: readonly string[] = [],
   bookings: readonly string[] = [],
   comments: readonly string[] = []
-): string[] {
-  const names = [
-    ...usableIntegrations(site).map(({ integration }) => integration.name),
+): Record<ConsentPurpose, string[]> {
+  const services = (purpose: ConsentPurpose) =>
+    usableIntegrations(purposeIntegrations(site, purpose)).map(({ integration }) => integration.name);
+  const analytics = [
+    ...services('analytics'),
     ...(turnstile ? ['Cloudflare Turnstile in your forms'] : []),
     ...(widgets.length ? [`embedded widgets from ${listed([...widgets])}`] : []),
     ...(bookings.length ? [`booking calendars from ${listed([...bookings])}`] : []),
     ...(comments.length ? [`comments from ${listed([...comments])}`] : [])
   ];
-  return headCodeByConsent(siteHeadCode(site)).waits ? [...names, 'your head code’s scripts and outside resources'] : names;
+  if (headCodeByConsent(siteHeadCode(site)).waits) analytics.push('your head code’s scripts and outside resources');
+  return { analytics, marketing: services('marketing') };
+}
+
+/** What the consent switch says waits (waitingFor): by the purpose visitors accept, once they answer Marketing apart. */
+function waitsHint({ analytics, marketing }: Record<ConsentPurpose, string[]>): string {
+  if (!marketing.length)
+    return analytics.length
+      ? `Waits until a visitor accepts: ${listed(analytics)}.`
+      : 'Nothing here waits for consent yet, so visitors are not asked.';
+  return [
+    ...(analytics.length ? [`Waits until a visitor accepts ${PURPOSE_NAMES.analytics}: ${listed(analytics)}.`] : []),
+    `Waits until a visitor accepts ${PURPOSE_NAMES.marketing}: ${listed(marketing)}.`
+  ].join(' ');
 }
 
 const NO_WIDGETS: readonly string[] = [];
@@ -680,7 +701,6 @@ export function IntegrationFields({
   // The first group of services on offer that shows sits close under Available to add, whichever it is.
   const firstShown = groups.find((g) => g.key !== 'added' && g.items.some(shows))?.key;
   const asks = asksConsent(site);
-  const waiting = waitingFor(site, turnstile, widgets, bookings, comments);
   return (
     <>
       <SwitchRow
@@ -690,12 +710,10 @@ export function IntegrationFields({
         label="Ask visitors for consent"
         hint={
           asks
-            ? waiting.length
-              ? `Waits until a visitor accepts: ${listed(waiting)}.`
-              : 'Nothing here waits for consent yet, so visitors are not asked.'
+            ? waitsHint(waitingFor(site, turnstile, widgets, bookings, comments))
             : 'Turn on to ask each visitor before analytics, advertising, embedded widgets, booking calendars and comments load.'
         }
-        info="Integrations, the forms’ Cloudflare Turnstile checks, the comments under entries, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
+        info="Integrations, the forms’ Cloudflare Turnstile checks, the comments under entries, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. With an advertising service added, visitors accept Analytics and Marketing separately: advertising waits for Marketing, and everything else for Analytics, an advertising script in your head code included. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
       {/* The services, one row each: a list under the switch that governs them all. */}
       <div className="site-integration-tools">
@@ -1059,6 +1077,7 @@ export function IntegrationFields({
                           ) : (
                             'No cookies'
                           ))}
+                        {working && asks && runsAdvertising(site) && `Waits for ${PURPOSE_NAMES[integrationPurpose(integration)]}`}
                         {outside && 'Kept in view while you work on it'}
                       </Facts>
                     ) : (
@@ -1133,7 +1152,9 @@ export function IntegrationFields({
                         ? ''
                         : `Added, but left out of the website until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}`;
                       const warning =
-                        cookies && !asks ? 'It sets cookies: where visitors must agree first, turn on Ask visitors for consent.' : '';
+                        cookies && !asks
+                          ? `It sets cookies: where visitors must agree first, turn on Ask visitors for consent${integration.advertising ? `, so it waits until they accept ${PURPOSE_NAMES.marketing}` : ''}.`
+                          : '';
                       const text = [status, warning].filter(Boolean).join(' ');
                       return text ? <p className="site-integration-status">{text}</p> : null;
                     })()}

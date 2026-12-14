@@ -196,7 +196,7 @@ describe('PostHog', () => {
       const s = run(fresh(), posthog({ apiKey: KEY, storage }), { type: 'site.update', privacyConsent: true });
       const { now, waits } = publishedHeadParts(s.site);
       expect(now, storage).not.toContain('posthog');
-      expect(waits, storage).toContain(`posthog.init(${JSON.stringify(KEY)}`);
+      expect(waits.analytics, storage).toContain(`posthog.init(${JSON.stringify(KEY)}`);
     }
     // Not asked, it loads with the page.
     expect(publishedHeadParts(run(fresh(), posthog({ apiKey: KEY })).site).now).toContain('posthog.init(');
@@ -228,7 +228,7 @@ describe('PostHog', () => {
     expect(integrationHead(s.site)).toMatch(
       /posthog\.init\([^\n]*\);<\/script>\n<script>try \{ localStorage\.removeItem\("__ph_opt_in_out_phc_[^"]+"\); \} catch \{\}<\/script>$/
     );
-    const [denial] = consentDenials(s.site);
+    const [denial] = consentDenials(s.site, 'analytics');
     expect(denial).toContain('ph.opt_out_capturing()');
     expect(denial).toContain(`key.startsWith(${JSON.stringify(`ph_${KEY}_`)})`);
     expect(publishedHead(s)).toContain('ph.opt_out_capturing()');

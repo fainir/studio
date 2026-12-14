@@ -29,6 +29,8 @@ import { builtInVisitorText } from '@shared/visitor-text';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://consent.test';
+/** The same site as it is published, on https. */
+const SECURE = 'https://consent.test';
 const TRACKER = 'https://tracker.test';
 
 /** A site asking for consent, with Fathom and head code whose inline script needs the slow script before it. */
@@ -125,15 +127,17 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       /** Markup right after the banner. */
       after?: string;
       routes?: (context: BrowserContext) => Promise<unknown>;
+      at?: string;
     } = {}
   ) => {
+    const at = options.at ?? SITE;
     context = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: options.javaScriptEnabled ?? true });
     context.setDefaultTimeout(5_000);
     if (options.init) await context.addInitScript(options.init);
     await options.routes?.(context);
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
-    await context.route(`${SITE}/**`, (route) =>
+    await context.route(`${at}/**`, (route) =>
       route.fulfill({
         contentType: 'text/html; charset=utf-8',
         body: page(options.head ?? publishedHead(state), options.body, options.after)
@@ -182,7 +186,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
         route.fulfill({ contentType: 'text/javascript', body: `window.order.push('fathom');` })
       )
     );
-    await tab.goto(`${SITE}/`, { waitUntil: 'load' });
+    await tab.goto(`${at}/`, { waitUntil: 'load' });
   };
   // expect.poll calls with arguments of its own: these read the tab given, or the first.
   const uiIn = (on: Page) => on.evaluate<string | null>(`document.documentElement.getAttribute('data-so-consent-ui')`);
@@ -675,7 +679,9 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     requests = [];
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject all' }).click()]);
     await settle();
-    expect(await commands()).toEqual([...accepted, ['consent', 'update', denied]]);
+    // Each purpose's signals, told no apart.
+    const { analytics_storage, ...advertising } = denied;
+    expect(await commands()).toEqual([...accepted, ['consent', 'update', { analytics_storage }], ['consent', 'update', advertising]]);
     expect(requests.filter((r) => r.startsWith('https://www.googletagmanager.com/'))).toEqual([]);
     expect((await context.cookies()).map((c) => c.name)).toEqual(['session']);
     expect(await tab.evaluate(`[localStorage.getItem('_gcl_ls'), localStorage.getItem('mine')]`)).toEqual([null, 'keep']);
@@ -881,15 +887,15 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(requests).toEqual([]);
   });
 
-  describe('on a site with an advertising service, which asks about Analytics and Marketing apart (#5766)', () => {
+  describe('on a site with an advertising service, which asks about Analytics and Marketing apart (#5766), and runs each one’s services by its own answer (#5774)', () => {
     let ads: ProjectState;
     let checked: ProjectState;
     beforeAll(() => {
       ads = withAds(state);
       checked = withFormCheck(ads);
     });
-    const ATTRS = ['data-so-consent-choice', 'data-so-consent-analytics', 'data-so-consent-marketing'];
-    /** What <html> says: whether what waits may run, then the answer for Analytics and for Marketing. */
+    const ATTRS = ['data-so-consent-analytics', 'data-so-consent-marketing'];
+    /** What <html> says: the answer for Analytics and for Marketing. */
     const saysIn = (on: Page) =>
       on.evaluate<Array<string | null>>(`${JSON.stringify(ATTRS)}.map((a) => document.documentElement.getAttribute(a))`);
     const says = () => saysIn(tab);
@@ -899,19 +905,48 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     const stored = (on: Page = tab) =>
       on.evaluate<Record<string, unknown> | null>(`JSON.parse(localStorage.getItem(${JSON.stringify(consentStorageKey(ads))}) || 'null')`);
     const commands = (on: Page = tab) => on.evaluate<unknown[][]>(`JSON.parse(sessionStorage.getItem('gtag') || '[]')`);
-    const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' };
+    /** Whether what waits for Analytics (the head code's last script), and for Marketing (Google Ads), runs in this page. */
+    const runningIn = (on: Page) =>
+      on.evaluate<boolean[]>(
+        `[window.order.includes('inline after slow'), Array.from(window.dataLayer || []).some((c) => c[0] === 'config' && c[1] === 'AW-123456789')]`
+      );
+    const running = () => runningIn(tab);
+    const GA = 'https://www.googletagmanager.com/gtag/js?id=G-ABC123';
+    const ADS = 'https://www.googletagmanager.com/gtag/js?id=AW-123456789';
+    const FATHOM = 'https://cdn.usefathom.com/script.js';
+    const SLOW = `${TRACKER}/slow.js`;
+    const noAds = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
+    const denied = { ...noAds, analytics_storage: 'denied' };
+    const answer = async (boxes: { Analytics?: boolean; Marketing?: boolean }) => {
+      for (const [name, on] of Object.entries(boxes)) await tab.getByRole('checkbox', { name, exact: true }).setChecked(on);
+      await tab.getByRole('button', { name: 'Save choices' }).click();
+    };
+    const reopen = () => tab.getByRole('button', { name: 'Privacy settings' }).click();
+    /** A page that keeps the visitor (an unsent form, say) when a withdrawal reloads it. */
+    const STAYS = `<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>`;
+    /** Gives answers in such a page, whose reload the visitor cancels: the banner stays open, as it was. */
+    const answerAndStay = async (boxes: { Analytics?: boolean; Marketing?: boolean }) => {
+      const stayed = tab.waitForEvent('dialog').then((dialog) => dialog.dismiss());
+      if ((await ui()) === 'saved') await reopen();
+      await answer(boxes);
+      await stayed;
+    };
+    /** Puts this page in view again, as returning to its tab does. */
+    const returnToTab = () => tab.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+    /** The browser refuses every write to local storage. */
+    const FULL = `{ const own = Storage.prototype.setItem; Storage.prototype.setItem = function (...a) { if (this === localStorage) throw new DOMException('Full', 'QuotaExceededError'); return own.apply(this, a); }; }`;
     const openAds = (options: Parameters<typeof open>[0] = {}) => open({ head: publishedHead(ads), ...options });
-    const other = async (path = '/') => {
+    const other = async (path = '/', at = SITE) => {
       const page = await context.newPage();
       page.on('pageerror', (e) => errors.push(e.message));
-      await page.goto(`${SITE}${path}`, { waitUntil: 'load' });
+      await page.goto(`${at}${path}`, { waitUntil: 'load' });
       return page;
     };
 
     it('asks with a box for each, neither ticked, and Accept all, Reject all and Save choices alike', async () => {
       await openAds();
       await settle();
-      expect([requests, await order(), await ui(), await says()]).toEqual([[], [], 'choose', [null, null, null]]);
+      expect([requests, await order(), await ui(), await says()]).toEqual([[], [], 'choose', [null, null]]);
       expect(await boxes()).toEqual([false, false]);
       // Each box says what it covers.
       for (const purpose of ['analytics', 'marketing'])
@@ -934,106 +969,423 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await tab.keyboard.press('Tab');
       expect(await focused()).toBe('save');
       await tab.keyboard.press('Enter');
-      expect([await ui(), await says()]).toEqual(['saved', ['reject', 'accept', 'reject']]);
+      expect([await ui(), await says()]).toEqual(['saved', ['accept', 'reject']]);
       expect(await focused()).toBe('main');
     });
 
-    it('loads nothing that waits on Analytics alone, remembers each answer, and shows them when opened again', async () => {
+    it('loads what waits for Analytics alone, remembers each answer, and shows them when opened again', async () => {
       await openAds();
-      await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
+      await answer({ Analytics: true });
+      await expect.poll(running).toEqual([true, false]);
       await settle();
-      // What waits runs once every answer is yes; Turnstile's check and widgets go by Analytics's.
-      expect([requests, await order(), await ui(), await says()]).toEqual([[], [], 'saved', ['reject', 'accept', 'reject']]);
+      expect([requests.sort(), await ui(), await says()]).toEqual([[FATHOM, SLOW, GA].sort(), 'saved', ['accept', 'reject']]);
       expect(await stored()).toEqual({ analytics: true, marketing: false, policy: consentPolicies(ads), expires: expect.any(Number) });
       // The next page remembers both answers.
       await tab.reload({ waitUntil: 'load' });
-      await settle();
-      expect([requests, await ui(), await says()]).toEqual([[], 'saved', ['reject', 'accept', 'reject']]);
+      await expect.poll(running).toEqual([true, false]);
+      expect([await ui(), await says()]).toEqual(['saved', ['accept', 'reject']]);
       // Opened again, the boxes show them; a box ticked and the banner closed with Escape, or with Close, changes nothing.
       for (const leave of [() => tab.keyboard.press('Escape'), () => tab.getByRole('button', { name: 'Close' }).click()]) {
-        await tab.getByRole('button', { name: 'Privacy settings' }).click();
+        await reopen();
         expect(await focused()).toBe('so-consent-title');
         expect(await boxes()).toEqual([true, false]);
         expect(await tab.getByRole('button', { name: 'Close' }).isVisible()).toBe(true);
         await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).check();
         await leave();
-        expect([await ui(), await says(), await focused()]).toEqual(['saved', ['reject', 'accept', 'reject'], 'settings']);
+        expect([await ui(), await says(), await focused()]).toEqual(['saved', ['accept', 'reject'], 'settings']);
       }
-      await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      expect(await boxes()).toEqual([true, false]);
-      expect(requests).toEqual([]);
+      await reopen();
+      expect([await boxes(), await running()]).toEqual([
+        [true, false],
+        [true, false]
+      ]);
     });
 
-    it('loads what waits once both are ticked, and reloads without it when Marketing alone is taken back', async () => {
-      await openAds();
-      await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
-      // Marketing ticked later, from Privacy settings: what waits loads with no reload.
-      await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).check();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
-      await expect.poll(order).toContain('inline after slow');
-      expect(await says()).toEqual(['accept', 'accept', 'accept']);
-      expect(await focused()).toBe('settings');
-      await expect.poll(() => commands()).toContainEqual(['gtag.js loaded']);
-      // Taken back alone: Google hears no before the page reloads, and Analytics's yes holds.
-      await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      expect(await boxes()).toEqual([true, true]);
-      await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).uncheck();
+    it('runs each purpose’s services on its own yes, in either order or together, on one Google tag', async () => {
+      const defaults = ['consent', 'default', denied];
+      const granted = { Analytics: { analytics_storage: 'granted' }, Marketing: { ad_storage: 'granted', ad_user_data: 'granted' } };
+      const id = { Analytics: 'G-ABC123', Marketing: 'AW-123456789' };
+      const loader = { Analytics: GA, Marketing: ADS };
+      for (const [first, second] of [
+        ['Analytics', 'Marketing'],
+        ['Marketing', 'Analytics']
+      ] as const) {
+        requests = [];
+        await openAds();
+        await answer({ [first]: true });
+        const alone = [defaults, ['consent', 'update', granted[first]], ['js', 'date'], ['config', id[first]], ['gtag.js loaded']];
+        await expect.poll(() => commands()).toEqual(alone);
+        await settle();
+        // gtag.js loads for the ID of the purpose accepted, and nothing else of the other's does.
+        expect(await running()).toEqual([first === 'Analytics', first === 'Marketing']);
+        expect(requests.sort()).toEqual((first === 'Analytics' ? [FATHOM, SLOW, GA] : [ADS]).sort());
+        // The other accepted later joins the tag already there, with no reload and no second gtag.js.
+        await tab.evaluate('window.stayed = true');
+        await reopen();
+        await answer({ [second]: true });
+        await expect.poll(running).toEqual([true, true]);
+        expect(await commands()).toEqual([
+          ...alone,
+          ['consent', 'update', { ...granted.Analytics, ...granted.Marketing }],
+          ['config', id[second]]
+        ]);
+        await settle();
+        expect(requests.sort()).toEqual([FATHOM, SLOW, loader[first]].sort());
+        expect([await tab.evaluate('window.stayed'), await says(), await focused()]).toEqual([true, ['accept', 'accept'], 'settings']);
+        await context.close();
+      }
+      // Both at once, as on the next page of a site a visitor accepted both on: every signal before either is configured.
+      const both = [
+        defaults,
+        ['consent', 'update', { ...granted.Analytics, ...granted.Marketing }],
+        ['js', 'date'],
+        ['config', id.Analytics],
+        ['config', id.Marketing],
+        ['gtag.js loaded']
+      ];
       requests = [];
-      await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
-      await settle();
-      expect([await order(), requests, await ui(), await says()]).toEqual([[], [], 'saved', ['reject', 'accept', 'reject']]);
-      expect((await commands()).at(-1)).toEqual(['consent', 'update', denied]);
-      expect(await stored()).toMatchObject({ analytics: true, marketing: false });
-      await expect.poll(focused).toBe('settings');
-      await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      expect(await boxes()).toEqual([true, false]);
+      await openAds();
+      await tab.getByRole('button', { name: 'Accept all' }).click();
+      await expect.poll(() => commands()).toEqual(both);
+      await tab.evaluate(`sessionStorage.removeItem('gtag')`);
+      await tab.reload({ waitUntil: 'load' });
+      await expect.poll(() => commands()).toEqual(both);
+      expect(requests.filter((r) => r.includes('googletagmanager'))).toEqual([GA, GA]);
     });
 
-    it('reloads a page where only what goes by Analytics may have loaded, once Analytics is taken back', async () => {
-      // A site with nothing that goes by Analytics alone stays on the page.
-      await openAds();
-      await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
-      await tab.evaluate('window.stayed = true');
-      await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).uncheck();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
+    it('takes back one purpose alone: its services stop and its cookies go, and the other’s keep theirs and run on', async () => {
+      for (const [taken, kept, say, run, signal] of [
+        ['Marketing', ['_ga', '_ga_ABC123', 'session'], ['accept', 'reject'], [true, false], noAds],
+        ['Analytics', ['_gcl_au', '_gcl_aw', 'session'], ['reject', 'accept'], [false, true], { analytics_storage: 'denied' }]
+      ] as const) {
+        await openAds();
+        await tab.getByRole('button', { name: 'Accept all' }).click();
+        await expect.poll(running).toEqual([true, true]);
+        await expect.poll(() => commands()).toContainEqual(['gtag.js loaded']);
+        await context.addCookies([
+          { name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' },
+          { name: '_ga_ABC123', value: 'GS1.1', domain: '.consent.test', path: '/' },
+          { name: '_gcl_au', value: '1.1.1', domain: '.consent.test', path: '/' },
+          { name: '_gcl_aw', value: 'GCL.1.x', domain: 'consent.test', path: '/' },
+          { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
+        ]);
+        await tab.evaluate(`localStorage.setItem('_gcl_ls', 'click')`);
+        await reopen();
+        expect(await boxes()).toEqual([true, true]);
+        const heard = (await commands()).length;
+        requests = [];
+        await Promise.all([tab.waitForEvent('load'), answer({ [taken]: false })]);
+        await expect.poll(running).toEqual(run);
+        await settle();
+        expect((await context.cookies()).map((c) => c.name).sort()).toEqual([...kept]);
+        expect(await tab.evaluate(`localStorage.getItem('_gcl_ls')`)).toBe(taken === 'Marketing' ? null : 'click');
+        // Google hears no for that purpose's signals alone, before the page reloads; the page after it starts afresh,
+        // with only the other's granted and configured.
+        const id = taken === 'Marketing' ? 'G-ABC123' : 'AW-123456789';
+        await expect
+          .poll(async () => (await commands()).slice(heard))
+          .toEqual([
+            ['consent', 'update', signal],
+            ['consent', 'default', denied],
+            [
+              'consent',
+              'update',
+              taken === 'Marketing' ? { analytics_storage: 'granted' } : { ad_storage: 'granted', ad_user_data: 'granted' }
+            ],
+            ['js', 'date'],
+            ['config', id],
+            ['gtag.js loaded']
+          ]);
+        expect(requests.sort()).toEqual((taken === 'Marketing' ? [FATHOM, SLOW, GA] : [ADS]).sort());
+        expect([await ui(), await says()]).toEqual(['saved', say]);
+        expect(await stored()).toMatchObject({ analytics: taken !== 'Analytics', marketing: taken !== 'Marketing' });
+        await expect.poll(focused).toBe('settings');
+        await reopen();
+        expect(await boxes()).toEqual(run);
+        await context.close();
+      }
+    });
+
+    it('gives a purpose taken back nothing Google had not read yet, though the page holds up its reload', async () => {
+      // The page's own code may wrap the queue's push, to log what goes by: what waits on the queue goes all the same.
+      const wrap = `<script>window.dataLayer = []; { const own = dataLayer.push; dataLayer.push = function (...a) { return own.apply(this, a); }; }</script>`;
+      for (const [taken, dropped, left, wrapped] of [
+        ['Marketing', 'AW-123456789', 'G-ABC123', false],
+        ['Analytics', 'G-ABC123', 'AW-123456789', false],
+        ['Marketing', 'AW-123456789', 'G-ABC123', true]
+      ] as const) {
+        let release!: () => void;
+        const held = new Promise<void>((done) => (release = done));
+        await openAds({ body: STAYS + (wrapped ? wrap : '') });
+        // Last added, first asked: gtag.js is still on its way when the yes is taken back.
+        await context.route('https://www.googletagmanager.com/**', async (route) => {
+          await held;
+          await route.fulfill({ contentType: 'text/javascript', body: GTAG });
+        });
+        await tab.getByRole('button', { name: 'Accept all' }).click();
+        await expect.poll(running).toEqual([true, true]);
+        // A form sent meanwhile is on the queue for each.
+        await tab.evaluate(
+          `gtag('event', 'form_submitted', { send_to: 'G-ABC123' }), gtag('event', 'conversion', { send_to: 'AW-123456789/AbC-D_efG123' })`
+        );
+        expect(await commands()).toEqual([]);
+        await answerAndStay({ [taken]: false });
+        release();
+        await expect.poll(() => commands()).toContainEqual(['gtag.js loaded']);
+        const read = await commands();
+        expect(read).toContainEqual(['config', left]);
+        expect(read.filter((c) => c[0] === 'event')).toHaveLength(1);
+        expect(JSON.stringify(read)).not.toContain(dropped);
+        expect(read.at(-2)).toEqual(['consent', 'update', taken === 'Marketing' ? noAds : { analytics_storage: 'denied' }]);
+        // Nor does the grant both were given reach it before that: the hits of the one still accepted carry it.
+        const granted = read.filter((c) => c[0] === 'consent' && c[1] === 'update').map((c) => c[2]);
+        expect(granted).toHaveLength(2);
+        expect(granted[0]).toMatchObject(
+          taken === 'Marketing' ? { ...noAds, analytics_storage: 'granted' } : { ad_storage: 'granted', analytics_storage: 'denied' }
+        );
+        // Google Analytics' own switch, which a tag it has already started goes by too.
+        expect(await tab.evaluate(`window['ga-disable-G-ABC123']`)).toBe(taken === 'Analytics' ? true : undefined);
+        await context.close();
+      }
+    });
+
+    it('runs nothing more that waited behind a script still loading once its purpose is taken back, and the other’s runs on', async () => {
+      let release!: () => void;
+      const held = new Promise<void>((done) => (release = done));
+      await openAds({ body: STAYS });
+      await context.route(SLOW, async (route) => {
+        await held;
+        await route.fulfill({ contentType: 'text/javascript', body: `window.slow = () => {}; window.order.push('slow');` });
+      });
+      await tab.getByRole('button', { name: 'Accept all' }).click();
+      await expect.poll(running).toEqual([false, true]);
+      await answerAndStay({ Analytics: false });
+      release();
+      // The script already asked for arrives; the inline one behind it is never added.
+      await expect.poll(order).toContain('slow');
       await settle();
-      expect([await tab.evaluate('window.stayed'), await says()]).toEqual([true, ['reject', 'reject', 'reject']]);
+      expect(await running()).toEqual([false, true]);
+      expect(await order()).not.toContain('inline after slow');
+    });
+
+    it('grants Google nothing for a purpose taken back as the other starts in the page that stayed', async () => {
+      await openAds({ body: STAYS });
+      await answer({ Marketing: true });
+      await expect.poll(() => commands()).toContainEqual(['gtag.js loaded']);
+      const heard = (await commands()).length;
+      await answerAndStay({ Analytics: true, Marketing: false });
+      await returnToTab();
+      // Google Ads' config, read before, is off the queue.
+      await expect.poll(running).toEqual([true, false]);
+      expect((await commands()).slice(heard)).toEqual([
+        ['consent', 'update', noAds],
+        ['consent', 'update', { analytics_storage: 'granted' }],
+        ['config', 'G-ABC123']
+      ]);
+      expect(await says()).toEqual(['accept', 'reject']);
+    });
+
+    it('starts a purpose accepted again after its withdrawal’s reload was cancelled on a fresh page, asked for once', async () => {
+      await openAds({ body: STAYS });
+      await answer({ Analytics: true });
+      await expect.poll(running).toEqual([true, false]);
+      await answerAndStay({ Analytics: false });
+      expect(await tab.evaluate(`window['ga-disable-G-ABC123']`)).toBe(true);
+      // Accepted again, and the reload cancelled again: the yes is kept, and returning to the tab asks no more.
+      await answerAndStay({ Analytics: true });
+      let asked = 0;
+      tab.on('dialog', (dialog) => (asked++, void dialog.accept().catch(() => {})));
+      await returnToTab();
+      await settle();
+      expect([asked, await says()]).toEqual([0, ['accept', 'reject']]);
+      // Taken back and accepted once more, the reload goes ahead and the page after it runs.
+      await Promise.all([tab.waitForEvent('load'), answer({ Analytics: false })]);
+      await reopen();
+      await answer({ Analytics: true });
+      await expect.poll(running).toEqual([true, false]);
+      expect(await tab.evaluate(`window['ga-disable-G-ABC123']`)).toBe(undefined);
       await context.close();
-      // One with a form's Turnstile check reloads.
-      await openAds({ head: publishedHead(checked) });
-      await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
-      await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).uncheck();
-      await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
-      expect([await ui(), await says(), requests]).toEqual(['saved', ['reject', 'reject', 'reject'], []]);
-      // Marketing taken back where nothing ran for it is no reason to reload, or to touch a cookie of Google Ads's name
-      // (another app's).
-      await tab.evaluate(`document.cookie = '_gcl_au=other; path=/'`);
-      await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).check();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
-      await tab.evaluate('window.stayed = true');
-      await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).uncheck();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
+      // Both taken back and one accepted again, with each reload cancelled: that is asked for once too.
+      await openAds({ body: STAYS });
+      await tab.getByRole('button', { name: 'Accept all' }).click();
+      await expect.poll(running).toEqual([true, true]);
+      await answerAndStay({ Analytics: false, Marketing: false });
+      await answerAndStay({ Analytics: true });
+      asked = 0;
+      tab.on('dialog', (dialog) => (asked++, void dialog.accept().catch(() => {})));
+      await returnToTab();
       await settle();
-      expect([await tab.evaluate('window.stayed'), await says()]).toEqual([true, ['reject', 'reject', 'reject']]);
-      expect(await tab.evaluate('document.cookie')).toContain('_gcl_au=other');
+      expect([asked, await says()]).toEqual([0, ['accept', 'reject']]);
+    });
+
+    it('reloads by itself for a purpose accepted again in a page that stayed', async () => {
+      await openAds({ body: STAYS });
+      await answer({ Analytics: true });
+      await expect.poll(running).toEqual([true, false]);
+      await answerAndStay({ Analytics: false });
+      tab.on('dialog', (dialog) => void dialog.accept());
+      await Promise.all([tab.waitForEvent('load'), answer({ Analytics: true })]);
+      await expect.poll(running).toEqual([true, false]);
+      expect([await tab.evaluate(`window['ga-disable-G-ABC123']`), await says()]).toEqual([undefined, ['accept', 'reject']]);
+      await expect.poll(focused).toBe('settings');
+    });
+
+    it('never puts a yes it carried over a cancelled reload above a no given in another tab since', async () => {
+      await openAds({ init: FULL, body: STAYS });
+      await tab.getByRole('button', { name: 'Accept all' }).click();
+      await expect.poll(running).toEqual([true, true]);
+      await answerAndStay({ Marketing: false });
+      // Another tab, whose answers the browser refuses to store too, says no to both: cookies hold it.
+      const second = await other();
+      await second.getByRole('button', { name: 'Reject all' }).click();
+      tab.on('dialog', (dialog) => void dialog.accept());
+      requests = [];
+      await tab.reload({ waitUntil: 'load' });
+      await settle();
+      expect([await ui(), await says(), await running(), requests]).toEqual(['saved', ['reject', 'reject'], [false, false], []]);
+    });
+
+    it('follows a no the browser would not store for another window, beside this one, and keeps the other purpose’s yes', async () => {
+      // On https, where the browser says when a cookie changes; neither window leaves view.
+      await openAds({ init: FULL, at: SECURE });
+      await tab.getByRole('button', { name: 'Accept all' }).click();
+      await expect.poll(running).toEqual([true, true]);
+      const second = await other('/', SECURE);
+      await second.getByRole('button', { name: 'Accept all' }).click();
+      await second.getByRole('button', { name: 'Privacy settings' }).click();
+      await second.getByRole('checkbox', { name: 'Marketing', exact: true }).uncheck();
+      await Promise.all([tab.waitForEvent('load'), second.getByRole('button', { name: 'Save choices' }).click()]);
+      await expect.poll(running).toEqual([true, false]);
+      expect([await says(), await ui(), await stored()]).toEqual([['accept', 'reject'], 'saved', null]);
+      // A cookie that changes no answer (a service's own) is nothing to follow.
+      await tab.evaluate(`window.stayed = true; document.cookie = '_ga=GA1.1.1; path=/'`);
+      await settle();
+      expect([await tab.evaluate('window.stayed'), await running()]).toEqual([true, [true, false]]);
+    });
+
+    it('ends a yes that runs out while the page is in view there, under a visitor filling in a form, and asks again', async () => {
+      // A wait longer than a timer holds would end at once, again and again: each is cut to the longest it can be.
+      const waits = `{ const own = window.setTimeout; window.waits = []; window.setTimeout = (f, ms, ...a) => (ms > 1e9 && window.waits.push(ms), own(f, ms, ...a)); }`;
+      const DAY = 864e5;
+      for (const next of ['accepts again', 'comes back to the tab'] as const) {
+        await openAds({
+          body: '<p><input id="note"></p>',
+          routes: async (c) => {
+            await c.clock.install();
+            await c.addInitScript(waits);
+          }
+        });
+        await tab.getByRole('button', { name: 'Accept all' }).click();
+        await expect.poll(running).toEqual([true, true]);
+        await tab.locator('#note').fill('Half a message');
+        // The timer's first end comes long before the yes's: it holds, and the wait goes on.
+        await tab.clock.fastForward(25 * DAY);
+        expect([await says(), await tab.evaluate(`window['ga-disable-G-ABC123']`)]).toEqual([['accept', 'accept'], undefined]);
+        const longest = await tab.evaluate<number[]>('window.waits');
+        expect([longest.length > 1, longest.every((ms) => ms === 2 ** 31 - 1)]).toEqual([true, true]);
+        const heard = (await commands()).length;
+        const left = Number((await stored())?.expires) - (await tab.evaluate<number>('Date.now()'));
+        for (let gone = 0; gone < left + 1_000; gone += 20 * DAY) await tab.clock.fastForward(Math.min(20 * DAY, left + 1_000 - gone));
+        await expect.poll(says).toEqual([null, null]);
+        expect([await ui(), await tab.locator('#note').inputValue()]).toEqual(['choose', 'Half a message']);
+        expect(await tab.evaluate(`window['ga-disable-G-ABC123']`)).toBe(true);
+        expect((await commands()).slice(heard).map((c) => c.slice(0, 2))).toEqual([
+          ['consent', 'update'],
+          ['consent', 'update']
+        ]);
+        await Promise.all([
+          tab.waitForEvent('load'),
+          next === 'accepts again' ? tab.getByRole('button', { name: 'Accept all' }).click() : returnToTab()
+        ]);
+        await settle();
+        const on = next === 'accepts again';
+        expect([await running(), await says(), await ui()], next).toEqual(
+          on ? [[true, true], ['accept', 'accept'], 'saved'] : [[false, false], [null, null], 'choose']
+        );
+        await context.close();
+      }
+    });
+
+    it('keeps the boxes a visitor changed in the open banner as a yes runs out, in view or out of it', async () => {
+      for (const visibility of ['visible', 'hidden']) {
+        await openAds({ routes: (c) => c.clock.install() });
+        await answer({ Analytics: true });
+        await expect.poll(running).toEqual([true, false]);
+        await reopen();
+        await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).check();
+        await tab.evaluate(
+          `Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => ${JSON.stringify(visibility)} })`
+        );
+        const left = Number((await stored())?.expires) - (await tab.evaluate<number>('Date.now()')) + 1_000;
+        // Twenty days at a time, as a timer wakes late only once.
+        for (let gone = 0; gone < left; gone += 20 * 864e5) await tab.clock.fastForward(Math.min(20 * 864e5, left - gone));
+        await expect.poll(says).toEqual([null, null]);
+        expect([await ui(), await boxes()], visibility).toEqual(['choose', [false, true]]);
+        await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
+        await expect.poll(running).toEqual([false, true]);
+        expect(await says()).toEqual(['reject', 'accept']);
+        await context.close();
+      }
+    });
+
+    it('never takes a yes over a no another tab gives as the browser refuses to store it, whenever that comes', async () => {
+      const name = encodeURIComponent(`${consentStorageKey(ads)}:analytics`);
+      const no = `${name}=${consentPolicies(ads).analytics}; path=/`;
+      for (const read of [1, 2, 3, 4]) {
+        // The other tab's cookie arrives just before this page's nth look at the cookies after it has kept its own no.
+        const race = `{ const own = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie'); let reads = null;
+          Object.defineProperty(Document.prototype, 'cookie', { configurable: true,
+            get() { if (reads !== null && ++reads === ${read}) own.set.call(this, ${JSON.stringify(no)}); return own.get.call(this); },
+            set(v) { own.set.call(this, v); if (/marketing=[^;]/.test(v)) reads ??= 0; } }); }`;
+        await openAds({ init: FULL + race });
+        await answer({ Analytics: true });
+        await settle();
+        expect((await context.cookies()).map((c) => c.name)).toContain(name);
+        await returnToTab();
+        await expect.poll(says, { message: `read ${read}` }).toEqual(['reject', 'reject']);
+        await context.close();
+      }
+    });
+
+    it('reloads only where something ran for the purpose taken back, and leaves cookies of a like name alone on a first no', async () => {
+      // Google Ads alone, with no head code: nothing on the site goes by Analytics, so taking it back stays on the page.
+      const alone = applyOperations(ads, [
+        { type: 'site.update', headCode: '', integrations: { fathom: null, googleAnalytics: null } }
+      ]).state;
+      await openAds({ head: publishedHead(alone) });
+      await answer({ Analytics: true });
+      await tab.evaluate('window.stayed = true');
+      await reopen();
+      await answer({ Analytics: false });
+      await settle();
+      expect([await tab.evaluate('window.stayed'), await says(), requests]).toEqual([true, ['reject', 'reject'], []]);
+      await context.close();
+      // With a form's Turnstile check, which reads the Analytics answer itself, it reloads.
+      await openAds({ head: publishedHead(withFormCheck(alone)) });
+      // Another app's cookies, of Google's names.
+      await tab.evaluate(`document.cookie = '_gcl_au=other; path=/'; document.cookie = '_ga=other; path=/'`);
+      await answer({ Analytics: true });
+      await reopen();
+      await Promise.all([tab.waitForEvent('load'), answer({ Analytics: false })]);
+      expect([await ui(), await says(), requests]).toEqual(['saved', ['reject', 'reject'], []]);
+      expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_ga', '_gcl_au']);
     });
 
     it('follows each answer given in another tab, or while the page waited in the back-forward cache', async () => {
       await openAds();
       await tab.getByRole('button', { name: 'Accept all' }).click();
-      await expect.poll(order).toContain('inline after slow');
+      await tab.goto(`${SITE}/blog/post`, { waitUntil: 'load' });
+      await expect.poll(running).toEqual([true, true]);
       const second = await other();
       await expect.poll(() => orderIn(second)).toContain('inline after slow');
-      // Marketing taken back in the second tab: this one hears it (storage) and reloads without what waits.
+      // Marketing taken back in the second tab: this one hears it (storage), tells Google no for Marketing alone, expires
+      // the cookies of its services alone, on its own path, and reloads without them.
+      await expect.poll(() => commands()).toContainEqual(['gtag.js loaded']);
+      const heard = (await commands()).length;
+      await context.addCookies([
+        { name: '_ga', value: 'GA1.1.1', domain: 'consent.test', path: '/' },
+        { name: '_gcl_au', value: '1.1.1', domain: 'consent.test', path: '/blog' }
+      ]);
       await second.getByRole('button', { name: 'Privacy settings' }).click();
       await second.getByRole('checkbox', { name: 'Marketing', exact: true }).uncheck();
       await Promise.all([
@@ -1041,30 +1393,30 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
         second.waitForEvent('load'),
         second.getByRole('button', { name: 'Save choices' }).click()
       ]);
-      await settle();
-      expect([await order(), await says(), await saysIn(second)]).toEqual([
-        [],
-        ['reject', 'accept', 'reject'],
-        ['reject', 'accept', 'reject']
+      await expect.poll(running).toEqual([true, false]);
+      await expect.poll(() => runningIn(second)).toEqual([true, false]);
+      expect((await commands())[heard]).toEqual(['consent', 'update', noAds]);
+      expect((await context.cookies([`${SITE}/blog/post`])).map((c) => c.name)).toEqual(['_ga']);
+      expect([await says(), await saysIn(second)]).toEqual([
+        ['accept', 'reject'],
+        ['accept', 'reject']
       ]);
       // Given again there, this tab starts what waits with no reload.
       await tab.evaluate('window.stayed = true');
       await second.getByRole('button', { name: 'Privacy settings' }).click();
       await second.getByRole('button', { name: 'Accept all' }).click();
-      await expect.poll(order).toContain('inline after slow');
-      expect([await tab.evaluate('window.stayed'), await says()]).toEqual([true, ['accept', 'accept', 'accept']]);
+      await expect.poll(running).toEqual([true, true]);
+      expect([await tab.evaluate('window.stayed'), await says()]).toEqual([true, ['accept', 'accept']]);
       // A change this page never heard of (made while it waited in the back-forward cache) holds once it shows again.
       const record = { ...(await stored()), marketing: false };
-      await second.close();
-      await tab.evaluate(`localStorage.setItem(${JSON.stringify(consentStorageKey(ads))}, ${JSON.stringify(JSON.stringify(record))})`);
-      await settle();
-      expect(await says()).toEqual(['accept', 'accept', 'accept']);
       await Promise.all([
         tab.waitForEvent('load'),
-        tab.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`)
+        tab.evaluate(
+          `localStorage.setItem(${JSON.stringify(consentStorageKey(ads))}, ${JSON.stringify(JSON.stringify(record))}); dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));`
+        )
       ]);
-      await settle();
-      expect([await order(), await says()]).toEqual([[], ['reject', 'accept', 'reject']]);
+      await expect.poll(running).toEqual([true, false]);
+      expect(await says()).toEqual(['accept', 'reject']);
     });
 
     it('keeps a no the browser will not store in a cookie of its purpose, which every page of the site goes by', async () => {
@@ -1084,35 +1436,58 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await Promise.all([second.waitForEvent('load'), second.getByRole('button', { name: 'Save choices' }).click()]);
       const cookies = (await context.cookies()).filter((c) => c.name.startsWith(encodeURIComponent(key)));
       expect(cookies.map((c) => [decodeURIComponent(c.name), c.value])).toEqual([[`${key}:marketing`, consentPolicies(ads).marketing]]);
-      expect(await saysIn(second)).toEqual(['reject', 'accept', 'reject']);
-      expect(await orderIn(second)).toEqual([]);
-      // This tab, shown again from the back-forward cache, reads the cookie and reloads without what waits.
-      expect(await says()).toEqual(['accept', 'accept', 'accept']);
+      expect(await saysIn(second)).toEqual(['accept', 'reject']);
+      await expect.poll(() => runningIn(second)).toEqual([true, false]);
+      // This tab, shown again from the back-forward cache, reads the cookie and reloads without Marketing's.
+      expect(await says()).toEqual(['accept', 'accept']);
       await Promise.all([
         tab.waitForEvent('load'),
         tab.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`)
       ]);
-      await settle();
-      expect([await order(), await says()]).toEqual([[], ['reject', 'accept', 'reject']]);
+      await expect.poll(running).toEqual([true, false]);
+      expect(await says()).toEqual(['accept', 'reject']);
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
       expect(await boxes()).toEqual([true, false]);
     });
 
-    it('asks again about the purpose whose services changed, with the other’s answer still ticked', async () => {
+    it('asks again about the purpose whose services changed, with the other’s answer still ticked and in force', async () => {
       const key = consentStorageKey(ads);
       const policies = consentPolicies(ads);
-      for (const [record, ticked, said] of [
+      for (const [record, ticked, said, runs, asks] of [
         // Marketing's services changed since: Analytics's yes holds and shows.
-        [{ analytics: true, marketing: true, policy: { ...policies, marketing: 'another' } }, [true, false], [null, 'accept', null]],
+        [
+          { analytics: true, marketing: true, policy: { ...policies, marketing: 'another' } },
+          [true, false],
+          ['accept', null],
+          [true, false],
+          [FATHOM, SLOW, GA]
+        ],
         // Analytics's did: Marketing's no holds.
-        [{ analytics: true, marketing: false, policy: { ...policies, analytics: 'another' } }, [false, false], ['reject', null, 'reject']],
+        [
+          { analytics: true, marketing: false, policy: { ...policies, analytics: 'another' } },
+          [false, false],
+          [null, 'reject'],
+          [false, false],
+          []
+        ],
+        // And Marketing's yes: its services run while Analytics is asked about.
+        [
+          { analytics: true, marketing: true, policy: { ...policies, analytics: 'another' } },
+          [false, true],
+          [null, 'accept'],
+          [false, true],
+          [ADS]
+        ],
         // An answer for Analytics alone, given before the site added its advertising service.
-        [{ analytics: true, policy: { analytics: policies.analytics } }, [true, false], [null, 'accept', null]]
+        [{ analytics: true, policy: { analytics: policies.analytics } }, [true, false], ['accept', null], [true, false], [FATHOM, SLOW, GA]]
       ] as const) {
         const seeded = JSON.stringify({ ...record, expires: Date.now() + 864e5 });
+        requests = [];
         await openAds({ init: `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(seeded)})` });
+        await expect.poll(running).toEqual(runs);
         await settle();
-        expect([await ui(), await boxes(), await says(), requests]).toEqual(['choose', ticked, said, []]);
+        expect([await ui(), await boxes(), await says(), await running()]).toEqual(['choose', ticked, said, runs]);
+        expect(requests.sort()).toEqual([...asks].sort());
         await context.close();
       }
     });
@@ -1123,34 +1498,34 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await openAds();
       await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).check();
       await tab.getByRole('button', { name: 'Save choices' }).click();
-      expect(await says()).toEqual(['reject', 'reject', 'accept']);
+      expect(await says()).toEqual(['reject', 'accept']);
       // Analytics ticked while Marketing is taken back in another tab, unheard here: Marketing's box, left alone, gives
       // no yes back, and Analytics's yes is saved beside that no.
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
       await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
       const record = { ...(await stored()), marketing: false };
       await write(record);
-      await tab.getByRole('button', { name: 'Save choices' }).click();
-      await settle();
-      expect([await order(), requests, await ui(), await says()]).toEqual([[], [], 'saved', ['reject', 'accept', 'reject']]);
+      await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
+      await expect.poll(running).toEqual([true, false]);
+      expect([await ui(), await says()]).toEqual(['saved', ['accept', 'reject']]);
       expect(await stored()).toMatchObject({ analytics: true, marketing: false });
       // Analytics unticked while both are given in another tab: the visitor's no stands beside the Marketing yes given
-      // there, and nothing waiting loads.
+      // there, which loads.
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
       await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).uncheck();
       await write({ ...record, analytics: true, marketing: true });
-      await tab.getByRole('button', { name: 'Save choices' }).click();
-      await settle();
-      expect([await order(), await ui(), await says()]).toEqual([[], 'saved', ['reject', 'reject', 'accept']]);
+      await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
+      await expect.poll(running).toEqual([false, true]);
+      expect([await ui(), await says()]).toEqual(['saved', ['reject', 'accept']]);
       expect(await stored()).toMatchObject({ analytics: false, marketing: true });
       // Analytics given in another tab, with both boxes left alone: saved with it, running out when it would have there,
-      // and what waits loads.
+      // and what waits for it loads beside Marketing's.
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
       const expires = Date.now() + 864e5;
       await write({ ...record, analytics: true, marketing: true, expires });
       await tab.getByRole('button', { name: 'Save choices' }).click();
-      await expect.poll(order).toContain('inline after slow');
-      expect([await says(), (await stored())?.expires]).toEqual([['accept', 'accept', 'accept'], expires]);
+      await expect.poll(running).toEqual([true, true]);
+      expect([await says(), (await stored())?.expires]).toEqual([['accept', 'accept'], expires]);
       // Accept all answers both, whatever was said elsewhere, and what runs goes on.
       await tab.evaluate('window.stayed = true');
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
@@ -1159,7 +1534,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await settle();
       expect([await tab.evaluate('window.stayed'), await says(), await stored()]).toEqual([
         true,
-        ['accept', 'accept', 'accept'],
+        ['accept', 'accept'],
         expect.objectContaining({ analytics: true, marketing: true })
       ]);
       // Reject all says no to both.
@@ -1180,9 +1555,13 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await tab.evaluate(`document.cookie = ${JSON.stringify(`${no}; path=/`)}`);
       await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
       await settle();
-      expect([await order(), await ui(), await says()]).toEqual([[], 'saved', ['reject', 'reject', 'reject']]);
+      expect([await order(), await ui(), await says()]).toEqual([[], 'saved', ['reject', 'reject']]);
       expect(await stored()).toMatchObject({ analytics: false, marketing: false });
-      expect((await commands()).at(-1)).toEqual(['consent', 'update', denied]);
+      // Each purpose's signals, told no apart.
+      expect((await commands()).slice(-2)).toEqual([
+        ['consent', 'update', { analytics_storage: 'denied' }],
+        ['consent', 'update', noAds]
+      ]);
       await expect.poll(focused).toBe('settings');
     });
 
@@ -1192,43 +1571,76 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
         const record = await stored();
         return record && [record.analytics, record.marketing];
       };
-      // Marketing ticked as Analytics's yes is cleared in another tab: Marketing's yes is kept, and the banner asks about
-      // Analytics.
+      // Marketing ticked as Analytics's yes is cleared in another tab: the page reloads without what ran for Analytics,
+      // Marketing's yes is kept and runs, and the banner asks about Analytics.
       await openAds();
       await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
       await tab.getByRole('button', { name: 'Save choices' }).click();
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
       await tab.evaluate(`localStorage.removeItem(${key})`);
       await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).check();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
+      await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
+      await expect.poll(running).toEqual([false, true]);
       await settle();
-      expect([await ui(), await boxes(), await says(), await answered(), await order()]).toEqual([
+      expect([await ui(), await boxes(), await says(), await answered(), await running()]).toEqual([
         'choose',
         [false, true],
-        [null, null, 'accept'],
+        [null, 'accept'],
         [undefined, true],
-        []
+        [false, true]
       ]);
       await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
       await tab.getByRole('button', { name: 'Save choices' }).click();
-      await expect.poll(order).toContain('inline after slow');
+      await expect.poll(running).toEqual([true, true]);
       await context.close();
-      // Where Analytics's yes may have loaded what goes by it alone, the page reloads first, on Save or once it hears.
+      // Analytics's yes cleared with nothing said meanwhile: the page reloads first, on Save or once it hears.
       for (const hear of [
         () => tab.getByRole('button', { name: 'Save choices' }).click(),
         () => tab.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`)
       ]) {
-        requests = [];
         await openAds({ head: publishedHead(checked) });
         await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
         await tab.getByRole('button', { name: 'Save choices' }).click();
         await tab.getByRole('button', { name: 'Privacy settings' }).click();
+        await expect.poll(running).toEqual([true, false]);
         await tab.evaluate(`localStorage.removeItem(${key})`);
+        requests = [];
         await Promise.all([tab.waitForEvent('load'), hear()]);
         await settle();
         expect([await ui(), await boxes(), requests]).toEqual(['choose', [false, false], []]);
         await context.close();
       }
+    });
+
+    it('asks again for an answer left alone that has run out, though its record is still there, and saves only what changed', async () => {
+      await openAds();
+      await answer({ Analytics: true });
+      await expect.poll(running).toEqual([true, false]);
+      const expires = Number((await stored())?.expires);
+      await reopen();
+      await context.clock.setFixedTime(expires + 1000);
+      await Promise.all([tab.waitForEvent('load'), answer({ Marketing: true })]);
+      await expect.poll(running).toEqual([false, true]);
+      expect([await ui(), await says()]).toEqual(['choose', [null, 'accept']]);
+      const policy = { marketing: consentPolicies(ads).marketing };
+      expect(await stored()).toEqual({ marketing: true, policy, expires: expect.any(Number) });
+      expect(Number((await stored())?.expires)).toBeGreaterThan(expires + 1000);
+    });
+
+    it('adds what waits for a purpose once, however often it is saved', async () => {
+      const tags = () =>
+        tab.evaluate<number>(
+          `[...document.querySelectorAll('head > script')].filter((s) => s.textContent.includes('so-google-tag')).length`
+        );
+      await openAds();
+      await answer({ Marketing: true });
+      await expect.poll(running).toEqual([false, true]);
+      expect(await tags()).toBe(1);
+      await reopen();
+      await answer({});
+      await returnToTab();
+      await settle();
+      expect([await tags(), await says()]).toEqual([1, ['reject', 'accept']]);
     });
 
     it('takes a yes given in another tab on Save while the browser will not store it, for as long as that tab’s record holds', async () => {
@@ -1239,25 +1651,25 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await tab.evaluate(`sessionStorage.setItem('full', '1')`);
       await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
       await tab.getByRole('button', { name: 'Save choices' }).click();
-      expect([await says(), await stored()]).toEqual([['reject', 'accept', 'reject'], null]);
-      // Both given in another tab whose answers the browser keeps, unheard here, a few seconds before they run out.
-      const record = { analytics: true, marketing: true, policy: consentPolicies(ads), expires: Date.now() + 3000 };
+      expect([await says(), await stored()]).toEqual([['accept', 'reject'], null]);
+      // Both given in another tab whose answers the browser keeps, unheard here.
+      const record = { analytics: true, marketing: true, policy: consentPolicies(ads), expires: Date.now() + 864e5 };
       await tab.evaluate(
         `sessionStorage.removeItem('full'); document.cookie = ${JSON.stringify(`${encodeURIComponent(`${key}:marketing`)}=; path=/; max-age=0`)}; localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(JSON.stringify(record))}); sessionStorage.setItem('full', '1');`
       );
-      // Saved here, the write fails but takes nothing from that tab's record: what waits loads.
+      // Saved here, the write fails but takes nothing from that tab's record: Marketing's loads.
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
       await tab.getByRole('button', { name: 'Save choices' }).click();
-      await expect.poll(order).toContain('inline after slow');
-      expect([await says(), await stored()]).toEqual([['accept', 'accept', 'accept'], expect.objectContaining({ marketing: true })]);
-      // Once that record runs out, so does the Marketing yes (this page's own Analytics yes holds).
-      await tab.waitForTimeout(Math.max(0, record.expires - Date.now()) + 200);
+      await expect.poll(running).toEqual([true, true]);
+      expect([await says(), await stored()]).toEqual([['accept', 'accept'], expect.objectContaining({ marketing: true })]);
+      // Once that record runs out, so does the Marketing yes; this page's own Analytics yes holds, over the reload too.
+      await context.clock.setFixedTime(record.expires + 1000);
       await Promise.all([
         tab.waitForEvent('load'),
         tab.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`)
       ]);
-      await settle();
-      expect([await order(), await ui()]).toEqual([[], 'choose']);
+      await expect.poll(running).toEqual([true, false]);
+      expect([await ui(), await says()]).toEqual(['choose', ['accept', null]]);
     });
 
     it('leaves behind a yes a refusal cookie contradicts when a Save leaves that purpose unanswered', async () => {
@@ -1275,9 +1687,9 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       );
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
       await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
-      await settle();
+      await expect.poll(running).toEqual([true, false]);
       // Marketing, unanswered here, is asked about, and the yes that cookie took back goes.
-      expect([await order(), await ui(), await says()]).toEqual([[], 'choose', [null, 'accept', null]]);
+      expect([await ui(), await says()]).toEqual(['choose', ['accept', null]]);
       expect(await stored()).toEqual({ analytics: true, policy: { analytics: policy.analytics }, expires: expect.any(Number) });
     });
 
@@ -1289,8 +1701,12 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await openAds({ init });
       await tab.evaluate(`sessionStorage.setItem('full', '1')`);
       await tab.getByRole('button', { name: 'Accept all' }).click();
+      await expect.poll(running).toEqual([true, false]);
       await settle();
-      expect([await order(), await says()]).toEqual([[], ['reject', 'accept', 'reject']]);
+      expect([await running(), await says()]).toEqual([
+        [true, false],
+        ['accept', 'reject']
+      ]);
     });
 
     it('keeps what another version of the site was told when a Save leaves that purpose unanswered', async () => {
@@ -1312,11 +1728,11 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       );
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
       await tab.getByRole('checkbox', { name: 'Marketing', exact: true }).check();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
-      await settle();
+      await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
+      await expect.poll(running).toEqual([false, true]);
       // Marketing's yes is saved; Analytics, unanswered here, is asked about, and the newer version's no stays for it,
       // without cutting short the yes saved beside it.
-      expect([await ui(), await boxes(), await says()]).toEqual(['choose', [false, true], [null, null, 'accept']]);
+      expect([await ui(), await boxes(), await says()]).toEqual(['choose', [false, true], [null, 'accept']]);
       expect(await stored()).toEqual({
         analytics: false,
         marketing: true,
@@ -1328,9 +1744,9 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       // saved here, the Analytics box left unticked says no, and that Marketing no stays.
       const newest = { ...newer, policy: { analytics: 'newer', marketing: 'newer too' } };
       await tab.evaluate(`localStorage.setItem(${key}, ${JSON.stringify(JSON.stringify(newest))})`);
-      await tab.getByRole('button', { name: 'Save choices' }).click();
+      await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
       await settle();
-      expect([await ui(), await says()]).toEqual(['choose', ['reject', 'reject', null]]);
+      expect([await ui(), await says()]).toEqual(['choose', ['reject', null]]);
       expect(await stored()).toEqual({
         analytics: false,
         marketing: false,
@@ -1351,10 +1767,10 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       const newer = { analytics: true, marketing: false, policy: { ...policy, analytics: 'newer' }, expires: Date.now() + 864e5 };
       await tab.evaluate(`localStorage.setItem(${key}, ${JSON.stringify(JSON.stringify(newer))})`);
       await tab.getByRole('button', { name: 'Privacy settings' }).click();
-      await tab.getByRole('button', { name: 'Save choices' }).click();
+      await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Save choices' }).click()]);
       await settle();
       // Saved here with both boxes left alone, Marketing takes that no, and the newer version's yes stays as it was.
-      expect([await ui(), await says()]).toEqual(['choose', ['reject', null, 'reject']]);
+      expect([await ui(), await says()]).toEqual(['choose', [null, 'reject']]);
       expect(await stored()).toEqual(newer);
     });
 
@@ -1365,21 +1781,21 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await tab.evaluate(`sessionStorage.setItem('full', '1')`);
       await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
       await tab.getByRole('button', { name: 'Save choices' }).click();
-      expect([await says(), await stored()]).toEqual([['reject', 'accept', 'reject'], null]);
-      // Another tab, whose answers the browser keeps, accepts both: this one hears it, and starts what waits.
+      expect([await says(), await stored()]).toEqual([['accept', 'reject'], null]);
+      // Another tab, whose answers the browser keeps, accepts both: this one hears it, and starts Marketing's.
       const second = await other();
       await second.getByRole('button', { name: 'Accept all' }).click();
-      await expect.poll(order).toContain('inline after slow');
-      expect(await says()).toEqual(['accept', 'accept', 'accept']);
-      // Once that record goes, Marketing's yes goes with it, though this page's own Analytics yes holds.
-      await second.close();
-      await tab.evaluate(`localStorage.removeItem(${JSON.stringify(consentStorageKey(ads))})`);
+      await expect.poll(running).toEqual([true, true]);
+      expect(await says()).toEqual(['accept', 'accept']);
+      // Once that record goes, both answers go with it: what this page gave was replaced by what that tab said.
       await Promise.all([
         tab.waitForEvent('load'),
-        tab.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`)
+        tab.evaluate(
+          `localStorage.removeItem(${JSON.stringify(consentStorageKey(ads))}); dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`
+        )
       ]);
       await settle();
-      expect([await order(), await ui()]).toEqual([[], 'choose']);
+      expect([await running(), await ui(), await says()]).toEqual([[false, false], 'choose', [null, null]]);
     });
 
     it('shows the answers in force as soon as the page has the boxes, and keeps a box the visitor changed before it was read to its end', async () => {
@@ -1436,7 +1852,39 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await tab.getByRole('checkbox', { name: 'Analytics', exact: true }).check();
       await tab.getByRole('button', { name: 'Save choices' }).click();
       await settle();
-      expect([await ui(), await says()]).toEqual(['saved', ['reject', 'accept', 'reject']]);
+      expect([await ui(), await says()]).toEqual(['saved', ['accept', 'reject']]);
+      await expect.poll(running).toEqual([true, false]);
+      // A purpose accepted and taken back there reloads the page, and the other's yes holds over that reload alone.
+      await reopen();
+      await answer({ Marketing: true });
+      await expect.poll(running).toEqual([true, true]);
+      await reopen();
+      await Promise.all([tab.waitForEvent('load'), answer({ Marketing: false })]);
+      await expect.poll(running).toEqual([true, false]);
+      expect([await ui(), await says()]).toEqual(['saved', ['accept', 'reject']]);
+      await expect.poll(focused).toBe('settings');
+      await tab.reload({ waitUntil: 'load' });
+      await settle();
+      expect([await ui(), await says(), await running()]).toEqual(['choose', [null, null], [false, false]]);
+    });
+
+    it('keeps the other purpose’s yes when a full browser takes the new answers only once the old ones go', async () => {
+      const key = consentStorageKey(ads);
+      // Writing over the record is refused (the storage is full) until it is taken out.
+      const init = `{ const own = Storage.prototype.setItem; Storage.prototype.setItem = function (...a) { if (this === localStorage && sessionStorage.getItem('full') && this.getItem(a[0]) !== null) throw new DOMException('Full', 'QuotaExceededError'); return own.apply(this, a); }; }`;
+      await openAds({ init });
+      await tab.getByRole('button', { name: 'Accept all' }).click();
+      await expect.poll(running).toEqual([true, true]);
+      await tab.evaluate(`sessionStorage.setItem('full', '1')`);
+      await reopen();
+      await Promise.all([tab.waitForEvent('load'), answer({ Marketing: false })]);
+      await expect.poll(running).toEqual([true, false]);
+      expect([await says(), await stored()]).toEqual([
+        ['accept', 'reject'],
+        { analytics: true, marketing: false, policy: consentPolicies(ads), expires: expect.any(Number) }
+      ]);
+      // Kept in storage, the no needs no cookie.
+      expect((await context.cookies()).filter((c) => c.name.startsWith(encodeURIComponent(key)))).toEqual([]);
     });
   });
 });

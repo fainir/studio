@@ -17,7 +17,7 @@ import { formEventsScript } from '@generator/form-events';
 import {
   CONSENT_CSS,
   CONSENT_KEYS,
-  CONSENT_TEMPLATE_ID,
+  CONSENT_TEMPLATE_IDS,
   consentStorageKey,
   publishedHeadParts,
   showsConsent
@@ -310,11 +310,11 @@ describe('the analytics services', () => {
     expect(held).toContain("gtag('consent', 'default'");
     const script = head.slice(head.indexOf('</template>'));
     expect(script).toContain(
-      `window.dataLayer.push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }))`
+      `const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }, command = function () { return arguments; };\n\t\t\t\tqueue.push(command('consent', 'update', denied));`
     );
     // A site without the Google tag has nothing to tell it.
     const fathom = publishedHead(run(s, integrations({ googleAnalytics: null })));
-    expect(fathom).toContain('const deny = () => {};');
+    expect(fathom).toContain('const DENY = {};');
     expect(fathom).not.toContain('dataLayer');
     // Not asked, nothing about consent: the tag as Google gives it.
     const open = publishedHead(run(s, { type: 'site.update', privacyConsent: false }));
@@ -883,18 +883,18 @@ describe('Microsoft Clarity (#3610)', () => {
     const s = run(fresh(), integrations({ clarity: { projectId: ID } }), { type: 'site.update', privacyConsent: true });
     const { now, waits } = publishedHeadParts(s.site);
     expect(now).toBe('');
-    expect(waits).toBe(`${TAG}\n${GRANTED}\n${formEventsScript(s.site)}`);
+    expect(waits).toEqual({ analytics: `${TAG}\n${GRANTED}\n${formEventsScript(s.site, 'analytics')}`, marketing: '' });
     expect(showsConsent(s)).toBe(true);
     const head = publishedHead(s);
     expect(head.slice(0, head.indexOf('<template')).includes('clarity')).toBe(false);
-    expect(head).toContain(`<template id="${CONSENT_TEMPLATE_ID}">\n${TAG}\n${GRANTED}\n<script>`);
+    expect(head).toContain(`<template id="${CONSENT_TEMPLATE_IDS.analytics}">\n${TAG}\n${GRANTED}\n<script>`);
     // The script that runs the choice tells it no and expires its cookies, and only its own, on a withdrawal.
     expect(head).toContain(`window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' })`);
     expect(head).not.toContain('dataLayer.push');
     const names = new RegExp(`^(?:${integrationCookies(s.site)})$`);
     expect(['_clck', '_clsk'].filter((n) => names.test(n))).toHaveLength(2);
     expect(['_cl', '_clckx', '_ga', 'CLID', 'MUID'].filter((n) => names.test(n))).toEqual([]);
-    expect(head).toContain(`const TRACKED = new RegExp(${JSON.stringify(`^(?:${integrationCookies(s.site)})$`)});`);
+    expect(head).toContain(`const TRACKED = { analytics: new RegExp(${JSON.stringify(`^(?:${integrationCookies(s.site)})$`)}) };`);
   });
 
   it('tells Clarity and the Google tag no alike on a withdrawal, each on its own, beside Google Analytics', () => {
@@ -903,14 +903,16 @@ describe('Microsoft Clarity (#3610)', () => {
       privacyConsent: true
     });
     const head = publishedHead(s);
-    const deny = head.slice(head.indexOf('const deny = '), head.indexOf('let choice = '));
-    expect(deny.match(/try \{/g)).toHaveLength(2);
+    const deny = head.slice(head.indexOf('const DENY = '), head.indexOf('const HELD = '));
+    // The Google tag's signals, Clarity, and Google Analytics' own opt-out.
+    expect(deny.match(/try \{/g)).toHaveLength(3);
+    expect(deny).toContain(`window['ga-disable-G-AB12CD34EF'] = true;`);
     expect(deny).toContain(
-      `window.dataLayer.push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }));`
+      `const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }, command = function () { return arguments; };\n\t\t\t\tqueue.push(command('consent', 'update', denied));`
     );
     expect(deny).toContain(`window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' });`);
     // Both say yes once the visitor accepts, from what waits: Clarity after its tag, Google before gtag.js loads.
-    const { waits } = publishedHeadParts(s.site);
+    const waits = publishedHeadParts(s.site).waits.analytics;
     expect(waits).toContain(`${TAG}\n${GRANTED}\n<script>window.dataLayer`);
     expect(waits).toContain("gtag('consent', 'update', { analytics_storage: 'granted' });");
     // Their cookies both go on a withdrawal.
@@ -1036,13 +1038,14 @@ describe('Google Ads (#3623)', () => {
     // All of it waits, the conversion's listener too, and a withdrawal denies every signal and expires its cookies.
     const { now, waits } = publishedHeadParts(asking.site);
     expect(now).toBe('');
-    expect(waits).toContain(`gtag('config', '${AW}')`);
-    expect(waits).toContain(`send_to: "${AW}/${LABEL}"`);
+    expect(waits.analytics).toBe('');
+    expect(waits.marketing).toContain(`gtag('config', '${AW}')`);
+    expect(waits.marketing).toContain(`send_to: "${AW}/${LABEL}"`);
     expect(showsConsent(asking)).toBe(true);
     const head = publishedHead(asking);
     expect(head.slice(0, head.indexOf('<template'))).not.toContain(AW);
     expect(head).toContain(
-      `window.dataLayer.push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }))`
+      `const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }, command = function () { return arguments; };\n\t\t\t\tqueue.push(command('consent', 'update', denied));`
     );
     const names = new RegExp(`^(?:${integrationCookies(asking.site)})$`);
     expect(['_gcl_au', '_gcl_aw', '_gcl_dc', '_gcl_gb', '_gcl_test'].filter((n) => names.test(n))).toHaveLength(5);
@@ -1227,6 +1230,8 @@ describe('SiteOrigin Studio’s hidden windows', () => {
 });
 
 describe('asking visitors for consent', () => {
+  /** Nothing waits, for either purpose. */
+  const NONE = { analytics: '', marketing: '' };
   const VERIFY = '<meta name="google-site-verification" content="abc">';
   const LD = '<script type="application/ld+json">{"@type":"Organization"}</script>';
   const slot = (n: number) => `<meta name="so-consent-slot" content="${n}">`;
@@ -1363,10 +1368,14 @@ describe('asking visitors for consent', () => {
     expect(waits).toBe(GTM);
     // A site with nothing else that waits has nothing to ask about, and nothing goes in the body.
     const s = run(fresh(), { type: 'site.update', headCode: own, privacyConsent: true });
-    expect(publishedHeadParts(s.site)).toEqual({ now: '', waits: '', body: '' });
+    expect(publishedHeadParts(s.site)).toEqual({ now: '', waits: NONE, body: '' });
     expect(showsConsent(s)).toBe(false);
     // Not asked, it goes at the start of the body.
-    expect(publishedHeadParts(run(s, { type: 'site.update', privacyConsent: false }).site)).toEqual({ now: '', waits: '', body: own });
+    expect(publishedHeadParts(run(s, { type: 'site.update', privacyConsent: false }).site)).toEqual({
+      now: '',
+      waits: NONE,
+      body: own
+    });
   });
 
   it('asks a site whose only third-party request is a font stylesheet', () => {
@@ -1393,9 +1402,9 @@ describe('asking visitors for consent', () => {
       privacyConsent: true
     });
     const head = publishedHead(s);
-    expect(head.startsWith(`${VERIFY}\n<template id="${CONSENT_TEMPLATE_ID}">\n<script src="https://cdn.usefathom.com/script.js"`)).toBe(
-      true
-    );
+    expect(
+      head.startsWith(`${VERIFY}\n<template id="${CONSENT_TEMPLATE_IDS.analytics}">\n<script src="https://cdn.usefathom.com/script.js"`)
+    ).toBe(true);
     expect(head).toContain(`${GTM}\n</template>\n<script>(() => {`);
     expect(head).toContain(`KEY = "so-consent:${s.manifest.projectId}:"`);
     // Nothing outside the template loads a tracker before the choice.
@@ -1418,12 +1427,14 @@ describe('asking visitors for consent', () => {
     const fathom = run(fresh(), integrations({ fathom: { siteId: 'ABCDEFGH' } }), { type: 'site.update', privacyConsent: true });
     // Nothing the site loads sets a cookie: the script expires none.
     expect(integrationCookies(fathom.site)).toBe('');
-    expect(publishedHead(fathom)).toContain('const TRACKED = null;');
+    expect(publishedHead(fathom)).toContain('const TRACKED = {};');
     const ga = run(fathom, integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EF' } }));
     const names = new RegExp(`^(?:${integrationCookies(ga.site)})$`);
     expect(['_ga', '_ga_AB12CD34EF', '_gid', '_gat', '_gat_gtag_G_AB12CD34EF'].filter((n) => names.test(n))).toHaveLength(5);
     expect(['_gat_checkout', 'session', 'x_ga', '_gax'].filter((n) => names.test(n))).toEqual([]);
-    expect(publishedHead(ga)).toContain(`const TRACKED = new RegExp(${JSON.stringify(`^(?:${integrationCookies(ga.site)})$`)});`);
+    expect(publishedHead(ga)).toContain(
+      `const TRACKED = { analytics: new RegExp(${JSON.stringify(`^(?:${integrationCookies(ga.site)})$`)}) };`
+    );
     // One whose settings cannot be used is not loaded, so its cookies are not the site's either.
     expect(integrationCookies({ integrations: { ...fathom.site.integrations, googleAnalytics: { measurementId: 'nope' } } })).toBe('');
   });
@@ -1467,14 +1478,17 @@ describe('asking visitors for consent', () => {
     );
     expect(publishedHeadParts(s.site)).toEqual({
       now: '',
-      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u" data-exclude-hash="true"></script>\n${formEventsScript(s.site)}`,
+      waits: {
+        analytics: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u" data-exclude-hash="true"></script>\n${formEventsScript(s.site, 'analytics')}`,
+        marketing: ''
+      },
       body: ''
     });
   });
 
   it('asks nothing while nothing waits, and leaves the banner’s words and styles out of a site that never shows it', () => {
     const quiet = run(fresh(), { type: 'site.update', headCode: VERIFY, privacyConsent: true });
-    expect(publishedHeadParts(quiet.site)).toEqual({ now: VERIFY, waits: '', body: '' });
+    expect(publishedHeadParts(quiet.site)).toEqual({ now: VERIFY, waits: NONE, body: '' });
     for (const s of [quiet, fresh()]) {
       const files = generateProject(s);
       expect(files.get(LAYOUT)).not.toContain('so-consent');
@@ -1495,7 +1509,7 @@ describe('asking visitors for consent', () => {
         .filter((d) => d.site === 'privacyConsent')
         .map((d) => d.code)
     ).toEqual(['INTEGRATION_INVALID']);
-    expect(publishedHead(s)).toContain(`<template id="${CONSENT_TEMPLATE_ID}">`);
+    expect(publishedHead(s)).toContain(`<template id="${CONSENT_TEMPLATE_IDS.analytics}">`);
   });
 });
 
@@ -1517,7 +1531,7 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
   const withStub = (...ops: EditOperation[]) =>
     run(fresh(), integrations({ fathom: { siteId: 'ABCDEFGH' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }), ...ops);
   const listener = (id: string, tell: string, held = false) =>
-    `<script>(() => {\n\tconst mark = Symbol.for("so-page-changes:${id}");\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${tell};\n\taddEventListener("${PAGE_CHANGE_EVENT}", (e) => {${held ? `\n\t\tif (document.documentElement.getAttribute("data-so-consent-choice") !== 'accept') return;` : ''}\n\t\ttell({ url: e.detail.url, title: e.detail.title });\n\t});\n})();</script>`;
+    `<script>(() => {\n\tconst mark = Symbol.for("so-page-changes:${id}");\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${tell};\n\taddEventListener("${PAGE_CHANGE_EVENT}", (e) => {${held ? `\n\t\tif (document.documentElement.getAttribute("data-so-consent-analytics") !== 'accept') return;` : ''}\n\t\ttell({ url: e.detail.url, title: e.detail.title });\n\t});\n})();</script>`;
 
   it('adds nothing to a site whose services follow page changes themselves', () => {
     delete stub.pageChanges;
@@ -1594,7 +1608,7 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
   it('holds the listener for the visitor’s consent, first of what waits, hears nothing but a yes, and asks again when it changes', () => {
     const s = withStub({ type: 'site.update', privacyConsent: true });
     const head = publishedHead(s);
-    expect(head.startsWith(`<template id="${CONSENT_TEMPLATE_ID}">\n${listener('fathom', TELL, true)}\n`)).toBe(true);
+    expect(head.startsWith(`<template id="${CONSENT_TEMPLATE_IDS.analytics}">\n${listener('fathom', TELL, true)}\n`)).toBe(true);
     expect(head.slice(0, head.indexOf('<template')).match(/<script/g)).toBeNull();
     const policy = () => /POLICY = \{"analytics":"([0-9a-f]+)"/.exec(publishedHead(s))![1];
     const before = policy();
@@ -1653,6 +1667,10 @@ describe('Site settings summaries of added integrations', () => {
       'Each one set up puts its code on every page of the published website. None runs in the editor’s preview.'
     );
     expect(integrationsPlacement({ privacyConsent: true })).toMatch(/to run once a visitor accepts\. None runs in the editor’s preview\.$/);
+    // Beside an advertising service visitors answer Analytics and Marketing apart, and each row says which it waits for (#5774).
+    expect(integrationsPlacement({ privacyConsent: true, integrations: { googleAds: { conversionId: 'AW-123456789' } } })).toMatch(
+      /to run once a visitor accepts what it waits for\. None runs/
+    );
   });
 
   it('never asks to turn on consent in a category note once it is on', () => {

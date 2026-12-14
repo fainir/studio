@@ -1,10 +1,11 @@
 import type { ProjectState, SiteDoc } from '@shared/types';
 import {
-  CONSENT_CHOICE_ATTR,
   CONSENT_PURPOSES,
   CONSENT_PURPOSE_ATTRS,
   asksConsent,
+  consentDenials,
   consentPurposes,
+  integrationCookies,
   integrationHead,
   purposeIntegrations,
   runsAdvertising,
@@ -22,35 +23,41 @@ import { COMMENTS_ATTR, commentConsentHosts, commentServices } from './comments'
 /**
  * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The
  * published website's head then holds what may load at once (verification tags, the website's own stylesheets,
- * structured data), and, inert in a <template>, what waits: every integration's tags and the head code's scripts,
- * early connections and stylesheets and fonts from other servers (see headCodeByConsent). A small classic script after it decides, as the head is read, whether the page shows the
- * banner (no choice yet) or the Privacy settings button (a choice made), through one attribute on <html>, so neither
- * shows before the page is drawn, and nothing shows without JavaScript (and nothing loads). Once the visitor accepts,
- * and on every page they open while the choice holds, it adds fresh copies of what waits to the head, after the page
- * has been read, in order: a script that blocks the page in the original loads before the next one runs. Each goes to
- * the end of the head but what may style the page, which goes back where it stood, before its slot, so the head
- * code's later styles and the website's own stylesheets, which follow the head code, still win over it.
+ * structured data), and, inert in a <template> for each purpose the visitor answers (#5774), what waits: for Analytics,
+ * every integration's tags but advertising's, and the head code's scripts, early connections and stylesheets and fonts
+ * from other servers (see headCodeByConsent); for Marketing, the advertising integrations' tags. A small classic script
+ * after them decides, as the head is read, whether the page shows the banner (a purpose without an answer) or the
+ * Privacy settings button (each answered), through one attribute on <html>, so neither shows before the page is drawn,
+ * and nothing shows without JavaScript (and nothing loads). Once the visitor accepts a purpose, and on every page they
+ * open while that answer holds, it adds fresh copies of what waits for it to the head, after the page has been read, in
+ * order: a script that blocks the page in the original loads before the next one runs. Each goes to the end of the head
+ * but what may style the page, which goes back where it stood, before its slot, so the head code's later styles and the
+ * website's own stylesheets, which follow the head code, still win over it.
  *
  * The banner and the button are the layout's own markup, prerendered on every page in that page's language (visitor
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are.
  *
  * The visitor answers for each purpose the site asks about (consentPurposes, #5766): Analytics alone on most sites,
  * with the banner's Accept and Reject; Analytics and Marketing on a site with an advertising service, each a box to
- * tick, with Accept all, Reject all and Save choices. What waits runs only once every purpose has a yes: telling each
- * purpose's services apart is #5774's. Turnstile's check and embedded widgets go by Analytics alone. Each answer is
+ * tick, with Accept all, Reject all and Save choices. What waits for a purpose runs on its yes alone, whatever the
+ * visitor says to the other, or before they say it. Turnstile's check and embedded widgets go by Analytics. Each answer is
  * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits for
  * its purpose (consentPolicies): adding an analytics service, or changing one, asks again about Analytics, and adding
  * an advertising service asks about Marketing while Analytics's answer holds. Opened again from its button, the
  * banner shows the choice in force and closes without changing it.
  *
- * Withdrawing consent tells the Google tag every consent signal is denied and Microsoft Clarity no, opts
- * PostHog out and forgets the ID it kept (consentDenials), expires the cookies its integrations set (Integration.cookies) and reloads the page, so what loaded
- * stops. The editor's preview has
- * none of it, as it has no integrations or head code.
+ * Withdrawing a purpose tells its services no (the Google tag its consent signals are denied, Microsoft Clarity no;
+ * PostHog is opted out and the ID it kept forgotten: consentDenials), expires the cookies its integrations set
+ * (Integration.cookies), and reloads the page, so what loaded for it stops: no script can be unloaded, and a denied
+ * Google tag still sends pings without cookies. The page then loads what waits for the other purpose alone, whose answer
+ * and cookies stay. The editor's preview has none of it, as it has no integrations or head code.
  */
 
-/** The <template> that holds what waits for consent. */
-export const CONSENT_TEMPLATE_ID = 'so-consent-tags';
+/** The <template> that holds what waits for each purpose. */
+export const CONSENT_TEMPLATE_IDS: Readonly<Record<ConsentPurpose, string>> = {
+  analytics: 'so-consent-tags',
+  marketing: 'so-consent-tags-marketing'
+};
 /** The attribute on <html> that says what the page shows: the banner ("choose") or the Privacy settings button ("saved"). */
 export const CONSENT_UI_ATTR = 'data-so-consent-ui';
 /** How long a choice is remembered, in days, from when it was made. */
@@ -63,7 +70,7 @@ export const CONSENT_DAYS = 180;
  * read the choice themselves.
  */
 export const showsConsent = (state: ProjectState): boolean =>
-  asksConsent(state.site) && (publishedHeadParts(state.site).waits !== '' || goesByAnalytics(state));
+  asksConsent(state.site) && (CONSENT_PURPOSES.some((p) => publishedHeadParts(state.site).waits[p] !== '') || goesByAnalytics(state));
 
 /** The sites the site's newsletter providers' own embedded forms load from (#5775), each once, in a fixed order (./newsletter). */
 export const newsletterHosts = (state: ProjectState): string[] => newsletterEmbedHosts(state);
@@ -123,21 +130,26 @@ export const consentKeys = (state: ProjectState): string[] =>
 export const consentStorageKey = (state: ProjectState): string => `so-consent:${state.manifest.projectId}:${siteMount(state.site)}`;
 
 /**
- * What the published website adds to every page's <head>: what loads at once, and what waits for the visitor's consent
- * (nothing, for a site that does not ask); and what it adds at the start of every page's body: the head code's
+ * What the published website adds to every page's <head>: what loads at once, and what waits for the visitor's yes to
+ * each purpose (nothing, for a site that does not ask), the head code for Analytics's; and what it adds at the start of every page's body: the head code's
  * <noscript> fallbacks with an image or frame in them (see headCodeByPlace), on a site that does not ask: on one that
  * does they are left out (see headCodeByConsent). Head code that does not pass its check, or an integration whose settings cannot be
  * used, is in none of them.
  */
-export function publishedHeadParts(site: SiteDoc): { now: string; waits: string; body: string } {
-  // The services' tags, then what tells them of each form sent, which needs them (./form-events).
-  const integrations = [integrationHead(site), formEventsScript(site)].filter(Boolean).join('\n');
+export function publishedHeadParts(site: SiteDoc): { now: string; waits: Record<ConsentPurpose, string>; body: string } {
+  // The services' tags, then what tells them of each form sent, which needs them (./form-events), then the head code.
+  const join = (...parts: string[]) => parts.filter(Boolean).join('\n');
   if (!asksConsent(site)) {
     const code = headCodeByPlace(siteHeadCode(site));
-    return { now: [integrations, code.head].filter(Boolean).join('\n'), waits: '', body: code.body };
+    return {
+      now: join(integrationHead(site), formEventsScript(site), code.head),
+      waits: { analytics: '', marketing: '' },
+      body: code.body
+    };
   }
   const code = headCodeByConsent(siteHeadCode(site));
-  return { now: code.now, waits: [integrations, code.waits].filter(Boolean).join('\n'), body: '' };
+  const services = (purpose: ConsentPurpose) => join(integrationHead(site, purpose), formEventsScript(site, purpose));
+  return { now: code.now, waits: { analytics: join(services('analytics'), code.waits), marketing: services('marketing') }, body: '' };
 }
 
 /**
@@ -175,7 +187,7 @@ export type ConsentPolicies = { analytics: string } & Partial<Record<ConsentPurp
  */
 export function consentPolicies(state: ProjectState): ConsentPolicies {
   const analytics = consentPolicy(
-    publishedHeadParts(purposeIntegrations(state.site, 'analytics')).waits,
+    publishedHeadParts(purposeIntegrations(state.site, 'analytics')).waits.analytics,
     showsTurnstile(state),
     widgetHosts(state),
     bookingHosts(state),
@@ -183,8 +195,43 @@ export function consentPolicies(state: ProjectState): ConsentPolicies {
     commentHosts(state)
   );
   if (!consentPurposes(state.site).includes('marketing')) return { analytics };
-  const ads = purposeIntegrations(state.site, 'marketing');
-  return { analytics, marketing: consentPolicy([integrationHead(ads), formEventsScript(ads)].filter(Boolean).join('\n')) };
+  return { analytics, marketing: consentPolicy(publishedHeadParts(purposeIntegrations(state.site, 'marketing')).waits.marketing) };
+}
+
+/** What the consent script needs of each purpose the site asks about (consentScript). */
+export interface ConsentPurposeParts {
+  /** The fingerprint of what waits for it (consentPolicies). */
+  policy: string;
+  /** Whether the head holds anything for it, in its <template> (CONSENT_TEMPLATE_IDS). */
+  held: boolean;
+  /** The names of the cookies its integrations set, as RegExp source, or '' (integrationCookies). */
+  cookies: string;
+  /** What its services hear once its yes no longer holds, one script statement each (consentDenials). */
+  denials: readonly string[];
+}
+
+/**
+ * What holds the website back on a site that asks, for every page's <head>: a <template> of what waits for each purpose
+ * it asks about, then the script that runs the visitor's answers. Empty on a site that shows no banner.
+ */
+export function consentHead(state: ProjectState): string {
+  if (!showsConsent(state)) return '';
+  const { waits } = publishedHeadParts(state.site);
+  const policies = consentPolicies(state);
+  const asked = consentPurposes(state.site);
+  const parts = asked.map((p): [ConsentPurpose, ConsentPurposeParts] => [
+    p,
+    {
+      policy: policies[p]!,
+      held: waits[p] !== '',
+      cookies: integrationCookies(purposeIntegrations(state.site, p)),
+      denials: consentDenials(state.site, p)
+    }
+  ]);
+  return [
+    ...asked.flatMap((p) => (waits[p] ? [`<template id="${CONSENT_TEMPLATE_IDS[p]}">\n${waits[p]}\n</template>`] : [])),
+    consentScript(consentStorageKey(state), Object.fromEntries(parts), goesByAnalytics(state))
+  ].join('\n');
 }
 
 /** A value as a literal that is safe inside an inline <script>, whatever it holds. */
@@ -194,33 +241,33 @@ const scriptValue = (v: unknown) =>
 const scriptString = (s: string) => scriptValue(s);
 
 /**
- * The classic script that runs the choice, placed right after the <template> (see the file's comment). It listens
+ * The classic script that runs the choice, placed right after the templates (see the file's comment). It listens
  * for the page's whole life: clicks on the banner's and the button's controls, another tab changing the choice
  * (storage), and a page coming back from the back-forward cache (pageshow), which a withdrawal made meanwhile reloads.
  * What waits is added as the page would have run it: the scripts that block the page in their order, then the deferred
  * ones and modules in theirs, with async ones left to run when they arrive.
  *
- * The visitor answers each purpose in `policies` (consentPolicies, by purpose), and what waits runs only while every
- * answer is yes. Their answers are kept as one record, `{ analytics, marketing, policy: { analytics, marketing },
- * expires }`, each answer a boolean beside the fingerprint of what it was given for, so an answer for what waited
- * before holds no more and the banner asks for it again, showing the answers that still hold. A no the browser will
- * not store is kept in a cookie of its purpose's own that only ever says no, with that fingerprint, so no page of the
- * site takes an earlier yes for an answer. A withdrawal expires the cookies named by `cookies`, the integrations' own
- * (integrationCookies), and no others. A page whose trackers run tells each service with consent signals no
- * (`denials`, see consentDenials: the Google tag's, straight onto Google's queue whatever the page's other code made of
- * its gtag(), Microsoft Clarity's and PostHog's) before a withdrawal, or a choice cleared elsewhere, reloads it; so
- * does a page where what goes by Analytics alone may have loaded, once Analytics's yes no longer holds.
+ * The visitor answers each purpose in `purposes`, and what waits for one runs only while its answer is yes, the two side
+ * by side: a slow script of the author's head code never holds up the advertising services' tags. Their answers are kept
+ * as one record, `{ analytics, marketing, policy: { analytics, marketing }, expires }`, each answer a boolean beside the
+ * fingerprint of what it was given for (`policy`, consentPolicies), so an answer for what waited before holds no more and
+ * the banner asks for it again, showing the answers that still hold. A no the browser will not store is kept in a cookie of its purpose's own that only ever says no, with that fingerprint, so no page of the
+ * site takes an earlier yes for an answer. Withdrawing a purpose expires the cookies its `cookies` names, its
+ * integrations' own (integrationCookies), and no others. A page where what waited for a purpose runs (`held`) tells each
+ * of its services with consent signals no (`denials`, see consentDenials: the Google tag's, straight onto Google's queue
+ * whatever the page's other code made of its gtag(), Microsoft Clarity's and PostHog's) before a withdrawal, or an
+ * answer cleared elsewhere, reloads it; a page where what reads the Analytics answer itself may have loaded (`alone`,
+ * goesByAnalytics) reloads too, once that yes no longer holds.
  */
-export function consentScript(
-  key: string,
-  policies: ConsentPolicies,
-  cookies: string,
-  denials: readonly string[] = [],
-  alone = false
-): string {
-  const asked = CONSENT_PURPOSES.filter((p) => policies[p] !== undefined);
-  const policy = Object.fromEntries(asked.map((p) => [p, policies[p]]));
-  const says = Object.fromEntries(asked.map((p) => [p, CONSENT_PURPOSE_ATTRS[p]]));
+export function consentScript(key: string, purposes: Partial<Record<ConsentPurpose, ConsentPurposeParts>>, alone = false): string {
+  const asked = CONSENT_PURPOSES.flatMap((p) => (purposes[p] ? [[p, purposes[p]] as const] : []));
+  const policy = Object.fromEntries(asked.map(([p, { policy }]) => [p, policy]));
+  const says = Object.fromEntries(asked.map(([p]) => [p, CONSENT_PURPOSE_ATTRS[p]]));
+  const held = Object.fromEntries(asked.flatMap(([p, { held }]) => (held ? [[p, CONSENT_TEMPLATE_IDS[p]]] : [])));
+  const tracked = asked.flatMap(([p, { cookies }]) => (cookies ? [`${p}: new RegExp(${scriptString(`^(?:${cookies})$`)})`] : []));
+  const denials = asked.flatMap(([p, { denials }]) =>
+    denials.length ? [`\n\t\t${p}() {${denials.map((s) => `\n\t\t\ttry {\n\t\t\t${s}\n\t\t\t} catch {}`).join('')}\n\t\t}`] : []
+  );
   return `<script>(() => {
 	const d = document, root = d.documentElement, KEY = ${scriptString(key)}, POLICY = ${scriptValue(policy)}, DAYS = ${CONSENT_DAYS};
 	const mark = Symbol.for('so-consent');
@@ -273,63 +320,100 @@ export function consentScript(
 			return null;
 		}
 	};
-	// What the browser holds for the choice: the record and each purpose's refusal cookie, as they stand.
-	const state = () => JSON.stringify([stored(), PURPOSES.map(refusal)]);
-	// The answers given in this page that the browser would not store, beside what it held then: they hold until something
-	// there changes, which is an answer given elsewhere. Any other answer is read as the browser has it.
-	let memory = null;
+	// What the browser holds for a purpose's answer: the record and its refusal cookie, as they stand.
+	const state = (purpose) => JSON.stringify([stored(), refusal(purpose)]);
+	// The answers given in this page that the browser would not store, by purpose, each beside what it held then: one holds
+	// until something there changes, which is an answer given elsewhere. Any other answer is read as the browser has it.
+	let memory = {};
 	// Keeps the answers, each yes or no, or none for one cleared or run out elsewhere, which is asked for again; \`given\`
 	// names those given in this page. What the record says for what this page leaves unanswered (another version of the
 	// site's answers too) stays as it is, but for a yes refused in a cookie; a yes it keeps runs out no later than it did,
 	// and so does one this page took from it. A no kept longer asks nothing sooner.
 	const save = (answers, given) => {
-		memory = null;
+		memory = {};
 		for (const p of PURPOSES) if (answers[p]) cookie(NO(p) + '=; path=/; max-age=0');
 		let old = null;
 		try {
 			old = JSON.parse(stored() || 'null');
 		} catch {}
 		if (!old || typeof old !== 'object' || !(old.expires > Date.now()) || !old.policy || typeof old.policy !== 'object') old = null;
-		try {
-			const record = { policy: {}, expires: Date.now() + DAYS * 864e5 };
-			for (const p of old ? Object.keys(old.policy) : [])
-				if (typeof answers[p] !== 'boolean' && (old[p] === false || (old[p] === true && refusal(p) === null))) {
-					record[p] = old[p];
-					record.policy[p] = old.policy[p];
-					if (old[p]) record.expires = Math.min(record.expires, old.expires);
-				}
-			for (const p of PURPOSES)
-				if (answers[p] !== null) {
-					record[p] = answers[p];
-					record.policy[p] = POLICY[p];
-				}
-			if (old && PURPOSES.some((p) => answers[p] === true && !given.includes(p))) record.expires = Math.min(record.expires, old.expires);
-			localStorage.setItem(KEY, JSON.stringify(record));
-		} catch {
-			// One that cannot be written is never left saying yes to what this page says no to; each other no it held is
-			// kept as a refusal, for as long as it had.
-			if (old && PURPOSES.some((p) => answers[p] === false && old[p] === true)) {
-				try {
-					localStorage.removeItem(KEY);
-				} catch {}
-				if (stored() === null)
-					for (const p of Object.keys(old.policy))
-						if (old[p] === false && typeof answers[p] !== 'boolean' && refusal(p) === null)
-							cookie(NO(p) + '=' + encodeURIComponent(String(old.policy[p])) + '; path=/; max-age=' + Math.floor((old.expires - Date.now()) / 1000) + '; samesite=lax');
+		const record = { policy: {}, expires: Date.now() + DAYS * 864e5 };
+		for (const p of old ? Object.keys(old.policy) : [])
+			if (typeof answers[p] !== 'boolean' && (old[p] === false || (old[p] === true && refusal(p) === null))) {
+				record[p] = old[p];
+				record.policy[p] = old.policy[p];
+				if (old[p]) record.expires = Math.min(record.expires, old.expires);
 			}
-			for (const p of PURPOSES) if (answers[p] === false) cookie(NO(p) + '=' + POLICY[p] + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax');
-			// A yes refused in a cookie meanwhile, in another tab whose browser would not store its no either, is that no's.
-			const kept = given.filter((p) => answers[p] !== true || refusal(p) === null);
-			memory = { given: Object.fromEntries(kept.map((p) => [p, answers[p]])), state: state() };
+		for (const p of PURPOSES)
+			if (answers[p] !== null) {
+				record[p] = answers[p];
+				record.policy[p] = POLICY[p];
+			}
+		if (old && PURPOSES.some((p) => answers[p] === true && !given.includes(p))) record.expires = Math.min(record.expires, old.expires);
+		const write = () => {
+			try {
+				localStorage.setItem(KEY, JSON.stringify(record));
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		if (write()) return;
+		// One that cannot be written is never left saying yes to what this page says no to: it goes, which every open page
+		// hears. A full store may then have room for the new one, which keeps the other purpose's answer; if not, each other
+		// no it held is kept as a refusal, for as long as it had.
+		if (old && PURPOSES.some((p) => answers[p] === false && old[p] === true)) {
+			try {
+				localStorage.removeItem(KEY);
+			} catch {}
+			if (stored() === null) {
+				if (write()) return;
+				for (const p of Object.keys(old.policy))
+					if (old[p] === false && typeof answers[p] !== 'boolean' && refusal(p) === null)
+						cookie(NO(p) + '=' + encodeURIComponent(String(old.policy[p])) + '; path=/; max-age=' + Math.floor((old.expires - Date.now()) / 1000) + '; samesite=lax');
+			}
 		}
+		for (const p of PURPOSES) if (answers[p] === false) cookie(NO(p) + '=' + POLICY[p] + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax');
+		// A yes refused in a cookie meanwhile, in another tab whose browser would not store its no either, is that no's: what
+		// the browser holds is read first, so one that comes as this is written counts too.
+		const kept = given.map((p) => [p, { answer: answers[p], state: state(p) }]);
+		memory = Object.fromEntries(kept.filter(([p, { answer }]) => answer !== true || refusal(p) === null));
 	};
-	// The cookies of the services this site loads (integrationCookies): a withdrawal expires those this page can see
-	// wherever they may have been set, on the host or a domain above it, at the root or along the page's path, so none is
-	// sent once the page reloads. A site whose services set none touches none: a like name is another app's.
-	const TRACKED = ${cookies ? `new RegExp(${scriptString(`^(?:${cookies})$`)})` : 'null'};
-	const forget = () => {
-		if (!TRACKED) return;
-		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n)));
+	// The answers the browser holds now, with this page's that it would not store while nothing there has changed since.
+	const fresh = () => {
+		const now = read();
+		for (const p of Object.keys(memory)) state(p) === memory[p].state ? (now[p] = memory[p].answer) : delete memory[p];
+		return now;
+	};
+	// What a withdrawal leaves in this history entry for the page it reloads, which takes it once: that focus goes back to
+	// the Privacy settings button, and, for a minute, the answers the browser would not store, beside what it held then, so
+	// the purpose not withdrawn keeps its own. A reload the visitor cancels leaves them there: no later page takes an old
+	// yes from it, nor one that an answer given elsewhere since has replaced.
+	const LEFT = 'so-consent-left';
+	let left = null;
+	if (history.state && history.state[LEFT]) {
+		const { [LEFT]: found, ...rest } = history.state;
+		left = found;
+		try {
+			history.replaceState(rest, '');
+		} catch {}
+		if (left.until > Date.now() && left.policy === JSON.stringify(POLICY)) memory = left.memory;
+	}
+	const reload = (focus) => {
+		// The browser may refuse to change its history (too many changes at once): the page reloads all the same.
+		try {
+			const leave = { focus, memory, policy: JSON.stringify(POLICY), until: Date.now() + 6e4 };
+			if (focus || Object.keys(memory).length) history.replaceState({ ...history.state, [LEFT]: leave }, '');
+		} catch {}
+		location.reload();
+	};
+	// The cookies of the services this site loads for each purpose (integrationCookies): withdrawing one expires those of
+	// its own this page can see wherever they may have been set, on the host or a domain above it, at the root or along the
+	// page's path, so none is sent once the page reloads. Services that set none touch none: a like name is another app's.
+	const TRACKED = {${tracked.length ? ` ${tracked.join(', ')} ` : ''}};
+	const forget = (purposes) => {
+		const tracked = purposes.flatMap((p) => TRACKED[p] || []);
+		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => tracked.some((t) => t.test(n))));
 		if (!names.size) return;
 		const paths = ['/'], domains = [''], parts = location.hostname.split('.');
 		let at = '';
@@ -337,29 +421,35 @@ export function consentScript(
 		for (let i = 0; i < parts.length - 1; i++) domains.push('; domain=' + parts.slice(i).join('.'));
 		for (const name of names) for (const path of paths) for (const domain of domains) cookie(name + '=; path=' + path + domain + '; max-age=0');
 	};
-	// What the services with consent signals hear when the visitor's yes no longer holds, before the page reloads: each
-	// on its own, and nothing the page's other code did to them ever keeps the withdrawal from going ahead.
-	const deny = ${denials.length ? `() => {${denials.map((statement) => `\n\t\ttry {\n\t\t\t${statement}\n\t\t} catch {}`).join('')}\n\t}` : '() => {}'};
-	let choice = read(), started = false, reopened = false, opener = null;
-	// Whether every purpose has an answer, and whether every answer is yes, which what waits needs before it runs.
+	// What each purpose's services with consent signals hear when the visitor's yes to it no longer holds, before the page
+	// reloads: each on its own, and nothing the page's other code did to them ever keeps the withdrawal from going ahead.
+	const DENY = {${denials.length ? `${denials.join(',')}\n\t` : ''}};
+	// The template of what waits for each purpose, where the site has any, and the purposes whose own has begun to load.
+	const HELD = ${scriptValue(held)}, started = new Set();
+	let choice = fresh(), reopened = false, opener = null;
+	// Whether every purpose has an answer.
 	const answered = (answers = choice) => PURPOSES.every((p) => answers[p] !== null);
-	const allowed = (answers = choice) => PURPOSES.every((p) => answers[p] === true);
-	// Whether what goes by Analytics alone (a form's Turnstile check, an embedded widget), on a site with any, may have
-	// loaded in this page.
+	// Whether what reads the Analytics answer itself (a form's Turnstile check, an embedded widget), on a site with any,
+	// may have loaded in this page.
 	const ALONE = ${alone};
 	let analyticsHeard = false;
-	// What the page's services go by: on <html>, whether what waits may run (every answer yes) and the answer for each
-	// purpose, and word of each change to them.
+	// The purposes something runs for in this page that these answers no longer allow: only a reload stops it.
+	const stopped = (answers) => PURPOSES.filter((p) => answers[p] !== true && (started.has(p) || (p === 'analytics' && analyticsHeard)));
+	// Their services told no, each purpose's own alone; and the purposes told so in this page.
+	const ended = new Set();
+	const deny = (purposes) => purposes.forEach((p) => started.has(p) && (ended.add(p), DENY[p]?.()));
+	// Whether a purpose whose services were told no here, in a page that stayed (the visitor cancelled its reload), is
+	// accepted again: what ran cannot start twice in one page, so a fresh one starts it, asked for once.
+	const restarts = () => PURPOSES.filter((p) => choice[p] === true && ended.delete(p)).length > 0;
+	// What the page's services go by: the answer for each purpose, on <html>, and word of each change to them.
 	const SAYS = ${scriptValue(says)};
-	const word = (answer) => (answer === null ? null : answer ? 'accept' : 'reject');
 	const tell = () => {
-		const said = [[${scriptString(CONSENT_CHOICE_ATTR)}, allowed() ? 'accept' : PURPOSES.some((p) => choice[p] === false) ? 'reject' : null]];
-		for (const p of PURPOSES) said.push([SAYS[p], word(choice[p])]);
 		let changed = false;
-		for (const [name, value] of said) {
-			if (root.getAttribute(name) === value) continue;
+		for (const p of PURPOSES) {
+			const value = choice[p] === null ? null : choice[p] ? 'accept' : 'reject';
+			if (root.getAttribute(SAYS[p]) === value) continue;
 			changed = true;
-			value === null ? root.removeAttribute(name) : root.setAttribute(name, value);
+			value === null ? root.removeAttribute(SAYS[p]) : root.setAttribute(SAYS[p], value);
 		}
 		if (ALONE && choice.analytics) analyticsHeard = true;
 		// The prototype method: a form named "dispatchEvent" on the page would outweigh the document's own.
@@ -424,28 +514,24 @@ export function consentScript(
 		// One with spaces around it is run by some browsers and not others: it is never waited for.
 		return (type !== null ? (type === '' ? 'text/javascript' : type === type.trim() ? type : '-') : language ? 'text/' + language : 'text/javascript').toLowerCase();
 	};
-	// The answers the browser holds now, with this page's that it would not store while nothing there has changed since.
-	const fresh = () => {
-		const now = read();
-		if (memory && state() === memory.state) Object.assign(now, memory.given);
-		else memory = null;
-		return now;
-	};
 	// Puts in force here the answers given in another tab, or none once they are cleared or run out. A page where what
-	// they no longer allow may be running is reloaded without it, its services told no first; any other asks or says
-	// which answers hold. Gives back whether the page reloads.
+	// they no longer allow may be running is reloaded without it, that purpose's services told no first; any other asks or
+	// says which answers hold. Gives back whether the page reloads.
+	let lapsed = false;
 	const update = () => {
 		const now = fresh();
-		if (same(now, choice)) return false;
-		if ((started && !allowed(now)) || (analyticsHeard && !now.analytics)) {
-			// Held back at once: nothing still queued is added while the page reloads.
-			if (started) deny();
-			// A no takes back what ran, or may have, here too; a choice cleared or run out only asks again.
-			const refused = PURPOSES.some((p) => now[p] === false) && (started || allowed());
+		if (same(now, choice) && !lapsed) return false;
+		lapsed = false;
+		const stops = stopped(now);
+		if (stops.length) {
+			// Held back at once: nothing of theirs still queued is added while the page reloads.
+			deny(stops);
+			// A no takes back what ran, or may have, for its purpose here too; an answer cleared or run out only asks again.
+			const refused = PURPOSES.filter((p) => now[p] === false && (started.has(p) || choice[p] === true));
 			choice = now;
 			tell();
-			if (refused) forget();
-			location.reload();
+			forget(refused);
+			reload(false);
 			return true;
 		}
 		choice = now;
@@ -453,14 +539,12 @@ export function consentScript(
 		show(answered() ? 'saved' : 'choose');
 		return false;
 	};
-	// Adds what waits once the page has been read, and only while every answer is still yes, as the page would have run
-	// it. External scripts added with async off run in the order they are added, each fetched at once; anything else
-	// (an inline script, which runs as it is added, a link, an inline module, which some browsers run apart from that
-	// order) waits until the scripts added before it have run. The deferred scripts and modules come after the rest.
-	const start = async () => {
-		if (update() || started || !allowed()) return;
-		started = true;
-		const held = d.getElementById(${scriptString(CONSENT_TEMPLATE_ID)});
+	// Adds what waits for a purpose, and only while its answer is still yes, as the page would have run it. External
+	// scripts added with async off run in the order they are added, each fetched at once; anything else (an inline script,
+	// which runs as it is added, a link, an inline module, which some browsers run apart from that order) waits until the
+	// scripts added before it have run. The deferred scripts and modules come after the rest.
+	const load = async (purpose) => {
+		const held = d.getElementById(HELD[purpose]), allowed = () => choice[purpose] === true;
 		let ordered = [];
 		// The stylesheets still loading that a script after them would wait for in the page, so it does here too, though
 		// never for good: some the browser skips say nothing at all.
@@ -520,15 +604,45 @@ export function consentScript(
 			else await after(source);
 		}
 	};
-	const begin = () => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', start, { once: true }) : start());
+	// Starts what waits for each purpose the visitor accepts, once a page and once it has been read, whatever they say to the
+	// other.
+	const start = () => {
+		if (update()) return;
+		if (restarts()) return reload(false);
+		const ready = PURPOSES.filter((p) => choice[p] === true && HELD[p] && !started.has(p));
+		for (const p of ready) started.add(p);
+		ready.forEach(load);
+	};
+	// A yes that runs out while the page is open ends there, never reloading it under a visitor (who may be filling in a
+	// form): its services are told no, nothing more is recorded or added for it, and the banner asks again, one already
+	// open keeping the boxes they changed. Their answer brings a fresh page where anything ran, and so does coming back to
+	// this one.
+	const lapse = () => {
+		const now = fresh();
+		if (same(now, choice)) return watch();
+		const stops = stopped(now);
+		deny(stops);
+		lapsed = stops.length > 0;
+		choice = now;
+		reopened = false;
+		if (root.getAttribute(${scriptString(CONSENT_UI_ATTR)}) !== 'choose') return show(answered() ? 'saved' : 'choose');
+		tell();
+		controls();
+	};
+	// Set for the record's end: a timer holds some 24 days at most, and is set again once it fires.
+	let ending;
+	const watch = () => {
+		clearTimeout(ending);
+		let time = 0;
+		try {
+			time = JSON.parse(stored() || 'null').expires - Date.now();
+		} catch {}
+		if (time > 0) ending = setTimeout(lapse, Math.min(time, 2 ** 31 - 1));
+	};
+	const begin = () => (watch(), d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', start, { once: true }) : start());
 	begin();
 	// Back from a withdrawal made from the Privacy settings button: that button has focus again.
-	const FOCUS = 'so-consent-focus';
-	if (history.state && history.state[FOCUS]) {
-		const { [FOCUS]: _, ...rest } = history.state;
-		try {
-			history.replaceState(rest, '');
-		} catch {}
+	if (left?.focus) {
 		const focus = () => d.querySelector('[data-so-consent="settings"]')?.focus();
 		d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', focus, { once: true }) : focus();
 	}
@@ -560,31 +674,23 @@ export function consentScript(
 			if (value !== 'save' || touched.has(p) || now[p] === choice[p]) given.push(p);
 		}
 		const again = reopened;
-		// Only a no to what ran, or may have (here, or in another tab), clears cookies: a first no leaves alone what another
-		// app on this host set.
-		const refused = PURPOSES.some((p) => answers[p] === false) && (started || allowed() || allowed(now));
+		// Only a no to a purpose whose services ran, or may have (here, or in another tab), clears their cookies: a first no
+		// leaves alone what another app on this host set, and the other purpose's stay.
+		const refused = PURPOSES.filter((p) => answers[p] === false && (started.has(p) || choice[p] === true || now[p] === true));
 		// What has loaded keeps running until the page goes: once its yes no longer holds, reloading the page stops it.
-		const stop = (started && !allowed(answers)) || (analyticsHeard && !answers.analytics);
-		if (started && !allowed(answers)) deny();
+		const stops = stopped(answers);
+		deny(stops);
 		choice = answers;
 		tell();
 		save(answers, given);
-		if (refused) forget();
-		if (stop) {
-			// The browser may refuse to change its history (too many changes at once): the page reloads all the same.
-			try {
-				if (again) history.replaceState({ ...history.state, [FOCUS]: true }, '');
-			} catch {}
-			return location.reload();
-		}
-		// An answer cleared or run out elsewhere is asked for again.
-		if (!answered()) {
-			reopened = again;
-			return show('choose');
-		}
-		reopened = false;
-		show('saved');
+		forget(refused);
+		if (restarts() || stops.length) return reload(again);
+		// An answer cleared or run out elsewhere is asked for again, while what the others allow loads.
+		const complete = answered();
+		reopened = again && !complete;
+		show(complete ? 'saved' : 'choose');
 		begin();
+		if (!complete) return;
 		// Focus goes on from where the banner was: back to the button that opened it, or to the page's content.
 		const next = again ? back() : d.getElementById('main');
 		if (next && !again && !next.hasAttribute('tabindex')) next.setAttribute('tabindex', '-1');
@@ -605,6 +711,10 @@ export function consentScript(
 	// withdrawal reloads a page whose trackers run, a choice cleared or run out asks again, and a yes starts them.
 	const follow = () => update() || begin();
 	addEventListener('storage', (e) => (e.key === KEY || e.key === null) && follow());
+	// A no another tab's browser would not store is in a cookie, which no storage event tells of: the browser's own word of
+	// a cookie changed does, where it has it (on https), and the events below elsewhere. One that leaves the answers as they
+	// are (this page's own, a service's) is nothing to follow.
+	window.cookieStore?.addEventListener('change', () => same(fresh(), choice) || follow());
 	addEventListener('pageshow', (e) => e.persisted && follow());
 	// A tab coming into view may not have heard another's storage yet: read it before anything held for then is sent.
 	// Heard first of all (on the window, as the event sets out, and before any other page code listens): a page back

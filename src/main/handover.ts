@@ -20,7 +20,7 @@ import {
 import { isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { MAP_PROVIDERS, isMapContract, readMap } from '@shared/map';
 import { VIDEO_PROVIDERS, isVideoContract, parseVideoUrl, videoAddress } from '@shared/video';
-import { asksConsent, setsCookies, usableIntegrations } from '@shared/integrations';
+import { PURPOSE_NAMES, asksConsent, integrationPurpose, runsAdvertising, setsCookies, usableIntegrations } from '@shared/integrations';
 import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
 import { SOURCE_ADAPTERS, sourceReadSecretNames } from '@shared/sources';
 import { checkCollectionComments, commentAdapter, commentOwnOrigins } from '@shared/comments';
@@ -243,16 +243,18 @@ export function projectHandover(
   lines.push('### Analytics and verification', '');
   if (!analytics.length && !verified.length) lines.push('No analytics or search engine verification is set up.');
   else {
+    const apart = asksConsent(site) && runsAdvertising(site);
     for (const { integration, settings } of analytics) {
-      // A site that asks holds every integration for the visitor's yes (publishedHeadParts), cookieless ones included.
-      // Advertising says what its cookies are for either way.
+      // A site that asks holds every integration for the visitor's yes (publishedHeadParts), cookieless ones included:
+      // to its own purpose, where visitors answer Analytics and Marketing apart. Advertising says what its cookies are for
+      // either way, and that it loads unasked on a site that does not ask.
       const cookies = setsCookies(integration, settings)
         ? `sets cookies${integration.advertising ? ' for advertising' : ''}`
         : 'sets no cookies';
       const held = asksConsent(site)
-        ? `; it ${cookies}, and loads only after a visitor agrees`
+        ? `; it ${cookies}, and loads only after a visitor agrees${apart ? ` to ${PURPOSE_NAMES[integrationPurpose(integration)]}` : ''}`
         : integration.advertising
-          ? `; it ${cookies}`
+          ? `; it ${cookies}, and loads for every visitor without asking`
           : '';
       lines.push(
         `- ${integration.name}: the service’s own account holds the data${integration.handover ? `; ${integration.handover}` : ''}${held}`
@@ -260,6 +262,11 @@ export function projectHandover(
     }
     for (const name of verified)
       lines.push(`- ${name}: verification tag on every page; the site is verified under the account that set it up`);
+    if (apart)
+      lines.push(
+        '',
+        'Visitors answer Analytics and Marketing separately in the consent banner: advertising loads only once they agree to Marketing, and everything else that waits once they agree to Analytics. Taking one back, from the Privacy settings button after the footer, stops that one alone and clears the cookies of its services that the website’s pages can reach. Cookies a server sets out of their reach, or on a service’s own address, stay.'
+      );
   }
   lines.push('');
 

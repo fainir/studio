@@ -224,7 +224,7 @@ describe('Matomo on the published website', () => {
       ].filter((n) => names.test(n))
     ).toEqual([]);
     expect(publishedHead(withCookies)).toContain(
-      `const TRACKED = new RegExp(${JSON.stringify(`^(?:${integrationCookies(withCookies.site)})$`)});`
+      `const TRACKED = { analytics: new RegExp(${JSON.stringify(`^(?:${integrationCookies(withCookies.site)})$`)}) };`
     );
     // Its tags wait for the visitor's yes either way, and choosing cookies asks again.
     for (const s of [cookieless, withCookies]) expect(publishedHead(s).split('<template')[0]).not.toContain('_paq');

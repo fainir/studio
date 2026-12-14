@@ -483,7 +483,7 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
       await tab.click('[data-so-consent="settings"]');
       await tab.click('[data-so-consent="reject"]');
       await stayed;
-      await tab.waitForFunction('document.documentElement.getAttribute("data-so-consent-choice") === "reject"');
+      await tab.waitForFunction('document.documentElement.getAttribute("data-so-consent-analytics") === "reject"');
       await follow('contact');
       expect(await tab.evaluate<string>('location.pathname')).toBe('/contact/');
       expect(await views()).toEqual([at('/about/')]);

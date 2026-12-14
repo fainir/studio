@@ -55,18 +55,7 @@ import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, shippedCod
 import { webMcpOn } from '@shared/webmcp';
 import { siteGlobalCss } from '@shared/site-code';
 import { linkEventsScript } from './link-events';
-import {
-  CONSENT_SETTINGS,
-  CONSENT_TEMPLATE_ID,
-  consentBanner as siteConsentBanner,
-  consentPolicies,
-  consentScript,
-  consentStorageKey,
-  goesByAnalytics,
-  publishedHeadParts,
-  showsConsent
-} from './privacy-consent';
-import { consentDenials, integrationCookies } from '@shared/integrations';
+import { CONSENT_SETTINGS, consentBanner as siteConsentBanner, consentHead, publishedHeadParts, showsConsent } from './privacy-consent';
 import { verificationHead } from '@shared/site-verification';
 import { pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE } from './webmcp';
 import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, treeShowsBreadcrumb } from './structured-data';
@@ -942,16 +931,14 @@ export function globalCssFile(css: string): string {
  * What the published website adds to every page's <head>: its search engine verification tags, which never wait for
  * a visitor's consent (a search engine checking the page must find them), then its integrations' tags and the author's
  * head code without its comments (see headCodeWithoutComments). On a site that asks visitors for consent, what waits
- * for it is held in a <template> instead, with the script that adds it once they accept (./privacy-consent). Last, the
+ * for each purpose is held in a <template> instead, with the script that adds it once they accept that purpose
+ * (./privacy-consent, consentHead). Last, the
  * script that counts clicks on the site's counted links, while a service it has added records events (./link-events).
  */
 export function publishedHead(state: ProjectState): string {
-  const { now, waits } = publishedHeadParts(state.site);
-  const held = showsConsent(state)
-    ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicies(state), integrationCookies(state.site), consentDenials(state.site), goesByAnalytics(state))}`
-    : '';
+  const { now } = publishedHeadParts(state.site);
   // Clicks on counted links, recorded only while the visitor accepts when the site asks (./link-events).
-  return [verificationHead(state.site), now, held, linkEventsScript(state.site)].filter(Boolean).join('\n');
+  return [verificationHead(state.site), now, consentHead(state), linkEventsScript(state.site)].filter(Boolean).join('\n');
 }
 
 /**
