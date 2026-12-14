@@ -648,7 +648,9 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     await poll(async () => (await insides()).map((i) => i.got)).toEqual(Array(3).fill(tracked));
     expect(await button.getAttribute('aria-disabled')).toBeNull();
     // Asked from the pointer, focus stays where the author was working (the canvas, a text being edited).
-    await page.evaluate(`(() => { const keep = document.createElement('input'); keep.id = 'keep'; document.body.append(keep); keep.focus(); })()`);
+    await page.evaluate(
+      `(() => { const keep = document.createElement('input'); keep.id = 'keep'; document.body.append(keep); keep.focus(); })()`
+    );
     await button.click();
     expect(await page.evaluate('document.activeElement?.id')).toBe('keep');
     // Every size's page is asked to bring the selection into view, as Layers shows it on the canvas.
