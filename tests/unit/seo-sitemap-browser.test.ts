@@ -284,6 +284,7 @@ describe.skipIf(!browserInstalled)('the SEO view’s Sitemap tab (#4550)', { tim
     );
     const page = await open(twins);
     await page.setViewportSize({ width: 800, height: 700 });
+    await page.addStyleTag({ path: resolve('src/renderer/src/styles/reset.css') });
     for (const css of ['SeoView.css', 'SeoSitemap.css']) await page.addStyleTag({ path: resolve('src/renderer/src/panels', css) });
     for (const [name, path] of [
       ['Architecture and environmental design', '/studio/architecture-and-environmental-design/'],
