@@ -68,6 +68,27 @@ describe('a synced collection’s note', () => {
     );
   });
 
+  it('keeps naming the entries whose pictures the last sync left out, until a sync brings them (#6238)', () => {
+    const counts = { created: 0, updated: 0, unchanged: 107, unpublished: 0, removed: 0, kept: 0, images: 0 };
+    const missing = { count: 1, records: 1, titles: ['The cafe at No. 17'] };
+    const m = html({ status: { lastSuccessAt: OK, lastCounts: counts, lastMissingPictures: missing } });
+    expect(m).toContain('is-missing');
+    expect(m).toContain('data-testid="source-sync-missing-pictures"');
+    expect(text(m)).toMatch(
+      /Last synced on .+: 107 entries unchanged\. A picture in “The cafe at No\. 17” could not be brought in, so its entry was synced without it\. Each sync tries again: .+\.Sync now$/
+    );
+    // A failure since keeps them beside the last success.
+    const failed = html({
+      status: { lastSuccessAt: OK, lastCounts: counts, lastMissingPictures: missing, lastFailure: { at: FAILED, code: 'network' } }
+    });
+    expect(failed).toContain('is-failed');
+    expect(text(failed)).toMatch(/The last sync that succeeded was on .+: 107 entries unchanged\. A picture in “The cafe at No\. 17” could not/);
+    // Without any left out, the note is the plain one.
+    const plain = html({ status: { lastSuccessAt: OK, lastCounts: counts } });
+    expect(plain).not.toContain('is-missing');
+    expect(plain).not.toContain('could not be brought in');
+  });
+
   it('keeps a failed sync, why it failed and when the last one succeeded, with a way to try again', () => {
     const m = html({ status: { lastSuccessAt: OK, lastFailure: { at: FAILED, code: 'network' } } });
     expect(m).toContain('is-failed');

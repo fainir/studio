@@ -1341,12 +1341,15 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .posts-source-note.is-failed {
+  /* A failed sync, and pictures the last sync left out (#6238), which stay until a sync brings them. */
+  .posts-source-note.is-failed,
+  .posts-source-note.is-missing {
     background: var(--amber-soft);
     border-color: var(--amber);
     color: var(--text);
   }
-  .posts-source-note.is-failed > svg {
+  .posts-source-note.is-failed > svg,
+  .posts-source-note.is-missing > svg {
     color: var(--amber);
   }
   /* Indented under the words. A narrow sidebar has no room for that beside the widest countdown, so there the button

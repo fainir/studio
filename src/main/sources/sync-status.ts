@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
-import type { SourceSyncResult, SourceSyncStatus } from '@shared/api';
+import type { SourceMissingPictures, SourceSyncResult, SourceSyncStatus } from '@shared/api';
 import { sourceSyncFailureCode } from '@shared/sources';
 import { readRegularFile } from '../packs/files';
 import { MAX_VALIDATOR, validators } from './transport';
@@ -10,9 +10,11 @@ import { atomicWrite, toJson } from '../project/fsutil';
 /**
  * How each external source's syncs in the editor last went (#1859), kept in the project's local state
  * (`.siteorigin/source-sync.json`): never in its documents, so no export, version or undo carries it, and a failed sync
- * still changes nothing in the project. Only the times, the last success's counts, a failure's code and the validators
- * the next sync asks the source with (#4558) are kept, never a failure's words or any record, which may name what the
- * source sent.
+ * still changes nothing in the project. Only the times, the last success's counts, the pictures it left out (#6238), a
+ * failure's code and the validators the next sync asks the source with (#4558) are kept, never a failure's words or any
+ * record, which may name what the source sent. The pictures left out are kept as the sync's notification said them:
+ * their counts and the titles of the first few records whose entries were written without one, which a sync names only
+ * when they spell none of the user's secrets (sync.ts missingPicturesOf).
  */
 
 export const SOURCE_SYNC_FILE = 'source-sync.json';
@@ -28,6 +30,17 @@ const COUNT = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const COUNTS_SCHEMA = z
   .object({ created: COUNT, updated: COUNT, unchanged: COUNT, unpublished: COUNT, removed: COUNT, kept: COUNT, images: COUNT })
   .strict();
+/** The most records a status names whose entries were written without a picture, as a sync names them (protocol.ts). */
+const MISSING_TITLES = 3;
+/** The most characters of a record's title a status keeps: a notice quotes fewer (shared/sources.ts quotedTitle). */
+const MISSING_TITLE_CHARS = 120;
+const MISSING_SCHEMA = z
+  .object({
+    count: COUNT.min(1),
+    records: COUNT,
+    titles: z.array(z.string().min(1).max(MISSING_TITLE_CHARS * 2)).max(MISSING_TITLES)
+  })
+  .strict();
 const CACHE_SCHEMA = z
   .object({
     etag: z.string().max(MAX_VALIDATOR).optional(),
@@ -40,6 +53,7 @@ const STATUS_SCHEMA = z
   .object({
     lastSuccessAt: ISO.optional(),
     lastCounts: COUNTS_SCHEMA.optional(),
+    lastMissingPictures: MISSING_SCHEMA.optional(),
     cache: CACHE_SCHEMA.optional(),
     lastFailure: z
       .object({ at: ISO, code: z.string().max(40) })
@@ -115,10 +129,21 @@ export function shownSyncStatus(statuses: Record<string, SourceSyncStatus>): Rec
   return out;
 }
 
+/** The pictures a sync left out, as a status keeps them (#6238): the first few titles, each cut to what a status holds. */
+function keptMissingPictures(m: SourceMissingPictures | undefined): { lastMissingPictures?: SourceMissingPictures } {
+  if (!m || m.count < 1) return {};
+  const titles = m.titles
+    .filter((t) => typeof t === 'string' && t.length > 0)
+    .slice(0, MISSING_TITLES)
+    .map((t) => Array.from(t).slice(0, MISSING_TITLE_CHARS).join(''));
+  return { lastMissingPictures: { count: m.count, records: m.records, titles } };
+}
+
 /**
  * `statuses` with source `sourceId`'s sync ended at `at` with result `r`: a success is its new last success and clears
- * any failure, and keeps only the validators it read (#4558); a failure is kept beside the last success, which keeps
- * its validators. Statuses of sources the project no longer has (`known`) go.
+ * any failure, and keeps only the validators it read (#4558) and the pictures it left out (#6238), none when it left
+ * none out; a failure is kept beside the last success, which keeps its validators and the pictures it left out, as its
+ * entries are still that sync's. Statuses of sources the project no longer has (`known`) go.
  */
 export function withSyncResult(
   statuses: Record<string, SourceSyncStatus>,
@@ -142,11 +167,13 @@ export function withSyncResult(
           kept: r.kept,
           images: r.images
         },
+        ...keptMissingPictures(r.missingPictures),
         ...(r.cache ? { cache: r.cache } : {})
       }
     : {
         ...(was.lastSuccessAt ? { lastSuccessAt: was.lastSuccessAt } : {}),
         ...(was.lastCounts ? { lastCounts: was.lastCounts } : {}),
+        ...(was.lastMissingPictures ? { lastMissingPictures: was.lastMissingPictures } : {}),
         ...(was.cache ? { cache: was.cache } : {}),
         lastFailure: { at, code: sourceSyncFailureCode(r.code) }
       };

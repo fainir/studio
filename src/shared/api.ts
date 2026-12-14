@@ -4590,6 +4590,11 @@ export interface SourceSyncStatus {
   lastSuccessAt?: string;
   /** What the last sync that succeeded changed (#3064): its counts only, never what the source sent. */
   lastCounts?: SourceSyncCounts;
+  /**
+   * The pictures the last sync that succeeded left out (#6238), named as its notification named them (#5636): kept
+   * until a sync succeeds with none left out, because the picture came or the source no longer shows one.
+   */
+  lastMissingPictures?: SourceMissingPictures;
   lastFailure?: { at: string; code: string };
   /** How the next sync asks the source whether anything changed (#4558). The main process's alone: never sent to the editor. */
   cache?: SourceSyncCache;
