@@ -22,7 +22,7 @@ import type {
   PropSchema,
   ProjectState
 } from './types';
-import { slotChildren } from './types';
+import { isBinding, slotChildren } from './types';
 import {
   POSTS_COLLECTION_ID,
   collectionKind,
@@ -329,25 +329,27 @@ export function listedEntries(
 
 /**
  * The nodes of a tree in the order the page shows them, each before what it holds: with `state`, a placement's slots
- * where its design renders them. What may not show (a loop's rows, a node with a condition) is left out with all it holds.
+ * where its design renders them. `sure` is false for what may not show: a loop's rows, a node with a condition, and all
+ * they hold.
  */
-function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<GraphNode> {
+function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<{ n: GraphNode; sure: boolean }> {
   const seen = new Set<string>();
-  const stack = [...(Array.isArray(tree.rootIds) ? tree.rootIds : [])].reverse();
+  const stack = [...(Array.isArray(tree.rootIds) ? tree.rootIds : [])].reverse().map((id) => ({ id, sure: true }));
   while (stack.length) {
-    const id = stack.pop()!;
+    const { id, sure: above } = stack.pop()!;
     const n = typeof id === 'string' && !seen.has(id) ? own(tree.nodes, id) : undefined;
-    if (!n || n.kind === 'repeat' || n.when !== undefined || n.unless !== undefined) continue;
+    if (!n) continue;
     seen.add(id);
-    yield n;
+    const sure = above && n.kind !== 'repeat' && n.when === undefined && n.unless === undefined;
+    yield { n, sure };
     const inside: unknown[] = 'children' in n && Array.isArray(n.children) ? [...n.children] : [];
     if (state && n.kind === 'instance' && n.slots && typeof n.slots === 'object') {
       const def = own(state.components, n.definitionId);
-      const drawn = def?.tree ? [...treeOrder(def.tree)].flatMap((x) => (x.kind === 'slot' ? [x.slot] : [])) : [];
+      const drawn = def?.tree ? [...treeOrder(def.tree)].flatMap(({ n: x }) => (x.kind === 'slot' ? [x.slot] : [])) : [];
       for (const slot of new Set([...drawn, ...Object.keys(def?.slots ?? {}), ...Object.keys(n.slots)]))
         inside.push(...slotChildren(n, slot));
     }
-    for (let i = inside.length - 1; i >= 0; i--) if (typeof inside[i] === 'string') stack.push(inside[i] as string);
+    for (let i = inside.length - 1; i >= 0; i--) if (typeof inside[i] === 'string') stack.push({ id: inside[i] as string, sure });
   }
 }
 
@@ -360,9 +362,10 @@ function* treeOrder(tree: NodeTree, state?: ProjectState): Generator<GraphNode> 
 function feedsAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: Pick<FeedPlace, 'entry'>) {
   const shown = new Set<string>();
   let rows = 0;
-  for (const n of treeOrder(tree, state)) {
+  for (const { n, sure } of treeOrder(tree, state)) {
     if (n.id === nodeId) return { ids: [...shown], rows };
-    const def = n.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
+    // One that may not show leaves nothing out below it.
+    const def = n.kind === 'instance' && sure ? own(state.components, n.definitionId) : undefined;
     if (!def || n.kind !== 'instance') continue;
     // Every list of one placement reads what is above it, before any of its own is added.
     const before = [...shown];
@@ -372,7 +375,8 @@ function feedsAbove(state: ProjectState, tree: NodeTree, nodeId: string, place: 
       const base = entryQuery(def.properties, (n.props ?? {}) as Record<string, unknown>);
       const query = base.skipShown && before.length ? { ...base, except: before } : base;
       const listed = listedEntries(state, query, place, Number.isFinite(limit) ? limit : undefined).entries;
-      rows += Math.min(limit, base.count ?? Infinity);
+      // A count read from each entry may be any: the list's own limit.
+      rows += Math.min(limit, isBinding(n.props?.count) ? Infinity : (base.count ?? Infinity));
       for (const e of listed) shown.add(e.id);
     }
   }

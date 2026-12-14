@@ -181,6 +181,10 @@ describe('a posts list under a Featured post (#5748)', () => {
     // A Featured post shown only on a condition may not show: nothing is left out for it.
     tree.nodes[ids[0]] = { ...tree.nodes[ids[0]], when: { $prop: 'missing' } } as InstanceNode;
     expect(entriesShownAbove(s, tree, ids[1])).toEqual([]);
+    // A list itself shown on a condition still leaves out the lead above it.
+    const listed = structuredClone(s.pages[id]);
+    listed.nodes[ids[1]] = { ...listed.nodes[ids[1]], when: { $prop: 'missing' } } as InstanceNode;
+    expect(entriesShownAbove(s, listed, ids[1])).toEqual(['en_kiln']);
   });
 
   it('counts every list of one placement against what is above it alone', () => {
