@@ -12,7 +12,8 @@ import { gzipSync } from 'node:zlib';
 import { readWxr } from '../../src/main/posts-import/wxr';
 import { readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
 import { keptItem, keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
-import { recipeTime, withRecipeFacts, type RecipeFact } from '../../src/main/posts-import/wordpress-recipes';
+import { recipeFacts, recipeTime, withRecipeFacts, type RecipeFact } from '../../src/main/posts-import/wordpress-recipes';
+import { postMeta } from '../../src/main/posts-import/wordpress-meta';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import type { WordPressSite } from '../../src/main/posts-import/wordpress-site';
 import type { ParsedSource, SourcePost } from '../../src/main/posts-import/source';
@@ -126,7 +127,7 @@ const EXPORT = `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:d
     meta('panels_data', layout(copy(201, 'Rye loaf', ['500 g rye flour'], ['Bake.'], false)))
   ),
   // A copy in markup the reader drops: its facts are never brought.
-  item(19, 'post', 'Hidden', 'hidden', `<p>Intro.</p><style>${copy(201, 'Rye loaf', ['500 g rye flour'], ['Bake.'], false)}</style>`),
+  item(19, 'post', 'Hidden', 'hidden', `<p>Intro.</p><template>${copy(201, 'Rye loaf', ['500 g rye flour'], ['Bake.'], false)}</template>`),
   // A stray opening marker inside a whole copy: it could be either recipe's.
   item(
     20,
@@ -208,7 +209,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     // Each recipe's steps and notes stay where they were, under its own facts.
     expect(two.join('\n')).toMatch(/Bake\.[\s\S]*Cool it before slicing\.[\s\S]*And for the morning:/);
     expect(byTitle(src, 'Two breads').notes).toContain(
-      'Its recipes’ servings and times are written into its text beside each one’s ingredients, as the old site’s recipe cards showed them: check they show with each recipe before the site goes live, and add them by hand where they don’t.'
+      'Its recipes’ servings and times are written into its text from WP Recipe Maker’s records of them, which the export keeps apart from the text: check they show with each recipe and match the old site before the site goes live, and add any that don’t by hand.'
     );
   });
 
@@ -226,7 +227,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     ]);
     expect(text.some((l) => l.startsWith('**Servings'))).toBe(false);
     expect(sourdough.notes).toContain(
-      'Its recipe’s times are written into its text beside its ingredients, as the old site’s recipe card showed them: check they show with the recipe before the site goes live, and add them by hand where they don’t.'
+      'Its recipe’s times are written into its text from WP Recipe Maker’s record of the recipe, which the export keeps apart from the text: check they show with the recipe and match the old site before the site goes live, and add any that don’t by hand.'
     );
   });
 
@@ -260,7 +261,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     const twice = byTitle(src, 'Rye twice');
     expect(lines(twice).filter((l) => l === '**Servings:** 8 slices')).toHaveLength(2);
     expect(twice.notes).toContain(
-      'Its recipe’s servings and times are written into its text beside its ingredients, as the old site’s recipe card showed them: check they show with the recipe before the site goes live, and add them by hand where they don’t.'
+      'Its recipe’s servings and times are written into its text from WP Recipe Maker’s record of the recipe, which the export keeps apart from the text: check they show with the recipe and match the old site before the site goes live, and add any that don’t by hand.'
     );
     const plaits = byTitle(src, 'Plaits');
     expect(lines(plaits)).toContain('**Servings:** 2 [gallery] plaits');
@@ -274,7 +275,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     const two = byTitle(await read(site), 'Two breads');
     expect(lines(two)).toContain('**Total time:** 45 minutes');
     expect(two.notes).toContain(
-      'Its recipes’ servings and times are written into its text beside each one’s ingredients, as the old site’s recipe cards showed them: check they show with each recipe before the site goes live, and add them by hand where they don’t.'
+      'Its recipes’ servings and times are written into its text from WP Recipe Maker’s records of them, which the export keeps apart from the text: check they show with each recipe and match the old site before the site goes live, and add any that don’t by hand.'
     );
   });
 
@@ -293,7 +294,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
         title
       ).toBe(false);
       expect(post.notes, title).toContain(
-        'Its recipe’s servings and times are written into its text beside its ingredients, as the old site’s recipe card showed them: check they show with the recipe before the site goes live, and add them by hand where they don’t.'
+        'Its recipe’s servings and times are written into its text from WP Recipe Maker’s record of the recipe, which the export keeps apart from the text: check they show with the recipe and match the old site before the site goes live, and add any that don’t by hand.'
       );
     }
   });
@@ -325,7 +326,7 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     const both = withRecipeFacts(`${bare(1)}${bare(2)}`, recipes);
     expect(both.content.match(/Servings:/g)).toHaveLength(2);
     expect(both.notes).toEqual([
-      'Its recipes’ servings are written into its text beside each one’s ingredients, as the old site’s recipe cards showed them: check they show with each recipe before the site goes live, and add them by hand where they don’t.'
+      'Its recipes’ servings are written into its text from WP Recipe Maker’s records of them, which the export keeps apart from the text: check they show with each recipe and match the old site before the site goes live, and add any that don’t by hand.'
     ]);
     // An unclosed copy, then one whose own opener is lost: the end is no end of the first one's.
     const lost = withRecipeFacts(
@@ -359,10 +360,55 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
     );
     expect(unquoted.content).toMatch(/<p><strong>Servings:<\/strong> 4<\/p>\n?<div class=wprm-fallback-recipe-ingredients>/);
     expect(unquoted.notes).toHaveLength(1);
+    const cutShort =
+      'Its text holds a copy of a WP Recipe Maker recipe that is cut short, so which recipe it is can’t be told: no servings or times were written into it. Add them by hand if the old site showed them.';
+    // An opener left with nothing of its own, before a copy whose opener is lost: the copy is no copy of the opener's.
+    const orphan = withRecipeFacts(
+      `<!-- wp:wp-recipe-maker/recipe {"id":1} --><!--WPRM Recipe 1--><!-- /wp:wp-recipe-maker/recipe -->\n<!-- wp:html -->${bare(2).replace('<!--WPRM Recipe 2-->', '')}<!-- /wp:html -->`,
+      recipes
+    );
+    expect(orphan.content).not.toMatch(/Servings:/);
+    expect(orphan.notes).toEqual([cutShort]);
+    // The plugin's options, in a comment of their own after the opener, are its own.
+    const options = withRecipeFacts(bare(1).replace('<!--WPRM Recipe 1-->', '<!--WPRM Recipe 1-->\n<!--align="center"-->\n'), recipes);
+    expect(options.content).toMatch(/<p><strong>Servings:<\/strong> 4<\/p>\n?<div class="wprm-fallback-recipe-ingredients">/);
+    // A marker, a class or a name's end in an attribute's words is a word: the copy and its name are read whole.
+    const words = withRecipeFacts(
+      bare(1)
+        .replace(
+          '<p class="wprm-fallback-recipe-summary">',
+          `<p class="wprm-fallback-recipe-summary" title="<!--End WPRM Recipe-->"><span title='Example class="wprm-fallback-recipe-ingredients"'>Hi</span>`
+        )
+        .replace('<h2 class="wprm-fallback-recipe-name">', '<h2 class="wprm-fallback-recipe-name" title="Bake > 10 minutes">'),
+      new Map()
+    );
+    expect(words.notes[0]).toMatch(/^Its recipe “Loaf 1” came from WP Recipe Maker/);
+    const placed = withRecipeFacts(
+      bare(1).replace(
+        '<p class="wprm-fallback-recipe-summary">',
+        `<p class="wprm-fallback-recipe-summary" title="<!--End WPRM Recipe-->"><span title='Example class="wprm-fallback-recipe-ingredients"'>Hi</span>`
+      ),
+      recipes
+    );
+    expect(placed.content).toMatch(/<p><strong>Servings:<\/strong> 4<\/p>\n?<div class="wprm-fallback-recipe-ingredients">/);
+    expect(placed.content).toContain('title="<!--End WPRM Recipe-->"');
+    // The container's class as words in the copy's prose is no second container.
+    const prose = withRecipeFacts(
+      bare(1).replace(
+        '<p class="wprm-fallback-recipe-summary">',
+        '<p class="wprm-fallback-recipe-summary"><code>&lt;div class="wprm-fallback-recipe"&gt;</code> wprm-fallback-recipe'
+      ),
+      recipes
+    );
+    expect(prose.notes).toHaveLength(1);
+    expect(prose.content).toMatch(/Servings:/);
+    // A copy a browser reads as words (in a style element) is none.
+    expect(withRecipeFacts(`<style>${bare(1)}</style>`, recipes)).toEqual({ content: `<style>${bare(1)}</style>`, notes: [] });
   });
 
   it('writes a time the plugin keeps in minutes in words', () => {
-    expect(['', '0', '1', '60', '90', '1440', '1501', '2.6', '2.4', '2.5', 'soon', '-5'].map(recipeTime)).toEqual([
+    // As the card reads it, PHP's intval: its leading whole number.
+    expect(['', '0', '1', '60', '90', '1440', '1501', '2.6', '2.4', ' 12abc', 'soon', '-5', '12345678'].map((v) => recipeTime(v))).toEqual([
       '',
       '',
       '1 minute',
@@ -370,11 +416,34 @@ describe('WP Recipe Maker’s recipes in a WordPress import (#6224)', () => {
       '1 hour 30 minutes',
       '1 day',
       '1 day 1 hour 1 minute',
-      '3 minutes',
       '2 minutes',
-      '3 minutes',
+      '2 minutes',
+      '12 minutes',
+      '',
       '',
       ''
     ]);
+    // The plugin's flag shows a time of none as 0 minutes, as its card does.
+    expect(['0', '', 'soon', '-5', '15'].map((v) => recipeTime(v, true))).toEqual([
+      '0 minutes',
+      '0 minutes',
+      '0 minutes',
+      '',
+      '15 minutes'
+    ]);
+    const zero = (flag: string) =>
+      recipeFacts(
+        'wprm_recipe',
+        postMeta([
+          ['wprm_prep_time', '0'],
+          ['wprm_prep_time_zero', flag],
+          ['wprm_cook_time', '0'],
+          ['wprm_total_time', '0'],
+          ['wprm_total_time_zero', '1']
+        ])
+      );
+    expect(zero('1')).toEqual([{ label: 'Prep time', text: '0 minutes', kind: 'time' }]);
+    expect(zero('')).toEqual([]);
+    expect(zero('0')).toEqual([]);
   });
 });
