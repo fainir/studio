@@ -2957,7 +2957,10 @@ function CollectionRow({
             </span>
           ) : paged && route ? (
             <span className="pages-collection-route">
-              in <span className="pages-collection-path">{route}</span>
+              in{' '}
+              <span className="pages-collection-path" dir="ltr">
+                {route}
+              </span>
             </span>
           ) : !paged ? (
             <span className="pages-collection-route">lists only</span>

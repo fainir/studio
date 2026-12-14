@@ -6,7 +6,7 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { listThemes } from '@catalogue/index';
@@ -17,6 +17,10 @@ import type { ProjectState } from '@shared/types';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://page-settings-content.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+/** The way an element's text runs, as the browser works it out (the tests are type-checked without the DOM's types). */
+type Styles = { getComputedStyle: (el: unknown) => { direction: string } };
+const directionOf = (el: Locator) => el.evaluate((e) => (globalThis as unknown as Styles).getComputedStyle(e).direction);
 
 const ENTRY = [
   `import ${renderer('styles/index.css')};`,
@@ -160,11 +164,11 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
 
   it('shows a page’s address left to right in a right-to-left editor, its leading year first (#5925)', async () => {
     await open(false, { pageId: 'pg_writing', dir: 'rtl' });
-    const direction = (selector: string) => page.locator(selector).evaluate((el) => getComputedStyle(el).direction);
+    const direction = (selector: string) => directionOf(page.locator(selector));
     // The settings stay mirrored; only the address runs left to right.
     expect(await direction('.panel-body')).toBe('rtl');
     expect(await address().inputValue()).toBe('/2027/submissions/writing/');
-    expect(await address().evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    expect(await directionOf(address())).toBe('ltr');
     // The header's "Page at" line and Inside, each with the address inside its own words.
     expect(await page.locator('.insp-kind-route').textContent()).toBe('/2027/submissions/writing/');
     expect(await direction('.insp-kind-route')).toBe('ltr');
@@ -177,6 +181,6 @@ describe.skipIf(!browserInstalled)('Page settings in Content mode (#5243)', { ti
   it('shows a locked address left to right in a right-to-left editor (#5925)', async () => {
     await open(true, { pageId: 'pg_writing', dir: 'rtl' });
     expect(await address().getAttribute('readonly')).not.toBeNull();
-    expect(await address().evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    expect(await directionOf(address())).toBe('ltr');
   });
 });

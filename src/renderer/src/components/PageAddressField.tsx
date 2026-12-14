@@ -71,9 +71,9 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
       error={
         isHome || lockedBecause || !error ? null : (
           <span role="alert">
-            {/* A reason may start with an address ("/2027/ is the address of…"): isolated, it reads from its own first
-                word, not the editor's way (#5925). */}
-            <bdi>{error}</bdi>{' '}
+            {/* A reason is an English sentence that may start with an address or a page's title: it reads left to right, so
+                an address inside it never shows reordered, whichever way the editor or the title runs (#5925). */}
+            <bdi dir="ltr">{error}</bdi>{' '}
             <span className="field-saved">
               Not saved: <bdi dir="ltr">{page.route}</bdi> is still saved.
             </span>{' '}

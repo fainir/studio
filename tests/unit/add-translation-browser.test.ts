@@ -5,7 +5,7 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
@@ -17,6 +17,10 @@ import '../../src/renderer/src/panels/AddTranslationModal.tsx?raw';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://add-translation.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+/** The way an element's text runs, as the browser works it out (the tests are type-checked without the DOM's types). */
+type Styles = { getComputedStyle: (el: unknown) => { direction: string } };
+const directionOf = (el: Locator) => el.evaluate((e) => (globalThis as unknown as Styles).getComputedStyle(e).direction);
 
 const ENTRY = [
   "import { createElement as h } from 'react';",
@@ -70,7 +74,11 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 /** A site with Contact. */
 function site(): ProjectState {
   const start = createStarterState('blank', 'Journal', false);
-  return applyOperations(start, [{ type: 'page.create', pageId: 'pg_contact', title: 'Contact', route: '/contact/' }]).state;
+  return applyOperations(start, [
+    { type: 'page.create', pageId: 'pg_contact', title: 'Contact', route: '/contact/' },
+    // A page with an Arabic title, whose address a translation can't take.
+    { type: 'page.create', pageId: 'pg_ar', title: 'اتصل بنا', route: '/2027/ar/contact/' }
+  ]).state;
 }
 
 describe.skipIf(!browserInstalled)('Add translation in a right-to-left editor (#5925)', { timeout: 60_000 }, () => {
@@ -89,7 +97,7 @@ describe.skipIf(!browserInstalled)('Add translation in a right-to-left editor (#
     await page?.close();
   });
 
-  it('reads the address left to right, its leading year first, before and after leaving it', async () => {
+  async function open(): Promise<Page> {
     page = await browser.newPage();
     await page.route(`${SITE}/`, (route) =>
       route.fulfill({
@@ -101,7 +109,13 @@ describe.skipIf(!browserInstalled)('Add translation in a right-to-left editor (#
     await page.evaluate(`window.__project = ${JSON.stringify(site()).replace(/</g, '\\u003c')};`);
     await page.addScriptTag({ content: BRIDGE });
     await page.addScriptTag({ content: built.script });
-    const direction = (selector: string) => page.locator(selector).evaluate((el) => getComputedStyle(el).direction);
+    return page;
+  }
+
+  const direction = (selector: string) => directionOf(page.locator(selector));
+
+  it('reads the address left to right, its leading year first, before and after leaving it', async () => {
+    await open();
     const field = page.locator('[data-add-translation-route]');
     await page.locator('[data-add-translation-language]').fill('es');
     await field.waitFor();
@@ -111,9 +125,19 @@ describe.skipIf(!browserInstalled)('Add translation in a right-to-left editor (#
     expect(await direction('[data-add-translation-route]')).toBe('ltr');
     const saved = page.locator('.confirm bdi', { hasText: '/2027/madrid/horario/' });
     await expect.poll(() => saved.count()).toBe(1);
-    expect(await saved.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    expect(await directionOf(saved)).toBe('ltr');
     await field.press('Tab');
     expect(await field.inputValue()).toBe('/2027/madrid/horario');
     expect(await direction('[data-add-translation-route]')).toBe('ltr');
+  });
+
+  it('reads why an address is refused left to right, though it starts with an Arabic page title', async () => {
+    await open();
+    await page.locator('[data-add-translation-language]').fill('es');
+    const field = page.locator('[data-add-translation-route]');
+    await field.fill('/2027/ar/contact/');
+    const reason = page.locator('.confirm bdi', { hasText: 'already uses /2027/ar/contact/' });
+    await expect.poll(() => reason.count()).toBe(1);
+    expect(await directionOf(reason)).toBe('ltr');
   });
 });

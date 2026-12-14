@@ -6,7 +6,7 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
@@ -18,6 +18,10 @@ import '../../src/renderer/src/components/PageAddressField.tsx?raw';
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://page-address.test';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+/** The way an element's text runs, as the browser works it out (the tests are type-checked without the DOM's types). */
+type Styles = { getComputedStyle: (el: unknown) => { direction: string } };
+const directionOf = (el: Locator) => el.evaluate((e) => (globalThis as unknown as Styles).getComputedStyle(e).direction);
 
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
@@ -224,17 +228,17 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     const field = page.getByLabel('Page address');
     await expect.poll(() => field.inputValue()).toBe('/2027/submissions/writing/');
     // The editor around it stays mirrored; the address alone runs left to right.
-    expect(await page.evaluate(() => getComputedStyle(document.body).direction)).toBe('rtl');
-    expect(await field.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    expect(await directionOf(page.locator('body'))).toBe('rtl');
+    expect(await directionOf(field)).toBe('ltr');
     // The folder a name typed alone stays in, inside the hint's words.
     const folder = page.locator('bdi', { hasText: '/2027/submissions/' });
     await expect.poll(() => folder.count()).toBe(1);
-    expect(await folder.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    expect(await directionOf(folder)).toBe('ltr');
     await field.fill('/2027/submissions/writers/');
-    expect(await field.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    expect(await directionOf(field)).toBe('ltr');
     await field.press('Tab');
     await expect.poll(updates).toEqual([{ route: '/2027/submissions/writers/' }]);
-    expect(await field.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    expect(await directionOf(field)).toBe('ltr');
   });
 
   it('quotes the saved address left to right beside a refused one in a right-to-left editor (#5925)', async () => {
@@ -245,6 +249,6 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     await field.press('Enter');
     const saved = page.locator('.field-saved bdi');
     await expect.poll(() => saved.textContent()).toBe('/2026/');
-    expect(await saved.evaluate((el) => getComputedStyle(el).direction)).toBe('ltr');
+    expect(await directionOf(saved)).toBe('ltr');
   });
 });

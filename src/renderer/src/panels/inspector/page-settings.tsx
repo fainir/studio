@@ -91,7 +91,7 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
     {
       id: ':top',
       label: 'Top level',
-      description: topErr ?? ltrText(atTop),
+      description: ltrText(topErr ?? atTop),
       disabled: !!topErr,
       checked: exact && !parentId,
       onSelect: () => move('')
@@ -99,7 +99,7 @@ function PageLocation({ page, state }: { page: PageDoc; state: ProjectState }) {
     ...choices.map((c) => ({
       id: c.id,
       label: state.pages[c.id].title,
-      description: c.err ?? ltrText(c.to),
+      description: ltrText(c.err ?? c.to),
       disabled: !!c.err,
       checked: exact && parentId === c.id,
       onSelect: () => move(c.id)

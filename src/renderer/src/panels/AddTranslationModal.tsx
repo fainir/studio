@@ -164,8 +164,9 @@ export function AddTranslationModal({ pageId }: { pageId: string }) {
         </Field>
         <Field
           label="Address"
-          // A reason may start with an address: isolated, it reads from its own first word, not the editor's way (#5925).
-          error={routeProblem && <bdi>{routeProblem}</bdi>}
+          // A reason is an English sentence that may start with an address or a page's title: it reads left to right, so an
+          // address inside it never shows reordered, whichever way the editor or the title runs (#5925).
+          error={routeProblem && <bdi dir="ltr">{routeProblem}</bdi>}
           hint={
             !routeProblem && address && normalizeRoute(address) !== address ? (
               <>
