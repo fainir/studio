@@ -367,6 +367,11 @@ describe('an entry’s search settings', () => {
     expect(recordProblem({ externalId: '1', title: 'A', seo: { canonical: '/beans/' } })).toMatch(/canonical address/);
     expect(recordProblem({ externalId: '1', title: 'A', seo: { noindex: 'yes' } })).toMatch(/true or false/);
     expect(shapeConverted({ externalId: '1', title: 'A', seo: { nofollow: false } }, {})).toEqual({ externalId: '1', title: 'A' });
+    expect(shapeConverted({ externalId: '1', title: 'A', seo: { nofollow: true } }, {})).toEqual({
+      externalId: '1',
+      title: 'A',
+      seo: { nofollow: true }
+    });
     expect(recordProblem({ externalId: '1', title: 'A', seo: { nofollow: true } })).toBeNull();
     expect(recordProblem({ externalId: '1', title: 'A', seo: { nofollow: 'yes' } })).toMatch(
       /follow its links in a way that is not true or false/

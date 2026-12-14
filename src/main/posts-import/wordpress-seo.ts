@@ -373,9 +373,15 @@ function robots(meta: PostMeta): {
   // And its advanced directives as a list of words (`noimageindex,nosnippet`), or `none` or `-` for none.
   for (const word of metaText(meta, '_yoast_wpseo_meta-robots-adv').slice(0, META_CHARS).toLowerCase().split(',')) unkept.add(word.trim());
   // Rank Math keeps its directives as a PHP-serialized list of words: `a:2:{i:0;s:7:"noindex";i:1;s:8:"nofollow";}`. One
-  // it can't read as a list (cut short) says nothing.
-  const rankList = metaText(meta, 'rank_math_robots').slice(0, META_CHARS);
-  const rank = /^a:\d+:\{.*\}$/s.test(rankList) ? [...rankList.matchAll(/s:\d+:"([^"]*)"/g)].map((m) => m[1].toLowerCase()) : [];
+  // it can't read as that list (cut short, or holding fewer words than it says) says nothing. PHP reads past the NUL
+  // bytes and spaces a database dump can leave at its end, and so does this.
+  const rankList = /^a:(\d+):\{(.*)\}$/s.exec(
+    metaText(meta, 'rank_math_robots')
+      .slice(0, META_CHARS)
+      .replace(/[\s\0]+$/, '')
+  );
+  const rankWords = rankList ? [...rankList[2].matchAll(/s:\d+:"([^"]*)"/g)].map((m) => m[1].toLowerCase()) : [];
+  const rank = rankList && rankWords.length === Number(rankList[1]) ? rankWords : [];
   if (rank.includes('noindex')) index.push(true);
   else if (rank.includes('index')) index.push(false);
   // A list of its own follows the links unless it says nofollow: Rank Math fills that in, so clearing the box says follow.

@@ -431,6 +431,7 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
         post(9, 'Rank archive', meta('rank_math_robots', 'a:1:{i:0;s:9:"noarchive";}')),
         // Cut short, Rank Math can't read it as a list, and nor can the import.
         post(10, 'Cut short', meta('rank_math_robots', 'a:1:{i:0;s:8:"nofollow"')),
+        post(12, 'Short a word', meta('rank_math_robots', 'a:2:{i:0;s:8:"nofollow";}')),
         // Yoast's nofollow, and a Rank Math list that follows by saying nothing of it.
         post(11, 'Rank default', meta('_yoast_wpseo_meta-robots-nofollow', '1'), meta('rank_math_robots', 'a:1:{i:0;s:7:"noindex";}')),
         post(7, 'Follow only', meta('rank_math_robots', 'a:1:{i:0;s:6:"follow";}')),
@@ -456,6 +457,7 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     expect(seo('Advanced')).toBeUndefined();
     expect(seo('Rank archive')).toEqual({ nofollow: false });
     expect(seo('Cut short')).toBeUndefined();
+    expect(seo('Short a word')).toBeUndefined();
     expect(seo('Rank default')).toEqual({ noindex: true });
     expect(notes('Rank archive')).toEqual(['Its SEO plugin’s “noarchive” robots setting was left out: pages here have no setting for it.']);
     expect(notes('Cut short')).toEqual([]);

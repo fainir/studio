@@ -97,6 +97,11 @@ describe('WordPress post meta as plain keys and values (#3690)', () => {
     expect(meta.get('panels_data')).toBeUndefined();
     expect(footnotesOf(postMeta([['footnotes', '[{"id":']]))).toEqual([]);
     expect(wordpressSeo(postMeta([]), about, '', undefined)).toEqual({ notes: [] });
+    // A database dump can keep a NUL byte after a serialized value, which PHP reads past, and so does the import (#6158).
+    expect(wordpressSeo(postMeta([['rank_math_robots', 'a:1:{i:0;s:7:"noindex";}\0 ']]), about, '', undefined).seo).toEqual({
+      noindex: true,
+      nofollow: false
+    });
   });
 });
 
