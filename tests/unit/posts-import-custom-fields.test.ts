@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
+import { displayName } from '@engine/tree';
 import { applyOperations } from '@pipeline/apply';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import type { EditOperation } from '@shared/ops';
@@ -542,9 +543,9 @@ describe('one meta key imported again with more or less of what ACF says of it (
   const KEYS = ['move_in', 'pets_allowed', 'on_show'];
   /** Each changed to the kind ACF says it is. */
   const TO_ACF = {
-    move_in: { own: 'number', kind: 'date' },
-    pets_allowed: { own: 'number', kind: 'boolean' },
-    on_show: { own: 'number', kind: 'boolean' }
+    move_in: [{ own: 'number', kind: 'date' }],
+    pets_allowed: [{ own: 'number', kind: 'boolean' }],
+    on_show: [{ own: 'number', kind: 'boolean' }]
   } as const;
   const home = (day: string, pets: string, show: string) =>
     entry(
@@ -697,7 +698,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
     const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', {
       customFields: KEYS,
       // Chosen for another kind than this export says: the field keeps its own.
-      convertFields: { move_in: { own: 'number', kind: 'boolean' }, pets_allowed: { own: 'number', kind: 'boolean' } }
+      convertFields: { move_in: [{ own: 'number', kind: 'boolean' }], pets_allowed: [{ own: 'number', kind: 'boolean' }] }
     });
     expect(plan.problems).toEqual([]);
     expect(
@@ -768,7 +769,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
     ] as const) {
       const p = planPostImport(links, await read(file), '2026-12-14', {
         customFields: [key],
-        convertFields: { [key]: key === 'site' ? { own: 'link', kind: 'string' } : { own: 'string', kind: 'date' } }
+        convertFields: { [key]: [key === 'site' ? { own: 'link', kind: 'string' } : { own: 'string', kind: 'date' }] }
       });
       expect(p.problems).toEqual([]);
       expect(postImportPreview('r', p).customFields![0].conflict!.conversion?.blocked).toBe(blocked);
@@ -778,23 +779,50 @@ describe('one meta key imported again with more or less of what ACF says of it (
           day: ''
         });
     }
-    // A link that is its address alone becomes that address as text.
-    const plain = applyOperations(links, [
-      { type: 'entry.update', collectionId: 'posts', entryId: 'hall', values: { site: { type: 'url', target: 'https://hall.example/' } } }
-    ] as EditOperation[]).state;
+    // A link that is its address alone becomes that address as text, and a list picking entries by that address picks
+    // the same ones after, so it doesn't stand in the way; one sorted by it is named.
+    const plain = structuredClone(
+      applyOperations(links, [
+        { type: 'entry.update', collectionId: 'posts', entryId: 'hall', values: { site: { type: 'url', target: 'https://hall.example/' } } }
+      ] as EditOperation[]).state
+    );
+    const home = plain.pages[plain.site.homePageId];
+    const node = Object.values(home.nodes).find((n) => n.kind === 'instance')!;
+    Object.assign(node, {
+      listSources: {
+        items: {
+          query: {
+            collectionId: 'posts',
+            where: [{ field: 'field.site', op: 'eq', value: 'https://hall.example/' }],
+            sort: [{ field: 'field.site' }]
+          },
+          fields: {}
+        }
+      }
+    });
     const p = planPostImport(plain, await read(acfText('site', 'field_5f1site', 'text', 'https://gallery.example/')), '2026-12-14', {
       customFields: ['site'],
-      convertFields: { site: { own: 'link', kind: 'string' } }
+      convertFields: { site: [{ own: 'link', kind: 'string' }] }
     });
-    expect(postImportPreview('r', p).customFields![0].conflict!.conversion).toMatchObject({ chosen: true });
+    expect(postImportPreview('r', p).customFields![0].conflict!.conversion).toEqual({
+      chosen: true,
+      values: 1,
+      example: { from: 'https://hall.example/', to: 'https://hall.example/' },
+      unset: 0,
+      uses: [`the order of “${displayName(plain, node)}” in ${home.title}`]
+    });
     expect(applyOperations(plain, planOperations(p, new Map())).state.collections.posts.entries.hall.values.site).toBe(
       'https://hall.example/'
     );
   });
 
   it('can’t change a field a list on the site picks entries by, or any field in content mode', async () => {
-    const { state } = await importInto(createStarterState('business', 'Studio', false), propertiesOnly('20270115', '1', '1'));
-    // A list on Home picks the pet-friendly ones by the number 1, and the ones open this weekend by having a value.
+    let { state } = await importInto(createStarterState('business', 'Studio', false), propertiesOnly('20270115', '1', '1'));
+    // An entry with none of the values, which shows each field's default: a number's 0, a date's blank.
+    state = applyOperations(state, [
+      { type: 'entry.create', collectionId: 'posts', entryId: 'loft', title: 'Loft', slug: 'loft', values: {} }
+    ] as EditOperation[]).state;
+    // A list on Home picks the pet-friendly ones by the number 1, those with a move-in day, and those open this weekend.
     const listed = structuredClone(state);
     const home = listed.pages[listed.site.homePageId];
     const node = Object.values(home.nodes).find((n) => n.kind === 'instance')!;
@@ -805,6 +833,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
             collectionId: 'posts',
             where: [
               { field: 'field.petsAllowed', op: 'eq', value: 1 },
+              { field: 'field.moveIn', op: 'exists', value: true },
               { field: 'field.onShow', op: 'exists', value: true }
             ]
           },
@@ -816,11 +845,21 @@ describe('one meta key imported again with more or less of what ACF says of it (
       customFields: KEYS,
       convertFields: TO_ACF
     });
-    const [, pets, show] = postImportPreview('r', plan).customFields!;
+    const [moveIn, pets, show] = postImportPreview('r', plan).customFields!;
+    const posts = listed.collections.posts.settings.name;
+    const list = `“${displayName(listed, node)}” in ${home.title}`;
+    // The number 1 is no yes or no; the loft's 0 counts as a move-in day, and its blank won't.
     expect(pets.conflict!.conversion).toMatchObject({
       chosen: false,
-      blocked: `“${home.title}” has a list that picks entries of ${listed.collections.posts.settings.name} by comparing Pets allowed with a number, which stops matching once it is yes or no: change the list first.`
+      blocked: `${list} picks entries of ${posts} by their Pets allowed, and would pick others once it is yes or no: change the list first.`
     });
+    expect(moveIn.conflict!.conversion).toMatchObject({
+      chosen: false,
+      unset: 1,
+      blocked: `${list} picks entries of ${posts} by their Move in, and would pick others once it is a date: change the list first.`
+    });
+    // The loft's 0 and its no are both there.
+    expect(show.conflict!.conversion).toMatchObject({ chosen: true, unset: 0 });
     expect(show.conflict!.conversion?.blocked).toBeUndefined();
     // Content mode keeps the collection's fields as they are: nothing can change, as the session would refuse it.
     const locked = { ...state, manifest: { ...state.manifest, editingMode: 'content' as const } };
@@ -859,7 +898,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
     ] as EditOperation[]).state;
     const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', {
       customFields: KEYS,
-      convertFields: { move_in: { own: 'number', kind: 'date' } }
+      convertFields: { move_in: [{ own: 'number', kind: 'date' }] }
     });
     expect(plan.problems).toEqual([]);
     expect(postImportPreview('r', plan).customFields![0].conflict!.conversion).toMatchObject({

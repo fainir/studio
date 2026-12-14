@@ -6,14 +6,21 @@
 import { queryCollectionOf } from '@engine/collection-sources';
 import { fieldValue } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
-import { allTrees } from '@engine/tree';
+import { allTrees, displayName } from '@engine/tree';
 import { applyOperations } from '@pipeline/apply';
 import { contentModeRefusal } from '@pipeline/content-mode';
 import { normalizeCollectionQuery } from '@shared/collection-query';
 import { newFieldSchema } from '@shared/content';
 import { isCalendarDate, isCalendarDateTime } from '@shared/dates';
 import { isLookupKey, validateOperation, type EditOperation } from '@shared/ops';
-import type { Collection, CollectionFieldSchema, LinkValue, ProjectState } from '@shared/types';
+import {
+  isCollectionLoop,
+  type Collection,
+  type CollectionFieldSchema,
+  type LinkValue,
+  type OwnerRef,
+  type ProjectState
+} from '@shared/types';
 import { ACF_TYPES, MAX_FIELD_CHARS, type CustomFieldType, type SourceField, type SourceFields } from './wordpress-fields';
 
 export type { CustomFieldType };
@@ -379,7 +386,7 @@ export function fieldConversion(
   offer: CustomFieldOffer,
   chosen: boolean
 ): { conversion: FieldConversion; change?: FieldChange } {
-  const { kind, own, field: label } = offer.conflict!;
+  const { kind, field: label } = offer.conflict!;
   const { name } = offer;
   const settings = collection.settings;
   const was = settings.fields![name];
@@ -439,28 +446,42 @@ export function fieldConversion(
     values[e.id] = next;
     example ??= { from: shown(v), to: shown(next) };
   }
-  // The lists anywhere on the site that read the collection's entries by the field: one that picks them by a value of
-  // its kind now would pick none, or the wrong ones, of its new kind; one sorted by it is sorted as the new kind is.
-  const filters = new Set<string>();
-  const sorts = new Set<string>();
+  // The lists anywhere on the site that read the collection's entries by the field, where the engine finds them (loops,
+  // connected lists and the choices of a form's questions): one that picks entries by a value that changes with the
+  // field, or by whether they have one when an entry without one shows another default, would pick others. One sorted
+  // by it is sorted as the new kind is.
+  const filters: string[] = [];
+  const sorts: string[] = [];
+  const field = `field.${name}`;
+  /** Whether a filter's value is the very same value of the new kind, so it picks the same entries. */
+  const same = (v: unknown) => {
+    const next = asNew(v, schema);
+    return next !== undefined && JSON.stringify(next) === JSON.stringify(v);
+  };
+  const visit = (owner: OwnerRef, where: () => string, raw: unknown) => {
+    const q = normalizeCollectionQuery(raw);
+    if (!q || queryCollectionOf(state, owner, q)?.settings.id !== id) return;
+    const picks = q.where?.some(
+      (c) => c.field === field && (c.op === 'exists' ? unset > 0 : !(Array.isArray(c.value) ? c.value : [c.value]).every(same))
+    );
+    if (picks) filters.push(where());
+    if (q.sort?.some((x) => x.field === field)) sorts.push(where());
+  };
   if (!blocked)
-    for (const { owner, tree, label: where } of allTrees(state)) {
-      const walk = (v: unknown, depth: number): void => {
-        if (!v || typeof v !== 'object' || depth > 12) return;
-        if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
-        const q = 'collectionId' in v ? normalizeCollectionQuery(v) : null;
-        if (q && queryCollectionOf(state, owner, q)?.settings.id === id) {
-          if (q.where?.some((c) => c.field === `field.${name}` && c.op !== 'exists')) filters.add(where);
-          if (q.sort?.some((x) => x.field === `field.${name}`)) sorts.add(where);
-        }
-        for (const x of Object.values(v)) walk(x, depth + 1);
-      };
-      walk(tree?.nodes, 0);
+    for (const { owner, tree, label: page } of allTrees(state)) {
+      // A theme's designs are fixed theme data.
+      if (owner.kind === 'component' && state.components[owner.id]?.owner === 'theme') continue;
+      for (const n of Object.values(tree?.nodes ?? {})) {
+        if (!n || typeof n !== 'object') continue;
+        const where = () => `“${displayName(state, n)}” in ${page}`;
+        if (n.kind === 'instance')
+          for (const raw of [...Object.values(n.listSources ?? {}), ...Object.values(n.choiceSources ?? {})])
+            visit(owner, where, (raw as { query?: unknown } | undefined)?.query);
+        if (n.kind === 'repeat' && isCollectionLoop(n)) visit(owner, where, (n.list as { $query?: unknown }).$query);
+      }
     }
-  if (!blocked && filters.size) {
-    const first = [...filters][0];
-    blocked = `“${first}” has a list that picks entries of ${settings.name} by comparing ${label} with ${KIND_NAMES[own]}, which stops matching once it is ${KIND_NAMES[kind]}: change the list first.`;
-  }
+  if (!blocked && filters.length)
+    blocked = `${filters[0]} picks entries of ${settings.name} by their ${label}, and would pick others once it is ${KIND_NAMES[kind]}: change the list first.`;
   // What else of the collection reads the field by its name: each follows its new kind, or is undone by it.
   const reads = (v: unknown) => {
     const json = JSON.stringify(v ?? null);
@@ -501,7 +522,7 @@ export function fieldConversion(
       else
         uses.push(
           ...FIELD_USES.filter(([k]) => reads(settings[k])).map(([, what]) => what),
-          ...[...sorts].map((where) => `the order of the list on “${where}” sorted by it`)
+          ...sorts.map((where) => `the order of ${where}`)
         );
     } catch (e) {
       blocked = (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '');

@@ -1335,10 +1335,10 @@ export function planPostImport(
     customFields?: readonly string[];
     /**
      * The ticked custom fields whose field is changed to the kind the export says (#6144), by meta key, each with the
-     * kind it was and the kind it was chosen to become: a field that is another kind now, or that the export now says
-     * is yet another, keeps its own.
+     * kinds it was chosen to change between: a field that is another kind now, or that the export now says is yet
+     * another, keeps its own.
      */
-    convertFields?: Readonly<Record<string, FieldKindChoice>>;
+    convertFields?: Readonly<Record<string, readonly FieldKindChoice[]>>;
     settings?: readonly PostImportSettingKey[];
     /** The settings an export's are brought over without being asked (#5966): a new project's that are still its starter's. */
     starting?: readonly PostImportSettingKey[];
@@ -2058,8 +2058,9 @@ export function planPostImport(
   const fieldChanges: FieldChange[] = [];
   for (const o of chosenFields) {
     if (!o.conflict || !existing) continue;
-    const c = opts.convertFields && Object.hasOwn(opts.convertFields, o.key) ? opts.convertFields[o.key] : undefined;
-    const asked = c?.own === o.conflict.own && c.kind === o.conflict.kind;
+    const asked = !!(opts.convertFields && Object.hasOwn(opts.convertFields, o.key) ? opts.convertFields[o.key] : []).some(
+      (c) => c.own === o.conflict!.own && c.kind === o.conflict!.kind
+    );
     const { conversion, change } = fieldConversion(state, existing, o, asked);
     o.conflict.conversion = conversion;
     if (!change) continue;

@@ -198,7 +198,7 @@ interface PostReviewRead {
    * through a read that doesn't choose again, and through one that shows them otherwise or not at all, so choosing
    * those types again brings the choice back. One the review showed it couldn't change is let go of.
    */
-  convertFields: Record<string, FieldKindChoice>;
+  convertFields: Record<string, FieldKindChoice[]>;
 }
 
 /** The project's own name, tagline and language, which an old site's may take the place of (#3705, #5966). */
@@ -961,12 +961,15 @@ export class PostsImport {
       return { ok: false, message: 'Those custom fields can’t be changed.' };
     const asShown = (k: string, c: FieldKindChoice) =>
       Object.hasOwn(conflicts, k) && conflicts[k].own === c.own && conflicts[k].kind === c.kind;
-    const convertFields = choices.convertFields
-      ? {
-          ...Object.fromEntries(Object.entries(pending.read.convertFields).filter(([k, c]) => !asShown(k, c))),
-          ...Object.fromEntries(choices.convertFields.map((k) => [k, conflicts[k]]))
-        }
-      : pending.read.convertFields;
+    let convertFields = pending.read.convertFields;
+    if (choices.convertFields) {
+      convertFields = {};
+      for (const [k, made] of Object.entries(pending.read.convertFields)) {
+        const kept = made.filter((c) => !asShown(k, c));
+        if (kept.length) convertFields[k] = kept;
+      }
+      for (const k of choices.convertFields) convertFields[k] = [...(convertFields[k] ?? []), conflicts[k]];
+    }
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
@@ -1037,7 +1040,7 @@ export class PostsImport {
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
-    again?: { from: PendingPostImport; download?: string[]; convertFields?: Record<string, FieldKindChoice> },
+    again?: { from: PendingPostImport; download?: string[]; convertFields?: Record<string, FieldKindChoice[]> },
     /** The old site's front page goes on the Home page (#2155), below its sections or in their place (#5311). */
     intoHome: PostImportIntoHome = false,
     /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
@@ -1434,9 +1437,12 @@ export class PostsImport {
           ),
           // Each choice the review shows it couldn't make is let go of; the rest stay, made or out of sight.
           convertFields: Object.fromEntries(
-            Object.entries(again?.convertFields ?? {}).filter(([k, c]) => {
+            Object.entries(again?.convertFields ?? {}).flatMap(([k, made]) => {
               const shown = preview.customFields?.find((f) => f.key === k)?.conflict;
-              return !(shown?.conversion && shown.own === c.own && shown.kind === c.kind && !shown.conversion.chosen);
+              const kept = made.filter(
+                (c) => !(shown?.conversion && shown.own === c.own && shown.kind === c.kind && !shown.conversion.chosen)
+              );
+              return kept.length ? [[k, kept]] : [];
             })
           )
         },
