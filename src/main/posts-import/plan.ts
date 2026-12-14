@@ -2844,7 +2844,11 @@ export function planPostImport(
         from !== null && sent.has(asked) && spelled.get(asked) !== from && !twinsNamed.has(from) ? spelled.get(asked) : undefined;
       // One named already that another term brings too (a category and a tag at one address): its posts bring it as well.
       const named = from !== null ? twinsNamed.get(from) : undefined;
-      if (named) for (const key of term.keys) if (!named.keys.includes(key)) named.keys.push(key);
+      if (named) {
+        for (const key of term.keys) if (!named.keys.includes(key)) named.keys.push(key);
+        // Brought by more than an author's archive, it is no longer left out with that author's profile alone.
+        if (named.authorId !== undefined && named.authorId !== author) delete named.authorId;
+      }
       if (sent.has(asked) && twin === undefined) return sent.get(asked)!;
       if (twin === undefined) {
         sent.set(asked, null);
