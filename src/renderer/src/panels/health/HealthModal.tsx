@@ -1196,9 +1196,8 @@ export function HealthModal() {
         {!pictured && pictureId ? (
           <>
             <span className="health-picture-name">{altName(st, { label: '', assetId: pictureId })}</span>
-            <span className="health-picture-line">
-              <span className="health-picture-state">No alt text</span>
-            </span>
+            {/* With no field of its own, where it is shown is the warning's to say ("the “Kitchens” card shows…"). */}
+            <span className="health-picture-line">{d.message}</span>
           </>
         ) : pictured ? (
           <>

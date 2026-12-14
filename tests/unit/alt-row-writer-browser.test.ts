@@ -204,8 +204,8 @@ describe.skipIf(!browserInstalled)('Write with AI from a row about missing alt t
     );
   const applied = (r: unknown) => page.evaluate((r) => ((globalThis as unknown as { applied: unknown }).applied = r), r);
   const alts = (s: ProjectState) => validateState(s).filter((d) => d.code === 'ALT_MISSING');
-  /** Project health's row about the image on Home with no alt text, listed under the Home page. */
-  const row = () => page.locator('.health-row', { hasText: /^An image has no alt text\./ });
+  /** Project health's row about the image on Home with no alt text, listed under the Home page by its picture (#5908). */
+  const row = () => page.locator('.health-row', { hasText: /No alt text in / });
 
   it('describes the placement a warning names for its page, writes it as one edit, and the warning goes', async () => {
     const { state, owner, nodeId } = site();
@@ -267,7 +267,7 @@ describe.skipIf(!browserInstalled)('Write with AI from a row about missing alt t
     ]);
     const two = r.state;
     await call('health', two, { revision: 1, diagnostics: alts(two) });
-    const rows = page.locator('.health-row', { hasText: /^An image has no alt text\./ });
+    const rows = page.locator('.health-row', { hasText: /No alt text in / });
     await expect.poll(() => rows.count()).toBe(2);
     await rows
       .nth(0)
