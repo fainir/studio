@@ -11,20 +11,7 @@ export const DATE_TAXONOMY = 'date';
 /** What a new Dates grouping is called. */
 export const DATE_GROUPING_LABEL = 'Dates';
 
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December'
-];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function decoded(s: string): string {
   try {
@@ -43,8 +30,7 @@ function decoded(s: string): string {
  */
 export function dateArchiveFolder(structure: string): string | null {
   // WordPress takes the first of its orders the structure holds, and year, month and day when it holds none.
-  if (!structure.includes('%year%/%monthnum%/%day%') && /%day%\/%monthnum%\/%year%|%monthnum%\/%day%\/%year%/.test(structure))
-    return null;
+  if (!structure.includes('%year%/%monthnum%/%day%') && /%day%\/%monthnum%\/%year%|%monthnum%\/%day%\/%year%/.test(structure)) return null;
   const at = structure.indexOf('%');
   const front = at < 0 ? '' : structure.slice(0, at);
   const moved = (structure.match(/%.+?%/g) ?? []).slice(0, 3).includes('%post_id%');

@@ -2516,7 +2516,9 @@ export function planPostImport(
     const own = cellOf(field);
     if (!o.existing || !o.choices || !own || !field || field.description !== sourceNote(o.key)) continue;
     const withOptions = (options: EnumProp['options']): CollectionFieldSchema =>
-      (field.type === 'list' ? { ...field, fields: { ...field.fields, [LIST_CELL]: { ...own, options } } } : { ...own, options }) as CollectionFieldSchema;
+      (field.type === 'list'
+        ? { ...field, fields: { ...field.fields, [LIST_CELL]: { ...own, options } } }
+        : { ...own, options }) as CollectionFieldSchema;
     if (contentModeOn(state) || fieldChanges.some((c) => c.name === o.name)) continue;
     // Tried as the import makes it: a placed section's choice that this field fills may not offer a new one, which saving
     // would refuse (and a value that isn't one of the field's is left out, as the post says). Then the labels alone,

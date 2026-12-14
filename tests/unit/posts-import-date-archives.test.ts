@@ -25,7 +25,16 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const cdata = (s: string) => `<![CDATA[${s}]]>`;
 const field = (k: string, v: string) => `<${k}>${cdata(v)}</${k}>`;
 /** An item filed at `local` in the site's time zone (Auckland) and at `gmt` in UTC. */
-const item = (id: number, type: string, title: string, slug: string, local: string, gmt: string, body = '<p>News.</p>', status = 'publish') =>
+const item = (
+  id: number,
+  type: string,
+  title: string,
+  slug: string,
+  local: string,
+  gmt: string,
+  body = '<p>News.</p>',
+  status = 'publish'
+) =>
   `<item>${field('title', title)}${field('link', `https://dispatch.example/${slug}/`)}<wp:post_id>${id}</wp:post_id>${field('wp:post_type', type)}${field('wp:post_name', slug)}${field('wp:status', status)}${field('wp:post_date', local)}${field('wp:post_date_gmt', gmt)}<content:encoded>${cdata(body)}</content:encoded></item>`;
 
 const at = (path: string, text: string) => `<a href="https://dispatch.example${path}">${text}</a>`;
@@ -139,9 +148,7 @@ describe('WordPress date archives a page links to (#6288)', () => {
   });
 
   it('reads a database’s date archives in the folder its permalinks put them in', async () => {
-    const xml = export_(
-      `<p>${at('/blog/2026/03/01/', 'Double issue')} and ${at('/2018/01/', 'not the old site’s archive')}.</p>`
-    );
+    const xml = export_(`<p>${at('/blog/2026/03/01/', 'Double issue')} and ${at('/2018/01/', 'not the old site’s archive')}.</p>`);
     const plan = planPostImport(state, await fromDump(xml, '/blog/%postname%/'), '2026-12-14');
     expect(plan.problems).toEqual([]);
     expect(Object.keys(plan.taxonomies?.date?.terms ?? {})).toEqual(['2026-03-01']);
@@ -152,7 +159,9 @@ describe('WordPress date archives a page links to (#6288)', () => {
   it('leaves a link to one of the import’s own pages at a date’s address to that page', async () => {
     const plan = planPostImport(
       state,
-      await fromExport(export_(`<p>${at('/2024/', 'Our 2024 page')}</p>`, item(31, 'page', '2024', '2024', '2026-11-02 10:00:00', '2026-11-01 21:00:00'))),
+      await fromExport(
+        export_(`<p>${at('/2024/', 'Our 2024 page')}</p>`, item(31, 'page', '2024', '2024', '2026-11-02 10:00:00', '2026-11-01 21:00:00'))
+      ),
       '2026-12-14'
     );
     expect(plan.taxonomies?.date).toBeUndefined();
