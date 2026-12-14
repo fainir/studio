@@ -2708,6 +2708,39 @@
     display: flex;
     flex-direction: column;
   }
+  /* The images keep their room (#5983). In a short sidebar, the search and filters over them and the batch controls
+     under them give way instead, each scrolling on its own, so the grid never closes to nothing and nothing focused in
+     it is scrolled behind them. Only the library's own views: Replace keeps its layout. */
+  .asset-tools:has(+ .asset-split) {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-color: var(--border-control) transparent;
+  }
+  /* Their rows scroll rather than squash. Widened, the bar is a wrapping line and sizes them itself. */
+  .side-panel:not(.assets-wide) .asset-tools:has(+ .asset-split) > * {
+    flex-shrink: 0;
+  }
+  .asset-tools + .asset-split {
+    min-height: min(176px, 60%);
+  }
+  /* Selecting: room for a whole tile and, under it, the count and the buttons. */
+  .asset-tools + .asset-split:has(.asset-choose-foot) {
+    min-height: min(320px, 70%);
+  }
+  .asset-tools + .asset-split .panel-body:has(+ .asset-choose-foot) {
+    flex: 1 0 min(176px, 55%);
+  }
+  .asset-tools + .asset-split .asset-choose-foot {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
+  }
+  .asset-tools + .asset-split .asset-choose-foot > * {
+    flex-shrink: 0;
+  }
   /* The details beside the images: flat on the panel past a straight divider (no card inside a panel), scrolling on their
      own, as wide as their fields read well and never more than the grid can spare: 304px, 336px from 960px of room and
      360px from 1120px (about 500px of grid at 1200 with the Inspector open, 980px at 1440 without). */
