@@ -2486,7 +2486,6 @@
     padding: 0;
     background: none;
     color: var(--text-3);
-    cursor: pointer;
   }
   button.grid-diagram-cell:hover {
     background: var(--hover);
@@ -2510,9 +2509,6 @@
     color: var(--text);
     font: inherit;
     font-size: 12px;
-  }
-  button.grid-diagram-area {
-    cursor: pointer;
   }
   /* Pointed at: a dashed accent ring, as the canvas outlines the same area. */
   button.grid-diagram-area:hover:not(.is-active) {

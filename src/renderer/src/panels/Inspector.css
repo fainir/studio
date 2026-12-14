@@ -2728,7 +2728,6 @@
     font-size: 12px;
     line-height: 1.45;
     text-align: start;
-    cursor: pointer;
   }
   .insp-layout-part:hover {
     background: var(--hover);
