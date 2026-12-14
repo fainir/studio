@@ -761,15 +761,17 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         await ask(s, 'Imani Jacobs');
         await s.tab.waitForSelector('[data-phase="pending"]');
         await expect.poll(said).toContain('Waiting for the host. You asked to join as Imani Jacobs.');
-        await s.tab.click('#screen-cancel');
+        // From the keyboard, which the guard against a double tap landing on Cancel never holds back.
+        await s.tab.press('#screen-cancel', 'Enter');
         const roster = await s.host.next('room:roster');
         expect(roster.participants.filter((p) => p.status === 'pending')).toEqual([]);
         await s.tab.waitForSelector('[data-phase="name"]');
         await expect.poll(said).toContain('Your request to join was canceled.');
         expect(await said()).not.toContain('Waiting');
         expect(await s.tab.evaluate(`document.activeElement?.id`)).toBe('name');
-        // Nothing comes back to say the guest is still waiting.
-        await wait(300);
+        // Nothing comes back to say the guest is still waiting; the wait also outlasts the guard against a double tap
+        // landing on Ask to join, so the next round's click asks.
+        await wait(800);
         expect(await said()).toBe('Your request to join was canceled. You can ask to join again.');
       }
     } finally {
