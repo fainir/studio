@@ -371,7 +371,7 @@ describe('layout settings a placement gives a code component’s parts (#6328)',
     expect(css(state, p.section)).toContain('--section-share: 5');
   });
 
-  it('holds a version that no longer has the setting, or no longer takes the value on its steps', () => {
+  it('holds a version that no longer has the setting, or no longer takes the value on its steps or under its top', () => {
     const p = project();
     const s = share(p.s, p.section, 5, 'base');
     const title = s.pages[s.site.homePageId].title;
@@ -382,6 +382,20 @@ describe('layout settings a placement gives a code component’s parts (#6328)',
     next({ headingShare: { ...SHARE, min: 4, step: 2, default: 6 } });
     expect(reasonFor(s, SECTION)).toBe(
       `${title}: Section would stop using “Heading share”, set to 5 for all sizes on its "container" part: its new version takes it in steps of 2 from 4.`
+    );
+    // A top lowered past a value set for a container's width, which all sizes' 5 is still within.
+    const wide = run(s, {
+      type: 'node.setStyle',
+      owner: home(s),
+      nodeId: p.section,
+      partId: 'container',
+      scope: 'cq-wide',
+      property: KEY,
+      value: 8
+    });
+    next({ headingShare: { ...SHARE, max: 7, default: 6 } });
+    expect(reasonFor(wide, SECTION)).toBe(
+      `${title}: Section would stop using “Heading share”, set to 8 for wide containers on its "container" part: its new version takes 5 to 7.`
     );
   });
 
@@ -439,5 +453,49 @@ describe('layout settings a placement gives a code component’s parts (#6328)',
       stepText: { list: 'steps', items: { [first]: { phone: { [KEY]: 5 } } } }
     });
     expect(css(state, steps)).toContain('--section-share: 5');
+  });
+
+  it('holds a version that would drop a value set on a row of a list bound to an entry’s', () => {
+    const STEPS = 'foundation.content.steps-media';
+    const owner: OwnerRef = { kind: 'template', id: 'guides' };
+    const s0 = run(
+      createStarterState('blank', 'Guides', false),
+      {
+        type: 'collection.create',
+        collectionId: 'guides',
+        kind: 'structured',
+        singularName: 'Guide',
+        hasBody: false,
+        pages: { detail: true, archive: false },
+        fields: {
+          stages: { type: 'list', label: 'Stages', itemLabel: 'Stage', fields: { name: { type: 'string', label: 'Name', required: true } } }
+        }
+      } as unknown as EditOperation,
+      {
+        type: 'entry.create',
+        collectionId: 'guides',
+        entryId: 'en_one',
+        title: 'One',
+        draft: false,
+        values: { stages: [{ id: 'i_measure', name: 'Measure' }] }
+      } as unknown as EditOperation
+    );
+    const ins = applyOperations(s0, [{ type: 'node.insert', owner, parentId: null, componentId: 'content.steps-media' }]);
+    const steps = ins.results[0].nodeId as string;
+    const s = run(ins.state, {
+      type: 'node.setBinding',
+      owner,
+      nodeId: steps,
+      field: 'prop',
+      prop: 'steps',
+      binding: { $entry: 'field.stages', fields: { title: 'name' } }
+    } as EditOperation);
+    installed(s, STEPS, { headingShare: SHARE }, 'stepText');
+    // A value set on the entry's row, which only its page shows: none of the section's own steps has its ID.
+    placed(s, owner, steps).itemOverrides = { stepText: { list: 'steps', items: { i_measure: { phone: { [KEY]: 5 } } } } };
+    release(STEPS, (d) => declare(d, { headingShare: { ...SHARE, min: 6 } }, 'stepText'));
+    expect(reasonFor(s, STEPS)).toBe(
+      'Guides layout: Steps with pictures would stop using “Heading share”, set to 5 for Phone on a single item of its "stepText" part: its new version takes 6 to 8.'
+    );
   });
 });

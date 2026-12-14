@@ -416,8 +416,9 @@ function sizeName(scope: StyleScope): string {
  * chose would fall back to the component's default: the update is held, naming the page, the part, the size and the
  * setting, and the value is kept as it was set, never clamped. A value `next` writes under another CSS name still
  * reaches the page, and one the site writes nothing for now (outside what the installed version takes, or set for a
- * state) has nothing to lose. An item's own values count for the items shown now. A part `next` no longer declares, or
- * no longer repeats over the same list, is contractConflicts' and itemStyleConflicts' to report.
+ * state) has nothing to lose. An item's own values count for the items shown now, and for any row where the list is
+ * bound to an entry's. A part `next` no longer declares, or no longer repeats over the same list, is contractConflicts'
+ * and itemStyleConflicts' to report.
  */
 function variablesLost(was: ComponentDefinition, next: ComponentDefinition, node: InstanceNode, label: string): string[] {
   if (was.kind !== 'code' || (!node.overrides && !node.itemOverrides)) return [];
@@ -450,8 +451,10 @@ function variablesLost(was: ComponentDefinition, next: ComponentDefinition, node
     const live = own(next.parts, partId) ? liveItemStyles(was, node, partId) : undefined;
     // A code component's list connected to a collection shows its entries, which the site gives no item's styles.
     if (!live || Object.hasOwn(node.listSources ?? {}, live.list) || repeatedPartList(next, partId) !== live.list) continue;
-    const shown = new Set(placementItems(was, node, live.list).map((i) => i.id));
-    for (const [id, rs] of Object.entries(live.items)) if (shown.has(id)) check(partId, rs, true);
+    // A list bound to an entry's rows (a collection's layout) shows each entry's own, which only the site can tell: an
+    // item's values count wherever they may show.
+    const shown = isBinding(own(node.props, live.list)) ? null : new Set(placementItems(was, node, live.list).map((i) => i.id));
+    for (const [id, rs] of Object.entries(live.items)) if (!shown || shown.has(id)) check(partId, rs, true);
   }
   return [...new Set(out)];
 }
