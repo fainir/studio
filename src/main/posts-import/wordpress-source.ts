@@ -1274,7 +1274,9 @@ export async function wordpressSource(
       decodeSlug(item.slug).toLowerCase() === 'shop' &&
       !/^[1-9]\d*$/.test(item.parent) &&
       emptyText(item.content);
-    const store = failed ? null : ((item.id ? storeIds.get(item.id) : undefined) ?? storePageOfText(item.content) ?? (guessed ? 'shop' : null));
+    const store = failed
+      ? null
+      : ((item.id ? storeIds.get(item.id) : undefined) ?? storePageOfText(item.content) ?? (guessed ? 'shop' : null));
     const storeUrl = store && url && /^https?:$/.test(url.protocol) && !url.username && !url.password ? url.href : undefined;
     // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
     const thumbId = meta.get('_thumbnail_id')?.trim() ?? '';

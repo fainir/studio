@@ -40,7 +40,15 @@ function shopExport({ products = true } = {}): string {
     ...MENU_ITEMS.filter((it) => it.menu === 'footer'),
     { id: 401, menu: 'main' as const, order: 1, type: 'post_type' as const, object: 'page', objectId: 40 },
     // A custom link to the cart's address, as a theme's header often has it.
-    { id: 402, menu: 'main' as const, order: 2, title: 'Basket', type: 'custom' as const, object: 'custom', url: 'https://riverside.example/cart/' },
+    {
+      id: 402,
+      menu: 'main' as const,
+      order: 2,
+      title: 'Basket',
+      type: 'custom' as const,
+      object: 'custom',
+      url: 'https://riverside.example/cart/'
+    },
     { id: 403, menu: 'main' as const, order: 3, type: 'post_type' as const, object: 'page', objectId: 43 },
     { id: 404, menu: 'main' as const, order: 4, type: 'post_type' as const, object: 'page', objectId: 44 }
   ];
