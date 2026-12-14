@@ -2554,6 +2554,9 @@ export class ProjectLifecycle {
         return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
       else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
     }
+    // A save the opening finished for a crash was never told of as saves are: owed a backup all the same (#6355), on
+    // record before anything can drop this opening.
+    if (session.finishedSaveOnOpen) await this.peers.backups.owed(session);
     // A reopening to edit (reopenWithTheme) that would open read-only again (another app took the project, or its pin
     // is still not met) leaves the copy open now as it is, and says why.
     if (opts.expect && (session.readOnly || gone())) {
@@ -2957,7 +2960,7 @@ export class ProjectLifecycle {
     this.workspaceKey = opening;
     // Its backups (#5514): what it has off this computer is looked at, and the next automatic backup planned.
     void this.peers.backups.attach(session, opening).catch(() => undefined);
-    // A save the opening finished for a crash was never told of as saves are: owed a backup all the same (#6355).
+    // And owed in this opening, whatever the record it reads says by then.
     if (session.finishedSaveOnOpen) this.peers.backups.changed(session);
     // Another opening: the editor is sent it whole, never as a change from the project before.
     this.peers.snapshots.forgetEditorCopy();

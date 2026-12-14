@@ -210,6 +210,16 @@ export class ProjectBackups {
     this.changed(s);
   }
 
+  /**
+   * Opening `s` finished a save a crash cut short (#6355): a backup is owed, on record at once, so it stays owed though
+   * this opening is never followed (another project kept open instead) and the journal that showed it is gone.
+   */
+  async owed(s: BackupSession): Promise<void> {
+    if (s.readOnly) return;
+    const key = backupKey(s.state.manifest.projectId, s.dir);
+    await this.deps.store.update(key, (r) => (r && !r.pending ? { ...r, pending: true } : r)).catch(() => undefined);
+  }
+
   /** What the snapshot says of the project's copies off this computer, while `s` is the project followed. */
   status(s: BackupSession): BackupStatus | undefined {
     const o = this.current;
