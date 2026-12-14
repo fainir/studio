@@ -148,13 +148,9 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
   const working: ProjectState = { ...state, site: { ...state.site, redirects: [...(state.site.redirects ?? [])] } };
   // A destination that is exactly a published page's or entry's address names that one, so the redirect follows it
   // when it moves, as one added with A page or An entry does.
-  const pageAt = new Map(
-    Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [] : [[addressKey(p.route), p.id] as const]))
-  );
+  const pageAt = new Map(Object.values(state.pages).flatMap((p) => (isDraftPage(state, p) ? [] : [[addressKey(p.route), p.id] as const])));
   // One scheduled (#5504) is out of drafts already: named too, so the redirect follows it to wherever it is by its time.
-  const entryAt = new Map(
-    siteEntries(state).flatMap((e) => (e.entry.draft !== false ? [] : [[addressKey(e.route), e.entry.id] as const]))
-  );
+  const entryAt = new Map(siteEntries(state).flatMap((e) => (e.entry.draft !== false ? [] : [[addressKey(e.route), e.entry.id] as const])));
   const rows: ImportRow[] = [];
   const ops: Op<'redirect.add'>[] = [];
   for (const { l, loops } of importOrder(working, lines)) {
