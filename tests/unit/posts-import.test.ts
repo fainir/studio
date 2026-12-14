@@ -6724,11 +6724,36 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       {}
     );
     expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
-      ['named', true, 'it was scheduled, not yet published'],
-      ['Later', true, 'it was scheduled, not yet published'],
-      ['Publish later', true, 'it was scheduled, not yet published'],
+      ['named', true, 'it was scheduled for 2999-08-15, not yet published'],
+      ['Later', true, 'it was scheduled for 2999-08-15, not yet published'],
+      ['Publish later', true, 'it was scheduled for 2999-08-15, not yet published'],
       ['Today', false, undefined],
       ['Own draft', true, undefined]
+    ]);
+  });
+
+  it('holds a post whose published_at is ahead even when a date is also given (#5710)', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'a-zero.md': post('title: Schedule 0\ndate: 2024-01-02'),
+        'b-one.md': post('title: Schedule 1\ndate: 2024-01-02\npublished_at: 2099-12-31'),
+        'c-two.md': post('title: Schedule 2\npublished_at: 2099-12-31'),
+        'd-three.md': post('title: Schedule 3\ndate: 2024-01-02\npublishDate: 2099-12-31'),
+        'e-null.md': post('title: Null\ndate: 2024-01-02\npublished_at: null'),
+        'f-tilde.md': post('title: Tilde\ndate: 2024-01-02\npublished_at: ~'),
+        'g-both.md': post('title: Both\ndate: 2098-01-01\npublished_at: 2099-12-31')
+      }),
+      {}
+    );
+    const held = 'it was scheduled for 2099-12-31, not yet published';
+    expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
+      ['Schedule 0', false, undefined],
+      ['Schedule 1', true, held],
+      ['Schedule 2', true, held],
+      ['Schedule 3', true, held],
+      ['Null', false, undefined],
+      ['Tilde', false, undefined],
+      ['Both', true, held]
     ]);
   });
 
@@ -6745,7 +6770,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
           'c-published-ahead.md': post('title: Published ahead\npublished: 2027-08-15\ndate: 2027-08-01'),
           'd-no-date.md': post('title: No date\npublishDate: 2027-08-15'),
           'e-pubdate.md': post('title: Pubdate\ndate: 2027-08-01\npubdate: 2027-08-15'),
-          // Hugo takes `published` for the publication day; `published_at` is no setting of a generator's.
+          // Hugo takes `published` for the publication day, read before `published_at`.
           'f-alias.md': post('title: Alias\ndate: 2027-08-01\npublished_at: 2027-08-02\npublished: 2027-08-15'),
           'g-unread.md': post('title: Unread\ndate: 2027-08-01\npublishDate: *next'),
           'h-written.md': post('title: Written\ndate: 2027-08-01\npublishDate: 15 Oct 2999'),
@@ -6756,7 +6781,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
         }),
         {}
       );
-      const scheduled = 'it was scheduled, not yet published';
+      const scheduled = 'it was scheduled for 2027-08-15, not yet published';
       expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
         ['named', true, scheduled],
         ['Redated', false, undefined],
@@ -6767,13 +6792,13 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
         ['Pubdate', true, scheduled],
         ['Alias', true, scheduled],
         ['Unread', true, 'its publishdate setting could not be read'],
-        ['Written', true, scheduled],
+        ['Written', true, 'it was scheduled for 2999-10-15, not yet published'],
         ['First', false, undefined],
         ['After', false, undefined],
-        ['Stamp', true, scheduled]
+        ['Stamp', true, expect.stringMatching(/^it was scheduled for 2027-08-1[56], not yet published$/)]
       ]);
       const { plan, after } = commit(site(), source);
-      expect(postImportPreview('r1', plan).posts[0]).toMatchObject({ draft: true, draftReason: 'it was scheduled, not yet published' });
+      expect(postImportPreview('r1', plan).posts[0]).toMatchObject({ draft: true, draftReason: scheduled });
       expect(Object.values(after.collections.posts.entries).find((e) => e.title === 'named')).toMatchObject({
         draft: true,
         publishedAt: '2027-08-15'
