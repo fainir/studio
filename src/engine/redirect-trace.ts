@@ -2,17 +2,33 @@
  * Test an address (#4551), as the exported website answers it. traceRedirect follows the redirects as the website is
  * worked out from (drafts included, so a way ending at one can say so); the website is then built from its published
  * state, worked out once more, where a collection's archive page can take back an address a redirect held only beside a
- * draft. Where that reading lands somewhere else, it is the answer.
+ * draft. Where that reading lands somewhere else, it is the answer. An address nothing of the site's own answers can
+ * still be a file the generator writes for the website (the sitemap, robots.txt, a collection's feed, llms.txt), known
+ * from the same published state (#5727).
  */
 import type { ProjectState } from '@shared/types';
 import { traceRedirect, type RedirectTrace } from '@shared/redirects';
 import { publishedState } from './published-state';
+import { websiteFileAt } from '@generator/website-files';
 
 /** A tracer for one project state: its published state is worked out once, the first time an address needs it. */
 export function createRedirectTracer(state: ProjectState): (input: string) => RedirectTrace | null {
   let published: ProjectState | undefined;
   return (input) => {
     const trace = traceRedirect(state, input);
+    if (trace?.end.kind === 'none') {
+      published ??= publishedState(state);
+      const file = websiteFileAt(published, trace.path);
+      return file
+        ? {
+            ...trace,
+            end:
+              file.kind === 'feed'
+                ? { kind: 'feed', to: trace.path, title: file.title }
+                : { kind: 'file', to: trace.path, title: file.title, generated: true }
+          }
+        : trace;
+    }
     // Only an address a redirect starts at can be answered otherwise once drafts are left out, and never one ending at a
     // draft, which the published state has no word for.
     if (!trace || !trace.hops.length || ((trace.end.kind === 'page' || trace.end.kind === 'entry') && trace.end.draft)) return trace;

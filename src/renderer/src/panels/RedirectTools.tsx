@@ -274,7 +274,14 @@ function endText(t: RedirectTrace, language?: string): ReactNode {
         </>
       );
     case 'file':
-      return <>The file {end.title} is here: visitors get it, with no redirect.</>;
+      // One the generator writes for the website (#5727) is named by what it is; a file of the library by its name.
+      return end.generated ? (
+        <>
+          The website has its {end.title} here (<code>{end.to}</code>): visitors get it, with no redirect.
+        </>
+      ) : (
+        <>The file {end.title} is here: visitors get it, with no redirect.</>
+      );
     case 'missing':
       return (
         <>
@@ -302,7 +309,13 @@ function endText(t: RedirectTrace, language?: string): ReactNode {
         </>
       );
     case 'none':
-      return <>Nothing is at this address and no redirect starts here: visitors see the not-found page.</>;
+      // What the tester knows is what the editor makes: a file or route the project's own code adds is not in it (#5727).
+      return (
+        <>
+          Nothing the editor makes is at this address and no redirect starts here: visitors see the not-found page, unless a file or route
+          added in the project’s own code answers it.
+        </>
+      );
     case 'outside':
       return (
         <>

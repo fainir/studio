@@ -999,6 +999,10 @@ export function entryFile(route: string): string {
 /** Served path of the generated favicon used until a favicon image is chosen. */
 export const DEFAULT_FAVICON = 'favicon.svg';
 
+/** Whether the generator writes the default favicon: no favicon image is chosen, or the one chosen is gone. */
+export const writesDefaultFavicon = (state: Pick<ProjectState, 'site' | 'assets'>): boolean =>
+  !state.site.favicon || !state.assets.assets[state.site.favicon];
+
 /**
  * A simple monogram favicon in the site's brand colours, for the tab while no favicon picture is chosen. `square`
  * leaves its corners square, for the home-screen icons made from it (see site-icons.ts), which home screens round.

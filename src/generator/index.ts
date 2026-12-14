@@ -233,6 +233,7 @@ export type { LiveRedirect } from '@shared/redirects';
 import { generateVisitorTextJs } from './route-languages';
 import {
   DEFAULT_FAVICON,
+  writesDefaultFavicon,
   GLOBAL_CSS_FILE,
   LAYOUT_TS,
   SHELL_LANGUAGE_FILE,
@@ -683,7 +684,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, day: string, 
   files.set(`${RUNTIME_DIR}/${SITE_HANDLE_FILE}`, file('site-handle', generateSiteHandle));
   files.set(SERVER_HOOK_FILE, generateServerHook(!!opts.instrument));
   files.set(`${GEN_ROOT}/paths.json`, file('paths.json', generatePathsJson));
-  if (!state.site.favicon || !state.assets.assets[state.site.favicon])
+  if (writesDefaultFavicon(state))
     files.set(
       `static/${DEFAULT_FAVICON}`,
       file('favicon', (s) => generateFaviconSvg(s))

@@ -10,6 +10,7 @@ import { applyOperations } from '@pipeline/apply';
 import { liveRedirects, traceRedirect } from '@shared/redirects';
 import { publishedState } from '@engine/published-state';
 import { createRedirectTracer } from '@engine/redirect-trace';
+import { generateProject } from '@generator/index';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 
@@ -169,5 +170,65 @@ describe('traceRedirect', () => {
     // Where the website agrees, the way as the author made it is kept, hop by hop.
     const chain = run(site(), { type: 'redirect.add', from: '/b/', to: '/docs/' }, { type: 'redirect.add', from: '/a/', to: '/b/' });
     expect(createRedirectTracer(chain)('/a/')!.hops).toHaveLength(2);
+  });
+});
+
+describe('Test an address and the files the generator writes (#5727)', () => {
+  const posts = () =>
+    run(
+      site(),
+      { type: 'site.update', baseUrl: 'https://riverside.example.com' },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false }
+    );
+  const end = (s: ProjectState, input: string) => createRedirectTracer(s)(input)!.end;
+
+  it('answers the sitemap, robots.txt, llms.txt and a collection’s feed as the website has them, and nothing else', () => {
+    const s = run(posts(), { type: 'site.update', llmsFull: true, markdownMirrors: true });
+    const files = generateProject(publishedState(s));
+    const about = Object.values(s.pages).find((p) => !p.draft && p.route !== '/')!.route;
+    const written = ['/sitemap.xml', '/robots.txt', '/llms.txt', '/llms-full.txt', '/manifest.webmanifest', `${about}index.html.md`];
+    for (const path of written) {
+      expect(files.has(`static${path}`), path).toBe(true);
+      expect(end(s, path), path).toMatchObject({ kind: 'file', to: path, generated: true });
+    }
+    expect(end(s, '/sitemap.xml')).toMatchObject({ title: 'sitemap' });
+    expect(files.has('static/rss/posts.xml')).toBe(true);
+    expect(end(s, '/rss/posts.xml')).toMatchObject({ kind: 'feed', to: '/rss/posts.xml', title: 'Posts RSS feed' });
+    expect(end(s, '/rss.xml')).toMatchObject({ kind: 'feed', to: '/rss.xml' });
+    // The address a draft has gets no Markdown copy, nor does a collection with no feed of its own.
+    expect(files.has('static/soon/index.html.md')).toBe(false);
+    expect(end(s, '/soon/index.html.md')).toEqual({ kind: 'none' });
+    expect(files.has('static/rss/news.xml')).toBe(false);
+    expect(end(s, '/rss/news.xml')).toEqual({ kind: 'none' });
+    // Only as spelled, and never an address that is not there.
+    expect(end(s, '/Sitemap.xml')).toEqual({ kind: 'none' });
+    expect(end(s, '/sitemap.xml/')).toEqual({ kind: 'none' });
+    expect(end(s, '/never-was.xml')).toEqual({ kind: 'none' });
+    // A full address of the site, under its sub-path, is the same file.
+    const mounted = run(s, { type: 'site.update', baseUrl: 'https://riverside.example.com/studio' });
+    expect(end(mounted, 'https://riverside.example.com/studio/sitemap.xml')).toMatchObject({ kind: 'file', to: '/sitemap.xml' });
+  });
+
+  it('leaves out the files the website goes without', () => {
+    // No public URL: no sitemap and no feeds, while robots.txt and llms.txt are still there.
+    const local = run(site(), { type: 'collection.create', collectionId: 'posts' });
+    const files = generateProject(publishedState(local));
+    expect(files.has('static/sitemap.xml')).toBe(false);
+    expect(end(local, '/sitemap.xml')).toEqual({ kind: 'none' });
+    expect(end(local, '/rss/posts.xml')).toEqual({ kind: 'none' });
+    expect(end(local, '/robots.txt')).toMatchObject({ kind: 'file', generated: true });
+    expect(end(local, '/llms.txt')).toMatchObject({ kind: 'file', generated: true });
+    // A post that is only a draft gives its collection no feed.
+    const drafted = run(posts(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', draft: true });
+    expect(generateProject(publishedState(drafted)).has('static/rss/posts.xml')).toBe(false);
+    expect(end(drafted, '/rss/posts.xml')).toEqual({ kind: 'none' });
+    // Hidden from search engines: no sitemap, llms.txt or Markdown copies.
+    const hidden = run(posts(), { type: 'site.update', noindex: true, markdownMirrors: true });
+    const kept = generateProject(publishedState(hidden));
+    for (const path of ['/sitemap.xml', '/llms.txt']) {
+      expect(kept.has(`static${path}`), path).toBe(false);
+      expect(end(hidden, path), path).toEqual({ kind: 'none' });
+    }
   });
 });
