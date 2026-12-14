@@ -227,7 +227,7 @@ export const mayHide = (styles: unknown) =>
  * Whether styles may hide an element where the page's screen sizes cannot tell: in a width range of the query container
  * around it or an interactive state, or through custom CSS whose effect cannot be read.
  */
-export const unreadHide = (...all: unknown[]): boolean => {
+const unreadHide = (...all: unknown[]): boolean => {
   const records = all
     .flatMap((styles) => (styles && typeof styles === 'object' ? Object.entries(styles) : []))
     .filter((e): e is [string, Record<string, unknown>] => !!e[1] && typeof e[1] === 'object');

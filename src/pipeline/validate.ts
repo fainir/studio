@@ -1961,7 +1961,11 @@ export function hiddenSectionLinkDiagnostics(state: ProjectState, found = sectio
       site: sectionLinkSite(i),
       ...withField(i.at),
       ...(i.shownOn ? { entryId: i.shownOn } : {}),
-      related: { owner: i.section.owner, nodeId: i.section.nodeId }
+      related: {
+        owner: i.section.owner,
+        nodeId: i.section.nodeId,
+        ...(i.section.entryId ? { entryId: i.section.entryId } : {})
+      }
     };
   });
 }

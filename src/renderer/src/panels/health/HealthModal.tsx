@@ -1201,7 +1201,7 @@ export function HealthModal() {
             <>
               {open}
               {related && (
-                <button className="btn btn-sm" onClick={() => showElement(related)}>
+                <button className="btn btn-sm" onClick={() => showElement(related, d.related?.entryId)}>
                   Show section
                 </button>
               )}

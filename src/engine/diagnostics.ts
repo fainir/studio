@@ -56,7 +56,7 @@ export interface Diagnostic {
    * For a link to a section hidden where the link shows: the element that hides the section, which Project health shows
    * beside the link's own field, since either can be changed. No part of telling it apart.
    */
-  related?: { owner: { kind: string; id: string }; nodeId: string };
+  related?: { owner: { kind: string; id: string }; nodeId: string; entryId?: string };
 }
 
 /** A sample finding's short name (Diagnostic.sample). */

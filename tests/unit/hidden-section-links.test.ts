@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
-import type { InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { adviceValidation, validateState } from '@pipeline/validate';
@@ -112,7 +112,56 @@ describe('a link to a section hidden where the link shows', () => {
   it('leaves out a link that may be hidden there in a way its styles at each size don’t say', () => {
     const { s, hero, visit } = site();
     const hid = structuredClone(hideOn(s, home(s), visit, 'desktop'));
-    hid.pages[hid.site.homePageId].nodes[hero].styles = { base: { customCss: 'display: var(--hero-display);' } };
+    const styled = (root: ResponsiveStyles, part = 'root', nodeId = hero) => {
+      const t = structuredClone(hid);
+      const n = t.pages[t.site.homePageId].nodes[nodeId] as InstanceNode;
+      n.overrides = { ...n.overrides, [part]: { ...n.overrides?.[part], ...root } };
+      return hiddenLinks(t).length;
+    };
+    expect(styled({ base: { customCss: 'display: var(--hero-display);' } })).toBe(0);
+    expect(styled({ desktop: { customCss: 'display: none;' }, wide: { customCss: 'display: grid;' } })).toBe(0);
+    // Only where it may: a rule for phones, a hover that shows it and a display that plainly shows it hide nothing here.
+    expect(styled({ phone: { customCss: 'display: var(--hero-display);' } })).toBe(1);
+    expect(styled({ 'base:hover': { color: 'primary' } } as ResponsiveStyles)).toBe(1);
+    expect(styled({ base: { customCss: 'display: flex;' } })).toBe(1);
+    // A section that may show there is no finding either.
+    expect(styled({ 'cq-narrow': { layout: 'stack' } } as ResponsiveStyles, 'root', visit)).toBe(0);
+  });
+
+  it('reads a hide as the stylesheet writes it, after an arrangement of the same size', () => {
+    const { s, visit } = site();
+    const t = structuredClone(s);
+    const n = t.pages[t.site.homePageId].nodes[visit] as InstanceNode;
+    n.overrides = { root: { base: { hidden: true }, phone: { hidden: false }, desktop: { layout: 'grid' } } };
+    expect(hiddenLinks(t)[0].message).toContain('hidden on tablet, desktop and wide');
+  });
+
+  it('leads to the element hiding the section at the size named, not one hiding it where the link is hidden too', () => {
+    const { s } = site();
+    const o = home(s);
+    let t = run(
+      s,
+      { type: 'node.insert', owner: o, parentId: null, primitive: 'stack', newNodeId: 'n_outer01' },
+      { type: 'node.insert', owner: o, parentId: 'n_outer01', primitive: 'stack', newNodeId: 'n_tours01' },
+      { type: 'node.setContent', owner: o, nodeId: 'n_tours01', field: 'anchor', value: 'tours' },
+      { type: 'node.insert', owner: o, parentId: null, primitive: 'button', newNodeId: 'n_button1', text: 'Tours' },
+      { type: 'node.setContent', owner: o, nodeId: 'n_button1', field: 'link', value: { type: 'anchor', target: 'tours' } }
+    );
+    t = hideOn(hideOn(hideOn(t, o, 'n_outer01', 'desktop'), o, 'n_tours01', 'phone'), o, 'n_button1', 'phone');
+    const [found] = hiddenLinks(t);
+    expect(found.message).toContain('hidden on desktop and');
+    expect(relatedTarget(t, found)?.nodeId).toBe('n_outer01');
+  });
+
+  it('leaves out a button whose label is only spaces, which shows nothing', () => {
+    const { s, hero, visit } = site();
+    const hid = run(hideOn(s, home(s), visit, 'desktop'), {
+      type: 'instance.setProp',
+      owner: home(s),
+      nodeId: hero,
+      prop: 'primaryLabel',
+      value: '   '
+    });
     expect(hiddenLinks(hid)).toEqual([]);
   });
 
@@ -152,6 +201,12 @@ describe('a link to a section hidden where the link shows', () => {
     placed(t, 'shell.header', t.site.shell.header).props.links = [{ id: 'i1', label: 'Visit', link: { type: 'anchor', target: 'visit' } }];
     const banner = placed(t, 'cta.banner', t.pages[about]);
     banner.anchor = 'visit';
+    // Contact has the section hidden too, but not the header.
+    const own = Object.values(t.pages[contact.id].nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
+    own.anchor = 'visit';
+    t = hideOn(t, { kind: 'page', id: contact.id }, own.id, 'tablet');
+    expect(hiddenLinks(t).find((d) => d.owner!.kind === 'shell')!.message).toContain(`on tablet on ${contact.title}`);
+    t = structuredClone(t);
     t.pages[contact.id].showHeader = false;
     t = hideOn(t, { kind: 'page', id: about }, banner.id, 'phone');
     const found = hiddenLinks(t).filter((d) => d.owner!.kind === 'shell');
@@ -186,7 +241,14 @@ describe('a link to a section hidden where the link shows', () => {
     expect(more).toEqual([]);
     expect(found.owner).toEqual(posts);
     expect(found.message).toContain('is hidden on phone on 2 collection entries and');
-    expect(destinationForDiagnostic(t, found)).toMatchObject({ kind: 'element', owner: posts, nodeId: 'n_button1' });
+    expect(destinationForDiagnostic(t, found)).toMatchObject({
+      kind: 'element',
+      owner: posts,
+      nodeId: 'n_button1',
+      entryId: found.entryId
+    });
+    expect(found.entryId).toMatch(/^en_(one|two)001$/);
+    expect(found.related).toEqual({ owner: posts, nodeId: 'n_credits1', entryId: found.entryId });
     const linked = structuredClone(hideOn(t, home(s), visit, 'desktop'));
     linked.collections.posts.entries.en_one001.body = [
       { type: 'p', spans: [{ text: 'our hours', link: { type: 'page', target: s.site.homePageId, anchor: 'visit' } }] }
@@ -213,6 +275,18 @@ describe('a link to a section hidden where the link shows', () => {
     const hid = hideOn(linked, home(s), visit, 'desktop');
     expect(hid.pages[about]).toBe(linked.pages[about]);
     expect(onAbout(hid)).toBe(1);
-    expect(onAbout(linked)).toBe(0);
+    expect(onAbout(hideOn(linked, home(s), visit, 'phone'))).toBe(1);
+    const shown = run(
+      hid,
+      ...(['base', 'desktop', 'wide'] as const).map((scope): EditOperation => ({
+        type: 'node.setStyle',
+        owner: home(s),
+        nodeId: visit,
+        scope,
+        property: 'hidden',
+        value: null
+      }))
+    );
+    expect(onAbout(shown)).toBe(0);
   });
 });
