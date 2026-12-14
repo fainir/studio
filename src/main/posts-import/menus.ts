@@ -140,7 +140,9 @@ function menuLink(
       const shop = store ? { store } : {};
       const imported = target.key ? at.pageIds.get(target.key) : undefined;
       // A page an earlier import of the site brought, wherever it is now.
-      const earlier = !imported && at.siteKey && target.postId ? at.pages[importedPageId(at.siteKey, target.postId)]?.id : undefined;
+      // A custom link to its address names it by its key alone.
+      const postId = target.postId || /^wp:([1-9]\d*)$/.exec(target.key ?? '')?.[1];
+      const earlier = !imported && at.siteKey && postId ? at.pages[importedPageId(at.siteKey, postId)]?.id : undefined;
       const page = imported ?? earlier;
       return page ? { link: { type: 'page', target: page, ...tab }, ...shop } : { why: target.why ?? 'its page is not imported', ...shop };
     }

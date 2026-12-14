@@ -47,7 +47,9 @@ function shopExport({ products = true } = {}): string {
       title: 'Basket',
       type: 'custom' as const,
       object: 'custom',
-      url: 'https://riverside.example/cart/'
+      url: 'https://riverside.example/cart/',
+      // Opening in a new tab, which a link kept going to the old shop keeps doing.
+      target: '_blank'
     },
     { id: 403, menu: 'main' as const, order: 3, type: 'post_type' as const, object: 'page', objectId: 43 },
     { id: 404, menu: 'main' as const, order: 4, type: 'post_type' as const, object: 'page', objectId: 44 }
@@ -106,6 +108,12 @@ describe('the pages of a WooCommerce shop in a WordPress export (#6177)', () => 
     expect(wooBlocksNote(`<p>Gifts</p>${grid}`)).toEqual([
       'Left out WooCommerce’s “product collection” block: only the old site’s shop can show it. Put back what it showed, or link to the old shop, before publishing.'
     ]);
+    // A block left open inside another, or standing alone with a space before its close, hides none after it.
+    expect(
+      wooBlocksNote(
+        '<!-- wp:woocommerce/product-collection --><!-- wp:woocommerce/product-template --><div></div><!-- /wp:woocommerce/product-collection --><!-- wp:woocommerce/featured-product {"productId":5} / --><!-- wp:woocommerce/mini-cart /-->'
+      )[0]
+    ).toMatch(/^Left out WooCommerce’s “product collection”, “featured product” and “mini cart” blocks:/);
     expect(wooBlocksNote(`${grid}<!-- wp:woocommerce/featured-product {"productId":5} /-->${grid}`)[0]).toMatch(
       /^Left out WooCommerce’s “product collection” and “featured product” blocks: only the old site’s shop can show them\./
     );
@@ -124,7 +132,7 @@ describe('the pages of a WooCommerce shop in a WordPress export (#6177)', () => 
       expect(p.draftReason, title).toMatch(/^it was the WooCommerce .+, which only the old site’s shop can show$/);
       expect(p.notes[0], title).toMatch(/Only its title comes, so it stays a draft\. Replace it with a page of your own/);
     }
-    expect(byTitle(src, 'Cart').notes[0]).toMatch(/^This was the old site’s WooCommerce cart\./);
+    expect(byTitle(src, 'Cart').notes[0]).toMatch(/^This was the old site’s WooCommerce cart\. Only its title comes/);
     // The product list holds nothing to tell it by: its address and the export's products say what it likely was.
     expect(byTitle(src, 'Shop').notes[0]).toMatch(/^This looks like the old site’s WooCommerce product list/);
     const guide = byTitle(src, 'Gift guide');
@@ -147,6 +155,14 @@ describe('the pages of a WooCommerce shop in a WordPress export (#6177)', () => 
       postTypes: ['post', 'product']
     });
     expect(stores(withProducts)).toEqual(first);
+  });
+
+  it('says what doesn’t come of a page of the shop with words of its own', async () => {
+    const xml = shopExport().replace(CART, `<p>Delivery is free over £50.</p>${CART}`);
+    const cart = byTitle(await source(fresh(), readWxr(xml, 'export.xml')), 'Cart');
+    expect(cart.notes[0]).toMatch(
+      /^This was the old site’s WooCommerce cart\. What WooCommerce showed there doesn’t come, so it stays a draft\./
+    );
   });
 
   it('tells an editorial page what WooCommerce blocks it lost, and keeps it as it is', async () => {
@@ -175,6 +191,20 @@ describe('the pages of a WooCommerce shop in a WordPress export (#6177)', () => 
       `<wp:post_id>50</wp:post_id><wp:post_name>${cdata('oat-plate')}</wp:post_name><wp:post_date>${cdata('2026-01-02 10:00:00')}</wp:post_date><wp:status>${cdata('draft')}`
     );
     expect(drafts).not.toBe(shopExport());
+    // A layout of widgets the import can't bring, or one of WooCommerce's blocks alone, is a page of its own too.
+    const unsupported = shopExport().replace(
+      `<wp:post_id>40</wp:post_id>`,
+      `<wp:post_id>40</wp:post_id><wp:postmeta><wp:meta_key>${cdata('panels_data')}</wp:meta_key><wp:meta_value>${cdata(JSON.stringify({ widgets: [{ panels_info: { class: 'Some_Plugin_Widget', grid: 0, cell: 0 } }], grids: [{ cells: 1 }], grid_cells: [{ grid: 0, weight: 1 }] }))}</wp:meta_value></wp:postmeta>`
+    );
+    expect(byTitle(await source(fresh(), readWxr(unsupported, 'export.xml')), 'Shop').store).toBeUndefined();
+    const lone = shopExport().replace(
+      `${cdata('')}</content:encoded><wp:post_id>40</wp:post_id>`,
+      `${cdata('<!-- wp:woocommerce/product-collection {"queryId":0} /-->')}</content:encoded><wp:post_id>40</wp:post_id>`
+    );
+    expect(lone).not.toBe(shopExport());
+    const shop = byTitle(await source(fresh(), readWxr(lone, 'export.xml')), 'Shop');
+    expect(shop.store).toBeUndefined();
+    expect(shop.notes).toEqual([expect.stringMatching(/^Left out WooCommerce’s “product collection” block/)]);
     expect(byTitle(await source(fresh(), readWxr(drafts, 'export.xml')), 'Shop')).toMatchObject({ draft: false, notes: [] });
   });
 
@@ -234,7 +264,7 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
     const [main] = checkPlan(state, plan);
     expect(main.preview.items).toEqual([
       { label: 'Shop', depth: 0, left: 'it went to the WooCommerce product list, which this site can’t show' },
-      { label: 'Basket', depth: 0, left: 'it went to the WooCommerce cart, which this site can’t show' },
+      { label: 'Basket', depth: 0, newTab: true, left: 'it went to the WooCommerce cart, which this site can’t show' },
       { label: 'My account', depth: 0, left: 'it went to the WooCommerce customer account page, which this site can’t show' },
       { label: 'Gift guide', depth: 0 }
     ]);
@@ -249,7 +279,7 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
       ],
       items: [
         { label: 'Shop', depth: 0 },
-        { label: 'Basket', depth: 0 },
+        { label: 'Basket', depth: 0, newTab: true },
         { label: 'My account', depth: 0 },
         { label: 'Gift guide', depth: 0 }
       ],
@@ -258,7 +288,7 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
     });
     expect(main.storeRows!.header!.links).toEqual([
       { label: 'Shop', link: { type: 'url', target: 'https://riverside.example/shop/' }, sub: false },
-      { label: 'Basket', link: { type: 'url', target: 'https://riverside.example/cart/' }, sub: false },
+      { label: 'Basket', link: { type: 'url', target: 'https://riverside.example/cart/', newTab: true }, sub: false },
       { label: 'My account', link: { type: 'url', target: 'https://riverside.example/my-account/' }, sub: false },
       { label: 'Gift guide', link: { type: 'page', target: guide }, sub: false }
     ]);
@@ -266,7 +296,7 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
     const after = applyOperations(state, ops).state;
     expect((headerMenu(after)!.node.props.links as Array<{ label: string; link: unknown }>).map((l) => [l.label, l.link])).toEqual([
       ['Shop', { type: 'url', target: 'https://riverside.example/shop/' }],
-      ['Basket', { type: 'url', target: 'https://riverside.example/cart/' }],
+      ['Basket', { type: 'url', target: 'https://riverside.example/cart/', newTab: true }],
       ['My account', { type: 'url', target: 'https://riverside.example/my-account/' }],
       ['Gift guide', { type: 'page', target: guide }]
     ]);
@@ -284,7 +314,8 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
     expect(main.preview.store?.links.map((l) => l.label)).toEqual(['Shop', 'Basket', 'My account']);
     expect(main.storeRows!.header!.links.find((l) => l.label === 'Basket')!.link).toEqual({
       type: 'url',
-      target: 'https://riverside.example/cart/'
+      target: 'https://riverside.example/cart/',
+      newTab: true
     });
   });
 
@@ -298,10 +329,17 @@ describe('a WooCommerce shop’s pages in the import’s review and menus (#6177
     after = { ...after, pages: { ...after.pages, [cart]: { ...after.pages[cart], draft: false } } };
     const again = planPostImport(after, await source(after, readWxr(shopExport(), 'export.xml')), '2026-12-07', { check: false });
     const [main] = checkPlan(after, selectPlan(again, 'skip'));
-    expect(main.preview.items.find((it) => it.label === 'Basket')).toEqual({ label: 'Basket', depth: 0 });
-    expect(main.rows.header!.links.find((l) => l.label === 'Basket')!.link).toEqual({ type: 'page', target: cart });
+    expect(main.preview.items.find((it) => it.label === 'Basket')).toEqual({ label: 'Basket', depth: 0, newTab: true });
+    expect(main.rows.header!.links.find((l) => l.label === 'Basket')!.link).toEqual({ type: 'page', target: cart, newTab: true });
     // The other pages of the shop are still drafts: theirs are offered still.
     expect(main.preview.store?.links.map((l) => l.label)).toEqual(['Shop', 'My account']);
+    // With the posts and pages left out, the custom link to its address still finds the page already here.
+    const menusAlone = planPostImport(after, await source(after, readWxr(shopExport(), 'export.xml')), '2026-12-07', {
+      check: false,
+      content: false
+    });
+    const [alone] = checkPlan(after, menusAlone);
+    expect(alone.rows.header!.links.find((l) => l.label === 'Basket')!.link).toEqual({ type: 'page', target: cart, newTab: true });
   });
 
   it('offers nothing more for a menu with no link to the shop', async () => {

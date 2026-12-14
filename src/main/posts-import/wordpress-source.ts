@@ -1281,7 +1281,9 @@ export async function wordpressSource(
       !/^[1-9]\d*$/.test(item.parent) &&
       emptyText(item.content) &&
       !read.body.length &&
-      !read.widgets?.length;
+      !read.widgets?.length &&
+      !meta.get('panels_data')?.trim() &&
+      !meta.get('_elementor_data')?.trim();
     // The database's word stands even when the page's text could not be read.
     const store =
       (item.id ? storeIds.get(item.id) : undefined) ?? (failed ? null : (storePageOfText(item.content) ?? (guessed ? 'shop' : null)));
@@ -1321,7 +1323,7 @@ export async function wordpressSource(
       ...(search.seo ? { seo: search.seo } : {}),
       ...migrationOf(search, shared, failed ? [] : read.shortcodes, item, oldPath),
       notes: [
-        ...(store ? [storeNote(store, guessed && store === 'shop')] : wooBlocksNote(item.content)),
+        ...(store ? [storeNote(store, guessed && store === 'shop', !failed && read.body.length > 0)] : wooBlocksNote(item.content)),
         ...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes),
         ...search.notes,
         ...shared.notes

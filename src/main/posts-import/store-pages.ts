@@ -11,6 +11,8 @@
  * address, empty, at the site's top level, in an export that holds products.
  */
 
+import { parseBlocks, type Block } from './gutenberg';
+
 /** What a page of the shop was. */
 export type StorePage = 'shop' | 'cart' | 'checkout' | 'account';
 
@@ -38,7 +40,7 @@ const CLASSIC_BLOCK = /<!--\s*wp:woocommerce\/classic-shortcode(?:\s+(\{[^{}]{0,
 const SHORTCODE = /\[woocommerce_(cart|checkout|my_account)(?=[\s\]/])/gi;
 /** Code shown on a page: a shortcode written there is an example, which WordPress never runs. */
 const CODE = /<(pre|code)\b[\s\S]*?<\/\1\s*>/gi;
-/** Any of WooCommerce's blocks, by its name, as it opens. */
+/** Any of WooCommerce's blocks, by its name, as it opens: read alone when the block reader can't follow a page. */
 const WOO_BLOCK = /<!--\s*wp:woocommerce\/([a-z][a-z0-9-]*)(?=[\s/]|-->)/gi;
 
 /** Which page of the shop a page's text makes it, if any: the checkout first, as a checkout may also show the cart. */
@@ -72,25 +74,21 @@ const WOO_NAMED = 3;
 export function wooBlocksNote(content: string): string[] {
   if (!content.includes('wp:woocommerce/')) return [];
   const names: string[] = [];
-  // Each block once, by its name; the blocks inside one of WooCommerce's are its own, never named apart.
-  let depth = 0;
-  const closer = /<!--\s*\/wp:woocommerce\/[a-z][a-z0-9-]*\s*-->/gi;
-  const events = [
-    ...[...content.matchAll(WOO_BLOCK)].map((m) => ({
-      at: m.index,
-      name: m[1].toLowerCase(),
-      self: /\/-->$/.test(lineEnd(content, m.index))
-    })),
-    ...[...content.matchAll(closer)].map((m) => ({ at: m.index, name: '', self: false }))
-  ].sort((a, b) => a.at - b.at);
-  for (const e of events) {
-    if (!e.name) {
-      depth = Math.max(0, depth - 1);
-      continue;
+  const add = (name: string) => {
+    if (!names.includes(name)) names.push(name);
+  };
+  // The outermost of WooCommerce's blocks, as the import's block reader nests them: those inside one are its own.
+  const walk = (inner: Array<string | Block>) => {
+    for (const b of inner) {
+      if (typeof b === 'string') continue;
+      if (b.name.startsWith('woocommerce/')) add(b.name.slice(12));
+      else walk(b.inner);
     }
-    if (!depth && !names.includes(e.name)) names.push(e.name);
-    if (!e.self) depth++;
-  }
+  };
+  const blocks = parseBlocks(content);
+  // Past what the reader follows, each name once, nested or not.
+  if (blocks) walk(blocks);
+  else for (const m of content.matchAll(WOO_BLOCK)) add(m[1].toLowerCase());
   if (!names.length) return [];
   const said = names.slice(0, WOO_NAMED).map((n) => `“${n.replace(/-/g, ' ')}”`);
   const more = names.length - said.length;
@@ -104,19 +102,16 @@ export function wooBlocksNote(content: string): string[] {
   ];
 }
 
-/** The rest of a block comment from `at`: where it closes, to tell a block standing alone (`/-->`). */
-function lineEnd(content: string, at: number): string {
-  const close = content.indexOf('-->', at);
-  return close < 0 ? '' : content.slice(Math.max(at, close - 1), close + 3);
-}
-
-/** Whether a page's text shows nothing of its own: no words, picture or embed between its comments and tags. */
+/**
+ * Whether a page's text is empty as WooCommerce makes its shop page: nothing at all, or empty paragraphs. Any other
+ * block (one of WooCommerce's own, say) or any words or picture make it a page of its own.
+ */
 export function emptyText(content: string): boolean {
-  if (/<(?:img|iframe|video|audio|object|embed|svg)\b/i.test(content)) return false;
   return (
     content
-      .replace(/<!--[\s\S]*?-->/g, '')
-      .replace(/<[^>]*>/g, '')
+      .replace(/<!--\s*\/?wp:paragraph\s*\/?-->/g, '')
+      .replace(/<\/?p\b[^>]*>/gi, '')
+      .replace(/<br\s*\/?>/gi, '')
       .replace(/&nbsp;|&#160;|\s/g, '') === ''
   );
 }
@@ -126,12 +121,16 @@ export function storeDraftReason(page: StorePage): string {
   return `it was the WooCommerce ${NAMED[page]}, which only the old site’s shop can show`;
 }
 
-/** What the review says to do with a page of the shop before publishing it. `guessed`: told by its address alone. */
-export function storeNote(page: StorePage, guessed = false): string {
+/**
+ * What the review says to do with a page of the shop before publishing it. `guessed`: told by its address alone;
+ * `text`: words of its own come with it, beside what WooCommerce showed.
+ */
+export function storeNote(page: StorePage, guessed = false, text = false): string {
   const was = guessed
     ? 'This looks like the old site’s WooCommerce product list: it is at the shop’s usual address, with nothing of its own on it.'
     : `This was the old site’s WooCommerce ${NAMED[page]}.`;
-  return `${was} Only its title comes, so it stays a draft. Replace it with a page of your own, or keep the menu links to it going to the old shop, before publishing.`;
+  const comes = text ? 'What WooCommerce showed there doesn’t come, so it stays a draft.' : 'Only its title comes, so it stays a draft.';
+  return `${was} ${comes} Replace it with a page of your own, or keep the menu links to it going to the old shop, before publishing.`;
 }
 
 /** Why a menu link to a page of the shop is left out, as the review says it after "left out:". */
