@@ -58,6 +58,7 @@ const BRIDGE = `
     },
     fontLibraryPreview: async (ref, text) => {
       window.previews.push([ref.id, text ?? null]);
+      if (window.previewFails) return { ok: false, message: 'The preview could not be downloaded.' };
       return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)), weight: '400' }], facts: window.previewFacts?.[ref.id] ?? { weights: '400', italic: false, license: 'OFL-1.1' }, missing: text ? (window.previewMissing ?? '') : '', partial: false };
     },
     fontsourceFamilies: async () => ({ ok: true, families: [
@@ -355,6 +356,20 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
         expect(b.y + b.height).toBeLessThanOrEqual(body.y + body.height + 0.5);
       }
     }
+    // Where the field holds to the body's edge only while there are words to grow: not over Try again, nor off a window
+    // the dialog is taller than.
+    const held = () =>
+      pane
+        .locator('.font-library-editor')
+        .evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { position: string } }).getComputedStyle(el).position);
+    expect(await held()).toBe('sticky');
+    await page.setViewportSize({ width: 629, height: 300 });
+    expect(await held()).toBe('static');
+    await page.setViewportSize({ width: 629, height: 400 });
+    await page.evaluate('window.previewFails = true');
+    await dialog.getByRole('button', { name: /^Outfit/ }).click();
+    await dialog.getByRole('button', { name: 'Try again' }).waitFor();
+    expect(await held()).toBe('static');
   });
 
   it('narrows the list by kind of font, previews the author’s own words, and knows the shipped and theme families (#2329)', async () => {

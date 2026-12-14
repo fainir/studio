@@ -1295,6 +1295,16 @@
     padding-block-end: 3px;
     background: var(--panel);
   }
+  /* With no specimen to grow there is nothing to hold against, and held it could cover Try again. */
+  .font-library-preview:has(.font-library-preview-state) .font-library-editor {
+    position: static;
+  }
+  /* Shorter still (400% app zoom), the dialog reaches below the window, and so would the edge held to. */
+  @media (max-height: 320px) {
+    .font-library-editor {
+      position: static;
+    }
+  }
   .font-library-words {
     display: flex;
     align-items: center;
