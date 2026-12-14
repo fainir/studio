@@ -289,42 +289,30 @@ describe('numbers among a button’s words (#6075)', () => {
     };
     expect(at('Call +49 30/1234567', '+49 30/1234567')).toBe('+49 30/1234567');
     expect(at('Call us (+49 30 123 4567), for bookings', '+49 30/1234567')).toBe('+49 30 123 4567');
-    expect(at('Call +1 555 0134 (24/7)', '+1 555 0134')).toBe('+1 555 0134');
-    expect(at('Call +1 555 0134, 09.00-17.00', '+1 555 0134')).toBe('+1 555 0134');
     expect(at('Call 116117', '116117')).toBe('116117');
     // A bracketed area code is the number's, both brackets.
     expect(at('Call (202) 555-0142 for bookings', '202-555-0142')).toBe('(202) 555-0142');
     expect(at('Call ( 202) 555-0142 for bookings', '202-555-0142')).toBe('( 202) 555-0142');
     // Typeset dashes are a number's too.
     expect(at('Call 202\u2013555\u20130142', '202-555-0142')).toBe('202\u2013555\u20130142');
-    for (const t of [
-      'Call +49 30/1234567 or +49 30/12345678',
-      'Call 021 555 0142 (082 555 0199)',
-      'Call 116117 or 911',
-      'Call +49 30/1234567 after 2026-12-14',
-      'Call +49 30/1234567 or +49 30/1234567',
-      'Call +49 30/12345678',
-      'Call +49 30/1234567-89',
-      'Call +49 30/1234567 - 89',
-      'Call +44 (0)20 7946 0018',
-      'Call +33 1 42 68 53 00 or 01 42 68 53 00',
-      'Call reception'
+    for (const [t, value] of [
+      ['Call +49 30/1234567 or +49 30/12345678', '+49 30/1234567'],
+      ['Call 021 555 0142 (082 555 0199)', '021 555 0142'],
+      ['Call 116117 or 911', '116117'],
+      ['Call +49 30/1234567 after 2026-12-14', '+49 30/1234567'],
+      ['Call +49 30/1234567 or +49 30/1234567', '+49 30/1234567'],
+      ['Call +49 30/12345678', '+49 30/1234567'],
+      ['Call +49 30/1234567-89', '+49 30/1234567'],
+      ['Call +49 30/1234567 - 89', '+49 30/1234567'],
+      ['Call +44 (0)20 7946 0018', '020 7946 0018'],
+      ['Call +33 1 42 68 53 00 or 01 42 68 53 00', '+33 1 42 68 53 00'],
+      ['Call +33 1 42 68 53 00 or 01.42.68.53.00', '+33 1 42 68 53 00'],
+      // Any other digit leaves the words to the author: a note, hours.
+      ['Call +1 555 0134 (24/7)', '+1 555 0134'],
+      ['Call +1 555 0134, 09.00-17.00', '+1 555 0134'],
+      ['Call reception', '+49 30/1234567']
     ])
-      expect(
-        at(
-          t,
-          t.includes('116117')
-            ? '116117'
-            : t.includes('021')
-              ? '021 555 0142'
-              : t.includes('+44')
-                ? '020 7946 0018'
-                : t.includes('+33')
-                  ? '+33 1 42 68 53 00'
-                  : '+49 30/1234567'
-        ),
-        t
-      ).toBeNull();
+      expect(at(t, value), t).toBeNull();
   });
 
   it('flags a call button whose words show a number it does not dial, offering no guess at a repair', () => {
@@ -341,6 +329,10 @@ describe('numbers among a button’s words (#6075)', () => {
     expect(contactMismatch('Call 021 555 0100 or 021 555 0142 082 555 0199', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Call reception on 2026-12-14 09:00', tel('+27215550150'))).toBeNull();
     expect(contactMismatch('Call reception after 2026-12-14 9am', tel('+27215550150'))).toBeNull();
+    // A bracketed number after other digits is a number, not a note.
+    expect(contactMismatch('Call 24/7 (020 7946 0018)', tel('02079460100'))).toMatchObject({ repair: null });
+    expect(contactMismatch('Call +1 555 0134 (24/7)', tel('+15550199'))).toMatchObject({ repair: null });
+    expect(contactMismatch('Call +1 555 0134 (24/7)', tel('+15550134'))).toBeNull();
     // A short number the site may have counts; an emergency number or a room doesn't.
     expect(contactMismatch('Call 116117 or 911', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Dial 911 or room 101', tel('+27215550150'))).toBeNull();
@@ -460,6 +452,9 @@ describe('contact details keep their link with the visible address or number', (
     const chat = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={whatsapp}>{item.value}</SoLink>`;
     expect(list(`{#each items as item}${call}{/each}`)).toEqual(new Set());
     expect(list(`{#each items as item}${call}${chat}{/each}`)).toEqual(new Set(['value']));
+    // However the other link lays the words out.
+    const spanned = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={whatsapp}><span>{item.value}</span></SoLink>`;
+    expect(list(`{#each items as item}${call}${spanned}{/each}`)).toEqual(new Set(['value']));
     // The call pair itself is still the editor's to follow.
     expect(itemLinkPairs({ ...shipped, source: `{#each items as item}${call}${chat}{/each}` } as ComponentDefinition, 'items')).toEqual([
       { text: 'value', link: 'link' }

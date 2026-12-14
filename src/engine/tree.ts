@@ -345,8 +345,9 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     // An href or a click handler of its own decides where the link goes instead.
     const elsewhere = [...tag.attrs.keys()].some((k) => k === 'href' || /^on(:|[a-z])/i.test(k));
     // The design's own words on a link to somewhere else share them with another destination.
-    if (word && prop && prop[2] === word[1] && (!dest || elsewhere)) {
-      out.push({ list: PROPS, text: word[1], link: `${OTHER}${at}`, blocked: true });
+    // So are its marked words on a link laid out in a way not read here (`<span>{actionLabel}</span>`).
+    if (prop && !(word && prop[2] === word[1] && dest && !elsewhere)) {
+      out.push({ list: PROPS, text: prop[2], link: `${OTHER}${at}`, blocked: true });
       continue;
     }
     if (word && prop && dest && prop[2] === word[1]) {
@@ -365,7 +366,14 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       else if (!made(word[1])) out.push({ list: PROPS, text: word[1], link: `${OTHER}${at}`, blocked: true });
       continue;
     }
-    if (!shown || !hook) continue;
+    if (!hook) continue;
+    // The item's marked words on a link whose destination isn't the item's field are shown with another destination,
+    // however the link's content lays them out (`<span>{item.value}</span>`).
+    if (!(link && link[1] === hook[4] && !elsewhere)) {
+      out.push({ list: hook[2], text: hook[3], link: `${OTHER}${at}`, blocked: true });
+      continue;
+    }
+    if (!shown) continue;
     const [, item, text] = shown;
     // An item made in the markup (`{@const item = …}`) is not the stored one, whatever its ID.
     if (new RegExp(`\\{@const\\s+${item.replace(/\$/g, '\\$')}\\b`).test(source)) continue;

@@ -124,7 +124,8 @@ export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan
     // A bracketed note after the number's digits ("+1 555 0134 (24/7)") is words: a number's brackets come before
     // its last digits.
     const note = /\s*\([^()]*\)$/.exec(raw.slice(a, b));
-    if (note && digitCount(raw.slice(a, b - note[0].length)) >= 3) b -= note[0].length;
+    // A note holds few digits; a bracketed number after other digits ("24/7 (020 7946 0018)") is a number.
+    if (note && digitCount(note[0]) < 5 && digitCount(raw.slice(a, b - note[0].length)) >= 3) b -= note[0].length;
     const t = raw.slice(a, b);
     const end = start + b;
     if (
@@ -156,9 +157,8 @@ const GAP = '[\\s\\u00a0\\u2007\\u2009\\u202f().\\-/\\u2010-\\u2013]*';
 
 /**
  * Where words show `value`, a number as Site details has it, among others ("Call +49 30/1234567 today"): its digits in
- * order, spaced in any way, once, with no other run of three digits or more left in the words ("or 911", a second
- * number, a year). Null when it isn't there, or the words are ambiguous. The words around it, brackets and notes
- * included, are never part of it.
+ * order, spaced in any way, once, with no other digit left in the words ("or 911", a second number, a year, hours).
+ * Null when it isn't there, or the words could show more than it. The words around it are never part of it.
  */
 export function numberAt(text: unknown, value: string): { start: number; end: number } | null {
   if (typeof text !== 'string') return null;
@@ -183,8 +183,9 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   const after = /^\s*\)/.exec(text.slice(end));
   if (opened < 0 && before) start = before.index;
   else if (opened > 0 && after) end += after[0].length;
-  // Another number: three digits together, or five spaced in pairs or singly ("01 42 68 53 00").
-  return /\d{3,}|\d(?:[\s\u00a0]?\d){4,}/.test(text.slice(0, start) + ' ' + text.slice(end)) ? null : { start, end };
+  // Any other digit may be part of another number, in whatever form ("or 01.42.68.53.00", "24/7"): the words are then
+  // the author's to change, and a mismatch left is flagged.
+  return /\d/.test(text.slice(0, start) + text.slice(end)) ? null : { start, end };
 }
 
 /** The address or number visible text shows, or null when the text is a label rather than an address or number. */
