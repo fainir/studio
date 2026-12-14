@@ -384,6 +384,11 @@ describe('the HTML reader', () => {
     });
     expect(read.filter((b) => b.type === 'p')).toEqual([words('Gate')]);
     expect(seen).toEqual(['a.jpg', 'b.jpg', 'icon.jpg']);
+    // A figure within one photo's caption is said once, and one with no picture hands its caption to the gallery.
+    const nested = htmlToRichText(gallery(['a'], `Main <figure>${img('icon')}<figcaption>Gate</figcaption></figure>`), opts());
+    expect(nested).toEqual([picture('a', 'Main Gate'), picture('icon')]);
+    const video = '<figure><video></video><figcaption>Film</figcaption></figure>';
+    expect(htmlToRichText(`<figure>${img('a')}${img('b')}${video}</figure>`, opts())).toEqual([picture('a'), picture('b'), words('Film')]);
     // Left in its table, a gallery's caption is left with it.
     expect(
       htmlToRichText(`<figure>${img('a')}<table><tr><td>${gallery(['b', 'c'], 'Table')}</td></tr></table></figure>`, {

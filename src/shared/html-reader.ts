@@ -1441,6 +1441,10 @@ const withoutImages = (el: HElement): HElement => ({
 
 const childElements = (el: HElement) => el.children.filter((c): c is HElement => typeof c !== 'string');
 
+/** The captions in `el`, none of them one within another, leaving out those of a figure `apart` takes. */
+const captionsOf = (el: HElement, apart?: (figure: HElement) => boolean): HElement[] =>
+  childElements(el).flatMap((c) => (c.tag === 'figcaption' ? [c] : c.tag === 'figure' && apart?.(c) ? [] : captionsOf(c, apart)));
+
 /** What a WordPress post's own text names: its footnotes and the places its HTML gives an ID. */
 interface PostPlaces {
   /** Each footnote's text, read, in order; null when they are not shown. */
@@ -1781,7 +1785,7 @@ function convert(
         // In a block-editor gallery, a figure of figures, each picture's own figure holds one of its own (#2230): the
         // innermost one, read last. A caption in none of them is the one several pictures share.
         const own = new Map(lone ? [] : figures.flatMap((f) => (photos(f).length === 1 ? [[photos(f)[0], f] as const] : [])));
-        const owned = new Set((lone ? [node] : [...own.values()]).flatMap((f) => descendants(f, 'figcaption')));
+        const owned = new Set((lone ? [node] : [...own.values()]).flatMap((f) => captionsOf(f)));
         // A picture's own caption is plain text, so its links are only heard.
         for (const cap of owned) for (const a of descendants(cap, 'a')) if (a.attrs.href) opts.captionLink?.(a.attrs.href);
         // A shared one follows its own figure's last picture, an inner figure's first; one left out with its table has none.
@@ -1791,7 +1795,8 @@ function convert(
           const last = photos(f)
             .filter((i) => read.has(i))
             .at(-1);
-          const shared = descendants(f, 'figcaption', [], 'figure').filter((c) => !owned.has(c));
+          // A figure with no picture has none to follow: its caption is the figure's around it.
+          const shared = captionsOf(f, (inner) => photos(inner).length > 0).filter((c) => !owned.has(c));
           if (last && shared.length) after.set(last, [...(after.get(last) ?? []), ...shared]);
         }
         const around = linksAround(node, within.link);
@@ -1799,7 +1804,7 @@ function convert(
           const holder = img === lone ? node : own.get(img);
           const caption = holder
             ? oneLine(
-                descendants(holder, 'figcaption')
+                captionsOf(holder)
                   .map((c) => lineText(c, report))
                   .join(' ')
               )
