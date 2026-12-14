@@ -48,7 +48,7 @@ export function chooseFirstRunLayout(
 /** The narrowest a first run's card is drawn (Welcome.css, `.welcome-hero .welcome-design-grid`). */
 export const FIRST_RUN_CARD_MIN = 176;
 
-/** What sets the height of a card's words: its box, its lines, and the widest name, Preview, kind of site and pages seen. */
+/** What sets the height of a card's words: its box, its lines, and the widest name, Preview and kind of site seen. */
 export interface CaptionMetrics {
   padBlock: number;
   padInline: number;
@@ -56,15 +56,13 @@ export interface CaptionMetrics {
   colGap: number;
   nameLine: number;
   kindLine: number;
-  pagesLine: number;
   go: number;
   name: number;
   kind: number;
-  pages: number;
 }
 
 /**
- * The card's words as Welcome.css draws them, with a long name and kind of site ("Restaurants, cafés and venues") for
+ * The card's words as Welcome.css draws them, with a long name and kind of site ("Places to eat, stay and visit") for
  * the widths: what the places kept while the catalogue is read stand for, so the grid they hold is the one that comes.
  */
 export const CAPTION_DEFAULTS: CaptionMetrics = {
@@ -74,11 +72,9 @@ export const CAPTION_DEFAULTS: CaptionMetrics = {
   colGap: 12,
   nameLine: 22,
   kindLine: 18,
-  pagesLine: 17,
   go: 64,
   name: 120,
-  kind: 190,
-  pages: 200
+  kind: 190
 };
 
 /** How many lines `text` px of words take in `room` px, allowing for the space a line break leaves at a word's end. */
@@ -87,11 +83,5 @@ const linesFor = (text: number, room: number) => (text <= room ? 1 : Math.ceil(t
 /** The height of a card's words at `cardWidth`. */
 export function captionHeight(m: CaptionMetrics, cardWidth: number): number {
   const content = cardWidth - m.padInline;
-  return (
-    m.padBlock +
-    linesFor(m.name, content - m.go - m.colGap) * m.nameLine +
-    m.rowGap +
-    linesFor(m.kind, content) * m.kindLine +
-    (m.pages > 0 ? m.rowGap + linesFor(m.pages, content) * m.pagesLine : 0)
-  );
+  return m.padBlock + linesFor(m.name, content - m.go - m.colGap) * m.nameLine + m.rowGap + linesFor(m.kind, content) * m.kindLine;
 }

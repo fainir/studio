@@ -54,6 +54,31 @@ const earlier = (a: readonly number[], b: readonly number[]) => {
 const NONE: ReadonlySet<string> = new Set();
 
 /**
+ * The kind of site a design's card says it is for: the first its kit names, the same wherever the card is shown and
+ * whichever cards are beside it. None for a design that says only Other, which tells a newcomer nothing.
+ */
+export function cardKind(design: Design): SiteKind | undefined {
+  return design.kit.siteTypes.find((k) => k !== 'other');
+}
+
+/**
+ * The designs Home shows, up to `max`: in the Hot order, the range acrossThemes picks; in another order chosen
+ * (`ordered`, the whole catalogue in that order), the first of it, as they come, so Newest shows the newest designs of
+ * all and Top picks the editors' first picks. Each with the kind its card says (cardKind).
+ */
+export function welcomePicks(
+  designs: readonly Design[],
+  max: number,
+  featured: ReadonlySet<string> = NONE,
+  ordered?: readonly Design[]
+): ShownDesign[] {
+  const picks = ordered
+    ? ordered.slice(0, Math.max(0, max)).map((design) => ({ design, kind: undefined }))
+    : acrossThemes(designs, max, featured);
+  return picks.map(({ design }) => ({ design, kind: cardKind(design) }));
+}
+
+/**
  * Up to `max` of `designs` (in the Themes view's Hot order, useWelcomeDesigns): first the designs the catalogue
  * features (`featured`, by key), in its curated order, as many as there is room for (#5566); then the rest chosen for
  * the range of sites on offer, one at a time: the next is a design for a kind of site no card has said yet, from the

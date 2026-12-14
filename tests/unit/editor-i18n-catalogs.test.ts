@@ -35,7 +35,7 @@ describe('the editor’s English messages', () => {
       'siteType.business': 'Business and services',
       'siteType.portfolio': 'Portfolio and creative work',
       'siteType.publication': 'Blog and publication',
-      'siteType.hospitality': 'Restaurants, cafés and venues',
+      'siteType.hospitality': 'Places to eat, stay and visit',
       'siteType.shop': 'Shop',
       'siteType.community': 'Community and nonprofit',
       'siteType.personal': 'Personal',

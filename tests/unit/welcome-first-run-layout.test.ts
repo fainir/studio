@@ -70,9 +70,9 @@ describe('a first run’s grid', () => {
     expect(chooseFirstRunLayout(900, twoRows(900, 3), caption, GAP, 9)).toEqual({ cols: 3, rows: 2 });
   });
 
-  it('allows for a card’s pages under its kind of site', () => {
-    const card = 200;
-    const without = captionHeight({ ...CAPTION_DEFAULTS, pages: 0 }, card);
-    expect(captionHeight(CAPTION_DEFAULTS, card)).toBeGreaterThan(without);
+  it('allows for a card’s name and kind of site, and a kind that wraps on a narrow card', () => {
+    const wide = captionHeight(CAPTION_DEFAULTS, 400);
+    expect(wide).toBe(CAPTION_DEFAULTS.padBlock + CAPTION_DEFAULTS.nameLine + CAPTION_DEFAULTS.rowGap + CAPTION_DEFAULTS.kindLine);
+    expect(captionHeight(CAPTION_DEFAULTS, 120)).toBeGreaterThan(wide);
   });
 });

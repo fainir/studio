@@ -1700,18 +1700,24 @@
       gap: 20px;
     }
   }
-  /* The promise, then the designs: the heading and its words alone at the start edge, with no button of their own, so
-     the cards are the first thing to choose and the counted way to the rest ends them. */
+  /* The promise, then the designs: the heading at the start edge with the designs' order and the way to all of them at
+     its end, on its line, as a page's header carries its actions; the words under both. */
   .welcome-hero.has-showcase .hero-copy {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
-      'title'
-      'pitch'
-      'finder';
+      'title tools'
+      'pitch pitch'
+      'finder finder';
     justify-items: start;
-    align-items: start;
-    gap: 8px;
+    align-items: center;
+    gap: 8px 24px;
+  }
+  .welcome-hero.has-showcase .hero-copy > .welcome-designs-tools {
+    grid-area: tools;
+  }
+  .welcome-hero .hero-copy .welcome-designs-tools .btn {
+    margin-top: 0;
   }
   .welcome-hero.has-showcase .hero-copy > h2 {
     grid-area: title;
@@ -1849,6 +1855,27 @@
   .recent-more[aria-expanded='true'] > svg {
     transform: rotate(180deg);
   }
+  /* The designs' order and the way to all of them, side by side at the tools' height: the Sort as the Themes view draws
+     it, the way on a plain button beside it. */
+  .welcome-designs-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 16px;
+  }
+  .welcome-designs-tools > .welcome-browse {
+    height: 30px;
+    padding-inline: 12px 10px;
+    font-size: 13px;
+  }
+  .welcome-designs-tools > .welcome-browse > svg {
+    width: 14px;
+    height: 14px;
+  }
+  .welcome-designs-tools > .welcome-browse > svg:dir(rtl) {
+    transform: scaleX(-1);
+  }
   .welcome-designs-head {
     display: flex;
     flex-wrap: wrap;
@@ -1983,11 +2010,6 @@
       transform: scaleX(-1);
     }
   }
-  @media (forced-colors: active) {
-    .welcome-design-go {
-      opacity: 1;
-    }
-  }
   .welcome-design .design-name > strong {
     font-size: 16px;
     line-height: 22px;
@@ -2000,15 +2022,6 @@
     line-height: 18px;
     color: var(--text-2);
   }
-  /* Its pages, after the kind of site, in the quietest readable ink: what two designs of one theme differ by. */
-  .welcome-design-pages {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-size: 12px;
-    line-height: 17px;
-    color: var(--text-3);
-    text-wrap: balance;
-  }
   /* A large monitor's cards are wide enough for their words to grow with the heading. */
   @media (min-width: 1800px) and (min-height: 1000px) {
     .welcome-design .design-name > strong {
@@ -2018,10 +2031,6 @@
     .welcome-design-kind {
       font-size: 14px;
       line-height: 20px;
-    }
-    .welcome-design-pages {
-      font-size: 13px;
-      line-height: 18px;
     }
   }
   /* Where a design is still to come: a card of the same size and picture (a design card's 16:10), quietly pulsing,
@@ -2053,15 +2062,20 @@
     border-radius: 5px;
     background: var(--panel-2);
   }
+  /* The name's line box (22px), then the kind's (18px); a large monitor's are 24px and 20px. */
   .welcome-design-line:first-child {
-    margin-block: 5px;
+    margin-block: 6px;
+  }
+  @media (min-width: 1800px) and (min-height: 1000px) {
+    .welcome-design-line {
+      margin-block: 5px;
+    }
+    .welcome-design-line:first-child {
+      margin-block: 7px;
+    }
   }
   .welcome-design-line.short {
     width: 40%;
-  }
-  .welcome-design-line.shorter {
-    width: 50%;
-    height: 9px;
   }
   @media (prefers-reduced-motion: reduce) {
     .welcome-design-place {

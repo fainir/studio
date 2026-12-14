@@ -6,10 +6,35 @@
  * it back finds it as it was. A search in the Hot or Top picks order puts the designs it finds the closest first
  * (rankGallery), and among those that match as well as each other the hotter or higher rated theme first (#5566); an
  * order by name or newest first is kept as chosen.
+ *
+ * The order chosen is one for the session, shared by every gallery and by Home's designs (useDesignSort): an order
+ * chosen on Home is the one the Themes view opens in, and back again.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { rankGallery, type Design, type GalleryMatches } from './design-gallery';
 import { DESIGN_SORTS, hasDesignDates, hasDesignRatings, sortDesigns, type DesignDiscovery, type DesignSort } from './design-order';
+
+let chosenSort: DesignSort = 'hot';
+const sortWatchers = new Set<() => void>();
+
+/** Choose the order every gallery and Home's designs are in, for the rest of the session. */
+export function setDesignSort(sort: DesignSort) {
+  if (sort === chosenSort) return;
+  chosenSort = sort;
+  sortWatchers.forEach((changed) => changed());
+}
+
+/** The order chosen for the session: Hot until another is chosen. */
+export function useDesignSort(): DesignSort {
+  return useSyncExternalStore(
+    (changed) => {
+      sortWatchers.add(changed);
+      return () => sortWatchers.delete(changed);
+    },
+    () => chosenSort,
+    () => chosenSort
+  );
+}
 
 export function useGallerySort({
   designs,
@@ -24,7 +49,8 @@ export function useGallerySort({
   checking: boolean;
   matches: GalleryMatches | null;
 }) {
-  const [chosen, setSort] = useState<DesignSort>('hot');
+  const chosen = useDesignSort();
+  const setSort = setDesignSort;
   const options = useMemo<readonly DesignSort[]>(
     () =>
       designs.length > 1

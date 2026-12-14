@@ -12,7 +12,11 @@
 // the fixture's covers are plain bands, which say nothing of how a card reads with a real site on it.
 //
 // Offline: the catalogue is the signed gallery fixture (tests/e2e/fixtures/gallery-catalogue.ts, 37 designs) and the
-// finder's model a local OpenAI-compatible server in this process. The recent list comes from the main process's own
+// finder's model a local OpenAI-compatible server in this process. DESIGN_CATALOGUE=mirror captures the production
+// catalogue instead, mirrored into a signed fixture (tests/e2e/fixtures/mirror-catalogue.ts, the only step that reaches
+// the network; DESIGN_MIRROR_CACHE keeps its pictures between runs), so the cards carry real covers and real names.
+// DESIGN_STATES (a comma-separated list of the groups below: first-run, sizes, hover, returning, sort, themes, ai)
+// captures only those. The recent list comes from the main process's own
 // `projects:recents` handler, answered empty. Writes `{state}--{theme}.png`; each capture checks its state on screen
 // after its pictures are drawn and throws rather than writing a wrong image.
 import assert from 'node:assert/strict';
@@ -52,16 +56,20 @@ const COVERS = process.env.DESIGN_COVERS
       )
   : [];
 
+const MIRROR = process.env.DESIGN_CATALOGUE === 'mirror';
+const GROUPS = process.env.DESIGN_STATES ? new Set(process.env.DESIGN_STATES.split(',').map((g) => g.trim())) : null;
+const want = (group) => !GROUPS || GROUPS.has(group);
 const made = spawnSync(
   process.execPath,
   [
     join('node_modules', 'tsx', 'dist', 'cli.mjs'),
     '--tsconfig',
     'tsconfig.node.json',
-    'tests/e2e/fixtures/gallery-catalogue.ts',
-    join(WORK, 'catalogue')
+    MIRROR ? 'tests/e2e/fixtures/mirror-catalogue.ts' : 'tests/e2e/fixtures/gallery-catalogue.ts',
+    join(WORK, 'catalogue'),
+    ...(MIRROR && process.env.DESIGN_MIRROR_CACHE ? ['--cache', process.env.DESIGN_MIRROR_CACHE] : [])
   ],
-  { encoding: 'utf8', timeout: 120000 }
+  { encoding: 'utf8', timeout: 600000 }
 );
 assert.equal(made.status, 0, `the catalogue is written: ${made.error?.message ?? made.stderr}`);
 
@@ -75,7 +83,8 @@ await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler(channel);
     ipcMain.handle(channel, fn);
   };
-  swap('projects:recents', () => []);
+  // A returning person's Home lists the projects set here (`globalThis.__recents`); a first run's lists none.
+  swap('projects:recents', () => globalThis.__recents ?? []);
   swap('projects:recentPicture', () => null);
 });
 const settingsAsInstalled = await win.evaluate(() => window.builder.app.getSettings());
@@ -170,55 +179,110 @@ async function toEnd() {
 }
 
 // ---- A new install, as it opens: AI not set up ----
-await fresh(LAPTOP);
-await shot('first-run', HERO, { themes: BOTH });
-await toEnd();
-await shot('first-run-end', HERO, { themes: BOTH });
+if (want('first-run')) {
+  await fresh(LAPTOP);
+  await shot('first-run', HERO, { themes: BOTH });
+  await toEnd();
+  await shot('first-run-end', HERO, { themes: BOTH });
+}
+
+// ---- The order of the designs, where Welcome offers one: its list open, and another order chosen ----
+const SORT = '.welcome-hero .np-sort-facet';
+if (want('sort')) {
+  await fresh(LAPTOP);
+  if (await win.locator(SORT).count()) {
+    await win.locator(`${SORT} .option-select-button`).click();
+    await win.locator('.option-select-list:not([hidden])').waitFor();
+    await shot('sort-open', '.option-select-list:not([hidden])');
+    await win.locator('.option-select-list:not([hidden]) [role="option"]', { hasText: 'Newest' }).first().click();
+    await pause(300);
+    await win.mouse.move(LAPTOP.width - 4, LAPTOP.height - 4);
+    await shot('sort-newest', CARD);
+  } else console.log('sort: Welcome offers no order here; nothing to capture');
+}
 
 // ---- Every size ----
-await fresh(WIDE);
-await shot('wide', HERO, { themes: BOTH });
-await fresh(SMALL_LAPTOP);
-await shot('small-laptop', HERO);
-await fresh(SMALLEST);
-await shot('smallest', HERO);
-await toEnd();
-await shot('smallest-end', HERO);
-// Just wide enough for the finder beside the pane: the narrowest the pane gets.
-await fresh({ width: 1240, height: 700 });
-await shot('finder-narrow', HERO);
-// Between a laptop and the narrowest: where a grid of four would wrap its names and one of three would not.
-await fresh({ width: 1412, height: 700 });
-await shot('finder-between', HERO);
+if (want('sizes')) {
+  await fresh(WIDE);
+  await shot('wide', HERO, { themes: BOTH });
+  await fresh(SMALL_LAPTOP);
+  await shot('small-laptop', HERO);
+  await fresh(SMALLEST);
+  await shot('smallest', HERO);
+  await toEnd();
+  await shot('smallest-end', HERO);
+  // Just wide enough for the finder beside the pane: the narrowest the pane gets.
+  await fresh({ width: 1240, height: 700 });
+  await shot('finder-narrow', HERO);
+  // Between a laptop and the narrowest: where a grid of four would wrap its names and one of three would not.
+  await fresh({ width: 1412, height: 700 });
+  await shot('finder-between', HERO);
+}
 
 // ---- The pointer on a card, and the way to more designs reached from the keyboard ----
-await fresh(LAPTOP);
-await win.locator(CARD).first().hover();
-await pause(250);
-await shot('card-hover', CARD, { clip: '.welcome-hero .welcome-design-grid' });
-await fresh(LAPTOP);
-const toMore = win.locator(TO_MORE).last();
-await toMore.focus();
-await win.keyboard.press('Shift+Tab');
-await win.keyboard.press('Tab');
-await pause(200);
-assert.ok(await toMore.evaluate((el) => el.matches(':focus-visible')), 'the way to more designs shows keyboard focus');
-await shot('more-focus', TO_MORE, { clip: HERO });
+if (want('hover')) {
+  await fresh(LAPTOP);
+  await win.locator(CARD).first().hover();
+  await pause(250);
+  await shot('card-hover', CARD, { clip: '.welcome-hero .welcome-design-grid' });
+  await fresh(LAPTOP);
+  const toMore = win.locator(TO_MORE).last();
+  await toMore.focus();
+  await win.keyboard.press('Shift+Tab');
+  await win.keyboard.press('Tab');
+  await pause(200);
+  assert.ok(await toMore.evaluate((el) => el.matches(':focus-visible')), 'the way to more designs shows keyboard focus');
+  await shot('more-focus', TO_MORE, { clip: HERO });
+}
+
+// ---- A returning person's Home: their projects, then the designs to start another site from ----
+if (want('returning')) {
+  await app.evaluate(() => {
+    const at = (days) => new Date(Date.now() - days * 86400000).toISOString();
+    globalThis.__recents = [
+      { dir: '/Users/sam/Sites/harbour-bakery', name: 'Harbour Bakery', openedAt: at(1) },
+      { dir: '/Users/sam/Sites/millbrook-studio', name: 'Millbrook Studio', openedAt: at(6) }
+    ];
+  });
+  await win.setViewportSize(LAPTOP);
+  await win.reload();
+  await win.waitForSelector('.welcome-main');
+  await win.locator('.recent-designs .welcome-design').first().waitFor({ timeout: 30000 });
+  await win.mouse.move(LAPTOP.width - 4, LAPTOP.height - 4);
+  await shot('returning', '.recent-designs .welcome-design', { themes: BOTH });
+  await app.evaluate(() => {
+    globalThis.__recents = [];
+  });
+}
+
+// ---- The Themes view, opened from the way to more designs ----
+if (want('themes')) {
+  await fresh(LAPTOP);
+  await win.locator(TO_MORE).last().click();
+  await win.locator('.themes-view .design-card').first().waitFor({ timeout: 30000 });
+  await pause(400);
+  await win.mouse.move(LAPTOP.width - 4, LAPTOP.height - 4);
+  await shot('themes-view', '.themes-view .design-card');
+  await win.keyboard.press('Escape');
+  await pause(300);
+}
 
 // ---- With a model ready: the finder beside the pane, then hidden with its prompt in the hero ----
-await win.evaluate(
-  (baseURL) =>
-    window.builder.app.setSettings({
-      appearance: 'system',
-      ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'native' } }
-    }),
-  server.baseURL
-);
-await fresh(LAPTOP);
-await shot('ai-finder', '.welcome-finder', { themes: BOTH });
-await fresh(LAPTOP, { finderHidden: true });
-await shot('ai-hidden', '.hero-finder');
-await win.evaluate((s) => window.builder.app.setSettings({ ai: s.ai }), settingsAsInstalled);
+if (want('ai')) {
+  await win.evaluate(
+    (baseURL) =>
+      window.builder.app.setSettings({
+        appearance: 'system',
+        ai: { provider: 'local', models: { local: 'test-model' }, local: { baseURL, allowRemote: false, toolMode: 'native' } }
+      }),
+    server.baseURL
+  );
+  await fresh(LAPTOP);
+  await shot('ai-finder', '.welcome-finder', { themes: BOTH });
+  await fresh(LAPTOP, { finderHidden: true });
+  await shot('ai-hidden', '.hero-finder');
+  await win.evaluate((s) => window.builder.app.setSettings({ ai: s.ai }), settingsAsInstalled);
+}
 
 await app.close();
 await server.stop();

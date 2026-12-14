@@ -631,6 +631,37 @@ function sortOption(sort: DesignSort, searching: boolean) {
   return { value: sort, label: SORT_NAMES[sort], detail: SORT_ABOUT[sort] };
 }
 
+/**
+ * The Sort a gallery of designs is ordered by, the same control wherever designs are listed (the Themes view, New
+ * project, Home): labelled, as wide as its widest order, its list lined up with its end. `searching`: a search is under
+ * way, so Hot is Best match.
+ */
+export function DesignSortFacet({
+  value,
+  options,
+  onChange,
+  searching = false
+}: {
+  value: DesignSort;
+  options: readonly DesignSort[];
+  onChange: (sort: DesignSort) => void;
+  searching?: boolean;
+}) {
+  return (
+    <GalleryFacet
+      className="np-sort-facet"
+      label="Sort"
+      shownLabel
+      steady={options.map((o) => sortOption(o, true).label)}
+      // At the line's end: its list opens back over the designs it orders, not past them.
+      align="end"
+      value={value}
+      options={options.map((o) => sortOption(o, searching))}
+      onChange={onChange}
+    />
+  );
+}
+
 const designCount = (n: number) => (n === 1 ? '1 design' : `${n} designs`);
 
 /**
@@ -900,17 +931,7 @@ export function DesignGallery({
                   <div className="np-finder-order">
                     {countShown && countEl}
                     {sorting && sort && (
-                      <GalleryFacet
-                        className="np-sort-facet"
-                        label="Sort"
-                        shownLabel
-                        steady={sort.options.map((o) => sortOption(o, true).label)}
-                        // At the line's end: its list opens back over the designs it orders, not past them.
-                        align="end"
-                        value={sort.value}
-                        options={sort.options.map((o) => sortOption(o, !!matches))}
-                        onChange={sort.onChange}
-                      />
+                      <DesignSortFacet value={sort.value} options={sort.options} onChange={sort.onChange} searching={!!matches} />
                     )}
                   </div>
                 )}

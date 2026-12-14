@@ -585,9 +585,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     // Enough designs to search (#5146).
     await open({ catalogue: view([HARBOR, ...MORE]) });
     await expect.poll(focused).toBe('Search theme designs');
-    await choose(kindFacet(), 'Restaurants, cafés and venues');
+    await choose(kindFacet(), 'Places to eat, stay and visit');
     await expect.poll(cards).toEqual(['Café']);
-    expect(await shown('kind')).toBe('Restaurants, cafés and venues');
+    expect(await shown('kind')).toBe('Places to eat, stay and visit');
     await choose(kindFacet(), 'Any kind of site');
     expect(await shown('kind')).toBe('Any kind of site');
     const search = page.getByRole('combobox', { name: 'Search theme designs' });
@@ -1542,7 +1542,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await expect.poll(cards).toEqual(expect.arrayContaining(['Café', 'Gallery']));
     // The check under way says nothing over the designs.
     expect(await page.locator('.np-notice, [data-notice]').count()).toBe(0);
-    await choose(kindFacet(), 'Restaurants, cafés and venues');
+    await choose(kindFacet(), 'Places to eat, stay and visit');
     const search = page.getByRole('combobox', { name: 'Search theme designs' });
     await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
@@ -1560,7 +1560,7 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await answerCheck(view([HARBOR, ...MORE, nova], { canCheck: true }));
     await expect.poll(cards).toEqual(['Café', 'Bistro']);
     expect(await search.inputValue()).toBe('bakery');
-    expect(await shown('kind')).toBe('Restaurants, cafés and venues');
+    expect(await shown('kind')).toBe('Places to eat, stay and visit');
     expect(await page.locator('[data-notice]').count()).toBe(0);
   });
 

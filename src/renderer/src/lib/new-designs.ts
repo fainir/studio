@@ -11,7 +11,16 @@ import { useMemo } from 'react';
 import type { Design } from './design-gallery';
 import { blankTheme, designThemes, galleryDesigns } from './design-gallery';
 import type { DesignPick } from './design-gallery-state';
-import { designDiscovery, hasUnseenDesigns, newDesignKeys, sortDesigns } from './design-order';
+import {
+  designDiscovery,
+  hasDesignDates,
+  hasDesignRatings,
+  hasUnseenDesigns,
+  newDesignKeys,
+  sortDesigns,
+  type DesignSort
+} from './design-order';
+import { useDesignSort } from './design-gallery-sort';
 import { useSeenDesigns } from './design-seen';
 import { useProjectThemes } from './project-themes';
 import { useRefusedStarters } from './starter-refusals';
@@ -32,24 +41,46 @@ export interface WelcomeDesigns {
   pending: boolean;
   /** A blank site, opened in the Themes view as its gallery's Start from a blank site opens it; null with no theme to make one. */
   blank: DesignPick | null;
+  /**
+   * The orders Home offers its designs in: the Themes view's, Newest while some design has a date and Top picks while
+   * some theme has a rating, but never Name, whose first few designs of the alphabet say nothing of the catalogue.
+   */
+  sorts: readonly DesignSort[];
+  /** The order chosen (the session's, design-gallery-sort.ts), Hot where Home doesn't offer the one chosen elsewhere. */
+  sort: DesignSort;
+  /** Every design in the order chosen, where it is another than Hot: Home shows the first of them. */
+  ordered?: readonly Design[];
 }
 
 const NONE: readonly Design[] = [];
 const NO_KEYS: ReadonlySet<string> = new Set();
+const HOT_ONLY: readonly DesignSort[] = ['hot'];
 
 export function useWelcomeDesigns(): WelcomeDesigns {
   const { themes, view } = useProjectThemes({ passive: true });
   const refused = useRefusedStarters();
   const seen = useSeenDesigns();
+  const chosen = useDesignSort();
   return useMemo(() => {
-    if (!themes) return { designs: NONE, featured: NO_KEYS, fresh: NO_KEYS, unseen: false, pending: true, blank: null };
+    if (!themes)
+      return { designs: NONE, featured: NO_KEYS, fresh: NO_KEYS, unseen: false, pending: true, blank: null, sorts: HOT_ONLY, sort: 'hot' };
     const discovery = designDiscovery(view);
     // Leave the saved catalog browsable in Themes, but lead with sites that can actually be made on Welcome.
     const offered = designThemes(view?.unreachable ? themes.choices.filter((c) => c.kind === 'installed') : themes.choices, { refused });
     const now = Date.now();
     const designs = sortDesigns(galleryDesigns(offered), 'hot', discovery, { now });
     const blankFrom = blankTheme(offered, undefined, themes.canDownload);
+    const sorts: readonly DesignSort[] =
+      designs.length > 1
+        ? (['hot', 'newest', 'top'] as const).filter(
+            (s) => (s !== 'newest' || hasDesignDates(designs, discovery)) && (s !== 'top' || hasDesignRatings(designs, discovery))
+          )
+        : HOT_ONLY;
+    const sort = sorts.includes(chosen) ? chosen : 'hot';
     return {
+      sorts,
+      sort,
+      ordered: sort === 'hot' ? undefined : sortDesigns(designs, sort, discovery, { now }),
       designs,
       featured: new Set(designs.filter((d) => discovery.featured.has(d.key)).map((d) => d.key)),
       fresh: newDesignKeys(designs, discovery, seen, now),
@@ -57,5 +88,5 @@ export function useWelcomeDesigns(): WelcomeDesigns {
       pending: designs.length === 0 && !!view?.unanswered,
       blank: blankFrom ? { themeId: blankFrom.id, starter: 'blank' } : null
     };
-  }, [themes, view, refused, seen]);
+  }, [themes, view, refused, seen, chosen]);
 }

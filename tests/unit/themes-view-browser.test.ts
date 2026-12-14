@@ -367,7 +367,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // Its progress and Cancel, while it runs, whatever the filters say: a kind of site leaves out the other theme.
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor();
     await expect.poll(() => plain.getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');
-    await choose(kindFacet(), 'Restaurants, cafés and venues');
+    await choose(kindFacet(), 'Places to eat, stay and visit');
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Plain']);
     // Cancel asks main to stop that install.
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).click();
@@ -497,7 +497,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(await cards()).toEqual(['Café']);
     const history = await calls('app.searchDesigns');
     expect(history.map((c) => c[1])).toEqual(['gallery', 'menu']);
-    expect(history[1][2]).toContain('Restaurants, cafés and venues');
+    expect(history[1][2]).toContain('Places to eat, stay and visit');
 
     const next = entry('next', 'Next', [{ id: 'kitchen', name: 'Kitchen' }], 20);
     await page.evaluate(
