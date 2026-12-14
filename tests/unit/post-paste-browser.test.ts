@@ -495,12 +495,19 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
         ['"a\tb"\tc\n"d\te"\tf', 'full block'],
         ['\t\t\n\t\t', 'are empty'],
         ['A\tB\nC\tD', '2 rows of 2 cells'],
-        ['A\nB', '2 rows of 1 cell']
+        ['A\nB', '2 rows of 1 cell'],
+        [`${'a'.repeat(200_000)}\tb`, 'more than a post can hold']
       ]) {
         const out = await pasteOver(timetable(before), after, [0, 0], [5, 5], '', plain);
         expect(out).toMatchObject({ body: original, commands: 0 });
         expect(out.said).toEqual([expect.stringContaining(message)]);
       }
+      // A copy whose HTML links words: the cells would take the words without the link.
+      const linked = '<p><a href="/about">North</a></p><p>South</p>';
+      const column = [['Bay 1'], ['Bay 2']];
+      const out = await pasteOver(timetable(column), column, [0, 0], [1, 5], linked, 'North\nSouth');
+      expect(out).toMatchObject({ body: [{ type: 'table', rows: [row('Bay 1'), row('Bay 2')] }], commands: 0 });
+      expect(out.said).toEqual([expect.stringContaining('has links')]);
     });
 
     it('takes tabbed text as text inside one cell, never filling cells that weren’t selected (#6010)', async () => {
@@ -523,6 +530,7 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
         expect(out).toMatchObject({ said: [], commands: 1 });
         const rows = (out.body[0] as { rows: { text: string }[][][] }).rows;
         expect(JSON.stringify(rows)).toContain('go()');
+        expect(JSON.stringify(rows)).toContain('stop()');
         expect(rows[1]).toEqual(row(...before[1]));
       }
     });
@@ -536,19 +544,25 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
     it('fills the cells the same way from Paste and Match Style (#6010)', async () => {
       const matched = async (plain: string, a: [number, number], b: [number, number]) => {
         await page.setContent(`<!doctype html><div id="body" contenteditable="true">${timetable(before)}</div><script>${script}</script>`);
-        return page.evaluate<{ body: RichText; said: string[]; taken: boolean }>(`(() => {
+        return page.evaluate<{ body: RichText; said: string[]; taken: boolean; commands: number }>(`(() => {
           const { plain, a, b, state } = ${JSON.stringify({ plain, a, b, state })};
           const el = document.getElementById('body');
           el.focus();
           const cells = [...el.querySelectorAll('td')];
           getSelection().setBaseAndExtent(cells[a[0]].firstChild, a[1], cells[b[0]].firstChild, b[1]);
           const said = [];
-          const taken = postDom.pasteCells(el, plain, state, (edit) => edit(), (m) => said.push(m));
-          return { body: postDom.readArticle(el, state), said, taken };
+          let commands = 0;
+          const taken = postDom.pasteCells(el, plain, state, (edit) => { commands++; edit(); }, (m) => said.push(m));
+          return { body: postDom.readArticle(el, state), said, taken, commands };
         })()`);
       };
       const filled = await matched(tsv(after), [0, 0], [5, 5]);
-      expect(filled).toMatchObject({ body: [{ type: 'table', rows: [row(...after[0]), row(...after[1])] }], said: [], taken: true });
+      expect(filled).toMatchObject({
+        body: [{ type: 'table', rows: [row(...after[0]), row(...after[1])] }],
+        said: [],
+        taken: true,
+        commands: 1
+      });
       const refused = await matched('A\tB\nC\tD', [0, 0], [5, 5]);
       expect(refused.taken).toBe(true);
       expect(refused.said).toEqual([expect.stringContaining('2 rows of 2 cells')]);

@@ -956,10 +956,12 @@ const tableShape = (rows: number, cells: number) => `${rows} ${rows === 1 ? 'row
  * written. Null for one line without a tab; 'uneven' when the rows are no block of cells (they differ in length, or a
  * quote opens a cell that a tab or line break then parts), 'empty' when no cell has words.
  */
-function tabbedRows(plain: string): RichSpan[][][] | 'uneven' | 'empty' | null {
-  const lines = plain.replace(/(\r\n|\r|\n)$/, '').split(/\r\n|\r|\n/);
-  if (lines.length === 1 && !lines[0].includes('\t')) return null;
-  const rows = lines.map((line) => line.split('\t'));
+function tabbedRows(plain: string): RichSpan[][][] | 'uneven' | 'empty' | 'long' | null {
+  const text = plain.replace(/(\r\n|\r|\n)$/, '');
+  if (!/[\t\r\n]/.test(text)) return null;
+  // Its words alone count, and are counted before any rows are made of them.
+  if (text.replace(/[\t\r\n]/g, '').length > MAX_ENTRY_CHARS) return 'long';
+  const rows = text.split(/\r\n|\r|\n/).map((line) => line.split('\t'));
   const parted = (text: string) => text.startsWith('"') && text.split('"').length % 2 === 0;
   if (rows.some((r) => r.length !== rows[0].length || r.some(parted))) return 'uneven';
   if (!rows.some((r) => r.some((text) => /\S/.test(text)))) return 'empty';
@@ -1022,10 +1024,13 @@ function tablePaste(
   if (tabbed && !plain.includes('\t') && table !== endTable) return null;
   if (!table || table !== endTable) return 'To paste a table over a table’s cells, select only cells of that table.';
   if (unread) return `The copied table is ${unread}, so it wasn’t pasted.`;
-  if (tabbed && plain.length > MAX_ENTRY_CHARS) return 'The copied text is more than a post can hold, so it wasn’t pasted.';
+  if (tabbed === 'long') return 'The copied text is more than a post can hold, so it wasn’t pasted.';
   if (tabbed === 'empty') return 'The copied cells are empty, so they weren’t pasted.';
   if (tabbed === 'uneven')
     return 'The copied text isn’t a full block of cells, so it wasn’t pasted over them. Click inside one cell to paste it as text.';
+  // The cells take the plain words, so a link the copy holds would be lost.
+  if (tabbed && pasted.some((b) => spanRuns(b).some((run) => run.some((sp) => sp.link))))
+    return 'The copied text has links, so it wasn’t pasted over the cells. Click inside one cell to paste it.';
   const only: { rows: RichSpan[][][] } | null = tabbed
     ? { rows: tabbed }
     : pasted.length === 1 && isTableBlock(pasted[0])
