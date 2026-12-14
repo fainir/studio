@@ -4,7 +4,7 @@
  * making one; never two at once; a failure said and tried again later without stopping anything; and nothing more once
  * the project closes.
  */
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -865,6 +865,33 @@ describe('automatic backups', () => {
     release();
     await settle();
     expect(t.backups.status(t.session)!.automatic!.count).toBe(1);
+  });
+
+  it('say backup records that couldn’t be read whole, change nothing in them, and take them again once they can (#6462)', async () => {
+    const t = setUp();
+    await t.backups.attach(t.session, 'o1');
+    await t.backups.setFolder('o1', t.folder);
+    expect(await t.backups.backUpNow('o1')).toEqual({ ok: true });
+    t.close();
+    const whole = readFileSync(t.storeFile, 'utf8');
+    // Cut short as the next app run opens the project.
+    writeFileSync(t.storeFile, whole.slice(0, -23));
+    await t.reopen('o2');
+    const status = t.backups.status(t.session)!;
+    expect(status.unreadable).toMatch(/^This computer’s backup settings couldn’t be read \(the file isn’t whole\)/);
+    expect(backupSummary(status)).toMatchObject({ tone: 'danger', title: 'Backup settings couldn’t be read.' });
+    // Nothing the author asks for is written over them.
+    expect(await t.backups.setFolder('o2', t.folder)).toMatchObject({ ok: false, message: status.unreadable });
+    // Whole again: a save keeps the record, and the next look takes it with no problem said.
+    writeFileSync(t.storeFile, whole);
+    t.backups.changed(t.session);
+    await settle();
+    expect(await t.record()).toMatchObject({ folder: t.folder, intervalHours: 24, pending: true });
+    await vi.advanceTimersByTimeAsync(BACKUP_RECHECK_MS);
+    await settle();
+    const now = t.backups.status(t.session)!;
+    expect(now.unreadable).toBeUndefined();
+    expect(now.automatic).toMatchObject({ folder: t.folder, count: 1 });
   });
 
   it('look at the folder again a while later, and stop counting backups removed there', async () => {

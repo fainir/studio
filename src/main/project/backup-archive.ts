@@ -504,49 +504,90 @@ export const backupKey = (projectId: string, dir: string) => `${projectId}\n${di
 const backupKeyFolder = (key: string) => key.slice(key.indexOf('\n') + 1);
 
 /**
+ * The records of automatic backups couldn't be read as they are now (unreadable, or not whole: cut short, emptied or
+ * changed by hand), so nothing is taken from them or written over them until they can be (#6462).
+ */
+export class BackupRecordsUnreadable extends Error {
+  constructor(file: string, why: string) {
+    super(
+      `This computer’s backup settings couldn’t be read (${why}), so no project’s backups are changed until they can be. They are in ${file}.`
+    );
+    this.name = 'BackupRecordsUnreadable';
+  }
+}
+
+/** The records as read: those that can be used, and the others, kept as they are (never used, never lost). */
+interface Records {
+  records: Record<string, BackupRecord>;
+  others: Record<string, unknown>;
+}
+
+/**
  * This computer's records of every project's automatic backups, in one file of the app's own (`project-backups.json`
  * in its data folder), never in the project: where backups go is this computer's choice, and a project synced to
  * another computer or handed over doesn't take it along. Writes are one at a time, each of the records as they are.
+ * Only a change writes them, and each write keeps every other project's record, one that can't be used included: a
+ * project without backups never writes over the others' (#6462).
  */
 export class BackupStore {
   /** The records as read once, then as changed: one read however many ask at once, so no change lands in a copy. */
-  private cache: Promise<Record<string, BackupRecord>> | null = null;
+  private cache: Promise<Records> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly file: () => string) {}
 
-  private load(): Promise<Record<string, BackupRecord>> {
-    this.cache ??= fs.readFile(this.file(), 'utf8').then(
+  private load(): Promise<Records> {
+    const file = this.file();
+    this.cache ??= fs.readFile(file, 'utf8').then(
       (text) => {
-        let parsed: { projects?: unknown } | null = null;
+        let parsed: unknown;
         try {
-          parsed = JSON.parse(text) as { projects?: unknown };
+          parsed = JSON.parse(text);
         } catch {
-          // Damaged: read as no records, as a missing file is.
+          parsed = undefined;
         }
-        const projects = parsed && typeof parsed.projects === 'object' && parsed.projects ? parsed.projects : {};
-        return Object.fromEntries(Object.entries(projects).filter(([, r]) => validRecord(r))) as Record<string, BackupRecord>;
+        const projects = (parsed as { projects?: unknown } | undefined)?.projects;
+        // Not whole (a read cut short, or a file emptied or damaged): read again next time, never taken as no records,
+        // since writing those would lose every other project's.
+        if (!isObject(parsed) || !isObject(projects)) {
+          this.cache = null;
+          throw new BackupRecordsUnreadable(file, 'the file isn’t whole');
+        }
+        const records: Record<string, BackupRecord> = {};
+        const others: Record<string, unknown> = {};
+        for (const [k, r] of Object.entries(projects)) {
+          if (validRecord(r)) records[k] = r;
+          else others[k] = r;
+        }
+        return { records, others };
       },
       (e: NodeJS.ErrnoException) => {
         // None there (no such file, or a file where a folder of its path would be): no records yet.
-        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return {};
-        // Couldn't be read now: read again next time, never taken as no records (writing those would lose every
-        // other project's).
+        if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return { records: {}, others: {} };
+        // Couldn't be read now: read again next time, never taken as no records.
         this.cache = null;
-        throw e;
+        throw new BackupRecordsUnreadable(file, e.code ?? e.message);
       }
     );
     return this.cache;
   }
 
+  /** Write `records`, with the others read that aren't `dropped` or replaced by one of them, then take them. */
+  private async write(read: Records, records: Record<string, BackupRecord>, dropped: string[] = []): Promise<void> {
+    const others = Object.fromEntries(Object.entries(read.others).filter(([k]) => !(k in records) && !dropped.includes(k)));
+    await atomicWrite(this.file(), JSON.stringify({ projects: { ...others, ...records } }, null, 2), { mode: 0o600 });
+    read.others = others;
+  }
+
   async get(key: string): Promise<BackupRecord | null> {
-    return (await this.load())[key] ?? null;
+    return (await this.load()).records[key] ?? null;
   }
 
   /**
-   * Change one project's record (null removes it) and write the records. A change the author asked for (`asked`) is
-   * taken only once written, so one that failed changes nothing; what a backup records is taken at once, so a backup
-   * that couldn't be recorded still counts in this app run (its time and failure pace the next try).
+   * Change one project's record (null removes it) and write the records, unless the change leaves it as it was (the
+   * same record returned). A change the author asked for (`asked`) is taken only once written, so one that failed
+   * changes nothing; what a backup records is taken at once, so a backup that couldn't be recorded still counts in this
+   * app run (its time and failure pace the next try).
    */
   async update(
     key: string,
@@ -554,8 +595,11 @@ export class BackupStore {
     opts: { asked?: boolean } = {}
   ): Promise<BackupRecord | null> {
     const run = this.writes.then(async () => {
-      const all = await this.load();
-      const next = change(all[key] ?? null);
+      const read = await this.load();
+      const all = read.records;
+      const was = all[key] ?? null;
+      const next = change(was);
+      if (next === was) return next;
       const after = { ...all };
       if (next) after[key] = next;
       else delete after[key];
@@ -564,7 +608,7 @@ export class BackupStore {
         else delete all[key];
       };
       if (!opts.asked) take();
-      await atomicWrite(this.file(), JSON.stringify({ projects: after }, null, 2), { mode: 0o600 });
+      await this.write(read, after, next ? [] : [key]);
       if (opts.asked) take();
       return next;
     });
@@ -574,16 +618,17 @@ export class BackupStore {
 
   /**
    * Give the record kept as `from` to `to` (a project whose folder moved, #6364), and write the records. Nothing changes
-   * when there is none as `from`, or `to` has one of its own already: whether it was moved.
+   * when there is none as `from`, or `to` has one of its own already (one that can't be used too): whether it was moved.
    */
   async move(from: string, to: string): Promise<boolean> {
     const run = this.writes.then(async () => {
-      const all = await this.load();
+      const read = await this.load();
+      const all = read.records;
       const record = all[from];
-      if (from === to || !record || all[to]) return false;
+      if (from === to || !record || all[to] || to in read.others) return false;
       const after = { ...all, [to]: record };
       delete after[from];
-      await atomicWrite(this.file(), JSON.stringify({ projects: after }, null, 2), { mode: 0o600 });
+      await this.write(read, after);
       all[to] = record;
       delete all[from];
       return true;
@@ -598,17 +643,20 @@ export class BackupStore {
    */
   async forgetFolder(dir: string): Promise<void> {
     const run = this.writes.then(async () => {
-      const all = await this.load();
-      const gone = Object.keys(all).filter((k) => backupKeyFolder(k) === dir);
+      const read = await this.load();
+      const all = read.records;
+      const gone = [...Object.keys(all), ...Object.keys(read.others)].filter((k) => backupKeyFolder(k) === dir);
       if (!gone.length) return;
       const after = Object.fromEntries(Object.entries(all).filter(([k]) => !gone.includes(k)));
-      await atomicWrite(this.file(), JSON.stringify({ projects: after }, null, 2), { mode: 0o600 });
+      await this.write(read, after, gone);
       for (const k of gone) delete all[k];
     });
     this.writes = run.catch(() => undefined);
     return run;
   }
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function validRecord(r: unknown): r is BackupRecord {
   const x = r as BackupRecord;

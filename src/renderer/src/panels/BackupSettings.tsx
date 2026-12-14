@@ -61,7 +61,7 @@ export function BackupStatusLine({
             openProjectSettings('backups');
           }}
         >
-          {status.automatic ? 'Backup settings…' : 'Set up backups…'}
+          {status.automatic || status.unreadable ? 'Backup settings…' : 'Set up backups…'}
         </button>
       )}
     </div>

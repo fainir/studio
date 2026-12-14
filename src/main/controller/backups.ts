@@ -135,6 +135,8 @@ interface Opening {
   races: number;
   /** Why the automatic backup that is due is held (BackupDeps.waitReason), while it is. */
   waiting: string | null;
+  /** Why this computer's backup records couldn't be read at the last look (BackupRecordsUnreadable), while they can't. */
+  unreadable: string | null;
 }
 
 export class ProjectBackups {
@@ -176,7 +178,8 @@ export class ProjectBackups {
       checked: false,
       looks: 0,
       races: 0,
-      waiting: null
+      waiting: null,
+      unreadable: null
     };
     this.current = o;
     await this.refresh(o);
@@ -298,6 +301,7 @@ export class ProjectBackups {
       copies: o.copies,
       automatic,
       ...(s.readOnly ? { unavailable: 'This project is open read-only, so this computer doesn’t back it up.' } : {}),
+      ...(o.unreadable ? { unreadable: o.unreadable } : {}),
       ...(o.checked ? {} : { checking: true as const })
     };
   }
@@ -444,7 +448,20 @@ export class ProjectBackups {
    */
   private async look(o: Opening): Promise<boolean> {
     const mine = ++o.looks;
-    const first = await this.deps.store.get(o.key).catch(() => null);
+    // Records that can't be read now leave the one known as it was, and the reason is said until they can (#6462).
+    let unreadable: string | null = null;
+    const read = (known: BackupRecord | null) =>
+      this.deps.store.get(o.key).then(
+        (r) => {
+          unreadable = null;
+          return r;
+        },
+        (e: unknown) => {
+          unreadable = e instanceof Error ? e.message : String(e);
+          return known;
+        }
+      );
+    const first = await read(o.record);
     const folder = first?.folder ?? null;
     const [present, facts] =
       first && folder !== null
@@ -456,9 +473,10 @@ export class ProjectBackups {
             { n: 0, complete: null },
             { provider: null, sameDisk: null }
           ];
-    const record = await this.deps.store.get(o.key).catch(() => first);
+    const record = await read(first);
     if (this.current !== o || o.looks !== mine) return false;
     o.record = record;
+    o.unreadable = unreadable;
     // Another folder by now: what was found is of the one before, and the look that change starts says the rest.
     if ((record?.folder ?? null) === folder) {
       o.present = present.n;
@@ -485,7 +503,14 @@ export class ProjectBackups {
     if (this.current !== o) return;
     const copies = await this.deps.copies(o.session.dir).catch(() => o.copies);
     if (this.current !== o) return;
-    const was = { present: o.present, complete: o.complete?.name, record: o.record, copies: JSON.stringify(o.copies), ...o.folder };
+    const was = {
+      present: o.present,
+      complete: o.complete?.name,
+      record: o.record,
+      unreadable: o.unreadable,
+      copies: JSON.stringify(o.copies),
+      ...o.folder
+    };
     o.copies = copies;
     // While a backup is made too: the newest look is kept, the run's own after it (look).
     const looked = await this.look(o);
@@ -495,6 +520,7 @@ export class ProjectBackups {
         (was.present !== o.present ||
           was.complete !== o.complete?.name ||
           was.record !== o.record ||
+          was.unreadable !== o.unreadable ||
           was.provider !== o.folder.provider ||
           was.sameDisk !== o.folder.sameDisk));
     if (moved) this.deps.broadcast();

@@ -34,8 +34,18 @@ const { createStarterState } = await import('@catalogue/starters');
 const { copyProjectSource } = await import('../../src/main/export');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { readProject } = await import('../../src/main/project/documents');
-const { BackupStore, asWritten, backupKey, backupName, changedDuringCopy, clearStaging, folderProblem, pruneBackups, writeBackup } =
-  await import('../../src/main/project/backup-archive');
+const {
+  BackupStore,
+  BackupRecordsUnreadable,
+  asWritten,
+  backupKey,
+  backupName,
+  changedDuringCopy,
+  clearStaging,
+  folderProblem,
+  pruneBackups,
+  writeBackup
+} = await import('../../src/main/project/backup-archive');
 
 const dirs: string[] = [];
 const temp = (name = 'x') => {
@@ -811,6 +821,53 @@ describe('the records of every project’s backups', () => {
     await store.update('b', () => record('/Volumes/B'), { asked: true });
     expect(await new BackupStore(() => file).get('a')).toEqual(record('/Volumes/A'));
     expect(await new BackupStore(() => file).get('b')).toEqual(record('/Volumes/B'));
+  });
+
+  it('are never taken as none after a read that wasn’t whole, and keep a record that can’t be used (#6462)', async () => {
+    const file = join(temp('store'), 'project-backups.json');
+    const record = (folder: string) => ({
+      folder,
+      intervalHours: 1,
+      keep: 7,
+      lastAt: 5,
+      failure: null,
+      pruneProblem: null,
+      pending: true,
+      files: [{ folder, name: 'a.zip', size: 1, mtime: 1, sha256: 'ab', at: 1 }]
+    });
+    const a = backupKey('pA', '/sites/a');
+    const b = backupKey('pB', '/sites/b');
+    const c = backupKey('pC', '/sites/c');
+    const unusable = { ...record('/Volumes/C'), keep: 'seven' };
+    const whole = JSON.stringify({ projects: { [a]: record('/Volumes/A'), [c]: unusable } }, null, 2);
+    for (const notWhole of [whole.slice(0, -23), '', 'null', '[]', '{}', '{"projects": []}', '{"projects": null}']) {
+      writeFileSync(file, notWhole);
+      const store = new BackupStore(() => file);
+      await expect(store.get(b)).rejects.toThrow(BackupRecordsUnreadable);
+      // A project without backups changes nothing, and writes nothing, before or after the file is whole again.
+      await expect(store.update(b, (r) => (r ? { ...r, pending: true } : r))).rejects.toThrow(BackupRecordsUnreadable);
+      expect(readFileSync(file, 'utf8')).toBe(notWhole);
+      writeFileSync(file, whole);
+      expect(await store.update(b, (r) => (r ? { ...r, pending: true } : r))).toBeNull();
+      expect(readFileSync(file, 'utf8')).toBe(whole);
+      // Read again, so what was cut short is never what is kept.
+      expect(await store.get(a)).toEqual(record('/Volumes/A'));
+    }
+    // Another project's change keeps every record, the one that can't be used as it was.
+    const store = new BackupStore(() => file);
+    await store.update(b, () => record('/Volumes/B'), { asked: true });
+    const written = JSON.parse(readFileSync(file, 'utf8')) as { projects: Record<string, unknown> };
+    expect(written.projects).toEqual({ [a]: record('/Volumes/A'), [b]: record('/Volumes/B'), [c]: unusable });
+    expect(await store.get(c)).toBeNull();
+    // Never moved over, and forgotten only with its folder.
+    expect(await store.move(a, c)).toBe(false);
+    await store.forgetFolder('/sites/c');
+    expect(Object.keys((JSON.parse(readFileSync(file, 'utf8')) as { projects: object }).projects).sort()).toEqual([a, b].sort());
+    // Replaced by a record of the project's own once one is made.
+    writeFileSync(file, whole);
+    const again = new BackupStore(() => file);
+    await again.update(c, () => record('/Volumes/C'), { asked: true });
+    expect(await new BackupStore(() => file).get(c)).toEqual(record('/Volumes/C'));
   });
 
   it('forget every project kept for a folder made anew, and only those (#6439)', async () => {
