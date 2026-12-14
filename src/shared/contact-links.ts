@@ -44,9 +44,14 @@ export function dialString(target: string): string {
   return m && !/\d/.test(target.slice(m[0].length)) ? '' : dial(withoutTrunk(target));
 }
 
-/** Whether text lists two numbers around a spaced slash ("021 555 0142 / 082 555 0199"); "030/1234567" is one. */
+/**
+ * Whether text lists two numbers around a slash ("021 555 0142 / 082 555 0199", "0215550142/0825550199"). A slash
+ * inside one number ("030/1234567", "+49 (0) 6221 / 1234567") leaves a short area code before it: once a country
+ * code and bracketed trunk zero are set aside, each side of two numbers still has the digits of a whole number.
+ */
 export function listsTwoNumbers(text: string): boolean {
-  return text.split(/\s\/\s/).filter((p) => digitCount(p) >= MIN_DIGITS).length > 1;
+  const whole = (part: string) => digitCount(part.replace(/^\s*\+\s*\d{1,3}/, '').replace(/\(\s*0\s*\)/g, '')) >= MIN_DIGITS;
+  return text.split('/').filter(whole).length > 1;
 }
 
 /** A number in visible text, or as a link's target dials it (`asDialled`: exactly as the generator writes it). */

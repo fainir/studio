@@ -992,6 +992,9 @@ describe('the site’s email address and number', () => {
     const two = checkTelephone('021 555 0142 / 082 555 0199');
     expect(two.ok).toBe(false);
     expect(checkTelephone('+49 30/1234567')).toEqual({ ok: true, value: '+49 30/1234567' });
+    expect(checkTelephone('021 555 0142/082 555 0199').ok).toBe(false);
+    expect(checkTelephone('021 555 0142 /082 555 0199').ok).toBe(false);
+    expect(checkTelephone('+49 (0) 6221 / 1234567').ok).toBe(true);
     expect(checkTelephone('+49 30 / 1234567')).toEqual({ ok: true, value: '+49 30 / 1234567' });
   });
 });
