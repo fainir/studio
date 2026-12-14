@@ -976,7 +976,8 @@ function parseHtml(
       const at = indexOfOpen(['button']);
       if (at > 0) popTo(at);
     }
-    const title = tag === 'button' && !markup && isPanelTitle(attrs, indexOfOpen(HEADINGS) > 0);
+    // A published page's closed panels are hidden, so left out: its titles alone would ask what nothing answers.
+    const title = tag === 'button' && !markup && !published && isPanelTitle(attrs, indexOfOpen(HEADINGS) > 0, indexOfOpen(['form']) > 0);
     if ((DROP.has(tag) || (markup && MARKUP_DROP.has(tag))) && !markup?.keep.has(tag) && !title) {
       if (markup) markup.dropped.set(tag, (markup.dropped.get(tag) ?? 0) + 1);
       if (players && (tag === 'audio' || tag === 'video')) {
@@ -1055,10 +1056,14 @@ const PANEL_TITLE = new Set(['kt-blocks-accordion-header', 'wp-block-accordion-h
 
 /**
  * Whether a button is the title of a panel it opens and closes (#6218): an accordion's by its class, or, written by
- * hand, one in a heading that says whether it is open. Its words label the text after it, so they are the post's own.
+ * hand, one in a heading that says whether it is open, outside a form. Its words label the text after it, so they are
+ * the post's own. One that submits or resets a form never is.
  */
-const isPanelTitle = (attrs: Record<string, string>, inHeading: boolean) =>
-  (attrs.class ?? '').split(/\s+/).some((c) => PANEL_TITLE.has(c)) || (inHeading && Object.hasOwn(attrs, 'aria-expanded'));
+function isPanelTitle(attrs: Record<string, string>, inHeading: boolean, inForm: boolean): boolean {
+  if (/^(submit|reset)$/i.test(attrs.type ?? '')) return false;
+  if ((attrs.class ?? '').split(/\s+/).some((c) => PANEL_TITLE.has(c))) return true;
+  return inHeading && !inForm && Object.hasOwn(attrs, 'aria-expanded');
+}
 
 /** `nodes` without what is hidden from screen readers, as a panel title's open and close mark is. */
 const spoken = (nodes: HNode[]): HNode[] =>
@@ -1734,7 +1739,9 @@ function convert(
       places.notes = null;
     } else if (tag === 'button') {
       // Only a panel's title is still a button here (see isPanelTitle): a heading above the panel's text, which shows.
-      const words = convertKids(spoken(node.children));
+      // Unless those are all its words: a title read out by its own label is still shown.
+      const said = spoken(node.children);
+      const words = convertKids(/[\p{L}\p{N}]/u.test(said.map(textOf).join('')) ? said : node.children);
       if (!words.some((w) => textOfDom(w).trim())) continue;
       report.panels++;
       if (within.heading) out.push(...words);

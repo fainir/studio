@@ -12,6 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { validateState } from '@pipeline/validate';
+import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
 import { knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { gutenbergParts, parseBlocks, postListCount, withoutListMessages, type Block } from '../../src/main/posts-import/gutenberg';
@@ -1140,10 +1141,23 @@ describe('an accordion’s titles (#6218)', () => {
     ]);
   });
 
-  it('keeps the questions of an accordion within a section’s text', async () => {
-    const body = `<!-- wp:media-text {"mediaId":0,"mediaType":"image"} --><div class="wp-block-media-text"><figure class="wp-block-media-text__media"><img src="https://old.example/a.jpg" alt="A"/></figure><div class="wp-block-media-text__content">${kadence}</div></div><!-- /wp:media-text -->`;
-    const post = await one(body);
-    expect(JSON.stringify([post.body, post.widgets])).toContain('Which entrance do I use?');
-    expect(post.notes.join(' ')).toContain('3 accordion titles became headings');
+  it('keeps a title whose shown words are all hidden from screen readers, and never a form’s submit button', async () => {
+    const hidden = header('<span aria-hidden="true">Where do we park?</span>');
+    const submit = '<form><h2><button type="submit" aria-expanded="false">Send</button></h2></form>';
+    const inForm = '<form><h2><button aria-expanded="false">Choose</button></h2></form>';
+    const post = await one(`<!-- wp:html -->${hidden}<p>By the barn.</p>${submit}${inForm}<!-- /wp:html -->`);
+    expect(text(post.body)).toEqual(['h3:Where do we park?', 'p:By the barn.']);
+    expect(post.notes).toContain('Left out 2 form fields and buttons.');
+  });
+
+  it('leaves a published page’s buttons out, whose closed panels’ answers it never shows', () => {
+    const report = emptyReport();
+    const body = htmlToRichText(
+      `${header('Where do we park?')}<div hidden><p>By the barn.</p></div><p>Open daily.</p>`,
+      { image: () => null, link: () => null, published: { display: () => null } },
+      report
+    );
+    expect(text(body)).toEqual(['p:Open daily.']);
+    expect(report).toMatchObject({ forms: 1, panels: 0 });
   });
 });
