@@ -373,8 +373,15 @@ function asksNotToBeListed(html: string): boolean {
   return false;
 }
 
+/** The language the page's own `<html>` tag declares, as written; empty when it declares none. */
+function declaredLanguage(html: string): string {
+  for (const t of tagsOf(html)) if (!t.close && t.name === 'html') return (attributes(t.text).lang ?? '').trim().slice(0, 40);
+  return '';
+}
+
 /**
- * What a page holds for its import: its title, description, the HTML of its text, where it sends visitors on, and
+ * What a page holds for its import: its title, description, the language it declares (#5980: `<html lang>` as written,
+ * empty when it declares none), the HTML of its text, where it sends visitors on, and
  * whether it asks search engines not to list it (#5969: a robots meta saying `noindex` or `none`, wherever in the page,
  * as search engines take one; one naming a single crawler, as `googlebot`, is not for them all). With
  * `shown` (a published page's, #5395), its text is its `<main>` only when it has the one, `shown` takes it for one a
@@ -385,7 +392,7 @@ export function pageParts(
   html: string,
   shown?: (attrs: Record<string, string>) => boolean,
   added?: (attrs: Record<string, string>) => boolean
-): { title: string; description: string; body: string; refresh: string | null; noindex: boolean } {
+): { title: string; description: string; language: string; body: string; refresh: string | null; noindex: boolean } {
   // Never a title, a text or a link from what isn't shown as the page's.
   const text = ownMarkup(html);
   const head = inside(text, 'head') ?? '';
@@ -402,6 +409,7 @@ export function pageParts(
     }
   }
   const noindex = asksNotToBeListed(text);
+  const language = declaredLanguage(text);
   // Its own text: its <main> when it marks one; else its <body> (or all of it, less its <head>), less its navigation,
   // which the site's menus are made of instead.
   let main = inside(text, 'main');
@@ -438,13 +446,14 @@ export function pageParts(
       return {
         title,
         description: description.slice(0, 1000),
+        language,
         body: inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'),
         refresh,
         noindex
       };
   }
   const body = main ?? withoutElements(inside(text, 'body', true) ?? withoutElements(text, 'head', 'keep'), 'nav', 'keep');
-  return { title, description: description.slice(0, 1000), body, refresh, noindex };
+  return { title, description: description.slice(0, 1000), language, body, refresh, noindex };
 }
 
 /**
@@ -959,6 +968,7 @@ export async function readStaticSite(
       ...(unread ? { unread: true } : {}),
       from: f.rel,
       title: title.slice(0, 400),
+      ...(parts.language ? { language: parts.language } : {}),
       named: { browser: parts.title.slice(0, 400), headings: unread ? [] : headings },
       slug,
       draft: unread,

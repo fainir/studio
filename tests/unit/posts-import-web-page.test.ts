@@ -20,6 +20,8 @@ import {
   shownAddress
 } from '../../src/main/posts-import/web-page';
 import { srcsetCandidates } from '@shared/html-reader';
+import { createStarterState } from '@catalogue/starters';
+import { planOperations, planPostImport } from '../../src/main/posts-import/plan';
 
 /** Every link in a page's text, as its words and where it goes. */
 function linksIn(body: RichText): Array<{ text: string; link: unknown }> {
@@ -179,6 +181,21 @@ describe('reading a published web page (#5395)', () => {
       {}
     );
     expect(linksIn(own.pages![0].body)).toEqual([{ text: 'Menu', link: { type: 'url', target: 'https://riverside.example/visit/menu' } }]);
+  });
+
+  it('keeps the language the page declares on the draft, when it isn’t the site’s (#5980)', async () => {
+    const source = await readWebPage(
+      '<html lang="es"><body><main><p>Talleres de cerámica.</p></main></body></html>',
+      'https://x.example/es',
+      {}
+    );
+    const state = createStarterState('blank', 'Pottery', false);
+    const plan = planPostImport(state, source, '2026-12-14');
+    expect(planOperations(plan, new Map(), [])).toContainEqual(
+      expect.objectContaining({ type: 'page.create', draft: true, language: 'es' })
+    );
+    const british = await readWebPage('<html lang="en-GB"><body><p>Pottery.</p></body></html>', 'https://x.example/en', {});
+    expect(planPostImport(state, british, '2026-12-14').pages[0].language).toBe('en-GB');
   });
 
   it('refuses a page a script draws, with nothing in its HTML to import', async () => {

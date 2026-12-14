@@ -23,7 +23,7 @@ import type { LinkValue, ListProp, ProjectState, RichText } from '@shared/types'
 import { catalogueComponent } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { generateProject } from '@generator/index';
+import { generateProject, routeLanguages } from '@generator/index';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { redirectRecords } from '@shared/redirects';
 import { pageSharing } from '@shared/sharing';
@@ -1527,5 +1527,93 @@ describe('a page’s heading and its browser title (#5977)', () => {
     expect(outline(state, at(state, '/visit/').id)).toEqual(['Real', 'Prices', 'Rates']);
     const text = JSON.stringify(at(state, '/visit/').nodes);
     for (const kept of ['Rates', 'Cells', 'Listed']) expect(text).toContain(kept);
+  });
+});
+
+describe('the language a page declares (#5980)', () => {
+  const idOf = (root: string, rel: string) => importedPageId(`folder:${importedFolderId(realpathSync(root))}`, rel);
+  const page = (html: string, heading: string, more = '') =>
+    `<!DOCTYPE html>${html}<head><title>${heading}</title>${more}</head><body><h1>${heading}</h1><p>${heading}.</p></body></html>`;
+  const alternates = '<link rel="alternate" hreflang="en-GB" href="/"><link rel="alternate" hreflang="es" href="/es/">';
+  /** A pottery school's site: its home page in British English, its class information in Spanish too. */
+  function school(home = '<html lang="en-GB">'): string {
+    const root = mkdtempSync(join(scratch, 'school-'));
+    write(root, 'index.html', page(home, 'Pottery classes', alternates).replace('</body>', '<a href="es/">Español</a></body>'));
+    write(root, 'es/index.html', page('<html lang="es">', 'Talleres de cerámica', alternates));
+    write(root, 'capitals.html', page('<html lang="EN">', 'Capitals'));
+    write(root, 'none.html', page('<html>', 'No language'));
+    write(root, 'empty.html', page('<html lang="  ">', 'Empty'));
+    write(root, 'bad.html', page('<!-- <html lang="fr"> --><html lang="en_US">', 'Underscored'));
+    write(root, 'commented.html', page('<!-- <html lang="fr"> --><HTML class=a lang=ar>', 'Unquoted'));
+    return root;
+  }
+  const planned = async (root: string, state: ProjectState, frontPage?: 'home' | 'replace') =>
+    selectPlan(planPostImport(state, await readStaticSite(root, {}), '2026-12-14', { frontPage }), 'skip');
+
+  it('keeps a language that isn’t the site’s on its page, inherits otherwise, and links no translations', async () => {
+    const root = school();
+    const state = createStarterState('blank', 'Pottery', false);
+    const plan = await planned(root, state, 'home');
+    const after = commit(state, plan);
+    const home = after.pages[after.site.homePageId];
+    expect(home.language).toBe('en-GB');
+    expect(after.pages[idOf(root, 'es/index.html')]).toMatchObject({ route: '/es/', language: 'es' });
+    expect(after.pages[idOf(root, 'commented.html')].language).toBe('ar');
+    for (const rel of ['capitals.html', 'none.html', 'empty.html', 'bad.html'])
+      expect(after.pages[idOf(root, rel)].language, rel).toBeUndefined();
+    expect(after.site.language).toBe(state.site.language);
+    expect(Object.values(after.pages).filter((p) => p.translationGroup)).toEqual([]);
+    // The one it couldn't keep is said, and only that one.
+    const said = (from: string) => plan.pages.find((p) => p.from === from)!.notes.filter((n) => /language/i.test(n));
+    expect(said('bad.html')).toEqual([expect.stringContaining('“en_US”')]);
+    expect(said('es/index.html')).toEqual([]);
+    expect(said('none.html')).toEqual([]);
+    // In a British English site, the British page is in the site's language.
+    const british = applyOperations(createStarterState('blank', 'Pottery', false), [{ type: 'site.update', language: 'en-gb' }]).state;
+    expect((await planned(root, british)).pages.find((p) => p.from === 'index.html')!.language).toBeUndefined();
+    // And the website declares it.
+    expect(
+      routeLanguages(after)
+        .map(([, language]) => language)
+        .sort()
+    ).toEqual(['ar', 'en-GB', 'es']);
+  });
+
+  it('leaves the language Home has while it keeps its sections or translations, and says so', async () => {
+    const root = school('<html lang="es">');
+    const kept = createStarterState('business', 'Pottery', false);
+    const added = await planned(root, kept, 'home');
+    expect(commit(kept, added).pages[kept.site.homePageId].language).toBeUndefined();
+    expect(added.pages.find((p) => p.from === 'index.html')!.notes).toContainEqual(expect.stringContaining('Page settings'));
+    // Home linked to a Spanish version already: taking its language would make two of the set Spanish.
+    const blank = createStarterState('blank', 'Pottery', false);
+    const linked = applyOperations(blank, [
+      { type: 'page.create', pageId: 'pg_es', title: 'Inicio', route: '/inicio/', language: 'es' },
+      { type: 'page.update', pageId: 'pg_es', linkTranslationTo: blank.site.homePageId }
+    ]).state;
+    const after = commit(linked, await planned(root, linked, 'home'));
+    expect(after.pages[linked.site.homePageId].language).toBeUndefined();
+    expect(after.pages.pg_es.language).toBe('es');
+    // As is a language Home was given.
+    const catalan = applyOperations(blank, [{ type: 'page.update', pageId: blank.site.homePageId, language: 'ca' }]).state;
+    expect(commit(catalan, await planned(root, catalan, 'home')).pages[blank.site.homePageId].language).toBe('ca');
+  });
+
+  it('takes the language when Home’s sections are replaced, and leaves an author’s choice when importing again', async () => {
+    const root = school('<html lang="es">');
+    const state = createStarterState('business', 'Pottery', false);
+    const after = commit(state, await planned(root, state, 'replace'));
+    expect(after.pages[state.site.homePageId].language).toBe('es');
+    // The author takes the Spanish page to the site's language and makes another Catalan: updating leaves both.
+    const changed = applyOperations(after, [
+      { type: 'page.update', pageId: state.site.homePageId, language: 'gl' },
+      { type: 'page.update', pageId: idOf(root, 'es/index.html'), language: '' },
+      { type: 'page.update', pageId: idOf(root, 'commented.html'), language: 'ca' }
+    ]).state;
+    const again = selectPlan(planPostImport(changed, await readStaticSite(root, {}), '2026-12-14'), 'update');
+    const updated = commit(changed, again);
+    expect(updated.pages[state.site.homePageId].language).toBe('gl');
+    expect(updated.pages[idOf(root, 'es/index.html')].language).toBeUndefined();
+    expect(updated.pages[idOf(root, 'commented.html')].language).toBe('ca');
   });
 });

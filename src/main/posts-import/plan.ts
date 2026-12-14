@@ -136,7 +136,7 @@ import { isDroppedAddress } from '@shared/published';
 import { isUntouchedStarterPage } from '@catalogue/starters';
 import { pageLinkUses } from '@engine/page-links';
 import { hasLocks } from '@engine/locks';
-import { siteLanguageProblem } from '@shared/languages';
+import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import { clipAtWord } from '@shared/clip-text';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
@@ -156,6 +156,8 @@ const MAX_ASSIGNED = 50;
 const PRESET_ROUTE = '/blog/';
 /** The longest title a new page takes. */
 const PAGE_TITLE_MAX = 80;
+/** The longest language code a page takes (`page.create`). */
+const PAGE_LANGUAGE_CHARS = 20;
 /** The most text sections an imported page's text fills, each within what one holds: a long read, as a post has room for. */
 const MAX_PAGE_SECTIONS = 8;
 /** The node an imported page's `i`th text section is, so updating the page finds the sections the import made (#2276). */
@@ -268,6 +270,8 @@ export interface PlannedPage {
   pageId: string;
   title: string;
   route: string;
+  /** The language it is written in, when its source declares one that isn't the one it would be in here (#5980). */
+  language?: string;
   /** The address it had on the old site. */
   oldPath?: string;
   /** That old address, which its route is not, kept working for it. */
@@ -772,6 +776,34 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): { 
     out.length = MAX_ENTRY_AUTHORS;
   }
   return { credits: out, altered: again > 0 || merged > 0 || over };
+}
+
+/**
+ * The language a new page takes from the web page it was, which declares `declared` (#5980): its own when that is not the
+ * one it would be in here, and none when it would be anyway. A region counts (`en-GB` in an `en` site is kept), so the
+ * website declares what its source did. A page already here that it goes into (`into`) keeps its language while it has
+ * one of its own, translations, or sections that stay (`keeps`), and `notes` says so, as they do of a declaration a page
+ * can't take.
+ */
+function plannedLanguage(
+  state: ProjectState,
+  declared: string | undefined,
+  into: PageDoc | undefined,
+  keeps: boolean,
+  notes: string[]
+): string | undefined {
+  if (!declared) return undefined;
+  if (!isLanguageCode(declared) || declared.length > PAGE_LANGUAGE_CHARS) {
+    notes.push(`It gives its language as “${declared}”, which a page here can’t take, so that isn’t kept.`);
+    return undefined;
+  }
+  const now = into ? pageLanguage(state.site, into) : siteLanguage(state.site);
+  if (sameLanguage(declared, now)) return undefined;
+  if (into && (keeps || into.language || into.translationGroup)) {
+    notes.push(`It gives its language as “${declared}”, but the page it goes into stays in “${now}”. Check Language in Page settings.`);
+    return undefined;
+  }
+  return declared;
 }
 
 /** A post's or page's search settings within the project's limits, each one shortened said in `notes`. */
@@ -2163,6 +2195,8 @@ export function planPostImport(
     // WordPress's static front page, kept at the website's own address: Home answers there, as it did on the old site.
     const frontPage = at === '/' && !!p.frontPage;
     const starter = replacing.get(p.key);
+    const into = p === intoHome ? homePage : starter;
+    const language = plannedLanguage(state, p.language, into, p === intoHome && homeKept > 0, notes);
     if (starter)
       notes.push(
         `It takes the place of the starter’s page “${clipAtWord(starter.title, 200).text}” at ${starter.route}, whose sections it replaces. Every link to that page leads here.`
@@ -2236,6 +2270,7 @@ export function planPostImport(
       pageId,
       title: title.text,
       route: pr,
+      ...(language ? { language } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress, ...(lostReason ? { lostReason } : {}) } : {}),
@@ -4804,6 +4839,7 @@ export function planOperations(
         route: p.route,
         ...(p.heroFirst || p.intro ? {} : { layoutId: 'intro' }),
         ...(p.draft ? { draft: true } : {}),
+        ...(p.language ? { language: p.language } : {}),
         ...(p.liveAddress ? { liveAddress: true } : {})
       } as EditOperation);
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
@@ -4817,6 +4853,7 @@ export function planOperations(
         pageId: p.pageId,
         title: p.title,
         importedFrom: p.intoHome.importedFrom,
+        ...(p.language ? { language: p.language } : {}),
         ...(p.intoHome.removes ? { description: '', seoTitle: '', noindex: false, canonical: '', socialImage: null } : {}),
         ...seo
       } as EditOperation);
@@ -4837,6 +4874,7 @@ export function planOperations(
         pageId: p.pageId,
         title: p.title,
         importedFrom: p.replaces.importedFrom,
+        ...(p.language ? { language: p.language } : {}),
         description: '',
         ...seo,
         ...(p.liveAddress ? { liveAddress: true } : {})
