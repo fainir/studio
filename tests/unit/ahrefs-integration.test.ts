@@ -61,6 +61,8 @@ describe('Ahrefs Web Analytics', () => {
       [{ dataKey: `${OTHER}\n${TAG}` }, /An Ahrefs data key is/],
       [{ dataKey: `${OTHER}\n${TAG.replace(/ data-key="[^"]*"/, '')}` }, /An Ahrefs data key is/],
       [{ dataKey: TAG.replace('data-key', `data-note='data-key="AnotherServicesKey0000"' data-key`) }, /An Ahrefs data key is/],
+      [{ dataKey: `<link rel="preload" as="script" href="https://analytics.ahrefs.com/analytics.js">\n${OTHER}` }, /An Ahrefs data key is/],
+      [{ dataKey: OTHER.replace(' data-key', ' data-note="https://analytics.ahrefs.com/analytics.js" data-key') }, /An Ahrefs data key is/],
       [{ dataKey: OTHER.replace('a.js', 'a.js?from=https://analytics.ahrefs.com/analytics.js') }, /An Ahrefs data key is/],
       [{ dataKey: TAG.replace(/ data-key="[^"]*"/, '') }, /An Ahrefs data key is/]
     ] as const)

@@ -497,20 +497,27 @@ export const AHREFS_SCRIPT = 'https://analytics.ahrefs.com/analytics.js';
 const AHREFS_PASTE_MAX = 1000;
 /** An Ahrefs data key: opaque, 22 characters of base64 in the ones given today, so nothing in it needs escaping. */
 const AHREFS_KEY = /^[A-Za-z0-9+/_-]{16,64}={0,2}$/;
+/** What an author may paste for the data key, each the whole of the paste: its attribute, Ahrefs' tag, or the script that adds one. */
+const AHREFS_PASTES = [
+  /^data-key\s*=\s*["']?([^\s"'<>]+)["']?$/i,
+  /^<script(?=[^>]*\ssrc\s*=\s*["']?\s*(?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js)[^>]*\sdata-key\s*=\s*["']?([^\s"'>]+)[^>]*>\s*(?:<\/script\s*>)?$/i,
+  /^(?:<script\b[^>]*>)?(?=[^<]*["'](?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js["'])[^<]*["']data-key["']\s*,\s*["']([^"']+)["'][^<]*(?:<\/script\s*>)?$/i
+];
 /**
- * What is typed for Ahrefs' data key, as kept: the key alone, also out of its data-key attribute or Ahrefs' snippet
- * pasted whole (its <script> tag, or the script that adds one for a tag manager), leaving out what is commented out.
- * Which key is meant is never guessed: more than one script or key, or another service's script, is kept as pasted, for
- * its check to refuse.
+ * What is typed for Ahrefs' data key, as kept: the key alone, also out of what AHREFS_PASTES takes, leaving out what is
+ * commented out around it. Anything pasted with more than that (another script, a second key) is kept as pasted, for its
+ * check to refuse: which key is meant is never guessed.
  */
 function ahrefsKeyText(v: unknown): string {
   const t = trimmed(v);
   if (t.length > AHREFS_PASTE_MAX) return t;
   const text = t.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim();
-  const keys = [...text.matchAll(/(?<![\w-])data-key(?:\s*=\s*|["']\s*,\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)];
-  const snippet = /(?:src\s*=\s*|["'])\s*(?:https?:)?\/\/analytics\.ahrefs\.com\/analytics\.js/i.test(text);
-  if (keys.length !== 1 || (text.match(/<script\b/gi) ?? []).length > 1 || !(snippet || keys[0].index === 0)) return t;
-  return (keys[0][1] ?? keys[0][2] ?? keys[0][3]).trim() || t;
+  if ((text.match(/(?<![\w-])data-key\b/gi) ?? []).length !== 1) return t;
+  for (const paste of AHREFS_PASTES) {
+    const key = paste.exec(text)?.[1];
+    if (key) return key;
+  }
+  return t;
 }
 /**
  * Ahrefs' script reports every form submitted on the page itself, unless the submit is already cancelled as its own
