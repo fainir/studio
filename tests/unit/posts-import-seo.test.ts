@@ -421,9 +421,19 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
         post(3, 'Sold', meta('rank_math_robots', 'a:2:{i:0;s:8:"nofollow";i:1;s:7:"noindex";}')),
         post(4, 'Let agreed', meta('rank_math_robots', 'a:3:{i:0;s:8:"nofollow";i:1;s:7:"noindex";i:2;s:9:"nosnippet";}')),
         post(5, 'SEOPress', meta('_seopress_robots_follow', 'yes'), meta('_seopress_robots_archive', 'yes')),
-        post(6, 'Advanced', meta('_yoast_wpseo_meta-robots-adv', ' nosnippet, noimageindex,noarchive '), meta('rank_math_robots', 'a:1:{i:0;s:9:"noarchive";}')),
+        post(
+          6,
+          'Advanced',
+          meta('_yoast_wpseo_meta-robots-adv', ' nosnippet, noimageindex,noarchive '),
+          meta('rank_math_robots', 'a:1:{i:0;s:9:"noarchive";}')
+        ),
         post(7, 'Follow only', meta('rank_math_robots', 'a:1:{i:0;s:6:"follow";}')),
-        post(8, 'Disagree', meta('_yoast_wpseo_meta-robots-nofollow', '1'), meta('rank_math_robots', 'a:2:{i:0;s:5:"index";i:1;s:6:"follow";}'))
+        post(
+          8,
+          'Disagree',
+          meta('_yoast_wpseo_meta-robots-nofollow', '1'),
+          meta('rank_math_robots', 'a:2:{i:0;s:5:"index";i:1;s:6:"follow";}')
+        )
       ]),
       {},
       undefined,
