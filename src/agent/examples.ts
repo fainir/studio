@@ -31,21 +31,22 @@ export function checkExample(state: ProjectState, ex: PageExample, focused = fal
 // Locale-independent, so retrieval is the same on every machine; ICU still splits unspaced scripts ("请添加公司简介").
 const segmenter = new Intl.Segmenter('en', { granularity: 'word' });
 /** What ends a clause: sentence terminators in any script ("।", "。"), clause punctuation, and a blank line. */
-const CLAUSE = /[\p{Sentence_Terminal},;:()\u3001\uFF0C\uFF1A\uFF1B]|\n\s*\n/u;
+const CLAUSE = /[\p{Sentence_Terminal},;:()\u2029\u3001\uFF0C\uFF1A\uFF1B]|\n\s*\n/u;
 const BOUNDARY = '|';
 
 /**
  * A request's or keyword's words, in order: compatibility-normalised and case-folded ("STRASSE" is "straße"), split
- * into any language's words, with a boundary between clauses so a phrase never spans two ("Floor. Plan the rooms").
+ * into any language's words (and at apostrophes and underscores, which ICU keeps inside one: "d’étude"), with a
+ * boundary between clauses so a phrase never spans two ("Floor. Plan the rooms").
  */
 function wordSeq(text: string): string[] {
   const out: string[] = [];
   let gap = '';
-  for (const s of segmenter.segment(text.normalize('NFKC').toUpperCase().toLowerCase())) {
+  for (const s of segmenter.segment(text.normalize('NFKC').toLowerCase().toUpperCase().toLowerCase())) {
     if (!s.isWordLike) gap += s.segment;
     else {
       if (out.length && CLAUSE.test(gap)) out.push(BOUNDARY);
-      out.push(s.segment);
+      out.push(...(s.segment.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []));
       gap = '';
     }
   }
@@ -54,28 +55,37 @@ function wordSeq(text: string): string[] {
 
 /**
  * A word with a plain plural's ending folded ("plans", "floorplans", "studies" as "study"), so either form of a keyword
- * matches either form in a request. Short words and "-ss" endings keep theirs ("news", "business"), and both sides
- * fold the same way, so what it joins is a word and its plural.
+ * matches either form in a request ("labs", "maps"). Three-letter words and endings that are rarely plurals keep
+ * theirs ("news", "business", "focus", "axis"), and both sides fold the same way, so what it joins is a word and its
+ * plural.
  */
 const fold = (w: string) =>
-  w.length <= 4 || !w.endsWith('s') || w.endsWith('ss') ? w : w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.slice(0, -1);
+  w.length <= 3 || !w.endsWith('s') || /(?:ss|us|is|ws)$/.test(w) ? w : w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.slice(0, -1);
 
 const keywordWords = new Map<string, string[]>();
 function keywordSeq(keyword: string): string[] {
   let seq = keywordWords.get(keyword);
-  if (!seq) keywordWords.set(keyword, (seq = wordSeq(keyword).filter((w) => w !== BOUNDARY)));
+  if (seq) return seq;
+  // Bounded, for a process that loads many theme revisions.
+  if (keywordWords.size > 10_000) keywordWords.clear();
+  keywordWords.set(keyword, (seq = wordSeq(keyword).filter((w) => w !== BOUNDARY)));
   return seq;
 }
 
-type RequestWords = { exact: string[]; folded: string[] };
+type Words = { seq: string[]; has: Set<string> };
+type RequestWords = { exact: Words; folded: Words };
 const requestWords = (request: string): RequestWords => {
   const exact = wordSeq(request);
-  return { exact, folded: exact.map(fold) };
+  const folded = exact.map(fold);
+  return { exact: { seq: exact, has: new Set(exact) }, folded: { seq: folded, has: new Set(folded) } };
 };
 
-/** A keyword's words are in the request: adjacent and in order within a clause, or, for a phrase, joined into one word. */
-const uses = (seq: string[], want: string[]) =>
-  want.length === 1 ? seq.includes(want[0]) : hasPhrase(seq, want) || seq.includes(want.join(''));
+/**
+ * A keyword's words are in the request: adjacent and in order within a clause, or, for a phrase, joined into one word.
+ * The sets keep a long pasted request from being scanned for every keyword.
+ */
+const uses = ({ seq, has }: Words, want: string[]) =>
+  has.has(want.join('')) || (want.length > 1 && want.every((w) => has.has(w)) && hasPhrase(seq, want));
 
 /**
  * How well a request matches an example's keywords: each distinct keyword it uses counts its number of words (`score`),

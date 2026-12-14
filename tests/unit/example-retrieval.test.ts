@@ -29,6 +29,11 @@ describe('keywordScore', () => {
     for (const ask of ['floor plans', 'compare floor plans', 'compare floorplans', 'a floorplan', 'Floor-plans please'])
       expect(keywordScore(['floor plan'], ask), ask).toBe(2);
     expect(keywordScore(['latest news'], 'latest new products')).toBe(0);
+    expect(keywordScore(['research lab'], 'our research labs')).toBe(2);
+    expect(keywordScore(['site maps'], 'a sitemap')).toBe(2);
+    expect(keywordScore(['site map', 'site maps'], 'site map and site maps')).toBe(2);
+    expect(keywordScore(['case study'], 'four case studies')).toBe(2);
+    expect(keywordScore(['axi'], 'the axis')).toBe(0);
     // A one-word keyword never matches two request words joined: the author lists the split form when it means it.
     expect(keywordScore(['floorplan'], 'compare floor plans')).toBe(0);
     expect(keywordScore(['online'], 'Move the link on line 2')).toBe(0);
@@ -49,6 +54,12 @@ describe('keywordScore', () => {
     expect(keywordScore(['café'], 'notre cafe')).toBe(0);
     expect(keywordScore(['grundriss'], 'Zeige den Grundriss')).toBe(1);
     expect(keywordScore(['straße'], 'ZUR STRASSE')).toBe(1);
+    expect(keywordScore(['straße'], 'ZUR STRAẞE')).toBe(1);
+    expect(keywordScore(['ｆｌｏｏｒ ｐｌａｎ'], 'floor plan')).toBe(2);
+    // Words inside apostrophes and underscores are words too.
+    expect(keywordScore(['étude de cas'], 'un exemple d’étude de cas')).toBe(3);
+    expect(keywordScore(['team'], 'Show our team’s profiles')).toBe(1);
+    expect(keywordScore(['case study'], 'a case_study block')).toBe(2);
     // Unspaced scripts are split into words too.
     expect(keywordScore(['公司简介'], '请添加公司简介')).toBeGreaterThan(0);
     expect(keywordScore(['公司简介'], '请添加公司')).toBe(0);
@@ -59,6 +70,9 @@ describe('keywordScore', () => {
     expect(keywordScore(['मंज़िल योजना'], 'मंज़िल। योजना')).toBe(0);
     expect(keywordScore(['floor plan'], 'A new floor\n\nplan the rooms')).toBe(0);
     expect(keywordScore(['floor plan'], 'A new floor\nplan')).toBe(2);
+    expect(keywordScore(['floor plan'], 'A new floor\u2029plan')).toBe(0);
+    expect(keywordScore(['floor plan'], 'The floor, plan it')).toBe(0);
+    expect(keywordScore(['floor plan'], 'floor and plan')).toBe(0);
   });
 
   it('counts each keyword once, whatever form the author listed', () => {
