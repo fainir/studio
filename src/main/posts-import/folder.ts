@@ -10,7 +10,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { AUTHOR_PROFILES_KEY, creditKey, readAuthorProfileNote } from '@shared/authors';
-import { basename, join, posix, resolve, sep } from 'node:path';
+import { basename, join, posix, relative, resolve } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { isCalendarDate, todayDate } from '@shared/dates';
 import { checkCanonicalUrl } from '@shared/seo';
@@ -74,12 +74,20 @@ const DATED_NAME = /^(\d{4}-\d{2}-\d{2})-(.+)$/;
 /** Why each post of a folder in Jekyll's `_drafts` stays a draft: Jekyll keeps them out of the site (#5707). */
 const JEKYLL_DRAFTS_REASON = 'it is in Jekyll’s _drafts folder';
 
+/** Whether a path has a `_drafts` folder in it, in any case, as a case-insensitive disk serves Jekyll's `_Drafts` (#5707). */
+const throughDrafts = (path: string): boolean => path.split(/[\\/]/).some((n) => n.toLowerCase() === '_drafts');
+
 /**
  * Whether the chosen folder is Jekyll's `_drafts`, or a folder inside it, as chosen or through the links it resolves to.
- * A site's own `_drafts` is never walked, so its posts arrive only by choosing it.
+ * A site's own `_drafts` is never walked, so its posts arrive only by choosing it. A site's folder (one with a
+ * generator's settings file) kept inside an unrelated `_drafts` is that site's, not drafts.
  */
-function inJekyllDrafts(root: string, realRoot: string): boolean {
-  return [resolve(root), realRoot].some((path) => path.split(sep).includes('_drafts'));
+async function inJekyllDrafts(root: string, realRoot: string): Promise<boolean> {
+  const paths = [resolve(root), realRoot];
+  if (paths.some((path) => throughDrafts(basename(path)))) return true;
+  if (!paths.some(throughDrafts)) return false;
+  const top = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+  return !top.some((e) => e.isFile() && SITE_CONFIG.test(e.name));
 }
 
 interface Found {
@@ -187,7 +195,8 @@ async function findPosts(
       // Never through a link that leads outside the chosen folder (`content` linked to another folder), and listed by
       // the real path checked, so a link swapped in for a folder on the way is not followed.
       const real = await fs.realpath(join(root, ...at)).catch(() => null);
-      if (!real || !isInsideRoot(realRoot, real)) continue;
+      // Nor through one into the site's `_drafts`, whose posts Jekyll keeps as drafts (#5707).
+      if (!real || !isInsideRoot(realRoot, real) || throughDrafts(relative(realRoot, real))) continue;
       try {
         const posts = await findPostsIn(root, at, skipped, { deep: true, bundles: bundledAt(at), skip: [], listed }, counting(here), real);
         if (posts.found.length) return posts;
@@ -593,7 +602,7 @@ export async function readMarkdownFolder(
 ): Promise<ParsedSource> {
   const realRoot = await fs.realpath(root);
   const label = basename(root);
-  const drafts = inJekyllDrafts(root, realRoot);
+  const drafts = await inJekyllDrafts(root, realRoot);
   const skipped: string[] = [];
   const folder = importedFolderId(realRoot);
   // The files of this folder the collection imported into has already (#3652), as the plan knows them again.

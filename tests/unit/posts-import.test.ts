@@ -4322,12 +4322,36 @@ describe('reading a static site folder (#1517)', () => {
     expect(inner.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([['Inner draft', true, reason]]);
     symlinkSync(join(dir, '_drafts'), join(dir, 'unfinished'));
     const linked = await readMarkdownFolder(join(dir, 'unfinished'), {});
-    expect(linked.posts.every((p) => p.draft && p.draftReason === reason)).toBe(true);
+    expect(linked.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual(drafts.posts.map((p) => [p.title, true, reason]));
+    // Spelled in another case, as a case-insensitive disk serves it to Jekyll.
+    const upper = mdFolder({ '_Drafts/opening.md': '---\ntitle: Upper\ndate: 2023-07-08\n---\nText' });
+    expect((await readMarkdownFolder(join(upper, '_Drafts'), {})).posts.map((p) => [p.draft, p.draftReason])).toEqual([[true, reason]]);
     // The site's own folder still reads its _posts as published, and leaves its drafts out.
     const site = await readMarkdownFolder(dir, {});
     expect(site.posts.map((p) => [p.from, p.date, p.draft, p.draftReason])).toEqual([
       ['_posts/2023-07-01-launch.md', '2023-07-01', false, undefined]
     ]);
+  });
+
+  it('keeps a site’s posts published when the site is kept in a folder named _drafts (#5707)', async () => {
+    const dir = mdFolder({
+      '_drafts/client/_config.yml': 'title: A blog',
+      '_drafts/client/_posts/2023-07-01-launch.md': '---\ntitle: Launch\n---\nText'
+    });
+    const source = await readMarkdownFolder(join(dir, '_drafts', 'client'), {});
+    expect(source.posts.map((p) => [p.title, p.draft])).toEqual([['Launch', false]]);
+  });
+
+  it('never reads a site’s _drafts as its posts through a posts folder linked to it (#5707)', async () => {
+    const dir = mdFolder({
+      '_config.yml': 'title: A blog',
+      'about.md': '---\ntitle: About\n---\nAbout page',
+      '_drafts/opening.md': '---\ntitle: Draft dispatch\ndate: 2023-07-08\n---\nText'
+    });
+    mkdirSync(join(dir, 'content'));
+    symlinkSync(join(dir, '_drafts'), join(dir, 'content', 'posts'));
+    const source = await readMarkdownFolder(dir, {});
+    expect(source.posts.map((p) => p.title)).not.toContain('Draft dispatch');
   });
 });
 
