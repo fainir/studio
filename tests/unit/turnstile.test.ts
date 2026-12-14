@@ -204,6 +204,11 @@ describe('the notes of an export and a publish', () => {
     expect(notes).toEqual([
       {
         message: expect.stringContaining('site key is not one'),
+        // Its words in parts too, for the Publish dialog to say once for every form they are true of (#5946).
+        place: expect.any(String),
+        subject: expect.any(String),
+        cause: 'Its Cloudflare Turnstile site key isn’t a valid key.',
+        remedy: expect.any(String),
         destination: { kind: 'form', owner, nodeId: node.id, setting: 'turnstile' }
       }
     ]);

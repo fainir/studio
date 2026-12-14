@@ -89,13 +89,14 @@ await openPage(homeTitle, '/');
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
 await openPublishChecks(modal);
-// One line in the dialog's "Visitors can’t reach you yet" box (#1288), with its one action.
+// Under its own heading in the dialog's list of what visitors would meet (#1288, #5946): what is wrong said once, then
+// the form and where it is, with its one action.
 const box = modal.getByTestId('export-visitor-review');
-const review = box.getByTestId('export-form-note').filter({ hasText: 'Lookbook: the contact form is not connected' });
+const review = box.getByTestId('export-form-group').filter({ hasText: 'Contact form on Lookbook' });
 await review.waitFor();
-assert.match(await box.innerText(), /^Visitors can’t reach you yet/);
+assert.match(await box.innerText(), /^A form visitors can’t send/);
 assert.doesNotMatch(await box.innerText(), /won’t stop the export|You can still export/);
-assert.match(await review.innerText(), /Lookbook: the contact form is not connected to a form service, so visitors cannot send it\./);
+assert.match(await box.innerText(), /Not connected to a form service\. Add the address your form service gives this form/);
 assert.equal(await review.getByRole('button').count(), 1, 'one action for the form');
 const siteCard = modal.getByRole('button', { name: /Website files, ready to upload/ });
 assert.equal(await siteCard.getAttribute('aria-disabled'), null, 'the website export is still available');
@@ -179,7 +180,7 @@ assert.equal(
 // the earlier export's note still says the form can't send, and still leads to it.
 const ruled = await apply([{ type: 'health.setRule', code: 'FORM_UNCONNECTED', level: 'off' }], 'Turn off a check');
 assert.ok(ruled.ok, JSON.stringify(ruled));
-await eventually(async () => assert.equal(await modal.getByTestId('export-form-note').count(), 0, 'a check turned off is not reviewed'));
+await eventually(async () => assert.equal(await modal.getByTestId('export-form-group').count(), 0, 'a check turned off is not reviewed'));
 assert.doesNotMatch(await reopened.innerText(), /Connected since this export/);
 assert.equal(
   await reopened.locator('.export-note-line', { hasText: 'contact form' }).getByRole('button', { name: 'Go to form' }).count(),
@@ -187,7 +188,7 @@ assert.equal(
 );
 const unruled = await apply([{ type: 'health.setRule', code: 'FORM_UNCONNECTED', level: null }], 'Turn on a check');
 assert.ok(unruled.ok, JSON.stringify(unruled));
-await eventually(async () => assert.ok((await modal.getByTestId('export-form-note').count()) > 0, 'turned on, it is reviewed again'));
+await eventually(async () => assert.ok((await modal.getByTestId('export-form-group').count()) > 0, 'turned on, it is reviewed again'));
 const connected = await apply(
   [
     {
@@ -205,7 +206,7 @@ await eventually(async () =>
   assert.match(await reopened.innerText(), /Connected since this export\. Export again so visitors can send it\./)
 );
 await eventually(async () =>
-  assert.equal(await modal.getByTestId('export-form-note').count(), 0, 'nothing left to review before the next export')
+  assert.equal(await modal.getByTestId('export-form-group').count(), 0, 'nothing left to review before the next export')
 );
 await modal.screenshot({ path: join(SHOTS, 'export-readiness-since.png') });
 await closeDialog();

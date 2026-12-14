@@ -1,6 +1,6 @@
 import { projectTasks } from '@shared/tasks';
 import { choosesDeployTarget, needsServerRoutes, runsOnNode, settledDeployTarget, type ServerCode } from '@shared/deploy-target';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import {
   ChevronRight,
@@ -118,7 +118,6 @@ import {
   pagesSummaryText,
   publishedOnlyDraftsText,
   publishChecksText,
-  sampleContactsLine,
   sampleItemsText,
   SEO_UNCHECKED,
   siteOwnRoutes,
@@ -424,13 +423,60 @@ const IDENTITY = { kind: 'site', field: 'identity' } as const;
 /** Where the status line of a site that isn't Public leads (#2616): Who can see the site, in Site visibility. */
 const SITE_VISIBILITY = { kind: 'site', field: 'visibility' } as const;
 const IDENTITY_NAMES: Record<SampleIdentityField, string> = { email: 'Email', telephone: 'Telephone', address: 'Address' };
+const SAMPLE_KIND_NAMES: Record<SampleContactGroup['kind'], string> = { email: 'Email', phone: 'Phone', address: 'Address' };
+const sentenceStart = (t: string) => `${t[0]?.toUpperCase() ?? ''}${t.slice(1)}`;
 
 /**
- * What keeps visitors from reaching the author, in one box: each form on the website that visitors cannot send (in
- * Project health's words, which name its page) with the way to its settings, and the starter's sample contact details
- * still on it, on one line, and a Site search visitors can't use (SearchSocket with no address that works). None stops the export: a work in progress can still go out on purpose. Review on the
- * sample details opens each one, to see where it is, replace it everywhere at once, or keep it, which this project
- * remembers.
+ * A sample detail's places, by the page or shared part that shows them, in reading order: as Find and replace groups
+ * them (#5946), each with its fields named from the page down. Site settings' Published by is a place of its own.
+ */
+function samplePlaces(
+  g: SampleContactGroup
+): Array<{ key: string; name: string; rows: Array<{ id: string; path: string; open: () => void; spoken: string }> }> {
+  const places = new Map<
+    string,
+    { key: string; name: string; rows: Array<{ id: string; path: string; open: () => void; spoken: string }> }
+  >();
+  for (const m of g.matches) {
+    const f = m.field;
+    const key = `${f.owner.kind}:${'id' in f.owner ? f.owner.id : ''}`;
+    const name = f.owner.kind === 'shell' ? `Shared ${f.owner.id}` : f.where;
+    const path =
+      f.section === f.where || f.label === f.section || f.label.startsWith(`${f.section} › `) ? f.label : `${f.section} › ${f.label}`;
+    const place = places.get(key) ?? { key, name, rows: [] };
+    place.rows.push({ id: m.id, path, open: () => void openContentMatch(f), spoken: '' });
+    places.set(key, place);
+  }
+  if (g.identity) {
+    const path = `Published by › ${IDENTITY_NAMES[g.identity]}`;
+    places.set('site', {
+      key: 'site',
+      name: 'Site settings',
+      rows: [{ id: 'identity', path, open: () => openEditorDestination(IDENTITY), spoken: '' }]
+    });
+  }
+  // Two pages with one title, and two fields with one path on a page, are told apart by their order, in what is shown
+  // and what is spoken alike.
+  const all = [...places.values()];
+  const numbered = <T,>(items: T[], nameOf: (t: T) => string) =>
+    items.map((t) => {
+      const same = items.filter((u) => nameOf(u) === nameOf(t));
+      return same.length > 1 ? `${nameOf(t)} (${same.indexOf(t) + 1})` : nameOf(t);
+    });
+  const names = numbered(all, (p) => p.name);
+  return all.map((p, i) => {
+    const paths = numbered(p.rows, (r) => r.path);
+    return { ...p, name: names[i], rows: p.rows.map((r, j) => ({ ...r, path: paths[j], spoken: `${names[i]} › ${paths[j]}` })) };
+  });
+}
+
+/**
+ * What keeps visitors from reaching the author, said by what it is and how it is put right (#5946). The forms visitors
+ * cannot send, one row for each kind of form and finding however many pages show it, its explanation said once and each
+ * page leading to its own form's settings; a Site search visitors can't use (SearchSocket with no address that works);
+ * then the starter's sample contact details still on the website, each with where it is, page by page, and the ways to
+ * replace it everywhere at once or keep it, which this project remembers. None stops the export: a work in progress can
+ * still go out on purpose.
  */
 function VisitorReview({
   forms,
@@ -440,10 +486,8 @@ function VisitorReview({
   disabled,
   readOnly,
   onSettle,
-  startOpen = false,
-  flat = false
+  children
 }: {
-  /** Inside the Before you publish fold: no card of its own, and the sample details listed outright. */ flat?: boolean;
   forms: ExportNote[];
   /** A Site search whose every search fails (searchSocketNote). */ search: ExportNote | null;
   groups: SampleContactGroup[];
@@ -451,19 +495,15 @@ function VisitorReview({
   disabled: boolean;
   readOnly: boolean;
   onSettle: () => void;
-  /** Opened with the sample details' choices showing (from an export's result). */ startOpen?: boolean;
+  /** The rest of what visitors would meet, and the project's own warnings: listed before the details kept on purpose. */
+  children?: ReactNode;
 }) {
   const baseId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  // The one detail whose places are open, and the page or part of them shown.
   const [open, setOpen] = useState<string | null>(null);
-  // The sample details' own choices are one click away, behind Review.
-  const [samplesOpen, setSamplesOpen] = useState(startOpen);
-  // A job that starts folds them away again: their actions wait for it.
-  useEffect(() => {
-    if (disabled) setSamplesOpen(false);
-    else if (startOpen) setSamplesOpen(true);
-  }, [disabled]);
-  if (!forms.length && !search && !groups.length && !kept.length) return null;
+  const [at, setAt] = useState<Record<string, string>>({});
+  const formGroups = useMemo(() => groupedNotes(forms), [forms]);
   // The control pressed goes away with its group: focus moves to what took its place, here or in the dialog.
   // Only a control that is shown and usable can take focus.
   const usable = (selector: string) =>
@@ -481,22 +521,30 @@ function VisitorReview({
   // else the way to review the kept details again.
   const keepAt = (i: number) => {
     const keeps = usable('.export-samples-list > li .export-review-keep');
-    return keeps[i] ?? keeps[i - 1] ?? usable('.export-samples-kept button')[0];
+    const next = keeps[i] ?? keeps[i - 1];
+    if (next) return next;
+    // The last one kept, the list is gone and the body is left scrolled past where it was: the way back is shown at
+    // the foot of the view, so what is above it, the exports included, comes back into reach (#1288).
+    const back = usable('.export-samples-kept button')[0];
+    back?.scrollIntoView({ block: 'end' });
+    return back;
   };
   const keptLine = kept.length > 0 && (
     <p className="export-samples-kept" data-testid="export-samples-kept">
       <CircleCheck aria-hidden />
       <span>
-        {kept.length === 1 ? `${kept[0].value} is kept as you chose.` : `${kept.length} sample contact details are kept as you chose.`}{' '}
+        <span id={`${baseId}-kept`}>
+          {kept.length === 1 ? `${kept[0].value} is kept as you chose.` : `${kept.length} sample contact details are kept as you chose.`}
+        </span>{' '}
         <button
           className="link-btn"
           disabled={disabled || readOnly}
+          aria-describedby={`${baseId}-kept`}
           onClick={() => (
             keepSamples(
               kept.map((g) => g.value),
               false
             ),
-            setSamplesOpen(true),
             settle(
               () =>
                 usable(`.export-samples-list > [data-testid="export-sample-${kept[0].kind}"] .export-review-actions .btn`)[0] ??
@@ -511,225 +559,361 @@ function VisitorReview({
       </span>
     </p>
   );
-  const headId = `${baseId}-head`;
-  const samplesId = `${baseId}-samples`;
-  const samplesLineId = `${samplesId}-line`;
+  const formsHead = `${baseId}-forms`;
+  const searchHead = `${baseId}-search-head`;
+  const samplesHead = `${baseId}-samples-head`;
+  // Forms, not findings: a form with two findings is one form visitors can't send.
+  const formCount = new Set(forms.map(formKeyOf)).size;
   return (
-    <div ref={rootRef} className="export-visitors">
-      {(forms.length > 0 || groups.length > 0 || search) && (
-        <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid="export-visitor-review" aria-labelledby={headId}>
-          <div className="export-review-head">
+    <div
+      ref={rootRef}
+      className="export-visitors"
+      data-testid={formCount > 0 || search || groups.length > 0 ? 'export-visitor-review' : undefined}
+    >
+      {formCount > 0 && (
+        <section className="export-review is-flat" data-testid="export-form-review" aria-labelledby={formsHead}>
+          <h3 className="export-review-head" id={formsHead}>
             <TriangleAlert aria-hidden />
-            <strong className="grow" id={headId}>
-              {flat && !forms.length && !search
-                ? groups.length === 1
-                  ? 'A contact detail from the starter'
-                  : 'Contact details from the starter'
-                : !search
-                  ? 'Visitors can’t reach you yet'
-                  : forms.length || groups.length
-                    ? 'Visitors can’t reach you or search yet'
-                    : 'Visitors can’t search the site yet'}
-            </strong>
-          </div>
-          <ul className="export-review-list">
-            {forms.map((n, i) => (
-              <li
-                key={n.destination?.kind === 'form' ? `${n.destination.owner.kind}:${n.destination.owner.id}:${n.destination.nodeId}` : i}
-                data-testid="export-form-note"
+            <span className="grow">
+              {formCount === 1 ? 'A form visitors can’t send' : 'Forms visitors can’t send'}
+              {formCount > 1 ? <Count n={formCount} /> : null}
+            </span>
+          </h3>
+          {formGroups.map((finding, i) => {
+            const whatId = `${baseId}-form-${i}`;
+            const several = finding.kinds.some((k) => k.notes.length > 1) || finding.kinds.length > 1;
+            // Said for several forms, what to do says to open each: connecting one never connects its translations.
+            const words =
+              finding.cause && finding.remedy
+                ? several && finding.kinds.every((k) => k.notes.every((x) => x.destination))
+                  ? `${finding.cause} ${
+                      finding.remedySeveral ?? `Open each form below, then ${lowerFirst(finding.remedy).replace(/\bthis form\b/g, 'it')}`
+                    }`
+                  : `${finding.cause} ${finding.remedy}`
+                : undefined;
+            return (
+              <div
+                key={finding.key}
+                className="export-form-finding"
+                // Several forms' ways in are a group the finding names, so each says only where it is.
+                role={several && words ? 'group' : undefined}
+                aria-labelledby={several && words ? whatId : undefined}
               >
-                <div className="export-review-row">
-                  <span className="export-review-what" id={`${baseId}-form-${i}`}>
-                    {n.message}
-                  </span>
-                  <div className="export-review-actions">
-                    {n.destination && (
-                      <button
-                        className="btn btn-sm"
-                        disabled={disabled}
-                        aria-describedby={`${baseId}-form-${i}`}
-                        onClick={() => openEditorDestination(n.destination!)}
-                      >
-                        {destinationLabel(n.destination)}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </li>
-            ))}
-            {search && (
-              <li data-testid="export-search-note">
-                <div className="export-review-row">
-                  <span className="export-review-what" id={`${baseId}-search`}>
-                    {search.message}
-                  </span>
-                  <div className="export-review-actions">
-                    {search.destination && (
-                      <button
-                        className="btn btn-sm"
-                        disabled={disabled}
-                        aria-describedby={`${baseId}-search`}
-                        onClick={() => openEditorDestination(search.destination!)}
-                      >
-                        {destinationLabel(search.destination)}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </li>
-            )}
-            {groups.length > 0 && (
-              <li data-testid="export-sample-contacts">
-                <div className="export-review-row" hidden={flat}>
-                  <span className="export-review-what" id={samplesLineId}>
-                    {sampleContactsLine(groups.map((g) => g.value))}
-                  </span>
-                  {!flat && (
-                    <div className="export-review-actions">
-                      {/* While a job runs the details' actions wait, so there is nothing to open. */}
-                      <button
-                        type="button"
-                        className="btn btn-sm export-review-toggle"
-                        disabled={disabled}
-                        aria-expanded={samplesOpen}
-                        aria-controls={samplesId}
-                        aria-describedby={samplesLineId}
-                        onClick={() => setSamplesOpen(!samplesOpen)}
-                      >
-                        <ChevronRight size={14} aria-hidden />
-                        {samplesOpen ? 'Hide' : 'Review'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <ul className="export-samples-list" id={samplesId} hidden={!samplesOpen && !flat}>
-                  {groups.map((g, row) => {
-                    const listId = `${baseId}-${g.kind}`;
-                    const nameId = `${listId}-name`;
-                    const shown = open === g.kind;
+                {/* What is wrong and what to do, said once for every form it is true of; then each kind of form, and
+                    each place it is, with the way to its own settings. */}
+                {words && (
+                  <p className="export-review-lede" id={whatId}>
+                    {words}
+                  </p>
+                )}
+                <ul className="export-review-list">
+                  {finding.kinds.map((kind) => {
+                    const n = kind.notes.length;
+                    const first = kind.notes[0];
+                    // Places are told apart by what they are, not their titles: two pages may share one.
+                    const placeOf = (x: ExportNote) =>
+                      x.destination?.kind === 'form' ? `${x.destination.owner.kind}:${x.destination.owner.id}` : `name:${x.place}`;
+                    const places = new Set(kind.notes.map(placeOf));
+                    const pages = kind.notes.every((x) => x.destination?.kind === 'form' && x.destination.owner.kind === 'page');
+                    const where = places.size === 1 ? `on ${first.place}` : pages ? `on ${places.size} pages` : `in ${places.size} places`;
+                    const seen = new Map<string | undefined, number>();
                     return (
-                      <li key={g.kind} data-testid={`export-sample-${g.kind}`}>
+                      <li key={kind.key} data-testid="export-form-group">
                         <div className="export-review-row">
-                          <div className="export-review-what">
-                            <span id={nameId}>
-                              <strong>{g.value}</strong>{' '}
-                              <span className="export-review-where">
-                                {g.matches.length ? 'is in' : 'is'} {sampleWhere(g)}.
-                              </span>
+                          {kind.subject ? (
+                            <span className="export-review-what export-form-kind" id={`${whatId}-${kind.key}`}>
+                              <strong>{n > 1 && places.size < n ? `${n} ${pluralForm(kind.subject)}` : sentenceStart(kind.subject)}</strong>{' '}
+                              <span className="export-review-where">{where}</span>
                             </span>
-                          </div>
-                          <div className="export-review-actions">
-                            {/* First: entering the detail in Site details also gives it to search engines (#4114). */}
-                            {g.unset && (
-                              <button
-                                className="btn btn-sm"
-                                disabled={disabled}
-                                aria-describedby={nameId}
-                                onClick={() => openPublisherField(g.unset!)}
-                              >
-                                {GO_TO_SITE_DETAILS}
-                              </button>
-                            )}
-                            {/* Site settings' Published by is changed there, not by Find and Replace. */}
-                            {g.matches.length > 0 && (
-                              <button
-                                className="btn btn-sm"
-                                disabled={disabled}
-                                aria-describedby={nameId}
-                                onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind, replace: true } })}
-                              >
-                                {g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
-                              </button>
-                            )}
-                            {g.identity && (
-                              <button
-                                className="btn btn-sm"
-                                disabled={disabled}
-                                aria-describedby={nameId}
-                                onClick={() => openEditorDestination(IDENTITY)}
-                              >
-                                {destinationLabel(IDENTITY)}
-                              </button>
-                            )}
-                            {/* A read-only project keeps nothing, and exports nothing either. */}
-                            <button
-                              className="btn btn-sm btn-ghost export-review-keep"
-                              disabled={disabled || readOnly}
-                              aria-describedby={nameId}
-                              onClick={() => (keepSamples([g.value], true), settle(() => keepAt(row)))}
-                              {...ignoreHeldKey}
-                            >
-                              Keep it
-                            </button>
-                          </div>
-                        </div>
-                        {/* Under the row, right before the places it opens, led by the house mark like every fold in the
-                            dialog. */}
-                        {/* Only a detail that is on the pages has places to show; one missing from Site details has none. */}
-                        {g.matches.length > 0 && (
-                          <button
-                            type="button"
-                            className="disclosure-trigger export-where-toggle"
-                            aria-expanded={shown}
-                            aria-controls={listId}
-                            aria-describedby={nameId}
-                            onClick={() => setOpen(shown ? null : g.kind)}
-                          >
-                            <DisclosureMark />
-                            Where it appears
-                          </button>
-                        )}
-                        <ul className="export-samples-places" id={listId} hidden={!shown}>
-                          {g.matches.map((m) => {
-                            const f = m.field;
-                            const path =
-                              f.section === f.where || f.label === f.section || f.label.startsWith(`${f.section} › `)
-                                ? f.label
-                                : `${f.section} › ${f.label}`;
-                            const name = `${f.owner.kind === 'shell' ? `Shared ${f.owner.id}` : f.where} › ${path}`;
-                            return (
-                              <li key={m.id}>
-                                <span className="grow">{name}</span>
-                                <button
-                                  className="link-btn export-health-go"
-                                  disabled={disabled}
-                                  aria-label={`Open ${name} in the inspector`}
-                                  onClick={() => void openContentMatch(f)}
-                                >
-                                  Open
-                                  <ChevronRight size={13} aria-hidden />
-                                </button>
-                              </li>
-                            );
-                          })}
-                          {g.identity && (
-                            <li key="identity">
-                              <span className="grow">Site settings › Published by › {IDENTITY_NAMES[g.identity]}</span>
-                              <button
-                                className="link-btn export-health-go"
-                                disabled={disabled}
-                                aria-label={`Open Site settings › Published by › ${IDENTITY_NAMES[g.identity]}`}
-                                onClick={() => openEditorDestination(IDENTITY)}
-                              >
-                                Open
-                                <ChevronRight size={13} aria-hidden />
-                              </button>
-                            </li>
+                          ) : (
+                            <span className="export-review-what" id={`${whatId}-${kind.key}`}>
+                              {first.message}
+                            </span>
                           )}
-                        </ul>
+                          {n === 1 && first.destination && (
+                            <div className="export-review-actions" data-testid="export-form-note">
+                              <button
+                                className="btn btn-sm"
+                                disabled={disabled}
+                                aria-label={formRouteName(first)}
+                                aria-describedby={words && !several ? whatId : undefined}
+                                onClick={() => openEditorDestination(first.destination!)}
+                              >
+                                {destinationLabel(first.destination)}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {n > 1 && (
+                          <ul className="export-form-places" aria-label={`Each ${kind.subject ?? 'form'}`}>
+                            {kind.notes.map((x) => {
+                              // Two forms under one name, on one page or two pages with one title, are told apart by
+                              // their order in the list.
+                              const k = (seen.get(x.place) ?? 0) + 1;
+                              seen.set(x.place, k);
+                              const label = `${x.place ?? 'Form'}${kind.notes.filter((y) => y.place === x.place).length > 1 ? ` (${k})` : ''}`;
+                              return (
+                                <li key={formKeyOf(x)} data-testid="export-form-note">
+                                  {x.destination ? (
+                                    <button
+                                      className="btn btn-sm"
+                                      disabled={disabled}
+                                      aria-label={`${label}, go to ${kind.subject ?? 'form'}`}
+                                      onClick={() => openEditorDestination(x.destination!)}
+                                    >
+                                      {label}
+                                      <ChevronRight size={13} aria-hidden />
+                                    </button>
+                                  ) : (
+                                    // A form in a component's design is changed in the component: named, with nothing to open.
+                                    <span className="export-form-place">{label}</span>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
                       </li>
                     );
                   })}
                 </ul>
-              </li>
-            )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+      {search && (
+        <section className="export-review is-flat" data-testid="export-search-review" aria-labelledby={searchHead}>
+          <h3 className="export-review-head" id={searchHead}>
+            <TriangleAlert aria-hidden />
+            <span className="grow">Site search visitors can’t use</span>
+          </h3>
+          <ul className="export-review-list">
+            <li data-testid="export-search-note">
+              <div className="export-review-row">
+                <span className="export-review-what" id={`${baseId}-search`}>
+                  {search.message}
+                </span>
+                <div className="export-review-actions">
+                  {search.destination && (
+                    <button
+                      className="btn btn-sm"
+                      disabled={disabled}
+                      aria-describedby={`${baseId}-search`}
+                      onClick={() => openEditorDestination(search.destination!)}
+                    >
+                      {destinationLabel(search.destination)}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </li>
           </ul>
         </section>
       )}
+      {groups.length > 0 && (
+        <section className="export-review is-flat" data-testid="export-sample-contacts" aria-labelledby={samplesHead}>
+          <h3 className="export-review-head" id={samplesHead}>
+            <TriangleAlert aria-hidden />
+            <span className="grow">
+              {groups.length === 1 ? 'A sample contact detail' : 'Sample contact details'}
+              {groups.length > 1 && <Count n={groups.length} />}
+            </span>
+          </h3>
+          <p className="export-review-lede">
+            {groups.length === 1
+              ? 'It came with the starter, so visitors who use it reach no one. Replace it with your own, or keep it if it’s meant to be there.'
+              : 'They came with the starter, so visitors who use them reach no one. Replace each with your own, or keep it if it’s meant to be there.'}
+          </p>
+          <ul className="export-samples-list">
+            {groups.map((g, row) => {
+              const listId = `${baseId}-${g.kind}`;
+              const nameId = `${listId}-name`;
+              const shown = open === g.kind;
+              const places = samplePlaces(g);
+              const current = places.find((p) => p.key === at[g.kind]) ?? places[0];
+              const count = g.matches.length + (g.identity ? 1 : 0);
+              return (
+                <li key={g.kind} data-testid={`export-sample-${g.kind}`}>
+                  <div className="export-review-row">
+                    <p className="export-review-what" id={nameId}>
+                      <span className="export-sample-kind">{SAMPLE_KIND_NAMES[g.kind]}</span> <strong>{g.value}</strong>
+                    </p>
+                    <div className="export-review-actions">
+                      {/* Site settings' Published by is changed there, not by Find and Replace. */}
+                      {g.matches.length > 0 && (
+                        <button
+                          className="btn btn-sm"
+                          disabled={disabled}
+                          aria-label={`${g.identity ? 'Replace on pages…' : 'Replace everywhere…'}, ${g.value}`}
+                          onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind, replace: true } })}
+                        >
+                          {g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
+                        </button>
+                      )}
+                      {/* Entering the detail in Site details also gives it to search engines (#4114). */}
+                      {g.unset && (
+                        <button
+                          className="btn btn-sm"
+                          disabled={disabled}
+                          aria-label={`${GO_TO_SITE_DETAILS}, ${g.value}`}
+                          onClick={() => openPublisherField(g.unset!)}
+                        >
+                          {GO_TO_SITE_DETAILS}
+                        </button>
+                      )}
+                      {g.identity && (
+                        <button
+                          className="btn btn-sm"
+                          disabled={disabled}
+                          aria-label={`${destinationLabel(IDENTITY)}, ${g.value}`}
+                          onClick={() => openEditorDestination(IDENTITY)}
+                        >
+                          {destinationLabel(IDENTITY)}
+                        </button>
+                      )}
+                      {/* A read-only project keeps nothing, and exports nothing either. */}
+                      <button
+                        className="btn btn-sm btn-ghost export-review-keep"
+                        disabled={disabled || readOnly}
+                        aria-label={`Keep it, ${g.value}`}
+                        onClick={() => (keepSamples([g.value], true), settle(() => keepAt(row)))}
+                        {...ignoreHeldKey}
+                      >
+                        Keep it
+                      </button>
+                    </div>
+                  </div>
+                  {/* Where it is, led by the house mark like every fold in the dialog: page by page once open. */}
+                  {count > 0 && (
+                    <button
+                      type="button"
+                      className="disclosure-trigger export-where-toggle"
+                      aria-expanded={shown}
+                      aria-controls={listId}
+                      aria-label={`${sentenceStart(sampleWhere(g, true))}, ${g.value}`}
+                      onClick={() => setOpen(shown ? null : g.kind)}
+                    >
+                      <DisclosureMark />
+                      {sentenceStart(sampleWhere(g, true))}
+                    </button>
+                  )}
+                  <div className="export-samples-places" id={listId} hidden={!shown}>
+                    {places.length > 1 && (
+                      <div className="export-place-picker" role="group" aria-label={`Where ${g.value} appears`}>
+                        {places.map((p) => (
+                          <button
+                            key={p.key}
+                            type="button"
+                            className="export-place-chip"
+                            aria-pressed={p.key === current?.key}
+                            aria-label={`${p.name}, ${p.rows.length === 1 ? '1 place' : `${p.rows.length} places`}`}
+                            onClick={() => setAt({ ...at, [g.kind]: p.key })}
+                          >
+                            <span className="export-place-name">{p.name}</span>
+                            <span className="export-place-count">{p.rows.length}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {current && (
+                      <ul aria-label={`${current.name}: where ${g.value} appears`}>
+                        {current.rows.map((r) => (
+                          <li key={r.id}>
+                            <span className="grow">{r.path}</span>
+                            <button
+                              className="link-btn export-health-go"
+                              disabled={disabled}
+                              aria-label={`Open, ${r.spoken}`}
+                              onClick={r.open}
+                            >
+                              Open
+                              <ChevronRight size={13} aria-hidden />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {children}
       {keptLine}
     </div>
   );
 }
+
+/** A form note's own place in the dialog: its form, by where it is. */
+const formKeyOf = (n: ExportNote) =>
+  n.destination?.kind === 'form' ? `${n.destination.owner.kind}:${n.destination.owner.id}:${n.destination.nodeId}` : n.message;
+
+/** A way to one form, named for a list of them: what it does, then which form and where ("Go to form, signup form on Home"). */
+const formRouteName = (n: ExportNote) =>
+  `${n.destination ? destinationLabel(n.destination) : 'Go to form'}${n.subject ? `, ${n.subject}` : ''}${n.place ? ` on ${n.place}` : ''}`;
+
+/** Several of one kind of form ("3 signup forms"), a named one's name after it ("contact forms “Enquiry”"). */
+const pluralForm = (subject: string) => subject.replace(/\bform\b/, 'forms');
+
+/** The forms visitors can't send, by kind, for the summary to name them; none when one isn't said in parts. */
+function formKindsOf(notes: ExportNote[]): Array<{ subject: string; count: number }> | undefined {
+  if (!notes.every((n) => n.subject && n.cause && !n.subject.includes('“'))) return undefined;
+  // Forms, not findings: a form with two findings is counted once.
+  const kinds = new Map<string, Set<string>>();
+  for (const n of notes) kinds.set(n.subject!, (kinds.get(n.subject!) ?? new Set()).add(formKeyOf(n)));
+  return [...kinds].map(([subject, forms]) => ({ subject, count: forms.size }));
+}
+
+interface FormFinding {
+  key: string;
+  /** What is wrong and what to do, said once; none for a note not said in parts. */
+  cause?: string;
+  remedy?: string;
+  remedySeveral?: string;
+  kinds: Array<{ key: string; subject?: string; notes: ExportNote[] }>;
+}
+
+const lowerFirst = (t: string) => (/^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t);
+
+/**
+ * Form notes by what they say (#5946): the same cause with the same remedy is one finding, said once, with its forms by
+ * kind, each kind's places in the order the website lists them (a form shown on three language versions of a page is one
+ * fix, made three times). A note not said in parts is a finding of its own, in its own words.
+ */
+function groupedNotes(notes: ExportNote[]): FormFinding[] {
+  const out = new Map<string, FormFinding>();
+  notes.forEach((n, i) => {
+    const parts = !!(n.cause && n.remedy && n.place);
+    const key = parts ? `${n.cause}\u0000${n.remedy}` : `${i}\u0000${n.message}`;
+    const finding = out.get(key) ?? {
+      key,
+      cause: parts ? n.cause : undefined,
+      remedy: parts ? n.remedy : undefined,
+      remedySeveral: parts ? n.remedySeveral : undefined,
+      kinds: []
+    };
+    const kindKey = parts ? (n.subject ?? '') : String(i);
+    const kind = finding.kinds.find((k) => k.key === kindKey);
+    if (kind) kind.notes.push(n);
+    else finding.kinds.push({ key: kindKey, subject: parts ? n.subject : undefined, notes: [n] });
+    out.set(key, finding);
+  });
+  return [...out.values()];
+}
+
+/** A heading's count, in a badge, said apart from the heading's words. */
+const Count = ({ n }: { n: number }) => (
+  <span className="badge export-review-count">
+    <span className="sr-only">, </span>
+    {n}
+  </span>
+);
+
+/** What a note is about, as it names it first ("Contact: …"), or its own place. */
+const aboutOf = (n: ExportNote) => n.place ?? (n.message.includes(': ') ? n.message.slice(0, n.message.indexOf(': ')) : undefined);
 
 /**
  * Notes the dialog lists each with the way to where it is fixed, none of which stops the export: the header notices the
@@ -743,7 +927,8 @@ function ReviewNotes({
   testId,
   noteTestId,
   disabled,
-  flat = false
+  flat = false,
+  quiet = false
 }: {
   notes: ExportNote[];
   /** The section's heading. */ heading: string;
@@ -751,17 +936,22 @@ function ReviewNotes({
   noteTestId: string;
   disabled: boolean;
   /** Inside the Before you publish fold, as one of its rows. */ flat?: boolean;
+  /** Not something visitors would meet, as the fold's summary counts it: no warning's mark. */ quiet?: boolean;
 }) {
   const baseId = useId();
   if (!notes.length) return null;
+  const Head = quiet ? 'h4' : 'h3';
   return (
-    <section className={`export-review${flat ? ' is-flat' : ''}`} data-testid={testId} aria-labelledby={`${baseId}-head`}>
-      <div className="export-review-head">
+    <section
+      className={`export-review${flat ? ' is-flat' : ''}${quiet ? ' is-quiet' : ''}`}
+      data-testid={testId}
+      aria-labelledby={`${baseId}-head`}
+    >
+      {/* A quiet note sits under the fold's Optional heading, a level below it. */}
+      <Head className="export-review-head" id={`${baseId}-head`}>
         <TriangleAlert aria-hidden />
-        <strong className="grow" id={`${baseId}-head`}>
-          {heading}
-        </strong>
-      </div>
+        <span className="grow">{heading}</span>
+      </Head>
       <ul className="export-review-list">
         {notes.map((n, i) => (
           <li
@@ -781,6 +971,16 @@ function ReviewNotes({
                   <button
                     className="btn btn-sm"
                     disabled={disabled}
+                    // Among several, each named for what it is about too, as its message names it first.
+                    aria-label={
+                      aboutOf(n)
+                        ? `${destinationLabel(n.destination)}, ${aboutOf(n)}${
+                            notes.filter((m) => aboutOf(m) === aboutOf(n)).length > 1
+                              ? ` (${notes.slice(0, i + 1).filter((m) => aboutOf(m) === aboutOf(n)).length})`
+                              : ''
+                          }`
+                        : undefined
+                    }
                     aria-describedby={`${baseId}-${i}`}
                     onClick={() => openEditorDestination(n.destination!)}
                   >
@@ -819,16 +1019,14 @@ function FailedSyncs({
   const open = (collectionId: string) => void openCollectionFromDialog(collectionId);
   return (
     <section
-      className={`export-review${flat ? ' is-flat' : ''}`}
+      className={`export-review${flat ? ' is-flat is-quiet' : ''}`}
       data-testid="export-source-sync-review"
       aria-labelledby={`${baseId}-head`}
     >
-      <div className="export-review-head">
+      <h4 className="export-review-head" id={`${baseId}-head`}>
         <TriangleAlert aria-hidden />
-        <strong className="grow" id={`${baseId}-head`}>
-          {syncs.length === 1 ? 'A source’s last sync failed' : 'Sources’ last syncs failed'}
-        </strong>
-      </div>
+        <span className="grow">{syncs.length === 1 ? 'A source’s last sync failed' : 'Sources’ last syncs failed'}</span>
+      </h4>
       <ul className="export-review-list">
         {syncs.map((f, i) => (
           <li key={`${f.collectionId}:${f.sourceId}`} data-testid="export-source-sync-note">
@@ -853,7 +1051,13 @@ function FailedSyncs({
                 )}
               </span>
               <div className="export-review-actions">
-                <button className="btn btn-sm" disabled={disabled} aria-describedby={`${baseId}-${i}`} onClick={() => open(f.collectionId)}>
+                <button
+                  className="btn btn-sm"
+                  disabled={disabled}
+                  aria-label={`Open collection, ${f.collectionName}`}
+                  aria-describedby={`${baseId}-${i}`}
+                  onClick={() => open(f.collectionId)}
+                >
                   Open collection
                 </button>
               </div>
@@ -865,42 +1069,58 @@ function FailedSyncs({
   );
 }
 
+/** Whether Project health has anything optional to count: suggestions, notes, sample content, or an audit it couldn't do. */
+const healthOptional = (n: HealthNotes) => n.seo + n.other + n.samples > 0 || !!n.seoUnchecked;
+
 /**
- * Everything else Project health lists, as counted lines with the way there: the project's own problems and warnings
- * (#4050), with a warning's mark, then the search and sharing findings and the project's other notes, then the sample
- * content the website still shows, in the words Project health and the status bar count it in, leading to its own list.
- * Each is dealt with in Project health, and none of them stops the export. With nothing to count, there is no line.
+ * Everything else Project health lists, as counted lines with the way there, in two parts (#5946). `due`: the project's
+ * own problems and warnings (#4050), with a warning's mark, said as being in Project health, beside what visitors would
+ * meet. `optional`: the search and sharing findings and the project's other notes, then the sample content the website
+ * still shows, in the words Project health and the status bar count it in, leading to its own list. Each is dealt with
+ * in Project health, and none of them stops the export. With nothing to count, there is no line.
  */
-function HealthSummary({ notes, disabled }: { notes: HealthNotes; disabled: boolean }) {
+function HealthSummary({ notes, part, disabled }: { notes: HealthNotes; part: 'due' | 'optional'; disabled: boolean }) {
   const lineId = useId();
   const sampleId = useId();
+  if (part === 'due') {
+    const due = healthNotesText({ problems: notes.problems, warnings: notes.warnings, seo: 0, other: 0 });
+    if (!due) return null;
+    return (
+      <p className="export-health is-due" data-testid="export-health-due">
+        <span id={lineId}>
+          <TriangleAlert className="export-health-mark" aria-hidden />
+          {`${due.slice(0, -1)} in Project health.`}
+        </span>
+        <button
+          type="button"
+          className="link-btn export-health-go"
+          disabled={disabled}
+          aria-describedby={lineId}
+          onClick={() => setState({ modal: notes.problems ? { kind: 'health' } : { kind: 'health', section: 'warnings' } })}
+        >
+          {notes.problems ? 'Review problems' : 'Review warnings'}
+          <ChevronRight size={13} aria-hidden />
+        </button>
+      </p>
+    );
+  }
   // A search and AI audit that failed is said after the counts, so a count of the rest never reads as all of it.
-  const text = [healthNotesText(notes), notes.seoUnchecked ? SEO_UNCHECKED : ''].filter(Boolean).join(' ');
+  const text = [healthNotesText({ problems: 0, warnings: 0, seo: notes.seo, other: notes.other }), notes.seoUnchecked ? SEO_UNCHECKED : '']
+    .filter(Boolean)
+    .join(' ');
   const samples = sampleItemsText(notes.samples);
   if (!text && !samples) return null;
-  const due = notes.problems + notes.warnings > 0;
   return (
     <>
       {text && (
         <p className="export-health" data-testid="export-health-summary">
-          <span id={lineId}>
-            {due && <TriangleAlert className="export-health-mark" aria-hidden />}
-            {text}
-          </span>
+          <span id={lineId}>{text}</span>
           <button
             type="button"
             className="link-btn export-health-go"
             disabled={disabled}
             aria-describedby={lineId}
-            onClick={() =>
-              setState({
-                modal: notes.atWarnings
-                  ? { kind: 'health', section: 'warnings' }
-                  : notes.atSeo
-                    ? { kind: 'health', section: 'seo' }
-                    : { kind: 'health' }
-              })
-            }
+            onClick={() => setState({ modal: notes.seo || notes.seoUnchecked ? { kind: 'health', section: 'seo' } : { kind: 'health' } })}
           >
             Review in Project health
             <ChevronRight size={13} aria-hidden />
@@ -2017,7 +2237,8 @@ export function ExportModal() {
   // Once the website has gone out, what is listed is worth checking on it rather than before it.
   const publishedOnce = !!hosting.binding?.receipt || hosting.outcome?.kind === 'live';
   const checks = publishChecksText({
-    forms: visitorForms.length,
+    forms: new Set(visitorForms.map(formKeyOf)).size,
+    formKinds: formKindsOf(visitorForms),
     sampleContacts: samplesToReview.length,
     search: !!searchNote,
     shop: shopNotes.length > 0,
@@ -3049,7 +3270,7 @@ export function ExportModal() {
       />
       {!locked && (checks.kinds > 0 || samplesKept.length > 0 || (plan && pagesText?.long && !held && tab === 'publish')) ? (
         <section
-          className={`publish-checks${checks.advisory ? ' is-advisory' : ''}`}
+          className={`publish-checks${checks.advisory ? ' is-advisory' : checks.lead !== SEO_UNCHECKED ? ' is-quiet' : ''}`}
           data-testid="publish-checks"
           aria-labelledby="publish-checks-title"
         >
@@ -3059,27 +3280,33 @@ export function ExportModal() {
             aria-expanded={checksShown}
             aria-controls="publish-checks-body"
             aria-labelledby="publish-checks-title"
-            aria-describedby={checksShown ? undefined : 'publish-checks-line'}
+            aria-describedby="publish-checks-line"
             disabled={locked}
             onClick={() => setChecksOpen(!checksShown)}
           >
-            {/* A whole-row fold led by the house mark, as every fold in the dialog is; the title stays the same open or
-                closed, and an advisory keeps its amber mark beside it. */}
+            {/* A whole-row fold led by the house mark, as every fold in the dialog is; the title and the overview under it
+                stay the same open or closed (#5946), and an advisory keeps its amber mark beside it. */}
             <DisclosureMark />
             {checks.advisory && <TriangleAlert className="publish-checks-mark" aria-hidden />}
             <span className="publish-checks-text">
               <strong id="publish-checks-title">{publishedOnce ? 'Worth checking on your website' : 'Before you publish'}</strong>
-              <span id="publish-checks-line" hidden={checksShown}>
+              <span id="publish-checks-line">
                 <span className="publish-checks-lead">
-                  {checks.lead ||
-                    (state && !seoReport
-                      ? 'Search and AI readiness is still being checked.'
-                      : samplesKept.length
-                        ? 'Nothing left to check. Sample contact details are kept as you chose.'
-                        : 'Nothing left to check.')}
+                  {(checks.leads.length
+                    ? checks.leads
+                    : [
+                        state && !seoReport
+                          ? 'Search and AI readiness is still being checked.'
+                          : samplesKept.length
+                            ? 'Nothing left to check. Sample contact details are kept as you chose.'
+                            : 'Nothing left to check.'
+                      ]
+                  ).map((line, i) => (
+                    <span key={i}>{line} </span>
+                  ))}
                 </span>
                 {/* A failed search and AI check behind another finding is still said, in the lead's ink, before the
-                    quieter count: it was not a choice, so it is never folded into what is optional. */}
+                    quieter line: it was not a choice, so it is never folded into what is optional. */}
                 {checks.unchecked && (
                   <>
                     {' '}
@@ -3088,17 +3315,15 @@ export function ExportModal() {
                     </span>
                   </>
                 )}
-                {/* The rest are counted inside, not here: one line says what visitors would meet, and that it is the
-                        author's call, so a long count of suggestions never reads as work standing between them and Publish. */}
-                {/* A failed search and AI check alone is not called optional: it is the one thing said, and it was not
-                    a choice. With the sample count, the quieter line starts a line of its own, so its number never runs
-                    on from what visitors would meet. */}
-                {checks.lead && (checks.lead !== SEO_UNCHECKED || checks.also.length > 0) && (
+                {/* Behind what visitors would meet, a quieter line of its own: that none of it stops the website going
+                    out, then what is optional, named, so a long count of suggestions never reads as work standing
+                    between the author and Publish. */}
+                {checks.advisory && (
                   <>
                     {' '}
-                    <span className={`publish-checks-also${checks.sample ? ' is-own-line' : ''}`} data-testid="publish-checks-optional">
-                      {checks.sample && `${checks.sample} `}
-                      {checks.also.length > 0 ? 'Optional, with more suggestions inside.' : 'Optional.'}
+                    <span className="publish-checks-also is-own-line" data-testid="publish-checks-optional">
+                      {tab === 'files' ? 'These checks don’t prevent exporting.' : 'These checks don’t prevent publishing.'}
+                      {checks.optional && ` ${checks.optional}`}
                     </span>
                   </>
                 )}
@@ -3106,6 +3331,8 @@ export function ExportModal() {
             </span>
           </button>
           <div className="publish-checks-body" id="publish-checks-body" hidden={!checksShown}>
+            {/* What visitors would meet first, each kind under its own heading, then the project's own warnings, then
+                the sample details kept on purpose; what is the author's call last, under its own name (#5946). */}
             {state && (
               <VisitorReview
                 forms={visitorForms}
@@ -3114,111 +3341,129 @@ export function ExportModal() {
                 kept={samplesKept}
                 disabled={locked}
                 readOnly={readOnly}
-                startOpen
-                flat
                 onSettle={() => firstControl()?.focus()}
-              />
-            )}
-            <ReviewNotes
-              notes={shopNotes}
-              heading="The shop has no store connected"
-              testId="export-shop-review"
-              noteTestId="export-shop-note"
-              disabled={locked}
-              flat
-            />
-            <ReviewNotes
-              notes={localUrlNotes}
-              heading={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'}
-              testId="export-local-url-review"
-              noteTestId="export-local-url-note"
-              disabled={locked}
-              flat
-            />
-            <ReviewNotes
-              notes={protectedPageNotes}
-              heading="Password protected pages"
-              testId="export-protected-review"
-              noteTestId="export-protected-note"
-              disabled={locked}
-              flat
-            />
-            <ReviewNotes
-              notes={apiActionNotes}
-              heading={
-                apiActionNotes.length === 1
-                  ? 'A button calls the site’s API, which needs its server'
-                  : 'Buttons call the site’s API, which needs its server'
-              }
-              testId="export-api-action-review"
-              noteTestId="export-api-action-note"
-              disabled={locked}
-              flat
-            />
-            <ReviewNotes
-              notes={paymentLinkNotes}
-              heading={
-                paymentLinkNotes.length === 1 ? 'A payment link has no real checkout yet' : 'Payment links have no real checkout yet'
-              }
-              testId="export-payment-link-review"
-              noteTestId="export-payment-link-note"
-              disabled={locked}
-              flat
-            />
-            <ReviewNotes
-              notes={noticeNotes}
-              heading={noticeNotes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'}
-              testId="export-notice-review"
-              noteTestId="export-notice-note"
-              disabled={locked}
-              flat
-            />
-            <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
-            <ReviewNotes
-              notes={tab === 'files' && publicUrlBefore ? [publicUrlBefore] : NO_NOTES}
-              heading="The website files will leave out what needs a Public URL"
-              testId="export-public-url-review"
-              noteTestId="export-public-url-note"
-              disabled={locked}
-              flat
-            />
-            {openTasks > 0 && (
-              <p className="export-health" data-testid="export-tasks-summary">
-                <span id="export-tasks-line">
-                  {openTasks === 1
-                    ? '1 open task is still on your project to-do list.'
-                    : `${openTasks} open tasks are still on your project to-do list.`}
-                </span>
-                <button
-                  type="button"
-                  className="link-btn export-health-go"
+              >
+                <ReviewNotes
+                  notes={shopNotes}
+                  heading="The shop has no store connected"
+                  testId="export-shop-review"
+                  noteTestId="export-shop-note"
                   disabled={locked}
-                  aria-describedby="export-tasks-line"
-                  onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectTasks(false))}
-                >
-                  View tasks
-                  <ChevronRight size={13} aria-hidden />
-                </button>
-              </p>
-            )}
-            {openNoteCount > 0 && (
-              <p className="export-health" data-testid="export-notes-summary">
-                <span id="export-notes-line">
-                  {openNoteCount === 1 ? '1 pinned note is still open.' : `${openNoteCount} pinned notes are still open.`}
-                </span>
-                <button
-                  type="button"
-                  className="link-btn export-health-go"
+                  flat
+                />
+                <ReviewNotes
+                  notes={localUrlNotes}
+                  heading={localUrlNotes.length === 1 ? 'A code component uses a local address' : 'Code components use local addresses'}
+                  testId="export-local-url-review"
+                  noteTestId="export-local-url-note"
                   disabled={locked}
-                  aria-describedby="export-notes-line"
-                  onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectNotes())}
-                >
-                  View notes
-                  <ChevronRight size={13} aria-hidden />
-                </button>
-              </p>
+                  flat
+                />
+                <ReviewNotes
+                  notes={protectedPageNotes}
+                  heading="Password protected pages"
+                  testId="export-protected-review"
+                  noteTestId="export-protected-note"
+                  disabled={locked}
+                  flat
+                />
+                <ReviewNotes
+                  notes={apiActionNotes}
+                  heading={
+                    apiActionNotes.length === 1
+                      ? 'A button calls the site’s API, which needs its server'
+                      : 'Buttons call the site’s API, which needs its server'
+                  }
+                  testId="export-api-action-review"
+                  noteTestId="export-api-action-note"
+                  disabled={locked}
+                  flat
+                />
+                <ReviewNotes
+                  notes={paymentLinkNotes}
+                  heading={
+                    paymentLinkNotes.length === 1 ? 'A payment link has no real checkout yet' : 'Payment links have no real checkout yet'
+                  }
+                  testId="export-payment-link-review"
+                  noteTestId="export-payment-link-note"
+                  disabled={locked}
+                  flat
+                />
+                {health && <HealthSummary notes={health} part="due" disabled={locked} />}
+              </VisitorReview>
             )}
-            {health && <HealthSummary notes={health} disabled={locked} />}
+            {(noticeNotes.length > 0 ||
+              sourceSyncs.length > 0 ||
+              (tab === 'files' && !!publicUrlBefore) ||
+              openTasks > 0 ||
+              openNoteCount > 0 ||
+              (health && healthOptional(health))) && (
+              <section
+                className="publish-checks-optional"
+                data-testid="publish-checks-optional-list"
+                aria-labelledby="publish-checks-optional-title"
+              >
+                <h3 id="publish-checks-optional-title">Optional</h3>
+                <ReviewNotes
+                  notes={tab === 'files' && publicUrlBefore ? [publicUrlBefore] : NO_NOTES}
+                  heading="Website files without a Public URL"
+                  testId="export-public-url-review"
+                  noteTestId="export-public-url-note"
+                  disabled={locked}
+                  flat
+                  quiet
+                />
+                <ReviewNotes
+                  notes={noticeNotes}
+                  heading={
+                    noticeNotes.length === 1 ? 'A header notice has passed its end date' : 'Header notices have passed their end dates'
+                  }
+                  testId="export-notice-review"
+                  noteTestId="export-notice-note"
+                  disabled={locked}
+                  flat
+                  quiet
+                />
+                <FailedSyncs syncs={sourceSyncs} held={!!held} disabled={locked} flat />
+                {openTasks > 0 && (
+                  <p className="export-health" data-testid="export-tasks-summary">
+                    <span id="export-tasks-line">
+                      {openTasks === 1
+                        ? '1 open task is still on your project to-do list.'
+                        : `${openTasks} open tasks are still on your project to-do list.`}
+                    </span>
+                    <button
+                      type="button"
+                      className="link-btn export-health-go"
+                      disabled={locked}
+                      aria-describedby="export-tasks-line"
+                      onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectTasks(false))}
+                    >
+                      View tasks
+                      <ChevronRight size={13} aria-hidden />
+                    </button>
+                  </p>
+                )}
+                {openNoteCount > 0 && (
+                  <p className="export-health" data-testid="export-notes-summary">
+                    <span id="export-notes-line">
+                      {openNoteCount === 1 ? '1 pinned note is still open.' : `${openNoteCount} pinned notes are still open.`}
+                    </span>
+                    <button
+                      type="button"
+                      className="link-btn export-health-go"
+                      disabled={locked}
+                      aria-describedby="export-notes-line"
+                      onClick={() => (claimDialogFocus(), setState({ modal: null }), showProjectNotes())}
+                    >
+                      View notes
+                      <ChevronRight size={13} aria-hidden />
+                    </button>
+                  </p>
+                )}
+                {health && <HealthSummary notes={health} part="optional" disabled={locked} />}
+              </section>
+            )}
             {plan && pagesText?.long && !held && tab === 'publish' && <PageLists published={plan.published} drafts={plan.drafts} />}
           </div>
         </section>

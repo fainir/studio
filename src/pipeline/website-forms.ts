@@ -156,15 +156,18 @@ export function sendsNowhereOn(
 }
 
 /** Why a form's service can't work on the host, in the words of its service: the built-in handler's, or Netlify Forms'. */
-function nowhereWords(f: Pick<WebsiteForm, 'def' | 'props'>, host: string): { why: string; fix: string } {
+function nowhereWords(f: Pick<WebsiteForm, 'def' | 'props'>, host: string): { why: string; fix: string; several: string } {
   return serviceOf(f) === 'builtin'
     ? {
         why: `sends with the site’s built-in form handler, which runs on a server, and this site publishes to ${host} as a static site`,
-        fix: 'Publish it as a site with a server (Site with server under Deployment in Site settings), or choose a form service in its settings.'
+        fix: 'Publish it as a site with a server (Site with server under Deployment in Site settings), or choose a form service in its settings.',
+        // Said for several forms: the site's deployment is one change for all of them.
+        several: 'In Site settings, choose Site with server under Deployment. Or open each form below and choose a form service.'
       }
     : {
         why: `sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on ${host}`,
-        fix: 'Choose another form service in its settings.'
+        fix: 'Choose another form service in its settings.',
+        several: 'Open each form below and choose another form service.'
       };
 }
 
@@ -206,8 +209,19 @@ export function hostFormNotes(state: ProjectState, provider: string | null | und
       const at = f.direct ? `${message}\u0000${f.owner.kind}:${f.owner.id}:${f.nodeId}` : message;
       if (said.has(at)) return [];
       said.add(at);
-      if (!f.direct) return [{ message }];
-      return [{ message, destination: { kind: 'form', owner: f.owner, nodeId: f.nodeId, setting: 'service' } }];
+      // Also said without its place or its form, so the dialog says a finding several forms share once (#5946). A
+      // form's name goes with what it is, so two named forms never read as the same one.
+      const subject = `${formNoun(f.def)}${name ? ` “${name}”` : ''}`;
+      const note = {
+        message,
+        place: f.label,
+        subject,
+        cause: `${words.why[0].toUpperCase()}${words.why.slice(1)}.`,
+        remedy: words.fix,
+        remedySeveral: words.several
+      };
+      if (!f.direct) return [note];
+      return [{ ...note, destination: { kind: 'form', owner: f.owner, nodeId: f.nodeId, setting: 'service' } }];
     });
 }
 

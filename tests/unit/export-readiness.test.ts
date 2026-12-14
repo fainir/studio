@@ -61,6 +61,11 @@ describe('the website’s contact forms visitors cannot send', () => {
     expect(websiteFormNotes(s)).toEqual([
       {
         message: health[0].message,
+        // Also in parts, so the Publish dialog says what several forms share once (#5946).
+        place: 'Lookbook',
+        subject: 'contact form',
+        cause: 'Not connected to a form service.',
+        remedy: FORM_SERVICES.endpoint.missing,
         destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'connection' }
       }
     ]);

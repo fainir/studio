@@ -54,6 +54,11 @@ describe('a form whose service can’t work on the bound host', () => {
     expect(hostFormNotes(s, host)).toEqual([
       {
         message: `Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on ${name}. Choose another form service in its settings.`,
+        place: 'Lookbook',
+        subject: 'contact form “enquiries”',
+        cause: `Sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on ${name}.`,
+        remedy: 'Choose another form service in its settings.',
+        remedySeveral: 'Open each form below and choose another form service.',
         destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'service' }
       }
     ]);
@@ -65,6 +70,12 @@ describe('a form whose service can’t work on the bound host', () => {
       {
         message:
           'Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on your web server. Choose another form service in its settings.',
+        place: 'Lookbook',
+        subject: 'contact form “enquiries”',
+        cause:
+          'Sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on your web server.',
+        remedy: 'Choose another form service in its settings.',
+        remedySeveral: 'Open each form below and choose another form service.',
         destination: { kind: 'form', owner: { kind: 'page', id: 'pg_lookbook' }, nodeId: node.id, setting: 'service' }
       }
     ]);

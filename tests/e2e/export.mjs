@@ -2019,6 +2019,7 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
   );
   assert.equal(fixed.ok, true, `the findings are fixed: ${fixed.error?.message}`);
   await dialog.getByTestId('export-health-summary').waitFor({ state: 'detached', timeout: 30000 });
+  assert.equal(await dialog.getByTestId('export-health-due').count(), 0, 'no problem or warning is left in Project health');
   await intoFolder();
   await dialog.getByRole('button', { name: /Website files, ready to upload/ }).click();
   await outcome.waitFor({ timeout: 300000 });

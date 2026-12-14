@@ -2031,6 +2031,20 @@ export type EditorDestination =
 export interface ExportNote {
   message: string;
   destination?: EditorDestination;
+  /**
+   * A note about one thing in one place (a form on a page), in parts (#5946): the place, as the message names it first
+   * ("Kontakt"), what it is ("contact form"), what is wrong ("Not connected to a form service.") and what to do about
+   * it. Notes with the same words are said once over, with each place leading to its own.
+   */
+  place?: string;
+  subject?: string;
+  cause?: string;
+  remedy?: string;
+  /**
+   * What to do, said for several forms at once, when it isn't the remedy made on each of them: a change made once for
+   * the site, or each form's own. Without it, the dialog says to open each form and make the remedy.
+   */
+  remedySeveral?: string;
 }
 
 /** A page of a delivered website, at its address on the website (under the base path) and with its title, and why. */

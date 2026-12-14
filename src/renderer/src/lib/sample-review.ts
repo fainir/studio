@@ -17,16 +17,31 @@ import { walkTimed } from '@shared/perf-walks';
 import { applyHealthRules, healthRulesOf, isRuleOff } from '@shared/health-rules';
 import { eachStateDay } from '@generator/collection-query';
 
-/** "Contact", "Contact and the shared footer": where a sample detail is, by page or shared part, in reading order. */
-export function placesOf(fields: ContentField[]): string {
+/**
+ * "Contact", "Contact and the shared footer": where a sample detail is, by page or shared part, in reading order.
+ * `brief` counts more than two pages ("3 pages and the shared footer"), for a place that lists them itself.
+ */
+export function placesOf(fields: ContentField[], brief = false): string {
   const names = [...new Set(fields.map((f) => (f.owner.kind === 'shell' ? `the shared ${f.owner.id}` : f.where)))];
-  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  // Pages are counted by which they are, not their titles: two may share one.
+  const pages = new Set(fields.filter((f) => f.owner.kind !== 'shell').map((f) => `${f.owner.kind}:${'id' in f.owner ? f.owner.id : ''}`));
+  const shared = names.filter((n) => n.startsWith('the shared '));
+  // Counted, too, when two pages share a title, which naming them would say as one.
+  const pageNames = names.filter((n) => !n.startsWith('the shared '));
+  const said = (brief && pages.size > 2) || pages.size > pageNames.length ? [`${pages.size} pages`, ...shared] : names;
+  return said.length < 2 ? (said[0] ?? '') : `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}`;
 }
 
-/** "2 places on Contact and the shared footer", "Site settings", or both: where a sample detail is on the website. */
-export function sampleWhere(g: SampleContactGroup): string {
+/**
+ * "2 places on Contact and the shared footer", "Site settings", or both: where a sample detail is on the website.
+ * `brief` counts more than two pages, for the Publish dialog, which lists them as it opens (#5946).
+ */
+export function sampleWhere(g: SampleContactGroup, brief = false): string {
   const shown = g.matches.length
-    ? `${g.matches.length === 1 ? '1 place' : `${g.matches.length} places`} on ${placesOf(g.matches.map((m) => m.field))}`
+    ? `${g.matches.length === 1 ? '1 place' : `${g.matches.length} places`} on ${placesOf(
+        g.matches.map((m) => m.field),
+        brief
+      )}`
     : '';
   const site = g.identity ? 'Site settings, under Published by' : '';
   return shown && site ? `${shown}, and in ${site}` : shown || `in ${site}`;

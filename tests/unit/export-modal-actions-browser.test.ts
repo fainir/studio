@@ -1145,8 +1145,9 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Folded, the one line says what there is to check.
     expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toBe('Site search doesn’t work yet.');
     await openChecks(page);
-    const box = page.getByTestId('export-visitor-review');
-    expect(await box.locator('.export-review-head').innerText()).toBe('Visitors can’t search the site yet');
+    // Its own section among what visitors would meet (#5946).
+    const box = page.getByTestId('export-visitor-review').getByTestId('export-search-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('Site search visitors can’t use');
     const row = box.getByTestId('export-search-note');
     expect(await row.locator('.export-review-what').innerText()).toMatch(
       /^Site search uses Upstash search \(SearchSocket\), but no Search address is set, so every search on the website fails\./
@@ -1224,9 +1225,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // The folded line leads with what keeps visitors away (the starter's contact details) and counts the rest inside,
     // not on the line (#2866): the notice is behind the fold.
     expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^Visitors using \d+ starter contact details? won’t reach you\.$/
+      /^\d+ sample contact details? reach(es)? no one\.$/
     );
-    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe('Optional, with more suggestions inside.');
+    // Counted under Optional in the order the fold lists them: the Public URL Export files names first, then the notice.
+    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe(
+      'These checks don’t prevent exporting. Optional: no usable Public URL and 1 expired header notice.'
+    );
     await openChecks(page);
     const box = page.getByTestId('export-notice-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('A header notice has passed its end date');
@@ -1289,7 +1293,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   it('says once that the shop has no store connected, leading to its settings, without stopping the export (#5881)', async () => {
     const state = createStarterState('showcase', 'Shop', false, 'foundation');
     await open(1480, 920, { quiet: true, state });
-    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toContain('the shop has no store connected');
+    expect(await page.locator('#publish-checks-line .publish-checks-lead').innerText()).toContain('The shop has no store connected');
     await openChecks(page);
     const box = page.getByTestId('export-shop-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('The shop has no store connected');
@@ -1305,10 +1309,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const send = (list: unknown[]) =>
       page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify(list)} } }))`);
     await send(found);
-    const counted = page.getByTestId('export-health-summary').filter({ hasText: 'warning' });
+    // Project health's own warnings are counted on their own line beside what visitors would meet (#5946).
+    const counted = page.getByTestId('export-health-due');
     expect(await counted.count()).toBe(0);
     await send([...found, { ...found[0], owner: { kind: 'page', id: 'pg_draft' } }]);
-    await expect.poll(() => counted.innerText()).toContain('1 warning');
+    await expect.poll(() => counted.innerText()).toMatch(/^1 warning in Project health\.\s*Review warnings$/);
     // Asked for from the toolbar with the fold put away, the fold opens at its action.
     const toggle = page.getByTestId('publish-checks').locator('.publish-checks-toggle');
     await toggle.click();
@@ -1806,7 +1811,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   it('says before the files are exported what a missing Public URL leaves out, leading to the field (#4214)', async () => {
     const blank = createStarterState('blank', 'Test Studio', false);
     await open(1480, 920, { quiet: true, state: blank });
-    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/no usable Public URL/i);
+    // With nothing visitors would meet, the line says only what is optional (#5946).
+    expect(await page.locator('#publish-checks-line').innerText()).toBe('Only optional checks remain: no usable Public URL.');
     await openChecks(page);
     const note = page.getByTestId('export-public-url-note');
     expect(await note.innerText()).toMatch(
@@ -1831,7 +1837,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // behind it.
     const checks = page.getByTestId('publish-checks');
     expect(await checks.locator('#publish-checks-line .publish-checks-lead').innerText()).toMatch(
-      /^Visitors using \d+ starter contact details? won’t reach you\.$/
+      /^\d+ sample contact details? reach(es)? no one\.$/
     );
     const review = checks.getByRole('button', { name: /^Before you publish/ });
     expect(await review.getAttribute('aria-expanded')).toBe('false');
@@ -1839,7 +1845,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const samples = box.getByTestId('export-sample-contacts');
     expect(await samples.getByRole('button', { name: 'Keep it' }).count()).toBe(0);
     await review.click();
-    expect(await box.locator('.export-review-head').innerText()).toBe('Contact details from the starter');
+    expect(await samples.locator('.export-review-head').innerText()).toMatch(/^Sample contact details/);
     expect(await samples.locator('.export-samples-list').innerText()).toContain('hello@example.com');
     expect(await samples.getByRole('button', { name: 'Keep it' }).count()).toBeGreaterThan(1);
     expect(await samples.getByRole('button', { name: 'Replace everywhere…' }).count()).toBe(
@@ -1859,10 +1865,11 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await open(1480, 920, { quiet: true, state });
     await openChecks(page);
     const choices = (kind: string) => page.getByTestId(`export-sample-${kind}`).locator('.export-review-actions button').allInnerTexts();
-    // The publisher's own email leaves its row as before; the empty telephone and address lead to Site details.
+    // The publisher's own email leaves its row as before; the empty telephone and address lead to Site details too,
+    // after Replace everywhere… (#5946).
     expect(await choices('email')).toEqual(['Replace everywhere…', 'Keep it']);
-    expect(await choices('phone')).toEqual(['Go to Site details', 'Replace everywhere…', 'Keep it']);
-    expect(await choices('address')).toEqual(['Go to Site details', 'Replace everywhere…', 'Keep it']);
+    expect(await choices('phone')).toEqual(['Replace everywhere…', 'Go to Site details', 'Keep it']);
+    expect(await choices('address')).toEqual(['Replace everywhere…', 'Go to Site details', 'Keep it']);
     await page.getByTestId('export-sample-phone').getByRole('button', { name: 'Go to Site details' }).click();
     await expect.poll(() => page.evaluate('[window.__modal, window.__store.getState().leftTab]')).toEqual([null, 'site']);
     expect(await page.evaluate('window.__store.getState().siteSettingsGroup')).toBe('details');
@@ -1896,34 +1903,44 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const lead = checks.locator('#publish-checks-line .publish-checks-lead');
     const mark = checks.locator('.publish-checks-mark');
     // Folded, the line leads with the warnings, with a warning's mark in amber, and names the sample content after them.
-    await expect.poll(() => lead.innerText()).toBe('3 warnings.');
+    await expect.poll(() => lead.innerText()).toBe('3 warnings in Project health.');
     expect(await toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(await page.getByTestId('publish-checks-optional').innerText()).toBe(
-      '1 sample item to replace or keep. Optional, with more suggestions inside.'
+    expect(await page.getByTestId('publish-checks-optional').innerText()).toMatch(
+      /^These checks don’t prevent \w+\. Optional: .*1 sample item\.$/
     );
     expect(await checks.getAttribute('class')).toContain('is-advisory');
     expect(await mark.getAttribute('class')).toContain('lucide-triangle-alert');
     expect(await ink('.publish-checks-mark')).toBe(await amber());
-    // Open, the counted line leads with them too, with the same mark, and never calls them notes.
+    // Open, the warnings have a line of their own, with the same mark, and are never called notes (#5946); the note is
+    // counted apart, under Optional, with no mark.
     await openChecks(page);
+    const due = page.getByTestId('export-health-due');
     const health = page.getByTestId('export-health-summary');
-    expect(await health.innerText()).toMatch(/^3 warnings and 1 more note\.\s*Review in Project health$/);
-    expect(await health.locator('.export-health-mark.lucide-triangle-alert').count()).toBe(1);
+    expect(await due.innerText()).toMatch(/^3 warnings in Project health\.\s*Review warnings$/);
+    expect(await due.locator('.export-health-mark.lucide-triangle-alert').count()).toBe(1);
     expect(await ink('.export-health-mark')).toBe(await amber());
-    await health.getByRole('button', { name: 'Review in Project health' }).click();
+    expect(await health.innerText()).toMatch(/^1 note\.\s*Review in Project health$/);
+    expect(await health.locator('.export-health-mark').count()).toBe(0);
+    await due.getByRole('button', { name: 'Review warnings' }).click();
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'warnings' });
     // Notes alone carry no mark, and open Project health at its summary, as before.
     await send(diagnostics.slice(3, 4));
+    await expect.poll(() => due.count()).toBe(0);
     await expect.poll(() => health.innerText()).toMatch(/^1 note\.\s*Review in Project health$/);
     expect(await health.locator('.export-health-mark').count()).toBe(0);
     expect(await checks.getAttribute('class')).not.toContain('is-advisory');
     expect(await mark.count()).toBe(0);
     await health.getByRole('button', { name: 'Review in Project health' }).click();
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health' });
-    // A problem of the project's own (a link to a removed section) leads, in the status bar's words, and after an
-    // export the result calls them problems and warnings, as the status bar and Project health do.
+    // A problem of the project's own (a link to a removed section) leads, in the status bar's words, and opens Project
+    // health at its summary; after an export the result calls them problems and warnings, as the status bar and Project
+    // health do.
     await send([...diagnostics, { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a removed section.' }]);
-    await expect.poll(() => lead.textContent()).toBe('1 problem and 3 warnings.');
+    await expect.poll(() => lead.innerText()).toBe('1 problem and 3 warnings in Project health.');
+    expect(await due.innerText()).toMatch(/^1 problem and 3 warnings in Project health\.\s*Review problems$/);
+    await due.getByRole('button', { name: 'Review problems' }).click();
+    await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health' });
+    await send([...diagnostics, { severity: 'error', code: 'LINK_SECTION_MISSING', message: 'Home: a link goes to a removed section.' }]);
     await page.locator('.export-card:not(.secondary)').click();
     await expect.poll(() => page.evaluate('typeof window.__settle')).toBe('function');
     await page.evaluate(
@@ -1948,13 +1965,16 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, diagnostics: ${JSON.stringify([home])} } }))`);
     await openChecks(page);
     const health = page.getByTestId('export-health-summary');
-    await expect.poll(() => health.innerText()).toMatch(/\b1 (more )?note\b/);
-    expect(await health.innerText()).not.toMatch(/warning/);
+    const due = page.getByTestId('export-health-due');
+    await expect.poll(() => health.innerText()).toMatch(/^1 note\.\s*Review in Project health$/);
     expect(await health.locator('.export-health-mark').count()).toBe(0);
-    // Once the website has gone out, it is a warning again, as in the status bar.
+    expect(await due.count()).toBe(0);
+    // Once the website has gone out, it is a warning again, as in the status bar: on the warnings' own line, with
+    // their mark, and no longer counted as a note (#5946).
     await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, unexported: null } }))`);
-    await expect.poll(() => health.innerText()).toMatch(/^1 warning\b/);
-    expect(await health.locator('.export-health-mark').count()).toBe(1);
+    await expect.poll(() => due.innerText()).toMatch(/^1 warning in Project health\.\s*Review warnings$/);
+    expect(await due.locator('.export-health-mark').count()).toBe(1);
+    expect(await health.count()).toBe(0);
     expect(errors).toEqual([]);
   });
 
@@ -5763,32 +5783,40 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     state.pages.pg_lookbook.rootIds.push(node.id);
     return state;
   };
-  const formNotes = () => page.getByTestId('export-form-note').allInnerTexts();
+  /**
+   * Every form finding Before you publish holds, folded or not, each said once over its forms (#5946): what is wrong and
+   * what to do, then each kind of form and where it is.
+   */
+  const formFindings = () => page.getByTestId('export-form-review').locator('.export-form-finding').allTextContents();
+  const NETLIFY_ON_VERCEL =
+    'Sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on Vercel. Choose another form service in its settings.';
 
   it('warns of a Netlify form when the site publishes to another host, with the way to its form service (#2657)', async () => {
     await open({ state: netlifyForm(), setup: "window.__binding = { ...window.__binding, provider: 'vercel' };" });
-    await expect
-      .poll(formNotes)
-      .toEqual([
-        expect.stringContaining(
-          'Lookbook: the contact form “enquiries” sends to Netlify Forms, which only takes messages for a site hosted on Netlify, so visitors’ messages won’t reach you on Vercel.'
-        )
-      ]);
+    await expect.poll(formFindings).toEqual([`${NETLIFY_ON_VERCEL}Contact form “enquiries” on LookbookGo to form`]);
     // Named on Before you publish's one line, and listed with its way to the form once that is opened (#2736).
-    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\b1 form visitors can’t send yet\b/);
+    expect(await page.locator('#publish-checks-line').innerText()).toMatch(/\bVisitors can’t send 1 form\./);
     // Under Before you publish, folded to its line until it is opened.
     await openChecks(page);
-    const note = page.getByTestId('export-form-note');
-    expect(await note.getByRole('button', { name: 'Go to form' }).count()).toBe(1);
+    const review = page.getByTestId('export-form-review');
+    expect(await review.locator('.export-review-lede').innerText()).toBe(NETLIFY_ON_VERCEL);
+    const group = review.getByTestId('export-form-group');
+    expect(await group.locator('.export-form-kind').innerText()).toBe('Contact form “enquiries” on Lookbook');
+    expect(
+      await group
+        .getByTestId('export-form-note')
+        .getByRole('button', { name: 'Go to form, contact form “enquiries” on Lookbook', exact: true })
+        .count()
+    ).toBe(1);
     // Files exported go wherever the author puts them: the host's note is Publish to web's alone.
     await tab('Export files').click();
-    await expect.poll(async () => (await formNotes()).filter((t) => t.includes('Netlify Forms'))).toEqual([]);
+    await expect.poll(async () => (await formFindings()).filter((t) => t.includes('Netlify Forms'))).toEqual([]);
   });
 
   it('says nothing of a Netlify form when the site publishes to Netlify', async () => {
     await open({ state: netlifyForm() });
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
-    expect((await formNotes()).filter((t) => t.includes('Netlify Forms'))).toEqual([]);
+    expect((await formFindings()).filter((t) => t.includes('Netlify Forms'))).toEqual([]);
   });
 
   it('asks for a test inquiry from the pages of the forms that went live new or changed (#2657)', async () => {

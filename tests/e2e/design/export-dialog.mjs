@@ -113,9 +113,15 @@ await shot('rest', '.modal [data-testid="export-pages"]');
 await openPublishChecks(modal);
 await shot('checks-open', '.modal #publish-checks-body [data-testid="export-sample-email"]', BOTH, { reveal: true });
 // One of them opened to show where it appears.
-await modal.getByTestId('export-sample-email').getByRole('button', { name: 'Where it appears' }).click();
+await modal
+  .getByTestId('export-sample-email')
+  .getByRole('button', { name: /places? on/ })
+  .click();
 await shot('samples-where', '.modal [data-testid="export-sample-email"] li', LIGHT);
-await modal.getByTestId('export-sample-email').getByRole('button', { name: 'Where it appears' }).click();
+await modal
+  .getByTestId('export-sample-email')
+  .getByRole('button', { name: /places? on/ })
+  .click();
 await win.locator('.modal-body').evaluate((el) => (el.scrollTop = 0));
 await modal.getByRole('radio', { name: 'ZIP file', exact: true }).click();
 await shot('format-zip', '.modal [role="radio"][aria-checked="true"]:has-text("ZIP file")', LIGHT);

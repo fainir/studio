@@ -2400,7 +2400,7 @@ export function formConnectionDiagnostic(
     // A Signup form's newsletter provider is named, and what it can't do is a sign-up.
     const provider = newsletters.get(props.provider ?? def.properties.provider?.default);
     const newsletter = provider && newsletterProvidersOf(def, newsletters).includes(provider) ? provider : undefined;
-    return {
+    const diagnostic: Diagnostic = {
       severity: 'warning',
       code: 'FORM_UNCONNECTED',
       message: newsletter
@@ -2409,10 +2409,22 @@ export function formConnectionDiagnostic(
       owner,
       nodeId: node.id
     };
+    FORM_WORDS.set(diagnostic, {
+      cause: newsletter ? `Not connected to ${newsletter.label}, so visitors cannot sign up.` : 'Not connected to a form service.',
+      remedy: problem
+    });
+    return diagnostic;
   } catch {
     return undefined;
   }
 }
+
+/**
+ * A form finding's words without its place or its form (#5946): what is wrong, as a sentence of its own, and what to do
+ * about it, so the Publish dialog says them once for every form they are true of. Kept beside the diagnostic, which
+ * says them in one message.
+ */
+const FORM_WORDS = new WeakMap<Diagnostic, { cause: string; remedy: string }>();
 
 /**
  * The trees the website shows, of a published state (publishedState), named as Project health names them: the pages
@@ -2445,13 +2457,24 @@ export function websiteFormProblems(
   state: ProjectState,
   { pagesForms = false, newsletters = NEWSLETTER_PROVIDERS }: { pagesForms?: boolean; newsletters?: NewsletterRegistry } = {}
 ): Diagnostic[] {
+  return websiteFormFindings(state, { pagesForms, newsletters }).map((f) => f.diagnostic);
+}
+
+/** Each of websiteFormProblems' findings with the place it names first and the kind of form it is about. */
+function websiteFormFindings(
+  state: ProjectState,
+  { pagesForms = false, newsletters = NEWSLETTER_PROVIDERS }: { pagesForms?: boolean; newsletters?: NewsletterRegistry } = {}
+): Array<{ diagnostic: Diagnostic; label: string; subject: string; cause?: string; remedy?: string }> {
   const live = publishedState(state);
   // Going to Cloudflare Pages, a static website's built-in forms send to the handler it runs there (#5509).
   const site: FormSite = pagesForms ? { ...live.site, pagesForms: true } : live.site;
   return websiteTrees(live).flatMap(({ owner, tree, label }) =>
-    Object.values(tree?.nodes ?? {}).flatMap((n) =>
-      [formConnectionDiagnostic(live, owner, label, n, site, newsletters), turnstileKeyDiagnostic(live, owner, label, n)].filter((d) => !!d)
-    )
+    Object.values(tree?.nodes ?? {}).flatMap((n) => {
+      const subject = formNoun(n.kind === 'instance' ? live.components[n.definitionId] : undefined);
+      return [formConnectionDiagnostic(live, owner, label, n, site, newsletters), turnstileKeyDiagnostic(live, owner, label, n)]
+        .filter((d) => !!d)
+        .map((diagnostic) => ({ diagnostic, label, subject, ...FORM_WORDS.get(diagnostic) }));
+    })
   );
 }
 
@@ -2460,15 +2483,16 @@ export function turnstileKeyDiagnostic(state: ProjectState, owner: OwnerRef, lab
   const def = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
   if (!def || node.kind !== 'instance') return undefined;
   const problem = turnstileProblem(def, node.props);
-  return problem
-    ? {
-        severity: 'warning',
-        code: 'FORM_TURNSTILE_KEY',
-        message: `${label}: the ${formNoun(def)}'s Cloudflare Turnstile site key is not one, so visitors cannot send the form. ${problem}`,
-        owner,
-        nodeId: node.id
-      }
-    : undefined;
+  if (!problem) return undefined;
+  const diagnostic: Diagnostic = {
+    severity: 'warning',
+    code: 'FORM_TURNSTILE_KEY',
+    message: `${label}: the ${formNoun(def)}'s Cloudflare Turnstile site key is not one, so visitors cannot send the form. ${problem}`,
+    owner,
+    nodeId: node.id
+  };
+  FORM_WORDS.set(diagnostic, { cause: 'Its Cloudflare Turnstile site key isn’t a valid key.', remedy: problem });
+  return diagnostic;
 }
 
 /** A payment link the published website shows that takes no one to a real checkout yet (#5508). */
@@ -2782,12 +2806,22 @@ export function websiteFormNotes(
   state: ProjectState,
   { ruled = false, pagesForms = false }: { ruled?: boolean; pagesForms?: boolean } = {}
 ): ExportNote[] {
-  const problems = websiteFormProblems(state, { pagesForms });
-  return (ruled ? withoutTurnedOff(problems, healthRulesOf(state.manifest)) : problems).flatMap((d): ExportNote[] =>
-    d.owner && d.nodeId
+  const findings = websiteFormFindings(state, { pagesForms });
+  const kept = new Set(
+    ruled
+      ? withoutTurnedOff(
+          findings.map((f) => f.diagnostic),
+          healthRulesOf(state.manifest)
+        )
+      : findings.map((f) => f.diagnostic)
+  );
+  return findings.flatMap(({ diagnostic: d, label, subject, cause, remedy }): ExportNote[] =>
+    kept.has(d) && d.owner && d.nodeId
       ? [
           {
             message: d.message,
+            // Its place, its form and its words apart, so the dialog says a finding several forms share once over.
+            ...(cause && remedy ? { place: label, subject, cause, remedy } : {}),
             destination: {
               kind: 'form',
               owner: d.owner as OwnerRef,
