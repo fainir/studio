@@ -16,6 +16,7 @@ import {
   type ReviewCaptureStep,
   type ReviewChoice,
   type ReviewDrafts,
+  editionContents,
   type ReviewEditionManifest,
   type ReviewMissingPicture,
   type ReviewWidth
@@ -70,7 +71,7 @@ function chosenWidths(ticked: readonly number[], custom: string): ReviewWidth[] 
 
 /** An edition as a button on it names it. */
 const editionName = (m: ReviewEditionManifest): string =>
-  `${m.round ? `${m.round}, ` : ''}the edition of ${madeAt(m.createdAt)}, ${editionSummary(m)}`;
+  `${m.round ? `${m.round}, ` : ''}the edition of ${madeAt(m.createdAt)}, ${editionContents(m)}, ${editionSummary(m)}, reference ${m.editionId}`;
 
 /** When an edition was made: the time today, or the date and time on an earlier day. */
 function madeAt(iso: string): string {
@@ -354,7 +355,7 @@ export function ClientReview({
       body: 'Its pictures are removed from the project.',
       subject: m.round ?? made,
       // What it holds and when it was made, said as a phrase: the dialog has no layout to lean on.
-      subjectNote: m.round ? `${editionSummary(m)}, made ${made.replace(/^Today/, 'today')}` : editionSummary(m),
+      subjectNote: `${editionContents(m)}, ${editionSummary(m)}, made ${made.replace(/^Today/, 'today')}, reference ${m.editionId}`,
       details: [
         { kind: 'keep', text: 'Review files already saved from it stay where they are.' },
         { kind: 'final', text: 'This can’t be undone.' }
@@ -631,6 +632,12 @@ export function ClientReview({
                           {m.round && <time dateTime={m.createdAt}>{madeAt(m.createdAt)}</time>}
                           {editionSummary(m)}
                         </Facts>
+                        <p className="client-review-meta" dir="auto">
+                          {editionContents(m)}
+                        </p>
+                        <p className="client-review-meta">
+                          Reference <code>{m.editionId}</code>
+                        </p>
                         {m.note && (
                           <p className="client-review-note" dir="auto">
                             {m.note}
