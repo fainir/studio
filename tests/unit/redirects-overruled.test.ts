@@ -141,7 +141,7 @@ describe('a tag using an old tag’s address again', () => {
       kind: 'Visitors see the “City” archive of Posts here, not its redirect',
       target: { kind: 'redirect', from: CITY }
     });
-    expect(unexportedSentences({ ...changes, path: '/out', exportedAt: '2026-12-01T10:00:00.000Z' }).changed).toMatch(
+    expect(unexportedSentences({ ...changes, path: '/out', format: 'folder', exportedAt: '2026-12-01T10:00:00.000Z' }).changed).toMatch(
       /^Changed since then: what visitors see at \/blog\/tag\/city\/ \(the “City” archive of Posts, not its redirect\)/
     );
     // Published so, the next change does not say it again.
