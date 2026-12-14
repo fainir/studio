@@ -932,7 +932,13 @@ describe('connecting a collection to an external source', () => {
     let answer: unknown[] = posts;
     const api = await server(() => ({ json: answer }));
     const { test } = await setup();
-    const asked: SourceSettingsDraft = { sourceId: 'posts', name: 'Posts', adapter: 'rest', collectionId: 'team', config: { url: api.origin } };
+    const asked: SourceSettingsDraft = {
+      sourceId: 'posts',
+      name: 'Posts',
+      adapter: 'rest',
+      collectionId: 'team',
+      config: { url: api.origin }
+    };
     const base: SourceSettingsDraft = { ...asked, mapping: { externalId: 'id', title: 'title', publishedAt: 'published_at' } };
     const first = posts.slice(0, 3);
     // A date that can't be read, at record 102: that record comes with the first few.

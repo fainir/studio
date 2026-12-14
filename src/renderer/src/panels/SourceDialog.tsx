@@ -3238,7 +3238,9 @@ export function SourceDialog({
             <p className="sd-sample-stale">
               {freshRecords
                 ? `The first ${lastRaw.raw.length === 1 ? 'record' : `${lastRaw.raw.length} records`} the source sent at this test${
-                    stoppedOn && stoppedOn.index >= lastRaw.raw.length ? `, and record ${stoppedOn.index + 1}, which the test stopped on` : ''
+                    stoppedOn && stoppedOn.index >= lastRaw.raw.length
+                      ? `, and record ${stoppedOn.index + 1}, which the test stopped on`
+                      : ''
                   }, ${
                     form.shape === 'converter' && !stoppedOn
                       ? 'as the script was given them. Which one it stopped on isn’t known.'

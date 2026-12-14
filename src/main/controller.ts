@@ -1880,11 +1880,7 @@ export class Controller {
     return this.sources.testSource(draft, opening);
   }
 
-  saveSource(
-    draft: SourceSettingsDraft,
-    opening: string,
-    base: string | null = null
-  ): ReturnType<SourceCoordinator['saveSource']> {
+  saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): ReturnType<SourceCoordinator['saveSource']> {
     return this.sources.saveSource(draft, opening, base);
   }
 
