@@ -94,7 +94,7 @@ import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { AUTHOR_ID_RE, entryCreditsProblem, projectAuthors, storedCredits } from '@shared/authors';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock, type RichSpan } from '@shared/richtext';
-import { formerPage } from '@shared/former-pages';
+import { formerPage, pageAtAddress } from '@shared/former-pages';
 import { newId } from '@shared/ids';
 import {
   LANGUAGE_CODE_ERROR,
@@ -3317,10 +3317,15 @@ function linkProblems(
     ...[...former].map((id) => {
       const page = formerPage(state, id)!;
       const words = wordsLinkedTo(value, id);
+      const said = `${what}${words.length ? ` (${words.map((w) => `“${w}”`).join(', ')})` : ''}`;
+      // The new site has a page there, without the section the link went to.
+      const section = pageAtAddress(state, page.route) && linksIn(value).every((l) => l.target !== id || l.anchor);
       return {
         severity: 'error' as const,
         code: 'LINK_BROKEN',
-        message: `${what}${words.length ? ` (${words.map((w) => `“${w}”`).join(', ')})` : ''} went to “${page.title}” at ${page.route} before the redesign, and now goes nowhere. Choose a page for it.`,
+        message: section
+          ? `${said} went to a section of “${page.title}” at ${page.route} that the page there no longer has, so it goes nowhere. Choose a page for it.`
+          : `${said} went to “${page.title}” at ${page.route} before the redesign, and now goes nowhere. Choose a page for it.`,
         owner,
         site: `${site}|page|${id}`,
         formerPageId: id

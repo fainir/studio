@@ -726,7 +726,7 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: Pa
   if (slant) out.i = slant === 'italic' || slant === 'oblique';
   else if (tag === 'i' || tag === 'em') out.i = true;
   if (tag === 'a') {
-    const href = el.getAttribute('href');
+    const href = formerAddress(el.getAttribute('href'));
     // Only an address: the writer's own stored destinations are never taken from a copy.
     if (href !== null && !href.trim().startsWith(KEPT_LINK)) out.href = previewPath(href, preview);
     if (el.getAttribute('target') === '_blank') out.newTab = true;
@@ -742,6 +742,16 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null, leftOut?: Pa
     if (lang) out.lang = lang;
   }
   return [out];
+}
+
+/**
+ * A link the writer shows to a page of the site this was redesigned from has that page's ID for its address, which the
+ * browser copies in full, under the editor's own: the ID again (#5933).
+ */
+function formerAddress(href: string | null): string | null {
+  const editor = new URL('.', document.baseURI).href;
+  const id = href?.startsWith(editor) ? href.slice(editor.length) : '';
+  return id && !/[/?]/.test(id) ? id : href;
 }
 
 /** A link copied from the site's preview, as the address of its page on the site; any other address as it is. */

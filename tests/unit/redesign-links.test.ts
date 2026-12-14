@@ -64,7 +64,7 @@ function old(): ProjectState {
         { text: 'home', link: to(home, { newTab: true }) }
       ]
     },
-    { type: 'ul', items: [[{ text: 'About us', link: to(at(s, '/about/'), { anchor: 'team' }) }]] }
+    { type: 'ul', items: [[{ text: 'About us', link: to(at(s, '/about/'), { anchor: 'main' }) }]] }
   ];
   const post = (entryId: string, title: string): EditOperation =>
     ({
@@ -98,8 +98,8 @@ describe('links carried into a redesign', () => {
     expect(s.site.homePageId).not.toBe(before.site.homePageId);
     const body = links(entry(s).body);
     expect(body[2]).toEqual(to(s.site.homePageId, { newTab: true }));
-    // A section stays named: Project health says when the new page has none by that name.
-    expect(body[3]).toEqual(to(at(s, '/about/'), { anchor: 'team' }));
+    // With its section, which the new page has too.
+    expect(body[3]).toEqual(to(at(s, '/about/'), { anchor: 'main' }));
     expect(entry(s).values.order).toEqual(to(s.site.homePageId));
     expect(links(entry(s).values.steps)).toEqual([to(s.site.homePageId)]);
     expect(before).toEqual(kept);
@@ -133,6 +133,39 @@ describe('links carried into a redesign', () => {
     expect(lost(s)).toEqual([]);
     expect(links(entry(s).body)[0]).toEqual(to(at(s, '/catering/')));
     expect(links(entry(s).body)[2]).toEqual(to(s.site.homePageId, { newTab: true }));
+  });
+
+  it('to a section the page there has not got wait for a page too, since they would stop the export', () => {
+    const before = old();
+    const about = at(before, '/about/');
+    const body: RichText = [
+      { type: 'p', spans: [{ text: 'Our team', link: to(about, { anchor: 'team' }) }, { text: ' or ' }, { text: 'us', link: to(about) }] }
+    ];
+    const s = redesigned(run(before, { type: 'entry.update', collectionId: 'notes', entryId: 'en_buns', body } as EditOperation));
+    expect(links(entry(s).body)).toEqual([to(about, { anchor: 'team' }), to(at(s, '/about/'))]);
+    const found = lost(s).find((d) => d.formerPageId === about)!;
+    expect(found.message).toContain(
+      'a link in its text (“Our team”) went to a section of “About” at /about/ that the page there no longer has, so it goes nowhere.'
+    );
+    // The page now there can be chosen, for its top.
+    const fixed = run(s, ...repointFormerLinks(s, about, at(s, '/about/'), found));
+    expect(links(entry(fixed).body)).toEqual([to(at(s, '/about/')), to(at(s, '/about/'))]);
+  });
+
+  it('names two links side by side to different sections as two', () => {
+    const before = old();
+    const catering = at(before, '/catering/');
+    const body: RichText = [
+      {
+        type: 'p',
+        spans: [
+          { text: 'Menu', link: to(catering, { anchor: 'menu' }) },
+          { text: 'Prices', link: to(catering, { anchor: 'prices' }) }
+        ]
+      }
+    ];
+    const s = redesigned(run(before, { type: 'entry.update', collectionId: 'notes', entryId: 'en_buns', body } as EditOperation));
+    expect(lost(s).find((d) => d.owner?.id === 'en_buns' && d.site?.startsWith('body'))!.message).toContain('(“Menu”, “Prices”)');
   });
 
   it('matches an address whatever its capitals', () => {

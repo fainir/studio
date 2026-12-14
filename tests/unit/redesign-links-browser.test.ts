@@ -200,17 +200,23 @@ describe.skipIf(!browserInstalled)('a link a redesign left with no page', { time
     const a = page.locator('#w a');
     expect(await a.getAttribute('data-link-lost')).toBe('');
     expect(await a.getAttribute('title')).toContain('“Catering and orders” at /catering/');
-    expect(await a.evaluate((el) => getComputedStyle(el).color === getComputedStyle(el.parentElement!).color)).toBe(true);
+    expect(await page.evaluate(`getComputedStyle(w.querySelector('a')).color === getComputedStyle(w).color`)).toBe(true);
     const read = () => page.evaluate<RichText>('postDom.readArticle(w, window.__project)');
     expect(await read()).toEqual(body);
-    // Cut and pasted, its words keep it: read from the copy the browser makes of them.
-    expect(
-      await page.evaluate<RichText>(
-        `postDom.pastedArticle('<p>An <a href="' + w.querySelector('a').getAttribute('href') + '">advance order</a></p>', window.__project, null)`
-      )
-    ).toMatchObject([{ spans: [{}, { text: 'advance order', link: { type: 'page', target: Object.keys(s.manifest.formerPages!)[0] } }] }]);
+    // Cut or copied and pasted, its words keep it, though the browser's own copy writes the address in full.
+    await page.evaluate(`{
+      w.contentEditable = 'true';
+      w.focus();
+      getSelection().selectAllChildren(w);
+      w.addEventListener('paste', (e) => { e.preventDefault(); window.__copied = e.clipboardData.getData('text/html'); });
+    }`);
+    await page.keyboard.press('ControlOrMeta+C');
+    await page.keyboard.press('ControlOrMeta+V');
+    await page.waitForFunction('window.__copied !== undefined');
+    expect(await page.evaluate<string>('window.__copied')).toContain(`${SITE}/`);
+    expect(await page.evaluate<RichText>('postDom.pastedArticle(window.__copied, window.__project)')).toEqual(body);
     // Pointed at a page in the writer, it is a link like any other.
-    await a.evaluate((el: HTMLElement) => el.setAttribute('href', '/orders/'));
+    await page.evaluate(`w.querySelector('a').setAttribute('href', '/orders/')`);
     expect((await read())[0]).toMatchObject({
       spans: [{}, { link: { target: Object.values(s.pages).find((p) => p.route === '/orders/')!.id, type: 'page' } }, {}]
     });

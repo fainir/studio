@@ -14,6 +14,7 @@
 import type { AssetRecord, CollectionDoc, FormerPage, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
 import { clone } from './install';
 import { routeOwners } from '@shared/collections';
+import { pageIds } from '@generator/checks';
 import { formerPage } from '@shared/former-pages';
 import { formerPageLinkUses } from './page-links';
 import { defaultLayout, installLayoutComponents } from './collection-layouts';
@@ -112,8 +113,9 @@ const pagesByAddress = (to: ProjectState) => new Map(Object.values(to.pages).map
 
 /**
  * Point the carried links to the old site's pages at the new site's page at the same address: Home goes to Home. A link
- * whose page has no match keeps the ID it has, and the manifest keeps what that page was, so Project health can say
- * where the link went and offer another page. One carried through an earlier redesign is matched by the address it had.
+ * whose page has no match, or whose section the page there has not got (which stops the website export), keeps the ID it
+ * has, and the manifest keeps what that page was, so Project health can say where the link went and offer another page.
+ * One carried through an earlier redesign is matched by the address it had.
  */
 function carryPageLinks(to: ProjectState, from: ProjectState, pageAt: ReadonlyMap<string, string>): void {
   const old = new Map<string, FormerPage>(Object.values(from.pages).map((p) => [p.id, { title: p.title, route: p.route }]));
@@ -122,10 +124,16 @@ function carryPageLinks(to: ProjectState, from: ProjectState, pageAt: ReadonlyMa
     if (page) old.set(id, page);
   }
   const unmatched: Record<string, FormerPage> = {};
+  const sections = new Map<string, Set<string>>();
+  const has = (pageId: string, section: string) => {
+    let ids = sections.get(pageId);
+    if (!ids) sections.set(pageId, (ids = pageIds(to, pageId)));
+    return ids.has(section);
+  };
   for (const { link } of formerPageLinkUses(to, new Set(old.keys()))) {
     const page = old.get(link.target)!;
     const match = pageAt.get(page.route.toLowerCase());
-    if (match) link.target = match;
+    if (match && (!link.anchor || has(match, link.anchor))) link.target = match;
     else unmatched[link.target] = page;
   }
   if (Object.keys(unmatched).length) to.manifest.formerPages = unmatched;
