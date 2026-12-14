@@ -73,6 +73,13 @@ window.navigate = (props) => {
   return chunk.code;
 }
 
+/** A Cusdis server's answer for the thread it was asked for. */
+const answerThread = (route: Route, url: URL) =>
+  route.fulfill({
+    headers: { 'access-control-allow-origin': '*' },
+    json: { text: `Comments of ${url.searchParams.get('pageId')} for ${url.searchParams.get('appId')}` }
+  });
+
 /** An entry's region props, as its page gives them. */
 const entry = (id: string, more: Record<string, unknown> = {}, settings: Record<string, string> = {}) => ({
   provider: 'Cusdis',
@@ -126,10 +133,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
         if (url.pathname === '/js/cusdis.es.js') return route.fulfill({ contentType: 'text/javascript', body: CUSDIS_PAGE_SCRIPT });
         if (url.pathname === '/js/iframe.umd.js') return route.fulfill({ contentType: 'text/javascript', body: CUSDIS_FRAME_SCRIPT });
         // Only Cusdis's API answers other origins.
-        return route.fulfill({
-          headers: { 'access-control-allow-origin': '*' },
-          json: { text: `Comments of ${url.searchParams.get('pageId')} for ${url.searchParams.get('appId')}` }
-        });
+        return answerThread(route, url);
       }
     );
     await context.route(`${SITE}/**`, (route) =>
@@ -144,7 +148,7 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
   }
   const go = (props: Record<string, unknown> | null) => tab.evaluate(`window.navigate(${JSON.stringify(props)})`);
   const root = () => tab.frameLocator('#cusdis_thread iframe').locator('#root');
-  const shows = (id: string) => expect.poll(() => root().innerText()).toBe(`Comments of journal/${id} for ${APP_ID}`);
+  const shows = (id: string, appId = APP_ID) => expect.poll(() => root().innerText()).toBe(`Comments of journal/${id} for ${appId}`);
   const thread = () => tab.evaluate<Record<string, string>>(`({ ...document.querySelector('#cusdis_thread').dataset })`);
   const threads = () => tab.locator('#cusdis_thread').count();
   const theme = () => root().getAttribute('data-theme');
@@ -162,23 +166,20 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
       pageTitle: 'Post one',
       theme: 'light'
     });
-    const height = () => tab.evaluate(`document.querySelector('#cusdis_thread iframe').style.height`);
-    await expect.poll(height).toBe('321px');
-    // The next thread has no comments to show yet: it has nothing of the last, its height included.
+    // The next thread has no comments to show yet: it has nothing of the last.
     let answer!: () => void;
     const held = new Promise<void>((go) => (answer = go));
     instead = (route, url) => {
       if (url.pathname !== '/api/open/comments') return false;
-      void held.then(() => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { text: 'Comments of two' } }));
+      void held.then(() => answerThread(route, url));
       return true;
     };
     await go(entry('two'));
     await expect.poll(() => asked.filter((u) => u.endsWith('/api/open/comments')).length).toBe(2);
     expect(await thread()).toMatchObject({ pageId: 'journal/two', pageTitle: 'Post two', pageUrl: `${SITE}/journal/two/` });
     expect(await root().innerText()).toBe('');
-    expect(await height()).toBe('');
     answer();
-    await expect.poll(() => root().innerText()).toBe('Comments of two');
+    await shows('two');
     instead = () => false;
     // Off every entry's page, and back to the first.
     await go(null);
@@ -218,8 +219,9 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
 
   it('loads a server of the author’s own, whose scripts send no CORS headers, and then another collection’s from Cusdis Cloud', async () => {
     await open();
-    await go(entry('own', {}, { host: HOST }));
-    await shows('own');
+    const own = APP_ID.replace('0f2b', '7c3d');
+    await go(entry('own', {}, { host: HOST, appId: own }));
+    await shows('own', own);
     expect(asked).toEqual([`${HOST}/js/cusdis.es.js`, `${HOST}/js/iframe.umd.js`, `${HOST}/api/open/comments`]);
     asked.length = 0;
     await go(entry('cloud'));
@@ -246,6 +248,59 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
     }
   );
 
+  it.each([
+    ['runs but is not Cusdis’s', 'window.CUSDIS = {}'],
+    ['draws nothing', 'window.CUSDIS = { renderTo() {} }'],
+    ['throws as it draws', 'window.CUSDIS = { renderTo() { throw new Error("No") } }']
+  ])('offers Load comments again for a script that %s', async (_, body) => {
+    instead = (route, url) => {
+      if (url.pathname !== '/js/cusdis.es.js') return false;
+      void route.fulfill({ contentType: 'text/javascript', body });
+      return true;
+    };
+    await open();
+    await go(entry('one'));
+    await expect.poll(() => load().isVisible()).toBe(true);
+    expect(await tab.locator('iframe').count()).toBe(0);
+    instead = () => false;
+    await load().click();
+    await shows('one');
+  });
+
+  it('offers Load comments again, with focus on it, when the comments can’t be fetched after the form has shown', async () => {
+    const held: Route[] = [];
+    instead = (route, url) => url.pathname === '/api/open/comments' && !!held.push(route);
+    await open();
+    await go(entry('one'));
+    await expect.poll(() => held.length).toBe(1);
+    await expect.poll(() => tab.evaluate(`document.querySelector('#cusdis_thread iframe').style.height`)).not.toBe('');
+    await tab.evaluate(`document.querySelector('#cusdis_thread iframe').focus()`);
+    await held[0].fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, body: 'No' });
+    await expect.poll(() => load().isVisible()).toBe(true);
+    expect(await threads()).toBe(0);
+    await expect.poll(() => tab.evaluate('document.activeElement?.textContent')).toBe(words.commentsLoad);
+    instead = () => false;
+    await load().click();
+    await shows('one');
+  });
+
+  it('keeps the iframe as tall as its comments, as they come and as the page narrows', async () => {
+    const heights = () =>
+      tab.evaluate<[number, number]>(`(() => {
+        const frame = document.querySelector('#cusdis_thread iframe');
+        return [frame.offsetHeight, frame.contentDocument.documentElement.offsetHeight];
+      })()`);
+    const fits = () => expect.poll(async () => heights().then(([frame, page]) => frame === page)).toBe(true);
+    await open();
+    await go(entry('one'));
+    await shows('one');
+    await fits();
+    const [wide] = await heights();
+    await tab.setViewportSize({ width: 240, height: 700 });
+    await expect.poll(async () => (await heights())[0]).toBeGreaterThan(wide);
+    await fits();
+  });
+
   it('loads the next page’s server without waiting on the last page’s', async () => {
     const held: Route[] = [];
     instead = (route, url) => url.origin === HOST && !!held.push(route);
@@ -262,13 +317,13 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
 
   it('keeps a title or an address from ending Cusdis’s inline script', async () => {
     await open();
-    const title = 'How </script><script>parent.broken = true</script> & <!-- <b>tags</b> work';
+    const title = 'How $& </script><script>parent.broken = true</script> & <!-- <b>tags</b> work';
     const url = `${SITE}/journal/one/?q=</script><script>parent.broken=true</script>`;
     await go(entry('one', { title, url }));
     await shows('one');
     expect(await tab.evaluate('window.broken')).toBeUndefined();
     // Cusdis is told both whole, as the entry has them.
-    const told = await root().evaluate<Record<string, string>>('window.__DATA__');
+    const told = await root().evaluate('window.__DATA__');
     expect(told).toEqual(await thread());
     expect(told).toMatchObject({ pageTitle: title, pageUrl: url });
   });
@@ -294,6 +349,14 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
     await tab.evaluate(`document.documentElement.setAttribute('data-so-theme', 'dark')`);
     await tab.evaluate(`document.documentElement.setAttribute('data-so-theme', 'light')`);
     await tab.waitForTimeout(100);
+    expect(await theme()).toBe('dark');
+    // Chosen light stays light on a dark page, and Match the page, chosen, follows it.
+    await tab.evaluate(`document.documentElement.setAttribute('data-so-theme', 'dark')`);
+    await go(entry('four', { scheme: 'toggle' }, { theme: 'light' }));
+    await shows('four');
+    expect(await theme()).toBe('light');
+    await go(entry('five', { scheme: 'toggle' }, { theme: 'auto' }));
+    await shows('five');
     expect(await theme()).toBe('dark');
   });
 
@@ -333,5 +396,10 @@ describe.skipIf(!existsSync(chromium.executablePath()))('Cusdis comments on the 
     await answer('reject');
     expect(await threads()).toBe(0);
     expect(await tab.locator('iframe').count()).toBe(0);
+    // A later yes waits for a press of its own.
+    asked.length = 0;
+    await answer('accept');
+    await expect.poll(() => load().isVisible()).toBe(true);
+    expect(asked).toEqual([]);
   });
 });

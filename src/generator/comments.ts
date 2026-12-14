@@ -370,7 +370,7 @@ export function commentRegionSvelte(asks: boolean, instrument = false): string {
 			colorScheme: 'light',
 			settings: { ...settings },
 			signal: controller.signal,
-			failed: (error) => fail(error)
+			failed: (error) => controller.signal.aborted || fail(error)
 		};
 		let made = null;
 		// Comments that could not load show Load comments again, with focus on it where it was in the region still.

@@ -53,14 +53,22 @@ describe('Cusdis’s settings', () => {
       field: 'settings.appId'
     });
     // Cusdis looks the ID up exactly as written.
-    for (const appId of ['my-blog', APP_ID.toUpperCase(), APP_ID.slice(1), `${APP_ID.slice(0, -1)}"`])
+    for (const appId of [
+      'my-blog',
+      APP_ID.replace('0f2b', '0g2b'),
+      APP_ID.replace('-', ''),
+      APP_ID.toUpperCase(),
+      APP_ID.slice(1),
+      `${APP_ID.slice(0, -1)}"`
+    ])
       expect(checkCollectionComments(on({ appId }))).toMatchObject({ ok: false, field: 'settings.appId' });
     for (const host of ['http://cusdis.example.org', `${HOST}/app`, 'https://localhost', 'https://10.0.0.2'])
       expect(checkCollectionComments(on({ host }))).toMatchObject({ ok: false, field: 'settings.host' });
   });
 
   it('take the three themes and no other', () => {
-    for (const theme of ['auto', 'light', 'dark']) expect(checkCollectionComments(on({ theme })).ok).toBe(true);
+    for (const theme of ['auto', 'light', 'dark'])
+      expect(checkCollectionComments(on({ theme }))).toEqual({ ok: true, value: on({ theme }) });
     expect(checkCollectionComments(on({ theme: 'sepia' }))).toEqual({
       ok: false,
       message: 'Cusdis’s Theme is one of auto, light, dark.',
@@ -77,7 +85,17 @@ describe('where Cusdis loads from', () => {
     expect(commentOrigins(on({ host: CLOUD }))).toEqual([CLOUD]);
     expect(commentOwnOrigins(on({ host: CLOUD }))).toEqual([]);
     expect(commentOrigins({ ...on(), enabled: false })).toEqual([]);
-    expect(commentServices(journal(on({ host: HOST })))).toEqual([{ provider: 'cusdis', name: 'Cusdis', origins: [HOST] }]);
+    expect(commentOrigins(on({ appId: 'my-blog' }))).toEqual([]);
+    const own = journal(on({ host: HOST }));
+    expect(commentServices(journal(on()))).toEqual([{ provider: 'cusdis', name: 'Cusdis', origins: [CLOUD] }]);
+    expect(commentServices(own)).toEqual([{ provider: 'cusdis', name: 'Cusdis', origins: [HOST] }]);
+    // A site with both loads from both.
+    const both = apply(own, [
+      { type: 'collection.create', collectionId: 'notes', name: 'Notes' },
+      { type: 'entry.create', collectionId: 'notes', entryId: 'en_note', title: 'Note', publishedAt: '2026-01-02', draft: false },
+      { type: 'collection.update', collectionId: 'notes', comments: on() } as EditOperation
+    ]);
+    expect(commentServices(both)).toEqual([{ provider: 'cusdis', name: 'Cusdis', origins: [CLOUD, HOST] }]);
   });
 
   it('asks visitors again when it changes, and not for the same Cusdis Cloud written out', () => {
@@ -90,6 +108,7 @@ describe('where Cusdis loads from', () => {
     const none = journal(null);
     expect(commentHostChange(none, journal(on()))).toBeNull();
     expect(commentHostChange(none, journal(on({ host: CLOUD })))).toBeNull();
+    expect(commentHostChange(none, journal(on({ host: HOST })))?.added).toHaveLength(1);
     const change = commentHostChange(journal(on()), journal(on({ host: HOST })))!;
     expect(change.added).toEqual([{ collection: 'Journal', provider: 'Cusdis', hosts: [HOST] }]);
     expect(commentHostText(change)).toContain(`load Cusdis from ${HOST}`);
@@ -112,7 +131,7 @@ describe('where Cusdis loads from', () => {
       );
     expect(readme(journal(on()))).toContain('- Journal: Cusdis\n');
     expect(readme(journal(on({ host: HOST })))).toContain(`- Journal: Cusdis, self-hosted at \`${HOST}\`\n`);
-    expect(readme(journal(on()))).not.toContain(APP_ID);
+    for (const value of [on(), on({ host: HOST })]) expect(readme(journal(value))).not.toContain(APP_ID);
   });
 });
 
@@ -121,7 +140,14 @@ describe('Cusdis in the generated project', () => {
 
   it('is its client in the website, and nothing of it in the editor', () => {
     const s = journal(on({ host: HOST }));
-    expect(generateProject(s).get(file)).toContain(commentAdapter('cusdis')!.client);
+    const files = generateProject(s);
+    expect(files.get(file)).toContain(commentAdapter('cusdis')!.client);
+    const pages = [...files.values()].filter((v): v is string => typeof v === 'string' && v.includes('<So_CommentRegion'));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const page of pages) {
+      expect(page).toMatch(/load=\{\(\) => import\("[^"]*\/comment-cusdis\.js"\)\}/);
+      expect(page).toContain(`settings={${JSON.stringify({ appId: APP_ID, host: HOST })}}`);
+    }
     const editor = generateProject(s, { instrument: true });
     expect(editor.has(file)).toBe(false);
     expect([...editor.values()].filter((v) => typeof v === 'string' && /cusdis_thread|cusdis\.es\.js/.test(v))).toEqual([]);

@@ -5,7 +5,7 @@
  * moves between pages: it can run only once on a page (top-level constants), keeps one iframe for good, and never takes
  * its listeners away. So each thread runs it in a hidden frame of its own, where `CUSDIS.renderTo` writes the thread's
  * iframe page, and that frame goes with everything the script left in it. The client then shows that page in a new
- * iframe and does the little the script would do for it: follows its height, and tells it its palette. The palette is
+ * iframe and does the little the script would do for it: keeps it as tall as its comments, and tells it its palette, which is
  * the page's own (Cusdis's `auto` follows the device, never the site's Light/Dark switch).
  *
  * Two things in the page it writes are put right: the thread's details are escaped, since Cusdis writes them into an
@@ -67,6 +67,18 @@ export function mount(target, context) {
 	frame.style.cssText = 'display: block; width: 100%; border: 0';
 
 	const paint = () => frame.contentWindow?.postMessage(JSON.stringify({ from: 'cusdis', event: 'setTheme', data: scheme }), location.origin);
+	// As tall as what it shows, however wide the page is: Cusdis says its height only as its comments change.
+	const sized = new ResizeObserver(() => {
+		const height = frame.contentDocument?.documentElement.offsetHeight;
+		if (height) frame.style.height = height + 'px';
+	});
+	// Cusdis takes everything it shows away when its comments can't be fetched.
+	const emptied = new MutationObserver(() => check());
+	const check = () => {
+		const root = frame.contentDocument?.querySelector('#root');
+		if (!root?.firstElementChild) fail(new Error('Cusdis could not show its comments from ' + host));
+		return root;
+	};
 	const heard = (event) => {
 		if (event.source !== frame.contentWindow || typeof event.data !== 'string') return;
 		let message;
@@ -75,21 +87,22 @@ export function mount(target, context) {
 		} catch {
 			return;
 		}
-		if (message?.from !== 'cusdis') return;
 		// It listens for its palette from now on: one that changed as it loaded is told again.
-		if (message.event === 'onload') paint();
-		if (message.event === 'resize' && message.data > 0) frame.style.height = message.data + 'px';
+		if (message?.from === 'cusdis' && message.event === 'onload') paint();
 	};
 	const dispose = () => {
 		disposed = true;
+		sized.disconnect();
+		emptied.disconnect();
 		window.removeEventListener('message', heard);
 		loader.remove();
 		thread.remove();
 	};
 	const fail = (error) => {
 		if (disposed) return;
-		dispose();
+		// The region hears of it first, while focus is still where it was.
 		context.failed(error);
+		dispose();
 	};
 
 	loader.onload = () => {
@@ -107,7 +120,10 @@ export function mount(target, context) {
 	};
 	// Its script has run by now, and drawn its form at least.
 	frame.onload = () => {
-		if (!frame.contentDocument?.querySelector('#root')?.firstElementChild) fail(new Error('Cusdis could not show its comments from ' + host));
+		const root = check();
+		if (disposed) return;
+		emptied.observe(root, { childList: true });
+		sized.observe(frame.contentDocument.documentElement);
 	};
 	target.append(thread, loader);
 	return {

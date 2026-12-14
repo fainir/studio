@@ -56,10 +56,12 @@ export const CUSDIS_FRAME_SCRIPT = `(function () {
 	const say = (event, value = {}) => window.parent.postMessage(JSON.stringify({ from: 'cusdis', event, data: value }));
 	say('onload');
 	fetch(data.host + '/api/open/comments?' + new URLSearchParams({ page: '1', appId: data.appId, pageId: data.pageId }))
-		.then((r) => r.json())
+		.then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
 		.then((answer) => {
 			list.textContent = answer.text;
-			say('resize', 321);
-		});
+			say('resize', document.documentElement.offsetHeight);
+		})
+		// Without its comments it shows nothing at all, its form included.
+		.catch(() => list.remove());
 })();
 `;
