@@ -558,6 +558,19 @@ async function hostAdapter(target) {
 	}
 }
 
+// The stylesheets the root layout loads go in one file, in the order it imports them: the site's own (its theme's among
+// them), then its components'. Otherwise a component that a page places too has a file of its own, which loads before the
+// layout's, and the theme's defaults win over that component's styles.
+const ROOT_LAYOUT = /[\\/]src[\\/]routes[\\/]\+layout\.svelte$/;
+function layoutStyles(id, build) {
+	const seen = new Set([id]);
+	for (const module of seen) {
+		if (ROOT_LAYOUT.test(module)) return 'layout';
+		for (const importer of build.getModuleInfo(module)?.importers ?? []) seen.add(importer);
+	}
+	return null;
+}
+
 const HOST_NAMES = { vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare' };
 
 export default defineConfig(async ({ command, mode, isPreview }) => {
@@ -577,6 +590,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
 		css: { lightningcss: { errorRecovery: true } },
+		environments: { client: { build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: layoutStyles, debugName: 'layout styles', test: /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss)$/ }] } } } } } },
 		define: { __SO_BUILD_DAY__: JSON.stringify(day), ...(settings.storefront ? { __SO_CATALOG__: JSON.stringify({ products: catalog.products, collections: catalog.collections, market: catalog.market }) } : {}) },
 		plugins: [
 			sveltekit({
@@ -585,9 +599,9 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 				},
 				adapter: command === 'build' ? withPageHints(target, settings) : target,
 				paths: { base: publishedBase(settings) },
-				// Kit counts uncompressed bytes per sheet. This fits Foundation's shared styles (about 10 KB
-				// compressed) in the first response. Keep larger custom sheets cacheable between pages.
-				...(command === 'build' ? { inlineStyleThreshold: 80 * 1024, version: { name: buildVersion(day, catalog) } } : {}),
+				// Every stylesheet is linked (no inlineStyleThreshold): SvelteKit writes the ones it inlines ahead of all it
+				// links, so a page's small stylesheet would load before a large theme's and lose to it.
+				...(command === 'build' ? { version: { name: buildVersion(day, catalog) } } : {}),
 				...(command === 'build' && settings.storefront && settings.deployTarget !== 'node' ? { prerender: { handleUnseenRoutes: unseenRoutes, handleHttpError: notAhead(publishedBase(settings)), concurrency: 8 } } : {}),
 				...(testing ? { outDir: '.svelte-kit/vitest' } : {})
 			})

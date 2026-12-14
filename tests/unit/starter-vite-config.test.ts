@@ -62,12 +62,45 @@ afterEach(() => {
 });
 
 describe('the starter’s vite.config.js', () => {
-  it('inlines styles up to the shared theme budget on production builds for both deployment targets', async () => {
+  it('links every stylesheet on both deployment targets, since SvelteKit puts the ones it inlines ahead of those it links (#5893)', async () => {
     for (const paths of [{ base: '' }, { base: '/venue', deployTarget: 'node' }]) {
       kit.paths = JSON.stringify(paths);
-      expect((await resolve({ command: 'build', mode: 'production' })).kit.inlineStyleThreshold).toBe(80 * 1024);
-      expect((await resolve({ command: 'serve', mode: 'development' })).kit.inlineStyleThreshold).toBeUndefined();
+      expect((await resolve({ command: 'build', mode: 'production' })).kit).not.toHaveProperty('inlineStyleThreshold');
     }
+  });
+
+  it('builds the stylesheets the root layout loads into one file, its components’ included, and no page’s (#5893)', async () => {
+    const { resolved } = await resolve({ command: 'build', mode: 'production' });
+    const output = resolved.environments?.client?.build?.rolldownOptions?.output as {
+      codeSplitting: { groups: Array<{ name: (id: string, build: object) => string | null; test: RegExp }> };
+    };
+    const [group] = output.codeSplitting.groups;
+    // What imports each module. Link and Card import each other, as components can, and so do Gallery and Slide.
+    const importers: Record<string, string[]> = {
+      '/site/src/lib/siteorigin/styles/theme.css': ['/site/src/routes/+layout.svelte'],
+      '/site/src/lib/Link.svelte?svelte&type=style&lang.css': ['/site/src/lib/Link.svelte'],
+      '/site/src/lib/Link.svelte': ['/site/src/routes/about/+page.svelte', '/site/src/lib/Card.svelte', '/site/src/lib/Header.svelte'],
+      '/site/src/lib/Card.svelte?svelte&type=style&lang.css': ['/site/src/lib/Card.svelte'],
+      '/site/src/lib/Card.svelte': ['/site/src/lib/Link.svelte'],
+      '/site/src/lib/Header.svelte': ['/site/src/routes/+layout.svelte'],
+      '/site/src/lib/Gallery.svelte?svelte&type=style&lang.css': ['/site/src/lib/Gallery.svelte'],
+      '/site/src/lib/Gallery.svelte': [
+        '/site/src/lib/Slide.svelte',
+        '/site/src/routes/about/+page.svelte',
+        '/site/src/routes/docs/+layout.svelte'
+      ],
+      '/site/src/lib/Slide.svelte': ['/site/src/lib/Gallery.svelte'],
+      '/site/src/lib/siteorigin/styles/route-page-about.css': ['/site/src/routes/about/+page.svelte']
+    };
+    const build = { getModuleInfo: (id: string) => (importers[id] ? { importers: importers[id] } : null) };
+    const sheets = Object.keys(importers).filter((id) => group.test.test(id));
+    expect(Object.fromEntries(sheets.map((id) => [id.split('/').at(-1), group.name(id, build)]))).toEqual({
+      'theme.css': 'layout',
+      'Link.svelte?svelte&type=style&lang.css': 'layout',
+      'Card.svelte?svelte&type=style&lang.css': 'layout',
+      'Gallery.svelte?svelte&type=style&lang.css': null,
+      'route-page-about.css': null
+    });
   });
 
   it('gives the build the date it is built on, which lists comparing a date with today start from (#2266)', async () => {
