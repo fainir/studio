@@ -57,7 +57,7 @@ export function repointFormerLinks(state: ProjectState, formerId: string, pageId
     ...[...defaults].map((collectionId): EditOperation => ({
       type: 'collection.update',
       collectionId,
-      fields: next.collections[collectionId].settings.fields
+      fields: next.collections[collectionId].settings.fields as unknown as Record<string, Record<string, unknown>>
     })),
     ...[...entries.values()].map(({ collectionId, entryId }): EditOperation => {
       const was: EntryDoc = state.collections[collectionId].entries[entryId];
