@@ -156,6 +156,7 @@ import { pageLinkUses } from '@engine/page-links';
 import { hasLocks } from '@engine/locks';
 import { anchorCapable, anchorsInUse, RESERVED_ANCHORS } from '@engine/tree';
 import { isLanguageCode, pageLanguage, sameLanguage, siteLanguage, siteLanguageProblem } from '@shared/languages';
+import { planTranslations, type PlannedTranslations } from './plan-translations';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import { clipAtWord } from '@shared/clip-text';
 import type { PostImportComparison, PostImportDifference, PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
@@ -519,6 +520,12 @@ export interface PostImportPlan {
    * the author may apply with the import (`token.applyPreset`), and the rows the review shows.
    */
   brandTokens?: PlannedBrandTokens;
+  /**
+   * The languages a WordPress translation plugin (Polylang) gives the pages and posts (#6173), and the links that make
+   * its sets of pages translations of each other: none when the author unticked linking them (planPostImport's
+   * `translations`), so the review checks the very batch Import makes.
+   */
+  translations?: PlannedTranslations;
   /**
    * The old site's front page, when the import can put it on the Home page: whether this plan does, and how many
    * sections Home has already, which stay.
@@ -919,25 +926,27 @@ function plannedCredits(state: ProjectState, p: SourcePost, notes: string[]): { 
 }
 
 /**
- * The language a new page takes from the web page it was, which declares `declared` (#5980): its own when that is not the
- * one it would be in here, and none when it would be anyway. A region counts (`en-GB` in an `en` site is kept), so the
- * website declares what its source did. A page already here that it goes into (`into`) keeps its language while it has
- * one of its own, translations, or sections that stay (`keeps`), and `notes` says so, as they do of a declaration a page
- * can't take.
+ * The language a new page takes from the web page it was, which declares `declared` (#5980), or the language a
+ * translation plugin files a WordPress page under (#6173): its own when that is not the one it would be in here, with
+ * the site in language `site` once the import is done, and none when it would be anyway. A region counts (`en-GB` in an
+ * `en` site is kept), so the website declares what its source did. A page already here that it goes into (`into`) keeps
+ * its language while it has one of its own, translations, or sections that stay (`keeps`), and `notes` says so, as they
+ * do of a declaration a page can't take.
  */
 function plannedLanguage(
   state: ProjectState,
   declared: string | undefined,
   into: PageDoc | undefined,
   keeps: boolean,
-  notes: string[]
+  notes: string[],
+  site = siteLanguage(state.site)
 ): string | undefined {
   if (!declared) return undefined;
   if (!isLanguageCode(declared) || declared.length > PAGE_LANGUAGE_CHARS) {
     notes.push(`It gives its language as “${declared}”, which a page here can’t take, so that isn’t kept.`);
     return undefined;
   }
-  const now = into ? pageLanguage(state.site, into) : siteLanguage(state.site);
+  const now = into ? pageLanguage({ language: site }, into) : site;
   if (sameLanguage(declared, now)) return undefined;
   if (into && (keeps || into.language || into.translationGroup)) {
     notes.push(`It gives its language as “${declared}”, but the page it goes into stays in “${now}”. Check Language in Page settings.`);
@@ -1411,6 +1420,8 @@ export function planPostImport(
     /** The settings an export's are brought over without being asked (#5966): a new project's that are still its starter's. */
     starting?: readonly PostImportSettingKey[];
     content?: boolean;
+    /** False leaves the pages a translation plugin made versions of each other unlinked (#6173): each keeps its language. */
+    translations?: boolean;
   } = {}
 ): PostImportPlan {
   const problems: string[] = [];
@@ -1423,6 +1434,8 @@ export function planPostImport(
   // A database's settings can come with nothing else; an export's, only once its posts and pages are left out (#5966):
   // one that holds none, or whose post types are still to be chosen, says so.
   const settingsAlone = !!source.settings && (!source.settings.offered || !content);
+  // The language the site is in once the import is done (#6173): the pages a translation plugin files under it follow it.
+  const siteAfter = languageAfter(state, source.settings, opts.settings, opts.starting);
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const route = existing?.settings.route ?? PRESET_ROUTE;
@@ -2605,7 +2618,7 @@ export function planPostImport(
     const frontPage = at === '/' && !!p.frontPage;
     const starter = replacing.get(p.key);
     const into = p === intoHome ? homePage : starter;
-    const language = plannedLanguage(state, p.language, into, p === intoHome && homeKept > 0, notes);
+    const language = plannedLanguage(state, p.language, into, p === intoHome && homeKept > 0, notes, siteAfter);
     if (starter)
       notes.push(
         `It takes the place of the starter’s page “${clipAtWord(starter.title, 200).text}” at ${starter.route}, whose sections it replaces. Every link to that page leads here.`
@@ -3442,6 +3455,19 @@ export function planPostImport(
   }
   // The old site's settings (#3705), and the pictures of those chosen.
   const settings = source.settings ? planSettings(state, source.settings, media, used, missing, opts.settings, opts.starting) : undefined;
+  // The languages a translation plugin (Polylang) gives the pages and posts, and the links that make the pages of each of
+  // its sets of versions translations of each other (#6173), once every page has its ID and language.
+  const translations =
+    source.kind === 'wordpress'
+      ? planTranslations(
+          state,
+          { pages: sourcePages, posts: source.posts },
+          { pages, posts },
+          { site: siteAfter, collection: existing ? existing.settings : { route } },
+          // Content mode never links pages: that changes how the site is arranged.
+          opts.translations !== false && !contentModeOn(state)
+        )
+      : undefined;
   // The menus' links, to the posts, pages and terms as the import makes them (#3706). A menu's link to a term never adds one.
   let earlier: Record<string, string> | undefined;
   const menus = source.menus?.length
@@ -3538,6 +3564,7 @@ export function planPostImport(
     pages: inMenuOrder(state, sourcePages, pages),
     ...(source.siteFiles && content ? { siteFiles: source.siteFiles } : {}),
     ...(content ? brandTokensOf(state, source) : {}),
+    ...(translations ? { translations } : {}),
     pageText: textSection ?? {},
     pageGallery: gallerySection
       ? { props: gallerySection.props, captions: gallerySection.captions, min: gallerySection.min, opens: gallerySection.opens }
@@ -4206,6 +4233,47 @@ const SETTING_LABELS: Record<PostImportSettingKey, string> = {
   logo: 'Logo'
 };
 
+/**
+ * The old site's language beside the project's (#3705), chosen as planSettings chooses a setting: the row the review
+ * shows, which says the language the site is in once the import is done (languageAfter). Undefined when it gives none.
+ */
+function languageSetting(
+  state: ProjectState,
+  settings: SourceSettings,
+  chosen: readonly PostImportSettingKey[] | undefined,
+  starting: readonly PostImportSettingKey[] = []
+): PlannedSetting | undefined {
+  if (!settings.language) return undefined;
+  // As the project spells it when it is the same: `en-us` is `en-US`.
+  const now = state.site.language ?? '';
+  const value = lower(settings.language) === lower(now) ? now : settings.language;
+  const same = value === now;
+  const problem = same
+    ? null
+    : value.length > SITE_LANGUAGE_CHARS
+      ? `Language must be a code of at most ${SITE_LANGUAGE_CHARS} characters.`
+      : siteLanguageProblem(state, value);
+  return {
+    key: 'language',
+    value,
+    now,
+    chosen: !problem && (chosen ? chosen.includes('language') : !same && (!settings.offered || starting.includes('language'))),
+    ...(same ? { same: true as const } : {}),
+    ...(problem ? { problem } : {})
+  };
+}
+
+/** The language the site is in once an import with `settings` chosen so is done (#6173): the old site's when it comes, else its own. */
+function languageAfter(
+  state: ProjectState,
+  settings: SourceSettings | undefined,
+  chosen: readonly PostImportSettingKey[] | undefined,
+  starting: readonly PostImportSettingKey[] | undefined
+): string {
+  const row = settings ? languageSetting(state, settings, chosen, starting) : undefined;
+  return row?.chosen && !row.same && isLanguageCode(row.value) ? row.value : siteLanguage(state.site);
+}
+
 /** Why the site can't take `description`, as the engine says it (a footer's tagline that shows it may hold less); null when it can. */
 function descriptionProblem(state: ProjectState, description: string): string | null {
   try {
@@ -4256,21 +4324,8 @@ function planSettings(
     // none of a new project's.
     text('tagline', '', site.description);
   }
-  if (settings.language) {
-    // As the project spells it when it is the same: `en-us` is `en-US`.
-    const now = site.language ?? '';
-    const value = lower(settings.language) === lower(now) ? now : settings.language;
-    text(
-      'language',
-      value,
-      now,
-      value === now
-        ? null
-        : value.length > SITE_LANGUAGE_CHARS
-          ? `Language must be a code of at most ${SITE_LANGUAGE_CHARS} characters.`
-          : siteLanguageProblem(state, value)
-    );
-  }
+  const language = languageSetting(state, settings, chosen, starting);
+  if (language) rows.push(language);
   for (const key of ['icon', 'logo'] as const) {
     const k = settings[key];
     if (!k) continue;
@@ -5765,6 +5820,10 @@ export function planOperations(
         value: p.heading ?? p.title
       } as EditOperation);
   }
+  // The pages a translation plugin made versions of each other (#6173), linked once each is made and in its language:
+  // the review checked the sets against the pages here, and planned none when the author unticked them.
+  for (const l of plan.translations?.links ?? [])
+    ops.push({ type: 'page.update', pageId: l.pageId, linkTranslationTo: l.to } as EditOperation);
   const body = (p: PlannedPost): RichText =>
     cleanBlocks(
       withListStarts(files(p.body)).flatMap((b): RichBlock[] => {

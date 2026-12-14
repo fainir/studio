@@ -554,6 +554,37 @@ describe('a WordPress site’s menus (#3706)', () => {
     ]);
   });
 
+  it('leaves a translation plugin’s versions unlinked through every read of the review once unticked (#6173)', async () => {
+    // Polylang's English and French versions of a page, in one set of translations.
+    const language = (id: number, slug: string, locale: string) =>
+      `<wp:term><wp:term_id>${id}</wp:term_id><wp:term_taxonomy>language</wp:term_taxonomy><wp:term_slug>${slug}</wp:term_slug><wp:term_name>${slug}</wp:term_name><wp:term_description><![CDATA[a:1:{s:6:"locale";s:${locale.length}:"${locale}";}]]></wp:term_description></wp:term>`;
+    const page = (id: number, title: string, path: string, lang: string) =>
+      `<item><title>${title}</title><link>https://riverside.example${path}</link><wp:post_id>${id}</wp:post_id><wp:post_type>page</wp:post_type><wp:status>publish</wp:status><wp:post_name>${path.split('/').filter(Boolean).pop()}</wp:post_name><category domain="language" nicename="${lang}"><![CDATA[${lang}]]></category><category domain="post_translations" nicename="pll_visit"><![CDATA[pll_visit]]></category><content:encoded><![CDATA[<p>${title}.</p>]]></content:encoded></item>`;
+    const xml = menuExport([]).replace(
+      '</channel>',
+      `${language(90, 'en', 'en_US')}${language(91, 'fr', 'fr_FR')}${page(901, 'Visit us', '/visit-us/', 'en')}${page(902, 'Nous rendre visite', '/fr/visite/', 'fr')}</channel>`
+    );
+    const { c, opening, preview } = await reviewedExport(xml);
+    expect(preview.translations).toMatchObject({ linked: true, sets: 1, pages: 2 });
+    const apart = await c.refreshPostImport(preview.id, opening, ['post'], undefined, false, [], undefined, { translations: false });
+    if (!apart.ok) throw new Error(apart.message);
+    expect(apart.preview.translations).toMatchObject({ linked: false, sets: 1, pages: 2 });
+    // Another read again keeps the choice, and Import makes what the review checked: each page in its language, unlinked.
+    const again = await c.refreshPostImport(apart.preview.id, opening, ['post']);
+    if (!again.ok) throw new Error(again.message);
+    expect(again.preview.translations?.linked).toBe(false);
+    // Ticked again, they are linked; unticked once more, they stay apart.
+    const ticked = await c.refreshPostImport(again.preview.id, opening, ['post'], undefined, false, [], undefined, { translations: true });
+    if (!ticked.ok) throw new Error(ticked.message);
+    expect(ticked.preview.translations?.linked).toBe(true);
+    const last = await c.refreshPostImport(ticked.preview.id, opening, ['post'], undefined, false, [], undefined, { translations: false });
+    if (!last.ok) throw new Error(last.message);
+    expect(await c.commitPostImport(last.preview.id, opening, false, 'skip')).toMatchObject({ ok: true });
+    const pages = Object.values(c.snapshot()!.state.pages);
+    expect(pages.find((p) => p.route === '/fr/visite/')?.language).toBe('fr-FR');
+    expect(pages.some((p) => p.translationGroup)).toBe(false);
+  });
+
   it('refuses a menu the review didn’t offer for that part, and imports nothing', async () => {
     const { c, opening, preview } = await reviewedExport();
     const before = links(c.snapshot()!.state);

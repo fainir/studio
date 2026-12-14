@@ -323,6 +323,17 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...(plan.brandTokens
       ? { brandTokens: plan.brandTokens.rows.map((r) => ({ label: r.label, group: r.group, value: r.value, theme: r.theme })) }
       : {}),
+    ...(plan.translations
+      ? {
+          translations: {
+            languages: plan.translations.languages.map((l) => ({ ...l })),
+            linked: plan.translations.linked,
+            sets: plan.translations.sets,
+            pages: plan.translations.pages,
+            posts: plan.translations.posts
+          }
+        }
+      : {}),
     archiveRedirects: archiveRedirects(skip),
     ...authors(skip),
     oldSiteLinks: skip.oldSiteLinks,

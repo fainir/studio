@@ -217,6 +217,7 @@ const postImportChoices = shape({
   content: opt(bool),
   menus: opt(shape({ header: opt(str), footer: opt(str), store: opt(strings) })),
   brandTokens: opt(bool),
+  translations: opt(bool),
   keepPosts: opt(strings),
   postsPage: opt(nullable(str)),
   convertFields: opt(strings),

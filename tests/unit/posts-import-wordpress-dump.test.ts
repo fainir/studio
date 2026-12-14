@@ -125,8 +125,11 @@ const TERMS: Array<[number, string, string, string, number]> = [
   [3, 'category', 'events', 'Events', 2],
   [4, 'post_tag', 'bread', 'Bread', 0],
   [5, 'nav_menu', 'main-menu', 'Main menu', 0],
-  [6, 'project_type', 'bridges', 'Bridges', 0]
+  [6, 'project_type', 'bridges', 'Bridges', 0],
+  [7, 'language', 'fr', 'Français', 0]
 ];
+/** The terms' descriptions both hold: a Polylang language's settings (#6173), its locale among them. */
+const DESCRIPTIONS: Record<number, string> = { 7: 'a:3:{s:6:"locale";s:5:"fr_FR";s:3:"rtl";i:0;s:9:"flag_code";s:2:"fr";}' };
 
 /** The site's items, as both its database and its export hold them. */
 function items(at: SiteAt): Post[] {
@@ -223,7 +226,8 @@ function items(at: SiteAt): Post[] {
       date: '2019-01-02 00:00:00',
       content: '<p>Sam and Alex.</p>',
       parent: 20,
-      order: 2
+      order: 2,
+      terms: [7]
     },
     {
       id: 22,
@@ -479,7 +483,7 @@ function database(at: SiteAt, extra: Array<[string, string]> = [], extraPosts: P
     {
       name: 'term_taxonomy',
       columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'),
-      rows: TERMS.map(([id, taxonomy, , , parent]) => [id + 100, id, taxonomy, '', parent, 0])
+      rows: TERMS.map(([id, taxonomy, , , parent]) => [id + 100, id, taxonomy, DESCRIPTIONS[id] ?? '', parent, 0])
     },
     {
       name: 'term_relationships',
@@ -567,7 +571,7 @@ function wxrOf(at: SiteAt): string {
       return `\t<wp:category><wp:term_id>${id}</wp:term_id><wp:category_nicename>${cdata(slug)}</wp:category_nicename><wp:category_parent>${cdata(parent ? termOf(parent)[2] : '')}</wp:category_parent><wp:cat_name>${cdata(name)}</wp:cat_name></wp:category>`;
     if (taxonomy === 'post_tag')
       return `\t<wp:tag><wp:term_id>${id}</wp:term_id><wp:tag_slug>${cdata(slug)}</wp:tag_slug><wp:tag_name>${cdata(name)}</wp:tag_name></wp:tag>`;
-    return `\t<wp:term><wp:term_id>${id}</wp:term_id><wp:term_taxonomy>${cdata(taxonomy)}</wp:term_taxonomy><wp:term_slug>${cdata(slug)}</wp:term_slug><wp:term_name>${cdata(name)}</wp:term_name></wp:term>`;
+    return `\t<wp:term><wp:term_id>${id}</wp:term_id><wp:term_taxonomy>${cdata(taxonomy)}</wp:term_taxonomy><wp:term_slug>${cdata(slug)}</wp:term_slug><wp:term_name>${cdata(name)}</wp:term_name>${DESCRIPTIONS[id] ? `<wp:term_description>${cdata(DESCRIPTIONS[id])}</wp:term_description>` : ''}</wp:term>`;
   };
   return [
     '<?xml version="1.0" encoding="UTF-8" ?>',
@@ -684,6 +688,8 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       ['Team', `${sub}/about/team/`, 'wp:20', 2, undefined],
       ['Home', `${sub}/`, undefined, undefined, true]
     ]);
+    // A page Polylang files under a language is in its locale, read from the language's description in both (#6173).
+    expect(fromDump.pages?.map((p) => p.language)).toEqual([undefined, 'fr-FR', undefined]);
     const [winter] = fromDump.posts;
     expect(winter).toMatchObject({
       postId: '10',

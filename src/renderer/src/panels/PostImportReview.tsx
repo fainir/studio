@@ -36,6 +36,7 @@ import { openImport } from './ImportDialog';
 import './ImportReview.css';
 import { isFeaturedLeftNote, isPicturesNotFoundNote } from '@shared/post-import-notes';
 import { lostFiles, lostFilesAdvice } from '@shared/post-import-files';
+import { languageName } from '../lib/language-name';
 
 /** The post types a review brings, in the order it lists them (#2132). */
 const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type);
@@ -765,9 +766,10 @@ export function PostImportReviewModal({
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
   // it. A starter page's choice is named by its page's key (#3097).
   const refocus = useRef<
-    'types' | 'front' | 'postsPage' | 'download' | `starter:${string}` | `settings:${string}` | `convert:${string}` | null
+    'types' | 'front' | 'postsPage' | 'translations' | 'download' | `starter:${string}` | `settings:${string}` | `convert:${string}` | null
   >(null);
   const postsPageRef = useRef<HTMLSelectElement>(null);
+  const translationsRef = useRef<HTMLInputElement>(null);
   // The fields whose kind the export and the project disagree on (#6144), each with its choice.
   const kindsRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLSpanElement>(null);
@@ -800,15 +802,17 @@ export function PostImportReviewModal({
         ? frontRef.current
         : was === 'postsPage'
           ? postsPageRef.current
-          : was.startsWith('starter:')
-            ? startersRef.current
-            : was.startsWith('settings:')
-              ? settingsRef.current
-              : was.startsWith('convert:')
-                ? kindsRef.current
-                : was === 'download'
-                  ? downloadRef.current
-                  : typesRef.current;
+          : was === 'translations'
+            ? translationsRef.current
+            : was.startsWith('starter:')
+              ? startersRef.current
+              : was.startsWith('settings:')
+                ? settingsRef.current
+                : was.startsWith('convert:')
+                  ? kindsRef.current
+                  : was === 'download'
+                    ? downloadRef.current
+                    : typesRef.current;
     if (
       at &&
       at !== document.body &&
@@ -820,6 +824,7 @@ export function PostImportReviewModal({
       return;
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
     if (was === 'postsPage') return postsPageRef.current?.focus();
+    if (was === 'translations') return translationsRef.current?.focus();
     // Not read again: focus goes back to the button pressed, which stays.
     if (was === 'download') return downloadRef.current?.focus();
     if (was === 'types' && typesApplyRef.current && !typesApplyRef.current.disabled) return typesApplyRef.current.focus();
@@ -909,6 +914,10 @@ export function PostImportReviewModal({
   useEffect(() => {
     if (stylesTicked && stylesTicked !== stylesKey) setStylesTicked('');
   }, [stylesKey, stylesTicked]);
+  // The pages a WordPress translation plugin made versions of each other (#6173): linked as translations unless unticked,
+  // which reads the review again so it checks the very batch Import makes. Each page keeps its language either way, and
+  // Content mode never links them.
+  const offersTranslations = !!preview.translations?.sets && !inContentMode;
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
   // location suggests until the author chooses, while it can go there. One menu goes in each part.
   const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
@@ -1220,6 +1229,7 @@ export function PostImportReviewModal({
     content = preview.content !== false,
     postsPage,
     convertFields,
+    translations,
     from = 'types'
   }: {
     download?: PostImportExisting;
@@ -1231,7 +1241,9 @@ export function PostImportReviewModal({
     postsPage?: string | null;
     /** The ticked fields to change to the kind the export says (#6144): left out, the review's own stay. */
     convertFields?: string[];
-    from?: 'types' | 'front' | 'postsPage' | `starter:${string}` | `settings:${string}` | `convert:${string}`;
+    /** Whether the translation plugin's sets of pages are linked (#6173): left out, the review's choice stays. */
+    translations?: boolean;
+    from?: 'types' | 'front' | 'postsPage' | 'translations' | `starter:${string}` | `settings:${string}` | `convert:${string}`;
   } = {}) => {
     follow(preview.id);
     setReading(true);
@@ -1253,16 +1265,26 @@ export function PostImportReviewModal({
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
       const replacing = replaceStarter.length > 0;
       // A review of the old site's settings (#3705) says every choice, those of its settings too. The old posts page
-      // (#6127) and the fields to change (#6144) are said only when they are the choice made: any other read again keeps
-      // the ones named.
+      // (#6127), the fields to change (#6144) and the linked translations (#6173) are said only when they are the choice
+      // made: any other read again keeps the ones named.
       r =
-        postsPage !== undefined || convertFields || sendBases
-          ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, sendFields ? fields : undefined, {
-              ...(preview.settings ? { settings, content } : {}),
-              ...(postsPage !== undefined ? { postsPage } : {}),
-              ...(convertFields ? { convertFields } : {}),
-              ...(sendBases ? { typeBases: confirmedBases(sending) } : {})
-            })
+        postsPage !== undefined || convertFields || sendBases || translations !== undefined
+          ? await api.project.refreshPostImport(
+              preview.id,
+              opening,
+              asked,
+              undefined,
+              intoHome,
+              replaceStarter,
+              sendFields ? fields : undefined,
+              {
+                ...(preview.settings ? { settings, content } : {}),
+                ...(postsPage !== undefined ? { postsPage } : {}),
+                ...(convertFields ? { convertFields } : {}),
+                ...(sendBases ? { typeBases: confirmedBases(sending) } : {}),
+                ...(translations !== undefined ? { translations } : {})
+              }
+            )
           : preview.settings
             ? await api.project.refreshPostImport(
                 preview.id,
@@ -2858,6 +2880,57 @@ export function PostImportReviewModal({
               ))}
             </ul>
           </>
+        )}
+      </div>
+    ),
+    // Shown in a review that can't be imported while its pages could be linked: the choice may be what changes that.
+    (!blocked || offersTranslations) && preview.translations && (
+      <div key="languages" className="post-import-choice" data-testid="post-import-translations">
+        <h4 className="post-import-choice-title" id={`post-import-languages-${preview.id}`}>
+          Languages
+        </h4>
+        <p className="post-import-choice-note">
+          Polylang gives the pages and posts these languages. Each new page is in its own, and is laid out the way its language is written.
+        </p>
+        <ul className="import-summary-list" aria-labelledby={`post-import-languages-${preview.id}`}>
+          {preview.translations.languages.map((l) => (
+            <li key={l.language}>
+              {languageName(l.language)} <code>{l.language}</code>
+              {`: ${[l.pages ? plural(l.pages, 'page', 'pages') : '', l.posts ? plural(l.posts, 'post', 'posts') : ''].filter(Boolean).join(' and ')}`}
+            </li>
+          ))}
+        </ul>
+        {preview.translations.posts > 0 && (
+          <p className="post-import-choice-note">
+            {preview.translations.posts === 1 ? 'A post keeps' : `${preview.translations.posts} posts keep`} the language of the collection
+            in place of {preview.translations.posts === 1 ? 'its own' : 'their own'}, as every post here is in its collection’s language.{' '}
+            {preview.translations.posts === 1 ? 'Its notes say' : 'Their notes say'} which.
+          </p>
+        )}
+        {!blocked && menus.length > 0 && preview.translations.languages.length > 1 && (
+          <p className="post-import-choice-note">
+            WordPress menus aren’t matched to languages: the menu chosen for a part shows in every language that doesn’t have its own
+            version of that part.
+          </p>
+        )}
+        {offersTranslations && (
+          <p className="post-import-choice-note">
+            Linked, Page settings shows each page’s versions as its translations, and once the site has a Public URL, the published versions
+            open to search engines name each other for them.
+          </p>
+        )}
+        {offersTranslations && (
+          <label className="post-import-menu">
+            <input
+              ref={translationsRef}
+              type="checkbox"
+              checked={preview.translations.linked}
+              disabled={busy || reading}
+              onChange={(e) => void reread({ translations: e.target.checked, from: 'translations' })}
+              onKeyDown={(e) => enterToggles(e, () => void reread({ translations: !preview.translations!.linked, from: 'translations' }))}
+            />{' '}
+            {`Link the ${preview.translations.pages} pages that are versions of each other as translations`}
+          </label>
         )}
       </div>
     ),
