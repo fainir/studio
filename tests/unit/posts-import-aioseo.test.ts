@@ -403,7 +403,7 @@ describe('All in One SEO’s search settings (#6156)', () => {
     // The network's main site, read as a site of its own, the same.
     expect(await page('wp_')).toEqual(disagree);
     // A single site with the same list reads only Yoast SEO's.
-    expect(await page('wp_2_')).toEqual({ seo: { noindex: false }, notes: [] });
+    expect(await page('qa_')).toEqual({ seo: { noindex: false }, notes: [] });
   });
 
   it('brings its sharing and X words, the table’s over its copies, and only an active plugin’s', async () => {
