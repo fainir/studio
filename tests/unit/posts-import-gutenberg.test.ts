@@ -945,17 +945,30 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
   });
 
   it('never makes a Posts section of a Query Loop whose message for no results stays, its words kept as the page’s', async () => {
+    for (const opener of ['<!--wp:query-no-results -->', '<!--wp:query-no-results {"className":"notice"} -->']) {
+      const s = site();
+      const lookalike = queryLoop({})
+        .replace('<!-- wp:query-no-results -->', opener)
+        .replace('<!-- /wp:query-no-results -->', '<!--/wp:query-no-results -->');
+      const { plan, after } = commit(s, await read(wxr([STORIES(lookalike), ...POSTS], [], TERMS), s));
+      expect(words(after, '/stories/')).toContain(MESSAGE);
+      expect(sections(after, '/stories/').some((x) => x.componentId === 'blog.posts')).toBe(false);
+      expect(plan.pages[0].notes).toContain(
+        'A Query Loop’s message for no results is damaged, so it came as its text: check that it doesn’t show beside the posts.'
+      );
+      expect(plan.pages[0].notes.some((n) => n.startsWith('A list of posts WordPress filled in where it was shown was left out'))).toBe(
+        true
+      );
+    }
+  });
+
+  it('says a list it can’t bring was left out beside one it reads more leniently than WordPress', async () => {
     const s = site();
-    const lookalike = queryLoop({})
-      .replace('<!-- wp:query-no-results -->', '<!--wp:query-no-results -->')
-      .replace('<!-- /wp:query-no-results -->', '<!--/wp:query-no-results -->');
-    const { plan, after } = commit(s, await read(wxr([STORIES(lookalike), ...POSTS], [], TERMS), s));
-    expect(words(after, '/stories/')).toContain(MESSAGE);
-    expect(sections(after, '/stories/').some((x) => x.componentId === 'blog.posts')).toBe(false);
+    const both = '<!--wp:latest-posts /-->\n<!-- wp:latest-posts {"selectedAuthor":2} /-->';
+    const { plan } = commit(s, await read(wxr([STORIES(both), ...POSTS], [], TERMS), s));
     expect(plan.pages[0].notes).toContain(
-      'A Query Loop’s message for no results is damaged, so it came as its text: check that it doesn’t show beside the posts.'
+      'A list of posts WordPress filled in where it was shown was left out: a Posts section can’t list the posts it chose.'
     );
-    expect(plan.pages[0].notes.some((n) => n.startsWith('A list of posts WordPress filled in where it was shown was left out'))).toBe(true);
   });
 
   it('says a list the page can’t give a section of its own, or a page already here has none for, was left out', async () => {
@@ -1040,6 +1053,15 @@ describe('importing a page’s lists of posts from a WordPress export (#6159)', 
       '<p>A</p><!-- wp:query-no-results editorial note --><p>Keep</p>',
       '<p>A</p><!-- wp:query-no-results-->',
       '<!-- wp:query-no-results {editor note --><p>None.</p><!-- /wp:query-no-results --><p>Keep</p>',
+      // A closer that holds nothing, which WordPress reads as a block of its own.
+      '<p>A</p><!-- /wp:query-no-results /--><p>Keep</p>',
+      // Read apart by WordPress's parsers: a block comment that isn't one whole HTML comment (settings borrowed from
+      // another comment, or one inside an editorial comment), or a vertical tab.
+      '<!-- wp:query-no-results {broken --><p>Keep</p><!-- editorial {} --><!-- /wp:query-no-results -->',
+      `${q(`<!-- wp:group {broken -->${msg.replace('query-no-results -->', 'query-no-results {"className":"notice"} -->')}`)}<p>Keep</p>`,
+      `<!-- editorial <!-- wp:query-no-results --><p>Keep</p><!-- /wp:query-no-results -->`,
+      '<!--\vwp:query-no-results --><p>Keep</p><!-- /wp:query-no-results -->',
+      `<!-- \v/wp:group -->${q(msg)}`,
       // After a closer with none open, which leaves the rest as plain HTML.
       `A<!-- /wp:query -->${msg}B`,
       // Inside a loop's settings that run past its comment, to the first that end as settings do.

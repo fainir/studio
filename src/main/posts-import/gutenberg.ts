@@ -201,10 +201,22 @@ export function withoutListMessages(text: string): { text: string; damaged: bool
   if (!/wp:(?:core\/)?query-no-results\b/.test(text)) return { text, damaged: false };
   const cut: Array<[number, number]> = [];
   const stack: Token[] = [];
+  // Read only where WordPress's parsers agree: the older one searches its pattern through the text, the newer
+  // (`WP_Block_Processor`, 7.2) reads one HTML comment at a time, and they read a vertical tab or form feed apart.
+  // Each block comment must be one whole HTML comment, else none is taken out.
+  if (/[\v\f]/.test(text)) return { text, damaged: true };
+  let comment = text.indexOf('<!--');
   // Where the message being cut opened, and how many blocks were open around it (-1: none is being cut).
   let from = -1;
   let depth = -1;
   for (const t of blockTokens(text)) {
+    // The HTML comment it starts in, which must be its own.
+    while (comment >= 0 && comment < t.start) {
+      const end = text.indexOf('-->', comment + 4);
+      if (end < 0) return { text, damaged: true };
+      comment = text.indexOf('<!--', end + 3);
+    }
+    if (comment !== t.start || text.indexOf('-->', t.start + 4) + 3 !== t.end) return { text, damaged: true };
     if (t.lone) {
       if (from < 0 && t.name === 'query-no-results' && !t.closer) cut.push([t.start, t.end]);
       continue;
@@ -235,11 +247,12 @@ export function withoutListMessages(text: string): { text: string; damaged: bool
   return { text: out, damaged: /wp:(?:core\/)?query-no-results\b/.test(out) };
 }
 
-/** How many lists of posts a block-editor text holds (#6159): Query Loops and Latest Posts blocks, wherever they are. */
+/**
+ * How many lists of posts a block-editor text holds (#6159): Query Loops and Latest Posts blocks, wherever they are,
+ * read as leniently as its layouts are, so each one they make a Posts section of is counted.
+ */
 export function postListCount(text: string): number {
-  let n = 0;
-  for (const t of blockTokens(text)) if (!t.closer && (t.name === 'query' || t.name === 'latest-posts')) n++;
-  return n;
+  return (text.match(/<!--\s*wp:(?:core\/)?(?:query|latest-posts)(?=\s+(?:\{|\/?-->)|\/?-->)/g) ?? []).length;
 }
 
 // ---------------------------------------------------------------------------
