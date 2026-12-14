@@ -563,14 +563,12 @@ function endedFirst(entry: Shown, sending: Sending | null, made = false): ApplyR
     revision: 0,
     error: {
       code: 'CANCELLED',
-      // Made, and only its project not shown before the ending: nothing of it is left to copy (#5819).
-      message: made
-        ? 'The host made your change, but the live session changed before its project reached you.'
-        : viewer
-          ? 'The host made you a viewer before it answered. Your change may have been made there.'
-          : 'The live session ended before the host answered. Your change may have been made there.',
+      message: viewer
+        ? 'The host made you a viewer before it answered. Your change may have been made there.'
+        : 'The live session ended before the host answered. Your change may have been made there.',
       recoverable: false,
-      ...(kept || made ? { details: SAID_ELSEWHERE } : {})
+      // Typed words the host made (only its project not shown before the ending) are not offered to copy (#5819).
+      ...(kept || (made && sending) ? { details: SAID_ELSEWHERE } : {})
     }
   };
 }
