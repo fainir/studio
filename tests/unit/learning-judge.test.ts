@@ -62,7 +62,19 @@ function trajectory(request: string, steps: Step[], reply = 'Done.', runId = 'r_
     for (const c of calls) messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(c.result) } as WireMessage);
   }
   messages.push({ role: 'assistant', content: reply } as WireMessage);
-  turns.push({ ...turns[0], messageIndex: messages.length - 1, requestIndex: turns.length + 1, step: turns.length });
+  turns.push({
+    messageIndex: messages.length - 1,
+    requestIndex: turns.length + 1,
+    step: turns.length,
+    attempt: 0,
+    system: 0,
+    tools: 0,
+    toolsDigest: 'sha256:x',
+    overrides: [],
+    repaired: false,
+    repairReasons: [],
+    lossWeight: 1
+  });
   return {
     messages,
     tools: [],

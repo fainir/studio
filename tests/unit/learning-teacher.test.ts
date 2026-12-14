@@ -497,8 +497,9 @@ describe('teacher mode on an open model (#4919)', () => {
       expect(record.request.items).toEqual(t.items);
       expect(record.student).toEqual({ system: h.system, stableSystem: h.stableSystem, tools: h.tools, toolsDigest: toolsDigest(h.tools) });
       expect(record.teacher).toEqual({
-        v: 3,
+        v: 4,
         target: 'siteorigin',
+        endpoint: TEACHER_ID,
         studentModel: 'siteorigin-qwen4-35b-a3b',
         toolMode: 'site',
         focused: false,
@@ -561,7 +562,8 @@ describe('teacher mode on an open model (#4919)', () => {
     const [record] = lines(dir).filter((r) => r.type === 'request');
     expect(record.student.system).toBe(hosted.system);
     expect(record.student.system).toContain('SiteOrigin AI');
-    expect(taught.system).toContain('OpenAI');
+    // The teacher is told where its own request goes, which is not the hosted tier.
+    expect(taught.system).not.toContain('SiteOrigin AI');
     expect(record.student.tools).toEqual(hosted.tools);
     expect(record.student.toolsDigest).toBe(toolsDigest(hosted.tools));
     expect(record.teacher).toMatchObject({ toolMode: 'ask', groups: [] });
@@ -946,7 +948,7 @@ describe("teacher mode's destination (#4919)", () => {
         const adapter = new FakeAdapter([() => finish('Done.')], FRONTIER);
         return want?.localServer === TEACHER_RECIPIENT.localServer
           ? { adapter, ...TEACHER_RECIPIENT, teacher: TEACHER_ID }
-          : { adapter, model: 'fake-model', provider: 'openai' as const };
+          : { adapter, model: want?.model ?? 'fake-model', provider: 'openai' as const };
       },
       defaultRecipient: async () => ({ provider: 'openai', model: 'gpt-6.2-sol' }),
       teacher: teaching,
