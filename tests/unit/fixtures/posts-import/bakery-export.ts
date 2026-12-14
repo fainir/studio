@@ -13,6 +13,9 @@ const item = (id: number, type: string, title: string, path: string, text: strin
 <wp:post_type>${type}</wp:post_type>
 </item>`;
 
+/** One page or post of the export, as `items` takes them. */
+export const bakeryItem = item;
+
 const ITEMS = [
   item(1, 'page', 'Accueil', '/', 'Bienvenue au fournil.'),
   item(2, 'page', 'Inscriptions', '/inscriptions/', 'Réservez votre atelier.'),

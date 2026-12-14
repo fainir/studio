@@ -3772,6 +3772,11 @@ export interface PostImportPreview {
   oldSiteLinks: PostImportOldSiteLink[];
   /** The old site's navigation menus (#3706), as importing with the posts already here skipped leaves their links. */
   menus?: PostImportMenu[];
+  /**
+   * The starter's sample content the import can take away with it (#6130), in a project just made from this WordPress
+   * site: absent when there is none, or for any other import. The author chooses with PostImportChoices.removeStarterContent.
+   */
+  starterContent?: PostImportStarterContent;
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
@@ -3791,8 +3796,24 @@ export interface PostImportPreview {
     archiveRedirects: PostImportArchiveRedirects;
     authors?: PostImportAuthors;
     menus?: PostImportMenu[];
+    starterContent?: PostImportStarterContent;
     problems: string[];
   };
+}
+
+/**
+ * What a project just made from a WordPress site still has of its starter's sample content that the import can take
+ * away with it (#6130): the starter's `pages` nobody has touched since it made them, the shared header's and footer's
+ * `buttons` that lead to them (by their words, and the address of the page each leads to), the catalogue's sample
+ * `contact` details the header and footer list, and the footer's `tagline` while it still says the starter's
+ * description once the import has cleared that. The starter's untouched pages that stay are `kept`, each with why.
+ */
+export interface PostImportStarterContent {
+  pages: Array<{ title: string; route: string }>;
+  buttons: Array<{ label: string; route: string }>;
+  contact: string[];
+  tagline?: string;
+  kept: Array<{ title: string; route: string; reason: string }>;
 }
 
 /** The author profiles an import makes, by name, and how many it credits that the site's directory has already (#4339). */
@@ -3888,6 +3909,8 @@ export interface PostImportChoices {
    * review offers. Left out, those the review confirmed stay so.
    */
   typeBases?: Record<string, string>;
+  /** Whether the starter's sample content the review names (PostImportPreview.starterContent) goes with the import (#6130). */
+  removeStarterContent?: boolean;
 }
 
 /**

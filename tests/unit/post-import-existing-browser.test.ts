@@ -1461,6 +1461,54 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  /** A review of a project just made from this WordPress site, with the starter's sample content it can let go of (#6130). */
+  const withSamples = () =>
+    preview([post('Autumn')], {
+      starterContent: {
+        pages: [{ title: 'Contact', route: '/contact/' }],
+        buttons: [{ label: 'Book a call', route: '/contact/' }],
+        contact: ['hello@example.com', '12 Harbor Lane, Millbrook'],
+        tagline: 'Tide Studio is an independent interior design studio.',
+        kept: [{ title: 'About', route: '/about/', reason: 'The WordPress menu “Main” has a link to it' }]
+      }
+    });
+
+  it('issue 6130: lists the starter’s sample content and what stays, and lets it go with the import by default', async () => {
+    await open(withSamples(), 'post-import-starter-content');
+    const block = page.getByTestId('post-import-starter-content');
+    expect(await block.locator('.import-summary-list').first().innerText()).toBe(
+      [
+        'The page “Contact” at /contact/',
+        'The “Book a call” button that leads to /contact/',
+        'The sample contact detail “hello@example.com”',
+        'The sample contact detail “12 Harbor Lane, Millbrook”',
+        'The footer’s sample tagline “Tide Studio is an independent interior design studio.”'
+      ].join('\n')
+    );
+    expect(await page.getByTestId('post-import-starter-kept').innerText()).toBe(
+      '“About” at /about/: The WordPress menu “Main” has a link to it.'
+    );
+    const group = page.getByRole('radiogroup', { name: 'The starter’s sample content' });
+    expect(await group.getByRole('radio', { name: 'Remove it' }).isChecked()).toBe(true);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'skip', { removeStarterContent: true }]]);
+  });
+
+  it('issue 6130: keeps the starter’s sample content when the author chooses to, and offers none for any other import', async () => {
+    await open(withSamples(), 'post-import-starter-content');
+    await page.getByRole('radiogroup', { name: 'The starter’s sample content' }).getByRole('radio', { name: 'Keep it' }).check();
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'skip']]);
+    await page.context().close();
+    await open(preview([post('Autumn')]), 'post-import-confirm');
+    expect(await page.getByTestId('post-import-starter-content').count()).toBe(0);
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'skip']]);
+  });
+
   it('issue 2132: closes while the export is read again, canceling the review and the one read for it', async () => {
     const types = [
       { type: 'post', count: 1, chosen: true },

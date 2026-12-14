@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PostImportPreview } from '@shared/api';
+import type { ProjectState } from '@shared/types';
 import { editorView } from './editor-feed';
 import { partOf } from './controller-parts';
-import { bakeryExport } from './fixtures/posts-import/bakery-export';
+import { bakeryExport, bakeryItem } from './fixtures/posts-import/bakery-export';
 
 /** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
 
@@ -420,5 +421,255 @@ describe('the tagline and language of the export a project was made from (#5966)
     expect((await t.c.create({ ...opts(t.parent), wordpressStart: file })).ok).toBe(true);
     const r = await t.c.reviewContentImport(t.c.snapshot()!.workspaceKey, { collectionId: null, pages: true }, { path: file });
     expect(r).toMatchObject({ ok: true, kind: 'posts', preview: { settings: [{ chosen: true }, { chosen: true }] } });
+  });
+});
+
+describe('the starter’s sample content a project made from a WordPress site lets go of with its import (#6130)', () => {
+  /** A project made from the bakery's export (`xml`), with what its header, footer and pages show. */
+  async function started(xml = bakeryExport()) {
+    const t = setup();
+    const file = join(t.parent, 'export.xml');
+    writeFileSync(file, xml);
+    expect((await t.c.create({ ...opts(t.parent), wordpressStart: file })).ok).toBe(true);
+    const key = t.c.snapshot()!.workspaceKey;
+    const review = async (path = file) => {
+      const r = await t.c.reviewContentImport(key, { collectionId: null, pages: true }, { path });
+      if (!r.ok || r.kind !== 'posts') throw new Error(('message' in r && r.message) || 'no review');
+      return r.preview;
+    };
+    /** Reads the review again with the old front page put on Home (`replace`: in place of its sections). */
+    const homeAs = async (p: PostImportPreview, intoHome: boolean | 'replace', replaceStarter: string[] = []) => {
+      const again = await t.c.refreshPostImport(p.id, key, ['post'], undefined, intoHome, replaceStarter);
+      if (!again.ok) throw new Error(again.message);
+      return again.preview;
+    };
+    const state = () => t.c.snapshot()!.state;
+    const shell = (part: 'header' | 'footer') => {
+      const tree = state().site.shell[part];
+      return (tree.nodes[tree.rootIds[0]] as { props: Record<string, unknown> }).props;
+    };
+    const site = () => ({
+      routes: state()
+        .site.pageOrder.map((id) => state().pages[id].route)
+        .sort(),
+      menu: (shell('header').links as Array<{ label: string }>).map((l) => l.label),
+      footerLinks: (shell('footer').links as Array<{ label: string }>).map((l) => l.label),
+      action: { label: shell('header').ctaLabel, link: shell('header').ctaLink },
+      contact: (shell('footer').contact as Array<{ label: string }>).map((c) => c.label)
+    });
+    return { ...t, file, key, review, homeAs, state, site };
+  }
+  const SAMPLE_DETAILS = ['hello@example.com', '+1 555 0134', '12 Harbor Lane, Millbrook'];
+
+  it('takes the untouched starter pages, the header’s button to them and the sample contact details away, and one Undo brings them back', async () => {
+    const { c, key, review, homeAs, site, state } = await started();
+    const before = site();
+    expect(before).toMatchObject({ routes: ['/', '/about/', '/contact/'], contact: SAMPLE_DETAILS, action: { label: 'Book a call' } });
+    const p = await homeAs(await review(), 'replace');
+    expect(p.starterContent).toEqual({
+      pages: [
+        { title: 'About', route: '/about/' },
+        { title: 'Contact', route: '/contact/' }
+      ],
+      buttons: [{ label: 'Book a call', route: '/contact/' }],
+      contact: SAMPLE_DETAILS,
+      kept: []
+    });
+    const r = await c.commitPostImport(p.id, key, false, 'skip', { removeStarterContent: true });
+    expect(r).toMatchObject({ ok: true, imported: 1 });
+    expect(site()).toEqual({
+      routes: ['/', '/inscriptions/'],
+      menu: ['Home'],
+      footerLinks: ['Home'],
+      action: { label: '', link: { type: 'none', target: '' } },
+      contact: []
+    });
+    // The starter's marks of the pages that went go with them.
+    expect(Object.keys(state().manifest.starterPages ?? {})).toEqual([]);
+    expect((await c.stepHistory(r.entryId!, 'undo', { revision: r.revision }, key)).ok).toBe(true);
+    expect(site()).toEqual(before);
+  });
+
+  it('stays when the author keeps it', async () => {
+    const { c, key, review, homeAs, site } = await started();
+    const before = site();
+    const p = await homeAs(await review(), 'replace');
+    expect(p.starterContent).toBeDefined();
+    expect((await c.commitPostImport(p.id, key, false)).ok).toBe(true);
+    expect(site()).toMatchObject({ ...before, routes: ['/', '/about/', '/contact/', '/inscriptions/'] });
+  });
+
+  it('keeps a starter page something that stays leads to, and says what', async () => {
+    const { c, key, review, homeAs, site } = await started();
+    // Home keeps its sections, below the old front page whose title it takes: its buttons still lead to the starter's pages.
+    const p = await homeAs(await review(), true);
+    const samples = p.starterContent!;
+    expect(samples.kept.length).toBeGreaterThan(0);
+    expect([...samples.kept, ...samples.pages].map((k) => k.route).sort()).toEqual(['/about/', '/contact/']);
+    for (const k of samples.kept) expect(k.reason).toMatch(/^“[^”]+” on Accueil leads to it$/);
+    expect(samples.contact).toEqual(SAMPLE_DETAILS);
+    expect((await c.commitPostImport(p.id, key, false, 'skip', { removeStarterContent: true })).ok).toBe(true);
+    const after = site();
+    for (const k of samples.kept) expect(after.routes).toContain(k.route);
+    expect(after.contact).toEqual([]);
+  });
+
+  it('never takes a page the author has changed, and keeps the starter’s page a link on it leads to', async () => {
+    const { c, key, review, homeAs, state, site } = await started();
+    const about = state().site.pageOrder.find((id) => state().pages[id].route === '/about/')!;
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: about, title: 'Our story' }] })).ok).toBe(true);
+    const p = await homeAs(await review(), 'replace');
+    // Its “Contact the studio” keeps the starter's Contact, and the header's button to it stays with it.
+    expect(p.starterContent).toEqual({
+      pages: [],
+      buttons: [],
+      contact: SAMPLE_DETAILS,
+      kept: [{ title: 'Contact', route: '/contact/', reason: '“Contact the studio” on Our story leads to it' }]
+    });
+    expect((await c.commitPostImport(p.id, key, false, 'skip', { removeStarterContent: true })).ok).toBe(true);
+    const contactId = state().site.pageOrder.find((id) => state().pages[id].route === '/contact/');
+    expect(site()).toMatchObject({
+      routes: ['/', '/about/', '/contact/', '/inscriptions/'],
+      action: { label: 'Book a call', link: { type: 'page', target: contactId } },
+      contact: []
+    });
+  });
+
+  it('keeps every link of a header the author has changed, with the pages they lead to', async () => {
+    const { c, key, review, homeAs, state, site } = await started();
+    const header = state().site.shell.header;
+    const links = (header.nodes[header.rootIds[0]] as unknown as { props: { links: Array<{ label: string }> } }).props.links;
+    const renamed = links.map((l) => (l.label === 'About' ? { ...l, label: 'Meet the team' } : l));
+    const owner = { kind: 'shell', id: 'header' };
+    expect(
+      (await c.apply({ operations: [{ type: 'instance.setProp', owner, nodeId: header.rootIds[0], prop: 'links', value: renamed }] })).ok
+    ).toBe(true);
+    const p = await homeAs(await review(), 'replace');
+    expect(p.starterContent).toMatchObject({ pages: [], buttons: [], contact: SAMPLE_DETAILS });
+    expect(p.starterContent!.kept).toContainEqual({
+      title: 'About',
+      route: '/about/',
+      reason: '“Meet the team” in the header leads to it'
+    });
+    expect((await c.commitPostImport(p.id, key, false, 'skip', { removeStarterContent: true })).ok).toBe(true);
+    expect(site()).toMatchObject({ routes: ['/', '/about/', '/contact/', '/inscriptions/'], menu: ['Home', 'Meet the team', 'Contact'] });
+  });
+
+  /** The shared footer's tagline in the project `state` reads. */
+  const footerTagline = (state: () => ProjectState) => {
+    const tree = state().site.shell.footer;
+    return (tree.nodes[tree.rootIds[0]] as unknown as { props: { tagline?: string } }).props.tagline;
+  };
+
+  it('clears the footer’s tagline that still says the starter’s business once the old site’s blank one clears the description', async () => {
+    const { c, key, review, homeAs, state } = await started(bakeryExport({ description: '' }));
+    const said = footerTagline(state);
+    expect(said).toMatch(/interior design/);
+    const p = await homeAs(await review(), 'replace');
+    expect(p.starterContent!.tagline).toBe(said);
+    expect((await c.commitPostImport(p.id, key, false, 'skip', { removeStarterContent: true })).ok).toBe(true);
+    expect(state().site.description).toBe('');
+    expect(footerTagline(state)).toBe('');
+    // Kept, it stays with the rest.
+    const kept = await started(bakeryExport({ description: '' }));
+    const q = await kept.homeAs(await kept.review(), 'replace');
+    expect((await kept.c.commitPostImport(q.id, kept.key, false)).ok).toBe(true);
+    expect(kept.state().site.description).toBe('');
+    expect(footerTagline(kept.state)).toBe(said);
+  });
+
+  it('clears the footer’s sample tagline when the author cleared the description before the import', async () => {
+    const { c, key, review, homeAs, state } = await started();
+    const said = footerTagline(state);
+    expect((await c.apply({ operations: [{ type: 'site.update', description: '' }] })).ok).toBe(true);
+    expect(footerTagline(state)).toBe(said);
+    const p = await homeAs(await review(), 'replace');
+    expect(p.starterContent!.tagline).toBe(said);
+    expect((await c.commitPostImport(p.id, key, false, 'skip', { removeStarterContent: true })).ok).toBe(true);
+    expect(footerTagline(state)).toBe('');
+  });
+
+  it('ends with the first import, of the site’s settings alone too, as the starter’s settings do (#5966)', async () => {
+    const { c, key, review } = await started();
+    const p = await review();
+    // The language alone, its tagline left as the starter's.
+    const alone = await c.refreshPostImport(p.id, key, ['post'], undefined, false, [], undefined, {
+      settings: ['language'],
+      content: false
+    });
+    if (!alone.ok) throw new Error(alone.message);
+    // Nothing comes to take it away with: none is offered, and the settings come alone.
+    expect(alone.preview.starterContent).toBeUndefined();
+    expect((await c.commitPostImport(alone.preview.id, key, false, 'skip', { removeStarterContent: true })).ok).toBe(true);
+    const next = await review();
+    expect(next.starterContent).toBeUndefined();
+    expect(next.settings).toContainEqual(expect.objectContaining({ key: 'tagline', chosen: false }));
+  });
+
+  it('takes nothing away with a way of importing the review never offered it for', async () => {
+    const { c, key, review, homeAs, site } = await started();
+    const p = await homeAs(await review(), 'replace');
+    expect(p.update).toBeUndefined();
+    expect((await c.commitPostImport(p.id, key, false, 'update', { removeStarterContent: true })).ok).toBe(true);
+    expect(site().routes).toEqual(['/', '/about/', '/contact/', '/inscriptions/']);
+  });
+
+  it('is offered only in a project just made from that site, before anything is imported into it', async () => {
+    const { c, key, parent, review, homeAs } = await started();
+    const other = join(parent, 'other.xml');
+    writeFileSync(other, bakeryExport());
+    expect((await review(other)).starterContent).toBeUndefined();
+    const p = await homeAs(await review(), 'replace');
+    expect((await c.commitPostImport(p.id, key, false)).ok).toBe(true);
+    // Read again, the export's posts and pages can be updated: neither way offers it.
+    const again = await review();
+    expect(again.update).toBeDefined();
+    expect(again.starterContent).toBeUndefined();
+    expect(again.update!.starterContent).toBeUndefined();
+  });
+
+  it('keeps the starter’s page an imported page’s link leads to once imported', async () => {
+    // The old site had no page at /contact/: its link there leads to the starter's Contact once imported.
+    const xml = bakeryExport({
+      items: [
+        bakeryItem(1, 'page', 'Accueil', '/', 'Bienvenue au fournil.'),
+        bakeryItem(
+          2,
+          'page',
+          'Inscriptions',
+          '/inscriptions/',
+          'Réservez par <a href="https://pain.example/contact/">notre formulaire</a>.'
+        ),
+        bakeryItem(3, 'post', 'Le levain', '/blog/levain/', 'Nourrir son levain.')
+      ].join('\n')
+    });
+    const { c, key, review, homeAs, site } = await started(xml);
+    const p = await homeAs(await review(), 'replace');
+    expect(p.starterContent).toMatchObject({
+      pages: [{ title: 'About', route: '/about/' }],
+      buttons: [],
+      kept: [{ title: 'Contact', route: '/contact/', reason: '“notre formulaire” on Inscriptions leads to it' }]
+    });
+    expect((await c.commitPostImport(p.id, key, false, 'skip', { removeStarterContent: true })).ok).toBe(true);
+    expect(site().routes).toEqual(['/', '/contact/', '/inscriptions/']);
+  });
+
+  it('leaves a starter page an imported page can take the place of to that choice (#3097)', async () => {
+    const xml = bakeryExport({
+      items: [
+        bakeryItem(1, 'page', 'Accueil', '/', 'Bienvenue au fournil.'),
+        bakeryItem(2, 'page', 'À propos', '/about/', 'Notre histoire.'),
+        bakeryItem(3, 'post', 'Le levain', '/blog/levain/', 'Nourrir son levain.')
+      ].join('\n')
+    });
+    const { review, homeAs } = await started(xml);
+    // Both pages kept: the starter's About stays, and its own button keeps the starter's Contact too.
+    const both = await homeAs(await review(), 'replace');
+    expect(both.starterPages).toEqual([expect.objectContaining({ route: '/about/', into: false })]);
+    expect(both.starterContent).toMatchObject({ pages: [], kept: [{ title: 'Contact', route: '/contact/' }] });
+    expect(both.starterContent!.kept[0].reason).toMatch(/ on About leads to it$/);
+    // The imported page in its place: About's sections go, and Contact with nothing left leading to it.
+    const replaced = await homeAs(both, 'replace', [both.starterPages![0].key]);
+    expect(replaced.starterContent).toMatchObject({ pages: [{ title: 'Contact', route: '/contact/' }], kept: [] });
   });
 });

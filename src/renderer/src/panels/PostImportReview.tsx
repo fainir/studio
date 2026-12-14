@@ -905,6 +905,9 @@ export function PostImportReviewModal({
   // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
   // location suggests until the author chooses, while it can go there. One menu goes in each part.
   const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
+  // The starter's sample content a project just made from this WordPress site can let go of with the import (#6130):
+  // it goes unless the author keeps it.
+  const [keepSamples, setKeepSamples] = useState(false);
   // Focus goes back to what asked for Import (#3695), handed over from the dialog this one took the place of.
   const close = () => {
     if (getState().modal === own) setState({ modal: null });
@@ -1036,6 +1039,7 @@ export function PostImportReviewModal({
   // What the chosen way of importing brings: the new posts, and the posts already here when they are updated.
   const chosen = updating ?? preview;
   const menus = chosen.menus ?? [];
+  const samples = chosen.starterContent ?? null;
   const canGo = (m: PostImportMenu, part: MenuPart) => !('refused' in m[part]);
   // Each part holds one menu: the one chosen for it, else the one its theme location suggests, if that part can take it.
   const placed = new Map<string, MenuPart>();
@@ -1313,14 +1317,16 @@ export function PostImportReviewModal({
     try {
       // The menus chosen go with it; with none, nothing is said of menus.
       const withStyles = toStyles;
+      const withSamples = !!samples && !keepSamples;
       const withMenus =
-        headerMenu || footerMenu || withStyles
+        headerMenu || footerMenu || withStyles || withSamples
           ? [
               {
                 ...(headerMenu || footerMenu
                   ? { menus: { ...(headerMenu ? { header: headerMenu.id } : {}), ...(footerMenu ? { footer: footerMenu.id } : {}) } }
                   : {}),
-                ...(withStyles ? { brandTokens: true } : {})
+                ...(withStyles ? { brandTokens: true } : {}),
+                ...(withSamples ? { removeStarterContent: true } : {})
               }
             ]
           : [];
@@ -2763,6 +2769,58 @@ export function PostImportReviewModal({
         <p className="post-import-choice-note" id={`post-import-posts-page-note-${preview.id}`}>
           {postsPageNote}
         </p>
+      </div>
+    ),
+    !blocked && samples && (
+      <div key="samples" className="post-import-choice" data-testid="post-import-starter-content">
+        <h4 className="post-import-choice-title" id={`post-import-samples-title-${preview.id}`}>
+          The starter’s sample content
+        </h4>
+        <ul className="import-summary-list">
+          {samples.pages.map((p) => (
+            <li key={`page:${p.route}`}>{`The page “${p.title}” at ${p.route}`}</li>
+          ))}
+          {samples.buttons.map((b, i) => (
+            <li key={`button:${i}`}>{`The “${b.label}” button that leads to ${b.route}`}</li>
+          ))}
+          {samples.contact.map((c, i) => (
+            <li key={`contact:${i}`}>{`The sample contact detail “${c}”`}</li>
+          ))}
+          {samples.tagline && <li key="tagline">{`The footer’s sample tagline “${samples.tagline}”`}</li>}
+        </ul>
+        <span className="post-import-options" role="radiogroup" aria-labelledby={`post-import-samples-title-${preview.id}`}>
+          {[false, true].map((keep) => (
+            <Fragment key={String(keep)}>
+              {option(
+                <input
+                  type="radio"
+                  name={`post-import-samples-${preview.id}`}
+                  checked={keepSamples === keep}
+                  disabled={busy || reading}
+                  onChange={() => setKeepSamples(keep)}
+                  onKeyDown={enterChooses(() => keepSamples !== keep && setKeepSamples(keep))}
+                  aria-describedby={`post-import-samples-${preview.id}-${keep}`}
+                  data-testid={keep ? 'post-import-samples-keep' : 'post-import-samples-remove'}
+                />,
+                keep ? 'Keep it' : 'Remove it',
+                keep
+                  ? 'It stays as the starter made it, for you to change or remove.'
+                  : `Removed in the same change as the import${samples.pages.length ? ', with the pages’ links in the header and footer menus' : ''}: undoing the import brings it back.`,
+                `post-import-samples-${preview.id}-${keep}`
+              )}
+            </Fragment>
+          ))}
+        </span>
+        {samples.kept.length > 0 && (
+          <>
+            <p className="post-import-choice-note">The starter’s pages that stay either way:</p>
+            <ul className="import-summary-list" data-testid="post-import-starter-kept">
+              {samples.kept.map((k) => (
+                <li key={`kept:${k.route}`}>{`“${k.title}” at ${k.route}: ${k.reason}.`}</li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
     ),
     !blocked && menus.length > 0 && (

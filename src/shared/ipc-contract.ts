@@ -219,7 +219,8 @@ const postImportChoices = shape({
   brandTokens: opt(bool),
   keepPosts: opt(strings),
   postsPage: opt(nullable(str)),
-  convertFields: opt(strings)
+  convertFields: opt(strings),
+  removeStarterContent: opt(bool)
 });
 /** What owns an element: a page, the shell, a component, a template or an archive (OwnerRef). */
 const ownerRef = shape({ kind: oneOf('page', 'shell', 'component', 'template', 'archive'), id: str });

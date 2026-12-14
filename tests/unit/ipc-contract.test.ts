@@ -131,6 +131,14 @@ describe('the IPC contract', () => {
     for (const intoHome of ['replace', true, false])
       expect(checkIpcArgs('project:refreshPostImport', ['r1', 'w1', [], undefined, intoHome])[4]).toBe(intoHome);
     expect(() => checkIpcArgs('project:refreshPostImport', ['r1', 'w1', [], undefined, 'append'])).toThrow(IpcPayloadError);
+    // Whether the starter's sample content goes with the import (#6130): a yes or a no, and nothing else.
+    for (const removeStarterContent of [true, false])
+      expect(checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { removeStarterContent }])[4]).toEqual({
+        removeStarterContent
+      });
+    expect(() => checkIpcArgs('project:commitPostImport', ['r1', 'w1', false, 'skip', { removeStarterContent: 'yes' }])).toThrow(
+      IpcPayloadError
+    );
     expect(checkIpcArgs('app:setSettings', [{ ai: { models: { local: undefined }, local: { contextWindow: null } } }])).toHaveLength(1);
     expect(checkIpcArgs('app:setSettings', [{ ai: { local: { contextWindow: 32_768 } } }])).toHaveLength(1);
     expect(

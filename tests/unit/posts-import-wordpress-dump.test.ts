@@ -637,6 +637,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       front: 'page'
     });
     expect(fromDump.media.find((m) => m.key === settings?.icon)?.path).toMatch(/[\\/]2019[\\/]03[\\/]loaf\.jpg$/);
+    // A blank tagline is the site's too (#6130): a new project's starter description is none of its.
+    const blank = await wordpressSource(await readDumpSite(chunks(dumpOf(at, 'wp_', [['blogdescription', '']]))), opts);
+    expect(blank.settings).toMatchObject({ name: 'Riverside & Co', tagline: '' });
     // Only a database says which of the theme's locations a menu fills (#3706): the primary one suggests the header.
     expect(fromDump.menus?.map((m) => m.locations)).toEqual([['primary']]);
     expect(fromExport.menus?.map((m) => m.locations)).toEqual([[]]);

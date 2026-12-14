@@ -3605,9 +3605,13 @@ export const planCheckFailures = new WeakMap<PostImportPlan, unknown>();
  * problems: every picture stands in for a library image. A plan that already has a problem is not checked. With
  * `spend`, the plan is checked by handing its posts to the engine as they are, without a copy: nothing of it may be
  * read afterwards but its problems. Returns its menus (#3706) as the project the import leaves has them: which links
- * stay, and where each menu can go (none for a plan that can't be imported).
+ * stay, and where each menu can go (none for a plan that can't be imported). `after` is handed that project, once.
  */
-export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spend?: boolean } = {}): MenuOffer[] {
+export function checkPlan(
+  state: ProjectState,
+  plan: PostImportPlan,
+  opts: { spend?: boolean; after?: (after: ProjectState) => void } = {}
+): MenuOffer[] {
   if (plan.problems.length) return [];
   const stand = new Map(plan.media.map((m) => [m.key, m.key]));
   const s = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets } } };
@@ -3639,6 +3643,8 @@ export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spe
       if (!v.ok) throw new Error(v.message);
     }
     const after = applyOperations(s, ops, { ownOperations: !!opts.spend }).state;
+    // The project as the import leaves it, for what else the review works out from it (#6130).
+    opts.after?.(after);
     return plan.menus ? menuOffers(after, plan.menus) : [];
   } catch (e) {
     planCheckFailures.set(plan, e);
