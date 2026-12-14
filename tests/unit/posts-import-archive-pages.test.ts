@@ -159,6 +159,60 @@ describe('a WordPress site’s numbered archive pages (#6286)', () => {
     expect(last.some(([, to]) => to === '/blog/page/4/')).toBe(false);
   });
 
+  it('keeps a later page only while the archive here has it, as the posts already here are left or updated', async () => {
+    // The paper imported once, before its numbered pages were kept: only the first pages' redirects.
+    const first = imported(selectPlan(planPostImport(state, await fromDump('10'), '2026-12-14'), 'skip'));
+    const before: ProjectState = {
+      ...first,
+      site: { ...first.site, redirects: (first.site.redirects ?? []).filter((r) => !r.from.includes('/page/')) }
+    };
+    const pageThree = (plan: PostImportPlan) => plan.archiveRedirects.find((r) => r.from === '/latest/page/3/')?.to;
+    // Again, with five stories password-protected since: still listed there, drafts here once updated.
+    const locked = DISPATCH.replace(/(<wp:post_id>10[0-4]<\/wp:post_id>)/g, `$1${field('wp:post_password', 'secret')}`);
+    const bytes = Buffer.from(
+      dumpOfSite(readWxr(locked, 'export.xml'), {
+        structure: '/%postname%/',
+        options: [
+          ['category_base', 'desk'],
+          ['show_on_front', 'page'],
+          ['page_on_front', '91'],
+          ['page_for_posts', '92'],
+          ['posts_per_page', '10']
+        ]
+      }),
+      'utf8'
+    );
+    const source = await wordpressSource(
+      await readDumpSite(() =>
+        (async function* () {
+          yield new Uint8Array(bytes);
+        })()
+      ),
+      { label: 'dump.sql', pictures: lookup(), pages, withPages: true, readFrom: 'dump' }
+    );
+    const again = planPostImport(before, source, '2026-12-14');
+    // Every story is here already: skipping them, the index keeps its three pages and its old later pages with it.
+    expect(pageThree(selectPlan(again, 'skip'))).toBe('/blog/page/3/');
+    // Updating them leaves twenty published, two pages: page 3 would lead nowhere, so it isn't kept.
+    const updating = selectPlan(again, 'update');
+    expect(pageThree(updating)).toBeUndefined();
+    expect(updating.archiveRedirects.find((r) => r.from === '/latest/page/2/')?.to).toBe('/blog/page/2/');
+  });
+
+  it('keeps no later pages for a collection that lists its entries in another order', async () => {
+    const sorted: ProjectState = imported(selectPlan(planPostImport(state, await fromDump('10'), '2026-12-14'), 'skip'));
+    const posts = sorted.collections.posts;
+    const reordered: ProjectState = {
+      ...sorted,
+      site: { ...sorted.site, redirects: [] },
+      collections: {
+        ...sorted.collections,
+        posts: { ...posts, settings: { ...posts.settings, archiveSort: { field: 'title', direction: 'asc' } } }
+      }
+    };
+    expect(later(planPostImport(reordered, await fromDump('10'), '2026-12-14'))).toEqual([]);
+  });
+
   it('sends an export’s later pages to the pages of the same number here, as many as the archive here has', async () => {
     const source = await wordpressSource(readWxr(DISPATCH, 'export.xml'), {
       label: 'export.xml',
