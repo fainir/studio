@@ -6,17 +6,22 @@ import { isDraftEntry, isScheduledEntry, siteEntries, type SiteEntry } from '@sh
 import { scheduledMoment } from '../lib/posts';
 import {
   holderName,
+  destinationPath,
+  destinationProblem,
   loopText,
+  oldAddressNamed,
   redirectRecords,
   redirectTargetKey,
   redirectTargetProblem,
   resolveRedirects,
+  shownOldAddress,
   splitRedirectTarget,
   AT_OLD_ADDRESS,
   type LiveRedirect,
   type OverruledRedirect,
   type RedirectProblem
 } from '@shared/redirects';
+import { normalizeOldAddress, readablePath } from '@shared/routes';
 import { RSS_HREF } from '@shared/rss-files';
 import { isDraftPage, websiteRedirects } from '@engine/published-state';
 import { runsOnNode } from '@shared/deploy-target';
@@ -51,11 +56,10 @@ interface Draft {
 }
 type Finding = { site?: string; message: string; severity: string; code?: string };
 
-/** What the old address field says about a file's address, which has no page to send visitors on from. */
-const FILE_HINT_HOST =
-  'The address as the old site had it, such as /old-services/: a full https:// address pasted here keeps its path. An old file, such as /brochure.pdf, is matched exactly as typed. Only your host’s redirect rules send it on, so a host that reads none (such as GitHub Pages) can’t.';
-const FILE_HINT_NODE =
-  'The address as the old site had it, such as /old-services/: a full https:// address pasted here keeps its path. An old file, such as /brochure.pdf, is matched exactly as typed.';
+/** What the old address field says of how it is kept, and of those with no page to send visitors on from (redirectPages). */
+const FROM_HINT_NODE =
+  'The address as the old site had it, such as /old-services/. It is matched exactly as typed, accents, spaces and capitals included. A full https:// address pasted here keeps its path.';
+const FROM_HINT_HOST = `${FROM_HINT_NODE} Only your host’s redirect rules send on an old file, such as /brochure.pdf, or an address with capitals, so a host that reads none (such as GitHub Pages) can’t.`;
 /** From this many redirects on, the list has a find box: fewer fit on a screen or two. */
 const FIND_FROM = 8;
 /** The new redirect's form, among the forms whose typing is kept while another one is open. */
@@ -106,17 +110,6 @@ function Address({ state, path }: { state: ProjectState; path: string }) {
   ) : (
     <code>{path}</code>
   );
-}
-
-/** An address pasted whole (https://old.example.com/about/?p=1) as the old address it stands for: its path, with any query or section. */
-function pathOf(text: string): string {
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text;
-  try {
-    const u = new URL(text);
-    return `${u.pathname}${u.search}${u.hash}`;
-  } catch {
-    return text;
-  }
 }
 
 /** `text` with what the find box matched in it marked, so a found row shows why it is there. */
@@ -365,11 +358,13 @@ export function RedirectsFields({
   const rowEl = (from: string) =>
     rowsApi.current?.reveal(from) ?? root.current?.querySelector<HTMLElement>(`[data-from="${CSS.escape(from)}"]`) ?? null;
 
+  /** What was typed or pasted for an old address, as its field shows it: a full address is its path. */
+  const pathOf = (text: string) => shownOldAddress(state.site, text);
   // The list as the find box and the filter narrow it: the old address, where it goes (its title and address), and
   // for a page or entry, its address now. An old site's full address finds its old address by its path.
   const words = query.trim().toLowerCase();
   // An address pasted whole is looked for by its path (not by "/" alone, which every address has).
-  const pathed = pathOf(query.trim()).split(/[?#]/)[0].toLowerCase();
+  const pathed = readablePath(pathOf(query.trim()).split(/[?#]/)[0]).toLowerCase();
   const wordsPath = pathed !== words && pathed !== '/' ? pathed : '';
   const narrowed = !!words || flaggedOnly;
   const matches = (r: SiteRedirect) => {
@@ -539,18 +534,20 @@ export function RedirectsFields({
     const typed = pathOf(draft.typed.trim());
     const to = draft.to.trim();
     const found: Errors = {};
+    // Sent as typed, for a refusal to say what can't be in it; compared as the site would keep it.
     const from = draft.from ?? (typed.startsWith('/') ? typed : `/${typed}`);
     if (draft.from === null && !typed) found.from = 'Type the old address, such as /old-services/.';
     // The edit's own limit, said here: its refusal would not name the field.
     else if (draft.from === null && from.length > REDIRECT_PATH_MAX) found.from = 'An old address is too long. Choose a shorter one.';
     else if (draft.from === null) {
       // One already kept is changed rather than added again: the form for it is a click away, and this one is kept.
-      const key = from.toLowerCase().replace(/\/?$/, '/');
-      const same = list.find((r) => r.from.toLowerCase().replace(/\/?$/, '/') === key);
+      const old = normalizeOldAddress(from);
+      const same = list.find((r) => r.from.toLowerCase() === old.toLowerCase());
       if (same)
         found.from = (
           <>
-            <code>{same.from}</code> already has a redirect.{' '}
+            <code>{same.from}</code> already has a redirect
+            {same.from === old ? '' : ', and some hosts read the two addresses as one'}.{' '}
             <button
               type="button"
               className="link-btn"
@@ -601,9 +598,11 @@ export function RedirectsFields({
       commitOps([op], draft.from === null ? 'Add redirect' : 'Change redirect', undefined, draft.revision)
     );
     if (done) {
-      toast(draft.from === null ? `Added a redirect from ${from}.` : `Saved the redirect from ${draft.from}.`, 'info', undoAction(done));
+      // Named as it was saved, never as it was typed: it is the address that works.
+      const saved = draft.from ?? String(done.results?.[0]?.from ?? normalizeOldAddress(from));
+      toast(draft.from === null ? `Added a redirect from ${saved}.` : `Saved the redirect from ${saved}.`, 'info', undoAction(done));
       // A row changed while the list is narrowed stays in view, so focus can go back to it.
-      if (narrowed) setHeld((h) => new Set([...h, from]));
+      if (narrowed) setHeld((h) => new Set([...h, saved]));
     }
     // The list shows the change before the save is answered (on a slow disk, long before), so the author may already
     // have opened another redirect's form: that one stays open.
@@ -661,17 +660,18 @@ export function RedirectsFields({
     ? (draft.from ??
       (() => {
         const t = pathOf(draft.typed.trim());
-        return t ? (t.startsWith('/') ? t : `/${t}`) : null;
+        return t ? normalizeOldAddress(t.startsWith('/') ? t : `/${t}`) : null;
       })())
     : null;
   const leftOut = useMemo(() => {
     if (!typedTo || /^[a-z][a-z0-9+.-]*:/i.test(typedTo)) return null;
     const { path, query: q, hash } = splitRedirectTarget(/^[/?#]/.test(typedTo) ? typedTo : `/${typedTo}`);
-    const to = `${path.endsWith('/') || /\.[a-z0-9]+$/i.test(path) ? path : `${path}/`}${q}${hash}`;
-    if (redirectTargetProblem(to)) return null;
     const from = typedFrom ?? '/so-redirect-being-added/';
+    // As it will be kept (redirectTarget).
+    const to = `${/\.[a-z0-9]+$/i.test(path) ? path : destinationPath(state.site.redirects, path, from)}${q}${hash}`;
+    if (destinationProblem(state.site.redirects, to, from)) return null;
     // Sent to itself, it is left out as a loop.
-    if (from.toLowerCase().replace(/\/?$/, '/') === to.toLowerCase()) return { kind: 'loop' as const };
+    if (from.toLowerCase() === to.toLowerCase() || oldAddressNamed(path) === from) return { kind: 'loop' as const };
     const others = redirectRecords(state).filter((r) => r.from !== from);
     // A half-typed old address the resolver can't take says nothing here: the save checks it.
     let probe: ReturnType<typeof resolveRedirects>;
@@ -716,7 +716,7 @@ export function RedirectsFields({
       {draft.from === null ? (
         <>
           <h3 className="so-redirect-form-title">New redirect</h3>
-          <Field label="Old address" info={runsOnNode(state.site) ? FILE_HINT_NODE : FILE_HINT_HOST} error={error.from}>
+          <Field label="Old address" info={runsOnNode(state.site) ? FROM_HINT_NODE : FROM_HINT_HOST} error={error.from}>
             <input
               id={`${uid}-from`}
               className="input so-redirect-path-input"
@@ -935,8 +935,8 @@ export function RedirectsFields({
     /^(\/|[a-z][a-z0-9+.-]*:\/\/)/i.test(query.trim()) && pathOf(query.trim()) !== '/'
       ? (() => {
           const path = pathOf(query.trim());
-          const key = path.split(/[?#]/)[0].toLowerCase().replace(/\/?$/, '/');
-          return { path, has: list.find((r) => r.from.toLowerCase().replace(/\/?$/, '/') === key) };
+          const key = normalizeOldAddress(path.split(/[?#]/)[0]).toLowerCase();
+          return { path, has: list.find((r) => r.from.toLowerCase() === key) };
         })()
       : null;
   const shownText = narrowed ? `${rows.length} of ${count(list.length, 'redirect')}` : count(list.length, 'redirect');

@@ -748,10 +748,24 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       '/journaltag/bread/',
       '/journalauthor/sam/'
     ]);
-    // A base no route spells as the old site did is said to be lost, never kept at another spelling; the rest are kept.
-    const spaced = await redirectsOf('/%postname%/', [['category_base', '/les%20themes']]);
-    expect(spaced.lost).toEqual(['/les themes/news/events/', '/les themes/events/', '/les themes/news/']);
-    expect(spaced.kept.map(([from]) => from)).toEqual(['/tag/bread/', '/author/sam/']);
+    // A base no page here could have is kept as the old site spelled it (#5965), never at another spelling.
+    const spaced = await redirectsOf('/%postname%/', [['category_base', '/les%20thèmes']]);
+    expect(spaced.lost).toEqual([]);
+    expect(spaced.kept.map(([from]) => from)).toEqual([
+      '/les thèmes/news/events/',
+      '/les thèmes/events/',
+      '/les thèmes/news/',
+      '/tag/bread/',
+      '/author/sam/'
+    ]);
+    // One no host could be given is said to be lost; the rest are kept.
+    const unfit = await redirectsOf('/%postname%/', [['category_base', '/les(themes)']]);
+    expect(unfit.lost).toEqual(['/les(themes)/news/events/', '/les(themes)/events/', '/les(themes)/news/']);
+    expect(unfit.kept.map(([from]) => from)).toEqual(['/tag/bread/', '/author/sam/']);
+    // Nor one with a "%" of its own (`%25`), which is never read as the escape it looks like.
+    const percent = await redirectsOf('/%postname%/', [['category_base', '/les%2520themes']]);
+    expect(percent.lost).toEqual(['/les%20themes/news/events/', '/les%20themes/events/', '/les%20themes/news/']);
+    expect(percent.kept.map(([from]) => from)).toEqual(['/tag/bread/', '/author/sam/']);
     // Plain addresses (`/?cat=2`) have no archive addresses to keep.
     const plain = await redirectsOf('', bases);
     expect([plain.kept, plain.lost]).toEqual([[], []]);
@@ -1684,6 +1698,28 @@ describe('a WordPress site installed in a folder of its own (#4102)', () => {
       ['/blog/spring-menu/', '/cafe/spring-menu/']
     ]);
     expect(plan.archiveRedirects).toContainEqual({ from: '/cafe/journal/', to: '/blog/' });
+    // One that was a file's (a site whose pages end in .html) is kept without the slash the import reads addresses with.
+    const asFile = { ...structuredClone(source), postsPage: { id: '23', oldPath: '/cafe/journal.html/' } };
+    expect(planPostImport(blank, asFile, '2026-12-07').archiveRedirects).toContainEqual({ from: '/cafe/journal.html', to: '/blog/' });
+    // Kept already only when the website itself goes on from it to the index: an old address in other capitals is another (#5965).
+    const through = (bridge: string, index = '/blog/') =>
+      planPostImport(
+        {
+          ...blank,
+          site: {
+            ...blank.site,
+            redirects: [
+              { from: '/cafe/journal/', to: '/bridge/' },
+              { from: bridge, to: index }
+            ]
+          }
+        },
+        structuredClone(source),
+        '2026-12-07'
+      ).archiveRedirectsLost.filter((l) => l.from === '/cafe/journal/');
+    expect(through('/bridge/')).toEqual([]);
+    expect(through('/Bridge/')).toMatchObject([{ to: '/blog/' }]);
+    expect(through('/bridge/', '/Blog/')).toMatchObject([{ to: '/blog/' }]);
     expect(postImportPreview('r', plan).site).toBe('https://example.com/cafe');
     expect(postImportPreview('r', plan).pageAddresses).toMatchObject({ kept: 3, lost: 0 });
 

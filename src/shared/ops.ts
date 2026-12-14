@@ -2747,7 +2747,7 @@ export const OPERATION_SCHEMAS = {
         .string()
         .max(REDIRECT_PATH_MAX)
         .describe(
-          'The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'
+          'The old address exactly as visitors have it, accents, spaces and capitals included: a page\'s ("/été-au-port/") or an old file\'s ("/about.html").'
         ),
       ...REDIRECT_TARGET,
       temporary: z

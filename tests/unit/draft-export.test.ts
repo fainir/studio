@@ -714,6 +714,40 @@ describe('exporting a project with a draft', () => {
     expect((await c.buildStaticTo(dest)).ok).toBe(true);
   });
 
+  it('issue 5965: leaves an old address with no page of its own to its rule, and stops on a file at that very spelling', async () => {
+    const dir = temp('project');
+    const start = createStarterState('business', 'Bookshop', false);
+    const about = Object.values(start.pages).find((p) => p.title === 'About')!.id;
+    // "ガ" in one letter for the page, and in two for the old address: one folder to a disk that reads them alike.
+    const [page, apart] = ['/\u30ac/', '/\u30ab\u3099/'];
+    const state = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_moth00001', title: 'Moths', route: page },
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter stock preview', route: '/winter/', draft: true },
+      { type: 'redirect.add', from: apart, pageId: 'pg_winter01' },
+      { type: 'redirect.add', from: '/Agenda/', pageId: about }
+    ]).state;
+    await (await ProjectSession.create(dir, state)).close();
+    const c = await open(dir);
+    // Files at other spellings answer at their own addresses alone, whatever this disk says of them.
+    writeFileSync(join(dir, 'static/agenda'), 'another file');
+    const ok = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(ok).toMatchObject({ ok: true });
+    expect(readFileSync(join(ok.path!, '_redirects'), 'utf8')).toContain('/Agenda/ /about/ 301');
+    expect(readdirSync(ok.path!)).not.toContain('Agenda');
+    rmSync(join(dir, 'static/agenda'));
+    const dest = join(temp('out'), 'site');
+    for (const file of ['Agenda', 'Agenda.html', 'Agenda/index.html']) {
+      mkdirSync(dirname(join(dir, 'static', file)), { recursive: true });
+      writeFileSync(join(dir, 'static', file), '<p>An older page</p>');
+      expect(await c.buildStaticTo(dest), file).toMatchObject({
+        ok: false,
+        message:
+          'The website has its own file at /Agenda/, an old address that should send visitors on. Remove or rename the file in static/, or remove the redirect, then export again.'
+      });
+      rmSync(join(dir, 'static', file.split('/')[0]), { recursive: true });
+    }
+  });
+
   it('refuses to publish anything at a draft’s address, even a file of the author’s own', async () => {
     const { c, dir } = await projectWithDraft();
     mkdirSync(join(dir, 'static/winter-stock-preview'), { recursive: true });

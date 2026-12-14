@@ -166,9 +166,9 @@ describe('following redirects', () => {
   });
 
   it('flags an address that is not one the site can have, and never sends visitors there', () => {
-    // /BLOG/ names the blog's index only to a case-insensitive file system: as routes spell it, it is not an address.
+    // /BLOG/ names the blog's index only to a case-insensitive file system: it is an old address, which the site lacks.
     const state = withRedirects(run(site(), { type: 'redirect.add', from: '/x/', to: '/' }), [
-      { from: '/old/', to: '/Not Valid/' },
+      { from: '/old/', to: '/not*valid/' },
       { from: '/news/', to: '/BLOG/' },
       { from: '/via/', to: '/news/' }
     ]);
@@ -178,7 +178,7 @@ describe('following redirects', () => {
         .map((d) => [d.code, d.severity, d.site])
     ).toEqual([
       ['REDIRECT_PATH_INVALID', 'error', 'redirect:/old/'],
-      ['REDIRECT_PATH_INVALID', 'error', 'redirect:/news/'],
+      ['REDIRECT_PATH_MISSING', 'warning', 'redirect:/news/'],
       ['REDIRECT_PATH_MISSING', 'warning', 'redirect:/via/']
     ]);
     expect(liveRedirects(state)).toEqual([]);
@@ -188,7 +188,7 @@ describe('following redirects', () => {
   it('names the winning redirect’s problem beside a damaged duplicate', () => {
     const state = withRedirects(site(), [
       { from: '/a/', to: '/a/' },
-      { from: '/a/', to: '/bad path/' }
+      { from: '/a/', to: '/bad*path/' }
     ]);
     expect(codes(state)).toEqual([
       ['REDIRECT_PATH_INVALID', 'redirect:/a/'],
@@ -802,11 +802,12 @@ describe('a draft at an old address the website keeps (#1363)', () => {
 });
 
 describe('managing redirects', () => {
-  it('never spells out the letters of an old address, which would keep one nobody asks for (#2210)', () => {
+  it('never spells out the letters of an old address, which would keep one nobody asks for (#2210, #5965)', () => {
     const s = site();
-    for (const from of ['/œuvres/', encodeURI('/œuvres/'), '/Gefäß/']) {
-      expect(refusal(s, { type: 'redirect.add', from, to: '/contact/' }), from).toMatch(/can’t be part of an address/);
-    }
+    for (const from of ['/œuvres/', encodeURI('/œuvres/'), '/Gefäß/'])
+      expect(run(s, { type: 'redirect.add', from, to: '/contact/' }).site.redirects, from).toEqual([
+        { from: decodeURI(from), custom: true, to: '/contact/' }
+      ]);
     // The old address of the same letters spelled out is another one, which the typed one never names.
     const kept = run(s, { type: 'redirect.add', from: '/oeuvres/', to: '/contact/' });
     expect(refusal(kept, { type: 'redirect.remove', from: '/œuvres/' })).toMatch(/is not an old address/);
@@ -828,7 +829,7 @@ describe('managing redirects', () => {
     expect(s.site.redirects).toEqual([{ from: '/about/', pageId: about.id }]);
     s = run(
       s,
-      { type: 'redirect.add', from: '/Old Services', to: '/contact' },
+      { type: 'redirect.add', from: '/old-services', to: '/contact' },
       { type: 'redirect.add', from: '/old-winter', entryId: 'en_winter' }
     );
     expect(s.site.redirects).toEqual([
@@ -1154,12 +1155,15 @@ describe('which address a refusal is about (#5964)', () => {
       'relative',
       '/a/?q=1',
       '/a\\b/',
-      '/spring_market/',
-      '/São_Paulo/',
+      '/spring!market/',
+      '/São:Paulo/',
+      '/a//b/',
       '/.well-known/x.pdf',
       '/about/',
+      '/About/',
       '/blog/',
-      '/kept/'
+      '/kept/',
+      '/Kept/'
     ];
     for (const from of refused) expect([from, details(s, add(from))]).toEqual([from, AT_OLD_ADDRESS]);
   });
@@ -1177,8 +1181,8 @@ describe('which address a refusal is about (#5964)', () => {
 
   it('leaves a refusal of where it goes unmarked, in the same words as the old address’s', () => {
     const s = site();
-    expect(refusal(s, add('/spring_market/'))).toBe(refusal(s, add('/old-market/', '/spring_market/')));
-    for (const to of ['/spring_market/', '?q=1', 'http://shop.example.com/', '/old-market/'])
+    expect(refusal(s, add('/api/market/'))).toBe(refusal(s, add('/old-market/', '/api/market/')));
+    for (const to of ['/api/market/', '/spring_market/', '?q=1', 'http://shop.example.com/', '/old-market/'])
       expect([to, details(s, add('/old-market/', to))]).toEqual([to, undefined]);
     expect(details(s, { type: 'redirect.add', from: '/old-market/', pageId: 'pg_gone' })).toBeUndefined();
     expect(details(s, { type: 'redirect.add', from: '/old-market/', entryId: 'en_gone' })).toBeUndefined();

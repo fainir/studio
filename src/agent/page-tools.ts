@@ -57,7 +57,7 @@ export const MANAGE_REDIRECTS_ARGS = z
       .min(1)
       .max(PATH_MAX)
       .describe(
-        'The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'
+        'The old address exactly as visitors have it, accents, spaces and capitals included: a page\'s ("/été-au-port/") or an old file\'s ("/about.html").'
       ),
     pageId: page('add or update: the page it sends visitors to (ID or route); it follows the page when it moves.').optional(),
     entryId: z.string().min(1).max(40).optional().describe('add or update: or a collection entry (en_…) it sends visitors to.'),

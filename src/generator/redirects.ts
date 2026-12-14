@@ -10,7 +10,7 @@
  * portable project source.
  */
 import type { PageDoc, ProjectState } from '@shared/types';
-import { isFileAddress, routeDir, routeUrl } from '@shared/routes';
+import { isFolderAddress, routeDir, routeUrl } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, type LiveRedirect } from '@shared/redirects';
 import { languageDirection, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
@@ -21,11 +21,12 @@ import { liveRedirects } from '@shared/redirects';
 
 /**
  * The old addresses that have a page of their own to send visitors on: every one kept working but a file's
- * ("/s/brochure.pdf", see isFileAddress). A page there would be a folder named as the file, which some systems merge
- * with a page's folder spelled in other capitals, so the host's rules or the server hook alone send it on.
+ * ("/s/brochure.pdf") and one a disk could take for another ("/Blog/old/", see isFolderAddress). A page there would be a
+ * folder some systems merge with a page's folder spelled in other capitals, so the host's rules or the server hook alone
+ * send it on.
  */
 export function redirectPages(state: ProjectState): LiveRedirect[] {
-  return liveRedirects(state).filter((r) => !isFileAddress(r.from));
+  return liveRedirects(state).filter((r) => isFolderAddress(r.from));
 }
 
 /** What a redirect says beyond where it leads, for its files' keys: "" for a permanent one with no query or section. */

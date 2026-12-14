@@ -127,11 +127,11 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
   const saves = () => page.evaluate<number>('window.saves.length');
 
   /** The save on its way is refused as the engine itself refuses it (the main process passes its error on whole). */
-  const refuseSave = async () => {
+  const refuseSave = async (...has: EditOperation[]) => {
     const [op] = await page.evaluate<EditOperation[]>('window.saves[0].batch.operations');
     let error: unknown;
     try {
-      applyOperations(before, [op]);
+      applyOperations(applyOperations(before, has).state, [op]);
     } catch (e) {
       const { code, message, details } = e as { code: string; message: string; details?: unknown };
       error = { code, message, details, recoverable: true };
@@ -153,7 +153,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       await show(state);
       await page.getByRole('button', { name: 'Add redirect' }).click();
       const old = page.getByRole('textbox', { name: 'Old address' });
-      await old.fill('/spring_market/');
+      await old.fill('/spring!market/');
       await page.getByRole('radio', { name: kind }).check();
       const target =
         kind === 'An address'
@@ -166,10 +166,10 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       await expect.poll(saves).toBe(1);
       await refuseSave();
       await expect.poll(() => old.getAttribute('aria-invalid')).toBe('true');
-      await expect.poll(() => page.evaluate('document.activeElement?.value')).toBe('/spring_market/');
+      await expect.poll(() => page.evaluate('document.activeElement?.value')).toBe('/spring!market/');
       const described = (await old.getAttribute('aria-describedby'))!.split(' ');
       const said = await Promise.all(described.map((id) => page.locator(`[id="${id}"]`).textContent()));
-      expect(said.join(' ')).toContain('spring_market');
+      expect(said.join(' ')).toContain('spring!market');
       expect(await target.getAttribute('aria-invalid')).toBeNull();
       expect(await target.inputValue()).toBe(chosen);
     });
@@ -377,6 +377,98 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       },
       [state, problems] as const
     );
+
+  it('takes an old address as its visitors have it, and says what is wrong with one under it (#5965)', async () => {
+    const about = Object.values(before.pages).find((p) => p.title === 'About')!.id;
+    await show(applyOperations(before, [{ type: 'redirect.add', from: '/Agenda/', pageId: about }]).state);
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    const form = page.getByRole('form', { name: 'New redirect' });
+    const from = form.getByRole('textbox', { name: 'Old address' });
+    const add = form.getByRole('button', { name: 'Add redirect' });
+    await form.getByRole('combobox', { name: 'Page' }).selectOption(about);
+    // One kept in other capitals is named, with the way to change it.
+    await from.fill('/agenda');
+    await add.click();
+    expect(await form.locator('.field-error').allInnerTexts()).toEqual([
+      '/Agenda/ already has a redirect, and some hosts read the two addresses as one. Change that one'
+    ]);
+    // A whole address shows as the path it keeps, read as the old site's visitors read it.
+    await from.fill('https://old.example.com/boulangerie%20maison/');
+    await from.blur();
+    expect(await from.inputValue()).toBe('/boulangerie maison/');
+    await add.click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([
+      { type: 'redirect.add', from: '/boulangerie maison/', pageId: about }
+    ]);
+    await page.evaluate('window.saves.shift().resolve({ ok: false, error: { code: "OPERATION_FAILED", message: "Not now." } })');
+    await expect.poll(() => form.locator('.field-error').allInnerTexts()).toEqual(['Not now.']);
+    // What the address itself can't be is said at it, not at where it goes: one of the website's own, or one that reads
+    // as another once decoded again, which shows and is sent as it was pasted.
+    for (const [typed, sent, said] of [
+      ['/api/été', '/api/été', /kept for the website’s own files/],
+      ['https://old.example.com/caf%25C3%25A9/', '/caf%25C3%25A9/', /can’t read the “%” in it/],
+      ['https://old.example.com/menu%20', '/menu%20', /starts or ends with a space/]
+    ] as const) {
+      await from.fill(typed);
+      await from.blur();
+      expect(await from.inputValue()).toBe(sent);
+      await add.click();
+      await expect.poll(saves, { message: typed }).toBe(1);
+      expect(await page.evaluate('window.saves[0].batch.operations[0].from')).toBe(sent);
+      await refuseSave();
+      await expect.poll(() => from.getAttribute('aria-invalid'), { message: typed }).toBe('true');
+      // In the form's own words for that address, each a different one.
+      expect(await form.locator('.field-error').allInnerTexts()).toEqual([expect.stringMatching(said)]);
+    }
+    // A loop is about where it goes.
+    await from.fill('/b/');
+    await form.getByRole('radio', { name: 'An address' }).check();
+    const to = form.getByRole('textbox', { name: 'Address', exact: true });
+    await to.fill('/c/');
+    await add.click();
+    await expect.poll(saves).toBe(1);
+    await refuseSave({ type: 'redirect.add', from: '/c/', to: '/b/' });
+    await expect.poll(() => to.getAttribute('aria-invalid')).toBe('true');
+    expect(await form.locator('.field-error').allInnerTexts()).toEqual([expect.stringMatching(/a loop of old addresses/)]);
+    expect(await from.getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('reads the website’s own full address within the folder it is published in, in the form and the find box (#5965)', async () => {
+    const about = Object.values(before.pages).find((p) => p.title === 'About')!.id;
+    const many = Array.from({ length: 8 }, (_, i): EditOperation => ({ type: 'redirect.add', from: `/old-${i}/`, pageId: about }));
+    const kept = applyOperations(before, [...many, { type: 'redirect.add', from: '/café/', pageId: about }]).state;
+    await show({ ...kept, site: { ...kept.site, baseUrl: 'https://example.test/studio/' } });
+    await page.getByRole('searchbox', { name: /Find/ }).fill('https://example.test/studio/caf%C3%A9/');
+    await expect.poll(() => page.locator('[data-from]').first().getAttribute('data-from')).toBe('/café/');
+    expect(await page.locator('[data-from]').count()).toBe(1);
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    const from = page.getByRole('form', { name: 'New redirect' }).getByRole('textbox', { name: 'Old address' });
+    await from.fill('https://example.test/studio/%C3%A9t%C3%A9/');
+    await from.blur();
+    expect(await from.inputValue()).toBe('/été/');
+    const form = page.getByRole('form', { name: 'New redirect' });
+    await form.getByRole('combobox', { name: 'Page' }).selectOption(about);
+    await form.getByRole('button', { name: 'Add redirect' }).click();
+    await expect.poll(saves).toBe(1);
+    expect(await page.evaluate('window.saves[0].batch.operations')).toEqual([{ type: 'redirect.add', from: '/été/', pageId: about }]);
+  });
+
+  it('warns of a destination as it will be kept: a page’s address, or an old one by its own spelling (#5965)', async () => {
+    const about = Object.values(before.pages).find((p) => p.title === 'About')!.id;
+    await show(applyOperations(before, [{ type: 'redirect.add', from: '/été/', pageId: about }]).state);
+    await page.getByRole('button', { name: 'Add redirect' }).click();
+    const form = page.getByRole('form', { name: 'New redirect' });
+    await form.getByRole('textbox', { name: 'Old address' }).fill('/start/');
+    await form.getByRole('radio', { name: 'An address' }).check();
+    const to = form.getByRole('textbox', { name: 'Address', exact: true });
+    await to.fill('/Nulle Part');
+    await expect.poll(() => form.innerText()).toContain('/nulle-part/');
+    for (const there of ['/About', '/%C3%A9t%C3%A9/']) {
+      await to.fill(there);
+      await expect.poll(() => form.innerText(), { message: there }).not.toMatch(/nulle-part|nothing at/i);
+    }
+  });
 
   it('imports the lines it can in one save, and says why the others are left out (#4551)', async () => {
     const about = Object.values(before.pages).find((p) => p.title === 'About')!;

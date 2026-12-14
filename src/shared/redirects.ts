@@ -2,8 +2,10 @@
  * Old addresses kept working (SiteDoc.redirects), worked out as the website has them: where each one finally sends
  * visitors, and what keeps one from sending them anywhere.
  *
- * An old address is a route, or a file's address as another website had it ("/s/brochure.pdf", see isFileAddress).
- * A file's has no page: the host's rules, or the website's own Node.js server, send it on.
+ * An old address is a page's or a file's as another website, or an earlier version of this one, had it
+ * ("/été-au-port/", "/s/brochure.pdf"), kept as visitors' bookmarks spell it (normalizeOldAddress). Only a page's that no
+ * disk could take for another's gets a page of its own (isFolderAddress): the host's rules, or the website's own Node.js
+ * server, send the others on.
  *
  * A redirect names a page or a collection entry by ID, so it follows that one's later moves, or another address of the
  * site (`to`). Such an address can be another old address, so one redirect can lead through others (a chain), back to
@@ -20,7 +22,16 @@
 import { archivePages, authorArchiveAwaiter, archiveTerms, isTermArchiveAddress, termArchiveAwaiter, type ArchivePage } from './archives';
 import { projectAuthors } from './authors';
 import { archiveFolders, isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
-import { fileAddressProblem, isFileAddress, readablePath, validateRoute, validateSegment } from './routes';
+import {
+  fileAddressProblem,
+  isFileAddress,
+  normalizeOldAddress,
+  normalizeRoute,
+  oldPageAddressProblem,
+  readablePath,
+  validateRoute,
+  validateSegment
+} from './routes';
 import { RSS_HREF, siteFeedGap } from './rss-files';
 import { publicUrl, siteMount } from './public-url';
 import type { AssetRecord, PageDoc, ProjectState, SiteDoc, SiteRedirect } from './types';
@@ -114,12 +125,54 @@ export function loopText(cycle: string[], from: string): string {
 /**
  * Why `to` cannot be where a redirect sends visitors, or null: Home ("/"), the site's feed (RSS_HREF), or an address
  * spelled as routes are. It may be deeper than a page can be, since a category archive's later pages are
- * (/blog/category/news/page/2/).
+ * (/blog/category/news/page/2/). One no route can spell ("/été/") is another old address to go on through.
  */
 export function redirectTargetProblem(to: string): string | null {
   if (isExternalRedirect(to)) return externalRedirectProblem(to);
   const { path, query, hash } = splitRedirectTarget(to);
-  return (path === RSS_HREF ? null : routeTargetProblem(path)) ?? suffixProblem(query, hash);
+  return (path === RSS_HREF || isOldSpelling(path) ? null : routeTargetProblem(path)) ?? suffixProblem(query, hash);
+}
+
+/** Whether `path` is a page's old address no page of this website could have ("/été/", "/a b/", "/old_name/", "/Blog/"). */
+const isOldSpelling = (path: string): boolean => routeTargetProblem(path) !== null && oldPageAddressProblem(path) === null;
+
+/**
+ * The old address `path`, typed as where a redirect goes, names when it is none a page could have, as the site would keep
+ * it ("/%C3%A9t%C3%A9" is "/été/"); null for any other, which is this website's and spelled as its pages are.
+ */
+export function oldAddressNamed(path: string): string | null {
+  const old = normalizeOldAddress(path);
+  return !isFileAddress(old) && isOldSpelling(old) ? old : null;
+}
+
+/**
+ * The old address `path`, typed as where the redirect at `from` goes, names, when `redirects` keep it and no page could
+ * have it ("/été/"); or the one that redirect already goes to, kept there or not, so changing anything else about it
+ * never sends it to another place. Null for any other.
+ */
+function keptOldAddress(redirects: unknown, path: string, from?: string): string | null {
+  const old = oldAddressNamed(path);
+  const named = (r: { from?: unknown; to?: unknown } | null | undefined) =>
+    r?.from === old || (r?.from === from && typeof r?.to === 'string' && splitRedirectTarget(r.to).path === old);
+  return old !== null && Array.isArray(redirects) && redirects.some(named) ? old : null;
+}
+
+/**
+ * The address `path`, typed as where the redirect at `from` goes, is kept as: one of this website, spelled as its pages
+ * are ("/Our Services" is "/our-services/"), unless it names an old address the redirect goes on through (keptOldAddress).
+ */
+export function destinationPath(redirects: unknown, path: string, from?: string): string {
+  return keptOldAddress(redirects, path, from) ?? normalizeRoute(path);
+}
+
+/**
+ * Why `to`, an address of this site spelled as destinationPath has it, cannot be where the redirect at `from` is sent, or
+ * null: as redirectTargetProblem says, and one no page could have ("/old_menu/") only when it is such an old address.
+ */
+export function destinationProblem(redirects: unknown, to: string, from?: string): string | null {
+  const { path } = splitRedirectTarget(to);
+  const route = path === RSS_HREF || keptOldAddress(redirects, path, from) !== null ? null : routeTargetProblem(path);
+  return route ?? redirectTargetProblem(to);
 }
 
 /**
@@ -223,7 +276,8 @@ function routeTargetProblem(to: string): string | null {
 }
 
 /**
- * Why `from` cannot be an old address kept working, or null: Home ("/") never is, and otherwise it may be as deep as
+ * Why `from` cannot be an old address kept working, or null: Home ("/") never is, and otherwise it is held to what a
+ * host can be given (oldPageAddressProblem), not to how this website spells its pages' addresses. It may be as deep as
  * an address a redirect leads to, since a category archive's later pages are (/blog/category/news/page/2/), and a
  * collection that moves keeps those working (#1548). A file's address has rules of its own (fileAddressProblem);
  * whether a file of the library is there is the project's to say (libraryFileAt).
@@ -235,7 +289,7 @@ export function redirectSourceProblem(from: string): string | null {
   if (from.slice(1, -1).split('/').length > MAX_SOURCE_DEPTH) return tooDeep;
   // Nor longer than a page's address can be, so its folder fits where file systems allow.
   if (new TextEncoder().encode(from).length > MAX_SOURCE_BYTES) return 'An old address is too long. Choose a shorter one.';
-  return routeTargetProblem(from);
+  return oldPageAddressProblem(from);
 }
 
 /**
@@ -422,18 +476,19 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
       feed ??= siteFeedGap(state) === null;
       return feed ? { ok: true, ...own, to: RSS_HREF, title: 'RSS feed' } : { ok: false, kind: 'pending', to };
     }
+    // Each is there only as it is spelled: "/BLOG/" is no page's address, and an old one in other capitals is another.
     const place = placeAt(at);
-    if (place) return { ok: true, ...own, ...place };
+    if (place?.to === path) return { ok: true, ...own, ...place };
     // A collection's own old address leading to the address of one of its terms' archive pages ends there, never on
     // through another old address the collection keeps at it (#5734): that one is for whatever had the address
     // before, a term renamed since. It waits for the page while the archive waits for a published post, and leads
     // nowhere while the archive has no such page. A redirect of the author's own there is followed as any other.
     if (r.archiveOf !== undefined && rules.get(at)?.archiveOf === r.archiveOf && termAddressOf(r.archiveOf, at))
       return { ok: false, kind: awaitsArchive(r.archiveOf, at, r.from) ? 'pending' : 'missing', to };
-    if (rules.has(at)) return { next: at };
+    if (rules.get(at)?.from === path) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
     const draft = draftAt.get(at);
-    if (draft) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
+    if (draft?.route === path) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
     // A term's archive the collection will have once a post filed under it is published (a draft's, from an import).
     // Or an author's archive, once a post crediting the author is (an import's WordPress author's old address).
     return r.archiveOf !== undefined && awaitsArchive(r.archiveOf, at, r.from)
@@ -604,6 +659,19 @@ export function oldAddressPath(site: Pick<SiteDoc, 'baseUrl'>, text: string): st
   }
 }
 
+/**
+ * An old address as its field shows what was typed or pasted there: a full address as oldAddressPath has it, its
+ * browser's escapes decoded to be read, while that still names the same address (a "%25" in one is a "%" of its own,
+ * and stays as it came). Anything else is returned as it is.
+ */
+export function shownOldAddress(site: Pick<SiteDoc, 'baseUrl'>, text: string): string {
+  const address = oldAddressPath(site, text);
+  if (address === text) return text;
+  const { path, query, hash } = splitRedirectTarget(address);
+  const readable = readablePath(path);
+  return `${normalizeOldAddress(readable) === normalizeOldAddress(path) ? readable : path}${query}${hash}`;
+}
+
 /** Where a pasted redirect sends visitors: an address of the site's own public URL as the site's address, else as it is. */
 export function pastedDestination(site: Pick<SiteDoc, 'baseUrl'>, to: string): string {
   if (!/^https?:\/\//i.test(to)) return to;
@@ -641,7 +709,8 @@ export type TraceEnd =
   | { kind: 'file'; to: string; title: string; generated?: true }
   | { kind: 'missing' | 'pending' | 'invalid'; to: string }
   | { kind: 'loop'; cycle: string[] }
-  | { kind: 'none' }
+  /** Nothing at the address; `otherwise`, what the site has there in other capitals, which is another address. */
+  | { kind: 'none'; otherwise?: string }
   /** A full address on the site's own host but outside its public URL's sub-path: not the website's to answer. */
   | { kind: 'outside'; base: string };
 
@@ -665,7 +734,8 @@ export type RedirectTrace = {
 /**
  * Where `input` (an address of the site, or a full https:// address of it or of an old site, whose path is taken)
  * leads on the website, hop by hop, with the same rules resolveRedirects follows: a page's address without its final
- * "/" is its address, and letters are compared without case. Null when it is no address at all.
+ * "/" is its address. It is looked up exactly as spelled, capitals and accents included, as the hosts' rules, the server
+ * and most hosts' files are: an address spelled otherwise is another one. Null when it is no address at all.
  */
 export const traceRedirect = (state: ProjectState, input: string): RedirectTrace | null => createTracer(state)(input);
 
@@ -697,9 +767,9 @@ function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGra
   if (!isFileAddress(path) && !path.endsWith('/')) path += '/';
   const { rules, step, placeAt, draftAt, draftPage } = graph();
   const lower = path.toLowerCase();
-  // A file's old address is answered by the host's rules and the server hook, which match it as spelled: another
-  // spelling of it is another address.
-  const key = isFileAddress(path) && rules.get(lower)?.from !== path ? `\0${path}` : lower;
+  // What is there is found without its capitals, and answers only at its own spelling.
+  const held = rules.get(lower)?.from ?? placeAt(lower)?.to ?? draftAt.get(lower)?.route;
+  const key = held === path ? lower : `\0${path}`;
   const asEnd = (place: { to: string; title: string; page?: PageDoc; entry?: SiteEntry }): TraceEnd =>
     place.page
       ? { kind: 'page', to: place.to, title: place.title, page: place.page, draft: draftPage(place.page) }
@@ -719,7 +789,7 @@ function traceIn(state: ProjectState, graph: () => ReturnType<typeof redirectGra
     if (draft) return { ...trace, end: { kind: 'page', to: draft.route, title: draft.title, page: draft, draft: true } };
     const file = libraryFileAt(state, path);
     if (file) return { ...trace, end: { kind: 'file', to: path, title: file.name } };
-    return { ...trace, end: { kind: 'none' } };
+    return { ...trace, end: { kind: 'none', ...(held !== undefined && held !== path ? { otherwise: held } : {}) } };
   }
   const hops: TraceHop[] = [];
   const seen = new Map<string, number>();

@@ -10,7 +10,7 @@
  * portable project source.
  */
 import type { ProjectState } from '@shared/types';
-import { isFileAddress, routeUrl } from '@shared/routes';
+import { isFileAddress, isFolderAddress, routeUrl } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect } from '@shared/redirects';
 import { routeHeaders } from './host-redirects';
 import { NOT_FOUND_ROUTE } from '@shared/not-found';
@@ -72,24 +72,29 @@ ${handleError}`;
 }
 
 /**
- * Each old file address kept working, as the server hook looks it up: its decoded path, then where it goes, with what
- * nodeRedirectAnswer adds there: the query asked for unless the redirect names its own, then its section.
+ * Each old address kept working with no page of its own (a file's, or one spelled as a disk could take for another:
+ * see redirectPages), as the server hook looks it up: its decoded path, a page's with its final slash and without, then
+ * where it goes, with what nodeRedirectAnswer adds there: the query asked for unless the redirect names its own, then
+ * its section.
  */
-function fileRedirects(
+function pagelessRedirects(
   state: ProjectState
 ): Array<[path: string, answer: [location: string, keepsQuery: boolean, hash: string, status: 301 | 302]]> {
   const mount = siteMount(state.site);
   return liveRedirects(state)
-    .filter((r) => isFileAddress(r.from))
-    .map((r) => [
-      decodeURI(mount + routeUrl(r.from)),
-      [
-        nodeRedirectLocation(state, r.to) + encodedSuffix(r.query, ''),
-        !isExternalRedirect(r.to) && !r.query,
-        encodedSuffix('', r.hash),
-        r.temporary ? 302 : 301
-      ]
-    ]);
+    .filter((r) => !isFolderAddress(r.from))
+    .flatMap((r) => {
+      const path = decodeURI(mount + routeUrl(r.from));
+      return (isFileAddress(r.from) ? [path] : [path, path.slice(0, -1)]).map((p): ReturnType<typeof pagelessRedirects>[number] => [
+        p,
+        [
+          nodeRedirectLocation(state, r.to) + encodedSuffix(r.query, ''),
+          !isExternalRedirect(r.to) && !r.query,
+          encodedSuffix('', r.hash),
+          r.temporary ? 302 : 301
+        ]
+      ]);
+    });
 }
 
 /**
@@ -105,8 +110,9 @@ function fileRedirects(
  * instead, and its dir when that language runs the other way from the site's. The hook carries its own list of
  * languages, so it never depends on another generated file for them.
  *
- * While the site keeps a file's old address (isFileAddress), the hook also answers it with its redirect (HTTP 301, or
- * 302 for a temporary one), as a Node.js server needs: it has no page to send visitors on from.
+ * While the site keeps an old address with no page of its own (a file's, or one with capitals: pagelessRedirects), the
+ * hook also answers it with its redirect (HTTP 301, or 302 for a temporary one), as a Node.js server needs: it has no
+ * page to send visitors on from.
  *
  * Every answer the server makes once the site is live also carries the headers the host's rules give the files it
  * serves (host-redirects.ts, routeHeaders: the baseline security headers, and noindex while the site is hidden from
@@ -148,23 +154,23 @@ function prioritizePaint({ html }) {
 }
 `;
   const plain = `resolve(event, { ${withPreload}transformPageChunk: prioritizePaint })`;
-  // A file's old address has no page: the hook is what sends it on, where no host rule did first.
-  const moved = derived(state, 'fileRedirects', fileRedirects);
+  // These have no page: the hook is what sends them on, where no host rule did first.
+  const moved = derived(state, 'pagelessRedirects', pagelessRedirects);
   const redirects = moved.length
     ? `
 /**
- * Old addresses of files, as a browser's path reads once decoded: where each goes, whether the query goes along, the
- * section that follows it, and the redirect's status.
+ * Old addresses with no page of their own (a file's, or one with capitals), as a browser's path reads once decoded:
+ * where each goes, whether the query goes along, the section that follows it, and the redirect's status.
  * Each is matched exactly, capitals included.
  */
-const FILES = new Map(${js(moved)});
+const MOVED = new Map(${js(moved)});
 
 /**
  * The answer to a request for one of those, or null for any other. While the site is built, a link to one is given an
  * empty answer, which writes no file: the host's rules (or this hook, on a Node.js server) send it on. The development
  * server answers as it does any address without a page.
  */
-function fileRedirect(event) {
+function movedRedirect(event) {
 	if (dev || (event.request.method !== 'GET' && event.request.method !== 'HEAD')) return null;
 	let path = event.url.pathname;
 	try {
@@ -172,7 +178,7 @@ function fileRedirect(event) {
 	} catch {
 		// A path that does not decode is none of these.
 	}
-	const found = FILES.get(path);
+	const found = MOVED.get(path);
 	if (!found) return null;
 	if (building) return new Response(null, { status: 204 });
 	const [location, keepsQuery, hash, status] = found;
@@ -180,8 +186,8 @@ function fileRedirect(event) {
 }
 `
     : '';
-  const answerFiles = moved.length
-    ? `	const moved = fileRedirect(event);
+  const answerMoved = moved.length
+    ? `	const moved = movedRedirect(event);
 	if (moved) return withSiteHeaders(moved);
 `
     : '';
@@ -226,7 +232,7 @@ ${usage}
 ${imports}
 ${sections}${preload}${priority}${headers}${redirects}
 export function ${SITE_HANDLE}({ event, resolve }) {
-${answerFiles}	if (!building || event.route.id !== ${js(NOT_FOUND_ROUTE)}) return withSiteHeaders(${plain});
+${answerMoved}	if (!building || event.route.id !== ${js(NOT_FOUND_ROUTE)}) return withSiteHeaders(${plain});
 	const path = event.url.pathname;
 	const base = path.endsWith(${js(NOT_FOUND_ROUTE)}) ? path.slice(0, -${NOT_FOUND_ROUTE.length}) : '';
 	return resolve(event, { ${withPreload}transformPageChunk: (chunk) => publishNotFound(prioritizePaint(chunk), base, SECTIONS) });
@@ -270,7 +276,7 @@ function withLanguage(html, values) {
 }
 ${redirects}
 export function ${SITE_HANDLE}({ event, resolve }) {
-${answerFiles}	const id = event.route.id;
+${answerMoved}	const id = event.route.id;
 	const notFound = building && id === ${js(NOT_FOUND_ROUTE)};
 	const lang = id && Object.hasOwn(LANGUAGES, id) ? LANGUAGES[id] : null;
 	if (!notFound && !lang) return withSiteHeaders(${plain});

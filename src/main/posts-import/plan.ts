@@ -32,7 +32,8 @@ import type {
   PropSchema,
   RichBlock,
   RichSpan,
-  RichText
+  RichText,
+  SiteRedirect
 } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 export { postImportTargetProblem } from '@shared/collections';
@@ -56,7 +57,16 @@ import {
 import { archivePathTail, archiveRoute, authorArchiveRoute, authorArchiveTail, collectionIndexRoutes } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isCalendarDate, todayDate } from '@shared/dates';
-import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment, isFileAddress } from '@shared/routes';
+import {
+  addressSlug,
+  normalizeOldAddress,
+  normalizeRoute,
+  numberedSlug,
+  slugify,
+  validateRoute,
+  validateSegment,
+  isFileAddress
+} from '@shared/routes';
 import {
   cleanBlocks,
   isImageBlock,
@@ -110,7 +120,7 @@ import {
   type SourceTerm,
   type SourceWidget
 } from './source';
-import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
+import { redirectRecords, redirectSourceProblem, redirectTargetKey, splitRedirectTarget } from '@shared/redirects';
 import { RSS_HREF } from '@shared/rss-files';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
@@ -582,10 +592,14 @@ export function pageAddress(at: string | null): string | null {
   return at !== null && isFileAddress(at) && /\.html?$/i.test(at) ? normalizeRoute(at.replace(/\.html?$/i, '/')) : at;
 }
 
-/** The website's own route for an old address, as routes spell it, or null for one outside `mount`. */
-function websiteRoute(mount: string, path: string): string | null {
-  const at = onWebsite(mount, path);
-  return at === null ? null : normalizeRoute(at, { oldAddress: true });
+/**
+ * The old address on the website an old site's is kept at, spelled as its visitors ask for it (#5965), or null for one
+ * outside `mount`. `path` is decoded already: a "%" still in it is one of the address's own. WordPress's are read with a
+ * slash at their end whatever they had (wordpress-source.ts, sitePath), which a file's has not (`/journal.html`).
+ */
+function keptAddress(mount: string, path: string): string | null {
+  const at = onWebsite(mount, path)?.replace(/\/$/, '');
+  return at === undefined ? null : isFileAddress(at) ? at : `${at}/`;
 }
 
 /** Why an old address outside the folder the website is published in can't keep working. */
@@ -996,7 +1010,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     ? linksToOldSite(posts, pages, plan.source.site, postAddresses, plan.mount).map((l) => {
         // One of the archive addresses kept, whatever folder the old site's settings put it in.
         const old = home !== null ? oldAddressOf(l.url, plan.mount) : null;
-        const from = old ? websiteRoute(plan.mount, old) : null;
+        const from = old ? keptAddress(plan.mount, old) : null;
         const r = from ? sent.get(lower(from)) : undefined;
         return r ? { ...l, to: r.to, ...(r.pending ? { pending: true as const } : {}) } : l;
       })
@@ -2340,7 +2354,7 @@ export function planPostImport(
     const taxes = Object.keys(TAXONOMIES) as TaxonomyId[];
     const termsOn = archived && (!existing || hasTermArchives(existing.settings)) && route !== '/';
     // Each term the posts are filed under (past the most one post keeps, a term is not), by its WordPress ID spelled
-    // as an address spells it, with the posts that bring it.
+    // as its old address spells it (#5965), with the posts that bring it.
     // A category under another has its parents' slugs in its archive's address too (`path`, `/essen/kuchen/`).
     const bySlug: Record<TaxonomyId, Map<string, { id: string; keys: string[]; path?: string }>> = {
       categories: new Map(),
@@ -2355,9 +2369,8 @@ export function planPostImport(
           // A WordPress ID that reads as two parts of an address once decoded ("a%2Fb") is no one address.
           const id = t.slug && !t.slug.includes('/') ? termId(tax, t) : null;
           if (!id || !posts[i].terms[tax]?.includes(id)) continue;
-          const slug = normalizeRoute(`/${t.slug}/`, { oldAddress: true });
-          const nested =
-            tax === 'categories' && Object.hasOwn(paths, t.slug!) ? normalizeRoute(`/${paths[t.slug!]}/`, { oldAddress: true }) : '';
+          const slug = `/${t.slug}/`;
+          const nested = tax === 'categories' && Object.hasOwn(paths, t.slug!) ? `/${paths[t.slug!]}/` : '';
           const found = bySlug[tax].get(slug) ?? { id, keys: [], ...(nested && nested !== slug ? { path: nested } : {}) };
           // Two terms whose IDs read as one address: the first has it.
           if (found.id !== id) continue;
@@ -2411,7 +2424,7 @@ export function planPostImport(
     const byAuthor = new Map<string, { id: string; keys: string[]; authorId?: string }>();
     source.posts.forEach((sp, i) => {
       if (!sp.authorSlug || sp.authorSlug.includes('/') || !posts[i]) return;
-      const slug = normalizeRoute(`/${sp.authorSlug}/`, { oldAddress: true });
+      const slug = normalizeOldAddress(`/${sp.authorSlug}/`);
       const profile = authorOf.get(sp.key);
       const found = byAuthor.get(slug) ?? { id: sp.authorSlug, keys: [], ...(profile ? { authorId: profile } : {}) };
       // Two users whose addresses read as one: the first has it.
@@ -2424,6 +2437,17 @@ export function planPostImport(
         typeof r?.from === 'string' ? [[lower(r.from), r] as const] : []
       )
     );
+    // Where a redirect ends, through any other old addresses it leads on through, as the website follows them: each only
+    // at the very address it is kept at.
+    const endOf = (r: SiteRedirect): SiteRedirect => {
+      let end = r;
+      for (let hops = 0; hops < 20 && typeof end.to === 'string'; hops++) {
+        const next = kept.get(redirectTargetKey(end.to));
+        if (next?.from !== splitRedirectTarget(end.to).path) break;
+        end = next;
+      }
+      return end;
+    };
     // Each old address once, by where it sends visitors (null: it can't be kept, or needs nothing).
     const sent = new Map<string, string | null>();
     // `address` is the old site's, as it spelled it from its host's root.
@@ -2432,12 +2456,9 @@ export function planPostImport(
     // which needs no published post, as it is there whatever it lists.
     const keep = (address: string, tax: TaxonomyId | null, term: { id: string; keys: string[]; authorId?: string }): string | null => {
       const author = !tax && authorsOn && term.authorId && profileSlug.has(term.authorId) ? term.authorId : undefined;
-      const from = websiteRoute(mount, address);
-      // Spelled otherwise as a route (a folder of the old site's own with a space in it), it would be kept at an
-      // address the old site never had: said once by its own spelling, leaving that route to the one that has it.
-      const misspelled = from !== null && lower(from) !== lower(onWebsite(mount, address)!);
-      // Once by the website's route; one outside the folder (matched as it is spelled) by its own spelling.
-      const asked = from === null || misspelled ? `\0${address}` : lower(from);
+      const from = keptAddress(mount, address);
+      // Once by the website's address; one outside the folder (matched as it is spelled) by its own spelling.
+      const asked = from === null ? `\0${address}` : lower(from);
       if (sent.has(asked)) return sent.get(asked)!;
       sent.set(asked, null);
       const to = author
@@ -2467,7 +2488,6 @@ export function planPostImport(
         return null;
       };
       if (from === null) return lose(outside(mount));
-      if (misspelled) return lose('its address can’t be spelled as an address of the website');
       const k = lower(from);
       // An imported post's own old address goes on to that post.
       if (redirects.has(k)) {
@@ -2484,12 +2504,10 @@ export function planPostImport(
         return lose(tax ? `the ${name} collection has no category and tag pages` : `the ${name} collection has no index page`);
       // One kept already that leads there (by an earlier import, or by hand) needs nothing; one leading elsewhere stays so.
       const was = kept.get(k);
+      if (was && was.from !== from) return lose(`some hosts read it and ${was.from}, which has a redirect already, as one address`);
       if (was) {
-        // Followed through any other old addresses it leads on through, as the website follows them.
-        let end = was;
-        for (let hops = 0; typeof end.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++)
-          end = kept.get(redirectTargetKey(end.to))!;
-        if (typeof end.to === 'string' && redirectTargetKey(end.to) === lower(to)) {
+        const end = endOf(was);
+        if (typeof end.to === 'string' && splitRedirectTarget(end.to).path === to) {
           see('existing');
           return null;
         }
@@ -2509,7 +2527,8 @@ export function planPostImport(
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
-      if (lower(to) === k) {
+      if (lower(to) === k && to !== from) return lose(`some hosts read it and ${to}, where the archive is now, as one address`);
+      if (to === from) {
         const skipping = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
         const updating = tax ? liveUpdating(tax, term.id) : author ? authorLiveUpdating(author) : true;
         see('matched', undefined, { ...(skipping ? {} : { pending: true }), ...(updating ? {} : { updatePending: true }) });
@@ -2573,7 +2592,7 @@ export function planPostImport(
       const to = keep(old.address, old.taxonomy, term);
       if (!to) continue;
       row.to = to;
-      const from = websiteRoute(mount, old.address);
+      const from = keptAddress(mount, old.address);
       if (from && archiveRedirects.find((r) => lower(r.from) === lower(from))?.pending) row.pending = true;
     }
     // Then the texts' links to the archives of the terms the import brings go to them on this website, wherever it is
@@ -2585,7 +2604,7 @@ export function planPostImport(
     // The term an earlier import of this very site sends this address to, while a post it brought is filed under it
     // (another site's "soil" is another category).
     const earlierTerm = (address: string, tax: TaxonomyId): { id: string; keys: string[] } | undefined => {
-      const from = websiteRoute(mount, address);
+      const from = keptAddress(mount, address);
       const r = from === null ? undefined : kept.get(lower(from));
       const to = r && r.archiveOf === collectionId && 'to' in r && typeof r.to === 'string' ? redirectTargetKey(r.to) : undefined;
       const sent = to?.match(/\/([^/]+)\/$/)?.[1];
@@ -2704,13 +2723,10 @@ export function planPostImport(
     // categories' feeds have nothing to go to, since the website has none.
     if (withPosts && !target) {
       const address = `${home}/feed/`;
-      const from = websiteRoute(mount, address);
+      const from = keptAddress(mount, address);
       const k = from === null ? '' : lower(from);
       const was = from === null ? undefined : kept.get(k);
-      // Followed through any other old addresses it leads on through, as the website follows them.
-      let end = was;
-      for (let hops = 0; typeof end?.to === 'string' && kept.has(redirectTargetKey(end.to)) && hops < 20; hops++)
-        end = kept.get(redirectTargetKey(end.to))!;
+      const end = was && endOf(was);
       const holder = from === null ? undefined : (taken.get(k) ?? archiveRouteOwner(state, from, collectionId));
       // A post's old address the import keeps: a new post's always, one already here only when it is updated.
       const claims = (p: PlannedPost) =>
@@ -2726,7 +2742,7 @@ export function planPostImport(
                 : archiveRedirects.some((r) => lower(r.from) === k)
                   ? 'it is the old address of a category’s or tag’s archive the import keeps'
                   : was
-                    ? typeof end?.to === 'string' && redirectTargetKey(end.to) === RSS_HREF
+                    ? was.from === from && typeof end?.to === 'string' && redirectTargetKey(end.to) === RSS_HREF
                       ? null
                       : 'it already sends visitors somewhere else'
                     : holder
@@ -3091,9 +3107,9 @@ function keptAddressOf(url: string, mount: string): string | null {
 }
 
 /**
- * The old site's address `url` asks for, as a route spells it from the host's root, or null for one with a query (a
- * later page, a search) or one spelled otherwise than it would be kept (it would be kept at an address it never asks
- * for). `mount` is the folder the website is published in, the website's own spelling, never a route's.
+ * The old site's address `url` asks for, spelled from the host's root as the old site has it, or null for one with a
+ * query (a later page, a search) or one spelled otherwise than it would be kept (normalizeOldAddress). `mount` is the
+ * folder the website is published in.
  */
 function oldAddressOf(url: string, mount: string): string | null {
   let u: URL;
@@ -3113,7 +3129,7 @@ function oldAddressOf(url: string, mount: string): string | null {
   const address = `${typed.replace(/\/+$/, '')}/`;
   const at = onWebsite(mount, address);
   const asked = at ?? address;
-  return normalizeRoute(asked, { oldAddress: true }) === asked ? address : null;
+  return normalizeOldAddress(asked) === asked ? address : null;
 }
 
 /**

@@ -3,7 +3,7 @@
  * has it now (#5783): each served at the same address, sent on by a redirect, or lost. Worked out afresh from
  * the project, never from what the import noted of each (`status`, `to`), so an entry published, an address changed or
  * a redirect added since counts at once. Every address is followed as Test an address follows it (./redirect-trace), so
- * the two agree, but for capital letters: an address spelled with others is another one here. A site kept back (Coming
+ * the two agree: one spelled with other capital letters is another address. A site kept back (Coming
  * soon or Maintenance) is read as it will be once it is public, since that is when its old addresses come to it.
  */
 import type { ProjectState } from '@shared/types';
@@ -98,7 +98,10 @@ function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer
   // An import gives every address a final slash, a file's (`/offer.html`, of a permalink ending in one) among them.
   const file = within.replace(/\/$/, '');
   const at = isFileAddress(file) ? file : within;
-  const t = trace(at + (cut < 0 ? '' : from.slice(cut)));
+  const query = cut < 0 ? '' : from.slice(cut);
+  let t = trace(at + query);
+  // What the website has in other capitals tells why: that one may arrive nowhere either, and else only they differ.
+  if (t?.end.kind === 'none' && t.end.otherwise !== undefined) t = trace(t.end.otherwise + query);
   if (!t) return lost('none');
   const { end, hops } = t;
   // What a query names (`/?p=42`) is not what the website has at the path: only a redirect there sends it anywhere.
