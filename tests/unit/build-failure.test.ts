@@ -898,7 +898,7 @@ describe('explaining a failed production build', () => {
       ctx
     );
     expect(r.message).toMatch(/a link goes to a section its page does not have/);
-    expect(r.warnings[0]).toBe(line);
+    expect(r.warnings[0]).toBe('A link goes to #gone on /contact/, but that page has no section with that ID.');
     expect(r.details).toContain(line);
     expect(r.details.startsWith('SiteOrigin Studio 1.2.3 on darwin arm64\nThe production build failed because a link goes')).toBe(true);
   });

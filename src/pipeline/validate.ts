@@ -2044,20 +2044,15 @@ export function hiddenSectionLinkDiagnostics(state: ProjectState, found = sectio
 }
 
 /**
- * The advice only Project health shows, never a reason to refuse a save: links to sections that do not exist or
- * are hidden where the link shows, then the pages' heading outlines, form names, fonts code may choose at run time, the theme's colour pairs in each palette, what
- * the pages render that screen readers cannot use (pipeline/accessibility), layout guardrails, text the elements' own
- * colours make hard to read and how reusable each project component is. `joinValidation` puts each in its place among
- * the core's findings.
+ * Project health's errors for links to sections their pages do not have (sectionLinkIssues' `missing`), each naming
+ * the link, the section and how to fix it.
  */
-export function adviceValidation(state: ProjectState, cache?: ValidationCache): AdviceValidation {
-  const keep = cache ? cache.keeper(state) : freshKeeper(state);
+export function missingSectionLinkDiagnostics(state: ProjectState, missing: readonly SectionLinkIssue[]): Diagnostic[] {
   const links: Diagnostic[] = [];
-  const sectionLinks = sectionLinkIssues(state, keep);
   const placements = new Map<string, number>();
   const placedTimes = (definitionId: string) =>
     placements.get(definitionId) ?? placements.set(definitionId, instancesOf(state, definitionId).length).get(definitionId)!;
-  for (const i of sectionLinks.missing) {
+  for (const i of missing) {
     const entry = i.owner.kind === 'entry' ? findEntry(state, i.owner.id) : undefined;
     const { where, what } = sectionLinkPlace(state, i);
     const fix = i.design
@@ -2098,6 +2093,36 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
         : {})
     });
   }
+  return links;
+}
+
+/**
+ * The links to missing sections, and the redirects to them, that the website's build will stop on (#6260): SvelteKit's
+ * prerender refuses every link to a section its page does not have. Read on the website as it goes out (publishedState),
+ * so a link on a draft, which is not built, is left out. A check turned off in Project health still stops the build.
+ */
+export function buildStoppingSectionDiagnostics(state: ProjectState): Diagnostic[] {
+  const live = publishedState(state);
+  return [
+    ...missingSectionLinkDiagnostics(live, sectionLinkIssues(live, undefined, false).missing),
+    ...missingRedirectSections(live)
+      .filter((m) => m.stops)
+      .map(redirectSectionDiagnostic)
+  ];
+}
+
+/**
+ * The advice only Project health shows, never a reason to refuse a save: links to sections that do not exist or
+ * are hidden where the link shows, then the pages' heading outlines, form names, fonts code may choose at run time, the theme's colour pairs in each palette, what
+ * the pages render that screen readers cannot use (pipeline/accessibility), layout guardrails, text the elements' own
+ * colours make hard to read and how reusable each project component is. `joinValidation` puts each in its place among
+ * the core's findings.
+ */
+export function adviceValidation(state: ProjectState, cache?: ValidationCache): AdviceValidation {
+  const keep = cache ? cache.keeper(state) : freshKeeper(state);
+  const links: Diagnostic[] = [];
+  const sectionLinks = sectionLinkIssues(state, keep);
+  append(links, missingSectionLinkDiagnostics(state, sectionLinks.missing));
   append(links, hiddenSectionLinkDiagnostics(state, sectionLinks.hidden));
   append(links, draftLinkDiagnostics(state, keep));
   // Redirects to sections their pages do not have: read against the pages' trees as they are now, like the links above.

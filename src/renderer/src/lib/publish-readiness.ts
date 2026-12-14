@@ -11,6 +11,7 @@ import {
   PAGE_PASSWORD_CODE,
   PAYMENT_LINK_CODE,
   paymentLinkDiagnostics,
+  buildStoppingSectionDiagnostics,
   protectedPageDiagnostics,
   searchSocketNote,
   shopUnconnectedNote,
@@ -22,7 +23,7 @@ import type { HostingProviderId } from '@shared/hosting';
 import { holdingMode, type HoldingMode } from '@shared/site-visibility';
 import { todayDate } from '@shared/dates';
 import { isSyncedCollection } from '@shared/collections';
-import type { ExportNote, ProjectSnapshot } from '@shared/api';
+import type { Diagnostic, ExportNote, ProjectSnapshot } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import type { SampleContactGroup } from '@shared/find-content';
 import { sampleGroups } from './sample-review';
@@ -37,6 +38,11 @@ export interface WebsiteReadiness {
   held: HoldingMode | null;
   /** Links to drafts stop the website, unless it is held (when nothing on the whole site's pages goes out). */
   draftsStopWebsite: boolean;
+  /**
+   * Project health's findings for the links (and redirects) to sections their pages do not have that the website's
+   * build stops on (#6260). None while it is held: the holding page is all the website builds.
+   */
+  sectionLinkStops: Diagnostic[];
   /** The website's contact forms visitors cannot send, as the website export would name them. */
   formNotes: ExportNote[];
   /** A Site search visitors can't use (searchSocketNote). */
@@ -70,6 +76,7 @@ export function websiteReadiness(state: ProjectState, today: string, host?: Host
     plan,
     held,
     draftsStopWebsite: !held && plan.draftLinks.length > 0,
+    sectionLinkStops: held ? [] : buildStoppingSectionDiagnostics(state),
     formNotes: host
       ? withHostFormNotes(
           websiteFormNotes(state, { ruled: true, pagesForms: pagesRunsForms(host, state.site) }),
@@ -90,6 +97,16 @@ export function websiteReadiness(state: ProjectState, today: string, host?: Host
     paymentLinkNotes: off(PAYMENT_LINK_CODE) ? [] : paymentLinkNotes(state),
     protectedNotes: off(PAGE_PASSWORD_CODE) ? [] : protectedNotes(state, host)
   };
+}
+
+/** Where a finding is, told apart from its words: a link to a missing section is the same link whatever pages it names. */
+const findingPlace = (d: Diagnostic) => JSON.stringify([d.code, d.owner?.kind ?? '', d.owner?.id ?? '', d.nodeId ?? '', d.site ?? '']);
+
+/** Project health's findings with those already said as stopping the website's build (`stops`) left out. */
+export function withoutSectionLinkStops<T extends Diagnostic>(diagnostics: readonly T[], stops: readonly Diagnostic[]): T[] {
+  if (!stops.length) return [...diagnostics];
+  const said = new Set(stops.map(findingPlace));
+  return diagnostics.filter((d) => !said.has(findingPlace(d)));
 }
 
 /** The password protected pages the website, published to `host` (or exported), can't check (#5515), each leading to it. */
@@ -191,6 +208,8 @@ export type PublishFocus =
   | 'tools'
   | 'endpoints'
   | 'draft-links'
+  /** Links to sections their pages do not have, which the website's build stops on (#6260). */
+  | 'section-links'
   | 'forms'
   | 'search'
   | 'shop'
@@ -226,6 +245,8 @@ export interface ReadinessFacts {
   /** The website tools are being set up (#1395). */
   toolsSettingUp: boolean;
   draftsStopWebsite: boolean;
+  /** Links to missing sections the website's build stops on (#6260). */
+  sectionLinks: number;
   forms: number;
   search: boolean;
   /** The website has shop sections and no Shopify store to read (#5881). */
@@ -254,6 +275,7 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
   add(f.heldBack, 'conflict', 'blocker');
   add(f.toolsSettingUp, 'tools', 'blocker');
   add(f.draftsStopWebsite, 'draft-links', 'blocker');
+  add(f.sectionLinks > 0, 'section-links', 'blocker');
   add(f.forms > 0, 'forms', 'review');
   add(f.search, 'search', 'review');
   add(f.shop, 'shop', 'review');
@@ -291,6 +313,7 @@ export type ReadinessContent = Pick<
   WebsiteReadiness,
   | 'held'
   | 'draftsStopWebsite'
+  | 'sectionLinkStops'
   | 'formNotes'
   | 'searchNote'
   | 'shopNote'
@@ -314,6 +337,7 @@ export function contentFacts(
 ): Pick<
   ReadinessFacts,
   | 'draftsStopWebsite'
+  | 'sectionLinks'
   | 'forms'
   | 'search'
   | 'shop'
@@ -329,6 +353,7 @@ export function contentFacts(
   if (r.held)
     return {
       draftsStopWebsite: false,
+      sectionLinks: 0,
       forms: 0,
       search: false,
       shop: false,
@@ -342,6 +367,7 @@ export function contentFacts(
     };
   return {
     draftsStopWebsite: r.draftsStopWebsite,
+    sectionLinks: r.sectionLinkStops.length,
     forms: r.formNotes.length,
     search: !!r.searchNote,
     shop: !!r.shopNote,

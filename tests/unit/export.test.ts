@@ -2012,14 +2012,18 @@ describe('links to missing sections', () => {
     const r = explainBuildFailure(broken(), build(prerender, 'at prerender'));
     expect(r.message).toMatch(/a link goes to a section its page does not have/);
     expect(r.warnings[0]).toContain('the “Book a call” link goes to #get-in-touch-with-us on Contact');
-    expect(r.warnings).toContain(prerender);
+    expect(r.warnings).toContain('A link goes to #get-in-touch-with-us on /contact/, but that page has no section with that ID.');
+    // SvelteKit's own line, with its advice to write a handleMissingId hook, is kept for the technical details (#6260).
+    expect(r.warnings.join('\n')).not.toMatch(/handleMissingId|following pages contain/);
+    expect(r.details).toContain(prerender);
   });
 
   it('says so plainly when the build finds a missing section Project health does not', () => {
     const r = explainBuildFailure(createStarterState('business', 'Studio', false), build(prerender));
     expect(r.message).toMatch(/a link goes to a section its page does not have/);
     expect(r.message).not.toMatch(/Project health/);
-    expect(r.warnings).toEqual([prerender]);
+    expect(r.warnings).toEqual(['A link goes to #get-in-touch-with-us on /contact/, but that page has no section with that ID.']);
+    expect(r.details).toContain(prerender);
   });
 
   it('puts the missing ID first, however long the build log', () => {
@@ -2028,7 +2032,8 @@ describe('links to missing sections', () => {
       'Error: [prerender_missing_id] no element with id="gone" exists on /contact/'
     ].join('\n');
     const r = explainBuildFailure(createStarterState('business', 'Studio', false), build('Prerendering failed', log));
-    expect(r.warnings[0]).toBe('Error: [prerender_missing_id] no element with id="gone" exists on /contact/');
+    expect(r.warnings[0]).toBe('A link goes to #gone on /contact/, but that page has no section with that ID.');
+    expect(r.details).toContain('Error: [prerender_missing_id] no element with id="gone" exists on /contact/');
   });
 
   it('keeps the build line in view when Project health lists many links', () => {
@@ -2046,7 +2051,7 @@ describe('links to missing sections', () => {
     }));
     const r = explainBuildFailure(s, build('Prerendering failed', prerender));
     expect(r.warnings).toHaveLength(8);
-    expect(r.warnings).toContain(prerender);
+    expect(r.warnings).toContain('A link goes to #get-in-touch-with-us on /contact/, but that page has no section with that ID.');
   });
 
   it('does not take an unrelated build error for a missing section', () => {

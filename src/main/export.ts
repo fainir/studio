@@ -3633,6 +3633,8 @@ export function blankPageWarnings(state: ProjectState): string[] {
  * prerender checks every #fragment), the links Project health found lead the details.
  */
 const MISSING_ID = /no element with `?id|handleMissingId|prerender_missing_id/i;
+/** The ID and page a build line names as missing, however SvelteKit quotes them: `id="team"` on `/about/`. */
+const MISSING_ID_ON = /no element with `?id="([^"]*)"`? exists on `?([^`\s]+)`?/;
 
 export function explainBuildFailure(
   state: ProjectState,
@@ -3656,24 +3658,33 @@ export function explainBuildFailure(
     const message = redirected.message;
     return { message, warnings: redirected.warnings, details: read.report(message), fixes: redirected.fixes };
   }
-  // The lines that name the page and the missing ID come first, so a long build log cannot push them out.
+  // The build's lines that name the page and the missing ID.
   const named = all
     .flatMap((d) => d.split('\n'))
     .filter((l) => MISSING_ID.test(l))
     .map((l) => l.trim());
-  const details = [...new Set([...named, ...all])];
+  // What the build named, said in the editor's words (#6260): SvelteKit's own lines, with their advice to write a
+  // handleMissingId hook, stay in the details.
+  const said = [
+    ...new Set(
+      named.flatMap((l) => {
+        const found = MISSING_ID_ON.exec(l);
+        return found ? [`A link goes to #${found[1]} on ${found[2]}, but that page has no section with that ID.`] : [];
+      })
+    )
+  ];
   const broken = brokenSectionLinks(state);
   // Project health cannot see IDs a code component computes or hides, so the build may know of a link it does not.
   if (!broken.length)
     return done(
-      'The production build failed because a link goes to a section its page does not have. The details below name the page and the missing ID.',
-      details.slice(0, 8)
+      'The production build failed because a link goes to a section its page does not have. The page and the missing ID are named below.',
+      said.slice(0, 8)
     );
-  // The build's own lines keep a place however many links Project health lists: they may name one it missed.
-  const kept = named.slice(0, 3);
+  // What the build named keeps a place however many links Project health lists: it may name one Project health missed.
+  const kept = said.slice(0, 3);
   return done(
     `The production build failed because ${broken.length === 1 ? 'a link goes to a section its page does not have' : 'links go to sections their pages do not have'}. Choose a section for ${broken.length === 1 ? 'the link' : 'each link'} in Project health, then export again.`,
-    [...new Set([...broken.slice(0, 8 - kept.length), ...kept, ...details])].slice(0, 8)
+    [...new Set([...broken.slice(0, 8 - kept.length), ...kept, ...said])].slice(0, 8)
   );
 }
 
