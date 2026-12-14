@@ -1000,7 +1000,8 @@
     .post-bar:has(> .post-bar-actions) {
       flex-wrap: wrap;
       position: relative;
-      padding: 6px 46px 6px 12px;
+      padding-block: 6px;
+      padding-inline: 12px 46px;
     }
     .post-bar > .post-bar-actions {
       flex-basis: 100%;
@@ -1021,7 +1022,8 @@
     }
     .post-bar .post-focus-btn {
       width: auto;
-      padding: 0 8px 0 6px;
+      padding-block: 0;
+      padding-inline: 6px 8px;
     }
   }
   @container writer (max-width: 959.98px) {
@@ -1090,7 +1092,8 @@
     }
     .post-bar .post-focus-btn {
       width: auto;
-      padding: 0 8px 0 6px;
+      padding-block: 0;
+      padding-inline: 6px 8px;
     }
   }
   /* The paper too narrow for every formatting tool in one row (538px of them, inside the paper's margins and the
