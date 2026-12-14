@@ -940,7 +940,10 @@ describe('teacher mode at launch (#4919)', () => {
 
 describe("teacher mode's destination (#4919)", () => {
   /** An orchestrator whose `teacher` dependency is `teaching()`, with each recipient its adapter was opened for. */
-  async function setup(teaching: () => ReturnType<NonNullable<ConstructorParameters<typeof Orchestrator>[0]['teacher']>>) {
+  async function setup(
+    teaching: () => ReturnType<NonNullable<ConstructorParameters<typeof Orchestrator>[0]['teacher']>>,
+    opts: { automated?: boolean } = {}
+  ) {
     const session = await ProjectSession.create(scratch('so-teacher-destination'), createStarterState('business', 'Test', false));
     const wanted: unknown[] = [];
     let busy = false;
@@ -955,6 +958,7 @@ describe("teacher mode's destination (#4919)", () => {
       },
       defaultRecipient: async () => ({ provider: 'openai', model: 'gpt-6.2-sol' }),
       teacher: teaching,
+      ...(opts.automated ? { automated: true } : {}),
       emit: () => undefined,
       compileAll: async () => [],
       inspectLayout: async () => ({ issues: [] }),
@@ -1014,6 +1018,14 @@ describe("teacher mode's destination (#4919)", () => {
     const server = await send('Say hello', { provider: 'local', model: 'qwen', localServer: 'http://127.0.0.1:8080/v1' });
     expect(server).toHaveProperty('message', expect.stringContaining('or a local server'));
     expect(wanted).toEqual([]);
+  });
+
+  it('takes a driven launch’s local server as its driver’s stand-in, and sends the request to the teacher', async () => {
+    const { wanted, send } = await setup(() => TEACHER_RECIPIENT, { automated: true });
+    expect((await send('Say hello', { provider: 'local', model: 'test-model', localServer: 'http://127.0.0.1:8080/v1' })).ok).toBe(true);
+    expect(wanted).toEqual([TEACHER_RECIPIENT]);
+    // The bundled model's promise is refused even so.
+    expect((await send('Again', { provider: 'local', model: 'siteorigin-qwen3.5-2b', onDevice: 'local-2b' })).ok).toBe(false);
   });
 
   it('sends nothing when teacher mode could not start', async () => {

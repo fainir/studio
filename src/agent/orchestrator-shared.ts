@@ -502,6 +502,11 @@ export interface OrchestratorDeps {
    */
   teacher?(): Recipient | { error: string } | null;
   /**
+   * Whether a script drives this launch (the test driver, headless): its composer's model is a stand-in no one reads,
+   * so a teacher launch takes a local server named there as the stand-in it is rather than as a promise to an author.
+   */
+  automated?: boolean;
+  /**
    * The share of the context window, in percent, at which an author's request compacts its conversation before its
    * first step goes (#4543), as Settings has it: 'off' or absent, never; null, nothing chosen, which compacts a small
    * window at its default (autoCompactAt, #5306).

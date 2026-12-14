@@ -71,7 +71,7 @@ mkdirSync(WORK, { recursive: true });
 const step = (s) => console.log(`- ${s}`);
 const session = new Session({
   parentDir: WORK,
-  teacher: { dir: RECORDINGS, target: opts.target, mode: opts.mode, labels: { experiment: 'teacher-smoke' } }
+  teacher: { dir: RECORDINGS, target: opts.target, ...(SCRIPTED ? {} : { mode: opts.mode }), labels: { experiment: 'teacher-smoke' } }
 });
 let n = 0;
 const ok = async (op, args, extra = {}) => {

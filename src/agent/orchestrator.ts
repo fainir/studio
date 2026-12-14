@@ -1303,9 +1303,9 @@ export class Orchestrator extends ConversationStore {
       // A conversation the request names is told to the model in digest, with its answers: whoever gave them.
       if (conversationMentions(mentions).length) return { ok: false, message: TEACHER_NO_CONVERSATIONS };
       // The composer promised this computer, or a server the author named, alone: the teacher is a hosted model, so
-      // nothing is sent.
-      if (intended?.onDevice || (intended?.provider === 'local' && intended.localServer !== teaching.localServer))
-        return { ok: false, message: TEACHER_NOT_ON_DEVICE };
+      // nothing is sent. A driven launch's local server is its driver's stand-in, which no author reads.
+      const localPick = intended?.provider === 'local' && intended.localServer !== teaching.localServer;
+      if (intended?.onDevice || (localPick && !this.deps.automated)) return { ok: false, message: TEACHER_NOT_ON_DEVICE };
     }
     const routed = !teaching && !!intended?.routed && !delegation && !!this.deps.routes;
     const named = teaching ?? (!intended ? null : intended.routed ? { provider: intended.provider, model: intended.model } : intended);

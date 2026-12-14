@@ -1978,6 +1978,7 @@ const projectAssistant = projectChat(() => controller.openingKey, {
   // right model and never goes to another.
   defaultRecipient,
   teacher: teacherRecipient,
+  automated,
   autoCompact: async () => (await loadSettings()).settings.ai.autoCompact,
   emit: (e) => {
     aiJournal?.record(e);
