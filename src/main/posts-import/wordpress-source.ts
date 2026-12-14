@@ -109,6 +109,31 @@ function statusDraft(status: string, password: boolean): { draft: boolean; reaso
   return locked(`its status (${status.slice(0, 20) || 'none'}) is not one the import knows`, ', and it was');
 }
 
+/**
+ * Why a product WooCommerce keeps out of its catalog or its search stays a draft (#6178): a link that works is not one
+ * the shop lists, and an entry here is listed wherever its collection is, so it waits until the author chooses.
+ */
+function unlistedReason(item: WordPressItem): string | undefined {
+  const hidden = new Set(item.terms.filter((t) => t.taxonomy === 'product_visibility').map((t) => decodeSlug(t.slug)));
+  const catalog = hidden.has('exclude-from-catalog');
+  const search = hidden.has('exclude-from-search');
+  if (catalog && search) return 'the shop hid it from its catalog and its search';
+  if (catalog) return 'the shop showed it in search results only';
+  if (search) return 'the shop showed it in its catalog only, never in search';
+  return undefined;
+}
+
+/**
+ * An item's status, and one published on the old site kept a draft too when the shop doesn't list it (#6178), its
+ * status's own reason first. One that was never published is a draft already.
+ */
+function listedStatus(item: WordPressItem): { draft: boolean; reason?: string; live?: true } | undefined {
+  const status = statusDraft(item.status, item.password);
+  const unlisted = status?.live && unlistedReason(item);
+  if (!status || !unlisted) return status;
+  return { ...status, draft: true, reason: status.reason ? `${status.reason}, and ${unlisted}` : unlisted };
+}
+
 /** Query keys WordPress reads a post, page, category or tag by, whatever the path, when they have a value. */
 const WORDPRESS_SELECTORS = ['p', 'page_id', 'cat', 'tag'];
 
@@ -181,6 +206,9 @@ const INTERNAL_TAXONOMIES = new Set([
   'post_tag',
   'post_format',
   'nav_menu',
+  // WooCommerce's own: how a product is listed and what kind it is (#6178).
+  'product_visibility',
+  'product_type',
   'link_category',
   'wp_theme',
   'wp_template_part_area',
@@ -559,7 +587,7 @@ export async function wordpressSource(
     return true;
   };
   for (const item of items) {
-    const status = statusDraft(item.status, item.password);
+    const status = listedStatus(item);
     if (!status) {
       unpublished.push(item.title.trim());
       continue;
