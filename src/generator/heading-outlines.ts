@@ -132,9 +132,13 @@ export function renderedTag(
  * The headings a page renders, in order, and whether it places code whose headings cannot be read here. Headings
  * hidden at every size are left out, as screen readers never reach them.
  */
-function collectHeadings(state: ProjectState, pageId: string, shell: boolean): { outline: OutlineHeading[]; uninspected: boolean } {
+function collectHeadings(
+  state: ProjectState,
+  pageId: string,
+  shell: boolean
+): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[] } {
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-  if (!page) return { outline: [], uninspected: false };
+  if (!page) return { outline: [], uninspected: false, uninspectedAt: [] };
   const trees: Array<[OwnerRef, NodeTree]> = [[{ kind: 'page', id: page.id }, page]];
   // The shared header and footer the page shows, each in its place around the page's own content.
   if (shell && showsPart(page, 'header')) trees.unshift([{ kind: 'shell', id: 'header' }, pageShell(state, page, 'header')]);
@@ -222,17 +226,27 @@ function located(
 function headingsIn(
   state: ProjectState,
   trees: Array<[OwnerRef, NodeTree]>
-): { outline: OutlineHeading[]; uninspected: boolean; breaks: number[] } {
+): { outline: OutlineHeading[]; uninspected: boolean; uninspectedAt: ScreenSize[]; breaks: number[] } {
   const out: OutlineHeading[] = [];
   let uninspected = false;
+  // The sizes that code whose headings cannot be read shows at: a title may be among them there.
+  const uninspectedAt = new Set<ScreenSize>();
   // Where an entry's own text shows, in a collection's layout: its headings are the entry's, so before them is not known.
   const breaks: number[] = [];
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
   let showing: ScreenSize[][] = [];
+  let walking: NodeTree | undefined;
   const add = (h: OutlineHeading, scope: Scope) => {
-    const sizes = showing[showing.length - 1];
-    if (sizes && sizes.length < SIZES.length) h.sizes = [...sizes];
+    let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
+    // A part of a section placed on the page, as its placement shows it: its heading hidden on phones, say.
+    const inst = h.direct && h.partId && walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
+    if (inst?.kind === 'instance') {
+      const off = ownVisibility(state, inst, h.partId).hiddenAt;
+      sizes = sizes.filter((z) => !off.includes(z));
+      if (!sizes.length) return;
+    }
+    if (sizes.length < SIZES.length) h.sizes = [...sizes];
     // Slot content a design shows inside a list renders once per item; a code component's is taken as shown once.
     if (scope.multiple && !scope.codeSlot) h.repeated = true;
     for (const slot of scope.slots ?? []) {
@@ -253,6 +267,7 @@ function headingsIn(
     // The sizes the page node being walked shows at, with every page node around it: a section hidden on phones
     // hides its headings there, whatever their own styles say.
     showing = [[...SIZES]];
+    walking = tree;
     walkRendered(state, tree, {
       // Foundation's sections, through the designs that stand for their markup (as the Markdown copies read them).
       outline: (def) => shippedOutline(state, def),
@@ -371,7 +386,10 @@ function headingsIn(
           return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
-        if (!which && !isMenuSection(def) && !isScheduleSection(def)) uninspected ||= owner.kind !== 'shell';
+        if (!which && !isMenuSection(def) && !isScheduleSection(def) && owner.kind !== 'shell') {
+          uninspected = true;
+          for (const z of showing[showing.length - 1]) uninspectedAt.add(z);
+        }
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;
           add(
@@ -463,7 +481,7 @@ function headingsIn(
       (conditions.has(fieldKey(h.owner, h.nodeId, h.levelSource)) || readByDesign(state, h.owner, h.nodeId, h.levelSource))
     )
       h.levelConditions = true;
-  return { outline: out, uninspected, breaks };
+  return { outline: out, uninspected, uninspectedAt: SIZES.filter((z) => uninspectedAt.has(z)), breaks };
 }
 
 /**
@@ -524,7 +542,7 @@ export interface HeadingReview {
   overlaps: ScreenSize[];
   /** The page has content but no Heading 1 at some size. */
   missingTitle: boolean;
-  /** The sizes no Heading 1 shows at, in size order: every size when the page has none. */
+  /** The sizes no Heading 1 shows at, in size order (every size when the page has none), where code that cannot be read shows nothing either. */
   titleGaps: ScreenSize[];
   /** Headings more than one level below the heading before them, and the level that would follow on from it. */
   skips: Array<{ index: number; after: number; suggest: number }>;
@@ -548,7 +566,7 @@ export function reviewHeadings(
   outline: OutlineHeading[],
   hasContent: boolean,
   uninspected = false,
-  opts: { titled?: boolean; breaks?: number[] } = {}
+  opts: { titled?: boolean; breaks?: number[]; uninspectedAt?: readonly ScreenSize[] } = {}
 ): HeadingReview {
   const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind !== 'shell');
   const titles = own.filter(({ h }) => h.level === 1).map(({ index }) => index);
@@ -573,15 +591,16 @@ export function reviewHeadings(
     after = h.level;
     at = index;
   }
-  // Code whose headings cannot be read may hold the title.
-  const missingTitle = hasContent && titleGaps.length > 0 && !uninspected && !opts.titled;
+  // Code whose headings cannot be read may hold the title, at the sizes it shows at (every size, when not said).
+  const unread = opts.uninspectedAt ?? (uninspected ? SIZES : []);
+  const missing = hasContent && !opts.titled ? titleGaps.filter((z) => !unread.includes(z)) : [];
   return {
     titles,
     extra,
     extraTitles: overlaps.length > 0,
     overlaps,
-    missingTitle,
-    titleGaps: missingTitle ? titleGaps : [],
+    missingTitle: missing.length > 0,
+    titleGaps: missing,
     skips,
     ...(opts.titled ? { titled: true } : {})
   };
@@ -596,9 +615,9 @@ export function pageHeadings(
   pageId: string,
   opts: { shell?: boolean } = {}
 ): { outline: OutlineHeading[]; review: HeadingReview; uninspected: boolean } {
-  const { outline, uninspected } = collectHeadings(state, pageId, opts.shell !== false);
+  const { outline, uninspected, uninspectedAt } = collectHeadings(state, pageId, opts.shell !== false);
   const hasContent = Object.hasOwn(state.pages, pageId) && !!state.pages[pageId].rootIds.length;
-  return { outline, review: reviewHeadings(outline, hasContent, uninspected), uninspected };
+  return { outline, review: reviewHeadings(outline, hasContent, uninspected, { uninspectedAt }), uninspected };
 }
 
 /**
@@ -619,7 +638,7 @@ export function layoutOutline(
         : undefined;
   if (!collection || !tree || typeof tree !== 'object' || !Array.isArray(tree.rootIds) || !tree.nodes || typeof tree.nodes !== 'object')
     return { outline: [], review: reviewHeadings([], false), uninspected: false };
-  const { outline, uninspected, breaks } = headingsIn(state, [[owner, tree]]);
+  const { outline, uninspected, uninspectedAt, breaks } = headingsIn(state, [[owner, tree]]);
   for (const h of outline) {
     const label = h.field ? entryFieldLabel(collection, h.field) : undefined;
     // A hand-edited field label that is not words keeps the field's key.
@@ -627,7 +646,7 @@ export function layoutOutline(
   }
   return {
     outline,
-    review: reviewHeadings(outline, !!tree.rootIds.length, uninspected, { titled: owner.kind === 'archive', breaks }),
+    review: reviewHeadings(outline, !!tree.rootIds.length, uninspected, { titled: owner.kind === 'archive', breaks, uninspectedAt }),
     uninspected
   };
 }

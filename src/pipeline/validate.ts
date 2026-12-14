@@ -2829,7 +2829,9 @@ function outlineDiagnostics(
     const titles = review.titles.map((i) => outline[i]).filter((h) => (h.sizes ?? SCREEN_SIZES).some((z) => review.overlaps.includes(z)));
     const names = listed([...new Set(titles.map(headingName))]);
     const flagged = outline[review.extra[0] ?? review.titles[0]];
-    const at = some(review.overlaps);
+    // Named by size wherever the titles involved show at different sizes, even when together they overlap at every size:
+    // keeping one and making the others Heading 2 could then leave a size without one.
+    const at = titles.some((h) => h.sizes) ? sizesText([...review.overlaps]) : '';
     if (review.titled) {
       // An index's pages have the collection's name as their Heading 1 already: every one in its layout is another.
       out.push({
@@ -2840,11 +2842,9 @@ function outlineDiagnostics(
         nodeId: flagged.nodeId
       });
     } else if (at) {
-      // Shown together at some sizes only: a heading that is the only title at another size keeps its level there.
+      // Shown at different sizes: a heading that is the only title at another size keeps its level there.
       const lead =
-        titles.length === 1
-          ? `the Heading 1 ${names} is shown more than once ${at}`
-          : `${titles.length} headings are Heading 1s ${at} (${names})`;
+        titles.length === 1 ? `the Heading 1 ${names} is shown more than once ${at}` : `more than one Heading 1 shows ${at} (${names})`;
       out.push({
         severity: 'warning',
         code: 'HEADING_MULTIPLE_H1',

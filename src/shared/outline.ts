@@ -36,6 +36,8 @@ export interface OutlineRow {
    * so its level is not the fix.
    */
   onlyTitleAt?: ScreenSize[];
+  /** Set when it is that only Heading 1 once the Heading 1s flagged before it are made Heading 2, not before. */
+  onlyOnceChanged?: boolean;
   /** Skips a level: the level before it, and the one that would follow on. */
   skip?: { after: number; suggest: number };
   /** The level that settles what this row is flagged for, when its level can be changed from here. */
@@ -123,14 +125,17 @@ export function pageOutline(state: ProjectState, of: string | OutlineOwner): Pag
       rows[i].extraTitle = true;
       const at = h.repeated ? [...sizes] : sizes.filter((z) => before.get(z)! > 0);
       if (at.length < sizes.length) rows[i].extraAt = at;
-      // Making it Heading 2 takes it from every size it shows at: never where it is that size's only Heading 1.
-      const only = sizes.filter((z) => shown.get(z)! - titleWeight(h) < 1);
-      if (only.length && !h.repeated) rows[i].onlyTitleAt = only;
-      // Offered only where each size keeps another, counting the ones already offered, so making them all Heading 2
-      // together (as the AI is asked to) leaves no size without one.
-      if (sizes.every((z) => titlesAt.get(z)! - titleWeight(h) >= 1) && fixable(h, 2)) {
-        rows[i].fix = 2;
+      // Making it Heading 2 takes it from every size it shows at: never where that leaves a size without a Heading 1,
+      // counting the ones flagged before it as changed, so changing all the flagged ones that are not kept (here, in
+      // the Inspector, or by the AI in one go) leaves every size a title.
+      const only = sizes.filter((z) => titlesAt.get(z)! - titleWeight(h) < 1);
+      if (!only.length) {
         for (const z of sizes) titlesAt.set(z, titlesAt.get(z)! - titleWeight(h));
+        if (fixable(h, 2)) rows[i].fix = 2;
+      } else if (!h.repeated) {
+        rows[i].onlyTitleAt = only;
+        // The only one there as the page stands, or once the Heading 1s flagged before it are changed.
+        if (only.some((z) => shown.get(z)! - titleWeight(h) >= 1)) rows[i].onlyOnceChanged = true;
       }
     }
     for (const z of sizes) before.set(z, before.get(z)! + titleWeight(h));

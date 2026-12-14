@@ -1040,7 +1040,11 @@ describe('headings as the generated site renders them', () => {
       ['Let’s talk', ['phone']],
       [HERO_HEADING, ['tablet', 'desktop', 'wide']]
     ]);
-    expect(headingWarnings(heroes).filter((d) => d.code === 'HEADING_MULTIPLE_H1')).toEqual([]);
+    expect(headingWarnings(heroes).filter((d) => d.code.endsWith('_H1'))).toEqual([]);
+    // The same set on the hero's heading part rather than the whole section.
+    (heroes.pages[pageId].nodes[heroId] as InstanceNode).overrides = { heading: { phone: { hidden: true } } };
+    expect(own(heroes, pageId).find((h) => h.text === HERO_HEADING)?.sizes).toEqual(['tablet', 'desktop', 'wide']);
+    expect(headingWarnings(heroes).filter((d) => d.code.endsWith('_H1'))).toEqual([]);
 
     // A size with no Heading 1 at all, when the others have one, is a missing title there.
     (s.pages[home].nodes.s_mob as GraphNode & { styles: object }).styles = { base: { hidden: true } };
@@ -1061,24 +1065,107 @@ describe('headings as the generated site renders them', () => {
     const outline = pageOutline(s, home);
     expect(outline.review.overlaps).toEqual(['tablet', 'desktop', 'wide']);
     const rows = outline.rows.filter((r) => r.heading.owner.kind === 'page');
-    expect(rows.map((r) => [r.title ?? false, r.extraTitle ?? false, r.extraAt ?? null, r.onlyTitleAt ?? null, r.fix ?? null])).toEqual([
-      [true, false, null, null, null],
-      [false, true, ['tablet'], null, 2],
-      [false, true, null, null, null]
+    // C is the only title on desktops once B is changed: its hint says to keep its level, as the AI's batch keeps it.
+    expect(
+      rows.map((r) => [
+        r.title ?? false,
+        r.extraTitle ?? false,
+        r.extraAt ?? null,
+        r.onlyTitleAt ?? null,
+        r.onlyOnceChanged ?? false,
+        r.fix ?? null
+      ])
+    ).toEqual([
+      [true, false, null, null, false, null],
+      [false, true, ['tablet'], null, false, 2],
+      [false, true, null, ['desktop', 'wide'], true, null]
     ]);
     // The warning names the overlap's sizes, and leads to the first heading flagged.
     const [warning] = headingWarnings(s);
     expect(warning).toMatchObject({ code: 'HEADING_MULTIPLE_H1', nodeId: 'n_b' });
-    expect(warning.message).toContain('3 headings are Heading 1s on tablet, desktop and wide screens');
+    expect(warning.message).toContain('more than one Heading 1 shows on tablet, desktop and wide screens (“A”, “B” and “C”)');
     // With B made Heading 2, C is the only title on desktops: it is still another on tablets, where only hiding settles it.
     const fixed = applyOperations(s, headingLevelOps(rows[1].heading, 2)!).state;
     const after = pageOutline(fixed, home).rows.filter((r) => r.heading.owner.kind === 'page');
-    expect(after.map((r) => [r.extraTitle ?? false, r.extraAt ?? null, r.onlyTitleAt ?? null, r.fix ?? null])).toEqual([
-      [false, null, null, null],
-      [false, null, null, null],
-      [true, ['tablet'], ['desktop', 'wide'], null]
+    expect(
+      after.map((r) => [r.extraTitle ?? false, r.extraAt ?? null, r.onlyTitleAt ?? null, r.onlyOnceChanged ?? false, r.fix ?? null])
+    ).toEqual([
+      [false, null, null, false, null],
+      [false, null, null, false, null],
+      [true, ['tablet'], ['desktop', 'wide'], false, null]
     ]);
     expect(pageOutline(fixed, home).review).toMatchObject({ overlaps: ['tablet'], titleGaps: [], missingTitle: false });
+
+    // Overlapping at every size between them, though no two show at every size: the warning still names the sizes and
+    // never asks for every other one to be made Heading 2, which would leave desktops without a title.
+    (s.pages[home].nodes.n_c as TextNode).styles = { tablet: { hidden: true } };
+    const mixed = pageOutline(s, home).rows.filter((r) => r.heading.owner.kind === 'page');
+    expect(mixed.map((r) => [r.extraTitle ?? false, r.onlyTitleAt ?? null, r.fix ?? null])).toEqual([
+      [false, null, null],
+      [true, null, 2],
+      [true, ['desktop', 'wide'], null]
+    ]);
+    const [all] = headingWarnings(s);
+    expect(all.message).toContain('more than one Heading 1 shows at every size');
+    expect(all.message).toContain('make the others Heading 2 where that leaves every size a title');
+  });
+
+  it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    // A phone introduction at Heading 2, and a title for every other size.
+    withHeadings(s, home, [
+      { id: 'n_intro', tag: 'h2', text: 'Intro', styles: { base: { hidden: true }, phone: { hidden: false } } },
+      { id: 'n_title', tag: 'h1', text: 'Title', styles: { phone: { hidden: true } } }
+    ]);
+    let outline = pageOutline(s, home);
+    expect(outline.review).toMatchObject({ missingTitle: true, titleGaps: ['phone'] });
+    expect(outline.titleFix?.heading.text).toBe('Intro');
+    const [warning] = headingWarnings(s);
+    expect(warning).toMatchObject({ code: 'HEADING_MISSING_H1' });
+    expect(warning.message).toContain('no heading shown on phone is a Heading 1');
+    // A heading shown at every size would be a second title elsewhere: not offered.
+    (s.pages[home].nodes.n_intro as TextNode).styles = {};
+    outline = pageOutline(s, home);
+    expect(outline.review.titleGaps).toEqual(['phone']);
+    expect(outline.titleFix).toBeUndefined();
+
+    // Custom code, whose headings are not read, may hold the phone's title only where it shows on phones.
+    s.components.code_banner = {
+      ...projectDef(s, 'code_banner', {}, [{ id: 'x', kind: 'divider' }]),
+      kind: 'code',
+      tree: undefined,
+      source: '<h1>Welcome</h1>'
+    };
+    const code = makeInstance(s.components.code_banner, {});
+    s.pages[home].nodes[code.id] = code;
+    s.pages[home].rootIds.push(code.id);
+    expect(headingWarnings(s)).toEqual([]);
+    (s.pages[home].nodes[code.id] as InstanceNode).overrides = { root: { phone: { hidden: true } } };
+    expect(headingWarnings(s).map((d) => d.code)).toEqual(['HEADING_MISSING_H1']);
+  });
+
+  it('names only the Heading 1s that show together, and reads a heading inside sections hidden at different sizes (#5711)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    withHeadings(s, home, [
+      { id: 'n_desk', tag: 'h1', text: 'Desk', styles: { base: { hidden: true }, desktop: { hidden: false } } },
+      { id: 'n_x', tag: 'h1', text: 'X', styles: { base: { hidden: true }, tablet: { hidden: false } } },
+      { id: 'n_y', tag: 'h1', text: 'Y', styles: { base: { hidden: true }, phone: { hidden: false }, tablet: { hidden: false } } }
+    ]);
+    const [warning] = headingWarnings(s);
+    expect(warning.message).toContain('more than one Heading 1 shows on tablet (“X” and “Y”)');
+    // A heading hidden on wide screens, inside a section hidden on phones: tablets and desktops.
+    s.pages[home].nodes.s_box = {
+      id: 's_box',
+      kind: 'element',
+      tag: 'section',
+      children: ['n_in'],
+      styles: { phone: { hidden: true } }
+    } as GraphNode;
+    s.pages[home].nodes.n_in = { id: 'n_in', kind: 'text', tag: 'h2', text: 'Inside', styles: { wide: { hidden: true } } } as GraphNode;
+    s.pages[home].rootIds.push('s_box');
+    expect(own(s, home).find((h) => h.text === 'Inside')?.sizes).toEqual(['tablet', 'desktop']);
   });
 
   it('cannot say a page with custom code has no title, since the code’s headings are unknown', () => {

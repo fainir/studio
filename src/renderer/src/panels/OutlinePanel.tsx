@@ -64,7 +64,7 @@ function flagHint(r: OutlineRow, titled = false): string | null {
     return 'It repeats on this page, so each copy counts as another title. Give it a lower level, and the page a title shown once.';
   // The only title at another size: a lower level would leave that size without one, so the overlap is hidden instead.
   if (r.extraTitle && r.onlyTitleAt)
-    return `It is the only Heading 1 ${sizesText(r.onlyTitleAt)}, so a lower level would leave the page without a title there. Hide it or the other Heading 1 ${sizesText(r.extraAt ?? r.heading.sizes ?? [...SIZES])} instead.`;
+    return `${r.onlyOnceChanged ? 'Once the Heading 1s flagged above it are changed, it is' : 'It is'} the only Heading 1 ${sizesText(r.onlyTitleAt)}, so keep its level there. Hide it or the other Heading 1 ${sizesText(r.extraAt ?? r.heading.sizes ?? [...SIZES])} instead.`;
   const n = wanted(r);
   // Rich text has Heading 3 and 4 subheadings only (Heading 2 in an article's text), set with the buttons above it.
   if (h.rich) {
@@ -341,8 +341,9 @@ export function OutlinePanel({
         {flagged === 1 ? 'Go to warning' : 'Go to first warning'}
       </button>
     ) : null;
-  // A title missing at some sizes only: where it is missing.
+  // Titles shown at different sizes (a phone hero and a desktop one) are one at each size.
   const eachSize = review.titles.length > 1 ? ' at each screen size' : '';
+  // A title missing at some sizes only: where it is missing.
   const gapsAt = review.titleGaps.length < SIZES.length ? ` ${sizesText([...review.titleGaps])}` : '';
   const summary = review.missingTitle ? (
     <div className="scope-note instance outline-check" role="note">
@@ -353,7 +354,7 @@ export function OutlinePanel({
           !held &&
           rows.length > 0 &&
           ` In the Inspector, choose Heading 1 for the heading that titles this page${gapsAt}, or add a section that starts with a title.`}
-        {flagged > 0 && ` ${flagged === 1 ? 'One heading also skips a level' : `${flagged} headings also skip a level`}.`}
+        {flagged > 0 && ` The page also has ${diagnosis(rows, review.overlaps).replace(/^A/, 'a')}.`}
         {titleFix && !held ? (
           <button className="btn btn-sm outline-summary-action" onClick={() => setLevel(titleFix, 1)}>
             Make “{headingWords(titleFix.heading)}” Heading 1
@@ -393,7 +394,6 @@ export function OutlinePanel({
       <CircleCheck aria-hidden="true" />
       {/* Custom code's headings are not read here: the verdict covers only those listed, and says so where it is read. */}
       <span className="grow">
-        {/* Titles shown at different sizes (a phone hero and a desktop one): one at each size. */}
         {outline.uninspected
           ? `One main heading${eachSize}, no skipped levels among those listed. Custom code isn’t read here: check it in Preview.`
           : `One main heading${eachSize}, no skipped levels.`}
