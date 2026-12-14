@@ -589,4 +589,44 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
       false
     ]);
   });
+
+  it('names each row and field whose pictures it keeps as links, and says so once they are imported (#6272)', async () => {
+    const s = site();
+    await mount(
+      run(s, {
+        type: 'collection.update',
+        collectionId: 'courses',
+        fields: { ...s.collections.courses.settings.fields, bio: { type: 'richtext', label: 'Artist bio', default: [] } }
+      }),
+      'courses'
+    );
+    const photo = 'https://images.example.com/proof-4.jpg';
+    await so('answer', {
+      reviewContentImport: {
+        ok: true,
+        kind: 'records',
+        collectionId: 'courses',
+        table: table([
+          ['Name', 'Artist bio'],
+          ['Zola Page', `<p>Proofs follow.</p><figure><img src='${photo}' alt='Proof 4'><figcaption>Compare the two editions.</figcaption></figure>`],
+          ['Remy Pine', `<p>Close up</p><p><img src='${photo}' alt='Last print'></p><p>End of run.</p>`]
+        ])
+      }
+    });
+    await chooseFile('courses');
+    const dialog = page.getByRole('dialog', { name: 'Import into Courses' });
+    await dialog.waitFor();
+    await dialog.getByTestId('record-import-column-0').selectOption('title');
+    await dialog.getByTestId('record-import-column-1').selectOption('field:bio');
+    await expect
+      .poll(() => dialog.getByTestId('record-import-picture-links').textContent())
+      .toBe(
+        'Row 2 in Artist bio and row 3 in Artist bio: a formatted text field holds no pictures, so each picture is a link to it, worded by its description, with its caption under it'
+      );
+    await dialog.getByTestId('record-import-confirm').click();
+    await dialog.waitFor({ state: 'detached' });
+    await expect
+      .poll(() => so('toasts'))
+      .toContain('Imported 2 courses as drafts in Courses. 2 pictures in formatted text are kept as links, with their captions.');
+  });
 });

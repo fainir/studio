@@ -1851,12 +1851,52 @@ describe('HTML cells and pictures by their web addresses (#5394)', () => {
         ]
       },
       { type: 'ul', items: [[{ text: 'Garlic' }], [{ text: 'Broad ' }, { text: 'beans', strong: true }]] },
+      // A picture with no description or caption is still a way to it (#6272).
+      { type: 'p', spans: [{ text: 'Picture', link: { type: 'url', target: 'https://cdn.prod.website-files.com/a/b.jpg' } }] },
       { type: 'h4', spans: [{ text: 'Further reading' }] },
       { type: 'blockquote', spans: [{ text: 'Sow little and often.' }] }
     ]);
-    // The same file again changes nothing: the text read from the HTML is the entry's.
+    // The same file again changes nothing: the text read from the HTML is the entry's, and nothing is said again.
     const again = plan(apply(s, p), [header, ['Winter sowing', 'winter', html, '']], 'update');
-    expect([again.problems, again.unchanged, again.updates]).toEqual([[], 1, 0]);
+    expect([again.problems, again.unchanged, again.updates, again.pictureLinks]).toEqual([[], 1, 0, []]);
+  });
+
+  it('keeps each picture of an HTML cell as a link to it, with its description and caption, in its place, and names its cell (#6272)', () => {
+    const s = courses();
+    const photo = 'https://images.example.com/proof-4.jpg';
+    const figure =
+      `<p>Proofs follow.</p><figure><img src='${photo}' alt='Proof 4'><figcaption>Compare the two editions.</figcaption></figure>` +
+      '<p>Made on Monday.</p>';
+    const inline = `<p>Close up</p><p><img src='${photo}' alt='Last print'></p><p>End of run.</p>`;
+    const captioned = `<figure><img src="data:image/png;base64,AAAA" alt=""><figcaption>The <em>first</em> state.</figcaption></figure>`;
+    const p = plan(s, [
+      header,
+      ['Zola Page', 'zola-page', figure, ''],
+      ['Remy Pine', 'remy-pine', inline, ''],
+      ['Plain', 'plain', '<p>No pictures here.</p>', ''],
+      ['Embedded', 'embedded', captioned, '']
+    ]);
+    expect(p.problems).toEqual([]);
+    const link = { type: 'url', target: photo };
+    expect(summaryOf(s, p, 'zola-page')).toEqual([
+      { type: 'p', spans: [{ text: 'Proofs follow.' }] },
+      { type: 'p', spans: [{ text: 'Proof 4', link }] },
+      { type: 'p', spans: [{ text: 'Compare the two editions.' }] },
+      { type: 'p', spans: [{ text: 'Made on Monday.' }] }
+    ]);
+    expect(summaryOf(s, p, 'remy-pine')).toEqual([
+      { type: 'p', spans: [{ text: 'Close up' }] },
+      { type: 'p', spans: [{ text: 'Last print', link }] },
+      { type: 'p', spans: [{ text: 'End of run.' }] }
+    ]);
+    // A picture held in the page itself has no address to link to: its caption alone is kept.
+    expect(summaryOf(s, p, 'embedded')).toEqual([{ type: 'p', spans: [{ text: 'The first state.' }] }]);
+    // Each cell named by its record and column, for the review to say: the plain one is not.
+    expect(p.pictureLinks).toEqual([
+      { row: 0, column: 2, pictures: 1 },
+      { row: 1, column: 2, pictures: 1 },
+      { row: 3, column: 2, pictures: 1 }
+    ]);
   });
 
   it('reads a Framer cell after a comment, keeps a link to a page of the site, and keeps the words of a link it can’t', () => {

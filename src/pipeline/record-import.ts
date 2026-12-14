@@ -30,6 +30,8 @@ import type {
   LinkValue,
   ProjectState,
   ReferenceFieldSchema,
+  RichBlock,
+  RichImageBlock,
   RichListType,
   RichText
 } from '@shared/types';
@@ -56,9 +58,10 @@ import {
   spanRuns,
   richTextToMarkdown,
   asPlainLine,
+  isImageBlock,
   withoutArticleForms
 } from '@shared/richtext';
-import { htmlToRichText } from '@shared/html-reader';
+import { htmlToRichText, type HtmlImage } from '@shared/html-reader';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { hostRefusal } from '@shared/remote-url';
 import { linkCount } from '@shared/link-count';
@@ -692,8 +695,9 @@ function siteAddresses(state: ProjectState) {
 
 /**
  * A cell of HTML as a field's formatted text (#5394), read as an imported post's HTML is (shared/html-reader.ts): its
- * paragraphs, headings, lists, quotes, bold, italic and links kept, anything active never carried, and what a field's
- * text has no form for (pictures, rules, tables, section headings) as withoutArticleForms leaves it. A link goes to a
+ * paragraphs, headings, lists, quotes, bold, italic and links kept, anything active never carried, a picture a link to it
+ * with its caption (pictureAsLink, counted in `seen`), and what else a field's text has no form for (rules, tables,
+ * section headings) as withoutArticleForms leaves it. A link goes to a
  * web address, an email or a telephone number, or to a page, index or entry of this site by its address; any other
  * keeps its words. A link to an entry a row before it makes (`made`, by its address) can only be found once that is
  * made: the cell is then given as Markdown, linked as a Markdown cell's links are, by the engine as it applies the
@@ -703,7 +707,8 @@ function htmlCellText(
   state: ProjectState,
   plainAs: RichListType | undefined,
   html: string,
-  made?: (path: string) => boolean
+  made?: (path: string) => boolean,
+  seen?: CellNotes
 ): RichText | string {
   let later = false;
   const link = (href: string, newTab: boolean, rel: string[]): LinkValue | null => {
@@ -717,9 +722,18 @@ function htmlCellText(
     // Its address as written: a page link naming no page is written back as its target (linkToTarget).
     return { type: 'page', target: t, ...(newTab ? { newTab: true } : {}) };
   };
+  // Each picture by its place among those read, to find its address once its block is read.
+  const read: HtmlImage[] = [];
   let blocks: RichText;
   try {
-    blocks = withoutArticleForms(htmlToRichText(html, { image: () => null, link }));
+    const all = htmlToRichText(html, { image: (img) => String(read.push(img) - 1), link });
+    blocks = withoutArticleForms(
+      all.flatMap((b): RichBlock[] => {
+        if (!isImageBlock(b)) return [b];
+        if (seen) seen.pictures++;
+        return pictureAsLink(b, read[Number(b.assetId)], link);
+      })
+    );
   } catch (e) {
     // The reader's own limit ("it is too long to read."), said at the cell.
     return refuse((e as Error).message.replace(/\.$/, ''));
@@ -735,6 +749,35 @@ function htmlCellText(
             `its links’ addresses add up to more than ${MAX_CELL_LINK_CHARS.toLocaleString('en')} characters, the most one cell’s links can have: shorten or remove some`
           );
   return later ? richTextToMarkdown(blocks, state.pages, plainAs) : blocks;
+}
+
+/** What reading a cell met that the review says, though nothing stops the import. */
+interface CellNotes {
+  /** Pictures in an HTML cell, each kept as a link to it (#6272): a field's formatted text holds none. */
+  pictures: number;
+}
+
+/** The words a picture's link has when it has neither a description nor a caption. */
+const PICTURE_WORDS = 'Picture';
+
+/**
+ * A picture in an HTML cell as a field's formatted text can keep it (#6272), where it was among the paragraphs: a link
+ * to the picture, worded by its description (else its caption, else "Picture"), and its caption under it. A picture
+ * whose address no link can keep (a file of the old site's, data in the page) keeps its words alone.
+ */
+function pictureAsLink(
+  b: RichImageBlock,
+  img: HtmlImage | undefined,
+  link: (href: string, newTab: boolean, rel: string[]) => LinkValue | null
+): RichBlock[] {
+  const line = (v: string | undefined) => (v ?? '').replace(/\s+/g, ' ').trim();
+  const alt = line(b.alt);
+  const caption = line(b.caption);
+  const words = alt || caption || PICTURE_WORDS;
+  const to = [img?.src, img?.lazy].map((a) => a?.trim()).find((a) => !!a && !/^data:/i.test(a) && !!link(a, false, []));
+  const out: RichBlock[] = [{ type: 'p', spans: [{ text: words, ...(to ? { link: link(to, false, [])! } : {}) }] }];
+  if (caption && caption !== words) out.push({ type: 'p', spans: [{ text: caption }] });
+  return out;
 }
 
 /**
@@ -792,7 +835,13 @@ function usable(state: ProjectState, schema: CollectionFieldSchema, value: strin
 }
 
 /** A cell as the value its field is given, before the engine checks it; throws CellProblem saying why it can't be. */
-function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unknown, made?: (path: string) => boolean): unknown {
+function cellValue(
+  state: ProjectState,
+  schema: CollectionFieldSchema,
+  cell: unknown,
+  made?: (path: string) => boolean,
+  seen?: CellNotes
+): unknown {
   if (schema.type === 'reference') return referenceCell(state, schema, cell);
   // Formatted text and links in a JSON file may be given as the project stores them: blocks, or a link with its kind.
   if (schema.type === 'richtext' && Array.isArray(cell)) return cell;
@@ -851,7 +900,7 @@ function cellValue(state: ProjectState, schema: CollectionFieldSchema, cell: unk
       return s.startsWith(ENTRY_LINK_PREFIX) ? { type: 'entry', ...entryTarget(s.slice(ENTRY_LINK_PREFIX.length)) } : s;
     case 'richtext':
       // HTML, as another tool's CMS exports formatted text (#5394); anything else Markdown, as the inspector's text form writes it.
-      return isHtmlCell(t) ? htmlCellText(state, schema.plainAs, t, made) : t;
+      return isHtmlCell(t) ? htmlCellText(state, schema.plainAs, t, made, seen) : t;
     default:
       // Text keeps its own spacing, but not the spaces a spreadsheet may leave around it, unless it holds lines.
       return schema.type === 'string' && schema.multiline ? t : s;
@@ -978,6 +1027,12 @@ export interface RecordImportPlan {
    * a draft already, is not named.
    */
   otherStatus: number[];
+  /**
+   * The cells of HTML whose pictures the import keeps as links (#6272), by their record and column, with how many each
+   * has: a field's formatted text holds no pictures, so each is a link to its picture with its caption, as the review
+   * says. Only those the import writes.
+   */
+  pictureLinks: Array<{ row: number; column: number; pictures: number }>;
   /** What stops the import, each naming its record and column where it has one. */
   problems: string[];
   /** How many of those problems each column of the file has, by its place: what the review marks beside the column. */
@@ -1034,6 +1089,7 @@ export function planRecordImport(
     pictures: 0,
     shortened: [],
     otherStatus: [],
+    pictureLinks: [],
     problems: [],
     columnProblems: table.columns.map(() => 0),
     problemColumn: {},
@@ -1323,6 +1379,7 @@ export function planRecordImport(
     if (Object.keys(terms).length) op.terms = terms;
     const values: Record<string, unknown> = {};
     const pictures: RecordPicture[] = [];
+    const linked: RecordImportPlan['pictureLinks'] = [];
     mapping.forEach((t, column) => {
       if (!t?.startsWith('field:')) return;
       const name = t.slice(6);
@@ -1351,8 +1408,9 @@ export function planRecordImport(
         return;
       }
       let given: unknown;
+      const seen: CellNotes = { pictures: 0 };
       try {
-        given = cellValue(state, schema, v, madeBefore(row));
+        given = cellValue(state, schema, v, madeBefore(row), seen);
         let kept = fieldValue(state, schema, given, schema.label, stored);
         // A link given by its address alone keeps the settings the entry's link had (a new tab, its rel, its count
         // while it is still the same kind of link).
@@ -1368,7 +1426,10 @@ export function planRecordImport(
           if (Object.keys(carried).length && typeof v === 'string')
             kept = fieldValue(state, schema, { ...now, ...carried }, schema.label, stored);
         }
-        if (stored === undefined || JSON.stringify(kept) !== JSON.stringify(stored)) values[name] = kept;
+        if (stored === undefined || JSON.stringify(kept) !== JSON.stringify(stored)) {
+          values[name] = kept;
+          if (seen.pictures) linked.push({ row, column, pictures: seen.pictures });
+        }
       } catch (e) {
         // A web address without its https:// is the one slip with a plain fix (#5725), and no address the import makes:
         // said at once, at its column, with the address to write, when that one can be used.
@@ -1387,6 +1448,7 @@ export function planRecordImport(
         // engine's check of the whole import says whether it is.
         if (!(e instanceof CellProblem) && (schema.type === 'link' || schema.type === 'richtext')) {
           deferred = true;
+          if (seen.pictures) linked.push({ row, column, pictures: seen.pictures });
           return void (values[name] = given);
         }
         // The engine's own words say what the value must be; the cell it was given is quoted before them.
@@ -1429,6 +1491,7 @@ export function planRecordImport(
       if (draft === undefined) plan.defaulted++;
     }
     if (shortened) plan.shortened.push(row);
+    plan.pictureLinks.push(...linked);
     // Named when its status is what makes it a draft: not archived, and not a draft here already.
     if (said === 'other' && !archived && (!entry || op.draft === true)) plan.otherStatus.push(row);
     plan.records.push({ row, op: op as EditOperation, ...(pictures.length ? { pictures } : {}) });
