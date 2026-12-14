@@ -6,6 +6,7 @@
  */
 import { checkCanonicalUrl, seoText } from '@shared/seo';
 import type { PostMeta } from './wordpress-meta';
+import { phpUnserialize } from './siteorigin';
 import { decodeEntities } from '@shared/html-entities';
 import type { SourceSeo, SourceTerm } from './source';
 import type { WordpressSeoPlugin, WordpressSeoSources } from '@shared/wordpress-migration';
@@ -372,16 +373,17 @@ function robots(meta: PostMeta): {
   else if (yoastFollow === '0') follow.push(false);
   // And its advanced directives as a list of words (`noimageindex,nosnippet`), or `none` or `-` for none.
   for (const word of metaText(meta, '_yoast_wpseo_meta-robots-adv').slice(0, META_CHARS).toLowerCase().split(',')) unkept.add(word.trim());
-  // Rank Math keeps its directives as a PHP-serialized list of words: `a:2:{i:0;s:7:"noindex";i:1;s:8:"nofollow";}`. One
-  // it can't read as that list (cut short, or holding fewer words than it says) says nothing. PHP reads past the NUL
-  // bytes and spaces a database dump can leave at its end, and so does this.
-  const rankList = /^a:(\d+):\{(.*)\}$/s.exec(
-    metaText(meta, 'rank_math_robots')
-      .slice(0, META_CHARS)
-      .replace(/[\s\0]+$/, '')
-  );
-  const rankWords = rankList ? [...rankList[2].matchAll(/s:\d+:"([^"]*)"/g)].map((m) => m[1].toLowerCase()) : [];
-  const rank = rankList && rankWords.length === Number(rankList[1]) ? rankWords : [];
+  // Rank Math keeps its directives as a PHP-serialized list of words: `a:2:{i:0;s:7:"noindex";i:1;s:8:"nofollow";}`, read
+  // as PHP reads it: past the NUL bytes and spaces a database dump can leave at its end, its words whatever their keys
+  // and whatever else the list holds. One PHP can't read (cut short, its lengths wrong) says nothing.
+  const rankText = metaText(meta, 'rank_math_robots')
+    .slice(0, META_CHARS)
+    .replace(/[\s\0]+$/, '');
+  const rankList = rankText ? phpUnserialize(rankText) : undefined;
+  const rank =
+    rankList && typeof rankList === 'object'
+      ? Object.values(rankList).flatMap((w) => (typeof w === 'string' ? [w.trim().toLowerCase()] : []))
+      : [];
   if (rank.includes('noindex')) index.push(true);
   else if (rank.includes('index')) index.push(false);
   // A list of its own follows the links unless it says nofollow: Rank Math fills that in, so clearing the box says follow.
