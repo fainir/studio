@@ -47,7 +47,7 @@ import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink } from '@engine/values
 import { pastedMarkdownHtml } from '@shared/markdown-html';
 import { articleLinks, KEPT_LINK, withScheme } from './article-links';
 import { CODE_CHAR, inlineMarkdown } from './inline-markdown';
-import { wordCount } from '@shared/entry-fields';
+import { textLength, type TextLength } from '@shared/entry-fields';
 import { assetUrl } from '@shared/model';
 
 /** The class a check list carries, as the site's own lists do. */
@@ -403,8 +403,8 @@ export function readArticle(root: HTMLElement, state: ProjectState): RichText {
  * The words the writer's text holds, counted as the site counts them for its reading time. Unlike readArticle, it
  * changes nothing: links made in the writer are left to take their destinations when the text is next read to save.
  */
-export function articleWords(root: HTMLElement, state: ProjectState): number {
-  return wordCount(blocksFromDom(articleDom(root), state.pages, articleLinks(state)).blocks);
+export function articleWords(root: HTMLElement, state: ProjectState): TextLength {
+  return textLength(blocksFromDom(articleDom(root), state.pages, articleLinks(state)).blocks);
 }
 
 /** The inline wrappers a deletion can leave around an empty line's break. */
@@ -450,12 +450,12 @@ export function watchBlankArticle(el: HTMLElement): () => void {
  * Words still being composed (an IME's candidates) are counted once the composition ends. Returns a function that
  * stops watching.
  */
-export function watchWordCount(el: HTMLElement, count: () => number, onCount: (words: number) => void, delay = 400): () => void {
+export function watchWordCount<T>(el: HTMLElement, count: () => T, onCount: (words: T) => void, delay = 400): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let composing = false;
   // A text the count cannot read (one too large for it) leaves the last count shown rather than stopping the writer.
   const publish = () => {
-    let words: number;
+    let words: T;
     try {
       words = count();
     } catch {

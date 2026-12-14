@@ -378,21 +378,44 @@ export interface EntryReadContext {
 /** How a value is wanted: as stored (`raw`: a date as YYYY-MM-DD, for conditions and `datetime`), or as shown. */
 export type EntryValueForm = 'raw' | 'shown';
 
-/** The words in a rich text value, for its reading time (and the writer's count of them). */
-export function wordCount(body: unknown): number {
-  if (!Array.isArray(body) || !body.every(isRichBlock)) return 0;
+/**
+ * How long a rich text value is, for its reading time (and the writer's count): its words, counted between spaces, and
+ * the characters of writing that puts no spaces between its words (Chinese and Japanese: Han, kana and Bopomofo),
+ * counted one by one. Punctuation is neither.
+ */
+export interface TextLength {
+  words: number;
+  characters: number;
+}
+
+/** A letter or number of a script written without spaces between words: 漢, か, カ, ー and 々, never 、 or 。. */
+const UNSPACED_CHARACTER = /(?=[\p{L}\p{N}])[\p{scx=Hani}\p{scx=Hira}\p{scx=Kana}\p{scx=Bopo}]/gu;
+
+/** The words and unspaced characters in a rich text value (see TextLength). */
+export function textLength(body: unknown): TextLength {
+  if (!Array.isArray(body) || !body.every(isRichBlock)) return { words: 0, characters: 0 };
   const plain = richTextToPlain(body as RichText);
-  return plain.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  let characters = 0;
+  const spaced = plain.replace(UNSPACED_CHARACTER, () => {
+    characters++;
+    return ' ';
+  });
+  const words = spaced.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return { words, characters };
 }
 
-/** Minutes to read `words` words at 200 words a minute, rounded up; 0 for none. */
-export function minutesForWords(words: number): number {
-  return words > 0 ? Math.max(1, Math.ceil(words / 200)) : 0;
+/**
+ * Minutes to read text of `length`, rounded up; 0 for none. Words read at 200 a minute; Chinese and Japanese characters
+ * at 300 a minute (measured readers manage about 255 of Chinese and 357 of Japanese for 228 words of English).
+ */
+export function minutesToRead({ words, characters }: TextLength): number {
+  if (!(words > 0) && !(characters > 0)) return 0;
+  return Math.max(1, Math.ceil((3 * Math.max(0, words) + 2 * Math.max(0, characters)) / 600));
 }
 
-/** Minutes to read `body` at 200 words a minute, rounded up; 0 for text with no words. */
+/** Minutes to read `body`, rounded up (see minutesToRead); 0 for text with no words. */
 export function readingMinutes(body: unknown): number {
-  return minutesForWords(wordCount(body));
+  return minutesToRead(textLength(body));
 }
 
 /** A library picture as an image value, with the library's suggested alt text; an empty image without one. */
