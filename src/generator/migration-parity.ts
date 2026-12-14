@@ -76,7 +76,7 @@ export function migrationParity(state: ProjectState): MigrationParity | null {
       urls.set(url.from, url);
     }
   }
-  const trace = createRedirectTracer(holdingMode(state.site) ? { ...state, site: { ...state.site, visibility: 'public' } } : state);
+  const trace = createRedirectTracer(holdingMode(state.site) ? { ...state, site: { ...state.site, visibility: undefined } } : state);
   const mount = siteMount(state.site);
   const counts: Record<ParityOutcome, number> = { unmapped: 0, redirected: 0, matched: 0 };
   const rows = [...urls.values()].map((url): ParityRow => {
@@ -105,15 +105,15 @@ function fate(state: ProjectState, trace: ReturnType<typeof createRedirectTracer
   if (cut >= 0 && !hops.length) return lost('query');
   const place = 'to' in end ? { to: isExternalRedirect(end.to) ? end.to : mount + end.to } : {};
   const named = 'title' in end ? { ...place, title: end.title } : place;
-  // Where the way starts, as the website spells it: publishing a draft there leaves another spelling as lost as it was.
-  const asked = readablePath(at);
-  const spelled = hops.length ? hops[0].from : 'to' in end ? end.to : asked;
-  if (slashed(spelled) !== slashed(asked)) return lost('case', { to: mount + spelled });
-  if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
-    return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);
   if (end.kind === 'none' || end.kind === 'loop' || end.kind === 'invalid' || end.kind === 'missing' || end.kind === 'pending')
     return lost(end.kind, place);
   if (end.kind === 'outside') return lost('outside');
+  // Where the way starts, as the website spells it: publishing a draft there leaves another spelling as lost as it was.
+  const asked = readablePath(at);
+  const spelled = hops.length ? hops[0].from : end.to;
+  if (slashed(spelled) !== slashed(asked)) return lost('case', { to: mount + spelled });
+  if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
+    return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);
   if (!hops.length) return { outcome: 'matched', ...named };
   return {
     outcome: 'redirected',
