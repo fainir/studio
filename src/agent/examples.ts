@@ -28,7 +28,53 @@ export function checkExample(state: ProjectState, ex: PageExample, focused = fal
   return issues;
 }
 
-const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]+/g) ?? []);
+/**
+ * A request's or keyword's words, in order, compatibility-normalised and lower-cased, with any language's letters and
+ * digits kept (a word's combining marks with it) and the punctuation between clauses kept as its own entry, so a phrase
+ * never spans two ("Floor. Plan the rooms"). Every other character separates words, so "case-study" is two.
+ */
+const wordSeq = (text: string) =>
+  text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*|[.;:!?,()\u3001\u3002\uFF01\uFF0C\uFF1A\uFF1B\uFF1F]/gu) ?? [];
+const isWord = (w: string) => /^[\p{L}\p{N}]/u.test(w);
+
+/**
+ * A word with a plain plural's ending folded ("plans", "floorplans", "studies" as "study"), so either form of a keyword
+ * matches either form in a request. Short words and "-ss" endings keep theirs ("news", "business"), and both sides
+ * fold the same way, so what it joins is a word and its plural.
+ */
+const fold = (w: string) =>
+  w.length <= 4 || !w.endsWith('s') || w.endsWith('ss') ? w : w.endsWith('ies') ? `${w.slice(0, -3)}y` : w.slice(0, -1);
+
+/** What a request can match: its folded words in order (for phrases), and each folded word and pair of adjacent words joined ("floor plans" as "floorplan"). */
+function requestForms(request: string) {
+  const seq = wordSeq(request).map(fold);
+  const forms = new Set(seq.filter(isWord));
+  seq.forEach((w, i) => {
+    if (isWord(w) && i + 1 < seq.length && isWord(seq[i + 1])) forms.add(fold(w + seq[i + 1]));
+  });
+  return { seq, forms };
+}
+
+/**
+ * How well a request matches an example's keywords: each distinct keyword it uses counts its number of words, so a
+ * supplied phrase ("floor plan", "étude de cas") outranks one of its words alone and never scores for part of
+ * itself. A phrase matches its words adjacent and in order within a clause, or joined into one ("floorplans"); a
+ * one-word keyword matches a word, or two adjacent words that join into it ("home page" for "homepage").
+ */
+export function keywordScore(keywords: readonly string[], request: string | ReturnType<typeof requestForms>): number {
+  const { seq, forms } = typeof request === 'string' ? requestForms(request) : request;
+  const seen = new Set<string>();
+  let score = 0;
+  for (const keyword of keywords) {
+    const want = wordSeq(keyword).filter(isWord).map(fold);
+    // "floor plan" and "floorplan" are one keyword.
+    const joined = fold(want.join(''));
+    if (!want.length || seen.has(joined)) continue;
+    seen.add(joined);
+    if (forms.has(joined) || (want.length > 1 && hasPhrase(seq, want))) score += want.length;
+  }
+  return score;
+}
 
 /** A theme can illustrate a block too. Use it only with a real host section offered by this run, and
  * show the complete section call (the model must never copy the block as a top-level section). */
@@ -55,9 +101,9 @@ export function retrieveExamples(
   offerShop = true,
   blocks = false
 ): PageExample[] {
-  const asked = words(request);
+  const asked = requestForms(request);
   return (siteTheme(state).aiProfile.examples ?? [])
-    .map((ex, order) => ({ ex, order, score: ex.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
+    .map((ex, order) => ({ ex, order, score: keywordScore(ex.keywords, asked) }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .flatMap((x) => placeExample(state, x.ex, focused, offerShop, blocks))
@@ -462,8 +508,8 @@ function blocksPlaceable(state: ProjectState, b: ComponentBlueprint): boolean {
 }
 
 /** Whether `phrase` (a word, or words separated by spaces) is in `seq`, its words adjacent and in order within a clause. */
-function hasPhrase(seq: string[], phrase: string): boolean {
-  const want = phrase.split(' ');
+function hasPhrase(seq: string[], phrase: string | string[]): boolean {
+  const want = typeof phrase === 'string' ? phrase.split(' ') : phrase;
   return seq.some((_, i) => want.every((w, j) => seq[i + j] === w));
 }
 
