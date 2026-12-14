@@ -246,14 +246,22 @@ def main() -> None:
         "versions": versions,
     }
 
+    mark_set = set(marks)
+    sorted_marks = [
+        cp
+        for cp in all_code_points()
+        if clean.normalize_str(chr(cp)) == chr(cp)
+        and all(ord(part) in mark_set and unicodedata.combining(part) for part in unicodedata.normalize("NFD", chr(cp)))
+    ]
     classes = {
         "source": {**provenance, "from": "tokenizers BertNormalizer and BertPreTokenizer, one code point at a time"},
         "removed": ranges(removed),
         "space": ranges(space),
         "marks": ranges(marks),
-        # The marks with a nonzero canonical combining class, which the tokenizer may drop before NFD: removing one
-        # from a run NFD sorts leaves the others in the same order, and saves sorting a long run of them.
-        "sortedMarks": ranges([cp for cp in marks if unicodedata.combining(chr(cp))]),
+        # Code points whose decomposition is only marks with a nonzero canonical combining class, which the tokenizer
+        # may drop before NFD: removing them from a run NFD sorts leaves the others in the same order, and saves
+        # sorting a long run of them.
+        "sortedMarks": ranges(sorted_marks),
         "punctuation": ranges(punctuation),
     }
     write(CLASSES_OUT, json.dumps(classes, separators=(",", ":")))

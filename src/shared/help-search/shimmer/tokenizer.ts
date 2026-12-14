@@ -109,6 +109,7 @@ export function readShimmerTokenizer(source: string | unknown): ShimmerTokenizer
   const lengths = entries.map(([token]) => codePointLength(token)).sort((a, b) => a - b);
   const mid = lengths.length >> 1;
   const medianTokenLength = lengths.length % 2 === 1 ? lengths[mid] : Math.floor((lengths[mid - 1] + lengths[mid]) / 2);
+  const longestToken = lengths[lengths.length - 1];
 
   const wordIds = (word: string, out: number[]) => {
     const chars = Array.from(word);
@@ -120,7 +121,8 @@ export function readShimmerTokenizer(source: string | unknown): ShimmerTokenizer
     let start = 0;
     while (start < chars.length) {
       let found = -1;
-      let end = chars.length;
+      // No piece longer than the vocabulary's longest token can match, so longer candidates are never tried.
+      let end = Math.min(chars.length, start + longestToken);
       for (; end > start; end--) {
         const piece = (start > 0 ? CONTINUATION : '') + chars.slice(start, end).join('');
         const id = byToken.get(piece);
@@ -208,7 +210,10 @@ const isRemoved = rangeSet(classes.removed, 'removed');
 const isSpace = rangeSet(classes.space, 'space');
 /** What its accent stripping drops after NFD: the nonspacing marks of the reference's Unicode tables. */
 const isMark = rangeSet(classes.marks, 'marks');
-/** The marks among those that NFD reorders (a nonzero combining class), which can be dropped before it. */
+/**
+ * Code points whose decomposition is only marks NFD reorders (a nonzero combining class) and accent stripping drops,
+ * which can be dropped before NFD.
+ */
 const isSortedMark = rangeSet(classes.sortedMarks, 'sortedMarks');
 /** What the pre-tokenizer isolates: ASCII punctuation and symbols, and the reference's Unicode punctuation. */
 const isPunctuation = rangeSet(classes.punctuation, 'punctuation');
