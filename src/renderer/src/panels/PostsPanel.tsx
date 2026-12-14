@@ -48,6 +48,7 @@ import { isImeComposing } from '../lib/ime';
 import {
   POST_LIVE_WORDS,
   postLive,
+  postsExport,
   siteDelivered,
   POST_SORTS,
   postStatusOf,
@@ -2599,7 +2600,8 @@ export function PostsPanel() {
     }
   ];
   const year = new Date().getFullYear();
-  const delivered = siteDelivered(snap.publishStatus, snap.unexported);
+  const exported = postsExport(snap);
+  const delivered = siteDelivered(snap.publishStatus, exported);
   const optionsLabel = `${entryNoun(collection)} options`;
   /** One post's row, as the windowed list draws it: what it shows is worked out only for the rows drawn. */
   const drawRow = ({ r, i }: PostShape) => {
@@ -2620,7 +2622,13 @@ export function PostsPanel() {
         language={language}
         year={year}
         summary={dated ? undefined : summaryOf(r.id)}
-        queued={delivered && !r.draft && !r.scheduled && postLive(r.id, false, snap.publishStatus, snap.unexported, false) === 'queued'}
+        queued={
+          delivered &&
+          !r.draft &&
+          !r.scheduled &&
+          // Changed since a local export (#5709), it goes in the next publish too.
+          ['queued', 'export-changed'].includes(postLive(r.id, false, snap.publishStatus, exported, false))
+        }
         pic={pictureOf(r.id)}
         devUrl={devUrl}
         words={words}
@@ -3005,7 +3013,7 @@ export function PostsPanel() {
             const meta = (
               <>
                 <span className="badge">
-                  {POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, snap?.unexported, false, r.scheduled)]}
+                  {POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, postsExport(snap), false, r.scheduled)]}
                 </span>
                 {(when || author) && (
                   <Facts>

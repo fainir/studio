@@ -17,6 +17,7 @@ import {
   Eye,
   FileCheck,
   FileText,
+  HardDriveDownload,
   LoaderCircle,
   FileX,
   ImageOff,
@@ -223,6 +224,7 @@ import {
   postStandingWord,
   hostOwnsWhy,
   postLiveDetail,
+  postsExport,
   publishReview,
   scheduledTimeOf,
   websiteUpdate,
@@ -468,6 +470,7 @@ function PostLiveMark({ at }: { at: PostLive }) {
   if (at === 'live') return <CircleCheck aria-hidden="true" className="is-live" />;
   if (at === 'publishing' || at === 'removing') return <LoaderCircle aria-hidden="true" className="spin" />;
   if (at === 'published') return <Check aria-hidden="true" />;
+  if (at === 'exported') return <HardDriveDownload aria-hidden="true" />;
   if (at === 'queued') return <FileCheck aria-hidden="true" />;
   if (at === 'unknown' || at === 'draft-unknown') return <CircleHelp aria-hidden="true" />;
   return <CircleDot aria-hidden="true" />;
@@ -2653,7 +2656,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // Where this post stands against the website visitors get (#3261 follow-up): a draft, waiting for the next site
   // publish, going out in one, or live as it is, read from what the host was last sent, entry by entry.
   const publishStatus = useStore((s) => s.snapshot?.publishStatus);
-  const unexported = useStore((s) => s.snapshot?.unexported);
+  const unexported = useStore((s) => postsExport(s.snapshot));
   // A publish under way carries the post as it was when it started: edited since (added, changed, moved to drafts), it
   // waits for the next one, and says so rather than Publishing….
   const carried = useStore((s) => carriedByRun(s, post.collectionId, post.entryId, entry));

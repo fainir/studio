@@ -3274,7 +3274,14 @@ export class ExportCoordinator {
     // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
     // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
     const exportedPrint = withEndpoints(websitePrint(state), endpointsBuilt ?? {});
-    this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: exportedPrint });
+    this.keepWebsiteBaseline(s, {
+      exportedAt,
+      path: dest,
+      format,
+      revision,
+      print: exportedPrint,
+      ...(holding ? { holding: true as const } : {})
+    });
     if (!holding) await this.notePublished(s, live, warn, (n) => void notes.push(n), snap.day);
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {

@@ -29,6 +29,8 @@ export interface WebsiteBaseline {
   format: ExportFormat;
   revision: number;
   print: WebsitePrint;
+  /** It delivered the holding page alone (Coming soon or Maintenance), so no post is in the files (#5709). */
+  holding?: true;
 }
 
 export interface ExportHistory {
@@ -110,7 +112,8 @@ const WEBSITE = z
     path: PATH,
     format: FORMAT,
     revision: z.number().int().nonnegative(),
-    print: z.record(z.string().max(512), PART)
+    print: z.record(z.string().max(512), PART),
+    holding: z.literal(true).optional()
   })
   .strict();
 const FILE_SCHEMA = z.object({ exports: z.array(z.unknown()).max(KEPT_EXPORTS), website: z.unknown().optional() }).strict();

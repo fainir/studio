@@ -100,7 +100,7 @@ import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
 import { archiveDatesOf, archiveSortOf } from '@shared/archive-sort';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { browseChoices } from '@shared/collection-browse';
-import { POST_LIVE_WORDS, hostOwnsWhy, postAt, postLive, scheduledMoment } from '../lib/posts';
+import { POST_LIVE_WORDS, hostOwnsWhy, postAt, postLive, postsExport, scheduledMoment } from '../lib/posts';
 import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, usePanelHidden, useShownValue } from '../lib/hideable';
@@ -415,7 +415,7 @@ function kindOf(d: SeoDocument, collectionName: string | undefined): string {
 function entryStatus(
   d: SeoDocument | undefined,
   state: ProjectState | undefined,
-  snap: Pick<ProjectSnapshot, 'publishStatus' | 'unexported'> | null
+  snap: Pick<ProjectSnapshot, 'publishStatus' | 'unexported' | 'heldExport'> | null
 ): string | null {
   if (d?.subject.kind === 'page') return d.draft && !d.home ? 'Draft' : null;
   if (!d || d.subject.kind !== 'entry' || !state) return null;
@@ -425,7 +425,9 @@ function entryStatus(
   if (!entry) return null;
   if (entry.draft !== false) return 'Draft';
   if (isScheduledEntry(entry)) return 'Scheduled';
-  return postLive(entryId, false, snap?.publishStatus, snap?.unexported, false) === 'queued' ? POST_LIVE_WORDS.queued : null;
+  // Changed since a local export (#5709), it goes in the next publish too.
+  const at = postLive(entryId, false, snap?.publishStatus, postsExport(snap), false);
+  return at === 'queued' || at === 'export-changed' ? POST_LIVE_WORDS.queued : null;
 }
 
 const plural = (n: number, word: string, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
@@ -1324,7 +1326,7 @@ function SeoViewDocument({
   const hostsOwn = writingGuest && ownEntry?.draft === false;
   // Why, worded by where the post stands against the website, as the post bar's badge says it.
   const publishStatus = useStore((s) => s.snapshot?.publishStatus);
-  const unexported = useStore((s) => s.snapshot?.unexported);
+  const unexported = useStore((s) => postsExport(s.snapshot));
   const hostsWhy =
     hostsOwn && subject.kind === 'entry' && ownEntry
       ? hostOwnsWhy(postLive(subject.entryId, false, publishStatus, unexported, false, isScheduledEntry(ownEntry)))

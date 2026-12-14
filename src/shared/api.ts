@@ -1177,6 +1177,8 @@ export interface ProjectSnapshot {
    * where that export went. Absent before the website's first export; null while nothing has changed since.
    */
   unexported?: UnexportedChanges | null;
+  /** That last website export delivered the holding page alone (Coming soon or Maintenance), so no post is in it (#5709). */
+  heldExport?: true;
   /**
    * Whether the live site is up to date with the project, and when and where it was last published (#2649): of the host
    * and the Git repository the project is bound to. Null with neither; absent while not yet read, or open read-only.

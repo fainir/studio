@@ -34,6 +34,11 @@ import {
   localTimeValue,
   postCounts,
   postLive,
+  postLiveDetail,
+  postStandingWord,
+  postsExport,
+  hostOwnsWhy,
+  POST_LIVE_WORDS,
   postRows,
   postStatuses,
   publishReview,
@@ -282,6 +287,31 @@ describe('the Posts workspace', () => {
     expect(postLive('en_kiln', false, { hostTarget: host }, undefined, false, true)).toBe('scheduled');
     expect(postLive('en_kiln', true, { hostTarget: host }, undefined, false, false)).toBe('still-live');
     expect(postLive('en_kiln', false, { hostTarget: host }, undefined, true, true)).toBe('removing');
+  });
+
+  it('says a post in a local export is exported, never published, until Git or a host has it (#5709)', () => {
+    const kept = { entries: [] };
+    const edited = { entries: [{ id: 'en_kiln' }] };
+    const added = { entries: [{ id: 'en_kiln', added: true as const }] };
+    const at = (unexported: Parameters<typeof postLive>[3], status: Parameters<typeof postLive>[2] = null) =>
+      postLive('en_kiln', false, status, unexported, false);
+    expect(at(undefined)).toBe('queued');
+    // The export delivered the holding page alone: no post is in those files.
+    expect(at(postsExport({ unexported: null, heldExport: true }))).toBe('queued');
+    expect(at(postsExport({ unexported: null }))).toBe('exported');
+    expect(at(added)).toBe('queued');
+    expect(at(null)).toBe('exported');
+    expect(at(kept)).toBe('exported');
+    expect(at(edited)).toBe('export-changed');
+    expect(at(null, { by: 'git', state: 'live' })).toBe('published');
+    expect(at(null, { hostTarget: { state: 'live' } })).toBe('live');
+    expect(postStandingWord('exported')).toBe('Exported');
+    expect(postStandingWord('export-changed')).toBe('Exported');
+    expect(hostOwnsWhy('exported')).toBe('is out of drafts');
+    for (const standing of ['exported', 'export-changed'] as const) {
+      expect(POST_LIVE_WORDS[standing]).not.toMatch(/publish/i);
+      expect(postLiveDetail(standing, 'post')).not.toMatch(/publish/i);
+    }
   });
 
   it('says Scheduled in the table’s status column, and sorts by it', () => {

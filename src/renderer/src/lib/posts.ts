@@ -739,7 +739,9 @@ export function websiteUpdate(site?: string | null): WebsiteUpdate {
  * Where a post stands against the website visitors get (#3261 follow-up), at the post rather than the whole site: a
  * draft, a draft the live site still shows (moved to drafts since the last publish there), waiting for the next site
  * publish (`queued`: never on the site; `waiting`: on it, but not as it is now), going out in a publish under way, live
- * as it is, or, with no host to ask, in the last website published from this computer as it is (`published`).
+ * as it is, or, with no host to ask, delivered to the Git repository as it is (`published`). With neither, all that is
+ * known is the last files exported from this computer, which may never have been sent anywhere (#5709): in them as it
+ * is (`exported`), or changed since (`export-changed`).
  */
 export type PostLive =
   | 'draft'
@@ -752,6 +754,8 @@ export type PostLive =
   | 'publishing'
   | 'live'
   | 'published'
+  | 'exported'
+  | 'export-changed'
   | 'unknown';
 
 /**
@@ -773,7 +777,7 @@ export function postLive(
       }
     | null
     | undefined,
-  unexported: { entries: Array<{ id: string }> } | null | undefined,
+  unexported: { entries: Array<{ id: string; added?: true }> } | null | undefined,
   running: boolean,
   scheduled = false
 ): PostLive {
@@ -787,11 +791,22 @@ export function postLive(
   }
   let at: PostLive;
   if (!host && status?.by === 'git') at = status.state === 'live' ? 'published' : status.state === 'never' ? 'queued' : 'unknown';
-  else if (!host) at = unexported === undefined || unexported?.entries.some((e) => e.id === entryId) ? 'queued' : 'published';
+  else if (!host) {
+    const since = unexported?.entries.find((e) => e.id === entryId);
+    at = unexported === undefined || since?.added ? 'queued' : since ? 'export-changed' : 'exported';
+  }
   else if (host.state === 'never') at = 'queued';
   else if (!host.entries) at = host.state === 'live' ? 'live' : 'unknown';
   else at = host.entries[entryId] === 'new' ? 'queued' : host.entries[entryId] ? 'waiting' : 'live';
   return running && host && (at === 'queued' || at === 'waiting' || at === 'unknown') ? 'publishing' : at;
+}
+
+/**
+ * The local export record as a post's standing reads it: none after an export of the holding page alone, whose files
+ * hold no post (#5709).
+ */
+export function postsExport<T>(snap: { unexported?: T; heldExport?: true } | null | undefined): T | undefined {
+  return snap?.heldExport ? undefined : snap?.unexported;
 }
 
 /**
@@ -817,18 +832,22 @@ export const POST_LIVE_WORDS: Record<PostLive, string> = {
   publishing: 'Publishing…',
   live: 'Live',
   published: 'Published',
+  exported: 'Exported',
+  'export-changed': 'Changed since export',
   unknown: 'Not confirmed'
 };
 
 /**
  * What a post is, in the one word a heading names it by ("Ready post", "Scheduled post"), from where it stands against
- * the website: Published only once the website has it, so a heading never contradicts the post bar's badge. Ready is
- * the list filter's word for a post out of drafts that the website doesn't have yet.
+ * the website: Published only once the website has it, so a heading never contradicts the post bar's badge. Exported
+ * while all that has it is a local export (#5709). Ready is the list filter's word for a post out of drafts that the
+ * website doesn't have yet.
  */
-export function postStandingWord(at: PostLive): 'Draft' | 'Scheduled' | 'Ready' | 'Published' {
+export function postStandingWord(at: PostLive): 'Draft' | 'Scheduled' | 'Ready' | 'Exported' | 'Published' {
   if (at === 'scheduled') return 'Scheduled';
   if (at === 'draft' || at === 'draft-unknown' || at === 'still-live' || at === 'removing') return 'Draft';
   if (at === 'queued' || at === 'publishing' || at === 'unknown') return 'Ready';
+  if (at === 'exported' || at === 'export-changed') return 'Exported';
   return 'Published';
 }
 
@@ -867,6 +886,10 @@ export function postLiveDetail(at: PostLive, noun: string, site?: string | null,
   if (at === 'waiting') return `Live ${where}, as it was. Your changes since go live ${again}.`;
   if (at === 'publishing') return `Going live ${where} with the publish under way.`;
   if (at === 'live') return `Live ${where} as it is here.`;
+  if (at === 'exported')
+    return `In the files last exported from this computer, as it is here. Whether they have been sent or put online isn’t known. Later changes go into the next export.`;
+  if (at === 'export-changed')
+    return `Changed since the last export from this computer, so those files have it as it was. Export the website again to include your changes.`;
   return `In the website as last published, as it is here. Later changes go out ${next}.`;
 }
 

@@ -229,6 +229,7 @@ export class SnapshotFeed {
       workspaceKey: this.peers.lifecycle.workspaceKey ?? '',
       recentExports: this.peers.exports.recentExports,
       ...(this.peers.exports.websiteBaseline ? { unexported: frozen(this.peers.exports.unexported(s)) } : {}),
+      ...(this.peers.exports.websiteBaseline?.holding ? { heldExport: true as const } : {}),
       // Another app may be publishing a project open read-only, so nothing is said of its live site.
       ...this.peers.exports.shownPublishStatus(s),
       sourceSyncStatus: shownSyncStatus(this.peers.sources.sourceSyncStatus),

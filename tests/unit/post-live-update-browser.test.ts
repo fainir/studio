@@ -210,7 +210,7 @@ describe.skipIf(!browserInstalled)('updating the live site from Content (#3068)'
     // Exported from this computer as it is: nothing changed since.
     await mount(site(PUBLISHED), { unexported: null });
     expect(await liveWhen()).toBe(
-      'Published. In the website as last published, as it is here. Later changes go out the next time you publish the site.'
+      'Exported. In the files last exported from this computer, as it is here. Whether they have been sent or put online isn’t known. Later changes go into the next export.'
     );
     expect(await liveButton().count()).toBe(0);
     await (await moveToDrafts()).click();
