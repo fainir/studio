@@ -1,17 +1,19 @@
 import type { PageDoc, ProjectState } from '@shared/types';
-import { collectionLanguage, languageDirection, languageKey, pageLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, languageKey, pageLanguage, siteLanguage } from '@shared/languages';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { visitorTextLanguage } from '@shared/visitor-text';
 // index imports this module too: only its functions are used here, at generation time, never while loading.
 import { collectionVersionsOf, routeId, translationVersions } from './index';
 import { isDraftPage } from '@engine/published-state';
+import { visitorLanguageName } from './language-selector';
 
 /**
  * The language switcher (SiteDoc.languageSwitcher): links at the end of the shared header's menu from the page a
  * visitor is on to the same page in each of the site's other languages (its translation set, page.translationGroup),
  * and to that language's Home where the page has no version in it. A language with neither is left out, and so is the
- * page's own. Each link is named in its own language ("Español", "العربية"), as a visitor looking for it reads it.
+ * page's own. Each link is named in its own language ("Español", "العربية"), as a visitor looking for it reads it, and
+ * as the language selector names it (visitorLanguageName).
  */
 
 /** One link of the switcher, as a menu item of the shared header takes it. */
@@ -38,17 +40,6 @@ export interface LanguageSwitch {
    * in another language (and from an entry's, archive's or the not-found page): each other language's Home.
    */
   homes: Record<string, SwitcherLink[]>;
-}
-
-/** A language's own name for itself, starting with a capital where its script has them ("Español"), else the code. */
-export function nativeLanguageName(code: string): string {
-  try {
-    const name = new Intl.DisplayNames([code], { type: 'language', languageDisplay: 'standard' }).of(code);
-    if (!name || name.toLowerCase() === code.toLowerCase()) return code;
-    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
-  } catch {
-    return code;
-  }
 }
 
 /** The published pages of the site, in page order, each once, without those whose address an archive page has. */
@@ -106,14 +97,10 @@ export function languageSwitch(
     ids.set(key, id);
     return id;
   };
-  const link = (key: string, to: { route: string; language: string }): SwitcherLink => ({
-    id: idFor(key),
-    label: nativeLanguageName(to.language),
-    link: { href: to.route },
-    lang: to.language,
-    dir: languageDirection(to.language),
-    sub: false
-  });
+  const link = (key: string, to: { route: string; language: string }): SwitcherLink => {
+    const { name, dir } = visitorLanguageName(to.language);
+    return { id: idFor(key), label: name, link: { href: to.route }, lang: to.language, dir, sub: false };
+  };
   /** The links from a page in the language keyed `own`, to `direct` (its versions, by language key) or to Home. */
   const linksFrom = (own: string, direct: ReadonlyMap<string, { route: string; language: string }>) => {
     const out: SwitcherLink[] = [];
