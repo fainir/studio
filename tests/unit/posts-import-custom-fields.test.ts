@@ -840,6 +840,20 @@ describe('one meta key imported again with more or less of what ACF says of it (
     // Another collection's field of the same name is that collection's.
     list({ collectionId: 'events' }, { label: 'field.onShow' });
     expect((await plan(listed))[2].conflict!.conversion).toMatchObject({ chosen: true });
+    // A form question's choices named by the field read it; one of another collection's beside one of the posts' don't.
+    const asked = structuredClone(state);
+    const form = Object.values(asked.pages[asked.site.homePageId].nodes).find((n) => n.kind === 'instance')!;
+    const choices = (sources: object) => Object.assign(form, { choiceSources: sources });
+    choices({ q1: { query: { collectionId: 'posts' }, labelField: 'field.onShow' } });
+    expect((await plan(asked))[2].conflict!.conversion).toMatchObject({
+      chosen: false,
+      blocked: says(`“${displayName(asked, form)}” in ${home.title}`, 'On show', 'yes or no')
+    });
+    choices({
+      q1: { query: { collectionId: 'posts' }, labelField: 'title' },
+      q2: { query: { collectionId: 'events' }, labelField: 'field.onShow' }
+    });
+    expect((await plan(asked))[2].conflict!.conversion?.blocked ?? '').not.toContain(' reads On show,');
     // A loop of the posts on Home shows each one's On show, and the layout shows a badge only for those on show.
     const looped = structuredClone(state);
     const page = looped.pages[looped.site.homePageId];
@@ -851,6 +865,13 @@ describe('one meta key imported again with more or less of what ACF says of it (
     expect((await plan(looped))[2].conflict!.conversion).toMatchObject({
       chosen: false,
       blocked: says(`“${displayName(looped, page.nodes.card6144)}” in ${page.title}`, 'On show', 'yes or no')
+    });
+    // A page damaged by hand can't be read through: the review still reads, and the field keeps its kind.
+    Object.assign(page.nodes, { box6144: { id: 'box6144', kind: 'element', tag: 'div', children: null } });
+    page.rootIds = ['box6144', ...page.rootIds];
+    expect((await plan(looped))[2].conflict!.conversion).toMatchObject({
+      chosen: false,
+      blocked: `${page.title} can’t be read through to tell whether it reads On show: fix it before changing the field’s kind.`
     });
     const shown = structuredClone(state);
     const layout = shown.collections.posts.settings.template!;

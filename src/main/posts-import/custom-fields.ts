@@ -458,35 +458,43 @@ export function fieldConversion(
     return !!q && queryCollectionOf(state, owner, q)?.settings.id === id;
   };
   let reader: string | undefined;
+  let unread: string | undefined;
   if (!blocked)
     for (const { owner, tree, label: page } of allTrees(state)) {
       // A theme's designs are fixed theme data.
       if (owner.kind === 'component' && state.components[owner.id]?.owner === 'theme') continue;
       const layout = (owner.kind === 'template' || owner.kind === 'archive') && owner.id === id;
       let loops: ReadonlyMap<string, RepeatNode> | undefined;
-      for (const n of Object.values(tree?.nodes ?? {})) {
-        if (!n || typeof n !== 'object' || !named.test(JSON.stringify(n))) continue;
-        const loop = (loops ??= loopMembers(tree)).get(n.id);
-        const itsOwn =
-          layout ||
-          (!!loop && loopCollection(state, owner, loop)?.settings.id === id) ||
-          (n.kind === 'repeat' && isCollectionLoop(n) && loopCollection(state, owner, n)?.settings.id === id) ||
-          (n.kind === 'instance' &&
-            [...Object.values(n.listSources ?? {}), ...Object.values(n.choiceSources ?? {})].some((raw) =>
-              ofIt(owner, (raw as { query?: unknown } | undefined)?.query)
-            ));
-        if (!itsOwn) continue;
-        let shown = n.id;
-        try {
-          shown = displayName(state, n);
-        } catch {
-          // A node damaged by hand is named by its ID.
+      try {
+        for (const n of Object.values(tree?.nodes ?? {})) {
+          if (!n || typeof n !== 'object' || !named.test(JSON.stringify(n))) continue;
+          const itsOwn =
+            layout ||
+            (n.kind === 'repeat' && isCollectionLoop(n) && loopCollection(state, owner, n)?.settings.id === id) ||
+            // A list or a question's choices filled from the entries, each by its own query.
+            (n.kind === 'instance' &&
+              [...Object.values(n.listSources ?? {}), ...Object.values(n.choiceSources ?? {})].some(
+                (raw) => ofIt(owner, (raw as { query?: unknown } | undefined)?.query) && named.test(JSON.stringify(raw))
+              )) ||
+            ((loops ??= loopMembers(tree)).has(n.id) && loopCollection(state, owner, loops.get(n.id)!)?.settings.id === id);
+          if (!itsOwn) continue;
+          let shown: string | undefined;
+          try {
+            shown = displayName(state, n);
+          } catch {
+            // A node damaged by hand is named by its ID.
+          }
+          reader = `“${shown || n.id}” in ${page}`;
+          break;
         }
-        reader = `“${shown}” in ${page}`;
-        break;
+      } catch {
+        // A tree damaged by hand can't be read through: whether it reads the field can't be told.
+        unread ??= page;
       }
       if (reader) break;
     }
+  if (!blocked && !reader && unread)
+    blocked = `${unread} can’t be read through to tell whether it reads ${label}: fix it before changing the field’s kind.`;
   if (!blocked && reader)
     blocked = `${reader} reads ${label}, and may show or pick something else once it is ${KIND_NAMES[kind]}: take it out there before changing its kind.`;
   // What else of the collection reads the field by its name: each follows its new kind, or is undone by it.
