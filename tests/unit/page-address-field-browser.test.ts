@@ -250,5 +250,9 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     const saved = page.locator('.field-saved bdi');
     await expect.poll(() => saved.textContent()).toBe('/2026/');
     expect(await directionOf(saved)).toBe('ltr');
+    // The reason, an English sentence, reads left to right too.
+    const reason = page.locator('[role="alert"] > bdi');
+    await expect.poll(() => reason.textContent()).toBe('Another page already uses /about/.');
+    expect(await directionOf(reason)).toBe('ltr');
   });
 });

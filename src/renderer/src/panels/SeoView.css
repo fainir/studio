@@ -58,6 +58,10 @@
     flex-shrink: 4;
     margin-inline-end: 6px;
   }
+  /* The address runs left to right in a right-to-left bar (#5925), so its own start is the side the bar ends on. */
+  .seo-bar:dir(rtl) .seo-address {
+    margin-inline: 6px 0;
+  }
   .seo-title {
     flex-shrink: 1;
   }

@@ -832,7 +832,7 @@ function SeoOverview({
     const mine = cut?.key === r.key ? cut : null;
     const whole =
       [
-        mine?.where && where,
+        mine?.where && ltrText(where),
         mine?.title && r.title.text && `Search title: ${r.title.text}`,
         mine?.description && r.description.text && `Description: ${r.description.text}`
       ]
@@ -872,7 +872,9 @@ function SeoOverview({
                 {index && <span className="badge">Index</span>}
                 <span dir="auto">{r.name}</span>
               </span>
-              <span className="seo-ov-where ellipsis">{where}</span>
+              <span className="seo-ov-where ellipsis" dir="ltr">
+                {where}
+              </span>
             </button>
           </Tooltip>
           {summary && (
@@ -1739,6 +1741,7 @@ function SeoViewArchive({
                       <input
                         ref={uncopiedRef}
                         className="input mono seo-uncopied"
+                        dir="ltr"
                         readOnly
                         value={uncopied}
                         aria-label="Address to copy"
