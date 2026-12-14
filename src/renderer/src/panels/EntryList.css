@@ -234,7 +234,8 @@
     align-items: center;
     gap: 4px;
     height: 24px;
-    padding: 0 6px 0 9px;
+    padding-block: 0;
+    padding-inline: 9px 6px;
     border: 0;
     border-radius: var(--r-sm);
     background: var(--accent-soft);
