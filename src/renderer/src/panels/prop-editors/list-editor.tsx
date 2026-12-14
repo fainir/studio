@@ -207,9 +207,11 @@ export function ListEditor({
   const board = !!pickImages;
   const [chosenRaw, setChosen] = useState<string | null>(open);
   useEffect(() => {
-    if (open) setChosen(open);
+    if (open !== null) setChosen(open);
   }, [open]);
-  const chosenId = open && items.some((x) => x.id === open) ? open : chosenRaw && items.some((x) => x.id === chosenRaw) ? chosenRaw : null;
+  // An item's ID may be empty (a row with none of its own to style it by): it is chosen and opened all the same.
+  const inList = (id: string | null) => id !== null && items.some((x) => x.id === id);
+  const chosenId = inList(open) ? open : inList(chosenRaw) ? chosenRaw : null;
   // Photographs just added from Choose images…, marked New until the gallery is next changed.
   const [fresh, setFresh] = useState<string[]>([]);
   // Where the sequence is drawn: Choose images… draws its own there while it is open, with the chosen ones in it.
@@ -259,6 +261,8 @@ export function ListEditor({
         dragged: boolean;
         /** Moved from its picture in the sequence (a drag, or Alt and an arrow key): focus stays on the picture. */
         tile?: boolean;
+        /** Moved from the chosen photograph's title with Alt and an arrow key: focus stays on the title. */
+        fromTitle?: boolean;
       }
     | null
   >(null);
@@ -301,7 +305,7 @@ export function ListEditor({
     const root = rootRef.current;
     const focusRow = (id: string | null) =>
       (
-        (id && root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(id)}`)) ||
+        (id !== null && root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(id)}`)) ||
         root?.querySelector<HTMLElement>('.insp-add, .insp-pick-open, .shopify-connect-open')
       )?.focus();
     if (a.kind === 'added') {
@@ -340,7 +344,7 @@ export function ListEditor({
       // Landed with the rows that went with it, as the move put them.
       if (at !== a.index || a.with.some((id, k) => items[at + 1 + k]?.id !== id)) return;
       after.current = null;
-      const target = a.tile ? 'head' : moveFocusTarget(a.direction, moveStep(items, grouped, at, a.direction));
+      const target = a.tile ? 'head' : a.fromTitle ? 'open' : moveFocusTarget(a.direction, moveStep(items, grouped, at, a.direction));
       requestAnimationFrame(() => {
         const active = document.activeElement;
         const head = root?.querySelector<HTMLElement>(`#list-head-${CSS.escape(a.id)}`);
@@ -355,7 +359,7 @@ export function ListEditor({
         }
         // Only put focus back where it was taken from: still on the button that moved the item, or on the page body
         // (that button was moved in the DOM or went disabled). Someone who has tabbed elsewhere keeps their place.
-        const from = a.tile ? `list-head-${a.id}` : `list-${a.direction}-${a.id}`;
+        const from = a.tile ? `list-head-${a.id}` : a.fromTitle ? `list-open-${a.id}` : `list-${a.direction}-${a.id}`;
         if (active && active !== document.body && active.id !== from) return;
         const el =
           root?.querySelector<HTMLElement>(`#list-${target}-${CSS.escape(a.id)}`) ??
@@ -364,8 +368,9 @@ export function ListEditor({
         // see moveTo). From the keyboard, the button the focus is back on says where the next press goes.
         if (a.pointer && el) quietFocus(el);
         else el?.focus();
-        // The moved row is marked while it holds focus, so leaving it is what clears the mark (onBlur below).
-        if (el && document.activeElement === el) setMoved({ id: a.id, ids: movedIds });
+        // The moved row is marked while it holds focus, so leaving it is what clears the mark (onBlur below). A photograph
+        // moved from its picture is marked by the sequence's own ring instead: focus stays there, never in the row.
+        if (el && document.activeElement === el && !a.tile) setMoved({ id: a.id, ids: movedIds });
       });
       // Links whose submenu changed with the move: the one moved, or the ones after it it took into or out of a submenu.
       // In a menu that groups links, the moved link is said where it now is among its submenu or the top level (#5926).
@@ -436,7 +441,7 @@ export function ListEditor({
   // clear of it as well (PropEditors.css): its height, however its title and notes wrap, is kept on the row (#5851).
   useEffect(() => {
     // Shown as its photographs, the list's open row is headed by its own title button (its picture heads it in the sequence).
-    const head = openId ? document.getElementById(`${board ? 'list-open' : 'list-head'}-${openId}`)?.parentElement : null;
+    const head = openId !== null ? document.getElementById(`${board ? 'list-open' : 'list-head'}-${openId}`)?.parentElement : null;
     const row = head?.parentElement;
     if (!head || !row || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => row.style.setProperty('--list-head-h', `${Math.ceil(head.offsetHeight)}px`));
@@ -450,7 +455,7 @@ export function ListEditor({
   // While a photograph's settings are open, the sequence is a strip of small pictures held at the top of the Inspector,
   // so the whole gallery and this photograph's place in it stay in view as its settings scroll under it. Its height is
   // kept on the list, so the photograph's own held heading sits under it, and a focused field clears both.
-  const compact = board && !picking && !!openId && items.some((x) => x.id === openId);
+  const compact = board && !picking && inList(openId);
   useEffect(() => {
     const root = rootRef.current;
     if (!compact || !seqSlot || !root || typeof ResizeObserver === 'undefined') return;
@@ -464,7 +469,7 @@ export function ListEditor({
   // The photograph worked on stays in the held sequence's view as it opens and as it moves, a row of its neighbours
   // around it where the sequence scrolls: within the sequence only, so the Inspector stays where the author is.
   useEffect(() => {
-    if (!compact || !seqSlot || !openId) return;
+    if (!compact || !seqSlot || openId === null) return;
     const list = seqSlot.querySelector<HTMLElement>('.seq');
     const tile = list?.querySelector<HTMLElement>(`#list-head-${CSS.escape(openId)}`)?.parentElement;
     if (!list || !tile) return;
@@ -610,9 +615,9 @@ export function ListEditor({
     it: ListItem,
     i: number,
     index: number,
-    how: { pointer?: boolean; dragged?: boolean; tile?: boolean } = {}
+    how: { pointer?: boolean; dragged?: boolean; tile?: boolean; fromTitle?: boolean } = {}
   ) => {
-    const { pointer = false, dragged = false, tile = false } = how;
+    const { pointer = false, dragged = false, tile = false, fromTitle = false } = how;
     // A second move planned on the same rows would be refused once the first lands: it waits for the first to show.
     const pending = after.current;
     if (grouped && pending?.kind === 'moved' && Date.now() - pending.at <= MOVE_PENDING_MS) return;
@@ -630,7 +635,8 @@ export function ListEditor({
       with: plan.with,
       pointer,
       dragged,
-      tile
+      tile,
+      fromTitle
     };
     after.current = moved;
     // The rows are about to slide under a pointer that stays put: the result is shown, not a tooltip for whichever
@@ -653,9 +659,9 @@ export function ListEditor({
       () => undefined
     );
   };
-  const move = (it: ListItem, i: number, direction: MoveDirection, pointer = false) => {
+  const move = (it: ListItem, i: number, direction: MoveDirection, how: { pointer?: boolean; fromTitle?: boolean } = {}) => {
     const to = steps[i]?.[direction] ?? null;
-    if (to !== null) moveTo(it, i, to, { pointer });
+    if (to !== null) moveTo(it, i, to, how);
   };
   // Dragging a row: rows drag by their head, as layers do, and only within their own list. The line shows between
   // rows where it will land; the move buttons stay the way to do it without dragging.
@@ -870,7 +876,9 @@ export function ListEditor({
                     name: st.untitled ? `Untitled ${schema.itemLabel.toLowerCase()}` : nameOf(it, i),
                     fresh: fresh.includes(it.id),
                     missing: gone ? (gone.original ? 'original' : 'copies') : null,
-                    problem: st.says.map((x) => x.text).join(' ') || undefined
+                    problem: st.says.map((x) => x.text).join(' ') || undefined,
+                    // What its row says under its name (its own focus point), said on its picture as well.
+                    note: st.notes?.meta
                   };
                 })}
                 active={chosenId}
@@ -887,10 +895,10 @@ export function ListEditor({
                   setOpen(id);
                   requestAnimationFrame(() => document.getElementById(`list-open-${id}`)?.scrollIntoView?.({ block: 'nearest' }));
                 }}
-                onMove={(id, at) => {
+                onMove={(id, at, pointer) => {
                   const from = items.findIndex((x) => x.id === id);
                   const slot = from < 0 ? null : dropSlot(items, grouped, from, at);
-                  if (slot) moveTo(items[from], from, slot.index, { tile: true });
+                  if (slot) moveTo(items[from], from, slot.index, { tile: true, pointer });
                 }}
                 movable={() => !locked && items.length > 1}
                 devUrl={devUrl}
@@ -941,7 +949,10 @@ export function ListEditor({
                         const later = e.key === 'ArrowDown' || e.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
                         if (!earlier && !later) return;
                         e.preventDefault();
-                        move(it, i, earlier ? 'up' : 'down');
+                        // From its title, focus stays there; from a move button, as that button's own press.
+                        move(it, i, earlier ? 'up' : 'down', {
+                          fromTitle: e.target === e.currentTarget.querySelector('.title')
+                        });
                       }
                     : undefined
                 }
@@ -1116,7 +1127,7 @@ export function ListEditor({
                         aria-label={`Move ${nameOf(it, i)} ${board ? 'earlier' : 'up'}${moveWords(i, 'up', steps[i].up).also}`}
                         id={`list-up-${it.id}`}
                         aria-disabled={steps[i].up === null || undefined}
-                        onClick={(e) => move(it, i, 'up', e.detail > 0)}
+                        onClick={(e) => move(it, i, 'up', { pointer: e.detail > 0 })}
                       >
                         {/* In the sequence, earlier is the picture before it on the row. */}
                         {board ? <ArrowLeft className="seq-arrow" /> : <ArrowUp />}
@@ -1132,7 +1143,7 @@ export function ListEditor({
                         aria-label={`Move ${nameOf(it, i)} ${board ? 'later' : 'down'}${moveWords(i, 'down', steps[i].down).also}`}
                         id={`list-down-${it.id}`}
                         aria-disabled={steps[i].down === null || undefined}
-                        onClick={(e) => move(it, i, 'down', e.detail > 0)}
+                        onClick={(e) => move(it, i, 'down', { pointer: e.detail > 0 })}
                       >
                         {board ? <ArrowRight className="seq-arrow" /> : <ArrowDown />}
                       </button>
@@ -1317,6 +1328,10 @@ export function ListEditor({
                   onClose={closePicker}
                   seqSlot={seqSlot}
                   onTotal={setProjected}
+                  noteOf={(id) => {
+                    const i = items.findIndex((x) => x.id === id);
+                    return i < 0 ? undefined : annotate?.(items[i], i)?.meta;
+                  }}
                 />
               </div>
             )}

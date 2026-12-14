@@ -328,18 +328,35 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
 
   it('says on a row whose picture has a focus point of its own, and only there', async () => {
     await show(placement(gallery));
+    // A Gallery shows its rows as one sequence of pictures (#5935): each closed row is its picture there.
     const own = page.locator('[data-list="images"] #list-head-g2');
     const plain = page.locator('[data-list="images"] #list-head-g1');
-    // Seen while the row is closed, and heard as part of the row.
-    expect(await own.innerText()).toContain('Own focus point');
+    const waiting = page.locator('[data-list="images"] #list-head-g3');
+    // Seen on its picture while the row is closed, and heard as part of its name.
+    expect(await own.locator('.seq-note').isVisible()).toBe(true);
+    expect(await own.getAttribute('aria-label')).toContain('Own focus point');
     expect(await own.getAttribute('aria-expanded')).toBe('false');
     // The point every picture shares is no point of Studio's own, and a row with no picture claims none.
-    expect(await plain.innerText()).not.toContain('Own focus point');
-    expect(await page.locator('[data-list="images"] #list-head-g3').innerText()).not.toContain('Own focus point');
+    for (const tile of [plain, waiting]) {
+      expect(await tile.locator('.seq-note').count()).toBe(0);
+      expect(await tile.getAttribute('aria-label')).not.toContain('Own focus point');
+    }
     const row = await openRow('images', 'g2');
+    // Open, its row says so under its name.
+    expect(await page.locator('[data-list="images"] #list-open-g2').innerText()).toContain('Own focus point');
     expect(await row.locator('[data-field="image"]').innerText()).toContain('has its own focus point');
     const other = await openRow('images', 'g1');
     expect(await other.locator('[data-field="image"]').innerText()).not.toContain('has its own focus point');
+    // While more are being chosen, the photographs already in the Gallery still say so in its sequence.
+    await page.locator('[data-list="images"] .insp-pick-open').click();
+    const kept = page.locator('[data-list="images"] .insp-pick-seq span.seq-tile');
+    await kept.nth(2).waitFor();
+    expect(await kept.nth(1).locator('.seq-note').isVisible()).toBe(true);
+    expect(await kept.nth(1).getAttribute('aria-label')).toContain('Own focus point');
+    for (const k of [0, 2]) {
+      expect(await kept.nth(k).locator('.seq-note').count()).toBe(0);
+      expect(await kept.nth(k).getAttribute('aria-label')).not.toContain('Own focus point');
+    }
   });
 
   it('offers it on a page card showing its page’s picture', async () => {
@@ -383,8 +400,10 @@ describe.skipIf(!browserInstalled)('a list row’s picture leads to its own focu
     ]).state;
     expect((unnamed.pages[owner.id].nodes[gallery.id] as InstanceNode).props.images).toEqual([expect.objectContaining({ id: '' })]);
     await show(placement(gallery), unnamed);
-    const head = page.locator('[data-list="images"] .list-editor-head .title').first();
+    // Its picture in the Gallery's sequence opens it, though it has no ID.
+    const head = page.locator('[data-list="images"] button.seq-tile').first();
     await head.click();
+    expect(await head.getAttribute('aria-expanded')).toBe('true');
     const body = page.locator('[data-list="images"] .list-editor-body').first();
     await body.locator('[data-field="image"]').waitFor();
     expect(await body.getByRole('button', { name: ACTION }).count()).toBe(0);

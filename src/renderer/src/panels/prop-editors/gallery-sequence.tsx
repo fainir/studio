@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { ImageOff, TriangleAlert } from 'lucide-react';
+import { Crosshair, ImageOff, TriangleAlert } from 'lucide-react';
 import type { AssetRecord } from '@shared/types';
 import { useStore } from '../../store';
 import { AssetImage } from '../../components/AssetImage';
@@ -20,6 +20,11 @@ export interface SequenceTile {
   missing?: 'original' | 'copies' | null;
   /** What is wrong with it, said in words in its description. */
   problem?: string;
+  /**
+   * A word on it that is no problem, as its row says under its name: that its picture has a focus point of its own
+   * (#4094). Heard in its name, said in its tooltip, and marked on its picture's lower corner.
+   */
+  note?: string;
   /** Shown in its place only: not a control (the gallery's photographs while more are being chosen). */
   inert?: boolean;
 }
@@ -63,7 +68,8 @@ export function GallerySequence({
   expanded?: (id: string) => boolean;
   describedBy?: (id: string) => string | undefined;
   onActivate: (id: string) => void;
-  onMove?: (id: string, at: number) => void;
+  /** `pointer`: dropped where it was dragged, rather than moved from the keyboard. */
+  onMove?: (id: string, at: number, pointer: boolean) => void;
   movable?: (id: string) => boolean;
   canLand?: (id: string, at: number) => boolean;
   devUrl: string | null;
@@ -100,7 +106,7 @@ export function GallerySequence({
   const keys = (e: KeyboardEvent<HTMLOListElement>) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('button.seq-tile');
     const id = el?.dataset.seq;
-    if (!el || !id) return;
+    if (!el || id === undefined) return;
     const rtl = getComputedStyle(el).direction === 'rtl';
     const back = rtl ? 'ArrowRight' : 'ArrowLeft';
     const on = rtl ? 'ArrowLeft' : 'ArrowRight';
@@ -110,7 +116,7 @@ export function GallerySequence({
       e.preventDefault();
       const earlier = e.key === back || e.key === 'ArrowUp';
       const at = earlier ? i - 1 : i + 2;
-      if (at >= 0 && at <= count && lands(id, at)) onMove!(id, at);
+      if (at >= 0 && at <= count && lands(id, at)) onMove!(id, at, false);
       return;
     }
     if (e.altKey || e.metaKey || e.ctrlKey) return;
@@ -198,7 +204,7 @@ export function GallerySequence({
           ? (e) => {
               e.preventDefault();
               const slot = slotAt(e);
-              if (slot && lands(drag.id, slot.at)) onMove?.(drag.id, slot.at);
+              if (slot && lands(drag.id, slot.at)) onMove?.(drag.id, slot.at, true);
               setDrag(null);
             }
           : undefined
@@ -248,8 +254,14 @@ export function GallerySequence({
                 <TriangleAlert />
               </span>
             )}
+            {t.note && (
+              <span className="seq-note" aria-hidden="true">
+                <Crosshair />
+              </span>
+            )}
           </>
         );
+        const noted = t.note ? `, ${t.note}` : '';
         const drop = drag?.at != null && drag.mark?.i === i ? drag.mark.side : undefined;
         const isActive = t.id === active;
         return (
@@ -262,18 +274,18 @@ export function GallerySequence({
             data-drop={drop}
           >
             {t.inert ? (
-              <span className="seq-tile" aria-label={`${t.name}, ${place}${why ? `. ${why}` : ''}`} role="img">
+              <span className="seq-tile" aria-label={`${t.name}, ${place}${noted}${why ? `. ${why}` : ''}`} role="img">
                 {picture}
                 {marks}
               </span>
             ) : (
-              <Tooltip label={why ? `${t.name}. ${why}` : t.name} side="top">
+              <Tooltip label={[t.name, t.note, why].filter(Boolean).join('. ')} side="top">
                 <button
                   type="button"
                   className="seq-tile"
                   id={tileId?.(t.id)}
                   data-seq={t.id}
-                  aria-label={`${t.name}, ${place}${t.fresh ? ', new' : ''}`}
+                  aria-label={`${t.name}, ${place}${t.fresh ? ', new' : ''}${noted}`}
                   aria-describedby={[describedBy?.(t.id), why ? `${uid}-why-${i}` : ''].filter(Boolean).join(' ') || undefined}
                   aria-expanded={expanded ? expanded(t.id) : undefined}
                   aria-controls={expanded ? controls?.(t.id) : undefined}

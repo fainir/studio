@@ -119,7 +119,8 @@ export function ImagesPicker({
   onAdd,
   onClose,
   seqSlot,
-  onTotal
+  onTotal,
+  noteOf
 }: {
   schema: ListProp;
   items: ListItem[];
@@ -130,6 +131,8 @@ export function ImagesPicker({
   seqSlot?: HTMLElement | null;
   /** How many images the gallery will have once the choice is added; null while nothing is chosen, and on close. */
   onTotal?: (total: number | null) => void;
+  /** What the list says of one of its rows under its name (its picture's own focus point), said on its tile too. */
+  noteOf?: (itemId: string) => string | undefined;
 }) {
   const runtime = useStore((s) => s.runtime);
   const snapshot = useStore((s) => s.snapshot);
@@ -171,6 +174,7 @@ export function ImagesPicker({
       id: `kept-${it.id}`,
       asset: image?.kind === 'image' ? image : null,
       name: listRowTitle(schema, it, i, image?.name),
+      note: noteOf?.(it.id),
       // Its file gone, or some of its copies, as Assets says (damageOf, below, for the chosen ones).
       missing: (() => {
         const m = image && snapshot?.missingAssets.find((x) => x.assetId === image.id);

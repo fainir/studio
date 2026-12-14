@@ -816,6 +816,25 @@
     width: 12px;
     height: 12px;
   }
+  /* A picture with a focus point of its own (#4094) says so on its lower corner, quietly: its name and tooltip say it in
+     words, as its row does under its name. */
+  .seq-note {
+    position: absolute;
+    bottom: 4px;
+    inset-inline-start: 4px;
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    border-radius: var(--r-xs);
+    background: var(--raised);
+    color: var(--text-2);
+    box-shadow: var(--shadow-sm);
+  }
+  .seq-note svg {
+    width: 12px;
+    height: 12px;
+  }
   /* A tile being dragged stays in its place, drawn as a slot, until it lands; where it will land is the accent line
      beside the tile it lands before (or after the last). */
   .seq-item[data-dragging] .seq-tile {
@@ -893,6 +912,16 @@
     height: 15px;
     padding: 0 3px;
     font-size: 10px;
+  }
+  .list-editor-seq[data-compact] .seq-note {
+    bottom: 2px;
+    inset-inline-start: 2px;
+    width: 15px;
+    height: 15px;
+  }
+  .list-editor-seq[data-compact] .seq-note svg {
+    width: 10px;
+    height: 10px;
   }
   /* Held under the sequence, the photograph's head is a band ruled above and below, on the panel's ground between. */
   .list-editor-seq[data-compact] ~ .list-editor-chosen[data-open] .list-editor-stuck::before {
