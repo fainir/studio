@@ -36,6 +36,22 @@ vi.mock('node:fs', async (importOriginal) => {
   return { ...fs, default: { ...fs, readFileSync }, readFileSync };
 });
 
+it('keeps a stale page options import alive across a switch to an interactive preview', async () => {
+  const dir = temp();
+  const plugin = devPlugin(dir);
+  const rel = 'src/routes/about/+page.js';
+  const file = join(dir, rel).replaceAll('\\', '/');
+  expect(plugin.load(file)).toBeNull();
+  put(dir, '.siteorigin/cache/dev/src/routes/about/+page.svelte', VARIANT);
+  expect(await plugin.resolveId('/' + rel)).toBe(file);
+  expect(plugin.load(file)).toContain('export const csr = true;');
+  expect(plugin.load(file + '?raw')).toBeNull();
+  expect(await plugin.resolveId('/src/routes/../routes/about/+page.js')).toBeNull();
+  put(dir, rel, 'export const prerender = true;');
+  expect(await plugin.resolveId('/' + rel)).toBeNull();
+  expect(plugin.load(file)).toBeNull();
+});
+
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const REL = 'src/lib/siteorigin/generated/hero.svelte';
 const CLEAN = '<h1>Hero</h1>\n';

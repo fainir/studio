@@ -5171,6 +5171,19 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(Object.keys(after.pages)).toEqual(Object.keys(s.pages));
   });
 
+  it('distinguishes a random Home ID beginning with wp from an imported page ID', async () => {
+    const blank = createStarterState('blank', 'Plumbing', false);
+    const file = wxr([front() + meta('_yoast_wpseo_meta-robots-noindex', '2')]);
+    const withId = (id: string) => JSON.parse(JSON.stringify(blank).replaceAll(blank.site.homePageId, id)) as ProjectState;
+    const home = 'pg_wp123abc';
+    const s = applyOperations(withId(home), [{ type: 'page.update', pageId: home, noindex: true }]).state;
+    const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
+    expect(applyOperations(s, planOperations(plan, new Map())).state.pages[home].seo.noindex).toBeUndefined();
+    expect(plan.frontPage?.into).toBe(true);
+    const imported = withId('pg_wp0123456789abcdef01234567');
+    expect(planPostImport(imported, await read(file, imported), '2026-11-24', { frontPage: 'home' }).frontPage).toBeUndefined();
+  });
+
   it('resets on Home what the old front page’s search settings reset, and is not offered over an import’s sections (#2155)', async () => {
     const blank = createStarterState('blank', 'Plumbing', false);
     const home = blank.site.homePageId;

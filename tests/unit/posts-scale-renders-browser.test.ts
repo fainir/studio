@@ -60,6 +60,15 @@ const HOOK = `
       if ((f.tag === 0 || f.tag === 11 || f.tag === 15) && (f.flags & 1) === 1) {
         const t = f.type;
         const name = (t && (t.displayName || t.name || (t.render && (t.render.displayName || t.render.name)))) || '?';
+        // Count the row tooltips separately from those in the editor toolbar.
+        if (name === 'Tooltip') {
+          for (let parent = f.return; parent; parent = parent.return) {
+            if (parent.memoizedProps?.['data-post']) {
+              window.renders.RowTooltip = (window.renders.RowTooltip || 0) + 1;
+              break;
+            }
+          }
+        }
         window.renders[name] = (window.renders[name] || 0) + 1;
       }
       if (f.alternate && f.child === f.alternate.child) continue;
@@ -228,7 +237,7 @@ describe.skipIf(!browserInstalled)('the Posts list and the writer at scale', { t
     await expect.poll(() => page.locator('[role="option"][data-post] mark').count()).toBe(POSTS);
     const counted = await renders();
     expect(counted.Marked).toBeGreaterThanOrEqual(POSTS);
-    expect(counted.Tooltip ?? 0).toBeLessThan(POSTS);
+    expect(counted.RowTooltip ?? 0).toBe(0);
     expect(counted.RowMore ?? 0).toBe(0);
     expect(counted.RowGlyph ?? 0).toBe(0);
     // Narrowed to one post, its options button is for that post.

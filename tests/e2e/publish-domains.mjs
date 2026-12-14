@@ -123,8 +123,8 @@ try {
   const initialDeploys = (await fake()).deploys;
   assert.equal(initialDeploys, 1);
   await eventually(async () => assert.equal(await section.getAttribute('data-supported'), 'true'), 30000);
-  const domainsFold = section.locator('details');
-  if ((await domainsFold.getAttribute('open')) === null) await domainsFold.locator('summary').click();
+  await dialog.getByTestId('publish-next-domain').getByRole('button', { name: 'Add a domain' }).click();
+  await section.getByRole('textbox', { name: 'Your domain' }).waitFor();
   // The headless window is not focused, so the page's clipboard would refuse; record what the section copies instead.
   await win.evaluate(() => {
     window.__copied = [];

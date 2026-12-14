@@ -72,7 +72,7 @@ const BRIDGE = `
       ...(window.extraFamilies ?? [])
     ] })
   };
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? new Proxy(project, { get: (t, k) => (k in t ? t[k] : any('project.' + String(k))) }) : any(String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'app' ? { savedFonts: async () => [] } : key === 'project' ? new Proxy(project, { get: (t, k) => (k in t ? t[k] : any('project.' + String(k))) }) : any(String(key))) });
 `;
 
 async function bundle(): Promise<string> {
@@ -392,6 +392,8 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     expect(await page.evaluate<string | null>('document.activeElement?.getAttribute("placeholder") ?? null')).toBe('Type your own words');
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('Cancel');
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe('Save for offline use');
     await page.keyboard.press('Tab');
     expect(await focused()).toBe('Add and use for Display font');
     // Enter in the search box adds the family chosen.

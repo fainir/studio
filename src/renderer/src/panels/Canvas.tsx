@@ -6658,6 +6658,8 @@ export function Canvas() {
               marginTop: FRAME_LABEL,
               // A relative offset, not a transform, so the wrap makes no stacking context of its own: the preview's
               // width grips in it stand over the panel seams beside the canvas (Canvas.css, .frame-handle).
+              // Keep the offset effective even before the stylesheet loads. Otherwise each measure adds the same fraction again.
+              position: 'relative',
               left: nudge.x ? -nudge.x : undefined,
               top: nudge.y ? -nudge.y : undefined
             }}

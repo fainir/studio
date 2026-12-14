@@ -456,7 +456,7 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
   it('starts afresh for another collection listed meanwhile, and for an entry opened from elsewhere', async () => {
     await mount();
     await find().fill('Member 2');
-    await page.getByRole('radio', { name: /^Published/ }).click();
+    await page.getByRole('radio', { name: /^Ready/ }).click();
     // Another collection listed, then this one again: unfound and unfiltered.
     await so('set', { contentCollection: 'partners' });
     await expect.poll(() => page.locator('h2').first().innerText()).toBe('Partners');
@@ -464,14 +464,14 @@ describe.skipIf(!browserInstalled)("a large collection's list in Content's main 
     await expect.poll(() => page.locator('h2').first().innerText()).toBe('Team');
     expect(await find().inputValue()).toBe('');
     expect(await page.getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true');
-    // A draft opened from elsewhere (the sidebar, a new entry made) while Published is chosen: closed, the list shows it.
-    await page.getByRole('radio', { name: /^Published/ }).click();
+    // A draft opened from elsewhere (the sidebar, a new entry made) while Ready is chosen: closed, the list shows it.
+    await page.getByRole('radio', { name: /^Ready/ }).click();
     await so('open', id(100));
     await expect.poll(() => page.locator('.entry-list').count()).toBe(0);
     await so('close');
     await expect.poll(() => page.getByRole('radio', { name: /^All/ }).getAttribute('aria-checked')).toBe('true');
     // So does one opened while another view covers the list, kept as it was: shown again after, the list starts afresh.
-    await page.getByRole('radio', { name: /^Published/ }).click();
+    await page.getByRole('radio', { name: /^Ready/ }).click();
     await setHidden(true);
     await so('open', id(100));
     await so('close');

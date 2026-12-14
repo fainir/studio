@@ -126,7 +126,6 @@ const dblclickCanvas = async (el, word) => {
   const p = await canvasPoint(el, word);
   await win.mouse.dblclick(p.x, p.y);
 };
-const rightClickWord = (el, word) => clickCanvas(el, { word, button: 'right' });
 /**
  * Scroll `el` into view. The page takes a saved correction in its own time (later on a slower machine) and replaces
  * what it shows meanwhile, which can take the element away mid-scroll: the scroll is then made again on what it shows.
@@ -160,15 +159,21 @@ await headingField.evaluate((field) => {
   field.setSelectionRange(0, 0);
   field.scrollLeft = 0;
 });
-const fieldMenu = await eventually(
-  async () => {
-    const menu = await nextWritingMenu(() => headingField.click({ position: { x: 24, y: 10 }, button: 'right' }));
-    assert.equal(menu.word, 'recieve', 'the spellcheck result has reached the inspector field');
-    return menu;
-  },
-  6000,
-  250
-);
+// The hidden window checks typed words asynchronously. Wait for the native menu to name
+// the word before choosing a suggestion in either the editor or the preview.
+const typedMenu = (rightClick) =>
+  eventually(
+    async () => {
+      const menu = await nextWritingMenu(rightClick);
+      assert.equal(menu.word, 'recieve', 'the spellcheck result has reached the typed word');
+      return menu;
+    },
+    6000,
+    250
+  );
+// A right-click moves the caret and can cancel the pending check of that word.
+await settle();
+const fieldMenu = await typedMenu(() => headingField.click({ position: { x: 24, y: 10 }, button: 'right' }));
 assertWritingMenu(fieldMenu, 'inspector field');
 assert.equal(fieldMenu.inPreview, false, 'the right-click came from the editor, not the preview');
 assert.equal(await openMenus(), 0, 'the editor opens no menu of its own');
@@ -230,10 +235,10 @@ step('the first right-click in copy as its edit begins goes to the word under th
 // starts over from a new edit, so every attempt right-clicks the word the edit began with selected.
 const preview = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
 const cdp = await win.context().newCDPSession(preview);
-const mark = async () => {
+const mark = async (selector = 'h1', start = 0) => {
   const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
-  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: 'h1' });
-  await cdp.send('DOM.setTextMarker', { nodeId, start: 0, end: 'recieve'.length, type: 'spelling' });
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+  await cdp.send('DOM.setTextMarker', { nodeId, start, end: start + 'recieve'.length, type: 'spelling' });
 };
 let freshMenu;
 for (let attempt = 1; attempt <= 3; attempt++) {
@@ -266,7 +271,15 @@ if (MARKED_SUGGESTS) {
     assert.equal(await h1.innerText(), `${freshMenu.suggestions[0]} confirmation`, 'the suggestion replaces the word')
   );
 }
-await cdp.detach();
+// Hidden previews sometimes skip their idle check altogether. On macOS the system still
+// supplies the suggestions for a DevTools marker. Keep the native marker on Windows.
+const previewMenu = async (element, selector, start) => {
+  const target = await canvasPoint(element, 'recieve');
+  return typedMenu(async () => {
+    if (MARKED_SUGGESTS) await mark(selector, start);
+    await win.mouse.click(target.x, target.y, { button: 'right' });
+  });
+};
 assert.ok(await h1.getAttribute('contenteditable'), 'the heading is still being edited');
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await h1.innerText(), 'recieve confirmation', 'Escape cancels the edit'));
@@ -281,7 +294,7 @@ await win.keyboard.press(`${MOD}+a`);
 await win.keyboard.type('Gret recieve confirmation', { delay: 20 });
 await settle();
 const chipBefore = await chip();
-const inlineMenu = await nextWritingMenu(() => rightClickWord(h1, 'recieve'));
+const inlineMenu = await previewMenu(h1, 'h1', 'Gret '.length);
 assertWritingMenu(inlineMenu, 'inline heading');
 assert.equal(inlineMenu.inPreview, true, 'the right-click came from the preview');
 await settle();
@@ -326,10 +339,11 @@ await win.keyboard.type('recieve', { delay: 20 });
 await win.keyboard.press(`${MOD}+b`);
 await win.keyboard.type(' every enquiry', { delay: 20 });
 await settle();
-const richMenu = await nextWritingMenu(() => rightClickWord(rich, 'recieve'));
+const richMenu = await previewMenu(rich, '.so-rich[contenteditable=true]', 'We '.length);
 assertWritingMenu(richMenu, 'rich text');
 const richFix = richMenu.suggestions[0];
 await choose(richFix);
+await cdp.detach();
 // Typing a space next to a bold toggle can leave a non-breaking space: compare the words.
 const words = (t) => t.replace(/\s+/g, ' ');
 await eventually(async () =>

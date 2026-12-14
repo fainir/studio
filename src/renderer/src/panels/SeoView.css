@@ -406,6 +406,9 @@
      first (their arrow and icon stay, with their names and tooltips), then what it is, and only then its address (the
      list shows it) and Close's words, which stay its name. */
   @container seo-view (max-width: 860px) {
+    .seo-bar {
+      gap: 6px;
+    }
     .seo-kind {
       display: none;
     }
@@ -425,8 +428,9 @@
       white-space: nowrap;
     }
   }
-  @container seo-view (max-width: 640px) {
-    .seo-address {
+  @container seo-view (max-width: 720px) {
+    .seo-bar > svg,
+    .seo-bar-sep {
       display: none;
     }
     .seo-leave-words {
@@ -436,6 +440,11 @@
       overflow: hidden;
       clip-path: inset(50%);
       white-space: nowrap;
+    }
+  }
+  @container seo-view (max-width: 640px) {
+    .seo-address {
+      display: none;
     }
   }
   .seo-back {

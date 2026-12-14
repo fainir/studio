@@ -496,7 +496,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
   const mark = () => page.locator('.toolbar-mark');
   const projectMenu = () => page.locator('button.toolbar-project');
   const pageMenu = () => page.locator('button.toolbar-page');
-  const pages = state.site.pageOrder.map((id) => state.pages[id].title);
+  const pages = [...state.site.pageOrder.map((id) => state.pages[id].title), 'Posts'];
 
   it('reads App › Project › Page, each its own menu with its own items, and no Settings gear (#2888)', async () => {
     expect(await mark().getAttribute('aria-label')).toBe('App');

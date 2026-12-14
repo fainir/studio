@@ -1247,7 +1247,8 @@ export function planPostImport(
   const front =
     homePage &&
     !homePage.importedFrom &&
-    !homePage.id.startsWith('pg_wp') &&
+    // A random page ID can start with wp too. Only an imported ID has the full source hash.
+    !/^pg_wp[0-9a-f]{24}$/.test(homePage.id) &&
     ![...pageIds.values()].includes(homePage.id) &&
     !Object.keys(homePage.nodes).some((id) => IMPORTED_NODE.test(id))
       ? sourcePages.find(

@@ -20,7 +20,7 @@ import {
 } from 'node:fs';
 import { extname, join, posix, relative, sep } from 'node:path';
 import { stampOf, statTrusted } from '@shared/file-stamp';
-import { EDIT_HOLD_JS, HIDE_FRAME_SCROLLBAR_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
+import { EDIT_HOLD_JS, HIDE_FRAME_SCROLLBAR_JS, HYDRATED_PAGE_JS, VITE_OVERLAY_WATCH_JS } from '@shared/preview-frame';
 import {
   ISOLATED_DIR,
   PREVIEW_COMPONENT_STYLES,
@@ -540,6 +540,14 @@ export interface PreviewMarks {
 export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
   const devRoot = join(dir, '.siteorigin', 'cache', 'dev');
   const clean = cleanFiles(dir, count);
+  // Switching a page from plain HTML to interactive removes its generated +page.js. Until SvelteKit
+  // refreshes its route table, both the server and the browser can still import that module. In the
+  // editor both kinds of page hydrate, so a stale import can keep the same preview options.
+  const retiredOptions = (rel: string) =>
+    rel.startsWith('src/routes/') &&
+    rel.endsWith('/+page.js') &&
+    nothingAt(join(dir, rel)) &&
+    existsSync(join(devRoot, rel.slice(0, -3) + '.svelte'));
   const isolatedRoot = join(devRoot, ISOLATED_DIR);
   const VIRTUAL = 'virtual:siteorigin-bridge';
   // Vite names modules by real path, so a project opened through a link is matched by both names.
@@ -679,6 +687,13 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
       });
     },
     async resolveId(this: unknown, id: string, importer?: string, options?: object) {
+      // Give a missing module its file id too. Otherwise Vite can cache the unresolved URL and
+      // miss later file changes when the page goes back to plain HTML.
+      if (id.startsWith('/src/routes/') && wholeModuleId(id)) {
+        const file = viteId(names.at(-1)!) + id;
+        const rel = projectSrcPath(names, file);
+        if (rel && retiredOptions(rel)) return file;
+      }
       if (id === VIRTUAL) return '\0' + VIRTUAL + '.js';
       if (id.startsWith(PREVIEW_ENTRY)) {
         const key = id.slice(PREVIEW_ENTRY.length).replace(/\.js$/, '');
@@ -768,7 +783,7 @@ export function devPlugin(dir: string, count?: DevCount, marks?: PreviewMarks) {
       const rel = projectSrcPath(names, id);
       if (!rel) return null;
       const variant = join(devRoot, ...rel.split('/'));
-      if (!existsSync(variant)) return null;
+      if (!existsSync(variant)) return retiredOptions(rel) ? HYDRATED_PAGE_JS : null;
       // Only a file really inside the cache (no link out of it) is ever served in place of the project's.
       if (!realFileInside(devRoot, variant) || !realFileInside(dir, variant)) return null;
       // A generated file edited outside the app is shown as edited, not as the editor's instrumented copy.

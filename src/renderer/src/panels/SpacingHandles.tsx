@@ -2095,7 +2095,7 @@ export function SpacingHandles({
             : g.axis === 'x'
               ? { along: 'y' as const, from: Math.min(...ys.map((r) => r.top)), to: Math.max(...ys.map((r) => r.top + r.height)) }
               : { along: 'x' as const, from: Math.min(...ys.map((r) => r.left)), to: Math.max(...ys.map((r) => r.left + r.width)) };
-        const at = reachableClearOf(g.at, hitHalves(g), view, slide, [...addCovers, ...taken]);
+        const at = reachableClearOf(g.at, hitHalves(g), view, slide, [...addCovers, ...taken], g.kind);
         // An edge with no clear place in sight is left out rather than drawn over another handle's target.
         // Within half a pixel, as the placement allows.
         const covers = (r: Rect) =>

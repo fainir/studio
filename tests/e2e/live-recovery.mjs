@@ -588,6 +588,10 @@ try {
   assert.equal(edited.ok, true, `the collaborator’s edit lands: ${edited.error?.message ?? ''}`);
   await eventually(async () => assert.equal(savedHeading(), recovered, 'on the host’s disk'), 15000);
 
+  // The host's save triggers a new guest preview. Wait for the new page and its client
+  // before ending the session, which cuts off the guest's module requests.
+  await guestFrame.locator('html[data-so-editing] h1', { hasText: recovered }).first().waitFor({ timeout: 30000 });
+
   step('a removed guest’s socket closes and its preview origin refuses it straight away');
   dialog = await openShare();
   await dialog.getByRole('button', { name: 'More for Robin' }).click();

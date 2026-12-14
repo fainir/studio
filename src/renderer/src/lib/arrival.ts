@@ -23,6 +23,12 @@ export function markArrival(ref: ElementRef, now = performance.now()): void {
   arriving = { ref, until: now + ARRIVAL_WAIT_MS };
 }
 
+// A route change can reload the preview before it mounts the new element. The replacement
+// page still owes the same selection its scroll until the cue starts or the request expires.
+export function pendingArrival(selection: ElementRef | null, now = performance.now()): boolean {
+  return !!arriving && arriving.ref === selection && now <= arriving.until;
+}
+
 /** Preview shows the page as visitors see it: an insertion still waiting arrives without the cue, also back in Edit. */
 export function endArrival(): void {
   arriving = null;

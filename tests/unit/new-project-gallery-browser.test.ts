@@ -548,9 +548,10 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     expect(await page.locator('.design-card').first().getAttribute('data-design')).toBe('harbor\ncafe');
     // An installed theme's design says it is installed; one the catalogue offers carries no badge (#5152).
     expect(await card('Café').locator('.badge').count()).toBe(0);
-    // Read first, before the theme line, with a pause after it, so a theme name cut short never hides it (#5146).
-    expect(await card(kitNames[0]).locator('.badge').textContent()).toBe('Installed, ');
-    expect(await card(kitNames[0]).locator('.design-theme > :first-child').getAttribute('class')).toContain('design-installed');
+    // The status follows the name with a spoken pause and stays outside the part that can be truncated.
+    const theme = card(kitNames[0]).locator('.design-theme');
+    expect(await theme.locator('.design-theme-name + .sr-only + .design-installed').textContent()).toBe('Installed');
+    expect(await theme.textContent()).toMatch(/, Installed\.$/);
     // The blank site is an action of its own beside the search; the showcase is not offered outside development.
     expect(await page.getByRole('button', { name: 'Start from a blank site' }).count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Component showcase' }).count()).toBe(0);
@@ -617,8 +618,9 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
       };
     })()`);
     expect(layout.sideways).toBe(false);
-    expect(layout.columns).toBeGreaterThanOrEqual(4);
-    expect(layout.narrowest).toBeGreaterThanOrEqual(200);
+    // Three 228px pictures and two 24px gaps fit this dialog. A fourth would squeeze the pictures.
+    expect(layout.columns).toBe(3);
+    expect(layout.narrowest).toBeGreaterThanOrEqual(228);
     expect(layout.rows).toBeGreaterThan(1);
   });
 

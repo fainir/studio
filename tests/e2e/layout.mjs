@@ -120,7 +120,8 @@ const assertToolbarFits = (l, where) => {
 const drag = async (splitter, dx) => {
   const b = await splitter.boundingBox();
   const x = b.x + b.width / 2;
-  const y = b.y + b.height / 2;
+  // The frame width handle shares the middle of the seam.
+  const y = b.y + b.height / 4;
   await win.mouse.move(x, y);
   await win.mouse.down();
   for (let i = 1; i <= 10; i++) await win.mouse.move(x + (dx * i) / 10, y);
@@ -467,7 +468,7 @@ const endRowDrag = () =>
   const pages = win.locator('.rail [aria-label="Pages"]');
   if ((await pages.getAttribute('aria-pressed')) !== 'true') await pages.click();
   const b = await LEFT.boundingBox();
-  await win.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await win.mouse.move(b.x + b.width / 2, b.y + b.height / 4);
   await win.mouse.down();
   assert.equal(await startRowDrag(), false, 'a drag of whatever is under the seam is refused while the seam is pressed');
   assert.equal(await rowsDragging(), 0, 'and the row under it never marks itself as dragged');
@@ -643,7 +644,7 @@ step('a drag ends when the layout changes under it, instead of jumping');
   // move must not drag it from the stale 200.
   const b = await LEFT.boundingBox();
   const x = b.x + b.width / 2;
-  const y = b.y + b.height / 2;
+  const y = b.y + b.height / 4;
   await win.mouse.move(x, y);
   await win.mouse.down();
   await win.mouse.move(x - 5, y);

@@ -210,8 +210,12 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
       await page.evaluate(
         `window.__store.setState((s) => ({ modal: { kind: 'cmdk' }, remote: { ...s.remote, phase: 'idle' }, postRead: null, snapshot: { ...s.snapshot, workspaceKey: 'w-import', readOnly: undefined }, ...${patch} }))`
       );
-      await search.fill('import');
+      await search.fill('Import…');
       await option.waitFor();
+      // Other import tools can rank ahead of the unavailable command.
+      for (let i = 0; i < (await page.getByRole('option').count()) && (await option.getAttribute('aria-selected')) !== 'true'; i++)
+        await page.keyboard.press('ArrowDown');
+      expect(await option.getAttribute('aria-selected')).toBe('true');
     };
     // Read-only, in another computer's live session, or while another import is read: listed unavailable, with the reason.
     await open(`{ snapshot: { ...window.__store.getState().snapshot, readOnly: { reason: 'Another window has this project open.' } } }`);
@@ -230,7 +234,7 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
     expect(await option.getAttribute('aria-disabled')).toBeNull();
     await page.keyboard.press('Enter');
     await expect.poll(() => page.evaluate('window.__store.getState().modal?.kind')).toBe('import');
-    expect(await page.evaluate('window.__store.getState().modal.target')).toEqual({ collectionId: null });
+    expect(await page.evaluate('window.__store.getState().modal.target')).toEqual({ collectionId: null, pages: true });
     expect(errors).toEqual([]);
   });
 

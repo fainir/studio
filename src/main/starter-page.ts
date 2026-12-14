@@ -23,7 +23,7 @@ import { dirname, extname, join, posix, relative, isAbsolute, sep } from 'node:p
 import type { AddressInfo } from 'node:net';
 import { pageFile } from '@generator/index';
 import type { ProjectState } from '@shared/types';
-import { HIDE_FRAME_SCROLLBAR_JS } from '@shared/preview-frame';
+import { HIDE_FRAME_SCROLLBAR_JS, HYDRATED_PAGE_JS } from '@shared/preview-frame';
 import { svelteCompiler } from './lazy-packages';
 // The bridge with every module it imports, as one script, as the preview's server serves it (scripts/browser-bundle.ts).
 import bridgeSource from '../runtime/bridge.client.js?bundle';
@@ -73,8 +73,10 @@ export function starterHomeFile(state: ProjectState, files: ReadonlyMap<string, 
   if (!home || home.route !== '/') return null;
   const file = pageFile(home);
   if (file !== 'src/routes/+page.svelte' || !files.has(file) || !files.has(LAYOUT) || !files.has('src/app.html')) return null;
+  // The editor's generated route option enables hydration and loads no data.
+  const pageJs = files.get('src/routes/+page.js');
+  if (pageJs !== undefined && pageJs !== HYDRATED_PAGE_JS) return null;
   const loads = [
-    'src/routes/+page.js',
     'src/routes/+page.ts',
     'src/routes/+page.server.js',
     'src/routes/+page.server.ts',

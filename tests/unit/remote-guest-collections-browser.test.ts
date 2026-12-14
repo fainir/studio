@@ -30,7 +30,7 @@ const ENTRY = [
   'const role = window.__role;',
   // Admitted as `role` to the host's project, shown under its remote opening; or the project on this computer.
   "const remote = role ? { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] } : { phase: 'idle', ended: null };",
-  "const readOnly = role === 'viewer' ? { reason: 'You are viewing this live session.' } : role === 'copy-editor' ? { reason: 'You edit words and pictures.', copyOnly: { paused: false } } : null;",
+  "const readOnly = window.__own ? null : role === 'viewer' ? { reason: 'You are viewing this live session.' } : role === 'copy-editor' ? { reason: 'You edit words and pictures.', copyOnly: { paused: false } } : null;",
   "const snapshot = { state: window.__project, revision: 1, dir: '/acme', workspaceKey: role && !window.__own ? 'remote:join-1' : 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], readOnly };",
   "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, pageId: window.__project.site.homePageId, modal: null }));",
   'window.__mode = () => useStore.getState().mode;',
