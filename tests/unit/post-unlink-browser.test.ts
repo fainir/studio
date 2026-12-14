@@ -225,4 +225,87 @@ describe.skipIf(!browserInstalled)('Remove link in the post writer’s toolbar (
     await t('between');
     await off().toBe('true');
   });
+
+  describe('typing over a selected link (#6317)', () => {
+    const body = () => page.locator('#writer .post-body p').first().textContent();
+    const first = () => select('the harbour desk', 0, 16);
+
+    it('keeps every typed word on the link, corrections included, until the caret is moved', async () => {
+      await first();
+      await page.keyboard.type('Kiln asz');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.type('sistant');
+      expect(await links()).toEqual(['Kiln\u00a0assistant', 'the archive', 'Harbour office']);
+      await page.keyboard.press('ArrowRight');
+      // The arrow steps over the space after the label.
+      await page.keyboard.type('today ');
+      expect(await links()).toEqual(['Kiln\u00a0assistant', 'the archive', 'Harbour office']);
+      expect((await body())!.replace(/\u00a0/g, ' ')).toBe('Ask at Kiln assistant today or read the archive.');
+      await expect.poll(saved).toContain('{"text":"Kiln assistant","link":{"type":"url","target":"' + HARBOUR + '"');
+    });
+
+    it('keeps them on the link after Update link gives the words back selected', async () => {
+      await select('the harbour desk', 7);
+      await page.keyboard.press('ControlOrMeta+k');
+      await page.getByRole('button', { name: 'Update link' }).click();
+      await expect.poll(() => page.evaluate(() => String(getSelection()))).toBe('the harbour desk');
+      await page.keyboard.type('Kiln');
+      expect(await links()).toEqual(['Kiln', 'the archive', 'Harbour office']);
+    });
+
+    it('keeps words that arrive whole, typed or pasted, and words typed over the end of the label', async () => {
+      await first();
+      await page.keyboard.insertText('Kiln');
+      expect(await links()).toEqual(['Kiln', 'the archive', 'Harbour office']);
+      await select('Kiln', 0, 4);
+      await page.evaluate(() => {
+        const data = new DataTransfer();
+        data.setData('text/plain', 'Tide hut');
+        document
+          .querySelector('#writer .post-body')!
+          .dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      });
+      await page.keyboard.type('s');
+      expect((await links())[0].replace(/\u00a0/g, ' ')).toBe('Tide huts');
+      await select('the archive', 4, 11);
+      await page.keyboard.type('records');
+      expect((await links())[1]).toBe('the records');
+    });
+
+    it('keeps a composed word on the link, over the label and on after typed words', async () => {
+      const compose = async (words: string) => {
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Input.imeSetComposition', { text: words, selectionStart: words.length, selectionEnd: words.length });
+        await cdp.send('Input.insertText', { text: words });
+      };
+      await first();
+      await compose('é');
+      await page.keyboard.type('cole ');
+      await compose('été');
+      expect((await links())[0].replace(/\u00a0/g, ' ')).toBe('école été');
+      expect(await links()).toHaveLength(3);
+    });
+
+    it('lets ArrowRight leave a label that ends its line', async () => {
+      await select('Harbour office', 0, 14);
+      await page.keyboard.type('Quay');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.type(' hours');
+      expect((await links())[2]).toBe('Quay');
+      const item = await page.locator('#writer .post-body li').nth(1).textContent();
+      expect(item!.replace(/\u00a0/g, ' ')).toBe('Quay hours');
+    });
+
+    it('leaves words typed after a click, or past a label only partly chosen, as the browser puts them', async () => {
+      await first();
+      await page.keyboard.type('Kiln');
+      await page.locator('#writer .post-body a').first().click();
+      await page.keyboard.press('End');
+      await page.keyboard.type('!');
+      expect((await links())[0]).toBe('Kiln');
+      await select('the archive', 0, 3);
+      await page.keyboard.type('one');
+      expect((await links())[1]).toBe('one archive');
+    });
+  });
 });
