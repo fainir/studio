@@ -459,6 +459,7 @@ describe('New project gallery', () => {
     // Only an installed theme makes the showcase.
     expect(showcaseTheme(two, 'harbor')?.id).toBe('foundation');
     expect(showcaseTheme(designThemes([available]), 'harbor')).toBeNull();
+    expect(showcaseTheme(refused, 'foundation')).toBeNull();
   });
 
   it('finds a design chosen before New project opened in the release that was shown, or says it is gone (#5141)', () => {

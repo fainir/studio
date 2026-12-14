@@ -363,7 +363,18 @@
   /* The starting points that are no design, at the row's end: ways out of the gallery, not filters. They keep their
      distance from the tools (the row's slack is shared with the search field), and the outlined button's edge ends on
      the cards' edge. */
+  /* A blank site or showcase button names another theme where the chosen one can't make it (#6175): a long name
+     wraps inside the button rather than pushing it out of the pane. */
+  .np-other-starts > .btn {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .np-other-starts {
+    max-width: 100%;
     display: flex;
     flex: 1 0 auto;
     flex-wrap: wrap;

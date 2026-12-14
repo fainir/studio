@@ -303,7 +303,8 @@ export function useDesignGallery({ first, last, refused, design, opened }: Desig
   // is made from the theme the designs are narrowed to while it can be; where it can't, its button names the other.
   const blankFrom = blankTheme(themes, last, offered?.canDownload, theme);
   const showcaseFrom = dev ? showcaseTheme(themes, theme) : null;
-  const insteadOfChosen = (from: DesignTheme | null) => (theme && from && from.id !== theme ? from.name : undefined);
+  // Compared with the choice as made, so it is named too while a check holds that theme out of the gallery.
+  const insteadOfChosen = (from: DesignTheme | null) => (chosenTheme && from && from.id !== chosenTheme ? from.name : undefined);
 
   const [installing, setInstalling] = useState(false);
   const live = useRef(true);

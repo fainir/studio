@@ -58,8 +58,14 @@
   .np-theme-shell-copy > b {
     font-weight: 600;
   }
+  /* Its name can carry a theme's (#6175), which wraps and leaves the explanation at least half the card. */
   .np-theme-shell > .btn {
     flex: none;
+    max-width: 50%;
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .np-path-row {
     display: flex;

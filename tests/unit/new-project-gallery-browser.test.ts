@@ -1725,6 +1725,26 @@ describe.skipIf(!browserInstalled)('New project’s gallery and naming step (#49
     await page.getByRole('heading', { name: 'Component showcase' }).waitFor();
   });
 
+  it('names the theme a blank site is made from while the one chosen can’t be downloaded, however long its name (#6175)', async () => {
+    const long = 'W'.repeat(80);
+    const saved = view([HARBOR], { state: 'stale', reason: OFFLINE, canCheck: true } as Partial<ThemeCatalogueView>);
+    const props = { website: { path: '/Users/test/old-site', folder: 'old-site', siteName: 'Old Site' } };
+    await open({ installed: [{ ...foundation, name: long }], catalogue: saved, check: saved, props, title: 'New project from a website' });
+    await choose(themeFacet(), 'Harbor');
+    const blank = page.getByRole('button', { name: `Start from a blank site with ${long}` });
+    await blank.waitFor();
+    await page.getByRole('button', { name: `Use theme styles from ${long}` }).waitFor();
+    // Both wrap the name inside their place, neither cut off nor past it.
+    for (const at of ['.np-other-starts > .btn[data-gallery-blank]', '.np-theme-shell > .btn']) {
+      expect(
+        await page.evaluate<boolean>(`(() => {
+          const b = document.querySelector(${JSON.stringify(at)});
+          return b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right + 1;
+        })()`)
+      ).toBe(true);
+    }
+  });
+
   describe('with a catalogue of 150 site kits (#5143)', () => {
     const large = largeCatalogue();
     const asked = async () => (await calls('app.catalogueImage')).map((c) => c[1] as string);
