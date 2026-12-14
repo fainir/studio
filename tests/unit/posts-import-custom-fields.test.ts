@@ -13,7 +13,9 @@ import { applyOperations } from '@pipeline/apply';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
-import { readWordPress } from '../../src/main/posts-import/wxr';
+import { readWordPress, readWxr } from '../../src/main/posts-import/wxr';
+import { readDumpSite, readWordPressDump } from '../../src/main/posts-import/wordpress-dump';
+import { dumpOfSite } from './wordpress-dump-fixture';
 import { planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { comparePost, fieldWords } from '../../src/main/posts-import/compare';
@@ -1046,5 +1048,86 @@ describe('the custom fields a post already here differs in (#6226)', () => {
     expect(linkSaid({ type: 'entry', target: 'e_none', query: '?ref=2' })).toBe('e_none ?ref=2');
     const index = linkSaid({ type: 'collection', target: 'posts' });
     expect(linkSaid({ type: 'collection', target: 'posts', authorId: 'a_1' })).not.toBe(index);
+  });
+});
+
+describe('custom fields of a WordPress database dump or backup (#6126)', () => {
+  // A catalogue's posts as the issue's site keeps them: a code with leading zeroes, a number, a date, a true / false
+  // that is false, multiline notes and a web address, beside keys that are WordPress's, a plugin's or a credential's.
+  const CATALOGUE = [
+    entry(
+      1,
+      'post',
+      'Tide tile',
+      'tide-tile',
+      acf('tile_code', 'field_code', '00137') +
+        acf('weight', 'field_weight', '0') +
+        acf('made_on', 'field_made', '20240115') +
+        acf('glazed', 'field_glazed', '0') +
+        acf('notes', 'field_notes', 'Fired twice.\nKeep dry.') +
+        acf('maker_url', 'field_url', 'https://maker.example/tide') +
+        meta('colour', 'Sea') +
+        meta('colour', 'Sand') +
+        meta('_edit_lock', 'PRIVATE-edit-lock') +
+        meta('stripe_api_key', 'PRIVATE-credential') +
+        meta('wpseo_focuskw', 'PRIVATE-plugin') +
+        meta('_cache', 'PRIVATE-underscore')
+    ),
+    entry(2, 'post', 'Plain tile', 'plain-tile', acf('tile_code', 'field_code', '00002') + acf('glazed', 'field_glazed', '1')),
+    // A page's fields are never read, so a dump keeps none of them.
+    entry(3, 'page', 'About', 'about', meta('page_note', 'PRIVATE-page-field')),
+    acfField(901, 'field_code', 'Tile code', 'tile_code', 'text'),
+    acfField(902, 'field_weight', 'Weight', 'weight', 'number'),
+    acfField(903, 'field_made', 'Made on', 'made_on', 'date_picker'),
+    acfField(904, 'field_glazed', 'Glazed', 'glazed', 'true_false'),
+    acfField(905, 'field_notes', 'Notes', 'notes', 'textarea'),
+    acfField(906, 'field_url', 'Maker', 'maker_url', 'url')
+  ];
+
+  it('offers the same fields with the same values as an export of the same site, and keeps nothing else of the meta', async () => {
+    const file = wxr(CATALOGUE);
+    const exported = await readWordPress(file, {}, undefined, undefined, false, ['post']);
+    const site = readWxr(readFileSync(file, 'utf8'), 'export.xml');
+    const dumpFile = join(mkdtempSync(join(scratch, 'dump-')), 'site.sql');
+    writeFileSync(dumpFile, dumpOfSite(site));
+    const dumped = await readWordPressDump(dumpFile, {}, undefined, undefined, false, ['post']);
+    if (!('posts' in dumped)) throw new Error('expected one site');
+
+    const fields = (posts: typeof exported.posts) => posts.map((p) => [p.title, p.customFields]);
+    expect(fields(dumped.posts)).toEqual(fields(exported.posts));
+    expect(dumped.posts[0].customFields).toEqual({
+      tile_code: { value: '00137', acf: 'text', label: 'Tile code' },
+      weight: { value: '0', acf: 'number', label: 'Weight' },
+      made_on: { value: '20240115', acf: 'date_picker', label: 'Made on' },
+      glazed: { value: '0', acf: 'true_false', label: 'Glazed' },
+      notes: { value: 'Fired twice.\nKeep dry.', acf: 'textarea', label: 'Notes' },
+      maker_url: { value: 'https://maker.example/tide', acf: 'url', label: 'Maker' },
+      colour: { value: 'Sea', more: [{ value: 'Sand' }] }
+    });
+    // The review offers them as it does an export's, and says the ACF settings stay behind while the values come.
+    const state = createStarterState('business', 'Studio', false);
+    const offered = (read: typeof exported) => planPostImport(state, read, '2026-12-14').customFields?.offers;
+    expect(offered(dumped)).toEqual(offered(exported));
+    expect(offered(dumped)?.map((o) => [o.key, o.type])).toEqual([
+      ['tile_code', 'string'],
+      ['weight', 'number'],
+      ['made_on', 'date'],
+      ['glazed', 'boolean'],
+      ['notes', 'string'],
+      ['maker_url', 'link'],
+      ['colour', 'string']
+    ]);
+    expect(dumped.skipped.some((s) => s.includes('the values posts hold in them come with the posts'))).toBe(true);
+
+    // Of the meta table, only the fields and ACF's references beside them are held: no plugin's, WordPress's or
+    // credential's key, and no page's field.
+    const held = await readDumpSite(() =>
+      (async function* () {
+        yield Buffer.from(dumpOfSite(site));
+      })()
+    );
+    const json = JSON.stringify(held, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v));
+    expect(json.match(/PRIVATE-[a-z-]+/g)).toBeNull();
+    expect(Object.fromEntries(held.items.find((i) => i.id === '1')!.meta)).toMatchObject({ tile_code: '00137', _tile_code: 'field_code' });
   });
 });

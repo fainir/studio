@@ -6,8 +6,9 @@
  *
  * A database holds far more than an import uses: people's passwords and email addresses, orders, comments, every
  * plugin's settings. Only an allowlist is kept, as rows stream past: the columns sql-dump.ts decodes, the meta keys and
- * options below, and of each user only the name the site shows and the slug their archive's address spells. The dump is read twice: once for which items are kept,
- * so the second read lets go of the meta and terms of every other (an order's, a revision's) as soon as it reads them.
+ * options below, a post's own custom fields as an export's are read (#6126, wordpress-fields.ts), and of each user only
+ * the name the site shows and the slug their archive's address spells. The dump is read twice: once for which items are
+ * kept, so the second read lets go of the meta and terms of every other (an order's, a revision's) as soon as it reads them.
  * Nothing a row holds ever reaches an error message.
  */
 import { promises as fs } from 'node:fs';
@@ -33,7 +34,8 @@ import { segmentsWithin } from './media';
 import { MAX_NETWORK_SITES, type DumpNetwork, type KnownPosts, type NetworkRead, type ReportProgress, type SourcePost } from './source';
 import { blogId, blogPrefix, offeredSite } from './network';
 import { archiveStamp } from './files';
-import { PARENT_META_KEYS, postMeta, type PostMeta } from './wordpress-meta';
+import { PARENT_META_KEYS, postMeta, repeatedMeta, type MetaRows, type PostMeta } from './wordpress-meta';
+import { dumpFieldMeta } from './wordpress-fields';
 import { AIOSEO_TABLE, AIOSEO_TABLE_PREFIX, SEO_META_KEYS } from './wordpress-seo';
 import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 import {
@@ -46,7 +48,7 @@ import {
   type WordPressSite,
   type WordPressTerm
 } from './wordpress-site';
-import { wordpressSource } from './wordpress-source';
+import { isCustomPostType, wordpressSource } from './wordpress-source';
 import { LANGUAGE_SLUG, polylangActive, siteLanguages, type Languages } from './wordpress-languages';
 import { ownTaxonomyKeys, registeredTaxonomies, rewriteTaxonomies, siteTaxonomies } from './wordpress-taxonomies';
 import { MENU_ITEM_META } from './wordpress-menus';
@@ -340,9 +342,15 @@ class Kept {
         const key = text(values, 'meta_key');
         const id = idOf(values, 'post_id');
         // A key the import gives All in One SEO's table (AIOSEO_TABLE) is never read from a meta row.
-        if (!WORDPRESS_META_KEYS.has(key) || key.startsWith(AIOSEO_TABLE_PREFIX) || !this.items.has(id)) return;
+        if (key.startsWith(AIOSEO_TABLE_PREFIX) || !this.items.has(id)) return;
         const value = text(values, 'meta_value');
-        push(this.meta, id, [idOf(values, 'meta_id'), key, key === '_elementor_page_settings' ? elementorSettingsKept(value) : value]);
+        if (WORDPRESS_META_KEYS.has(key))
+          push(this.meta, id, [idOf(values, 'meta_id'), key, key === '_elementor_page_settings' ? elementorSettingsKept(value) : value]);
+        else {
+          // A post's own custom field (#6126), or ACF's reference beside one: kept only for a post of a type it can be read of.
+          const field = dumpFieldMeta(key, value);
+          if (field !== undefined) push(this.meta, id, [idOf(values, 'meta_id'), key, field]);
+        }
         return;
       }
       case 'terms':
@@ -806,8 +814,10 @@ function assemble(
   // Each item's meta: an attachment's only for an attachment, a menu item's only for a menu item, and none for an item
   // that isn't kept (an order's, a revision's).
   const metas = new Map<string, PostMeta>();
+  const metaRows = new Map<string, MetaRows>();
   for (const [id, p] of posts) {
     const type = trimmed(p, 'post_type');
+    const fieldsRead = type === 'post' || isCustomPostType(type);
     // In the order WordPress reads them, so a key kept twice reads as the first.
     const rows = (kept.meta.get(id) ?? [])
       .filter(([, key]) =>
@@ -817,12 +827,16 @@ function assemble(
             ? type === 'nav_menu_item'
             : ELEMENTOR_KIT_META.has(key)
               ? type === 'elementor_library'
-              : true
+              : // A custom field only for a post or a custom type's item, whose custom fields are read (#6126).
+                WORDPRESS_META_KEYS.has(key) || fieldsRead
       )
       .sort((a, b) => byId(a[0], b[0]));
     // All in One SEO's table first, so no meta row of the same name speaks over it.
     const pairs = [...(kept.aioseo.get(id)?.meta ?? []), ...rows.map(([, key, value]) => [key, value] as const)];
     metas.set(id, pairs.length ? postMeta(pairs) : NO_META);
+    // Every value of a key kept more than once (#6204), as an export lists each of its rows.
+    const repeated = fieldsRead ? repeatedMeta(pairs) : undefined;
+    if (repeated) metaRows.set(id, repeated);
   }
   kept.meta.clear();
   kept.aioseo.clear();
@@ -995,6 +1009,7 @@ function assemble(
       terms: filed.length ? filed.map(({ taxonomy, slug, name }) => ({ taxonomy, slug, name })) : NO_TERMS,
       ...(type === 'post' && sticky.has(id) ? { sticky: true as const } : {}),
       meta,
+      ...(metaRows.has(id) ? { metaRows: metaRows.get(id)! } : {}),
       ...(fileUrl ? { attachmentUrl: fileUrl } : {}),
       ...(mimeType ? { mimeType } : {})
     });

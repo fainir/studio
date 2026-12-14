@@ -145,6 +145,25 @@ const ACF_REF = /^field_[A-Za-z0-9]+$/;
 /** A key that could be a field's own: neither WordPress's, a plugin's, nor a credential's. */
 const fieldKey = (key: string) => META_KEY.test(key) && !PLUGIN_KEYS.test(key) && !secretKey(key);
 
+/** The longest serialized list a database dump keeps of a field (#6126): as much as customFieldsOf reads of one. */
+const MAX_LIST_CHARS = 100_000;
+
+/**
+ * What a database dump keeps of meta row `key` = `value` for customFieldsOf (#6126), which a dump otherwise lets go of
+ * (WORDPRESS_META_KEYS): a key that could be a field's own, and ACF's reference beside one. Undefined for every other row
+ * (WordPress's, a plugin's, a credential's), so nothing else of the meta table is held. A value longer than any read
+ * stands in as one that reads the same, so a site's caches are never held whole: a serialized list as an empty one (a
+ * flexible content field's layouts still count its rows), anything else as a value that is no field's.
+ */
+export function dumpFieldMeta(key: string, value: string): string | undefined {
+  if (fieldKey(key)) {
+    if (value.length <= MAX_FIELD_CHARS) return value;
+    const list = /^\s*a:\d+:/.test(value);
+    return list && value.length <= MAX_LIST_CHARS ? value : list ? 'a:0:{}' : '{}';
+  }
+  return key.startsWith('_') && fieldKey(key.slice(1)) && ACF_REF.test(value.trim()) ? value : undefined;
+}
+
 /**
  * What a review keeps (#3699) of meta `meta`, for customFieldsOf to read again as it read it the first time: each
  * custom field it read, as the post has it (every value of one it keeps more than once, `rows`: #6204), with ACF's

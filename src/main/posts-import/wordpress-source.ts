@@ -1946,7 +1946,7 @@ export async function wordpressSource(
         ? [`“${type}” item`, `“${type}” items`]
         : ['item with no type', 'items with no type'];
     const said = `${n} ${n === 1 ? one : many}${namesOf(titles)}`;
-    // Said only when a post read has values in the export's ACF fields: a database dump keeps none (#6125).
+    // Said only when a post read has values in the source's ACF fields (#6125), which a database dump keeps as an export does (#6126).
     if (ACF_DEFINITIONS.has(type) && acfValues) {
       const what =
         type === 'acf-field'
