@@ -21,6 +21,7 @@ import {
   replayOfflineHeld,
   restoreOfflineHeld,
   retireCopyOffers,
+  toastMark,
   SAID_ELSEWHERE,
   setState,
   toast,
@@ -1065,6 +1066,7 @@ export function remoteApi(joinId: string): RemoteApi {
         // An answer that comes once the guest has been made a viewer (#4324), or the session has ended, is not acted on.
         const period = entry.period;
         const gone = () => mine() !== entry || entry.period !== period;
+        const sentAt = toastMark();
         try {
           const result = await api.remote.apply(joinId, {
             operations: batch.operations,
@@ -1075,7 +1077,7 @@ export function remoteApi(joinId: string): RemoteApi {
           if (gone()) return endedFirst(entry, sending);
           // The host has it: nothing is left to keep, and an offer to copy the words of the same edit refused before is
           // retired now, before the project that has it arrives, so an ending meanwhile never keeps them (#5819).
-          if (result.ok) retireCopyOffers(opening, batch.operations);
+          if (result.ok) retireCopyOffers(opening, batch.operations, sentAt);
           if (sending && result.ok) entry.sending.delete(sending);
           else if (sending) sending.refused = true;
           // As a local edit's answer comes with the project that has it, so the caller can select what it made. A

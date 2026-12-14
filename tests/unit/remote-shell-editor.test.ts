@@ -1532,6 +1532,23 @@ describe('text the guest typed when the session ends without them (#1462)', () =
       expect(offers()).toEqual([]);
     });
 
+    it('keeps the words of a refusal that came after the same edit was saved', async () => {
+      await shown();
+      offs.push(...session.followRemote());
+      // Chosen (not typed), the host makes it; its project has not reached the guest yet.
+      remoteApplyAnswer = { ok: true, revision: 8, results: [{}] };
+      const chosen = store.commitOps([rename(heading)], 'Rename Home');
+      await flush();
+      // Meanwhile the host took the element over and changed it, and the same words typed again are refused.
+      refuse();
+      await type(rename(heading), 'Rename Home', heading);
+      expect(offers()).toHaveLength(1);
+      // The earlier save finishing says nothing about the later attempt: the host may hold something else there now.
+      emit('remote:changed', { joinId: 'join-1', snapshot: live(8) });
+      expect(await chosen).toMatchObject({ ok: true });
+      expect(offers()).toHaveLength(1);
+    });
+
     it('keeps nothing of it when the session ends after the host saved it, before its project arrived', async () => {
       await shown();
       offs.push(...session.followRemote());

@@ -609,15 +609,16 @@ export const refusedEditText = (label: string, message: string) => `â€œ${label}â
 /**
  * Retire every notice offering to copy the words of an edit refused in `opening`, once that same edit has been made
  * there (#5819): the project holds them, so the notice is no longer their only copy and would say an edit that was
- * made was not. Any other edit, of other words or of another field, keeps its notice.
+ * made was not. Any other edit, of other words or of another field, keeps its notice, and so does one refused after
+ * the edit made was sent (`sentAt`, the toastMark then): the project may hold something else there by now.
  */
-export function retireCopyOffers(opening: string, operations: EditOperation[]): void {
+export function retireCopyOffers(opening: string, operations: EditOperation[], sentAt: number): void {
   const toasts = getState().toasts;
-  if (!toasts.some((t) => t.action?.copies?.edit !== undefined)) return;
+  if (!toasts.some((t) => t.id <= sentAt && t.action?.copies?.edit !== undefined)) return;
   const made = editSignature(operations);
   const left = toasts.filter((t) => {
     const c = t.action?.copies;
-    return !(c && c.opening === opening && c.edit === made);
+    return !(t.id <= sentAt && c && c.opening === opening && c.edit === made);
   });
   if (left.length !== toasts.length) setState({ toasts: left });
 }
@@ -3370,6 +3371,8 @@ export function clearWarningsToast(key: string): void {
 }
 
 let toastId = 0;
+/** The newest notice so far: one with a larger id came after (see retireCopyOffers). */
+export const toastMark = () => toastId;
 export function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action'], stays = false): void {
   toastWithId(text, kind, action, stays);
 }
@@ -3629,6 +3632,8 @@ export async function commitOps(
   // Followed until it lands, so saving and leaving the project wait for it and hear if it failed.
   let landed!: (o: ApplyOutcome) => void;
   trackApply(new Promise<ApplyOutcome>((r) => (landed = r)));
+  // Notices said before this edit was asked for (see retireCopyOffers).
+  const asked = toastMark();
   const sink = refusalSink;
   const s = getState();
   // Where the choice was made: a refusal to choose again is said there (toastHere).
@@ -3792,7 +3797,7 @@ export async function commitOps(
     }
     landed({ ok: true });
     // An edit refused before, made now: nothing of it is left to copy (#5819).
-    retireCopyOffers(workspaceKey, operations);
+    retireCopyOffers(workspaceKey, operations, asked);
     typed?.saved?.(r.revision);
     return { ...r, workspaceKey };
   } catch (e) {
@@ -4527,7 +4532,7 @@ export async function replayOfflineHeld(opening: string, go: () => boolean = () 
     if (snap?.workspaceKey !== opening) return;
     if (heldInProject(snap.state, h)) {
       setState({ heldEdits: removeHeld(id) });
-      retireCopyOffers(opening, h.operations);
+      retireCopyOffers(opening, h.operations, toastMark());
       continue;
     }
     const check = checkHeld(snap.state, h.operations, h.base);
