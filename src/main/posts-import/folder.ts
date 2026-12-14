@@ -487,7 +487,7 @@ const DATE_KEYS = ['date', 'pubdate', 'publishdate', 'published_at', 'published'
 /** Hugo's `publishDate` and its other names, in the order Hugo takes them: when a post is published, apart from its date. */
 /** The settings a post's last revision is read from (Astro `updatedDate`, Hugo `lastmod`, Jekyll `last_modified_at`). */
 const UPDATED_KEYS = ['updateddate', 'lastmod', 'last_modified_at', 'updated', 'modified'] as const;
-const PUBLISH_KEYS = ['publishdate', 'pubdate', 'published'] as const;
+const PUBLISH_KEYS = ['publishdate', 'pubdate', 'published', 'published_at'] as const;
 /** Hugo's `expiryDate` and its alias `unpublishDate`, in the order Hugo takes them: the day a post is withdrawn. */
 /** A whole ISO date, with or without its time: `2024-04-01`, `2024-04-01T10:00:00Z`, `2024-04-01 10:00`. */
 const ISO_STAMP = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}(?::?\d{2})?)?)?$/i;
@@ -900,7 +900,9 @@ function scheduleOf(
     if (!publishDay) return `its ${k} “${String(v).trim().slice(0, 40)}” is not a date, such as 2024-03-01`;
     break;
   }
-  return [date, publishDay].some((d) => d && d > today) ? 'it was scheduled, not yet published' : undefined;
+  // The publication day is what holds a post, so it is named ahead of a date the post was written on.
+  const ahead = [publishDay, date].find((d) => d && d > today);
+  return ahead ? `it was scheduled for ${ahead}, not yet published` : undefined;
 }
 
 /**
