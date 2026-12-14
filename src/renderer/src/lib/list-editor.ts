@@ -3,7 +3,7 @@ import { effectiveItem } from '@shared/page-teasers';
 import { placedItemIndex } from '@engine/install';
 import { treeFor } from '@shared/model';
 import { shownUnder } from '@engine/tree';
-import type { ListItem, OwnerRef, ProjectState } from '@shared/types';
+import type { ListItem, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 
 // What a repeatable list says about its limits and about an item that was just moved. Plain functions, so the
@@ -323,6 +323,23 @@ function quoted(text: string): string {
   return `“${t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1).trimEnd()}…` : t}”`;
 }
 
+/** A row's title as the panel shows it. */
+function rowTitle(state: ProjectState, schema: Extract<PropSchema, { type: 'list' }>, item: ListItem, i: number): string {
+  const eff = effectiveItem(state, schema, item);
+  return listRowTitle(schema, eff, i, listItemImage(schema, eff, state.assets.assets)?.name);
+}
+
+/** One row's title as `state` holds it, or undefined when the list or the row is not there. */
+export function listRowName(state: ProjectState, owner: OwnerRef, nodeId: string, prop: string, itemId: string): string | undefined {
+  const node = treeFor(state, owner)?.nodes[nodeId];
+  if (node?.kind !== 'instance') return undefined;
+  const schema = state.components[node.definitionId]?.properties[prop];
+  if (schema?.type !== 'list') return undefined;
+  const items = (Array.isArray(node.props[prop]) ? node.props[prop] : schema.default) as ListItem[];
+  const at = placedItemIndex(items, owner, nodeId, itemId);
+  return at < 0 ? undefined : rowTitle(state, schema, items[at], at);
+}
+
 /**
  * The History and Undo wording for one list edit, read from the project as it is before the edit lands (so a removed
  * row can still be named): what was done, to which row (by its title, else its place, "card 2"), in which list, and
@@ -344,10 +361,7 @@ export function listEditLabel(
   const schema = def?.properties[prop];
   if (schema?.type !== 'list') return fallback;
   const items = (Array.isArray(node.props[prop]) ? node.props[prop] : schema.default) as ListItem[];
-  const nameAt = (i: number) => {
-    const eff = effectiveItem(state, schema, items[i]);
-    return quoted(listRowTitle(schema, eff, i, listItemImage(schema, eff, state.assets.assets)?.name));
-  };
+  const nameAt = (i: number) => quoted(rowTitle(state, schema, items[i], i));
   const noun = schema.itemLabel.toLowerCase();
   const at = op.kind === 'insert' ? -1 : placedItemIndex(items, owner, nodeId, op.itemId);
   if (op.kind !== 'insert' && at < 0) return fallback;

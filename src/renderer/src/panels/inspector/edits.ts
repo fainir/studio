@@ -1,8 +1,8 @@
 import type { OwnerRef, ListItem } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { TableEdit } from '@engine/table';
-import { listEditLabel, moveOperations } from '../../lib/list-editor';
-import { getState, toast, applyOps, commitOps, undoAction, applyWith } from '../../store';
+import { listEditLabel, listRowName, moveOperations } from '../../lib/list-editor';
+import { getState, toast, applyOps, commitOps, undoAction, applyWith, withTypedSaves } from '../../store';
 import type { ListOp } from '../PropEditors';
 import { treeFor } from '@shared/model';
 import { pickImagesField, planChoice, pickOperations } from '../../lib/gallery-picks';
@@ -125,13 +125,19 @@ export function applyListOp(
   if (op.kind === 'repair') return applyOps([listOps(owner, nodeId, prop, op)], op.label, undefined, op.revision);
   // History and Undo name the row and what was done to it; `label` is the fallback when the project can't say.
   const snap = getState().snapshot;
-  const named = snap ? listEditLabel(snap.state, owner, nodeId, prop, op, label, everywhere) : label;
+  // A row moved or removed by the click that left its title's field is named as that save leaves it (#6018).
+  const state = snap && (op.kind === 'move' || op.kind === 'remove') ? withTypedSaves(snap) : snap?.state;
+  const named = state ? listEditLabel(state, owner, nodeId, prop, op, label, everywhere) : label;
   // A removed row is said in a notice with Undo beside it, as removing a style, font or asset is.
-  if (op.kind === 'remove')
+  if (op.kind === 'remove') {
+    const name = state && listRowName(state, owner, nodeId, prop, op.itemId);
+    // The panel's words for the row (with its page's address, when two share a name) unless its title has changed.
+    const title = op.title && name && name !== listRowName(snap!.state, owner, nodeId, prop, op.itemId) ? name : op.title;
     return commitOps([listOps(owner, nodeId, prop, op)], named).then((r) => {
-      if (r?.ok && op.title) toast(`Removed ${op.title}.`, 'info', undoAction(r));
+      if (r?.ok && title) toast(`Removed ${title}.`, 'info', undoAction(r));
       return r ? (r.results ?? []) : null;
     });
+  }
   // Planned on the rows of one revision (a menu link with its submenu): refused once the project has moved on, so a
   // change that lands first (a link added under it) is never left behind or split off.
   if (op.kind === 'move') return applyOps(moveOps(owner, nodeId, prop, op), named, undefined, op.revision);

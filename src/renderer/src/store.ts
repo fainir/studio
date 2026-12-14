@@ -3675,6 +3675,28 @@ const newestCommit = new Map<string, number>();
 const uncertainFields = new Set<string>();
 const fieldOf = (workspace: string | undefined, operations: EditOperation[]) => `${workspace ?? ''}\n${fieldKey(operations)}`;
 
+/** Typed edits on their way that this window may not show yet, with the revision each made once it was answered. */
+const unshownTyped = new Set<{ opening: string; operations: EditOperation[]; revision?: number }>();
+
+/**
+ * `snap`'s project with the typed saves it does not show yet. A field saves as it loses focus, so the click that left it
+ * can move or remove a list row this window still holds under its old title: that History step is worded from this
+ * (#6018). For wording only, never written.
+ */
+export function withTypedSaves(snap: ProjectSnapshot): ProjectState {
+  let state = snap.state;
+  for (const edit of unshownTyped) {
+    if (edit.opening !== snap.workspaceKey || !applyEdits) continue;
+    if (edit.revision !== undefined && edit.revision <= snap.revision) continue;
+    try {
+      state = applyEdits(state, edit.operations).state;
+    } catch {
+      // One that no longer applies here says nothing: the project's words stand.
+    }
+  }
+  return state;
+}
+
 /** Edits a change needs first, saved in the same batch: a section's new ID before the link that jumps to it. */
 export interface PendingEdit {
   operations: EditOperation[];
@@ -3772,6 +3794,14 @@ export async function commitOps(
   // A typed edit is written only while each field it writes holds what it held when typing began.
   const guard = typed && !opts.replanStale ? typedGuard(typed.base, operations) : null;
   const workspaceKey = s.snapshot?.workspaceKey ?? '';
+  // Read by withTypedSaves until the window shows it. Those it shows by now, and a closed project's, are dropped.
+  const unshown = typed ? { opening: workspaceKey, operations, revision: undefined as number | undefined } : null;
+  if (unshown) {
+    const shown = s.snapshot?.revision ?? 0;
+    for (const e of unshownTyped)
+      if (e.opening !== workspaceKey || (e.revision !== undefined && e.revision <= shown)) unshownTyped.delete(e);
+    unshownTyped.add(unshown);
+  }
   setState({ pendingSave: s.pendingSave + 1 });
   try {
     let r: ApplyResult;
@@ -3879,6 +3909,7 @@ export async function commitOps(
       landed(lost ? (kept ?? { ok: false, message }) : { ok: true });
       return null;
     }
+    if (unshown) unshown.revision = r.revision;
     landed({ ok: true });
     // An edit refused before, made now: nothing of it is left to copy (#5819).
     retireCopyOffers(workspaceKey, operations, asked);
@@ -3895,6 +3926,8 @@ export async function commitOps(
     landed(kept.ok ? kept : { ok: false, message });
     return null;
   } finally {
+    // Refused, held or dropped: the project never took it.
+    if (unshown && unshown.revision === undefined) unshownTyped.delete(unshown);
     setState({ pendingSave: Math.max(0, getState().pendingSave - 1) });
   }
 }
