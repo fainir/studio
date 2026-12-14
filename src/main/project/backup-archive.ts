@@ -444,18 +444,20 @@ export async function pruneBackups(
   // The newest still as they were written stay. None is read: a cloud drive may hold the older ones online only, and
   // reading them would download them all again.
   let good = 0;
-  // The newest backup that has every file the site uses stays too, past the number kept, while each newer one lacks
+  // The newest backup that has every file the site uses stays too, past the number kept, while each one kept lacks
   // some (#6349): a backup made after files went missing never displaces the last one that has them.
   let complete = false;
+  let short = false;
   for (const f of [...present].reverse()) {
     const file = join(folder, f.name);
     if (good < keeping() || signal?.aborted) {
       good++;
-      complete ||= !f.lacking;
+      if (f.lacking) short = true;
+      else complete = true;
       kept.push(f);
       continue;
     }
-    if (!complete && !f.lacking) {
+    if (short && !complete && !f.lacking) {
       complete = true;
       kept.push(f);
       continue;
