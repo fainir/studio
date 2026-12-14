@@ -1735,22 +1735,29 @@ export async function recoverInterruptedRun(
   // or damaged for good (something other than a file in its place, as loadConflicts takes it), it is none.
   const befores = new Map<string, string | undefined>();
   const unread: string[] = [];
-  for (const [path, d] of [...Object.entries(run.paths ?? {}), ...Object.entries(runFiles)]) {
-    const h: unknown = d && typeof d === 'object' ? d.before : null;
-    if (typeof h !== 'string' || befores.has(h)) continue;
-    const text = await session.getBlob(h).catch((e: NodeJS.ErrnoException) => {
+  const read = (path: string, h: string) =>
+    session.getBlob(h).catch((e: NodeJS.ErrnoException) => {
       if (typeof e?.code !== 'string' || isMissing(e) || e.code === 'EISDIR') return undefined;
       if (strict) throw unreadableRun(`the version of ${path} from before it`, e);
       unread.push(path);
       return undefined;
     });
-    befores.set(h, text);
-  }
-  if (unread.length) {
+  // Only those it may restore: of a file it rolls back that is not back as it was already.
+  const need = async (path: string, d: { before?: unknown } | null | undefined, now: () => Promise<string | null>) => {
+    const h = d && typeof d === 'object' ? d.before : null;
+    if (typeof h === 'string' && !befores.has(h) && (await now().catch(() => undefined)) !== h) befores.set(h, await read(path, h));
+  };
+  for (const [path, d] of Object.entries(run.paths ?? {}))
+    if (isCanonicalPath(path)) await need(path, d, () => session.diskPresent(path).then((t) => (t === null ? null : sha(t))));
+  for (const [path, d] of Object.entries(runFiles))
+    if (isRunFile(path)) await need(path, d, () => readRunFile(session.dir, path).then(runFileHash));
+  const leftUnfinished = () => {
     session.recoveryNotes.push(runLeftUnfinished(`the version of ${unread.join(', ')} from before it`));
-    return 'unfinished';
-  }
-  const beforeOf = (h: string | null) => (h === null ? null : befores.get(h));
+    return 'unfinished' as const;
+  };
+  if (unread.length) return leftUnfinished();
+  // One not read yet (its file changed since it was looked at) is read now.
+  const beforeOf = async (path: string, h: string | null) => (h === null ? null : befores.has(h) ? befores.get(h) : read(path, h));
   const conflicts: string[] = [];
   let restored = 0;
   for (const [path, d] of Object.entries(run.paths ?? {})) {
@@ -1772,7 +1779,7 @@ export async function recoverInterruptedRun(
         session.releaseConflict(path);
       continue;
     }
-    const before = beforeOf(d.before);
+    const before = await beforeOf(path, d.before);
     // A code component's definition and source are only ever published together (and a delete removes the source
     // first), so a definition missing beside its source was deleted outside the app. A source recovery is itself
     // holding for the user is not evidence of that: the save that held it may have removed the definition.
@@ -1818,7 +1825,7 @@ export async function recoverInterruptedRun(
     }
     const h = runFileHash(disk);
     if (h === d.before) continue;
-    const before = beforeOf(d.before);
+    const before = await beforeOf(path, d.before);
     const runWrote = h === d.after || (Array.isArray(d.written) && d.written.includes(h));
     // An endpoint the run deleted is never brought back beside another made for its route since (#3062): one the run
     // made itself goes as it is rolled back.
@@ -1850,6 +1857,7 @@ export async function recoverInterruptedRun(
   }
   // A file restored by an earlier, interrupted attempt may not have reached the disk for good yet.
   await session.syncFoldersOf([...Object.keys(run.paths ?? {}).filter(isCanonicalPath), ...Object.keys(runFiles).filter(isRunFile)]);
+  if (unread.length) return leftUnfinished();
   await removeDurable(session.local('sessions', 'active-run.json'));
 }
 

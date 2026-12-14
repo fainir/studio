@@ -593,6 +593,36 @@ describe('an interrupted AI change whose checkpoint cannot be read as the projec
     expect(told.flat()).toContain(quote);
   });
 
+  it('never waits on a version it does not need: one of a file already back as it was', async () => {
+    const { dir, s } = await make();
+    const quote = 'src/routes/api/quote/+server.js';
+    mkdirSync(join(dir, 'src/routes/api/quote'), { recursive: true });
+    writeFileSync(join(dir, quote), 'v1');
+    await s.beginRun('run_back');
+    expect(await s.writeRunFiles('run_back', [{ path: quote, expected: 'v1', next: 'v2' }])).toEqual({ ok: true });
+    expect(await s.writeRunFiles('run_back', [{ path: quote, expected: 'v2', next: 'v1' }])).toEqual({ ok: true });
+    expect(
+      (
+        await s.apply(
+          { operations: [{ type: 'site.update', name: 'Draft name' }] },
+          { label: 'AI', source: 'ai', runId: 'run_back', history: false }
+        )
+      ).ok
+    ).toBe(true);
+    const before = read(dir, MARKER).files[quote].before as string;
+    await s.releaseLock();
+    const readable = denyAccess(join(dir, '.siteorigin/history/blobs', `${before}.json`), 'read');
+    try {
+      const again = await reopen(dir);
+      expect(again.saveUnfinished).toBe(false);
+      expect(again.state.site.name).toBe('Persist');
+    } finally {
+      readable();
+    }
+    expect(existsSync(join(dir, MARKER))).toBe(false);
+    expect(readFileSync(join(dir, quote), 'utf8')).toBe('v1');
+  });
+
   it('takes a folder in the place of its record as damaged, and opens as before', async () => {
     const { dir, s } = await make();
     await s.close();
