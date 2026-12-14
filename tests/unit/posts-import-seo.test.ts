@@ -884,7 +884,8 @@ describe('the SEO plugin a database backup names as the site’s active one (#61
     expect(sharedWith(yoast, yoast.posts[1].socialImages)).toEqual(['https://old.example/wp-content/uploads/old-campaign.jpg']);
     const rankMath = await fromDump(active('seo-by-rank-math/rank-math.php'));
     expect(rankMath.posts.map((p) => [p.seo, p.notes])).toEqual([
-      [{ noindex: false }, []],
+      // Rank Math's list follows the links unless it says nofollow (#6158).
+      [{ noindex: false, nofollow: false }, []],
       [undefined, []]
     ]);
     expect(rankMath.pages!.map((p) => [p.seo, p.socialImages])).toEqual([[undefined, undefined]]);
@@ -895,7 +896,8 @@ describe('the SEO plugin a database backup names as the site’s active one (#61
       const source = await fromDump(plugins);
       expect(source.posts[0].seo).toEqual({
         description: 'Join a small group on Saturday.',
-        canonical: 'https://arts.example.test/winter/tide-kiln/'
+        canonical: 'https://arts.example.test/winter/tide-kiln/',
+        nofollow: false
       });
       expect(source.posts[0].notes).toEqual([
         disagree('search description'),
