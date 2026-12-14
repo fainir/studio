@@ -12,49 +12,340 @@
   .np-gallery:focus {
     outline: none;
   }
-  /* Two lines of tools over the designs. The first: the search, and the kinds of site taking the rest of the line (as a
-     select once their toggles don't fit, KindsRow), on a line of their own in a container too narrow for both. */
-  .np-gallery-head,
-  .np-gallery-filters {
+  /* The finder over the designs (GalleryFinder.tsx): one line that finds, the search taking the most room and the kind
+     of site and the theme beside it, then what scopes and orders them: On this computer, and at the line's end how many
+     designs are in sight and their order. A container too narrow for one line moves that second group down whole, to a
+     line of its own with the same two ends, never a control on its own. Each group breaks within itself only in tools
+     too narrow for the finding group even on a line of its own (below), so nothing ever runs past the pane. */
+  .np-finder {
     display: flex;
-    align-items: center;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+  }
+  .np-finder-find {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
     gap: 8px;
+    min-width: 0;
   }
-  .np-gallery-head > .np-search {
-    flex: 1 1 240px;
-    max-width: 420px;
+  /* Never narrower than its example words: a cut-off example teaches nothing. A line too narrow for that moves the
+     scope and order group down instead. */
+  .np-finder-find > .np-search {
+    flex: 1 1 14.5rem;
+    min-width: min(14.5rem, 100%);
+    max-width: 440px;
     margin: 0;
+    /* Its words and clear button never size it: typing leaves the controls beside it where they were. */
+    contain: inline-size;
   }
-  /* Beside the kinds, the search keeps a readable width rather than growing into the room their toggles need. */
-  .np-gallery-head:has(> .np-types-row) > .np-search {
-    flex: 0 1 280px;
-  }
-  .np-gallery-head > .np-types-row {
-    flex: 1 1 280px;
-  }
-  /* The second: the theme and the order at the width of what they say (a select is otherwise as wide as its row), then
-     how many designs are in sight at the line's end, and the starting points that are no design after it. */
-  .np-gallery-filters > .select {
+  .np-finder-facets {
+    display: flex;
     flex: none;
-    width: auto;
-    max-width: 220px;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
   }
-  /* The count stays by the filters it counts, never stranded at the far end of a wide line; the other ways to start,
-     after it, take the line's end on their own. */
-  .np-gallery-filters > .np-gallery-count,
-  .np-gallery-head > .np-gallery-count {
-    margin-inline-start: 8px;
+  /* Its own clear button stands in for Chromium's, whose hidden mark would otherwise keep its room at the end of an
+     empty field and cut the example short. */
+  .np-search .input::-webkit-search-cancel-button {
+    display: none;
   }
-  .np-gallery-count + .np-other-starts {
+  .np-finder-rest {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 8px 16px;
+  }
+  .np-finder-order {
+    display: flex;
     flex: none;
+    align-items: center;
+    gap: 12px;
     margin-inline-start: auto;
   }
+  .np-finder-rest > .np-other-starts {
+    flex: none;
+    padding-inline-start: 0;
+  }
+  /* On this computer, a peer of the selects beside it: their height, face and type, and the accent's tint, edge and
+     ink when it is on, its words never bolder (the selects' never are). */
+  .np-finder .np-local {
+    flex: none;
+    height: 30px;
+    padding: 0 10px;
+    background: var(--raised);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .np-finder .np-local[data-label]::after {
+    font-weight: 500;
+  }
+  /* Off, it steps as a button does (.np-applied-chip), never sinking into the page as the preview's open chips do. */
+  .np-finder .np-local:hover:not([aria-pressed='true']) {
+    border-color: var(--text-3);
+    background: var(--panel-2);
+  }
+  :where(:root[data-appearance='dark']) .np-finder .np-local:hover:not([aria-pressed='true']) {
+    border-color: var(--border-control-tinted);
+    background: color-mix(in srgb, var(--text) 6%, var(--raised));
+  }
+  .np-finder .np-local[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+    color: var(--accent-text, var(--text));
+    font-weight: 500;
+  }
+  /* Once a kind or a theme narrows the designs: what does, each a button that takes it away, and Clear all. Quiet, in
+     the controls' edge and ink: the select it came from already wears the accent, and this row only undoes. */
+  .np-finder-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+  }
+  .np-applied {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .np-applied-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    max-width: 100%;
+    padding-inline: 10px 6px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-sm);
+    background: var(--raised);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .np-applied-chip > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .np-applied-chip > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--text-2);
+  }
+  /* Hovered, it steps as a button does (.btn:hover): darker in light, lifted in dark with the edge's tinted step. */
+  .np-applied-chip:hover {
+    border-color: var(--text-3);
+    background: var(--panel-2);
+  }
+  :where(:root[data-appearance='dark']) .np-applied-chip:hover {
+    border-color: var(--border-control-tinted);
+    background: color-mix(in srgb, var(--text) 6%, var(--raised));
+  }
+  .np-applied-chip:hover > svg {
+    color: var(--text);
+  }
+  /* One of the finder's selects (GalleryFacet): the OptionSelect button at the tools' height, as wide as what it says
+     up to a cap, its name at the controls' weight. Narrowing the designs, it wears the accent's tint, edge and ink, as a
+     toggle that is on does, a 1px edge that never reads as the focus outline. */
+  .np-facet {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .np-facet > .field-label {
+    margin: 0;
+  }
+  .np-facet .option-select-button {
+    min-height: 30px;
+    height: 30px;
+    padding-block: 0;
+    padding-inline: 10px 8px;
+    gap: 6px;
+  }
+  /* The finder's choices carry no mark: the empty slot for one would push the words off the button's start. */
+  :is(.np-facet, .np-facet-list) .option-select-mark:empty {
+    display: none;
+  }
+  .np-facet .option-select-button > .option-select-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  .np-kind-facet .option-select {
+    max-width: 230px;
+  }
+  .np-theme-facet .option-select {
+    max-width: 190px;
+  }
+  /* `steady`: as wide as its widest name (Best match while a search is under way), so changing the order never moves
+     the line. The name is laid out unseen in the select's own grid cell, at the button's type and with room for its
+     padding, edge, gap and chevron. */
+  .np-facet-steady {
+    display: inline-grid;
+  }
+  .np-facet-steady > * {
+    grid-area: 1 / 1;
+  }
+  .np-facet-sizer {
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    padding-inline: 11px 31px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .np-facet[data-active] .option-select-button {
+    border-color: var(--accent, var(--text));
+    background: color-mix(in srgb, var(--accent) 12%, var(--raised));
+  }
+  .np-facet[data-active] .option-select-button > :is(.option-select-name, .option-select-chevron) {
+    color: var(--accent-text, var(--text));
+  }
+  @media (forced-colors: active) {
+    .np-facet[data-active] .option-select-button {
+      border-color: SelectedItem;
+    }
+  }
+  /* Its list: wider than a compact button, so a long kind or theme name and its count fit on one line. Rows that count
+     (the kinds and the themes) put the count at the row's end, on the name's line; the orders keep their line of
+     explanation under the name. */
+  /* Never taller than about eleven rows, so fifty themes open as a list to scroll rather than a curtain over the
+     gallery (OptionSelect reads the cap as it places the list). */
+  /* Ten whole rows under the search field (its 34px, ten 34px rows, the list's padding), so the last one shown is
+     never cut through its name: the scrollbar says there are more. */
+  .np-facet-list {
+    --option-select-max: 380px;
+    min-width: 260px;
+  }
+  .np-facet-list.np-facet-counts {
+    min-width: 330px;
+  }
+  .np-facet-counts .option-select-option {
+    min-height: 32px;
+    align-items: center;
+    padding-block: 5px;
+  }
+  .np-facet-counts .option-select-text {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .np-facet-counts .option-select-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .np-facet-counts .option-select-about {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .np-facet-counts .option-select-detail {
+    flex: none;
+  }
+  .np-facet-counts .option-select-about .option-select-status {
+    font-weight: 400;
+  }
+  /* The search's suggestions (GallerySearch): the catalogue's tags that finish the words typed, in a list under the
+     field with the menus' surface, each with how many designs have it. */
+  .np-search-tags {
+    position: absolute;
+    z-index: var(--z-popover);
+    top: calc(100% + 4px);
+    inset-inline: 0 auto;
+    box-sizing: border-box;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px;
+    border-radius: var(--r-md);
+    background: var(--raised);
+    border: 1px solid color-mix(in srgb, var(--border-strong) 80%, var(--border-control));
+    box-shadow: var(--shadow-md);
+  }
+  :where(:root[data-appearance='dark']) .np-search-tags {
+    border-color: var(--border-strong);
+  }
+  .np-search-tags[hidden] {
+    display: none;
+  }
+  .np-search-tag {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    padding: 4px 8px;
+    border-radius: var(--r-sm);
+    color: var(--text);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .np-search-tag > svg,
+  .np-search .search-clear > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--text-3);
+  }
+  .np-search-tag-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .np-search-tag.is-active {
+    background: var(--hover);
+    box-shadow: inset 0 0 0 1px var(--border-control);
+  }
+  /* In dark the lifted row takes the tinted edge, as an option list's active row does, so its ring keeps 3:1. */
+  :where(:root[data-appearance='dark']) .np-search-tag.is-active {
+    --border-control: var(--border-control-tinted);
+  }
+  @media (forced-colors: active) {
+    .np-search-tag.is-active {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+      box-shadow: none;
+    }
+    .np-search-tag.is-active * {
+      color: HighlightText;
+    }
+  }
   /* Its lines closer to each other than to the designs, so they read as one bar. */
+  /* A container, for the finder's narrowest layout; that makes it a stacking context too, so it is lifted over the
+     designs after it, which the search's suggestions open over. */
   .np-gallery-tools {
+    container-type: inline-size;
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  /* Narrower than the finding group at its widest (the search's example, the longest kind and theme chosen): each group
+     breaks within itself, kind and theme under the search, rather than running past the pane. */
+  @container (max-width: 700px) {
+    .np-finder-find,
+    .np-finder-facets,
+    .np-finder-rest {
+      flex-wrap: wrap;
+    }
   }
   .np-gallery-tools:empty {
     display: none;
@@ -70,29 +361,35 @@
     gap: 4px;
     padding-inline-start: 16px;
   }
-  /* The order, named, so it never reads as a filter hiding designs. */
-  .np-sort-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: none;
-  }
-  .np-sort-field > .field-label {
-    margin: 0;
-  }
-  .np-sort-field > .select {
-    width: auto;
-  }
   /* How many designs are in sight, muted, after the controls that change it. */
+  /* As wide as the most it can say for this many designs (data-most and data-part, drawn unseen in the same cell), so
+     narrowing the designs never widens it and moves the line. */
   .np-gallery-count {
     flex: none;
+    display: inline-grid;
     font-size: 12px;
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  /* The kinds of site, and in a preview the other starting points and themes: one quiet row of toggles that wraps. */
-  .np-types,
+  .np-gallery-count::before,
+  .np-gallery-count::after {
+    grid-area: 1 / 1;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+  .np-gallery-count::before {
+    content: attr(data-most);
+  }
+  .np-gallery-count::after {
+    content: attr(data-part);
+  }
+  .np-gallery-count > span {
+    grid-area: 1 / 1;
+    justify-self: end;
+  }
+  /* In a preview, the other starting points and themes: one quiet row of toggles that wraps. */
   .np-chips {
     display: flex;
     flex-wrap: wrap;
@@ -115,7 +412,7 @@
     font-size: 12px;
     white-space: nowrap;
   }
-  .np-types .np-type[data-label]::after {
+  .np-type[data-label]::after {
     content: attr(data-label);
     height: 0;
     overflow: hidden;
@@ -144,18 +441,7 @@
     color: var(--accent-text, var(--text));
     font-weight: 600;
   }
-  /* A select that narrows the designs to one kind or theme is drawn as a toggle that is on (its words keep their
-     weight: a select is as wide as its longest choice at that weight, so bolder words would move the tools beside it),
-     so whatever is filtering the gallery is plain at a glance, toggles or select alike. */
-  .np-gallery-tools .select[data-active] {
-    border-color: var(--accent, var(--text));
-    background-color: color-mix(in srgb, var(--accent) 12%, var(--raised));
-    color: var(--accent-text, var(--text));
-  }
   @media (forced-colors: active) {
-    .np-gallery-tools .select[data-active] {
-      border-color: SelectedItem;
-    }
     .np-type[aria-pressed='true'] {
       forced-color-adjust: none;
       border-color: SelectedItem;
@@ -170,6 +456,16 @@
     margin: 0;
     font-size: 12px;
     color: var(--text-2);
+  }
+  /* No theme installed yet (New project's gallery): one quiet line, its mark muted, and a theme file a click away. */
+  .np-none-installed {
+    flex-wrap: wrap;
+  }
+  .np-none-installed > svg {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    color: var(--text-3);
   }
   /* What the gallery says of its themes: a quiet panel with its mark, the words, and what can be done right under
      them, never across the room from them. */

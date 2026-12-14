@@ -1545,24 +1545,38 @@
   .option-select-list[hidden] {
     display: none;
   }
-  /* A long list's search field (OptionSelect `search`): first in the list, and held at its top while it scrolls. */
+  /* A long list's search field (OptionSelect `search`): across the list's top, and still while the options under it
+     scroll on their own, so their scrollbar starts under the field rather than running up beside it. */
   .option-select-list.has-search {
-    padding-top: 0;
+    overflow: hidden;
+    gap: 0;
+    padding: 0;
+  }
+  .option-select-scroll {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 4px 4px;
   }
   .option-select-search {
-    position: sticky;
-    top: 0;
-    z-index: 1;
+    flex: none;
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 0 -4px 2px;
     padding: 6px 10px;
     background: var(--raised);
     border-bottom: 1px solid var(--border);
   }
+  /* Focus in the field draws the house ring, inset within the list's rounded top, as on every other control. */
   .option-select-search:focus-within {
-    border-bottom-color: var(--accent);
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0;
   }
   .option-select-search > svg {
     flex: none;
@@ -1584,9 +1598,13 @@
   .option-select-field::placeholder {
     color: var(--text-3);
   }
+  /* No option left: the scroller holds nothing and adds nothing, and the words start where an option's name would. */
+  .option-select-scroll:empty {
+    padding: 0;
+  }
   .option-select-empty {
     margin: 0;
-    padding: 8px;
+    padding: 8px 12px;
     font-size: 12.5px;
     color: var(--text-2);
   }

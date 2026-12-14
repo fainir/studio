@@ -54,7 +54,14 @@
   .themes-other-starts {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
+  }
+  /* Manage themes: a quiet menu button, its chevron after the words. */
+  .themes-manage > svg {
+    width: 16px;
+    height: 16px;
+    color: var(--text-2);
   }
   .themes-title {
     margin: 0;
@@ -65,7 +72,7 @@
   }
   .themes-lede {
     margin: 0;
-    max-width: 72ch;
+    max-width: 100ch;
     font-size: 14px;
     line-height: 20px;
     color: var(--text-2);
@@ -87,7 +94,7 @@
   }
   /* The search is itself in the sticky tools. Scrolling its caret clear of them on input would move the
      whole pane back towards the heading, even when the search was already in sight. */
-  .themes-body:has(.np-search input:focus) {
+  .themes-body:has(.np-gallery-tools :focus) {
     scroll-padding-block-start: 0;
   }
   .themes-content > .np-gallery > .np-gallery-tools {
@@ -100,114 +107,6 @@
     margin-inline: calc(-1 * var(--themes-pad));
     margin-block-end: 4px;
     background: var(--bg);
-  }
-  /* A window too narrow for the kinds of site as toggles has them as a select, small enough to share one line with the
-     search, the theme and the order: the tools take one row, not two, and the designs start higher. A line too narrow
-     even for that wraps the theme and the order under the search. */
-  .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  /* The search takes the line's slack, the kind select and the filters keep to what they say, and the count keeps room
-     for its longest wording so the controls never move as it changes. */
-  .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) > .np-gallery-head {
-    flex: 1 1 400px;
-    flex-wrap: nowrap;
-  }
-  .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) > .np-gallery-head > .np-search {
-    flex: 1 1 200px;
-    min-width: 160px;
-    max-width: none;
-  }
-  .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) > .np-gallery-head > .np-types-row {
-    flex: none;
-  }
-  .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) > .np-gallery-filters {
-    flex: none;
-    margin-inline-start: auto;
-  }
-  .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) .np-gallery-count {
-    min-inline-size: 8.75em;
-    text-align: end;
-  }
-  /* Too narrow for one line (the smallest window): two even lines, the search and the kind filling the first, the
-     theme and the order starting the second, and the count at its end. */
-  @container (max-width: 780px) {
-    .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) > .np-gallery-head,
-    .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) > .np-gallery-filters {
-      flex: 1 0 100%;
-      margin-inline-start: 0;
-    }
-    .themes-content > .np-gallery > .np-gallery-tools:has(.np-types-row[data-overflow]) .np-gallery-count {
-      min-inline-size: 0;
-      margin-inline-start: auto;
-    }
-  }
-  /* The toggles measured out of sight never widen the scroller: what of them passes the row is clipped, short of the
-     select's focus ring. */
-  .themes-content > .np-gallery > .np-gallery-tools .np-types-row[data-overflow] {
-    overflow: clip;
-    overflow-clip-margin: 4px;
-  }
-  /* The select says what it is in its first choice (Any kind of site), so its label is heard, not shown. */
-  .np-types-row[data-overflow] .np-kind-field > .field-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  /* The kinds of site keep to one row here, so the tools never take more of the window's height: a window too narrow
-     for all of them shows them as a labelled select instead (KindsRow), the toggles laid out out of sight so the row
-     knows when they fit again. */
-  .np-types-row {
-    position: relative;
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-  .np-types-measure {
-    display: flex;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .np-types-row .np-types {
-    flex: 1 1 auto;
-    flex-wrap: nowrap;
-    min-width: 0;
-    overflow: hidden;
-    padding: 4px;
-    margin: -4px;
-  }
-  .np-types-row .np-type {
-    flex: none;
-  }
-  /* Out of sight, the toggles are measured at the width the row has beside the search when the tools take two rows
-     (the band's width less the search and its gap), so whether they fit never depends on the one-row layout their
-     absence makes, and the select gives way to them as soon as the window is wide enough again. */
-  .np-types-row[data-overflow] > .np-types-measure {
-    position: absolute;
-    inset: 0;
-    visibility: hidden;
-    pointer-events: none;
-  }
-  .themes-content > .np-gallery > .np-gallery-tools .np-types-row[data-overflow] > .np-types-measure {
-    inset-inline-end: auto;
-    width: calc(100cqi - 288px);
-  }
-  .np-kind-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .np-kind-field > .field-label {
-    margin: 0;
-  }
-  .np-kind-field > .select {
-    width: auto;
   }
   /* Stuck, it rules itself off from the designs under it. The line is drawn by its first row, which the query reaches
      and which never scrolls, placed at the foot of the band (the sticky band is what it is placed against). */

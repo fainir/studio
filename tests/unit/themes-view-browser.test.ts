@@ -315,6 +315,24 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     );
   const calls = (path: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === ${JSON.stringify(path)})`);
   const isOpen = () => page.evaluate<boolean>('window.__store.getState().themesOpen');
+  // The finder's selects (#5145): each a combobox named by its label then its choice ("Kind of site Any kind of site").
+  const kindFacet = () => page.getByRole('combobox', { name: /^Kind of site/ });
+  const themeFacet = () => page.getByRole('combobox', { name: /^Theme\b/ });
+  const sortFacet = () => page.getByRole('combobox', { name: /^Sort\b/ });
+  /** Opens a select and chooses `option` from its list. */
+  const choose = async (facet: ReturnType<typeof kindFacet>, option: string) => {
+    await facet.click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+  };
+  /** The choice the Sort shows. */
+  const sortShown = () => page.locator('.np-sort-facet .option-select-button').innerText();
+  /** The names of the Sort's orders, read from its open list, which is closed again. */
+  const sortNames = async () => {
+    await sortFacet().click();
+    const names = await page.getByRole('listbox', { name: 'Sort' }).locator('.option-select-name').allInnerTexts();
+    await page.keyboard.press('Escape');
+    return names;
+  };
 
   it('fills the window over what was there, lists every design and each theme without one, and closes back to its opener', async () => {
     await open();
@@ -332,7 +350,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // A grid of a few designs from two themes, searched at any number (#5146): focus starts in the search.
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2);
     await expect.poll(focused).toBe('Search theme designs');
-    expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).count()).toBe(1);
+    expect(await page.getByRole('combobox', { name: 'Search theme designs' }).count()).toBe(1);
     // The installed theme's kits, then the catalogue's.
     expect(await cards()).toEqual(expect.arrayContaining([...kitNames, 'Café', 'Gallery']));
     // The themes with no site kit, which make no card: the installed one says so, the other installs from here.
@@ -349,8 +367,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     // Its progress and Cancel, while it runs, whatever the filters say: a kind of site leaves out the other theme.
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor();
     await expect.poll(() => plain.getByRole('status').innerText()).toBe('Downloading 512 bytes of 2 KB…');
-    const kinds = page.getByRole('group', { name: 'Kind of site' });
-    await kinds.getByRole('button', { name: 'Restaurants, cafés and venues' }).click();
+    await choose(kindFacet(), 'Restaurants, cafés and venues');
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Plain']);
     // Cancel asks main to stop that install.
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).click();
@@ -361,7 +378,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await expect.poll(() => plain.getByRole('alert').innerText()).toBe('Plain could not be installed: the download stopped.');
     await plain.getByRole('button', { name: 'Dismiss' }).click();
     await expect.poll(() => rows.count()).toBe(0);
-    await kinds.getByRole('button', { name: 'Any kind' }).click();
+    await choose(kindFacet(), 'Any kind of site');
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet', 'Plain']);
     // Tried again, and installed.
     await plain.getByRole('button', { name: 'Install Plain 1.2.0, a 2 KB download' }).click();
@@ -370,11 +387,10 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await plain.getByRole('button', { name: 'Cancel installing Plain' }).waitFor({ state: 'detached' });
     expect(await plain.getByRole('alert').count()).toBe(0);
     // A theme picked steps them aside too, as a kind of site does: they are no kit of that theme.
-    const themeFilter = page.getByRole('combobox', { name: 'Theme' });
-    await themeFilter.selectOption({ label: 'Harbor' });
+    await choose(themeFacet(), 'Harbor');
     await expect.poll(cards).toEqual(['Café', 'Gallery']);
     await expect.poll(() => rows.count()).toBe(0);
-    await themeFilter.selectOption({ label: 'All themes' });
+    await choose(themeFacet(), 'All themes');
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet', 'Plain']);
     // Escape on the gallery closes the view, back to what opened it.
     await page.keyboard.press('Escape');
@@ -390,7 +406,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await expect.poll(focused).toBe('Search theme designs');
     const plain = page.getByRole('region', { name: 'Themes without designs' });
     const rows = plain.getByRole('listitem');
-    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
+    const search = page.getByRole('combobox', { name: 'Search theme designs' });
     await search.fill('quiet');
     await expect.poll(() => rows.locator('strong').allInnerTexts()).toEqual(['Quiet']);
     // By a font it brings, as its designs would be: Quiet is Foundation's fonts, Plain names none.
@@ -434,7 +450,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     update.installed = { state: 'update-available', version: copy.version, source: 'user' };
     await open({ installed: [copy], catalogue: view([update, HARBOR]) });
     const local = page.getByRole('button', { name: 'On this computer' });
-    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
+    const search = page.getByRole('combobox', { name: 'Search theme designs' });
     await expect.poll(cards).toContain('Orchard');
     await search.fill('fjord');
     await expect.poll(cards).toEqual([]);
@@ -459,7 +475,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
 
   it('uses local backend matches, ignores late answers, and reruns a search when the catalogue changes', async () => {
     await open({ installed: [], catalogue: view([HARBOR, PLAIN]) });
-    const input = page.getByRole('searchbox', { name: 'Search theme designs' });
+    const input = page.getByRole('combobox', { name: 'Search theme designs' });
     await expect.poll(cards).toEqual(['Café', 'Gallery']);
     expect(await calls('app.searchDesigns')).toEqual([]);
     await page.evaluate(`(() => {
@@ -501,7 +517,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
 
   it('restores the card on Back when a catalogue check is still searching, unless the person has started typing', async () => {
     await open({ installed: [], catalogue: view([HARBOR]) });
-    const input = page.getByRole('searchbox', { name: 'Search theme designs' });
+    const input = page.getByRole('combobox', { name: 'Search theme designs' });
     await input.fill('gallery');
     await expect.poll(cards).toEqual(['Gallery']);
     const backDuringSearch = async () => {
@@ -538,12 +554,12 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length);
     expect(await page.locator('.design-grid').getAttribute('data-layout')).toBe('showcase');
     // A search at any number of designs (#5146), focus starting in it; no kind of site or theme to narrow them by.
-    expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).count()).toBe(1);
+    expect(await page.getByRole('combobox', { name: 'Search theme designs' }).count()).toBe(1);
     await expect.poll(focused).toBe('Search theme designs');
-    expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
-    expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
+    expect(await kindFacet().count()).toBe(0);
+    expect(await themeFacet().count()).toBe(0);
     // A showcase of a few is read at a glance in the order it is offered (#5149): no sort, the installed theme's own order.
-    expect(await page.getByRole('combobox', { name: 'Sort designs' }).count()).toBe(0);
+    expect(await sortFacet().count()).toBe(0);
     expect(await cards()).toEqual(kitNames);
     // Its lede says how many designs, from which theme.
     expect(await page.locator('.themes-lede').innerText()).toMatch(
@@ -803,7 +819,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
   it('holds the sticky search in place for a short answer from deep in the gallery and for clear', async () => {
     const kits = Array.from({ length: 60 }, (_, i) => ({ id: 'site-' + i, name: 'Website ' + i }));
     await open({ installed: [], catalogue: view([entry('many', 'Many', kits, 1)]) });
-    const input = page.getByRole('searchbox', { name: 'Search theme designs' });
+    const input = page.getByRole('combobox', { name: 'Search theme designs' });
     const top = async () => (await input.boundingBox())!.y;
     const total = page.locator('.np-gallery-count');
     await expect.poll(() => total.innerText()).toBe('60 designs');
@@ -842,9 +858,8 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       t.id === 'tidal' ? { ...t, rating: 9 } : t
     );
     await open({ installed: [foundation], catalogue: view(current, { featured: signed.featured ?? [] }) });
-    const sort = page.getByRole('combobox', { name: 'Sort designs' });
-    expect(await sort.locator('option').allInnerTexts()).toEqual(['Hot', 'Newest', 'Top picks', 'Name']);
-    expect(await sort.inputValue()).toBe('hot');
+    expect(await sortNames()).toEqual(['Hot', 'Newest', 'Top picks', 'Name']);
+    expect(await sortShown()).toBe('Hot');
     // Hot: the catalogue's featured designs in its order, then the hottest theme, the installed theme's after the
     // catalogue's.
     await expect
@@ -852,11 +867,11 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       .toEqual(['Conference', 'Restaurant', 'Magazine', 'Wedding', 'Photographer', 'Architect', 'Tours']);
     expect((await cards()).slice(-kitNames.length)).toEqual(kitNames);
     // Top picks: by rating alone, with no featured designs leading.
-    await sort.selectOption({ label: 'Top picks' });
+    await choose(sortFacet(), 'Top picks');
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Tours', 'Surf school']);
-    await sort.selectOption({ label: 'Newest' });
+    await choose(sortFacet(), 'Newest');
     await expect.poll(async () => (await cards()).slice(0, 4)).toEqual(['Studio', 'Wedding', 'Bakery', 'Conference']);
-    await sort.selectOption({ label: 'Name' });
+    await choose(sortFacet(), 'Name');
     await expect.poll(async () => (await cards())[0]).toBe('Accountant');
     // A first visit marks only what appeared recently, each card saying so to a screen reader too.
     const fresh = () =>
@@ -901,19 +916,18 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     await themes().waitFor();
     await expect.poll(async () => (await fresh()).sort()).toEqual([...recent, 'Quay'].sort());
     // The sort chosen before is let go of with the view: Hot again.
-    expect(await page.getByRole('combobox', { name: 'Sort designs' }).inputValue()).toBe('hot');
+    expect(await sortShown()).toBe('Hot');
   });
 
   it('offers no Newest order for a catalogue without dates, and keeps the index’s order (#5149)', async () => {
     await open({ catalogue: view([HARBOR, PLAIN, ...MANY.map(({ firstPublishedAt: _, kitDebuts: __, ...t }) => t)]) });
-    const sort = page.getByRole('combobox', { name: 'Sort designs' });
-    expect(await sort.locator('option').allInnerTexts()).toEqual(['Hot', 'Name']);
+    expect(await sortNames()).toEqual(['Hot', 'Name']);
     // No featured designs: the catalogue's themes in its order, then the installed theme's.
     await expect.poll(async () => (await cards()).slice(0, 2)).toEqual(['Café', 'Gallery']);
     expect((await cards()).slice(-kitNames.length)).toEqual(kitNames);
     // Nothing dated, and nothing seen before: nothing is New.
     expect(await page.locator('.design-new').count()).toBe(0);
-    await sort.selectOption({ label: 'Name' });
+    await choose(sortFacet(), 'Name');
     await expect.poll(async () => (await cards())[0]).toBe('Accountant');
   });
 
@@ -955,6 +969,25 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
     expect(await focused()).toBe('Start from a blank site');
   });
 
+  it('with no theme installed, says in its lede that a design’s theme comes with it, and keeps a theme file and Downloads under Manage themes (#5060)', async () => {
+    await open({ installed: [], catalogue: view([HARBOR]) });
+    await expect.poll(cards).toEqual(['Café', 'Gallery']);
+    // The lede says it, in place of the gallery's own note, which the view leaves out.
+    expect(await page.locator('.themes-lede').innerText()).toBe(
+      'Preview 2 designs from the Harbor theme. The theme you choose downloads when you create your site.'
+    );
+    expect(await themes().locator('[data-notice]').count()).toBe(0);
+    expect(await themes().getByRole('button', { name: 'Install theme from file…' }).count()).toBe(0);
+    // Manage themes, beside the title, installs one from a file, and opens Downloads.
+    const manage = themes().locator('.themes-title-row').getByRole('button', { name: 'Manage themes' });
+    await manage.click();
+    await page.getByRole('menuitem', { name: 'Install theme from file…' }).click();
+    await expect.poll(async () => (await calls('app.installTheme')).length).toBe(1);
+    await manage.click();
+    await page.getByRole('menuitem', { name: 'Downloads…' }).click();
+    await expect.poll(() => page.evaluate<unknown>('window.__store.getState().modal')).toEqual({ kind: 'settings', tab: 'downloads' });
+  });
+
   it('keeps the gallery inside a narrow window, with nothing scrolling sideways', async () => {
     await open({ width: 420, height: 700 });
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length + 2);
@@ -993,7 +1026,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
         .poll(() => installs.getByRole('status').innerText())
         .toBe('Harbor 1.2.0 is being installed. Downloading 512 bytes of 2 KB…');
       // Whatever the filters say.
-      await page.getByRole('searchbox', { name: 'Search theme designs' }).fill('nothing like it');
+      await page.getByRole('combobox', { name: 'Search theme designs' }).fill('nothing like it');
       expect(await installs.getByRole('button', { name: 'Cancel installing Harbor' }).count()).toBe(1);
       await installs.getByRole('button', { name: 'Cancel installing Harbor' }).click();
       await expect.poll(async () => (await calls('app.cancelCatalogueThemeInstall')).length).toBe(1);
@@ -1002,7 +1035,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
       await expect.poll(() => installs.getByRole('alert').innerText()).toBe('Harbor could not be installed: the download stopped.');
       await installs.getByRole('button', { name: 'Dismiss' }).click();
       await installs.waitFor({ state: 'detached' });
-      await page.getByRole('searchbox', { name: 'Search theme designs' }).fill('');
+      await page.getByRole('combobox', { name: 'Search theme designs' }).fill('');
       // Tried again from the preview, and installed: no project is made.
       await card('Café').click();
       await harborInstall().click();
@@ -1083,7 +1116,7 @@ describe.skipIf(!browserInstalled)('The Themes view (#5145)', { timeout: 60_000 
 
     it('finds the catalogue’s themes by their tags, as App settings did', async () => {
       await open({ catalogue: view([tagged(HARBOR, ['seaside']), tagged(PLAIN, ['minimal', 'unadorned']), ...MANY]) });
-      const search = page.getByRole('searchbox', { name: 'Search theme designs' });
+      const search = page.getByRole('combobox', { name: 'Search theme designs' });
       await search.fill('seaside');
       await expect.poll(cards).toEqual(['Café', 'Gallery']);
       // "Minimal" also describes the Monochrome style of both installed themes.

@@ -347,6 +347,16 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
   // Page code goes in as strings: this file is type-checked without the DOM lib.
   const cards = () => page.locator('.design-card strong').allInnerTexts();
   const focused = () => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`);
+  // The finder's selects (#5145): each a combobox named by its label then its choice ("Theme All themes").
+  const kindFacet = () => page.getByRole('combobox', { name: /^Kind of site/ });
+  const themeFacet = () => page.getByRole('combobox', { name: /^Theme\b/ });
+  /** Opens a select and chooses `option` from its list. */
+  const choose = async (facet: ReturnType<typeof kindFacet>, option: string) => {
+    await facet.click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+  };
+  /** The theme the Theme select shows. */
+  const themeShown = () => page.locator('.np-theme-facet .option-select-button').innerText();
   const focusedDesign = () => page.evaluate<string | null>(`document.activeElement?.dataset.design ?? null`);
   const firstKit = foundation.siteKits!.find((k) => k.id === foundation.defaults?.siteKit) ?? foundation.siteKits![0];
   type Layout = {
@@ -442,9 +452,9 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await open(1280, 800, NONE, kitNames.length);
     expect(await page.evaluate<string | null>(`document.querySelector('.design-grid').dataset.layout`)).toBe('showcase');
     // A search at any number of designs (#5146); no kind of site or theme to narrow a showcase of one theme by.
-    expect(await page.getByRole('searchbox', { name: 'Search theme designs' }).count()).toBe(1);
-    expect(await page.getByRole('group', { name: 'Kind of site' }).count()).toBe(0);
-    expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
+    expect(await page.getByRole('combobox', { name: 'Search theme designs' }).count()).toBe(1);
+    expect(await kindFacet().count()).toBe(0);
+    expect(await themeFacet().count()).toBe(0);
     // Each says what it is and pictures the styles it comes in; every one is installed, so no badge says so on any.
     const first = page.locator('.design-card').first();
     expect(await first.locator('.design-about').innerText()).toBe(foundation.siteKits!.find((k) => k.name === kitNames[0])!.description);
@@ -513,19 +523,19 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await expect.poll(focused).toBe('Search theme designs');
     // A theme picked, then the catalogue out of reach: the installed designs alone, a showcase with its search and no
     // theme filter, and focus, which was in the search, still there.
-    await page.getByRole('combobox', { name: 'Theme' }).selectOption({ label: 'Harbor' });
-    await page.getByRole('searchbox', { name: 'Search theme designs' }).focus();
+    await choose(themeFacet(), 'Harbor');
+    await page.getByRole('combobox', { name: 'Search theme designs' }).focus();
     await page.evaluate(`window.__emit('theme-catalog:changed', ${json(NONE)})`);
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length);
     expect(await page.locator('.design-grid').getAttribute('data-layout')).toBe('showcase');
-    expect(await page.getByRole('combobox', { name: 'Theme' }).count()).toBe(0);
+    expect(await themeFacet().count()).toBe(0);
     await expect.poll(focused).toBe('Search theme designs');
     // On the first design as the catalogue comes back, every design shows: the theme picked before went with its control.
     await page.locator('.design-card').first().focus();
     await expect.poll(focusedDesign).toBe(`foundation\n${firstKit.id}`);
     await page.evaluate(`window.__emit('theme-catalog:changed', ${json(MANY)})`);
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length + MANY_KITS);
-    expect(await page.getByRole('combobox', { name: 'Theme' }).inputValue()).toBe('');
+    expect(await themeShown()).toBe('All themes');
     // Focus, on a design that is still there, stays on it.
     await expect.poll(focusedDesign).toBe(`foundation\n${firstKit.id}`);
   });
@@ -537,7 +547,7 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await expect
       .poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`))
       .toBe('Search theme designs');
-    const search = page.getByRole('searchbox', { name: 'Search theme designs' });
+    const search = page.getByRole('combobox', { name: 'Search theme designs' });
     await search.fill('bakery');
     await expect.poll(cards).toEqual(['Café']);
     // A font the installed theme brings and Harbor doesn't, and a style variation only it has.
@@ -547,17 +557,17 @@ describe.skipIf(!browserInstalled)('The design gallery outside New project (#514
     await expect.poll(async () => (await cards()).sort()).toEqual([...kitNames].sort());
     await search.fill('');
     // A theme, then a kind of site within it.
-    const themeFilter = page.getByRole('combobox', { name: 'Theme' });
-    await themeFilter.selectOption({ label: 'Harbor' });
+    await choose(themeFacet(), 'Harbor');
     await expect.poll(cards).toEqual(['Café', 'Gallery']);
-    await page.getByRole('group', { name: 'Kind of site' }).getByRole('button', { name: 'Portfolio and creative work' }).click();
+    await choose(kindFacet(), 'Portfolio and creative work');
     await expect.poll(cards).toEqual(['Gallery']);
     // Nothing found: Show all designs clears every filter, and focus goes back to the search.
     await search.fill('nothing like it');
     await expect.poll(cards).toEqual([]);
     await page.getByRole('button', { name: 'Show all designs' }).click();
     await expect.poll(async () => (await cards()).length).toBe(kitNames.length + MANY_KITS);
-    expect(await themeFilter.inputValue()).toBe('');
+    expect(await themeShown()).toBe('All themes');
+    expect(await page.locator('.np-kind-facet .option-select-button').innerText()).toBe('Any kind of site');
     await expect
       .poll(() => page.evaluate<string | null>(`document.activeElement?.getAttribute('aria-label') ?? null`))
       .toBe('Search theme designs');

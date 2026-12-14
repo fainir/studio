@@ -8,14 +8,7 @@ import type { LinkValue, RichBlock, RichImageBlock, RichListBlock, RichSpan, Ric
 import { cleanBlocks, cleanSpans, isTelephone, MAX_LIST_DEPTH } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '@shared/html-reader';
 import { markdownToHtml } from '@shared/markdown-html';
-import {
-  derivedImageId,
-  TEXT_IMAGE,
-  textImageAsset,
-  unavailableTextImage,
-  unreadableImageId,
-  unsignedText
-} from './protocol';
+import { derivedImageId, TEXT_IMAGE, textImageAsset, unavailableTextImage, unreadableImageId, unsignedText } from './protocol';
 
 type CfNode = { nodeType?: unknown; value?: unknown; marks?: unknown; data?: unknown; content?: unknown };
 

@@ -177,20 +177,23 @@ export function OptionSelect<T extends string>({
     const place = (e?: Event) => {
       const el = list.current;
       const b = button.current;
-      // Its own scrolling moves nothing.
-      if (!el || !b || e?.target === el) return;
+      // Its own scrolling moves nothing (the options under a search field scroll within it).
+      if (!el || !b || (e?.target instanceof Node && el.contains(e.target))) return;
       if (outOfSight(b)) return setOpen(false);
       const a = b.getBoundingClientRect();
       // At the button's width, or wider where the list's style asks for more (a narrow inspector field).
       const width = Math.min(Math.max(a.width, Number.parseFloat(getComputedStyle(el).minWidth) || 0), innerWidth - 16);
       el.style.width = `${Math.round(width)}px`;
-      // Its whole height, measured under any cap it has, so the cap never lifts and its scroll is kept.
-      const h = el.scrollHeight + el.offsetHeight - el.clientHeight;
+      // Its whole height, measured under any cap it has, so the cap never lifts and its scroll is kept; no taller than
+      // the most its style allows (--option-select-max: a long list opens as one to scroll, not a curtain).
+      const most = Number.parseFloat(getComputedStyle(el).getPropertyValue('--option-select-max')) || Infinity;
+      const scroller = scrolling(el);
+      const h = Math.min(el.offsetHeight - scroller.clientHeight + scroller.scrollHeight, most);
       const below = innerHeight - 8 - (a.bottom + GAP);
       const above = a.top - GAP - 8;
       const under = h <= below || (h > above && below >= above);
       const room = Math.max(0, under ? below : above);
-      el.style.maxHeight = h > room ? `${Math.floor(room)}px` : '';
+      el.style.maxHeight = h > room ? `${Math.floor(room)}px` : Number.isFinite(most) ? `${most}px` : '';
       el.style.top = `${Math.round(under ? a.bottom + GAP : a.top - GAP - Math.min(h, room))}px`;
       el.style.left = `${Math.round(Math.max(8, Math.min(a.left, innerWidth - 8 - width)))}px`;
     };
@@ -214,7 +217,7 @@ export function OptionSelect<T extends string>({
   // The highlighted option kept in view within the list (never by scrolling what holds the select).
   useEffect(() => {
     const el = open && list.current?.querySelector<HTMLElement>(`#${CSS.escape(optionId(Math.min(active, options.length - 1)))}`);
-    if (el) scrollWithin(list.current!, el, head.current?.offsetHeight ?? 0);
+    if (el) scrollWithin(scrolling(list.current!), el);
   }, [open, active, query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The next option whose name starts with what has been typed in the last moment, from the one after `from`. */
@@ -314,8 +317,10 @@ export function OptionSelect<T extends string>({
       e.stopPropagation();
       close();
     } else if (e.key === 'Tab') {
-      // Focus goes back to the button before the browser moves it, so Tab and Shift+Tab go on from the select.
+      // Focus goes back to the button before the browser moves it, so Tab and Shift+Tab go on from the select. The key
+      // goes no further: a dialog's watch for keys from outside it (the field is portalled out) would take it back in.
       if (keyed.current && tabChooses) choose(shownActive);
+      e.stopPropagation();
       close();
       return;
     } else return;
@@ -462,7 +467,7 @@ export function OptionSelect<T extends string>({
                 onKeyDown={fieldKeys}
               />
             </div>
-            <div role="listbox" id={listId} aria-labelledby={labelledBy}>
+            <div className="option-select-scroll" role="listbox" id={listId} aria-labelledby={labelledBy}>
               {listed}
             </div>
             {!options.length && (
@@ -508,9 +513,14 @@ function outOfSight(el: HTMLElement): boolean {
   return false;
 }
 
-/** Scrolls `list`, and nothing that holds it, so `el` shows in full below a header `inset` tall that stays put. */
-function scrollWithin(list: HTMLElement, el: HTMLElement, inset = 0) {
+/** What scrolls in the list: the options under its search field when it has one, or else the whole list. */
+function scrolling(list: HTMLElement): HTMLElement {
+  return list.querySelector<HTMLElement>(':scope > .option-select-scroll') ?? list;
+}
+
+/** Scrolls `list`, and nothing that holds it, so `el` (an option within it, measured from it) shows in full. */
+function scrollWithin(list: HTMLElement, el: HTMLElement) {
   const top = el.offsetTop;
-  if (top - inset < list.scrollTop) list.scrollTop = top - inset;
+  if (top < list.scrollTop) list.scrollTop = top;
   else if (top + el.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = top + el.offsetHeight - list.clientHeight;
 }

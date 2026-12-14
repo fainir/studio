@@ -244,7 +244,7 @@ async function session(name, env, { recents = [] } = {}) {
   await themes.locator('.design-grid .design-card').nth(8).waitFor({ timeout: 30000 });
   await shot('gallery-many', '.themes-view .design-grid .design-card', { themes: BOTH });
 
-  const search = themes.getByRole('searchbox', { name: 'Search theme designs' });
+  const search = themes.getByRole('combobox', { name: 'Search theme designs' });
   await search.fill('cafe');
   await pause(300);
   await shot('gallery-many-search', '.themes-view .design-grid .design-card');

@@ -24,7 +24,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Download, Info, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Download, FileArchive, Info, X } from 'lucide-react';
 import { findTheme } from '@catalogue/index';
 import type { StarterId } from '@catalogue/starter-options';
 import { setState, useStore } from '../store';
@@ -45,7 +45,7 @@ import { formatBytes } from '../lib/storage';
 import { DesignGallery, DesignPreview, DownloadBlocked, focusGallery, galleryStart } from './DesignGallery';
 import { NewProjectModal } from './ProjectDialogs';
 import { Tooltip } from './Tooltip';
-import { claimDialogFocus, Spinner, useDialogFocus } from './ui';
+import { claimDialogFocus, Spinner, useDialogFocus, useMenu } from './ui';
 import { isImeComposing } from '../lib/ime';
 import './ThemesView.css';
 
@@ -61,14 +61,18 @@ const ROOMY_PREVIEW = 1400;
 /**
  * What the gallery offers, in a sentence under its heading: how many designs from which themes, and what opening one
  * shows, so three designs from one theme read as a deliberate choice and a catalogue of dozens says its size. Short
- * enough to keep to one line over the tools, counted from the designs on offer.
+ * enough to keep to one line over the tools, counted from the designs on offer. With no theme installed yet
+ * (`downloads`, #5060), its second sentence says instead that a design's theme comes with it, so a newcomer knows there
+ * is nothing to install first.
  */
-export function galleryLede(designs: readonly Design[]): string {
+export function galleryLede(designs: readonly Design[], { downloads = false }: { downloads?: boolean } = {}): string {
   const themes = [...new Map(designs.map((d) => [d.theme.id, d.theme.name])).values()];
   const from = themes.length === 1 ? `the ${themes[0]} theme` : `${themes.length} themes`;
   const count = designs.length === 1 ? '1 design' : `${designs.length} designs`;
   const their = designs.length === 1 ? 'its' : 'their';
-  return `Preview ${count} from ${from}. Explore ${their} pages and styles before you start.`;
+  return downloads
+    ? `Preview ${count} from ${from}. The theme you choose downloads when you create your site.`
+    : `Preview ${count} from ${from}. Explore ${their} pages and styles before you start.`;
 }
 
 /** Whether a theme makes no card of the gallery: it has no site kit the gallery can offer. */
@@ -136,6 +140,8 @@ export function ThemesView({
   const refused = useRefusedStarters();
   const grid = useDesignGrid();
   const gallery = useDesignGallery({ refused, opened: design ?? undefined });
+  // The Manage themes menu beside the title.
+  const manage = useMenu();
   const {
     notice,
     checking,
@@ -606,20 +612,44 @@ export function ThemesView({
                   Component showcase
                 </button>
               )}
+              {/* The themes themselves, kept out of the way of choosing a design: one from a file, and the downloaded ones. */}
               <button
                 type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => {
-                  if (!embedded) onClose();
-                  setState({ modal: { kind: 'settings', tab: 'downloads' } });
-                }}
+                className="btn btn-sm btn-ghost themes-manage"
+                {...manage.triggerProps('manage')}
+                onClick={(e) =>
+                  manage.openAt(
+                    e.currentTarget,
+                    [
+                      {
+                        label: 'Install theme from file…',
+                        icon: <FileArchive />,
+                        disabled: gallery.installing,
+                        onSelect: () => void gallery.installFromFile()
+                      },
+                      {
+                        label: `${t('tabs.downloads')}…`,
+                        icon: <Download />,
+                        onSelect: () => {
+                          if (!embedded) onClose();
+                          setState({ modal: { kind: 'settings', tab: 'downloads' } });
+                        }
+                      }
+                    ],
+                    'Manage themes',
+                    { end: true }
+                  )
+                }
               >
-                <Download aria-hidden="true" />
-                {t('tabs.downloads')}
+                Manage themes
+                <ChevronDown aria-hidden="true" />
               </button>
+              {manage.node}
             </div>
           </div>
-          {designs.length > 0 && <p className="themes-lede">{galleryLede(designs)}</p>}
+          {designs.length > 0 && (
+            <p className="themes-lede">{galleryLede(designs, { downloads: gallery.noneInstalled && notice?.kind === 'online' })}</p>
+          )}
         </header>
         {lost && (
           <div className="scope-note info" role="status">
@@ -652,7 +682,8 @@ export function ThemesView({
           searchRef={searchRef}
           sort={{ value: sort, options: sorts, onChange: setSort }}
           fresh={fresh}
-          kindsRow
+          matches={gallery.matches}
+          fileElsewhere
         />
         {plain.length > 0 && <KitlessThemes themes={plain} />}
       </>

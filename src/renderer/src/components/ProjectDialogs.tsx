@@ -1918,9 +1918,9 @@ function NewProjectForm({
             searchRef={searchRef}
             fresh={fresh}
             // The same controls as the Themes view's, so the two show one gallery: the Sort (a redesign keeps its own
-            // order, the theme chosen for it first) and the kind of site in one row.
+            // order, the theme chosen for it first), and each filter's choices counted against the search.
             sort={redesign ? undefined : { value: sort, options: sorts, onChange: setSort }}
-            kindsRow
+            matches={gallery.matches}
           />
         </div>
       </Modal>
