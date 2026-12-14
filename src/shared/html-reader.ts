@@ -265,12 +265,24 @@ const namedShortcode = (n: string, closing: ReadonlySet<string>) => closing.has(
  */
 const shortcodeForm = (attrs: string) => /^\s+[a-z_][a-z0-9_-]*\s*=|(?:^|\s)\/\s*$/i.test(attrs);
 
-/** Where a text's tags and comments are, as [start, end) pairs in order: a shortcode's form is read only outside them. */
+/**
+ * Where a text's tags and comments are, as [start, end) pairs in order: a shortcode's form is read only outside them. A
+ * tag is one only once it closes, its quoted values read whole (an `alt` holding `>` or `<!--`); a `<` in words (`a<b`)
+ * or one whose unquoted part holds a bracket is none.
+ */
 function markupSpans(text: string): number[] {
   const out: number[] = [];
-  for (const m of text.matchAll(/<!--[\s\S]*?(?:-->|$)|<[a-z/!?][^<>]*>?/gi)) out.push(m.index, m.index + m[0].length);
+  const markup = /<!--[\s\S]*?(?:-->|$)|<\/?[a-z!][^<>"'[\]]*(?:(?:"[^"]{0,4000}"|'[^']{0,4000}')[^<>"'[\]]*)*>/gi;
+  for (const m of text.matchAll(markup)) out.push(m.index, m.index + m[0].length);
   return out;
 }
+
+/** A Markdown link's address right after its words (`[label](…)`): the words are then no shortcode. */
+const LINK_ADDRESS = /\([^\s()<>]{1,2000}\)/y;
+const linkAddressAt = (text: string, at: number) => {
+  LINK_ADDRESS.lastIndex = at;
+  return LINK_ADDRESS.test(text);
+};
 
 /** Whether `at` falls inside one of `spans` (see markupSpans). */
 function inSpans(spans: number[], at: number): boolean {
@@ -346,7 +358,7 @@ export function readShortcodes(
       // settings), nor a link's words written as Markdown's (`[label mode=x](…)`).
       if (
         !namedShortcode(n, closing) &&
-        (slash || !shortcodeForm(attrs) || all[at + whole.length] === '(' || inSpans((spans ??= markupSpans(all)), at))
+        (slash || !shortcodeForm(attrs) || linkAddressAt(all, at + whole.length) || inSpans((spans ??= markupSpans(all)), at))
       )
         return whole;
       note(n);

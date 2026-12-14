@@ -422,21 +422,28 @@ describe('the HTML reader', () => {
       '[widget /]',
       '[sic] stays, as do [1], [citation needed], [a = b] and [x]',
       'Write [[table id=1 /]] to show one.',
-      'Half open [[note id=1] here.',
+      'Half open [[note id=1] here, half shut [mark id=1]] there.',
       // Its form is read only in the text's words: not a tag's attribute, a block's settings or a Markdown link's words.
       '<!-- wp:vendor/box {"label":"[draft version=2]"} /-->',
       '<img src="d.jpg" alt="Clock [detail scale=2]">',
-      'See [Example mode=fast](https://example.com/).'
+      'See [Example mode=fast](https://example.com/).',
+      // Markup that only looks like it holds one hides none in the words after it.
+      '<img src="e.jpg" alt="<!--">',
+      'Today [stock id=2 /](updated daily).',
+      '<img src="f.jpg" alt="Clock > [detail scale=2]">'
     ].join('\n\n');
     expect(htmlToRichText(html, opts({ autop: true, shortcodes: true }), report)).toEqual([
       { type: 'h2', spans: [{ text: 'Shelf prices' }] },
       { type: 'p', spans: [{ text: '[sic] stays, as do [1], [citation needed], [a = b] and [x]' }] },
       { type: 'p', spans: [{ text: 'Write [[table id=1 /]] to show one.' }] },
-      { type: 'p', spans: [{ text: 'Half open [ here.' }] },
+      { type: 'p', spans: [{ text: 'Half open [ here, half shut ] there.' }] },
       { type: 'image', assetId: 'm:d.jpg', alt: 'Clock [detail scale=2]' },
-      { type: 'p', spans: [{ text: 'See [Example mode=fast](https://example.com/).' }] }
+      { type: 'p', spans: [{ text: 'See [Example mode=fast](https://example.com/).' }] },
+      { type: 'image', assetId: 'm:e.jpg', alt: '<!--' },
+      { type: 'p', spans: [{ text: 'Today (updated daily).' }] },
+      { type: 'image', assetId: 'm:f.jpg', alt: 'Clock > [detail scale=2]' }
     ]);
-    expect(report.shortcodes).toEqual(['table', 'listing', 'listing_search', 'widget', 'note']);
+    expect(report.shortcodes).toEqual(['table', 'listing', 'listing_search', 'widget', 'note', 'mark', 'stock']);
   });
 
   it('keeps tables, code, blocks of code, rules and lists inside lists (#1880)', () => {
