@@ -11,6 +11,7 @@ import { refuseSyncedHolders } from '@engine/collections';
 import { pageIds, NO_SHELL_IDS } from '@generator/checks';
 import { copySubtree, leaveTranslations, linkTranslation } from '@engine/apply-pages';
 import { type PageLinkUse, pageLinkUses } from '@engine/page-links';
+import type { ReviewBaseline } from '@engine/translation-review';
 import { followsPageOrder, dropOwnMenuLinks, dropHeaderLinks } from '@engine/header-order';
 import { fail, EngineError } from '@engine/tree';
 import { clone } from '@engine/install';
@@ -126,7 +127,14 @@ function sectionsOnReplacement(
   }
   return (anchor) => (ids.has(anchor) ? anchor : (chosen.get(anchor) ?? ''));
 }
-export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
+/** Takes each card out of the page list that holds it. */
+function dropCards(cards: PageLinkUse[]) {
+  for (const { card } of cards) {
+    const at = card!.items.indexOf(card!.item);
+    if (at >= 0) card!.items.splice(at, 1);
+  }
+}
+export function pageRemove(state: ProjectState, op: Op<'page.remove'>, review?: ReviewBaseline): OpResult {
   const page = own(state.pages, op.pageId) ?? fail(`Page "${op.pageId}" does not exist.`);
   const isHome = page.id === state.site.homePageId;
   if (op.newHome) {
@@ -169,21 +177,23 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
   if (op.sectionsToTop && op.sectionReplacements?.length)
     fail('Choose sections for links, or send every link to the top of the page, not both.');
   // The cards go first: a section on the replacement page that only they kept showing is gone for the links too.
-  for (const { card } of cards) {
-    const at = card!.items.indexOf(card!.item);
-    if (at >= 0) card!.items.splice(at, 1);
-  }
+  dropCards(cards);
   // Sections are looked up before anything else moves: the replacement page's IDs do not depend on the page going.
   const section = op.replacementPageId ? sectionsOnReplacement(state, page, op.replacementPageId, uses, op.sectionReplacements) : null;
   // The new blank Home, made in the removed Home's place: every link and kept address follows to it, at its top.
   const blank = op.newHome ? blankHome(state) : undefined;
   const heir = op.replacementPageId ?? blank?.id;
-  if (blank) {
-    for (const { link } of uses) {
-      link.target = blank.id;
-      delete link.anchor;
+  // A new blank Home has no sections, so every link opens its top.
+  const follow = (links: PageLinkUse[]) => {
+    if (!heir) return;
+    for (const { link } of links) {
+      link.target = heir;
+      const anchor = link.anchor && section && !op.sectionsToTop ? section(link.anchor) : '';
+      if (anchor) link.anchor = anchor;
+      else delete link.anchor;
     }
-  } else if (isHome) {
+  };
+  if (isHome && !blank) {
     // The page replacing Home moves to "/". Its old address is not kept: this removes a page, it moves none.
     // Home is never a draft, so the first published page takes over unless another is chosen.
     const next = op.replacementPageId ?? state.site.pageOrder.find((id) => id !== page.id && state.pages[id]?.draft !== true);
@@ -194,13 +204,16 @@ export function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult
     state.pages[next].route = '/';
     state.site.homePageId = next;
   }
-  if (op.replacementPageId && section)
-    for (const { link } of uses) {
-      link.target = op.replacementPageId;
-      const anchor = link.anchor && !op.sectionsToTop ? section(link.anchor) : '';
-      if (anchor) link.anchor = anchor;
-      else delete link.anchor;
+  follow(uses);
+  // None of that is an edit of the pages that held the links and cards: their translations' review stays as it was.
+  review?.repeat(
+    all,
+    (s) => pageLinkUses(s, page.id),
+    (held) => {
+      dropCards(held.filter((u) => u.card));
+      follow(held.filter((u) => !u.card));
     }
+  );
   // Old addresses kept for the removed page follow its links to the replacement, or go with it: those exports delivered
   // for it that it has left too (see shared/published), which name no page once it is gone.
   const left = keptPublishedAddresses(state).filter((r) => r.pageId === page.id);

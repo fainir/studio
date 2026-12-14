@@ -9,11 +9,13 @@
  * flags English as behind German.
  *
  * Worked out once per batch, from the project before it and after it, so the order of a batch's operations does not
- * matter and a change made and taken back in one batch flags nothing.
+ * matter and a change made and taken back in one batch flags nothing. Links a deletion sends elsewhere, and the cards it
+ * takes out of page lists, are housekeeping on the pages that held them, not an edit of them (see ReviewBaseline).
  */
 import type { PageDoc, ProjectState, TranslationReviewState } from '@shared/types';
 import { translationGroup } from '@shared/languages';
 import { isTranslationOf, reviewRecords } from '@shared/translation-review';
+import type { PageLinkUse } from './page-links';
 import { sameValue } from './restore';
 
 /** A page's settings that say nothing a visitor reads in it: where it is, its language and links, how it is published. */
@@ -33,8 +35,11 @@ const NOT_CONTENT = [
 ];
 /** Its search settings that are not words: whether it is listed, and the address search engines are told it has. */
 const NOT_CONTENT_SEO = ['noindex', 'searchHidden', 'canonical'];
-/** An element's look, lock state and name in Layers, which one version may change without the words it shows changing. */
-const NOT_CONTENT_NODE = ['name', 'locked', 'styles', 'startStyles', 'overrides', 'itemOverrides', 'appear', 'scrollMotion'];
+/**
+ * An element's look, lock state, name in Layers and the ID links jump to, which one version may change without the words
+ * it shows changing. A deletion's dialog gives a section an ID when links are sent to it.
+ */
+const NOT_CONTENT_NODE = ['name', 'anchor', 'locked', 'styles', 'startStyles', 'overrides', 'itemOverrides', 'appear', 'scrollMotion'];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -101,24 +106,71 @@ export function withReview<T extends PageDoc>(page: T, review: Record<string, Tr
 }
 
 /**
+ * The linked pages as a batch began, with only what the batch's deletions did to the links they held: what its edits
+ * are compared with, so a page whose links alone followed a deletion reads as unedited (#5937). A deletion repeats on
+ * it what it does to the project, in its turn, so links passed on from one deleted page to the next follow too, and a
+ * link the author pointed somewhere else in the same batch still differs. A page the author took links to the deleted page
+ * off (or put some on) in the same batch is left out: it was edited, even where that leaves what the deletion would.
+ */
+export interface ReviewBaseline {
+  /**
+   * Repeats a deletion's change to links: `changed` are those it changed in the project, `uses` finds them in the state
+   * it is given, and `change` changes them in place.
+   */
+  repeat(changed: PageLinkUse[], uses: (state: ProjectState) => PageLinkUse[], change: (uses: PageLinkUse[]) => void): void;
+  /** The page as the batch began with its deletions repeated, or undefined when none was (or it has no translations). */
+  page(id: string): PageDoc | undefined;
+}
+
+/** The links of `uses` that pages hold, by page. */
+function onPages(uses: PageLinkUse[]): Map<string, PageLinkUse[]> {
+  const out = new Map<string, PageLinkUse[]>();
+  for (const u of uses) if (u.owner.kind === 'page') out.set(u.owner.id, [...(out.get(u.owner.id) ?? []), u]);
+  return out;
+}
+
+export function reviewBaseline(before: ProjectState): ReviewBaseline {
+  // Copied at the first deletion, so a batch without one costs nothing. Only pages with translations have a review.
+  let copy: ProjectState | undefined;
+  const made = () =>
+    (copy ??= {
+      ...before,
+      collections: {},
+      pages: structuredClone(Object.fromEntries(Object.entries(before.pages).filter(([, p]) => p && translationGroup(p))))
+    });
+  return {
+    repeat(changed, uses, change) {
+      const inProject = onPages(changed);
+      if (!inProject.size) return;
+      const state = made();
+      if (!Object.keys(state.pages).length) return;
+      // The rest of the copy is the project's own: only links its pages hold may be changed.
+      for (const [id, held] of onPages(uses(state))) if (held.length === inProject.get(id)?.length) change(held);
+    },
+    page: (id) => (copy && Object.hasOwn(copy.pages, id) ? copy.pages[id] : undefined)
+  };
+}
+
+/**
  * `after`, the project a batch leaves `before` as, with its pages' translation review moved by what the batch changed:
  * pages whose records change are new documents in a new map of pages; nothing `before` or `after` holds is changed in
  * place. A record is kept only between pages that were versions of each other before the batch and still are, so a
  * page joining a set (again) starts with nothing to review. Only the pages the batch wrote, the versions its edits
- * flag and the sets it changed are looked at.
+ * flag and the sets it changed are looked at. `baseline`: what the batch's deletions did to links, which is no edit.
  */
-export function settleTranslationReview(before: ProjectState, after: ProjectState): void {
+export function settleTranslationReview(before: ProjectState, after: ProjectState, baseline?: ReviewBaseline): void {
   if (after.pages === before.pages) return;
   const next = new Map<string, Record<string, TranslationReviewState>>();
   const records = (id: string) => next.get(id) ?? reviewRecords(after.pages[id]);
   const was = (id: string) => (Object.hasOwn(before.pages, id) ? before.pages[id] : undefined);
+  const unedited = (id: string) => baseline?.page(id) ?? was(id);
   const written = Object.values(after.pages).filter((p) => p && p !== was(p.id));
   const edited = written.filter((p) => {
-    const old = was(p.id);
+    const old = unedited(p.id);
     return !!old && !!translationGroup(p) && pageContentChanged(old, p);
   });
   // An edited version has caught up with the changes it was waiting on, once its own words or pictures changed.
-  const rewritten = new Set(edited.filter((p) => pageContentChanged(was(p.id)!, p, { rewritten: true })).map((p) => p.id));
+  const rewritten = new Set(edited.filter((p) => pageContentChanged(unedited(p.id)!, p, { rewritten: true })).map((p) => p.id));
   for (const id of rewritten) {
     const own = records(id);
     if (Object.values(own).includes('pending')) next.set(id, Object.fromEntries(Object.entries(own).map(([k]) => [k, 'updated' as const])));
