@@ -2056,7 +2056,18 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
       message,
       owner: i.owner,
       nodeId: i.nodeId || undefined,
-      site: sectionLinkSite(i)
+      site: sectionLinkSite(i),
+      ...(i.design && !i.pageId && !i.inText
+        ? {
+            designLink: {
+              definitionId: i.design,
+              fragment: i.fragment,
+              pages: i.pages ?? [],
+              entries: i.entries ?? [],
+              archives: i.archives ?? []
+            }
+          }
+        : {})
     });
   }
   append(links, hiddenSectionLinkDiagnostics(state, sectionLinks.hidden));

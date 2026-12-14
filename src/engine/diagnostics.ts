@@ -57,6 +57,21 @@ export interface Diagnostic {
    * beside the link's own field, since either can be changed. No part of telling it apart.
    */
   related?: { owner: { kind: string; id: string }; nodeId: string; entryId?: string };
+  /**
+   * For a link to a section "on this page" that a component's design sets for every placement (#6046): that design,
+   * the section's ID, and the pages, entries and archive pages (by address) the link finds no such section on, which
+   * Edit everywhere names beside the link. No part of telling it apart.
+   */
+  designLink?: DesignSectionLink;
+}
+
+/** Where a design's link to a section "on this page" finds none (Diagnostic.designLink). */
+export interface DesignSectionLink {
+  definitionId: string;
+  fragment: string;
+  pages: string[];
+  entries: string[];
+  archives: string[];
 }
 
 /** A sample finding's short name (Diagnostic.sample). */

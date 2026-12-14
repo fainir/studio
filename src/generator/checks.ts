@@ -4792,28 +4792,36 @@ const storedDesign = (state: ProjectState, def: ComponentDefinition | undefined)
   def && Object.hasOwn(state.components, def.id) && state.components[def.id] === def ? def : undefined;
 
 /**
- * Whether a code component placed in a design gets the link its key names (`prop`, `prop:field` or
+ * Whether a code component (`code`) placed in a design gets the link its key names (`prop`, `prop:field` or
  * `prop:item:field`, see codeLinks) from that design alone (see designSets): the property's value there, or the
- * object's field or list item's field the design writes out. A list a collection fills is each row's own; a list or
- * object the placement hands on whole is the placement's, but for a field its own lacks, which shows the section's
- * default the same everywhere.
+ * object's field or list item's field the design writes out. A list a collection fills is each row's own, but for an
+ * item field no column fills, which shows the section's own default in every row; a list or object the placement
+ * hands on whole is the placement's, but for a field its own lacks, which shows that default too.
  */
 function designSetsCode(
   state: ProjectState,
   tree: NodeTree,
   reportId: string,
+  code: ComponentDefinition,
   n: GraphNode,
   at: string[],
   scope: Scope
 ): RenderedLink['fixed'] | null {
-  if (n.kind !== 'instance' || Object.hasOwn(n.listSources ?? {}, at[0])) return null;
+  if (n.kind !== 'instance') return null;
+  // The section's own default for the field, the same everywhere: set in its own design.
+  const own = () => {
+    const def = storedDesign(state, code);
+    return def ? { in: def.id } : {};
+  };
+  const rows = Object.hasOwn(n.listSources ?? {}, at[0]) ? n.listSources![at[0]] : undefined;
+  if (rows) return at.length === 3 && typeof (rows.fields ?? {})[at[2]] !== 'string' ? own() : null;
   const whole = n.props[at[0]];
   // The design around the section: the one the instance walked renders.
   const holder = scope.instance ? storedDesign(state, state.components[scope.instance.definitionId]) : undefined;
   if (isBinding(whole)) {
     const f = at.length > 1 ? placementField(whole, scope) : undefined;
     const schema = f && fieldSchema(state, tree, reportId, f);
-    if ((schema?.type === 'list' || schema?.type === 'object') && !Object.hasOwn(schema.fields, at[at.length - 1])) return {};
+    if ((schema?.type === 'list' || schema?.type === 'object') && !Object.hasOwn(schema.fields, at[at.length - 1])) return own();
     return designSets(whole, scope, undefined);
   }
   if (at.length < 2 || !whole || typeof whole !== 'object') return designSets(whole, scope, holder);
@@ -5036,7 +5044,7 @@ function renderedLinks(state: ProjectState, tree: NodeTree, everyState = false, 
       if (inDef)
         for (const l of out.slice(from)) {
           if (l.inText || !l.key.startsWith(`${placement}:`)) continue;
-          const fixed = designSetsCode(state, tree, reportId, n, l.key.slice(placement.length + 1).split(':'), scope);
+          const fixed = designSetsCode(state, tree, reportId, def, n, l.key.slice(placement.length + 1).split(':'), scope);
           if (fixed) l.fixed = fixed;
         }
       sized(from, scope, (l) => {

@@ -74,6 +74,14 @@ describe('a link to a missing section that a component’s design sets', () => {
       'Home: the “Plan your visit” link goes to #visit, but Home has no section with that ID. The link is set in the “Invitation” component’s design, so this placement has no setting for it. Give Home a section with the ID “visit”, or use Edit everywhere to change the link in the design to a page and one of its sections.'
     );
     expect(found.message).not.toContain('Section list');
+    // Where it finds no section, for Edit everywhere to name beside the link.
+    expect(found.designLink).toEqual({
+      definitionId: node.definitionId,
+      fragment: 'visit',
+      pages: [s.site.homePageId],
+      entries: [],
+      archives: []
+    });
     // Show on page selects the placement, whose Edit everywhere opens the design that sets the link.
     expect(destinationForDiagnostic(s, found)).toBeNull();
     expect(diagnosticTarget(s, found)).toEqual({ owner: pageOwner(s.site.homePageId), instancePath: [], nodeId: node.id });
@@ -116,6 +124,8 @@ describe('a link to a missing section that a component’s design sets', () => {
     hero.props.primaryLink = { type: 'page', target: about.id, anchor: 'visit' };
     const found = missing(s);
     expect(found.map((d) => [d.owner, d.nodeId])).toEqual([[pageOwner(s.site.homePageId), placedInvitation(s, def).id]]);
+    // Another page's section is none of the placing pages' own, so Edit everywhere names no page for it.
+    expect(found[0].designLink).toBeUndefined();
     expect(found[0].message).toMatch(
       /goes to #visit on About, but that page has no section with that ID\. The link is set in the “Invitation” component’s design, so this placement has no setting for it\. Give About a section with the ID “visit”, or use Edit everywhere to change where the link goes in the design\.$/
     );
@@ -192,7 +202,13 @@ beforeAll(async () => {
 describe('the design’s link, in Edit everywhere', () => {
   /** The editor as Edit everywhere shows it for the design, read through a view of the store as a panel's is. */
   const render = (state: ProjectState, definitionId: string) => {
-    const view = { ...getState(), pageId: state.site.homePageId, definitionMode: { definitionId, returnPageId: state.site.homePageId } };
+    // Project health's findings arrive with the project, as the snapshot's.
+    const view = {
+      ...getState(),
+      snapshot: { state, diagnostics: validateState(state) },
+      pageId: state.site.homePageId,
+      definitionMode: { definitionId, returnPageId: state.site.homePageId }
+    };
     const store = { getState: () => view, getInitialState: () => view, subscribe: () => () => {} };
     return renderToStaticMarkup(
       createElement(
@@ -211,7 +227,7 @@ describe('the design’s link, in Edit everywhere', () => {
     expect(html).toContain('>#visit</span>');
     const hint = /<div class="field-hint" id="([^"]+)" data-design-section="true">([^<]*)<\/div>/.exec(html);
     expect(hint?.[2]).toBe(
-      'Each placement goes to the section with the ID “visit” on its own page. Home and About have no such section, so the link does nothing there. Give a section that ID where it’s missing, or choose Page to link to one page’s section.'
+      'Each placement goes to the section with the ID “visit” on its own page. Home and About have no such section, so links to it from this design do nothing there. Give a section that ID where it’s missing, or choose Page to link to one page’s section.'
     );
     // The kind of link, and the fixed section, are described by it.
     expect(html.match(new RegExp(`aria-describedby="${hint![1]}"`, 'g'))).toHaveLength(2);
@@ -224,7 +240,7 @@ describe('the design’s link, in Edit everywhere', () => {
       field: 'anchor',
       value: 'visit'
     });
-    expect(render(given, def.id)).toContain('About has no such section, so the link does nothing there.');
+    expect(render(given, def.id)).toContain('About has no such section, so links to it from this design do nothing there.');
     // About gets it too: the hint says what the value means, and names no page.
     const about2 = pageNamed(given, 'About');
     const aboutGrid = makeInstance(given.components[grid.definitionId], {});
@@ -241,6 +257,6 @@ describe('the design’s link, in Edit everywhere', () => {
     const welcome = run(s, { type: 'component.createFromNode', owner: pageOwner(s.site.homePageId), nodeId: node.id, name: 'Welcome' });
     const outer = Object.values(welcome.components).find((d) => d.name === 'Welcome')!;
     placeOn(welcome, pageNamed(welcome, 'About').id, outer);
-    expect(render(welcome, def.id)).toContain('Home and About have no such section, so the link does nothing there.');
+    expect(render(welcome, def.id)).toContain('Home and About have no such section, so links to it from this design do nothing there.');
   });
 });
