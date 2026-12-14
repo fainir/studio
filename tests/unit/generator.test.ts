@@ -125,10 +125,12 @@ describe('generated Svelte compiles', () => {
     const s = fresh();
     const home = s.pages[s.site.homePageId];
     home.title = 'Home "& {more}"';
-    home.seoTitle = 'Signal Hill Design Office';
+    home.seo = { ...home.seo, title: 'Signal Hill Design Office' };
     const file = 'src/routes/+page.svelte';
     const preview = generateProject(s, { instrument: true });
-    expect(preview.get(file)).toContain(`<meta name="siteorigin:page-name" content={${JSON.stringify(home.title)}} />`);
+    const head = /<svelte:head>([\s\S]*?)<\/svelte:head>/.exec(preview.get(file)!)![1];
+    expect(head).toContain('Signal Hill Design Office');
+    expect(head).toContain(`<meta name="siteorigin:page-name" content={${JSON.stringify(home.title)}} />`);
     expect(compileAll(new Map([[file, preview.get(file)!]]))).toEqual([]);
     for (const [path, text] of generateProject(s)) expect(String(text), path).not.toContain('siteorigin:page-name');
   });

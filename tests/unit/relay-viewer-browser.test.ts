@@ -1417,9 +1417,11 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
         async () => !!(await s.tab.textContent('#note-away-text'))?.includes('This note is for Home.'),
         'the guest told the note is for Home'
       );
+      expect(await s.tab.isVisible('#note-away')).toBe(true);
       expect(await s.tab.isVisible('#note-pinned')).toBe(false);
       // Emptied, the note is for the page shown, and a pin there is taken, with the page it was made on.
       await s.tab.fill('#note-text', '');
+      expect(await s.tab.isVisible('#note-away')).toBe(false);
       await s.tab.click('#note-pin');
       await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
       await frame.click('#go');
@@ -1442,7 +1444,8 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     const s = await scene({
       site: new Map([
         ['/', pinnable('Signal Hill Design Office', 'Home')],
-        ['/work/', pinnable('Work', 'Work')]
+        ['/work/', pinnable('Work', 'Work')],
+        ['/about/', page('About', '<meta name="siteorigin:page-name" content=" ">')]
       ])
     });
     try {
@@ -1509,6 +1512,17 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await pinAt('Work');
       await warned();
 
+      // Trying again and giving up leaves the warning, and so does a third page.
+      await s.tab.click('#note-pin');
+      await s.tab.click('#point-cancel');
+      await warned();
+      hostAt('pg_about', '/about/');
+      await on('About');
+      await s.tab.waitForSelector('#note-pin:not([disabled])');
+      await warned();
+      hostAt('pg_work', '/work/');
+      await on('Work');
+
       // Back on Home through an earlier note: the warning goes with no other change, and the words are kept.
       await s.tab.click('.note-go[data-note-id="n1"]');
       await on('Signal Hill Design Office');
@@ -1535,6 +1549,31 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await pinAt('Signal Hill Design Office');
       await s.tab.waitForSelector('#note-pinned:not([hidden])');
       expect(await s.tab.isVisible('#note-away')).toBe(false);
+
+      // A note for another page leads back there, once the host is back to show it; until then the warning stays.
+      await s.tab.fill('#note-text', '');
+      await s.tab.click('#note-unpin');
+      await s.tab.check('#follow');
+      await on('Work');
+      await s.tab.click('#notes-button');
+      await answer();
+      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (Work)', 'a note on Work');
+      await s.tab.fill('#note-text', 'Fewer projects');
+      hostAt('pg_home', '/');
+      await on('Signal Hill Design Office');
+      await pinAt('Signal Hill Design Office');
+      await s.tab.waitForSelector('#note-away:not([hidden])');
+      expect(await s.tab.textContent('#note-back')).toBe('Go back to Work');
+      s.host.close();
+      await s.tab.waitForSelector('#connection[data-state="host-away"]');
+      await s.tab.click('#note-back');
+      await wait(300);
+      expect(await heading(s)).toBe('Signal Hill Design Office');
+      expect(await s.tab.isVisible('#note-away')).toBe(true);
+      s.host = (await reconnectHost(relay, s.room.roomId, s.room.keys)).host;
+      await on('Work');
+      await s.tab.waitForSelector('#note-away', { state: 'hidden' });
+      expect(await s.tab.inputValue('#note-text')).toBe('Fewer projects');
     } finally {
       await s.done();
     }

@@ -1090,10 +1090,8 @@ window.addEventListener('message', (event) => {
     if (stale && previewReady && !redeeming && hostConnected && !reconnecting) catchUp();
     // Picking what to pin a note to is for the page it began on: another page stops it, and the notes come back.
     if (pinning && moved) setPointing(false);
-    if (!ui.notes.hidden) {
-      renderNotes();
-      if (returned) announce('You’re back on your note’s page. You can pin it now.');
-    }
+    if (!ui.notes.hidden) renderNotes();
+    if (returned) announce('You’re back on your note’s page.');
     // A page the site's own router moved to keeps its bridge: still pointing, it is told so again.
     if (pointing) iframe.contentWindow?.postMessage({ type: BRIDGE_MESSAGES.point, on: true, id: pointSeq }, config.previewOrigin);
     else if (first) render();
@@ -2073,9 +2071,13 @@ function takePin(/** @type {any} */ data) {
     return;
   }
   if (notePath && !samePage(notePath, path)) {
-    // Said by its own alert, with a way back, for as long as it is so.
+    // Said by its own alert, with a way back, for as long as it is so. The click is the surest word of where the frame
+    // is: a site's router may have moved it since its bridge last looked, and the way back must lead away from there.
+    shownPath = path;
+    framePath = path;
     noteAway = true;
     renderNotes();
+    announce(ui.noteAwayText.textContent);
     return;
   }
   setNotePath(notePath ?? path);
@@ -2582,8 +2584,6 @@ ui.notesButton.addEventListener('click', () => (ui.notes.hidden ? showNotes() : 
 ui.notePin.addEventListener('click', () => {
   if (ui.notePin.disabled) return;
   ui.noteError.hidden = true;
-  noteAway = false;
-  renderNoteAway();
   // Pointing out to the host, if it was on, gives way to the pin.
   if (pointing) setPointing(false);
   setPointing(true, true);
