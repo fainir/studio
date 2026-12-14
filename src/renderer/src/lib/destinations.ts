@@ -63,7 +63,7 @@ const isContactForm = (def: ComponentDefinition | undefined) =>
 export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): EditorDestination | null {
   // Sample content: the field or element that holds it, or the site's or page's setting.
   const sample = samplePlace(d);
-  if (sample) return sampleDestination(d, sample);
+  if (sample) return sampleDestination(state, d, sample);
   // The site's icon and sharing image are set in Site details, not on any page.
   if (!d.owner && (d.site === 'favicon' || d.site === 'socialImage' || d.site === 'logo')) return { kind: 'site', field: d.site };
   // A theme colour pair too faint to read is fixed in Colors, in its palette, at the text colour a fix changes.
@@ -323,8 +323,20 @@ const ACCESSIBILITY_CODES = new Set([
   'MAP_PLACE_UNSUPPORTED'
 ]);
 
+/** Whether a field holds formatted text, whose editor shows its formatting buttons before the words. */
+function isFormattedText(state: ProjectState, owner: OwnerRef, at: Extract<SamplePlace, { kind: 'prop' }>): boolean {
+  const tree = treeFor(state, owner);
+  const node = tree && Object.hasOwn(tree.nodes, at.nodeId) ? tree.nodes[at.nodeId] : undefined;
+  if (node?.kind === 'text') return !!node.rich;
+  const def =
+    node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const schema = def && Object.hasOwn(def.properties, at.prop) ? def.properties[at.prop] : undefined;
+  const inner = at.field !== undefined && (schema?.type === 'list' || schema?.type === 'object') ? schema.fields[at.field] : schema;
+  return inner?.type === 'richtext';
+}
+
 /** Where a sample finding (pipeline/sample-content.ts) is fixed. */
-function sampleDestination(d: Diagnostic, at: SamplePlace): EditorDestination | null {
+function sampleDestination(state: ProjectState, d: Diagnostic, at: SamplePlace): EditorDestination | null {
   if (at.kind === 'site') return { kind: 'site', field: at.field };
   if (at.kind === 'pageSeo') return { kind: 'pageSeo', pageId: at.pageId, field: at.field };
   const owner = d.owner && ['page', 'shell', 'template', 'archive'].includes(d.owner.kind) ? (d.owner as OwnerRef) : null;
@@ -336,7 +348,9 @@ function sampleDestination(d: Diagnostic, at: SamplePlace): EditorDestination | 
     nodeId: at.nodeId,
     prop: at.prop,
     ...(at.itemId !== undefined ? { itemId: at.itemId } : {}),
-    ...(at.field !== undefined ? { field: at.field } : {})
+    ...(at.field !== undefined ? { field: at.field } : {}),
+    // Formatted text is replaced in its words, not its formatting buttons.
+    ...(isFormattedText(state, owner, at) ? { control: 'text' as const } : {})
   };
 }
 

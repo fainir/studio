@@ -704,6 +704,14 @@ describe('the Business starter’s copy and photos', () => {
         copy.find((d) => placeOf(d)?.kind === 'site')!
       )
     ).toEqual({ kind: 'site', field: 'description' });
+    // Formatted text is gone to in its words, not at its formatting buttons (#5884); plain text at its field.
+    const inProp = (prop: string) =>
+      destinationForDiagnostic(
+        s,
+        copy.find((d) => (placeOf(d) as { prop?: string }).prop === prop)!
+      );
+    expect(inProp('body')).toMatchObject({ kind: 'prop', prop: 'body', control: 'text' });
+    expect(inProp('lead')).not.toHaveProperty('control');
     // Every photo it places: the hero's, the studio's, the gallery's three and the team's three portraits.
     expect(photos.map((d) => d.message.match(/sample photo “([^”]+)”/)![1]).sort()).toEqual(SAMPLES.map((a) => a.name).sort());
     const hero = photos.find((d) => d.message.includes('“Hero interior”'))!;
