@@ -3,7 +3,7 @@
  * page of the version, chosen from its pages, rendered live by the preview server from the version's own documents,
  * stylesheets and media (@shared/component-preview), at the canvas's width and scaled to fit. The project never
  * changes, and edits made meanwhile never change what it shows. Its links lead nowhere and its forms send nothing:
- * other pages are chosen from the list above it.
+ * other pages, and the entries it has a page for (#5897), are chosen from the list above it.
  *
  * Each page shown is prepared on the preview server running now, and let go of once another is shown, the view closes
  * or its tab is put away; a page prepared after it was no longer wanted is let go of as it arrives.
@@ -84,6 +84,35 @@ export function VersionHead({
       {controls && <div className="version-head-controls">{controls}</div>}
       {facts && <div className="version-head-facts">{facts}</div>}
     </div>
+  );
+}
+
+/**
+ * A saved version's pages to choose from, then its entries (#5897), each collection's under its name as the version
+ * has it, so a post is found where the site keeps it.
+ */
+function PageOptions({ pages }: { pages: SavedVersionPageInfo[] }) {
+  const option = (p: SavedVersionPageInfo) => (
+    <option key={p.id} value={p.id}>
+      {p.title} ({p.route})
+    </option>
+  );
+  const groups = new Map<string, { name: string; entries: SavedVersionPageInfo[] }>();
+  for (const p of pages) {
+    if (!p.collection) continue;
+    const group = groups.get(p.collection.id) ?? { name: p.collection.name, entries: [] };
+    group.entries.push(p);
+    groups.set(p.collection.id, group);
+  }
+  return (
+    <>
+      {pages.filter((p) => !p.collection).map(option)}
+      {[...groups].map(([id, g]) => (
+        <optgroup key={id} label={g.name}>
+          {g.entries.map(option)}
+        </optgroup>
+      ))}
+    </>
   );
 }
 
@@ -313,11 +342,7 @@ export function SavedVersionView({
               }}
             >
               {!pages && <option value="">Loading pages…</option>}
-              {pages?.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title} ({p.route})
-                </option>
-              ))}
+              {pages && <PageOptions pages={pages} />}
             </select>
           </label>
         }

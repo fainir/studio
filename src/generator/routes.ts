@@ -462,10 +462,16 @@ export function generateIsolatedInstance(state: ProjectState, file: string, node
  * <main> of its own, between the shared header and footer the page shows (the set its language picks), in the
  * structure the site's layout gives them (body > div > main#main), so the site's styles find each where they expect
  * it. What the layout runs on its own (the cart, the visitor's Light/Dark switch, the language switcher's links,
- * analytics) is left out: the view shows how the page looked, not a site to use. Editor-only: generateProject never
- * makes one.
+ * analytics) is left out: the view shows how the page looked, not a site to use. A collection entry's own page (#5897)
+ * is placed the same way, `page` then saying its collection's language and that it shows both. Editor-only:
+ * generateProject never makes one.
  */
-export function generateSavedPageView(state: ProjectState, file: string, page: PageDoc, pageModule: string): string {
+export function generateSavedPageView(
+  state: ProjectState,
+  file: string,
+  page: Pick<PageDoc, 'language' | 'showHeader' | 'showFooter'>,
+  pageModule: string
+): string {
   const language = pageLanguage(state.site, page);
   const site = siteLanguage(state.site);
   const mk = (part: ShellPart): EmitCtx => ({

@@ -20,7 +20,8 @@ import {
 } from '@shared/component-preview';
 import { axesOf } from '@shared/variants';
 import { hasConditionalDefaults } from '@shared/prop-rules';
-import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
+import { collectionDirection, collectionLanguage, pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
+import { siteEntries } from '@shared/collections';
 import { catalogueComponent, siteTheme } from '@catalogue/index';
 import { NEWSLETTER_RUNTIME_FILE, namesFormFields } from '@shared/form-contract';
 import { defaultProps, installComponent } from '@engine/install';
@@ -33,6 +34,8 @@ import {
   RUNTIME_DIR,
   STYLES_DIR,
   FONTS_DIR,
+  entryFile,
+  generateEntry,
   generateIsolatedInstance,
   generatePage,
   generateSavedPageView,
@@ -300,10 +303,50 @@ function pagePreview(state: ProjectState, pageId: string, missing: string): Page
   const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
   if (!page) return { error: missing };
   const opts = { instrument: true };
-  const pagePath = pageFile(page);
-  const pageModule = generatePage(state, page, opts);
-  const module = generateSavedPageView(state, PREVIEW_MODULE, page, pagePath);
-  const library = libraryFiles(state, opts, previewMaker(state));
+  const files = viewFiles(state, pageFile(page), generatePage(state, page, opts), page, {
+    lang: pageLanguage(state.site, page),
+    dir: pageDirection(state.site, page)
+  });
+  return { files, title: page.title?.trim() || 'Untitled page' };
+}
+
+/**
+ * The files of a saved version's view of a collection entry's own page (#5897), as generatePagePreview's are for a
+ * page: the entry's module, made as the site makes it (its collection's layout read for the entry, from `state`
+ * alone) at the entry's own path, inside the header and footer every entry shows, in its collection's language. An
+ * entry the version has no page for (a data-only collection, an address a page holds) is refused. A draft is shown as
+ * any entry is: the view is the editor's own, and never part of the website. `state` is never changed.
+ */
+export function generateSavedEntryPreview(state: ProjectState, collectionId: string, entryId: string): PagePreview {
+  return inGenerationRun(() => {
+    const listed = siteEntries(state).find((e) => e.collection.settings.id === collectionId && e.entry.id === entryId);
+    if (!listed) return { error: 'That entry isn’t in this saved version, or has no page of its own there.' };
+    const { collection, entry, route } = listed;
+    const language = collectionLanguage(state, collection.settings);
+    const files = viewFiles(
+      state,
+      entryFile(route),
+      generateEntry(state, collectionId, entryId, { instrument: true }),
+      { language, showHeader: true, showFooter: true },
+      { lang: language, dir: collectionDirection(state, collection.settings) }
+    );
+    return { files, title: entry.title?.trim() || 'Untitled entry' };
+  });
+}
+
+/**
+ * Every file a view of a page's module (`pageModule`, at `pagePath`) needs, as generatePagePreview says: the view's
+ * module around it, what they import of the library, every stylesheet of the site, and the language it is laid out in.
+ */
+function viewFiles(
+  state: ProjectState,
+  pagePath: string,
+  pageModule: string,
+  shell: Parameters<typeof generateSavedPageView>[2],
+  meta: { lang: string; dir: string }
+): FileMap {
+  const module = generateSavedPageView(state, PREVIEW_MODULE, shell, pagePath);
+  const library = libraryFiles(state, { instrument: true }, previewMaker(state));
   // The stylesheets are added below, each as the saved site has it; fonts are the project's (inlinePackFonts).
   const unused = (path: string) => path.startsWith(`${FONTS_DIR}/`) || path.startsWith(`${STYLES_DIR}/`);
   const files = importedLibrary(
@@ -322,8 +365,8 @@ function pagePreview(state: ProjectState, pageId: string, missing: string): Page
     const css = library.get(path)?.();
     if (typeof css === 'string') files.set(path, rootedUrls(css, path));
   }
-  files.set(PREVIEW_META, JSON.stringify({ lang: pageLanguage(state.site, page), dir: pageDirection(state.site, page) }));
-  return { files, title: page.title?.trim() || 'Untitled page' };
+  files.set(PREVIEW_META, JSON.stringify(meta));
+  return files;
 }
 
 /**

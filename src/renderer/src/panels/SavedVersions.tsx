@@ -136,6 +136,13 @@ export function SavedVersionsPanel({
   const [viewing, setViewing] = useState<SavedVersionInfo | null>(null);
   // The page last looked at in this visit to a version (#5730): its review and back comes back to it, not to its Home.
   const [viewPage, setViewPage] = useState<{ version: string; page: string } | null>(null);
+  // Pages opened from a version's review (#5897): the review stays as it was, hidden, to go back to, with where it was
+  // scrolled and the row whose View opened them (null: the View pages button).
+  const [fromReview, setFromReview] = useState<{ version: string; item: string | null; top: number } | null>(null);
+  const reviewScroll = useRef<HTMLDivElement>(null);
+  const reviewViewButton = useRef<HTMLButtonElement>(null);
+  // The heading of a review kept while its pages are shown: the view's heading is the one focused then.
+  const keptHeading = useRef<HTMLHeadingElement>(null);
   const canvasWidth = useStore((s) => s.viewport);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const renamingNow = useRef(renaming);
@@ -170,7 +177,8 @@ export function SavedVersionsPanel({
   const listTop = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   // A review, or a version's pages, replace the list and the button that opened them: the heading takes focus, so it is read out.
-  const reviewing = open?.version.id ?? (viewing ? `view:${viewing.id}` : undefined);
+  // Pages opened from a review are shown in its place while it is kept.
+  const reviewing = viewing ? `view:${viewing.id}` : open?.version.id;
   useEffect(() => {
     if (reviewing) heading.current?.focus();
   }, [reviewing]);
@@ -227,6 +235,7 @@ export function SavedVersionsPanel({
       setRenaming(null);
       if (!open && !viewing) listTop.current = scrollRef.current?.scrollTop ?? 0;
       setViewing(null);
+      setFromReview(null);
       setOpen({ version, review: null });
       setReviewSaid('Checking what restoring it changes.');
       setError(note);
@@ -422,24 +431,52 @@ export function SavedVersionsPanel({
     setOpen(null);
     setViewing(null);
     setViewPage(null);
+    setFromReview(null);
     requestAnimationFrame(() => {
       if (scrollRef.current) scrollRef.current.scrollTop = listTop.current;
       focusRow(id, from);
     });
   };
 
-  /** Look at `version`'s pages as they were saved (#4062), from its row or its review: nothing is restored or changed. */
-  const view = (version: SavedVersionInfo) => {
-    // A review on its way is no longer wanted.
-    asked.current++;
+  /**
+   * Look at `version`'s pages as they were saved (#4062), from its row or its review: nothing is restored or changed.
+   * From its review, `at` opens on one of its rows (#5897), a page or an entry; the review is kept as it is, and Back to
+   * review returns to it.
+   */
+  const view = (version: SavedVersionInfo, at?: { page: string; item: string }) => {
+    const keep = open?.version.id === version.id;
+    // A review on its way is no longer wanted, unless it is the one kept.
+    if (!keep) asked.current++;
     setRenaming(null);
     setReviewSaid('');
     setError(null);
     if (!open && !viewing) listTop.current = scrollRef.current?.scrollTop ?? 0;
     // Another version starts on its own Home.
-    setViewPage((p) => (p?.version === version.id ? p : null));
-    setOpen(null);
+    setViewPage((p) => (at ? { version: version.id, page: at.page } : p?.version === version.id ? p : null));
+    if (keep) setFromReview({ version: version.id, item: at?.item ?? null, top: reviewScroll.current?.scrollTop ?? 0 });
+    else {
+      setFromReview(null);
+      setOpen(null);
+    }
     setViewing(version);
+  };
+
+  /**
+   * Back from pages opened from a review to that review (#5897), as it was left: scrolled where it was, with focus on
+   * the View that opened them (the heading's, when that row has gone since). The review was kept up to date meanwhile.
+   */
+  const backToReview = () => {
+    const from = fromReview;
+    setViewing(null);
+    setFromReview(null);
+    requestAnimationFrame(() => {
+      const box = reviewScroll.current;
+      if (box) box.scrollTop = from?.top ?? 0;
+      const control = from?.item
+        ? box?.querySelector<HTMLElement>(`li[data-item="${CSS.escape(from.item)}"] [data-testid="view-item"]`)
+        : reviewViewButton.current;
+      if (control && !control.hasAttribute('disabled')) quietFocus(control);
+    });
   };
 
   /** Save a new name. `refocus`: Enter or the Save name button, so focus goes back to the row; a blur leaves it where it went. */
@@ -565,6 +602,8 @@ export function SavedVersionsPanel({
       held={!!blocked || busy || stale || !!refreshFailed}
       contentMode={contentMode}
       onRestore={(item) => void restoreItem(item)}
+      viewHeld={busy}
+      onView={(item) => item.view && view(open.version, { page: item.view, item: item.path })}
     />
   );
   const note = (
@@ -579,17 +618,25 @@ export function SavedVersionsPanel({
     </>
   );
 
+  // Pages opened from this version's review, which is kept to go back to (#5897).
+  const keptReview = !!viewing && open?.version.id === viewing.id;
   const footer = viewing ? (
     <>
-      <button className="btn" onClick={() => back(viewing.id, 'view')} disabled={busy}>
+      <button className="btn" onClick={() => back(viewing.id, keptReview ? 'restore' : 'view')} disabled={busy}>
         <ArrowLeft /> All saved versions
       </button>
       <span className="spacer" />
-      {/* What restoring it would change comes first, as from its row: the review has the Restore. Its row's word is used:
-          a version the site already matches has nothing to restore (#4216). */}
-      <button className="btn btn-primary" data-testid="view-restore" onClick={() => void review(viewing)} disabled={busy}>
-        <ArchiveRestore /> {blocked || matching?.includes(viewing.id) ? 'Review…' : 'Restore…'}
-      </button>
+      {keptReview ? (
+        <button className="btn btn-primary" data-testid="view-back-review" onClick={backToReview}>
+          <ArrowLeft /> Back to review
+        </button>
+      ) : (
+        // What restoring it would change comes first, as from its row: the review has the Restore. Its row's word is
+        // used: a version the site already matches has nothing to restore (#4216).
+        <button className="btn btn-primary" data-testid="view-restore" onClick={() => void review(viewing)} disabled={busy}>
+          <ArchiveRestore /> {blocked || matching?.includes(viewing.id) ? 'Review…' : 'Restore…'}
+        </button>
+      )}
     </>
   ) : open ? (
     <>
@@ -597,7 +644,7 @@ export function SavedVersionsPanel({
         <ArrowLeft /> All saved versions
       </button>
       <span className="spacer" />
-      <button className="btn" data-testid="review-view" onClick={() => view(open.version)} disabled={busy}>
+      <button className="btn" data-testid="review-view" ref={reviewViewButton} onClick={() => view(open.version)} disabled={busy}>
         <Eye /> View pages
       </button>
       <button
@@ -647,7 +694,7 @@ export function SavedVersionsPanel({
       <span className="sr-only" role="status">
         {active ? reviewSaid : ''}
       </span>
-      {viewing ? (
+      {viewing && (
         <SavedVersionView
           // Another project's or version's view starts afresh: nothing of one carries to the next.
           key={`${snap?.workspaceKey}:${viewing.id}`}
@@ -659,12 +706,21 @@ export function SavedVersionsPanel({
           page={viewPage?.version === viewing.id ? viewPage.page : null}
           onPage={(page) => setViewPage({ version: viewing.id, page })}
         />
-      ) : open ? (
-        <div className="history-scroll version-review" data-testid="version-review" data-span={versionSpan(canvasWidth || 1280)}>
+      )}
+      {open && (!viewing || keptReview) ? (
+        // Kept, hidden, while pages opened from it are shown (#5897), so it is just as it was to go back to.
+        <div
+          className="history-scroll version-review"
+          data-testid="version-review"
+          data-span={versionSpan(canvasWidth || 1280)}
+          ref={reviewScroll}
+          // Its stylesheet lays it out, so the attribute alone wouldn't hide it.
+          style={viewing ? { display: 'none' } : undefined}
+        >
           <VersionHead
             version={open.version}
             twin={reviewTwin}
-            heading={heading}
+            heading={viewing ? keptHeading : heading}
             id="version-review"
             describedBy={restoringNote && !r?.unchanged ? 'version-review-when version-review-branch' : 'version-review-when'}
           />
@@ -746,7 +802,7 @@ export function SavedVersionsPanel({
             </div>
           )}
         </div>
-      ) : (
+      ) : viewing ? null : (
         <>
           <div className={`history-pinned${scrolled ? ' scrolled' : ''}`}>
             {note}
@@ -1068,20 +1124,25 @@ function itemPlace(item: VersionRestoreItem): string {
 /**
  * The pages, entries and media files a saved version's review can put back one at a time (#4619), each with its own
  * Restore beside Restore this version: everything else stays as it is now. A row whose item can't go back on its own,
- * or whose design Content mode protects, says why and offers nothing.
+ * or whose design Content mode protects, says why and offers nothing. A page or entry the version has a page for can
+ * be looked at first as the version has it (#5897), with View: that changes nothing, so only a restore under way holds it.
  */
 function VersionItems({
   items,
   restoring,
   held,
   contentMode,
-  onRestore
+  onRestore,
+  viewHeld,
+  onView
 }: {
   items: VersionRestoreItem[];
   restoring: string | null;
   held: boolean;
   contentMode: boolean;
   onRestore: (item: VersionRestoreItem) => void;
+  viewHeld: boolean;
+  onView: (item: VersionRestoreItem) => void;
 }) {
   return (
     <section className="version-items" aria-labelledby="version-items-heading" data-testid="version-items">
@@ -1109,18 +1170,33 @@ function VersionItems({
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                data-testid="restore-item"
-                aria-label={`Restore ${name}`}
-                aria-describedby={why ? `${id}-place ${id}-why` : `${id}-place`}
-                disabled={held || !!why}
-                onClick={() => onRestore(item)}
-              >
-                {/* The whole version's Restore carries the glyph: one at a time, the word is enough. */}
-                {restoring === item.path && <Spinner decorative />} Restore
-              </button>
+              <span className="version-item-actions">
+                {item.view && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    data-testid="view-item"
+                    aria-label={`View ${name} as saved`}
+                    aria-describedby={`${id}-place`}
+                    disabled={viewHeld}
+                    onClick={() => onView(item)}
+                  >
+                    View
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  data-testid="restore-item"
+                  aria-label={`Restore ${name}`}
+                  aria-describedby={why ? `${id}-place ${id}-why` : `${id}-place`}
+                  disabled={held || !!why}
+                  onClick={() => onRestore(item)}
+                >
+                  {/* The whole version's Restore carries the glyph: one at a time, the word is enough. */}
+                  {restoring === item.path && <Spinner decorative />} Restore
+                </button>
+              </span>
             </li>
           );
         })}

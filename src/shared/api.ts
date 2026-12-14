@@ -888,6 +888,11 @@ export interface VersionRestoreItem {
   problem?: string;
   /** Putting it back changes the site's design, which Content mode refuses (#2403). */
   design: boolean;
+  /**
+   * A page's, or an entry's own page's, ID in the version's view (SavedVersionPageInfo.id), to look at it as the version
+   * has it before putting it back (#5897): absent when the version has no page of it to show.
+   */
+  view?: string;
 }
 
 /** Which item of a saved version to restore on its own (#4619), as its review saw it. */
@@ -942,13 +947,18 @@ export interface VersionReviewItem {
 /** A file of a saved version's review on each side, for its diff (#4620): as text, or why it isn't shown as text. */
 export type VersionDiff = { ok: true; now: FileText; saved: FileText } | { ok: false; message: string };
 
-/** A page of a saved version, as its view lists the pages to choose from (#4062). */
+/**
+ * A page of a saved version, as its view lists the pages to choose from (#4062), or a collection entry's own page
+ * (#5897), whose ID is savedEntryTarget's.
+ */
 export interface SavedVersionPageInfo {
   id: string;
   /** Its title as the version has it. */
   title: string;
   /** Its address in the version's site. */
   route: string;
+  /** An entry's collection, by its ID and its name as the version has them: absent for a page. */
+  collection?: { id: string; name: string };
 }
 
 /**
@@ -5523,8 +5533,8 @@ export interface BuilderApi {
     cancelVersionDiffs(workspaceKey: string): Promise<void>;
     /**
      * Prepare a page of saved version `id` to be looked at as it was saved (#4062), on the preview server running now:
-     * `pageId` null for its Home, else its first page. Changes nothing in the project. Release it with
-     * releaseComponentPreview once it is no longer shown.
+     * `pageId` a page's ID or an entry's (#5897, SavedVersionPageInfo.id), null for its Home, else its first page.
+     * Changes nothing in the project. Release it with releaseComponentPreview once it is no longer shown.
      */
     prepareSavedVersionPage(id: string, pageId: string | null, workspaceKey: string): Promise<SavedVersionPage>;
     /**

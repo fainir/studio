@@ -61,7 +61,7 @@ import {
   translationGroup
 } from '@shared/languages';
 import { placePage } from '@engine/page-place';
-import { fileName } from '@shared/version-review';
+import { fileName, savedEntryTarget, savedVersionTargets } from '@shared/version-review';
 import { IMPORTED_MEDIA_FILE as IMPORTED_ASSET_RE, assetSearchText, assetToken, libraryFiles } from './asset-files';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
 import { componentSources } from '../codecheck';
@@ -1555,17 +1555,22 @@ async function reviewItems(
   files: ReadonlyArray<{ path: string; replaces: boolean }>
 ): Promise<VersionRestoreItem[]> {
   const items: VersionRestoreItem[] = [];
+  // What the version's own view can show of it (#5897): its pages, and the entries it has a page for.
+  let viewable: Set<string> | null = null;
+  const view = (state: ProjectState, id: string) => (viewable ??= new Set(savedVersionTargets(state).map((t) => t.id))).has(id);
   // Its documents can't be read (null): only its files, which are read one by one, are offered.
   for (const [p, text] of saved ? docs : []) {
     if (!saved || session.docs.get(p) === text) continue;
     const pageId = p.match(PAGE_DOC)?.[1];
     const at = pageId === undefined ? collectionPathOf(p) : null;
+    const target = pageId ?? (at?.entryId !== undefined ? savedEntryTarget(at.collectionId, at.entryId) : null);
     const item =
       pageId !== undefined
         ? pageItem(session, saved, p, pageId)
         : at?.entryId !== undefined
           ? entryItem(session, saved, p, at.collectionId, at.entryId)
           : null;
+    if (item && target !== null && view(saved, target)) item.view = target;
     if (item) items.push(item);
   }
   for (const f of files) items.push(await mediaItem(session, f.path, f.replaces));

@@ -218,8 +218,10 @@
   .version-items li + li {
     border-top: 1px solid var(--border);
   }
-  .version-items li > .btn {
+  .version-item-actions {
+    display: flex;
     flex: none;
+    gap: 6px;
   }
   .version-item-text {
     display: flex;
