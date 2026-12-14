@@ -272,7 +272,18 @@ export function shareUnchanged(
   const keep = <T>(a: T, b: T, ...paths: string[]): T => (same(...paths) && sameValue(a, b) ? a : b);
   const out: ProjectState = { ...next };
   const single = <
-    K extends 'manifest' | 'site' | 'tokens' | 'assets' | 'themeLock' | 'brief' | 'tasks' | 'handover' | 'published' | 'authors' | 'wordpressMigration'
+    K extends
+      | 'manifest'
+      | 'site'
+      | 'tokens'
+      | 'assets'
+      | 'themeLock'
+      | 'brief'
+      | 'tasks'
+      | 'handover'
+      | 'published'
+      | 'authors'
+      | 'wordpressMigration'
   >(
     k: K,
     path: string
@@ -738,7 +749,8 @@ async function readStoredState(
   if (exists(HANDOVER_FILE)) state.handover = handoverDoc(await load<unknown>(HANDOVER_FILE, true));
   if (exists(PUBLISHED_FILE)) state.published = publishedDoc(await load<unknown>(PUBLISHED_FILE, true));
   if (exists(AUTHORS_FILE)) state.authors = authorsDoc(await load<unknown>(AUTHORS_FILE, true));
-  if (exists(WORDPRESS_MIGRATION_FILE)) state.wordpressMigration = wordpressMigrationDoc(await load<unknown>(WORDPRESS_MIGRATION_FILE, true));
+  if (exists(WORDPRESS_MIGRATION_FILE))
+    state.wordpressMigration = wordpressMigrationDoc(await load<unknown>(WORDPRESS_MIGRATION_FILE, true));
   // External sources: each folder's settings, checked to hold no credential before anything else reads them.
   const sources: Record<string, SourceDoc> = {};
   for (const d of await list(`${DOC_DIR}/sources`, (p) => sourcePathOf(p))) {

@@ -65,7 +65,9 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     urls.push(row);
   };
   // The redirects the project had, and the page addresses an export delivered, by their address in lowercase.
-  const redirects = new Map((input.before.site.redirects ?? []).flatMap((r) => (typeof r?.from === 'string' ? [[lower(r.from), r] as const] : [])));
+  const redirects = new Map(
+    (input.before.site.redirects ?? []).flatMap((r) => (typeof r?.from === 'string' ? [[lower(r.from), r] as const] : []))
+  );
   const publishedPages = input.before.published?.pages ?? {};
   const mediaByKey = new Map(plan.media.map((m) => [m.key, m]));
   const refused = [...input.refused];
@@ -92,7 +94,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     // WordPress's static front page, whose address stays with the Home page.
     if ('frontPage' in p && p.frontPage)
       return url({ kind, from, status: 'matched', target: { kind: 'page', pageId: input.before.site.homePageId }, to: '/' });
-    if (lower(at) === lower(p.route)) return url({ kind, from, status: 'matched', target, to: p.route, ...(pending(at) ? { pending: true } : {}) });
+    if (lower(at) === lower(p.route))
+      return url({ kind, from, status: 'matched', target, to: p.route, ...(pending(at) ? { pending: true } : {}) });
     const was = redirects.get(lower(at));
     if (was) return url({ kind, from, status: 'existing', target, to: typeof was.to === 'string' ? was.to : p.route });
     if (kind === 'page' && 'pageId' in p && publishedPages[lower(at)] === p.pageId)
@@ -158,7 +161,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
   // The old site's feed.
   const feed = { kind: 'feed' as const };
   const oldFeed = (route: string) => `${plan.mount}${route}`;
-  if (plan.feedRedirect?.lost) url({ kind: 'feed', from: plan.feedRedirect.from, status: 'unmapped', target: feed, reason: plan.feedRedirect.lost });
+  if (plan.feedRedirect?.lost)
+    url({ kind: 'feed', from: plan.feedRedirect.from, status: 'unmapped', target: feed, reason: plan.feedRedirect.lost });
   else if (plan.feedRedirect) url({ kind: 'feed', from: oldFeed(plan.feedRedirect.from), status: 'redirect', target: feed, to: RSS_HREF });
   if (plan.feedKept) url({ kind: 'feed', from: oldFeed(plan.feedKept), status: 'existing', target: feed, to: RSS_HREF });
 
@@ -189,7 +193,8 @@ export function migrationBatch(input: MigrationBatchInput): WordpressMigrationBa
     const missing = new Map<string, { ref: string; reason: MigrationMediaReason; file?: true }>();
     const miss = (ref: string, reason: MigrationMediaReason, file: boolean) => {
       const k = `${reason}\n${file ? 1 : 0}\n${ref}`;
-      if (!missing.has(k) && missing.size < MAX_MIGRATION_MISSING) missing.set(k, { ref: ref.slice(0, 1000), reason, ...(file ? { file: true } : {}) });
+      if (!missing.has(k) && missing.size < MAX_MIGRATION_MISSING)
+        missing.set(k, { ref: ref.slice(0, 1000), reason, ...(file ? { file: true } : {}) });
     };
     for (const m of plan.missing)
       if (m.key === p.key) miss(m.ref, m.downloadFailed ? 'download-failed' : m.notFound ? 'not-found' : 'missing', !!m.file);

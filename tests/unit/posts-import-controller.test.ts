@@ -1609,7 +1609,8 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
   async function exportWithEvidence(): Promise<string> {
     const dir = await exportFolder();
     const file = join(dir, 'export.xml');
-    const meta = (k: string, v: string) => `<wp:postmeta><wp:meta_key><![CDATA[${k}]]></wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
+    const meta = (k: string, v: string) =>
+      `<wp:postmeta><wp:meta_key><![CDATA[${k}]]></wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
     writeFileSync(
       file,
       readFileSync(file, 'utf8')
@@ -1658,9 +1659,21 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
     // Every old address it found: kept by a redirect it made, at the same address, or not at all with why.
     const author = Object.keys(state.authors!.authors)[0];
     expect(batch.urls).toEqual([
-      { kind: 'post', from: '/2019/03/winter-workshop/', status: 'redirect', target: entry('Winter workshop & tasting'), to: '/blog/winter-workshop/' },
+      {
+        kind: 'post',
+        from: '/2019/03/winter-workshop/',
+        status: 'redirect',
+        target: entry('Winter workshop & tasting'),
+        to: '/blog/winter-workshop/'
+      },
       { kind: 'post', from: '/2019/04/spring-menu/', status: 'redirect', target: entry('Spring menu'), to: '/blog/spring-menu/' },
-      { kind: 'post', from: '/?p=14', status: 'unmapped', target: entry('Summer plans'), reason: 'an address with a query can’t be an address of the website' },
+      {
+        kind: 'post',
+        from: '/?p=14',
+        status: 'unmapped',
+        target: entry('Summer plans'),
+        reason: 'an address with a query can’t be an address of the website'
+      },
       { kind: 'page', from: '/about/', status: 'matched', target: about, to: '/about/' },
       ...[
         ['category', '/category/news/', 'categories', 'news'],
@@ -1673,7 +1686,13 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
         target: { kind: 'collection', collectionId: 'posts', taxonomy, termId },
         to: `/blog${from}`
       })),
-      { kind: 'author', from: '/author/sam/', status: 'redirect', target: { kind: 'collection', collectionId: 'posts', authorId: author }, to: '/blog/author/sam/' },
+      {
+        kind: 'author',
+        from: '/author/sam/',
+        status: 'redirect',
+        target: { kind: 'collection', collectionId: 'posts', authorId: author },
+        to: '/blog/author/sam/'
+      },
       { kind: 'feed', from: '/feed/', status: 'redirect', target: { kind: 'feed' }, to: '/rss.xml' }
     ]);
     // In the project's folder, as the project reads it on opening.
@@ -1700,14 +1719,20 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
     expect(c.snapshot()!.state.wordpressMigration?.dismissed).toBe(true);
     // Winter's permalink changed since, and a post was written.
     const later = readFileSync(file, 'utf8')
-      .replace('<link>https://riverside.example/2019/03/winter-workshop/</link>', '<link>https://riverside.example/workshops/winter/</link>')
+      .replace(
+        '<link>https://riverside.example/2019/03/winter-workshop/</link>',
+        '<link>https://riverside.example/workshops/winter/</link>'
+      )
       .replace(
         '</channel>',
         '<item><title><![CDATA[Autumn]]></title><link>https://riverside.example/2019/09/autumn/</link><content:encoded><![CDATA[<p>Apples.</p>]]></content:encoded><wp:post_id>20</wp:post_id><wp:post_date><![CDATA[2019-09-01 09:00:00]]></wp:post_date><wp:post_name><![CDATA[autumn]]></wp:post_name><wp:status><![CDATA[publish]]></wp:status><wp:post_type><![CDATA[post]]></wp:post_type></item></channel>'
       );
     writeFileSync(join(dir, 'later.xml'), later);
     // Skipping the posts already here: the new post's evidence, and Winter's new address, which nothing sends on.
-    expect(await c.commitPostImport((await review(c, join(dir, 'later.xml'))).id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 1 });
+    expect(await c.commitPostImport((await review(c, join(dir, 'later.xml'))).id, key(), false, 'skip')).toMatchObject({
+      ok: true,
+      imported: 1
+    });
     const winter = posts(c).find((e) => e.title === 'Winter workshop & tasting')!.id;
     const autumn = posts(c).find((e) => e.title === 'Autumn')!.id;
     let doc = c.snapshot()!.state.wordpressMigration!;
@@ -1724,7 +1749,10 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
       reason: 'the post or page already here was left as it is, so its address at the source now is not kept'
     });
     // Updating them instead sends that address on, and names every post it updated.
-    expect(await c.commitPostImport((await review(c, join(dir, 'later.xml'))).id, key(), false, 'update')).toMatchObject({ ok: true, updated: 4 });
+    expect(await c.commitPostImport((await review(c, join(dir, 'later.xml'))).id, key(), false, 'update')).toMatchObject({
+      ok: true,
+      updated: 4
+    });
     const skipped = doc.batches;
     doc = c.snapshot()!.state.wordpressMigration!;
     expect(doc.batches).toHaveLength(3);

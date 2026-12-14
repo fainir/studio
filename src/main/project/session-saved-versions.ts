@@ -2529,7 +2529,11 @@ export async function unloadedEdit(session: SavedVersionsHost, given: Set<string
   // Or an author directory.
   if (!session.docs.has(AUTHORS_FILE) && !skip.has(AUTHORS_FILE) && existsSync(join(session.dir, AUTHORS_FILE))) return AUTHORS_FILE;
   // Or a WordPress migration record.
-  if (!session.docs.has(WORDPRESS_MIGRATION_FILE) && !skip.has(WORDPRESS_MIGRATION_FILE) && existsSync(join(session.dir, WORDPRESS_MIGRATION_FILE)))
+  if (
+    !session.docs.has(WORDPRESS_MIGRATION_FILE) &&
+    !skip.has(WORDPRESS_MIGRATION_FILE) &&
+    existsSync(join(session.dir, WORDPRESS_MIGRATION_FILE))
+  )
     return WORDPRESS_MIGRATION_FILE;
   for (const f of await fs.readdir(join(session.dir, DOC_DIR, 'pages')).catch(() => [] as string[])) {
     const path = `${DOC_DIR}/pages/${f}`;

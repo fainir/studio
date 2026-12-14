@@ -102,7 +102,9 @@ describe('the migration record operations', () => {
     expect(two.wordpressMigration?.dismissed).toBeUndefined();
     // The same batch twice is refused, and so is one naming a post or page the project lacks.
     expect(() => apply(two, [record(batch(s0, 'wm_bbbb2222'))])).toThrow(/already has the import wm_bbbb2222/);
-    const gone = batch(s0, 'wm_cccc3333', { items: [{ key: 'wp:9', target: { kind: 'entry', collectionId: 'blog', entryId: 'e_none' }, seo: {} }] });
+    const gone = batch(s0, 'wm_cccc3333', {
+      items: [{ key: 'wp:9', target: { kind: 'entry', collectionId: 'blog', entryId: 'e_none' }, seo: {} }]
+    });
     expect(() => apply(two, [record(gone)])).toThrow(/names the entry e_none of blog/);
     const noPage = batch(s0, 'wm_cccc3333', { items: [{ key: 'wp:9', target: { kind: 'page', pageId: 'p_none' }, seo: {} }] });
     expect(() => apply(two, [record(noPage)])).toThrow(/names the page p_none/);

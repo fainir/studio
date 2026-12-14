@@ -13,9 +13,11 @@ import { fail } from './tree';
 export function wordpressMigrationOp(state: ProjectState, op: Op<'wordpressMigration.record' | 'wordpressMigration.manage'>): OpResult {
   if (op.type === 'wordpressMigration.record') {
     const { batch } = op;
-    if (state.wordpressMigration?.batches.some((b) => b.id === batch.id)) fail(`The WordPress migration record already has the import ${batch.id}.`);
+    if (state.wordpressMigration?.batches.some((b) => b.id === batch.id))
+      fail(`The WordPress migration record already has the import ${batch.id}.`);
     for (const item of batch.items)
-      if (!targetExists(state, item.target)) fail(`The WordPress import's ${item.key} names ${describe(item.target)}, which the project does not have.`);
+      if (!targetExists(state, item.target))
+        fail(`The WordPress import's ${item.key} names ${describe(item.target)}, which the project does not have.`);
     withMigrationBatch(state, structuredClone(batch));
     return {};
   }
