@@ -469,6 +469,12 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await grow(0, 900);
     await painted();
     expect(await scrolled()).toEqual([0, 0]);
+    // Styling the option already shown is no new choice.
+    await page.evaluate(
+      `window.store.setState({ variantStyle: { definitionId: ${JSON.stringify(def.id)}, axis: 'tone', variant: 'o2' } })`
+    );
+    await painted();
+    expect(await scrolled()).toEqual([0, 0]);
     // Moved with no input the page hears (a screen reader, the scrollbar dragged), then the previews are prepared
     // again: the cards' new heights move nothing.
     await view({ variants: { tone: 'o2', size: 'md' } });

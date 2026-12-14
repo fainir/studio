@@ -33,6 +33,7 @@ import {
   studioBoard,
   studioBoardChoice,
   studioSurround,
+  studioVariants,
   takenSurround,
   type StudioBoardFrame,
   type StudioBoardSurface,
@@ -244,8 +245,8 @@ export function StudioBoard({
           def.id,
           board.axis,
           board.grid.axis,
-          view.variants,
-          styled?.definitionId === def.id ? [styled.axis, styled.variant] : null,
+          // What differs from the design's defaults: styling the option already shown, or a new variant, is no new choice.
+          Object.entries(studioVariants(def, view, styled)).filter(([axis, option]) => def.variantAxes?.[axis]?.default !== option),
           view.sample,
           view.placement,
           view.states,
