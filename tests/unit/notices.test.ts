@@ -515,6 +515,36 @@ describe('the notices file', () => {
     );
   });
 
+  it('credits the model Help search’s data is compiled from, with its licence, at the pinned revision (#5804)', () => {
+    const { revision } = JSON.parse(readFileSync(join(process.cwd(), 'resources', 'help-search', 'shimmer', 'source.json'), 'utf8'));
+    const { text, missing } = notices.buildNotices({ parts: { help: [notices.helpSearchNotice(process.cwd())] } });
+    expect(missing).toEqual([]);
+    const entry = text.split(`${'='.repeat(78)}\n`).find((e) => e.startsWith('minishlab/shimmer '))!;
+    expect(entry.split('\n').slice(0, 4)).toEqual([
+      `minishlab/shimmer ${revision}`,
+      'Licence: MIT',
+      `Source: https://huggingface.co/minishlab/shimmer/tree/${revision}`,
+      'Included in: the data Help search uses, shipped with the app'
+    ]);
+    expect(entry).toMatch(/Minish Lab[\s\S]*Permission is hereby granted, free of charge[\s\S]*THE SOFTWARE IS PROVIDED "AS IS"/);
+    // Both files the app's notices come from list it: the development build's and the packaged app's.
+    for (const script of ['build/notices.cjs', 'build/after-pack.cjs'])
+      expect(readFileSync(script, 'utf8'), script).toMatch(/help: \[(notices\.)?helpSearchNotice\(root\)\]/);
+  });
+
+  it('refuses a model notice for another revision than the pinned one', () => {
+    files({
+      'resources/help-search/shimmer/source.json': {
+        repo: 'minishlab/shimmer',
+        revision: 'b'.repeat(40),
+        url: 'https://x.example',
+        license: 'MIT'
+      },
+      'resources/help-search/shimmer/NOTICE': `Shimmer\nRevision ${'a'.repeat(40)}\n`
+    });
+    expect(() => notices.helpSearchNotice(root)).toThrow(/NOTICE is not the notice of minishlab\/shimmer b{40}/);
+  });
+
   it('keeps every distinct notice of two copies of one package version', () => {
     const copy = (texts: { file: string; text: string }[]) => ({
       name: 'semver',

@@ -2,7 +2,8 @@
 // images' responsive copies in its media worker, and serves the preview with the packaged-only frame policy. It carries
 // its own licence and the generated third-party notices, which Help > Third-Party Notices opens (#823), and its bundled
 // Git writes and reads a versions repository from its own worker (#1152), and its task threads load their tasks from
-// inside app.asar (#4276), and it reads the Help its build compiled from inside app.asar too (#5789). On macOS its bundle also declares no camera, microphone, audio capture or Bluetooth use. It
+// inside app.asar (#4276), and it reads the Help its build compiled, with the data for searching it by meaning, from
+// inside app.asar too (#5789, #5804). On macOS its bundle also declares no camera, microphone, audio capture or Bluetooth use. It
 // carries no theme (#2336, #5017): a clean install has none, and installs Foundation's published release, signed with
 // the production release key, from a theme file, with no request to the theme catalogue. It ships with its Electron fuses flipped and its app.asar hash
 // embedded, and starts that way (#3871); the rest drives a copy with Node's inspector allowed, which Playwright attaches
@@ -455,17 +456,34 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
 
   // Studio Help (#5789): the build's Help is data inside app.asar, read there by the app itself: a manifest for this
   // version naming each part by its SHA-256 and size, those parts, the seed articles among them, and the very files
-  // this checkout's build wrote.
+  // this checkout's build wrote. The semantic data (#5804) is there with them, and nothing it was compiled from.
   const help = await app.evaluate(({ app: electronApp }) => {
-    const { readFileSync } = process.getBuiltinModule('node:fs');
+    const { readdirSync, readFileSync } = process.getBuiltinModule('node:fs');
+    const { createHash } = process.getBuiltinModule('node:crypto');
     const { join } = process.getBuiltinModule('node:path');
     const dir = join(electronApp.getAppPath(), 'out', 'main', 'help');
     const manifest = readFileSync(join(dir, 'manifest.json'), 'utf8');
-    const files = Object.values(JSON.parse(manifest).files).map((f) => f.file);
+    const { files, semantic } = JSON.parse(manifest);
+    const walk = (at, rel = '') =>
+      readdirSync(join(at, rel), { withFileTypes: true }).flatMap((e) => {
+        const path = rel ? `${rel}/${e.name}` : e.name;
+        return e.isDirectory() ? walk(at, path) : [path];
+      });
+    const renderer = join(electronApp.getAppPath(), 'out', 'renderer');
     return {
       version: electronApp.getVersion(),
       manifest,
-      parts: Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), 'utf8')]))
+      parts: Object.fromEntries(Object.values(files).map((f) => [f.file, readFileSync(join(dir, f.file), 'utf8')])),
+      semantic: Object.values(semantic.files).map((f) => {
+        const data = readFileSync(join(dir, f.file));
+        return { file: f.file, sha256: createHash('sha256').update(data).digest('hex'), bytes: data.length };
+      }),
+      listed: walk(dir),
+      // The scorer names its files' formats, so a bundle that took it in holds the name.
+      editorScripts: walk(renderer).filter((f) => /\.m?js$/.test(f)).length,
+      inEditor: walk(renderer).filter(
+        (f) => /\.safetensors$/.test(f) || (/\.m?js$/.test(f) && readFileSync(join(renderer, f), 'utf8').includes('siteorigin-shimmer'))
+      )
     };
   });
   // Read from the archive, never unpacked beside it, where Electron would quietly redirect the same paths.
@@ -478,6 +496,21 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
     assert.equal(createHash('sha256').update(text, 'utf8').digest('hex'), sha256, `the packaged ${file} is the one its manifest names`);
     assert.equal(Buffer.byteLength(text, 'utf8'), bytes, `the packaged ${file} has the size its manifest names`);
   }
+  assert.deepEqual(help.semantic, Object.values(helpManifest.semantic.files), 'the packaged semantic data is what the manifest names');
+  assert.deepEqual(
+    help.listed.sort(),
+    ['manifest.json', ...Object.keys(help.parts), ...help.semantic.map((f) => f.file)].sort(),
+    'the Help folder holds what its manifest names and nothing else'
+  );
+  assert.ok(help.editorScripts > 0, 'the packaged editor has scripts');
+  assert.deepEqual(help.inEditor, [], "the editor's page carries none of the semantic data or its scorer");
+  for (const dir of ['app.asar.unpacked', 'resources', '.'])
+    assert.ok(!existsSync(join(resources, dir, 'help-search')), `the model Help is encoded with does not ship in ${dir}`);
+  assert.match(
+    readFileSync(join(resources, 'THIRD_PARTY_NOTICES.txt'), 'utf8'),
+    new RegExp(`^${helpManifest.semantic.model.repo} ${helpManifest.semantic.model.revision}\nLicence: MIT$`, 'm'),
+    'the notices credit the model the semantic data is compiled from'
+  );
   const helpRefs = JSON.parse(help.parts['catalogue.json']).sections.map((s) => s.ref);
   for (const ref of ['importing.wordpress#existing-project', 'history.versions'])
     assert.ok(helpRefs.includes(ref), `the packaged Help has ${ref}`);
@@ -489,7 +522,7 @@ console.log(JSON.stringify([typeof vite.createServer, compile('<h1>Hi</h1>', { g
   console.log(
     'help',
     `${helpManifest.sections} sections`,
-    Object.values(helpManifest.files)
+    [...Object.values(helpManifest.files), ...Object.values(helpManifest.semantic.files)]
       .map((f) => `${f.file} ${f.bytes} B`)
       .join(', ')
   );

@@ -1,6 +1,6 @@
 // What electron-builder.yml puts in the packaged app's metadata (#824). The built Info.plist itself is checked by
 // the packaged smoke test (tests/e2e/packaged.mjs).
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -102,7 +102,16 @@ describe('the theme packs the installers carry', () => {
 // Studio Help (#5789): the main build writes it into out/main/help/ (scripts/help-build.ts), and the archive carries it
 // as data with the rest of out/. The Markdown it is built from, the writers' guide and template stay out of the app.
 describe('the Help the installers carry', () => {
-  const HELP = ['manifest.json', 'catalogue.json', 'content.json', 'index.json'].map((f) => `out/main/help/${f}`);
+  const HELP = [
+    'manifest.json',
+    'catalogue.json',
+    'content.json',
+    'index.json',
+    // What searching by meaning reads (#5804).
+    'semantic/tokenizer.json',
+    'semantic/query.safetensors',
+    'semantic/postings.safetensors'
+  ].map((f) => `out/main/help/${f}`);
   // As electron-builder reads its patterns: a pattern that names a folder covers everything in it, and a later `!`
   // pattern takes out what an earlier one put in.
   const matches = (path: string, pattern: string) => {
@@ -144,6 +153,26 @@ describe('the Help the installers carry', () => {
         expect(included(file, filesFor(platform)), file).toBe(false);
     const copied = [config, ...platforms].flatMap((c) => c.extraResources ?? []).map((r) => posix.normalize(r.from));
     for (const from of copied) expect(from).not.toMatch(/^(documentation|\.)(\/|$)/);
+  });
+
+  // The model the semantic data is compiled from, the encoder and the reference data are for builds and tests (#5804).
+  it('carries neither the encoder, the model it reads nor its reference data, on any platform', () => {
+    const buildOnly = [
+      ...['model.safetensors', 'config.json', 'source.json', 'tokenizer.json', 'NOTICE'].map((f) => `resources/help-search/shimmer/${f}`),
+      'scripts/help-semantic.ts',
+      'scripts/help-search/shimmer-encoder.ts',
+      'scripts/help-search/shimmer-reference.py',
+      'tests/unit/fixtures/shimmer/reference.json',
+      'tests/unit/fixtures/shimmer/codepoints.json'
+    ];
+    for (const file of buildOnly) expect(existsSync(file), file).toBe(true);
+    for (const platform of platforms) for (const file of buildOnly) expect(included(file, filesFor(platform)), file).toBe(false);
+    const copied = [config, ...platforms].flatMap((c) => c.extraResources ?? []).map((r) => r.from);
+    for (const from of copied)
+      expect(
+        buildOnly.filter((f) => matches(f, from)),
+        from
+      ).toEqual([]);
   });
 });
 

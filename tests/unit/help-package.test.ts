@@ -5,7 +5,7 @@
  * what an author does, and a real Vite build shows what the next build ships.
  */
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { build } from 'vite';
@@ -49,7 +49,23 @@ const shownAs = (path: string) => path.split(sep).join('/');
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
-const filesOf = (dir: string) => Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
+/** Every file of a built Help folder with its text (bytes as base64, for the semantic data), by its path in the folder. */
+const filesOf = (dir: string) =>
+  Object.fromEntries(
+    readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter((f) => statSync(join(dir, f)).isFile())
+      .map((f) => [shownAs(f), readFileSync(join(dir, f), f.endsWith('.json') ? 'utf8' : 'base64')])
+  );
+/** What a build writes, the semantic data (help-semantic.test.ts) included. */
+const SHIPPED = [
+  'catalogue.json',
+  'content.json',
+  'index.json',
+  'manifest.json',
+  'semantic/postings.safetensors',
+  'semantic/query.safetensors',
+  'semantic/tokenizer.json'
+];
 
 /**
  * A real Vite build with the Help plugin into `out` (emptied first): a server build like the main process's, left to
@@ -206,10 +222,10 @@ describe('opening built Help', () => {
       status: 'unavailable',
       problems: ['manifest.json was built for Studio 1.2.3, not 9.9.9']
     });
-    writeFileSync(join(dir, HELP_MANIFEST_FILE), JSON.stringify({ ...manifest, format: 2 }));
+    writeFileSync(join(dir, HELP_MANIFEST_FILE), JSON.stringify({ ...manifest, format: 1 }));
     expect(await openHelp(dir, '1.2.3')).toEqual({
       status: 'unavailable',
-      problems: ['manifest.json has format 2, but this Studio reads format 1']
+      problems: ['manifest.json has format 1, but this Studio reads format 2']
     });
     writeFileSync(join(dir, HELP_MANIFEST_FILE), '{');
     expect(await openHelp(dir, '1.2.3')).toMatchObject({
@@ -303,7 +319,7 @@ describe('rebuilding Help after an author adds, edits and deletes articles', () 
 
     await viteBuild(root, out);
     const first = filesOf(join(out, 'help'));
-    expect(Object.keys(first).sort()).toEqual(['catalogue.json', 'content.json', 'index.json', 'manifest.json']);
+    expect(Object.keys(first).sort()).toEqual(SHIPPED);
     expect((await search('crop')).hits).toEqual(['media.pictures#crop']);
     expect((await search('lighthouse')).hits).toEqual([]);
     // Something an earlier build left in the folder.
@@ -328,7 +344,7 @@ describe('rebuilding Help after an author adds, edits and deletes articles', () 
     expect((await search('lighthouse')).hits).toEqual(['media.lighthouse#run']);
     expect((await search('trim')).hits).toEqual(['media.pictures#crop']);
     expect((await search('crop')).hits).toEqual([]);
-    expect(readdirSync(join(out, 'help')).sort()).toEqual(['catalogue.json', 'content.json', 'index.json', 'manifest.json']);
+    expect(Object.keys(filesOf(join(out, 'help'))).sort()).toEqual(SHIPPED);
 
     // Delete one: nothing of it is left to find or read.
     rmSync(pictures);
@@ -387,6 +403,9 @@ describe('npm run help:check', () => {
     expect(code).toBe(0);
     expect(out).toMatch(/Studio Help for 1\.2\.3/);
     expect(out).toMatch(/en: 4 article\(s\)/);
+    expect(out).toMatch(/semantic data: \d+ section\(s\), \d+ posting\(s\), 30000 token\(s\), minishlab\/shimmer [0-9a-f]{12}/);
+    expect(out).toMatch(/semantic\/tokenizer\.json +437\.7 KB {2}[0-9a-f]{64}/);
+    expect(out).toMatch(/all of it +\d+\.\d KB/);
     expect(out).toMatch(/1\. media\.pictures#crop {2}Pictures: Crop a picture/);
     expect(out).toMatch(/Drag the corners to crop it/);
   });
@@ -414,6 +433,12 @@ describe('npm run help:check', () => {
     );
     const stale = await run(['--built'], { root, builtDir: join(out, 'help') });
     expect(stale.code).toBe(1);
-    expect(stale.out).toMatch(/was built from other Help: content\.json, index\.json differ from the source/);
+    expect(stale.out).toMatch(
+      /was built from other Help: content\.json, index\.json, semantic\/postings\.safetensors differ from the source/
+    );
+    rmSync(join(out, 'help', 'semantic', 'query.safetensors'));
+    const damaged = await run(['--built'], { root, builtDir: join(out, 'help') });
+    expect(damaged.code).toBe(1);
+    expect(damaged.out).toMatch(/can't be searched by meaning:\n {2}semantic\/query\.safetensors is missing/);
   });
 });

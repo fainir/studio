@@ -34,7 +34,7 @@ export const SHIMMER_ASSETS = join(dirname(fileURLToPath(import.meta.url)), '../
 /** The files of the pinned model the encoder reads, all listed with their size and hash in source.json. */
 export const SHIMMER_FILES = ['config.json', 'model.safetensors', 'tokenizer.json'] as const;
 /** The power a document's pooled codes are raised to: model2vec's `_POOL_EXPONENT`, which config.json does not hold. */
-const POOL_EXPONENT = 0.7;
+export const POOL_EXPONENT = 0.7;
 
 export interface ShimmerSource {
   repo: string;
@@ -45,6 +45,8 @@ export interface ShimmerSource {
 export interface ShimmerModel {
   revision: string;
   tokenizer: ShimmerTokenizer;
+  /** The text of `tokenizer.json`, which the app ships as it is. */
+  tokenizerText: string;
   tokenizerSha256: string;
   maxLength: number | null;
   k1: number;
@@ -58,6 +60,11 @@ export interface ShimmerModel {
   diagonal: Float32Array;
 }
 
+/** The model read from its pinned files, with the repository they came from. */
+interface PinnedShimmerModel extends ShimmerModel {
+  repo: string;
+}
+
 /** A section to compile: a unique reference and its text. */
 export interface ShimmerSection {
   ref: string;
@@ -66,27 +73,59 @@ export interface ShimmerSection {
 
 /**
  * Read the pinned model from `dir`, after checking every file against source.json's sizes and SHA-256 hashes, so a
- * build never encodes with assets other than the reviewed ones.
+ * build never encodes with assets other than the reviewed ones. A file that is missing or differs is named with its
+ * path and how to put it back.
  */
-export function loadPinnedShimmerModel(dir = SHIMMER_ASSETS): ShimmerModel {
-  const source = JSON.parse(readFileSync(join(dir, 'source.json'), 'utf8')) as ShimmerSource;
+export function loadPinnedShimmerModel(dir = SHIMMER_ASSETS): PinnedShimmerModel {
+  const source = readSource(dir);
   const files = Object.fromEntries(
     SHIMMER_FILES.map((name) => {
-      const bytes = readFileSync(join(dir, name));
-      const expected = source.files?.[name];
+      const bytes = readPinned(dir, name);
+      const expected = source.files[name];
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       if (!expected || bytes.length !== expected.bytes || sha256 !== expected.sha256) {
-        throw new ShimmerDataError(`${name} does not match source.json (run scripts/help-search/shimmer-assets.mjs --check)`);
+        throw new ShimmerDataError(
+          `${join(dir, name)} does not match source.json: it is ${bytes.length} bytes with SHA-256 ${sha256}, but source.json ` +
+            `${expected ? `names ${expected.bytes} bytes with SHA-256 ${expected.sha256}` : 'does not list it'}. ${RESTORE}`
+        );
       }
       return [name, bytes];
     })
   ) as Record<(typeof SHIMMER_FILES)[number], Buffer>;
-  return readShimmerModel({
+  const model = readShimmerModel({
     revision: source.revision,
     tokenizer: files['tokenizer.json'].toString('utf8'),
     model: files['model.safetensors'],
     config: files['config.json'].toString('utf8')
   });
+  return { ...model, repo: source.repo };
+}
+
+/** What to do about a pinned file that is missing or changed. */
+const RESTORE =
+  'Restore resources/help-search/shimmer/ from Git, or run `node scripts/help-search/shimmer-assets.mjs --download`, ' +
+  'then check it with `--check` (docs/help-search-shimmer.md).';
+
+function readPinned(dir: string, name: string): Buffer {
+  try {
+    return readFileSync(join(dir, name));
+  } catch (error) {
+    const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+    throw new ShimmerDataError(`${join(dir, name)} ${missing ? 'is missing' : `can't be read (${(error as Error).message})`}. ${RESTORE}`);
+  }
+}
+
+function readSource(dir: string): ShimmerSource {
+  const source = parseJson(readPinned(dir, 'source.json').toString('utf8')) as Partial<ShimmerSource> | null | undefined;
+  if (
+    !source ||
+    typeof source.repo !== 'string' ||
+    !/^[0-9a-f]{40}$/.test(String(source.revision)) ||
+    typeof source.files !== 'object' ||
+    !source.files
+  )
+    throw new ShimmerDataError(`${join(dir, 'source.json')} does not name the model's repository, revision and files. ${RESTORE}`);
+  return source as ShimmerSource;
 }
 
 /** Read and check a Shimmer model from its files' contents. */
@@ -116,7 +155,17 @@ export function readShimmerModel(files: { revision: string; tokenizer: string; m
       if (indices[k] === row) diagonal[row] += data[k];
     }
   }
-  return { revision: files.revision, tokenizer, tokenizerSha256: sha256(files.tokenizer), ...config, indptr, indices, data, diagonal };
+  return {
+    revision: files.revision,
+    tokenizer,
+    tokenizerText: files.tokenizer,
+    tokenizerSha256: sha256(files.tokenizer),
+    ...config,
+    indptr,
+    indices,
+    data,
+    diagonal
+  };
 }
 
 function readConfig(text: string): Pick<ShimmerModel, 'maxLength' | 'k1' | 'normCoefficient' | 'lengthExponent'> {
@@ -233,9 +282,14 @@ export function buildQueryData(model: ShimmerModel): Uint8Array {
 
 /**
  * The sections' postings: for every token, the sections whose vector has it, in section order, with that weight.
- * References must be distinct and non-empty; a section whose text has no known token has no postings.
+ * References must be distinct and non-empty; a section whose text has no known token has no postings. `metadata` is
+ * written into the file's header beside its own, for what the sections were compiled from.
  */
-export function compilePostings(model: ShimmerModel, sections: readonly ShimmerSection[]): Uint8Array {
+export function compilePostings(
+  model: ShimmerModel,
+  sections: readonly ShimmerSection[],
+  metadata: Record<string, string> = {}
+): Uint8Array {
   const refs = sections.map((s) => s.ref);
   if (refs.some((ref) => typeof ref !== 'string' || ref === '') || new Set(refs).size !== refs.length) {
     throw new ShimmerDataError('section references must be distinct and non-empty');
@@ -255,7 +309,7 @@ export function compilePostings(model: ShimmerModel, sections: readonly ShimmerS
       weights[offsets[token] + i] = weight;
     })
   );
-  return writeSafetensors({ ...header(model, SHIMMER_POSTINGS_FORMAT), sections: JSON.stringify(refs) }, [
+  return writeSafetensors({ ...metadata, ...header(model, SHIMMER_POSTINGS_FORMAT), sections: JSON.stringify(refs) }, [
     { name: 'offsets', dtype: 'U32', values: offsets },
     { name: 'section_ids', dtype: 'U32', values: sectionIds },
     { name: 'weights', dtype: 'F32', values: weights }

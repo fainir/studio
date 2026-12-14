@@ -36,6 +36,8 @@ describe('what the main process evaluates before its window', () => {
       'src/shared/help-docs/bundle.ts',
       'src/shared/help-docs/corpus.ts',
       'src/shared/help-docs/article.ts',
+      'src/main/help/semantic.ts',
+      'src/shared/help-docs/semantic.ts',
       'src/shared/help-search/shimmer/scorer.ts',
       'src/shared/help-search/shimmer/tokenizer.ts'
     ];
@@ -46,6 +48,10 @@ describe('what the main process evaluates before its window', () => {
     expect(service.files.filter((f) => heavy.includes(f))).toEqual([]);
     expect([...service.packages.keys()].filter((p) => ['js-yaml', 'mdast-util-from-markdown'].includes(p))).toEqual([]);
     expect(atLaunch('src/main/index.ts').files.filter((f) => heavy.includes(f))).toEqual([]);
+    // Nor does opening the installed Help to read an article (#5804).
+    const resources = atLaunch('src/main/help/resources.ts').files;
+    expect(resources).toContain('src/shared/help-docs/package.ts');
+    expect(resources.filter((f) => heavy.includes(f))).toEqual([]);
   });
 
   it('leaves the compilers, transfer clients, Git and hosting link readers until first use', () => {

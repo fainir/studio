@@ -1,5 +1,5 @@
 /**
- * SHA-256 of a string's UTF-8 bytes, as lowercase hex. Synchronous and dependency-free, so the same hash is
+ * SHA-256 of a string's UTF-8 bytes, or of bytes as they are, as lowercase hex. Synchronous and dependency-free, so the same hash is
  * available in the main process, the renderer and the engine (node:crypto exists only in the first).
  */
 const K = new Uint32Array([
@@ -11,8 +11,8 @@ const K = new Uint32Array([
   0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
 ]);
 
-export function sha256Hex(text: string): string {
-  const bytes = new TextEncoder().encode(text);
+export function sha256Hex(data: string | Uint8Array): string {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
   // Message, a 0x80 byte, zero padding, then the bit length as a 64-bit big-endian integer.
   const blocks = Math.ceil((bytes.length + 9) / 64);
   const buf = new Uint8Array(blocks * 64);

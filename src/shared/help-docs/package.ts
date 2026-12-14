@@ -4,19 +4,24 @@
  * SHA-256 and size, the app version it was built for, its locales and the size of its index. They are data, never
  * scripts, so nothing parses the manual as JavaScript, and opening one part reads only that part.
  *
+ * The semantic data (#5804) is three more files under `semantic/`, which the manifest describes too. Nothing here reads
+ * them or judges what the manifest says of them: `semantic.ts` does, so a reader or a keyword search works the same
+ * without them, or with a damaged one.
+ *
  * Every file is written from the compiled bundle alone, with nothing about when or where it was built, so the same
  * articles and app version give the same bytes. Reading checks the manifest first and every part against it, so a
  * missing, truncated or leftover file from another build is reported by name instead of being read.
  */
 import { isEditorLocale, type EditorLocale } from '../i18n/locales';
 import { sha256Hex } from '../sha256';
+import type { HelpSemanticManifest } from './semantic';
 import type { HelpBundle } from './types';
 
 /** The language every article is written in first (corpus.ts, which this module leaves unloaded with its parser). */
 const BASE: EditorLocale = 'en';
 
 /** The manifest's shape. A reader refuses any other, so a change to it changes this number. */
-export const HELP_PACKAGE_FORMAT = 1;
+export const HELP_PACKAGE_FORMAT = 2;
 export const HELP_MANIFEST_FILE = 'manifest.json';
 /** The file each compiled part is written to, beside the manifest. */
 export const HELP_PART_FILES = { catalogue: 'catalogue.json', content: 'content.json', index: 'index.json' } as const;
@@ -43,7 +48,18 @@ export interface HelpManifest {
   /** The keyword index's size: its documents (one per section and locale), terms, written forms and labels. */
   index: { docs: number; terms: number; forms: number; labels: number };
   files: Record<HelpPart, HelpPackedFile>;
+  /**
+   * SHA-256 of the sections semantic search encoded, in catalogue order: each one's reference and text, aliases
+   * included, and how the text was normalized (scripts/help-semantic.ts). The postings carry the same digest, so ones
+   * compiled from other words are refused even when every reference is the same. Checked only by `semantic.ts`.
+   */
+  sectionsSha256: string;
+  /** The semantic data built with this Help. Checked only by `semantic.ts`. */
+  semantic: HelpSemanticManifest;
 }
+
+/** What `packHelp` adds to the manifest for the semantic data. */
+export type HelpSemanticEntry = Pick<HelpManifest, 'sectionsSha256' | 'semantic'>;
 
 /** One file of a package: its name in the package's folder and its text. */
 export interface HelpPackageFile {
@@ -54,10 +70,15 @@ export interface HelpPackageFile {
 const utf8Bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /**
- * Every file of `bundle`'s package for Studio `appVersion`, each part first and the manifest last. A file ends in a
- * newline and is written without indentation, so it stays small and reads the same on every system.
+ * Every JSON file of `bundle`'s package for Studio `appVersion`, each part first and the manifest last, which describes
+ * the semantic data as `semantic` gives it. A file ends in a newline and is written without indentation, so it stays
+ * small and reads the same on every system.
  */
-export function packHelp(bundle: HelpBundle, appVersion: string): { manifest: HelpManifest; files: HelpPackageFile[] } {
+export function packHelp(
+  bundle: HelpBundle,
+  appVersion: string,
+  { sectionsSha256, semantic }: HelpSemanticEntry
+): { manifest: HelpManifest; files: HelpPackageFile[] } {
   const parts = (Object.keys(HELP_PART_FILES) as HelpPart[]).map((part) => ({
     part,
     file: HELP_PART_FILES[part],
@@ -78,7 +99,9 @@ export function packHelp(bundle: HelpBundle, appVersion: string): { manifest: He
     })),
     sections: catalogue.sections.length,
     index: { docs: index.docs.length, terms: index.terms.length, forms: index.forms.length, labels: index.labels.length },
-    files
+    files,
+    sectionsSha256,
+    semantic
   };
   return {
     manifest,

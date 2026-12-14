@@ -146,6 +146,9 @@ describe('the model files the encoder refuses', () => {
       // The same number of bytes, so the hash and not the size is what differs.
       writeFileSync(join(dir, 'config.json'), files.config.replace('"k1": 0.2', '"k1": 0.3'));
       expect(() => loadPinnedShimmerModel(dir)).toThrow(/config.json does not match source.json/);
+      rmSync(join(dir, 'config.json'));
+      expect(() => loadPinnedShimmerModel(dir)).toThrow(ShimmerDataError);
+      expect(() => loadPinnedShimmerModel(dir)).toThrow(/config.json is missing\. Restore resources\/help-search\/shimmer\/ from Git/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

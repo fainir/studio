@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { packHelp } from '@shared/help-docs/package';
+import { packHelp, type HelpSemanticEntry } from '@shared/help-docs/package';
 import type { HelpContent } from '@shared/help-docs/types';
 import type { ThreadHandle } from '../../src/main/thread-pool';
 
@@ -22,7 +22,12 @@ const HEAVY = [
   'mdast-util-from-markdown',
   // The main process's Help search, which lives on a thread of its own (#5803).
   '../../src/main/help/engine',
-  '../../src/main/thread-tasks/help-search'
+  '../../src/main/thread-tasks/help-search',
+  // The semantic data and its scorer (#5804).
+  '@shared/help-docs/semantic',
+  '@shared/help-search/shimmer/scorer',
+  '@shared/help-search/shimmer/tokenizer',
+  '../../src/main/help/semantic'
 ];
 
 const CONTENT: HelpContent = {
@@ -101,7 +106,8 @@ describe('the Help section reader', () => {
     const dir = mkdtempSync(join(tmpdir(), 'help-isolation-'));
     try {
       const index = { docs: [], terms: [], postings: [], forms: [], formTerms: [], labels: [], labelDocs: [] };
-      const { files } = packHelp({ catalogue: { sections: [] }, content: CONTENT, index }, '1.0.0');
+      // The reader never asks what the manifest says of the semantic data, so it can say nothing.
+      const { files } = packHelp({ catalogue: { sections: [] }, content: CONTENT, index }, '1.0.0', {} as HelpSemanticEntry);
       // Only the manifest and the content are there: the reader must not need the others.
       for (const f of files) if (f.file === 'manifest.json' || f.file === 'content.json') writeFileSync(join(dir, f.file), f.text);
       vi.resetModules();
