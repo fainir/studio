@@ -200,11 +200,16 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
   // The app's smallest window leaves the sidebar's Assets view about this much, and a narrowed one less still (#5983).
   for (const [width, height] of [
     [260, 593],
-    [200, 500]
+    [200, 500],
+    [275, 430]
   ] as const) {
     it(`keeps the images in view under the filters and over the batch controls, ${width} by ${height}`, async () => {
       await page.evaluate(`Object.assign(document.querySelector('aside').style, { width: '${width}px', height: '${height}px' })`);
       const names = ['person-1', 'person-2', 'person-3', ...Array.from({ length: 12 }, (_, i) => `Photo ${i + 1}`)];
+      await page.evaluate(`window.overrides['project.storage'] = () => Promise.resolve({
+        media: { files: 15, bytes: 30000 }, kept: { files: 4, bytes: 8000 }, history: { steps: 3, bytes: 900 },
+        versions: { count: 2, bytes: 4000 }, reclaim: null, blocked: 'Wait for the AI to finish.'
+      })`);
       await open(
         names.map((name): Photo => [name, 'image/png', 'png']),
         Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`img-photo-${i}`, 1]))
@@ -250,7 +255,29 @@ describe.skipIf(!browserInstalled)('Selecting several images in Assets to conver
       // What gave up its room is still there to scroll to: the last filter over the images, the group under them.
       expect(await shown('.asset-tools [aria-label="Filter images"]', '.asset-tools')).toBe(true);
       expect(await shown('.asset-group-foot .asset-group-form input', '.asset-group-foot')).toBe(true);
-      expect(await shown('.asset-group-foot .asset-group-actions', '.asset-group-foot')).toBe(true);
+      for (const button of ['first-child', 'last-child'])
+        expect(await shown(`.asset-group-actions button:${button}`, '.asset-group-foot'), button).toBe(true);
+      // Scrolled to by hand too: each region that gave up room can be scrolled, rather than only clipping.
+      for (const region of ['.asset-tools', '.asset-group-foot'])
+        expect(
+          await page.locator(region).evaluate((e) => {
+            const box = e as unknown as { scrollHeight: number; clientHeight: number; scrollTop: number };
+            const short = box.scrollHeight > box.clientHeight;
+            box.scrollTop = 0;
+            return short
+              ? (globalThis as unknown as { getComputedStyle(e: unknown): { overflowY: string } }).getComputedStyle(e).overflowY
+              : 'auto';
+          }),
+          region
+        ).toBe('auto');
+
+      // Storage unfolded takes only its share: a whole image still fits over the batch controls.
+      await page.getByRole('button', { name: 'View', exact: true }).click();
+      await page.getByRole('menuitemradio', { name: 'Grid' }).click();
+      await page.getByRole('button', { name: /^Storage/ }).click();
+      await page.locator(grid).evaluate((e) => ((e as unknown as { scrollTop: number }).scrollTop = 0));
+      await page.locator('[data-asset="img-person-1"]').waitFor();
+      expect(await shown('[data-asset="img-person-1"]', grid), 'with Storage open').toBe(true);
     });
   }
 

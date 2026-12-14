@@ -146,6 +146,11 @@
   .asset-host .panel-body {
     scroll-padding-block: 14px;
   }
+  /* A tile revealed by focus shows whole in a short grid (#5983): the inspector's margin for its sticky header
+     (layout.css) is not for these buttons. */
+  .asset-grid [data-asset] {
+    scroll-margin-block: 0;
+  }
   .asset-sections .dock-tab[aria-selected='true'] .asset-count {
     color: var(--text-2);
   }
@@ -1802,6 +1807,15 @@
     border-top: 1px solid var(--border);
     background: var(--panel);
   }
+  /* Unfolded, it never takes the room the files above need: a quarter of a short panel, more where there is more
+     (#5983), and it scrolls past that. */
+  .asset-host > .asset-storage {
+    max-height: max(25%, 100% - 520px);
+    overflow-y: auto;
+  }
+  .asset-storage > * {
+    flex-shrink: 0;
+  }
   .asset-storage-details:not([hidden]) {
     padding-bottom: 4px;
   }
@@ -2710,35 +2724,39 @@
   }
   /* The images keep their room (#5983). In a short sidebar, the search and filters over them and the batch controls
      under them give way instead, each scrolling on its own, so the grid never closes to nothing and nothing focused in
-     it is scrolled behind them. Only the library's own views: Replace keeps its layout. */
-  .asset-tools:has(+ .asset-split) {
+     it is scrolled behind them. Only the library's own views: Replace keeps its layout. The scroll padding keeps a
+     focused control's ring clear of the edge. */
+  .asset-tools.browsing {
     flex: 0 1 auto;
     min-height: 0;
     overflow-y: auto;
+    scroll-padding-block: 6px;
     scrollbar-color: var(--border-control) transparent;
   }
   /* Their rows scroll rather than squash. Widened, the bar is a wrapping line and sizes them itself. */
-  .side-panel:not(.assets-wide) .asset-tools:has(+ .asset-split) > * {
+  .side-panel:not(.assets-wide) .asset-tools.browsing > :where(div, p) {
     flex-shrink: 0;
   }
-  .asset-tools + .asset-split {
-    min-height: min(176px, 60%);
+  .asset-tools.browsing + .asset-split {
+    min-height: min(176px, 100% - 40px);
   }
-  /* Selecting: room for a whole tile and, under it, the count and the buttons. */
-  .asset-tools + .asset-split:has(.asset-choose-foot) {
-    min-height: min(320px, 70%);
+  /* Selecting: room for a whole tile and, under it, the count and the buttons. Shorter still, the images come first:
+     the controls above and below keep 40px or so each. */
+  .asset-tools.browsing + .asset-split.has-foot {
+    min-height: min(320px, max(75%, 200px), 100% - 40px);
   }
-  .asset-tools + .asset-split .panel-body:has(+ .asset-choose-foot) {
-    flex: 1 0 min(176px, 55%);
+  .asset-tools.browsing + .asset-split.has-foot > .asset-split-main > .panel-body {
+    flex: 1 0 min(176px, 100% - 44px);
   }
-  .asset-tools + .asset-split .asset-choose-foot {
+  .asset-tools.browsing + .asset-split > .asset-split-main > .asset-choose-foot {
     flex: 0 1 auto;
     min-height: 0;
     overflow-y: auto;
+    scroll-padding-block: 6px;
     scrollbar-width: thin;
     scrollbar-color: var(--border-control) transparent;
   }
-  .asset-tools + .asset-split .asset-choose-foot > * {
+  .asset-tools.browsing + .asset-split > .asset-split-main > .asset-choose-foot > * {
     flex-shrink: 0;
   }
   /* The details beside the images: flat on the panel past a straight divider (no card inside a panel), scrolling on their
