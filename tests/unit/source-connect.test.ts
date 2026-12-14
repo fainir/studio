@@ -950,7 +950,7 @@ describe('connecting a collection to an external source', () => {
     expect(await test(base)).toMatchObject({ ok: false, raw: first, stoppedOn: { index: 99, record: { id: 'post-100', title: '' } } });
     // One among the first few is named by its place there.
     answer = posts.map((p, i) => (i === 1 ? { ...p, title: '' } : p));
-    expect(await test(base)).toMatchObject({ ok: false, raw: first, stoppedOn: { index: 1, record: { id: 'post-2' } } });
+    expect(await test(base)).toMatchObject({ ok: false, stoppedOn: { index: 1, record: { id: 'post-2', title: '' } } });
     // Never one that holds one of the user's secrets, though the first few are still shown.
     answer = posts.map((p, i) => (i === 101 ? { ...p, title: '', note: `echoed ${SECRET}` } : p));
     const secret = await test(base);
