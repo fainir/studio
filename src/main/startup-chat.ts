@@ -1,5 +1,6 @@
 import type { DesignInventory, RecommendedDesign } from '@catalogue/design-inventory';
 import { dropPicture, dropPictures, estimateRequestTokens, MIN_OUTPUT_TOKENS } from '@agent/budget';
+import { citeHelp } from '@agent/help-tools';
 import { serializeResult, toolError, type ToolOutcome, type UnrevisedResult } from '@agent/result';
 import {
   runStartupDesignTool,
@@ -23,6 +24,7 @@ import {
   type StartupChatToolStep,
   type StartupChatUserMessage
 } from '@shared/startup-chat';
+import type { HelpSource } from '@shared/help-docs/ref';
 import type { StartupBrief } from '@shared/startup-brief';
 import { MAX_REPLAYED_ANSWER, remoteServerHost } from '@shared/turn-model';
 import { withoutDescriptions } from '@agent/wire-schema';
@@ -32,15 +34,15 @@ import { resolveStartupModel, type StartupModelDeps } from './startup-chat-model
  * The startup chat (#5337): a conversation on the Welcome screen, with no project open, that helps an author choose a
  * design to start from (#5334). It is not the editor's chat: no Orchestrator, no project, nothing on disk. One run at a
  * time streams a model's answer, runs the startup design tools (#5335) and any tools registered for it, and ends with
- * the answer and the designs it recommends, as `StartupChatEvent`s. The answered exchanges stay in memory while the app
- * runs, and each run sends the latest of them again.
+ * the answer, the designs it recommends and the Studio Help sections it read (#5814), as `StartupChatEvent`s. The
+ * answered exchanges stay in memory while the app runs, and each run sends the latest of them again.
  *
  * A run is admitted only while AI features are on, and ends at once, with no event after its end, when it is stopped,
  * the conversation is reset, a project opens, or AI features are turned off; one on the bundled model ends when that
  * model stops or is replaced.
  */
 
-/** A tool offered in the startup chat beside the startup design tools, such as one that looks at a kit's cover (#5338). */
+/** A tool offered in the startup chat beside the startup design tools, such as one that looks at a kit's cover (#5338) or in Help (#5814). */
 export interface StartupChatTool {
   definition: ToolDefinition;
   /** Offered only to a model that can see pictures, which its result gives it as `image`. */
@@ -77,7 +79,7 @@ const NO_REPLY = 'The model stopped before it finished its reply. Try again.';
 const REFUSED = 'The model declined to answer. Try asking another way.';
 const CUT_SHORT = 'The reply was cut short before it finished. Try again.';
 const MALFORMED = 'The model’s reply could not be used: two of its tool calls had the same ID. Try again.';
-const LIMIT = 'The model kept searching without answering. Try describing the site in a few more words.';
+const LIMIT = 'The model kept searching without answering. Try asking in a few more words.';
 const LAST_STEP = 'Answer the author now, without calling a tool: this is the last reply this answer may take.';
 const TOOLS_SPENT =
   'No more tool calls in this answer. Answer the author now with what the tools returned, and recommend designs only with recommend_designs results you already have.';
@@ -291,17 +293,21 @@ export function createStartupChat(deps: StartupChatDeps) {
     let recommendations: RecommendedDesign[] = [];
     // The brief given with them: a later recommendation replaces both, so a card never carries another answer's brief.
     let brief: StartupBrief | undefined;
+    /** The Studio Help sections read in this run, for its answer to cite. */
+    let helpSources: HelpSource[] = [];
     let calls = 0;
     /** How many of `items` the run's requests so far carried: a picture among them the model has seen. */
     let sent = 0;
-    const answer = () => {
+    /** `cited`: what the model answered from. Left out where it never finished an answer, and only its designs are kept. */
+    const answer = (cited: readonly HelpSource[] = []) => {
       const message: StartupChatAssistantMessage = {
         role: 'assistant',
         runId: run.id,
         text: said.join('\n\n'),
         model,
         recommendations: structuredClone(recommendations),
-        ...(recommendations.length && brief ? { brief: { ...brief } } : {})
+        ...(recommendations.length && brief ? { brief: { ...brief } } : {}),
+        ...(cited.length ? { helpSources: structuredClone([...cited]) } : {})
       };
       messages = [...messages, run.user, message];
       end(run, { type: 'answer', message });
@@ -352,7 +358,7 @@ export function createStartupChat(deps: StartupChatDeps) {
         if (recommendations.length) return answer();
         return fail(run, {
           code: 'limit',
-          message: 'This design search needs more room than the model has. Try a shorter request or a model with a larger context.'
+          message: 'This answer needs more room than the model has. Try a shorter request or a model with a larger context.'
         });
       }
       sent = items.length;
@@ -403,7 +409,7 @@ export function createStartupChat(deps: StartupChatDeps) {
       if (!done.toolCalls.length && done.stopReason === 'max_tokens') return fail(run, { code: 'model', message: CUT_SHORT });
       // A constrained model's text beside a call is the call's status, never part of the answer.
       if (done.text.trim() && !(constrained && done.toolCalls.length)) said.push(done.text.trim());
-      if (!done.toolCalls.length) return answer();
+      if (!done.toolCalls.length) return answer(helpSources);
       // A reply that names one call ID twice can't be answered (each result answers its call by ID), nor kept.
       if (new Set(done.toolCalls.map((c) => c.id)).size !== done.toolCalls.length) return fail(run, { code: 'model', message: MALFORMED });
       if (step === MAX_MODEL_STEPS) break;
@@ -426,6 +432,7 @@ export function createStartupChat(deps: StartupChatDeps) {
           recommendations = outcome.recommendations;
           brief = outcome.startupBrief;
         }
+        helpSources = citeHelp(helpSources, outcome);
         items.push({
           kind: 'tool_result',
           callId: call.id,

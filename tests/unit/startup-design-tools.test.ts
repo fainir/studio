@@ -1096,7 +1096,10 @@ describe('the tools and the prompt', () => {
 
   it('keeps the startup prompt short, and names the tools it asks the model to use', () => {
     for (const name of STARTUP_DESIGN_TOOLS) expect(STARTUP_SYSTEM_PROMPT).toContain(name);
-    expect(STARTUP_SYSTEM_PROMPT.split(/\s+/).length).toBeLessThan(260);
+    // What choosing a design asks for, and beside it the introduction and what a question for Help does (#5814).
+    const [other, design] = STARTUP_SYSTEM_PROMPT.split('To choose a design');
+    expect(design.split(/\s+/).length).toBeLessThan(260);
+    expect(other.split(/\s+/).length).toBeLessThan(130);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/ask one short question/);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/Never name a theme, kit or style the tools did not return/);
     expect(STARTUP_SYSTEM_PROMPT).toMatch(/saved-only/);
