@@ -1,0 +1,70 @@
+# Studio Help source
+
+This folder holds the articles Studio Help is built from. Each locale has a folder (`en/` first: every article is
+written in English, and other locales translate it). Engineering notes live in `docs/` and are not part of Help.
+
+The format is checked by `src/shared/help-docs/` (`readHelpCorpus`), and anything it reports is named with its file,
+line and column.
+
+## What is read
+
+- Every `.md` file under a locale folder that Studio has (`en`, `ar`, `zh-CN`, `zh-TW`), at any depth. The file's
+  name and folder are only for writers: moving or renaming a file changes nothing a reader or a link sees.
+- Left out: this README and any other `README.md`, any file or folder whose name starts with `_` (templates, `_drafts/`)
+  or `.`, and files that aren't Markdown. Markdown in a folder that isn't a Studio locale is an error.
+
+## An article
+
+```markdown
+---
+id: importing.wordpress
+title: Import a WordPress site
+summary: Bring the pages, posts and pictures of a WordPress site into Studio.
+aliases:
+  - WXR export
+---
+
+Optional opening text, addressed as `importing.wordpress`.
+
+## Import into this project {#existing-project}
+
+<!-- destination: import.wordpress -->
+
+Steps, lists, `### subheadings` and code under the heading all belong to this section,
+addressed as `importing.wordpress#existing-project`.
+```
+
+**Metadata** (YAML between `---` lines at the very top; any other setting is an error):
+
+| Setting   | Required | What it is                                                                          |
+| --------- | -------- | ----------------------------------------------------------------------------------- |
+| `id`      | yes      | Lowercase words joined by hyphens, in dot-separated parts. Never change it.         |
+| `title`   | yes      | The article's title. Don't repeat it as a `#` heading.                              |
+| `summary` | yes      | One sentence, at most 200 characters.                                               |
+| `aliases` | no       | Other names people use for the topic, for search.                                   |
+| `draft`   | no       | `true` leaves the article out entirely. Unfinished metadata belongs in `_drafts/`. |
+
+**Sections.** Each `##` heading starts a section and ends with its ID: `## Heading {#section-id}`, lowercase words
+joined by hyphens, unique within the article. Change the visible words freely and keep the ID, and every link to the
+section keeps working. `###` and deeper headings stay inside their section and take no ID. A section needs text under
+its heading.
+
+**Destinations.** A section can name an editor action with a marker on its own, straight under its heading:
+`<!-- destination: import.wordpress -->`. The names are fixed in `src/shared/help-docs/destinations.ts`
+(`import.wordpress`, `welcome.wordpress`, `history.versions`); Studio supplies what each one does and its label. Markers
+are left out of search and the reader.
+
+**Links.** Link to another article or section with `help:`, as in
+`[import into a project](help:importing.wordpress#existing-project)`, or to the article's opening with
+`help:importing.wordpress`. Every link must reach an English article and section. Web pages are linked with `https:`,
+email with `mailto:`.
+
+**Left out.** Help is plain CommonMark: no HTML (comments other than destination markers included), images, tables,
+reference-style links, MDX or scripts.
+
+## Translations
+
+A translation sits at the same place under its locale's folder (by convention) and uses the same `id` and section IDs
+as the English article. It may translate only some sections: the rest are read in English, and it may not add sections
+English doesn't have. Links in a translation are checked against English, so they work whether or not their target is
+translated.
