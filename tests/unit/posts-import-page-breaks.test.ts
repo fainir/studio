@@ -158,11 +158,13 @@ describe('a WordPress post split by Page Break blocks (#6222)', () => {
       refused: [],
       before: state
     })!;
-    expect(batch.urls.filter((u) => u.from.startsWith('/kitchen/long-table/')).map((u) => [u.from, u.status, u.to])).toEqual([
-      ['/kitchen/long-table/', 'redirect', planned.route],
-      ['/kitchen/long-table/2/', 'redirect', planned.route],
-      ['/kitchen/long-table/3/', 'redirect', planned.route]
+    // Each with the post's title, which names it once the project no longer has it (#6100).
+    expect(batch.urls.filter((u) => u.from.startsWith('/kitchen/long-table/')).map((u) => [u.from, u.status, u.to, u.title])).toEqual([
+      ['/kitchen/long-table/', 'redirect', planned.route, planned.title],
+      ['/kitchen/long-table/2/', 'redirect', planned.route, planned.title],
+      ['/kitchen/long-table/3/', 'redirect', planned.route, planned.title]
     ]);
+    expect(planned.title).toBeTruthy();
   });
 
   it('never takes a numbered address another post has, however its accents are written, nor a page left out', async () => {

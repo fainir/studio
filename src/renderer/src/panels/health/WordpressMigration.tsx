@@ -253,7 +253,10 @@ const Address = ({ children }: { children: string }) => <code dir="ltr">{childre
 
 /** Which item an address was imported for, and where it is now (#6100). */
 function expectedHint(e: ExpectedItem): ReactNode {
-  if (e.gone) return `It was imported for a ${e.item} that is no longer in the project.`;
+  if (e.gone)
+    return e.title
+      ? `It was imported for ${e.title}, a ${e.item} that is no longer in the project.`
+      : `It was imported for a ${e.item} that is no longer in the project.`;
   if (e.at === undefined) return `It was imported for ${e.title}, which has no page of its own now.`;
   return e.draft || e.scheduled ? (
     <>

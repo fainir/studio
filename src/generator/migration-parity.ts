@@ -7,7 +7,7 @@
  * soon or Maintenance) is read as it will be once it is public, since that is when its old addresses come to it.
  */
 import type { ProjectState } from '@shared/types';
-import type { MigrationUrlKind, MigrationUrlTarget, WordpressMigrationUrl } from '@shared/wordpress-migration';
+import type { MigrationUrlKind, WordpressMigrationUrl } from '@shared/wordpress-migration';
 import { entryRoute, findEntry, isDraftEntry, isScheduledEntry } from '@shared/collections';
 import { isExternalRedirect, splitRedirectTarget, type TraceEnd } from '@shared/redirects';
 import { siteMount } from '@shared/public-url';
@@ -56,7 +56,7 @@ export interface ParityRow {
    * For a working address the import found for one page or post (#6100), when visitors now get something else there: the
    * item the import brought (`item`: a page, or a post, an entry), its title, where it is now (`at`, the website's folder
    * included) and whether the website leaves it out (`draft`, or `scheduled` for a post whose time is still ahead), or
-   * `gone` when the project no longer has it (the import kept no title of its own to name it by). A deliberate replacement is the author's to
+   * `gone` when the project no longer has it, named by the title the import recorded for it when there is one. A deliberate replacement is the author's to
    * make, so the address still counts as working.
    */
   expected?: ExpectedItem;
@@ -64,7 +64,7 @@ export interface ParityRow {
 
 /** The page or post an old address was imported for, as the project has it now (ParityRow.expected). */
 export type ExpectedItem = { item: 'page' | 'post' } & (
-  { gone: true } | { gone?: undefined; title: string; at?: string; draft?: true; scheduled?: true }
+  { gone: true; title?: string } | { gone?: undefined; title: string; at?: string; draft?: true; scheduled?: true }
 );
 
 export interface MigrationParity {
@@ -166,7 +166,7 @@ function fate(
   }
   if ((end.kind === 'page' || end.kind === 'entry') && end.draft)
     return lost(end.kind === 'entry' && isScheduledEntry(end.entry.entry) ? 'scheduled' : 'draft', named);
-  const other = expectedElsewhere(state, mount, url.target, end);
+  const other = expectedElsewhere(state, mount, url, end);
   const expected = other ? { expected: other } : {};
   if (!hops.length) return { outcome: 'matched', ...named, ...expected };
   return {
@@ -187,13 +187,14 @@ function fate(
 function expectedElsewhere(
   state: ProjectState,
   mount: string,
-  target: MigrationUrlTarget | undefined,
+  { target, title }: WordpressMigrationUrl,
   end: TraceEnd
 ): ExpectedItem | undefined {
+  const gone = (item: 'page' | 'post'): ExpectedItem => ({ item, gone: true, ...(title?.trim() ? { title } : {}) });
   if (target?.kind === 'page') {
     if (end.kind === 'page' && end.page.id === target.pageId) return undefined;
     const page = Object.hasOwn(state.pages, target.pageId) ? state.pages[target.pageId] : undefined;
-    if (!page) return { item: 'page', gone: true };
+    if (!page) return gone('page');
     // As the website has it: the home page is never left out.
     const draft = page.draft === true && page.id !== state.site.homePageId;
     return { item: 'page', title: page.title, at: mount + page.route, ...(draft ? { draft: true as const } : {}) };
@@ -201,7 +202,7 @@ function expectedElsewhere(
   if (target?.kind === 'entry') {
     if (end.kind === 'entry' && end.entry.entry.id === target.entryId) return undefined;
     const found = findEntry(state, target.entryId);
-    if (!found) return { item: 'post', gone: true };
+    if (!found) return gone('post');
     const route = entryRoute(found.collection, found.entry);
     const left = isDraftEntry(found.entry);
     return {
