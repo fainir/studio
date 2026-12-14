@@ -12,6 +12,7 @@ import type {
   RecordImportRequest,
   RecordImportResult,
   SourceReply,
+  SourceStoppedOn,
   SourceSettingsDraft,
   SourceSyncStatus
 } from '@shared/api';
@@ -1077,7 +1078,15 @@ export class SourceCoordinator {
     base: string | null = null
   ): Promise<
     | { ok: true; revision: number; warning?: string }
-    | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable; feeds?: FeedChoice }
+    | {
+        ok: false;
+        message: string;
+        raw?: unknown[];
+        reply?: SourceReply;
+        table?: SourceTable;
+        feeds?: FeedChoice;
+        stoppedOn?: SourceStoppedOn;
+      }
   > {
     const s = this.context.session;
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing)

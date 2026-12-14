@@ -4611,9 +4611,28 @@ export type SourceSampleResult =
    * `raw`: the first few records as the source sent them, when it answered before the Test failed. `reply`: a REST or
    * GraphQL source's reply, when it had no list of records where the settings say. `table`: a sheet's table, when its
    * records were read from one before the Test failed (#4556), so its columns can be chosen. `feeds`: the feeds a
-   * website's page names, when it was read before the Test failed (#4557), so another can be chosen.
+   * website's page names, when it was read before the Test failed (#4557), so another can be chosen. `stoppedOn`: the
+   * record the mapping refused, when the failure names one (#6232).
    */
-  | { ok: false; message: string; code?: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable; feeds?: FeedChoice };
+  | {
+      ok: false;
+      message: string;
+      code?: string;
+      raw?: unknown[];
+      reply?: SourceReply;
+      table?: SourceTable;
+      feeds?: FeedChoice;
+      stoppedOn?: SourceStoppedOn;
+    };
+
+/**
+ * The record a failed Test's mapping refused (#6232): where it is among those the source sent (from 0), and the record
+ * as the source sent it, shortened and kept from secrets as the first few are, so one past them is seen as well as named.
+ */
+export interface SourceStoppedOn {
+  index: number;
+  record: unknown;
+}
 
 /**
  * A reply a source sent with no list of records where its settings say (#3048), shortened to read (`clipped` when
@@ -5571,14 +5590,22 @@ export interface BuilderApi {
      * Save an external source's settings, once a Test of them passes now, over `base` (sourceFingerprint of the settings
      * the dialog was opened on; null for a new source) and nothing later.
      */
-    /** A failure from the Test it runs first carries that Test's `raw` and `reply`, as testSource's does. */
+    /** A failure from the Test it runs first carries that Test's `raw`, `stoppedOn` and `reply`, as testSource's does. */
     saveSource(
       draft: SourceSettingsDraft,
       opening: string,
       base: string | null
     ): Promise<
       | { ok: true; revision: number; /** Saved, but not all it asked for (editing its drafts, #4651): why, to say. */ warning?: string }
-      | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply; table?: SourceTable; feeds?: FeedChoice }
+      | {
+          ok: false;
+          message: string;
+          raw?: unknown[];
+          reply?: SourceReply;
+          table?: SourceTable;
+          feeds?: FeedChoice;
+          stoppedOn?: SourceStoppedOn;
+        }
     >;
     /** Sync external source `sourceId` into its collection now. */
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;

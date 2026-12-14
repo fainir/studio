@@ -14,6 +14,7 @@ import {
   isCutText,
   isStruckText,
   isDroppedLinks,
+  isStoppedOn,
   MAX_DETAIL,
   MAX_IMAGE_BYTES,
   MAX_IMAGES_BYTES,
@@ -24,6 +25,7 @@ import {
   type StruckText,
   type DroppedLinks,
   type NormalizedRecord,
+  type StoppedOn,
   type SyncFailure,
   type SyncImage,
   type DraftRequest,
@@ -107,7 +109,9 @@ export class SyncError extends Error {
     /** A failed sample's table, when a sheet's records were read from one before the failure (#4556). */
     public readonly table?: SourceTable,
     /** A failed sample's feeds, when a website's page was read before the failure (#4557). */
-    public readonly feeds?: FeedChoice
+    public readonly feeds?: FeedChoice,
+    /** A failed sample's record its mapping refused, when the failure names one (#6232). */
+    public readonly stoppedOn?: StoppedOn
   ) {
     super(message);
   }
@@ -362,7 +366,8 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           raw?: unknown[],
           reply?: SourceReply,
           table?: SourceTable,
-          feeds?: FeedChoice
+          feeds?: FeedChoice,
+          stoppedOn?: StoppedOn
         ) => {
           let message: string;
           try {
@@ -374,7 +379,7 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           } catch {
             message = syncFailureMessage(name, code);
           }
-          reject(new SyncError(code, message, raw, reply, table, feeds));
+          reject(new SyncError(code, message, raw, reply, table, feeds, stoppedOn));
         };
         if (signal?.aborted) return refuse('stopped');
         const id = ++ids;
@@ -401,8 +406,9 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
           raw?: unknown[],
           reply?: SourceReply,
           table?: SourceTable,
-          feeds?: FeedChoice
-        ) => finish(() => refuse(code, detail, raw, reply, table, feeds));
+          feeds?: FeedChoice,
+          stoppedOn?: StoppedOn
+        ) => finish(() => refuse(code, detail, raw, reply, table, feeds, stoppedOn));
         const timer = setTimeout(() => fail('timeout'), own ?? timeoutMs);
         live.set(w, fail);
         signal?.addEventListener('abort', onAbort, { once: true });
@@ -475,7 +481,8 @@ export function createSyncRunner(spawn: () => SyncHandle, opts: { timeoutMs?: nu
               request.mode === 'sample' && Array.isArray(m.raw) && m.raw.length <= SAMPLE_SIZE ? m.raw : undefined,
               request.mode === 'sample' && isSourceReply(m.reply) ? m.reply : undefined,
               request.mode === 'sample' && isSourceTable(m.table, MAX_RECORDS) ? copyTable(m.table) : undefined,
-              request.mode === 'sample' && isFeedChoice(m.feeds) ? copyFeedChoice(m.feeds) : undefined
+              request.mode === 'sample' && isFeedChoice(m.feeds) ? copyFeedChoice(m.feeds) : undefined,
+              request.mode === 'sample' && isStoppedOn(m.stoppedOn) ? { index: m.stoppedOn.index, record: m.stoppedOn.record } : undefined
             );
           else fail('failed');
         });
