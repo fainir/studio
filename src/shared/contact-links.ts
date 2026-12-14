@@ -72,7 +72,7 @@ function phone(text: string, asDialled = false): Contact | null {
 }
 
 /** A run of text that may be a number: a +, a digit or an opening bracket, then what a number is written with. */
-const NUMBER_RUN = /(?<![\p{L}\p{N}_+])\+?[0-9(][0-9 \u00a0\u2007\u2009\u202f().\-/\u2010\u2011]*/gu;
+const NUMBER_RUN = /(?<![\p{L}\p{N}_+])\+?[0-9(][0-9 \u00a0\u2007\u2009\u202f().\-/\u2010-\u2013]*/gu;
 
 /** One number in a label's words: where it is (`end` exclusive), as written, and what it dials (null: too long to be one). */
 export interface NumberSpan {
@@ -152,7 +152,7 @@ export function numbersInText(text: unknown, minDigits = MIN_DIGITS): NumberSpan
 }
 
 /** What may stand between the digits of a number as written: spaces (non-breaking ones too), brackets, stops, dashes, slashes. */
-const GAP = '[\\s\\u00a0\\u2007\\u2009\\u202f().\\-/\\u2010\\u2011]*';
+const GAP = '[\\s\\u00a0\\u2007\\u2009\\u202f().\\-/\\u2010-\\u2013]*';
 
 /**
  * Where words show `value`, a number as Site details has it, among others ("Call +49 30/1234567 today"): its digits in
@@ -166,7 +166,7 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   if (digits.length < 3) return null;
   const plus = /^\s*\+/.test(value) ? `\\+${GAP}` : '';
   // A digit joined on by one separator ("+49 30/1234567-89") makes a longer number, which isn't this one.
-  const joined = '[\\s\\u00a0.\\-/\\u2010\\u2011]?';
+  const joined = '[\\s\\u00a0]*[.\\-/\\u2010-\\u2014]?[\\s\\u00a0]*';
   const re = new RegExp(`(?<![\\p{N}_+]|\\p{N}${joined})${plus}${[...digits].join(GAP)}(?!${joined}\\p{N}|_)`, 'gu');
   const found = [...text.matchAll(re)];
   if (found.length !== 1) return null;
@@ -175,8 +175,10 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   // A bracket the number closes or opens ("(202) 555-0142") is the number's too.
   const run = found[0][0];
   const opened = (run.match(/\(/g) ?? []).length - (run.match(/\)/g) ?? []).length;
-  if (opened < 0 && text[start - 1] === '(') start--;
-  else if (opened > 0 && text[end] === ')') end++;
+  const before = /\(\s*$/.exec(text.slice(0, start));
+  const after = /^\s*\)/.exec(text.slice(end));
+  if (opened < 0 && before) start = before.index;
+  else if (opened > 0 && after) end += after[0].length;
   return /\d{3,}/.test(text.slice(0, start) + ' ' + text.slice(end)) ? null : { start, end };
 }
 

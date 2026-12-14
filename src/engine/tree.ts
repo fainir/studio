@@ -208,6 +208,8 @@ export function propLinkPairs(
       const words = n.kind === 'link' ? own(n.label) : n.kind === 'text' && !n.rich ? own(n.text) : undefined;
       const to = n.kind === 'link' || n.kind === 'text' ? own(n.link) : undefined;
       if (words && to) shown.push({ text: words, link: to });
+      // The same words on a link to somewhere of its own share them with another destination.
+      else if (words && (n.kind === 'link' || n.link)) shown.push({ text: words, link: `${OTHER}${n.id}`, blocked: true });
     }
   } else if (def.kind === 'code' && object === undefined) shown.push(...codeItemLinks(def.source ?? '', PROPS));
   const holder = object === undefined ? undefined : Object.hasOwn(def.properties, object) ? def.properties[object] : undefined;
@@ -217,7 +219,7 @@ export function propLinkPairs(
   for (const { text, link, blocked } of shown) {
     const t = Object.hasOwn(fields, text) ? fields[text] : undefined;
     const l = Object.hasOwn(fields, link) ? fields[link] : undefined;
-    if (t?.type !== 'string' || l?.type !== 'link') continue;
+    if (t?.type !== 'string' || (l?.type !== 'link' && !(blocked && link.startsWith(OTHER)))) continue;
     // The same pair outside a block as well as inside one is the outside one's.
     const key = `${text}\u0000${link}`;
     const was = found.get(key);
@@ -258,6 +260,8 @@ const ITEM_TEXT_HOOK = new RegExp(
 const PROP_NAME = /^\s*([A-Za-z_$][\w$]*)\s*$/;
 /** The text hook's call for a property of the design's own: its name, and no item. */
 const PROP_TEXT_HOOK = new RegExp(`^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\1\\s*\\)\\s*$`);
+/** The start of a destination that is no property (a link's own address), which pairs nothing but shares the words. */
+const OTHER = '\u0000other:';
 /** Where codeItemLinks keeps the links whose text and destination are the design's own properties, not a list's. */
 const PROPS = '\u0000props';
 const codeLinkCache = new Map<string, CodeItemLink[]>();
@@ -313,12 +317,19 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     const to = tag.attrs.get('link');
     const link = to && ITEM_FIELD.exec(to);
     // An href or a click handler of its own decides where the link goes instead.
-    if ([...tag.attrs.keys()].some((k) => k === 'href' || /^on(:|[a-z])/i.test(k))) continue;
     // `<SoLink data-so-text={so_text?.('actionLabel')} link={actionLink}>{actionLabel}</SoLink>`: two of the design's own
     // properties, outside every block and unless the markup makes a value of the same name (`{@const}`).
     const word = content && content[1] === undefined ? PROP_NAME.exec(content[3]) : null;
     const prop = marker && PROP_TEXT_HOOK.exec(marker);
     const dest = to && PROP_NAME.exec(to);
+    // An href or a click handler of its own decides where the link goes instead.
+    const elsewhere = [...tag.attrs.keys()].some((k) => k === 'href' || /^on(:|[a-z])/i.test(k));
+    // The design's own words on a link to somewhere else share them with another destination.
+    if (word && prop && prop[2] === word[1] && (!dest || elsewhere)) {
+      out.push({ list: PROPS, text: word[1], link: `${OTHER}${at}`, blocked: true });
+      continue;
+    }
+    if (elsewhere) continue;
     if (word && prop && dest && prop[2] === word[1]) {
       // Inside an each or snippet block the names may be the block's own (`{#each rows as actionLink}`), so only a link
       // outside every block pairs; a value the markup makes (`{@const}`) is its own anywhere.

@@ -294,6 +294,9 @@ describe('numbers among a button’s words (#6075)', () => {
     expect(at('Call 116117', '116117')).toBe('116117');
     // A bracketed area code is the number's, both brackets.
     expect(at('Call (202) 555-0142 for bookings', '202-555-0142')).toBe('(202) 555-0142');
+    expect(at('Call ( 202) 555-0142 for bookings', '202-555-0142')).toBe('( 202) 555-0142');
+    // Typeset dashes are a number's too.
+    expect(at('Call 202\u2013555\u20130142', '202-555-0142')).toBe('202\u2013555\u20130142');
     for (const t of [
       'Call +49 30/1234567 or +49 30/12345678',
       'Call 021 555 0142 (082 555 0199)',
@@ -302,6 +305,7 @@ describe('numbers among a button’s words (#6075)', () => {
       'Call +49 30/1234567 or +49 30/1234567',
       'Call +49 30/12345678',
       'Call +49 30/1234567-89',
+      'Call +49 30/1234567 - 89',
       'Call reception'
     ])
       expect(at(t, t.includes('116117') ? '116117' : t.includes('021') ? '021 555 0142' : '+49 30/1234567'), t).toBeNull();
@@ -327,6 +331,7 @@ describe('numbers among a button’s words (#6075)', () => {
     // A short number the link dials is compared with the words around a number too.
     expect(contactMismatch('Call +49 (0)30/1234567', tel('116117'))).toMatchObject({ opens: 'tel:116117', repair: null });
     expect(contactMismatch('Call 116117', tel('116117'))).toBeNull();
+    expect(contactMismatch('Call 202\u2013555\u20130142', tel('4155550199'))).toMatchObject({ repair: null });
     for (const [text, link] of [
       ['Call +27 21 555 0150', tel('+27215550150')],
       ['Call +49 30/1234567 or +49 30/12345678', tel('+49301234567')],
@@ -465,6 +470,15 @@ describe('contact details keep their link with the visible address or number', (
       ])
     );
     expect(propLinkPairs(shared)).toEqual([]);
+    // Words also shown on a link to an address of its own are shared too.
+    const fixed = managedDesign(shipped, (b) =>
+      b.el('root', 'section', { name: 'Section' }, [
+        b.link('one', prop('actionLink'), prop('actionLabel'), 'primary', { name: 'One' }),
+        b.link('two', { type: 'tel', target: '2025550142' }, prop('actionLabel'), 'primary', { name: 'Two' })
+      ])
+    );
+    expect(propLinkPairs(fixed)).toEqual([]);
+    expect(propLinkPairs(fixed, { every: true })).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     expect(propLinkPairs(shared, { every: true })).toEqual([
       { text: 'actionLabel', link: 'actionLink' },
       { text: 'actionLabel', link: 'otherLink' }
