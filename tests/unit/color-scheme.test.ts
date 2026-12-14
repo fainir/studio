@@ -11,12 +11,20 @@ import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { darkBlocksKeep, findTokenCycle } from '@engine/tokens';
 import { validateState } from '@pipeline/validate';
+import { validateOperation } from '@shared/ops';
 import { RUNTIME_DIR, STYLES_DIR, generateProject, generateTokensCss } from '@generator/index';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { GenerationCache } from '@generator/cache';
 import { THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs } from '@generator/color-scheme';
 import { siteColors, themeColorMeta } from '@generator/site-icons';
-import { colorSchemeMode, deriveDarkPalette, withDarkPalette } from '@shared/color-scheme';
+import {
+  colorSchemeMode,
+  deriveDarkPalette,
+  deriveLightPalette,
+  paletteReadsDark,
+  resolvedCss,
+  withDarkPalette
+} from '@shared/color-scheme';
 import { evaluatePairs, type ContrastPair } from '@shared/contrast';
 import { parseColor, rgbToOklab } from '@shared/color';
 import { tokensSummary } from '../../src/agent/context';
@@ -119,6 +127,201 @@ describe('the dark palette made from the light one', () => {
     expect(on.tokens.darkOverrides).not.toHaveProperty('color.brand-strong');
     const dark = effectiveTokens(on, 'dark');
     expect(dark.find((t) => t.id === 'color.brand-strong')?.value).toEqual({ token: 'color.brand' });
+  });
+});
+
+describe('a light palette made from a dark one (#5771)', () => {
+  const night = () => createStarterState('business', 'Palette Studio', false, undefined, 'night');
+  const lightFromDark = (s: ProjectState, mode: 'system' | 'toggle' = 'toggle') =>
+    run(s, { type: 'token.setColorScheme', mode, lightFromDark: true });
+  const shown = (s: ProjectState, scheme: 'light' | 'dark', id: string) => resolvedCss(effectiveTokens(s, scheme), id);
+  const L = (css: string | null) => rgbToOklab(parseColor(css ?? '')!)[0];
+
+  it('keeps Night as the dark palette and makes a readable light one, from the switch the issue turned on', () => {
+    const s = night();
+    expect(s.tokens.variation?.id).toBe('night');
+    expect(paletteReadsDark(effectiveTokens(s))).toBe(true);
+    const on = withMode(s, 'toggle');
+    // What the issue found: the dark palette made from Night is Night again, near enough.
+    expect(L(shown(on, 'dark', 'color.background'))).toBeLessThan(0.25);
+    expect(shown(on, 'dark', 'color.text')).toBe(shown(on, 'light', 'color.text'));
+    const made = lightFromDark(on);
+    expect(made.tokens.colorSchemeMode).toBe('toggle');
+    // Night, exactly as approved, is what dark visitors get.
+    for (const t of effectiveTokens(s).filter((t) => t.group === 'color'))
+      expect(shown(made, 'dark', t.id), t.id).toBe(resolvedCss(effectiveTokens(s), t.id));
+    expect(shown(made, 'dark', 'color.background')).toBe('#111614');
+    expect(shown(made, 'dark', 'color.text')).toBe('#ecebe5');
+    // A light palette that is clearly light, with dark text, the hue kept, and every pair readable.
+    expect(L(shown(made, 'light', 'color.background'))).toBeGreaterThan(0.95);
+    expect(L(shown(made, 'light', 'color.text'))).toBeLessThan(0.3);
+    expect(L(shown(made, 'light', 'color.brand'))).toBeLessThan(0.5);
+    // Night's mint brand stays a green, with color enough to read as one.
+    const hue = (css: string | null) => {
+      const [, a, b] = rgbToOklab(parseColor(css ?? '')!);
+      return { h: (Math.atan2(b, a) * 180) / Math.PI, c: Math.hypot(a, b) };
+    };
+    const [was, now] = [hue(shown(s, 'light', 'color.brand')), hue(shown(made, 'light', 'color.brand'))];
+    expect(now.c).toBeGreaterThan(0.03);
+    expect(Math.abs(((now.h - was.h + 540) % 360) - 180)).toBeLessThan(15);
+    expect(failing(made, 'light')).toEqual([]);
+    expect(failing(made, 'dark')).toEqual(failing(s, 'light'));
+    expect(paletteReadsDark(effectiveTokens(made))).toBe(false);
+    // The same every time, the variation and every other style kept.
+    expect(lightFromDark(on).tokens).toEqual(made.tokens);
+    expect(made.tokens.variation).toEqual(s.tokens.variation);
+    for (const [id, v] of Object.entries(s.tokens.overrides))
+      if (!id.startsWith('color.')) expect(made.tokens.overrides[id], id).toEqual(v);
+    expect(validateState(made).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('turns the palettes on as well from a site with one, and keeps a custom dark background', () => {
+    const s = run(
+      fresh(),
+      { type: 'token.set', tokenId: 'color.background', value: '#17243b' },
+      { type: 'token.set', tokenId: 'color.text', value: '#f4f1ea' }
+    );
+    const made = lightFromDark(s, 'system');
+    expect(made.tokens.colorSchemeMode).toBe('system');
+    expect(shown(made, 'dark', 'color.background')).toBe('#17243b');
+    expect(shown(made, 'dark', 'color.text')).toBe('#f4f1ea');
+    expect(L(shown(made, 'light', 'color.background'))).toBeGreaterThan(0.95);
+    expect(failing(made, 'light')).toEqual([]);
+    // The rest of the theme's colors, light as the theme has them, are the dark palette's too: the site showed them.
+    expect(shown(made, 'dark', 'color.surface')).toBe(resolvedCss(effectiveTokens(s), 'color.surface'));
+  });
+
+  it('keeps the site’s own colors and their dark ones, staged or not, and pins a link to one', () => {
+    const created = applyOperations(night(), [{ type: 'token.create', group: 'color', label: 'Sea', value: '#3fa58b' }]);
+    const sea = created.results[0].tokenId as string;
+    const on = run(
+      created.state,
+      { type: 'token.setColorScheme', mode: 'system' },
+      { type: 'token.set', tokenId: sea, value: { token: 'color.brand' }, scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.brand', value: '#7a4fd0', scheme: 'dark' },
+      { type: 'token.set', tokenId: 'color.brand', value: { token: sea } }
+    );
+    // Night's brand follows Sea; Sea follows the brand in the dark. Copied as a link, the brand would loop.
+    const made = lightFromDark(on, 'system');
+    expect(made.tokens.custom).toEqual(on.tokens.custom);
+    expect(made.tokens.darkOverrides?.[sea]).toEqual({ token: 'color.brand' });
+    expect(made.tokens.darkOverrides?.['color.brand']).toBe('#3fa58b');
+    expect(shown(made, 'dark', sea)).toBe('#3fa58b');
+    expect(findTokenCycle(made)).toBeNull();
+    expect(validateState(made).filter((d) => d.severity === 'error')).toEqual([]);
+    // Dark colors imported components brought before the palettes were ever on come on with them.
+    const staged = structuredClone(created.state);
+    staged.tokens.darkOverrides = { [sea]: '#0b3a30' };
+    staged.tokens.darkPending = true;
+    const fromStaged = lightFromDark(staged);
+    expect(fromStaged.tokens).not.toHaveProperty('darkPending');
+    expect(fromStaged.tokens.darkOverrides?.[sea]).toBe('#0b3a30');
+    expect(shown(fromStaged, 'dark', 'color.background')).toBe('#111614');
+  });
+
+  it('makes the page light even where the dark design’s page follows its dark sections’ colors', () => {
+    // Kept as links, the page would follow the light palette's dark section, and the text its light ink: readable, but
+    // still a dark page. The palette is made again without links.
+    const s = run(
+      night(),
+      { type: 'token.set', tokenId: 'color.background', value: { token: 'color.inverse' } },
+      { type: 'token.set', tokenId: 'color.text', value: { token: 'color.on-inverse' } }
+    );
+    const made = lightFromDark(s);
+    expect(made.tokens.darkOverrides?.['color.background']).toEqual({ token: 'color.inverse' });
+    expect(L(shown(made, 'light', 'color.background'))).toBeGreaterThan(0.95);
+    expect(L(shown(made, 'light', 'color.text'))).toBeLessThan(0.3);
+    expect(failing(made, 'light')).toEqual([]);
+    // With only the text pair declared, the linked page reads well and is still dark: that alone makes it again.
+    const text: ContrastPair[] = [{ id: 'text', use: 'Text', fg: 'color.text', bg: 'color.background', state: 'rest', group: 'text' }];
+    const light = deriveLightPalette(effectiveTokens(s), getTheme(s.site.themeId).tokens, text);
+    expect(paletteReadsDark(withDarkPalette(effectiveTokens(s), light))).toBe(false);
+  });
+
+  it('keeps a link between theme colors in both palettes where it reads well', () => {
+    const s = run(night(), { type: 'token.set', tokenId: 'color.brand-strong', value: { token: 'color.brand' } });
+    const made = lightFromDark(s);
+    expect(made.tokens.darkOverrides?.['color.brand-strong']).toEqual({ token: 'color.brand' });
+    expect(made.tokens.overrides['color.brand-strong']).toEqual({ token: 'color.brand' });
+    expect(shown(made, 'dark', 'color.brand-strong')).toBe(shown(made, 'dark', 'color.brand'));
+    expect(failing(made, 'light')).toEqual([]);
+  });
+
+  it('makes a color that followed a dark section’s ink its own where the link no longer reads', () => {
+    // Secondary buttons drawn in the dark sections' light ink: on a light page that would be pale on pale.
+    const s = run(night(), { type: 'token.set', tokenId: 'color.button-secondary', value: { token: 'color.on-inverse' } });
+    const made = lightFromDark(s);
+    expect(made.tokens.darkOverrides?.['color.button-secondary']).toEqual({ token: 'color.on-inverse' });
+    expect(typeof made.tokens.overrides['color.button-secondary']).toBe('string');
+    expect(failing(made, 'light')).toEqual([]);
+  });
+
+  it('keeps every pair it could check in the dark design checkable in the light one', () => {
+    // The brand follows a color that can't be checked: kept, the brand's own pairs could no longer be read.
+    const s = run(
+      night(),
+      { type: 'token.set', tokenId: 'color.button-secondary', value: 'color-mix(in srgb, white, white)' },
+      { type: 'token.set', tokenId: 'color.brand', value: { token: 'color.button-secondary' } }
+    );
+    const made = lightFromDark(s);
+    expect(typeof made.tokens.overrides['color.brand']).toBe('string');
+    const unread = (st: ProjectState, scheme: 'light' | 'dark') =>
+      evaluatePairs(effectiveTokens(st, scheme), pairsOf(st))
+        .filter((r) => r.status === 'unknown')
+        .map((r) => r.pair.id);
+    const before = new Set(unread(s, 'light'));
+    expect(unread(made, 'light').filter((id) => !before.has(id))).toEqual([]);
+    expect(failing(made, 'light').filter((r) => r.status === 'fail')).toEqual([]);
+  });
+
+  it('refuses a site whose colors are light, the palettes off, or with a remake, through the checked operation too', () => {
+    expect(paletteReadsDark(effectiveTokens(fresh()))).toBe(false);
+    expect(() => lightFromDark(fresh())).toThrow(/light already/);
+    expect(() => run(night(), { type: 'token.setColorScheme', mode: 'single', lightFromDark: true })).toThrow(/one palette/);
+    expect(() => run(night(), { type: 'token.setColorScheme', mode: 'toggle', lightFromDark: true, regenerate: true })).toThrow(
+      /Choose one/
+    );
+    const op = validateOperation({ type: 'token.setColorScheme', mode: 'toggle', lightFromDark: true });
+    expect(op).toMatchObject({ ok: true });
+    expect(JSON.stringify(op)).toContain('lightFromDark');
+    // A background that cannot be read, or a translucent one, is not called dark, and is refused as such, not as light.
+    const glass = run(fresh(), { type: 'token.set', tokenId: 'color.background', value: 'rgb(0 0 0 / 0.5)' });
+    expect(paletteReadsDark(effectiveTokens(glass))).toBe(false);
+    expect(() => lightFromDark(glass)).toThrow(/not a plain color/);
+    const mixed = run(night(), { type: 'token.set', tokenId: 'color.background', value: 'color-mix(in srgb, black 90%, #111614)' });
+    expect(() => lightFromDark(mixed)).toThrow(/not a plain color/);
+  });
+
+  it('makes a light palette from a theme with roles of its own, keeping each hue', () => {
+    const theme: TokenDef[] = [
+      { id: 'color.paper', label: 'Paper', group: 'color', value: '#101418' },
+      { id: 'color.ink', label: 'Ink', group: 'color', value: '#e8e8e8' },
+      { id: 'color.sea', label: 'Sea', group: 'color', value: '#5fa8e8' }
+    ];
+    const pairs: ContrastPair[] = [{ id: 'ink', use: 'Ink on paper', fg: 'color.ink', bg: 'color.paper', state: 'rest', group: 'ink' }];
+    const light = deriveLightPalette(theme, theme, pairs);
+    expect(L(String(light['color.paper']))).toBeGreaterThan(0.85);
+    expect(L(String(light['color.ink']))).toBeLessThan(0.3);
+    expect(evaluatePairs(withDarkPalette(theme, light), pairs).every((r) => r.status === 'pass')).toBe(true);
+    // A color of no known role that follows a dark section's ink keeps following it: the section stays dark.
+    const sections: TokenDef[] = [
+      ...theme,
+      { id: 'color.inverse', label: 'Inverse', group: 'color', value: '#060908' },
+      { id: 'color.on-inverse', label: 'On inverse', group: 'color', value: '#f1eee6' },
+      { id: 'color.badge-ink', label: 'Badge ink', group: 'color', value: { token: 'color.on-inverse' } }
+    ];
+    const onSections: ContrastPair[] = [
+      { id: 'badge', use: 'Badges', fg: 'color.badge-ink', bg: 'color.inverse', state: 'rest', group: 'badge' }
+    ];
+    const lit = deriveLightPalette(sections, sections, onSections);
+    expect(lit).not.toHaveProperty('color.badge-ink');
+    expect(evaluatePairs(withDarkPalette(sections, lit), onSections).filter((r) => r.status !== 'pass')).toEqual([]);
+    // A blue stays a blue, mirrored darker, with its color kept.
+    const [Ls, a, b] = rgbToOklab(parseColor(String(light['color.sea']))!);
+    const [L0, a0, b0] = rgbToOklab(parseColor('#5fa8e8')!);
+    expect(Ls).toBeLessThan(L0);
+    expect(Math.hypot(a, b)).toBeGreaterThan(0.08);
+    expect(Math.abs(Math.atan2(b, a) - Math.atan2(b0, a0))).toBeLessThan(0.15);
   });
 });
 

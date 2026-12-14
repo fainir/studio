@@ -4551,6 +4551,7 @@ function ThemedSiteStyles() {
           onPalette={choosePalette}
           contrast={contrast}
           otherContrast={otherContrast}
+          revision={snap.revision}
           onJump={(id, fix) =>
             fix
               ? openSection('tok-color', { focus: `[data-token-id="${CSS.escape(id)}"] .ss-contrast-fix button` })

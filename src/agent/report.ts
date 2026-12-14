@@ -916,8 +916,15 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           op,
           op.mode === 'single'
             ? 'Gave the site one color palette'
-            : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : " that follows the visitor's device"}${op.regenerate ? ', made afresh' : ''}`,
-          view({ kind: 'siteStyles', section: 'tok-color', ...(op.mode === 'single' ? {} : { scheme: 'dark' as const }) })
+            : op.lightFromDark
+              ? // Its own colors kept as the dark palette (#5771): what is new is the light one.
+                `Kept the site's colors as its dark palette and made light colors from them${op.mode === 'toggle' ? ', with a Light/Dark switch in the header' : ''}`
+              : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : " that follows the visitor's device"}${op.regenerate ? ', made afresh' : ''}`,
+          view({
+            kind: 'siteStyles',
+            section: 'tok-color',
+            ...(op.mode === 'single' || op.lightFromDark ? {} : { scheme: 'dark' as const })
+          })
         );
       case 'token.setMotion': {
         // Said against the style as the run's earlier edits of it left it, so a change of the page transition alone says so.

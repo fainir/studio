@@ -78,7 +78,7 @@ import {
   forEachTokenRef,
   type TokenRefSite
 } from './tokens';
-import { hasDarkPalette, deriveDarkPalette } from '@shared/color-scheme';
+import { backgroundLightness, darkValue, deriveDarkPalette, deriveLightPalette, hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import type { OpResult } from './apply-types';
 import { own } from './apply-helpers';
 import { GRID_COLUMNS, GRID_COLUMNS_RANGE, gridColumnsError, gridColumnsValue } from '@shared/site-grid';
@@ -235,7 +235,14 @@ export function tokenSetColorScheme(state: ProjectState, op: Op<'token.setColorS
   const t = state.tokens;
   if (op.mode === 'single') {
     if (op.regenerate) fail('A site with one palette has no dark palette to make. Choose a mode with a dark palette.');
+    if (op.lightFromDark) fail('A site with one palette has no dark palette to keep its colors in. Choose a mode with a dark palette.');
     delete t.colorSchemeMode;
+    return {};
+  }
+  if (op.lightFromDark) {
+    if (op.regenerate) fail('Choose one: make the dark colors from the light ones, or keep the light ones as the dark colors.');
+    t.colorSchemeMode = op.mode;
+    lightPaletteFromDark(state);
     return {};
   }
   t.colorSchemeMode = op.mode;
@@ -247,6 +254,40 @@ export function tokenSetColorScheme(state: ProjectState, op: Op<'token.setColorS
   delete t.darkPending;
   assertNoTokenCycles(state);
   return {};
+}
+
+/**
+ * A site whose own colours are dark (#5771): they become its dark palette as they are, links and all, and a light
+ * palette made from them takes their place as the light one. Only the theme's colours change; a colour of the site's
+ * own keeps its value, and any dark colour it has. One change, so it undoes in one step.
+ */
+function lightPaletteFromDark(state: ProjectState) {
+  const t = state.tokens;
+  const theme = siteTheme(state);
+  const current = effectiveTokens(state);
+  const L = backgroundLightness(current);
+  if (L === null)
+    fail(
+      'The page background is not a plain color that reads as light or dark, so no light colors can be made from it. Give the page background a plain color first.'
+    );
+  if (L >= 0.5) fail('The site’s colors are light already, so there is no dark design to keep. Make the dark colors from them instead.');
+  const themeIds = new Set(theme.tokens.filter((d) => d.group === 'color').map((d) => d.id));
+  const was = t.darkOverrides && typeof t.darkOverrides === 'object' ? t.darkOverrides : {};
+  const dark: NonNullable<typeof t.darkOverrides> = {};
+  for (const [id, v] of Object.entries(was)) if (!themeIds.has(id)) dark[id] = v;
+  for (const c of current) {
+    if (c.group !== 'color' || !themeIds.has(c.id)) continue;
+    // A link to another theme colour stays a link, followed within the dark palette as it was in the light one. One
+    // to a colour of the site's own is pinned to the colour it shows now: that colour's own dark value (or a link
+    // back) would otherwise change it, or close a loop.
+    const v = darkValue(c.value);
+    const pinned = v && typeof v === 'object' && !themeIds.has(v.token) ? darkValue(resolvedCss(current, c.id)) : v;
+    if (pinned !== null) dark[c.id] = pinned;
+  }
+  for (const [id, v] of Object.entries(deriveLightPalette(current, theme.tokens, theme.contrastPairs ?? []))) t.overrides[id] = v;
+  t.darkOverrides = dark;
+  delete t.darkPending;
+  assertNoTokenCycles(state);
 }
 
 /**

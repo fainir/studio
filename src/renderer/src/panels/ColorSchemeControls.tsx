@@ -1,7 +1,7 @@
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef, type MouseEvent } from 'react';
 import { CircleCheck, CircleHelp, Moon, RefreshCw, Sun, TriangleAlert } from 'lucide-react';
 import type { ColorSchemeMode, ProjectState } from '@shared/types';
-import { colorSchemeMode, type PaletteScheme } from '@shared/color-scheme';
+import { colorSchemeMode, paletteReadsDark, type PaletteScheme } from '@shared/color-scheme';
 import { isFailing } from '@shared/contrast';
 import { commitOps, toast, undoAction } from '../store';
 import { ChoiceField } from '../components/ui';
@@ -92,9 +92,12 @@ export function ColorSchemeControls({
   onPalette,
   contrast,
   otherContrast,
+  revision,
   onJump
 }: {
   state: ProjectState;
+  /** The project revision these palettes were read at: a change made from them is refused once it has moved on. */
+  revision: number;
   palette: PaletteScheme;
   onPalette: (p: PaletteScheme) => void;
   contrast: ContrastModel;
@@ -136,6 +139,28 @@ export function ColorSchemeControls({
       toast(text, 'info', undoAction(r));
     });
   };
+  // A site whose own colors are dark (#5771): a dark palette made from them is the same again, so it is offered the
+  // other way round, its colors kept as the dark ones and light ones made from them. One change, with its Undo,
+  // refused if the project moved on from the palettes shown here (a mode chosen a moment before, a collaborator's edit).
+  const lightFromDark = (e: MouseEvent<HTMLButtonElement>) => {
+    const next = mode === 'single' ? lastDual.current : mode;
+    pressed.current = e.currentTarget;
+    void commitOps(
+      [{ type: 'token.setColorScheme', mode: next, lightFromDark: true }],
+      mode === 'single' ? 'Add light colors' : 'Make light colors',
+      undefined,
+      revision
+    ).then((r) => {
+      if (!r?.ok) return;
+      // The button goes with the offer: focus still on it, or lost with it, goes to the light colors, now shown, once
+      // they are there. Focus the author has moved elsewhere meanwhile stays where it is.
+      const active = document.activeElement;
+      focusShown.current = !active || active === document.body || active === pressed.current;
+      onPalette('light');
+      requestAnimationFrame(focusChecked);
+      toast('Your colors are the dark ones now, beside light colors made from them.', 'info', undoAction(r));
+    });
+  };
   const remake = () =>
     void commitOps([{ type: 'token.setColorScheme', mode, regenerate: true }], 'Remake dark colors').then(
       (r) => r?.ok && toast('Dark colors remade from the light ones.', 'info', undoAction(r))
@@ -146,8 +171,35 @@ export function ColorSchemeControls({
     onPalette(p);
     requestAnimationFrame(() => editing.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus());
   };
+  // Focus owed to the switch until it is there (a site with one palette has none until light and dark is on), and
+  // only while it is lost with the button: focus the author has since moved elsewhere stays where it is.
+  const focusShown = useRef(false);
+  // The button pressed: focus still on it waits for the switch to come.
+  const pressed = useRef<Element | null>(null);
+  const focusChecked = () => {
+    if (!focusShown.current) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      if (active === pressed.current) return;
+      focusShown.current = false;
+      return;
+    }
+    const radio = editing.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+    if (!radio) return;
+    focusShown.current = false;
+    radio.focus();
+  };
+  useEffect(focusChecked);
   const light = palette === 'light' ? contrast : otherContrast;
   const dark = palette === 'dark' ? contrast : otherContrast;
+  // Whatever palette is shown, the offer is about the site's own colors: the light ones. With light and dark on, only
+  // while the dark palette is dark too: one made light by hand is a light counterpart already.
+  const startsDark = paletteReadsDark(mode === 'single' || palette === 'light' ? contrast.tokens : (otherContrast?.tokens ?? []));
+  const alike = startsDark && !!dark && paletteReadsDark(dark.tokens);
+  // Dark theme colors kept from when light and dark was last on, out of sight while the site has one palette; the
+  // site's own colors keep theirs.
+  const own = new Set(state.tokens.custom.map((t) => t.id));
+  const keptDark = !state.tokens.darkPending && Object.keys(state.tokens.darkOverrides ?? {}).some((id) => !own.has(id));
   return (
     <div className="ss-group ss-schemes">
       <ChoiceField
@@ -166,6 +218,18 @@ export function ColorSchemeControls({
         <ul className="ss-palette-contrast" aria-label="Contrast in the site's colors">
           <Verdict model={contrast} name="Your colors" onJump={onJump} />
         </ul>
+      )}
+      {mode === 'single' && startsDark && (
+        <div className="ss-palette-remake">
+          <p className="ss-palette-note" id={`${uid}-light`}>
+            Your colors are dark. To give visitors a light version too, keep these as the dark colors and make light colors from them.
+            {keptDark && ' This replaces the dark colors kept from when light and dark was last on.'} You can undo this.
+          </p>
+          <button type="button" className="btn btn-sm" aria-describedby={`${uid}-light`} onClick={lightFromDark}>
+            <Sun aria-hidden="true" />
+            Add light colors
+          </button>
+        </div>
       )}
       {mode !== 'single' && (
         <>
@@ -215,6 +279,18 @@ export function ColorSchemeControls({
               )}
             </ul>
           </div>
+          {alike && (
+            <div className="ss-palette-remake">
+              <p className="ss-palette-note" id={`${uid}-light`}>
+                Your light colors are dark, so both palettes look alike. Making light colors keeps your light colors as the dark ones,
+                replacing the dark colors, and makes new light colors from them. You can undo this.
+              </p>
+              <button type="button" className="btn btn-sm" aria-describedby={`${uid}-light`} onClick={lightFromDark}>
+                <Sun aria-hidden="true" />
+                Make light colors
+              </button>
+            </div>
+          )}
           {palette === 'dark' && (
             <div className="ss-palette-remake">
               <p className="ss-palette-note" id={`${uid}-remake`}>

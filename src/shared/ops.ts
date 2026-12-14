@@ -2115,6 +2115,12 @@ export const OPERATION_SCHEMAS = {
         .optional()
         .describe(
           'Make the dark palette afresh from the light one, replacing its colors. It is made automatically the first time it is turned on.'
+        ),
+      lightFromDark: z
+        .boolean()
+        .optional()
+        .describe(
+          'For a site whose colors are dark (its page background is): keep its colors as they are as the dark palette, and make a light palette from them to take their place as the light colors, replacing the theme colors\' light values. Not with regenerate or "single".'
         )
     })
     .describe('Choose whether the website has a dark palette for visitors. Edit its colors with token.set and scheme "dark".'),

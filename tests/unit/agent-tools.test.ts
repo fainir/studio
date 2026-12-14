@@ -65,6 +65,8 @@ import { validateState } from '@pipeline/validate';
 import { installComponent, makeInstance } from '@engine/install';
 import { compileProject } from '../../src/main/compile';
 import { effectiveTokens } from '@engine/effective-tokens';
+import { resolvedCss } from '@shared/color-scheme';
+import { parseColor, rgbToOklab } from '@shared/color';
 import { evaluatePairs } from '@shared/contrast';
 import { PALETTE_MOODS, harmonizePalette } from '@shared/palette';
 import { applyOperation } from '@pipeline/apply';
@@ -2834,6 +2836,41 @@ describe('update_site_brand', () => {
     expect(session.state.tokens.colorSchemeMode).toBe('system');
     expect(session.state.tokens.darkOverrides).toEqual(madeDark(session.state));
     expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
+  });
+
+  it('keeps a dark site’s colors as its dark palette and makes light ones, refusing it with a remake (#5771)', async () => {
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('d1', 'update_site_brand', { colorScheme: 'toggle', lightPaletteFromDark: true, regenerateDarkPalette: true })],
+        () => [call('d2', 'update_site_brand', { colorScheme: 'toggle', lightPaletteFromDark: true })],
+        () => finish()
+      ],
+      {},
+      'business',
+      (s) => {
+        Object.assign(
+          s,
+          applyOperations(s, [
+            { type: 'token.set', tokenId: 'color.background', value: '#111614' },
+            { type: 'token.set', tokenId: 'color.text', value: '#ecebe5' }
+          ]).state
+        );
+      }
+    );
+    const before = structuredClone(session.state);
+    await run('Keep the dark design and add a light version with a switch');
+    expect(lastResult(adapter.requests[1]).error.details.fields).toEqual([
+      expect.objectContaining({ field: 'lightPaletteFromDark', message: expect.stringContaining('not both') })
+    ]);
+    expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true });
+    expect(lastResult(adapter.requests[2]).warnings ?? []).toEqual([]);
+    expect(session.state.tokens.colorSchemeMode).toBe('toggle');
+    const bg = (scheme: 'light' | 'dark') => resolvedCss(effectiveTokens(session.state, scheme), 'color.background');
+    expect(bg('dark')).toBe('#111614');
+    expect(rgbToOklab(parseColor(bg('light')!)!)[0]).toBeGreaterThan(0.95);
+    // One step undoes it.
+    await session.undo();
+    expect(session.state.tokens).toEqual(before.tokens);
   });
 
   it('turns the dark palette off, and refuses a remake on a site left with one palette, changing nothing (#1950)', async () => {
