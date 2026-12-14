@@ -179,7 +179,10 @@ function partsAround(def: ComponentDefinition, nodeId: string): string[] {
     parentsOf.set(def, parents);
   }
   const out: string[] = [];
-  for (let at: string | undefined = nodeId; at; at = parents.get(at)) {
+  // A hand-edited design may list a node as its own ancestor: each is visited once.
+  const seen = new Set<string>();
+  for (let at: string | undefined = nodeId; at && !seen.has(at); at = parents.get(at)) {
+    seen.add(at);
     const partId = Object.entries(def.parts ?? {}).find(([, part]) => part.nodeId === at)?.[0];
     if (partId && partId !== 'root') out.push(partId);
   }
@@ -245,7 +248,9 @@ function headingsIn(
     let sizes: readonly ScreenSize[] = showing[showing.length - 1] ?? SIZES;
     // The parts of a section placed on the page that the heading is or is inside, as the placement shows them: its
     // heading, or the container around it, hidden on phones, say.
-    const parts = sizeParts ?? (h.direct && h.partId ? [h.partId] : []);
+    // Not for a list's items, which each may show a part again where the placement hides it for all of them.
+    const listed = !!(h.itemPath?.length || scope.item || scope.multiple);
+    const parts = listed ? [] : (sizeParts ?? (h.direct && h.partId ? [h.partId] : []));
     const inst = parts.length && walking && Object.hasOwn(walking.nodes, h.nodeId) ? walking.nodes[h.nodeId] : undefined;
     if (inst?.kind === 'instance') {
       for (const part of parts) {

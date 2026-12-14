@@ -1197,6 +1197,9 @@ describe('headings as the generated site renders them', () => {
       [false, null]
     ]);
     expect(headingWarnings(s)).toEqual([]);
+    // A hand-edited design whose detached node lists itself and the title as children still reads, once.
+    hero.tree!.nodes.loop = { id: 'loop', kind: 'element', tag: 'div', children: ['loop', 'title'] };
+    expect(own(s, home).map((h) => h.text)).toEqual(['Hero', 'P']);
   });
 
   it('names a size without a Heading 1, offers the heading shown only there, and lets custom code cover only its own sizes (#5711)', () => {
