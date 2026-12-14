@@ -195,16 +195,16 @@ await shot('closed-sections', `${PANEL} .section-head`, { before: () => scrollTo
 
 // ---- About: Language open, with two translations (one a draft) ----
 await only('Language');
-await shot('language-translations', `${PANEL} [aria-label="Translations of this page"]`, {
+await shot('language-translations', `${PANEL} [aria-label="Versions of this page"]`, {
   themes: ['light', 'dark'],
-  before: () => scrollToEl(`${PANEL} [aria-label="Translations of this page"]`, 140)
+  before: () => scrollToEl(`${PANEL} [aria-label="Versions of this page"]`, 140)
 });
 
 // ---- The link-a-translation control open, where it is a menu ----
 const linker = win.locator(`${PANEL} [data-link-translation], ${PANEL} [aria-label="Link a translation"]`).first();
 if ((await linker.count()) && (await linker.evaluate((el) => el.tagName)) !== 'SELECT') {
   await only('Language');
-  await scrollToEl(`${PANEL} [aria-label="Translations of this page"]`, 140);
+  await scrollToEl(`${PANEL} [aria-label="Versions of this page"]`, 140);
   await linker.click();
   await pause(400);
   await shot('language-link-menu', '[role="menu"]', { keepMouse: true });

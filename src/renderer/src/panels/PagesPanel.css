@@ -149,6 +149,34 @@
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
   }
+  /* While pages need review against another version of themselves (#5927), one line under Find shows just them, the
+     button reading as the row status it finds (the amber badge) and how many. */
+  .pages-review-line {
+    margin-top: 4px;
+  }
+  .pages-review-filter {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    gap: 6px;
+    margin-inline-start: -4px;
+    padding: 2px 4px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    font: inherit;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .pages-review-filter:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .pages-review-filter .badge {
+    height: 16px;
+    padding: 0 5px;
+    background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
+  }
   .pages-list-wrap {
     position: relative;
   }
@@ -190,6 +218,9 @@
   .pages-list .page-row.solo {
     min-height: 32px;
     align-items: center;
+  }
+  .pages-list .page-meta.solo-meta {
+    display: none;
   }
   .pages-list .page-row.solo .page-fold {
     top: 4px;
@@ -400,14 +431,25 @@
     color: var(--text);
     font-weight: 700;
   }
+  /* Another version of the page open (#5927): its mark outlined in ink, so the editions of one page read as a set across
+     the languages' groups. Blue stays the open page's own. */
+  .pages-list .page-language.family {
+    box-shadow: inset 0 0 0 1px var(--text-2);
+    color: var(--text);
+  }
+  /* The marks' second place, at the start of the line under the title, used in a narrow panel (below) and in a find. */
+  .page-meta > .meta {
+    display: none;
+  }
   /* The second line: Draft and Needs review, then the address. It never wraps: the address gives way, down to a few
      characters of its own. */
   .page-meta {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
+    gap: 2px 5px;
     min-width: 0;
-    height: 16px;
+    min-height: 16px;
     overflow: hidden;
     white-space: nowrap;
     font-size: 12px;
@@ -417,9 +459,10 @@
   .pages-list .page-row.selected .page-meta {
     color: var(--text-2);
   }
+  /* Basis 0 with its own few characters as its least, so the meta line's badges wrap only when even that does not fit. */
   .page-route {
     display: flex;
-    flex: 0 10000 auto;
+    flex: 1 10000 0;
     min-width: min(32px, calc(var(--route-ch, 4) * 1ch));
     overflow: hidden;
     white-space: nowrap;
@@ -448,15 +491,35 @@
     height: auto;
     align-items: flex-start;
   }
+  /* Wrapped between words beside the language mark, which keeps its place at the end of the first line. A word wider
+     than the whole line is the only one broken. */
   .pages-list.finding .page-title {
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+  /* Found pages arrange as rows do in a narrow panel (#5927): the title has its line to itself, broken only between
+     words, and the language and menu marks lead the line under it. */
+  .pages-list.finding .page-head > :is(.page-language, .page-in-menu).head {
+    display: none;
+  }
+  .pages-list.finding .page-meta > .meta {
+    display: inline-flex;
+  }
+  .pages-list.finding .page-meta > .page-language.meta {
+    margin-inline-start: 0;
+  }
+  .pages-list.finding .page-row.solo:has(> .page-text > .solo-meta) {
+    align-items: flex-start;
+    min-height: 42px;
+  }
+  .pages-list.finding .page-row.solo .page-meta.solo-meta {
+    display: flex;
   }
   .pages-list.finding .page-head > .actions {
     top: 10px;
   }
   /* On a wrapped title the mark stays on the first line. */
-  .pages-list.finding .page-language {
+  .pages-list.finding .page-language.head {
     margin-top: 2px;
   }
   .pages-list.finding .page-meta {
@@ -465,6 +528,8 @@
     height: auto;
   }
   .pages-list.finding .page-route {
+    /* Its whole width, on a line of its own when the badges leave too little. */
+    flex: 0 1 auto;
     display: block;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -490,11 +555,6 @@
     padding: 0 5px;
     border-radius: var(--r-sm);
     background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel);
-  }
-  .pages-list .page-review.compact svg {
-    width: 11px;
-    height: 11px;
-    color: inherit;
   }
   /* What matched is set semibold, as the command menu marks it: no underline, so a match never reads as a link. In the
      quieter address line it also takes the next text colour up. */
@@ -800,12 +860,35 @@
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
       white-space: normal;
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
+    }
+    /* The title keeps the whole line, broken only between words (#5927): the language and menu marks move to the start
+       of the line under it. A one-line row (Home) keeps them beside its title. */
+    .pages-panel .pages-list .page-row .page-head > :is(.page-language, .page-in-menu).head {
+      display: none;
+    }
+    .pages-panel .pages-list .page-row .page-head:has(> .page-language) > .page-title {
+      flex: 1 1 auto;
+      max-width: none;
+    }
+    .pages-panel .page-meta > .meta {
+      display: inline-flex;
+    }
+    /* A one-line row (Home) too: its title, then its marks on the line under it, as every other row has them. */
+    .pages-panel .pages-list .page-row.solo:has(> .page-text > .solo-meta) {
+      align-items: flex-start;
+      min-height: 42px;
+    }
+    .pages-panel .pages-list .page-row.solo .page-meta.solo-meta {
+      display: flex;
+    }
+    .pages-panel .page-meta > .page-language.meta {
+      margin-inline-start: 0;
     }
     .pages-panel .pages-list .page-head > .actions {
       top: 10px;
     }
-    .pages-panel .pages-list .page-language {
+    .pages-panel .pages-list .page-language.head {
       margin-top: 2px;
     }
     .pages-add-field {

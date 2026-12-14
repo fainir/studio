@@ -749,6 +749,12 @@ export interface State {
    */
   /** `find`: a page just made, whose row a find in Pages would hide, clears it (#4164). */
   pageReveal: { opening: string; pageId: string; find?: true } | null;
+  /**
+   * A version of a page opened from another's Translation review to compare (#5927): `from` is the page under review,
+   * `source` the version opened. While the source is open, Page settings offers the way back to the review; choosing
+   * any other page ends it. `arriving` until Page settings has handed the way back focus, once.
+   */
+  translationCompare: { from: string; source: string; arriving?: true } | null;
   /** Bring these index settings into view in Pages, even when a find or a fold hid them. */
   indexReveal: { opening: string; collectionId: string } | null;
   /** The listing just chosen, while its route is getting ready. The old page is still where Edit returns. */
@@ -1495,6 +1501,7 @@ const live = create<State>((set) => ({
   providers: [],
   pageId: null,
   pageReveal: null,
+  translationCompare: null,
   indexReveal: null,
   openingIndex: null,
   post: null,

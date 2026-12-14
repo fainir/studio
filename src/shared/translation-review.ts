@@ -61,3 +61,31 @@ export function translationReview(state: Pick<ProjectState, 'site' | 'pages'>, p
 export function translationsToReview(state: Pick<ProjectState, 'site' | 'pages'>, page: PageDoc): PageDoc[] {
   return translationReview(state, page).flatMap((e) => (e.state === 'pending' ? [e.page] : []));
 }
+
+/**
+ * The other versions of a page still waiting to be checked against its changes (#5927): the reverse of
+ * translationsToReview, read from their records of this page. In page order.
+ */
+export function versionsWaitingOn(state: Pick<ProjectState, 'site' | 'pages'>, page: PageDoc): PageDoc[] {
+  const group = translationGroup(page);
+  if (!group) return [];
+  return state.site.pageOrder
+    .map((id) => state.pages[id])
+    .filter((p): p is PageDoc => !!p && p.id !== page.id && translationGroup(p) === group && reviewRecords(p)[page.id] === 'pending');
+}
+
+/**
+ * The page to review after `page` (#5927): another version in its set that needs review first, then the next page in
+ * page order that does, wrapping round. Null when no other page needs review.
+ */
+export function nextToReview(state: Pick<ProjectState, 'site' | 'pages'>, page: PageDoc): PageDoc | null {
+  const order = state.site.pageOrder.map((id) => state.pages[id]).filter((p): p is PageDoc => !!p && p.id !== page.id);
+  const behind = (p: PageDoc) => translationsToReview(state, p).length > 0;
+  const group = translationGroup(page);
+  const sibling = group ? order.find((p) => translationGroup(p) === group && behind(p)) : undefined;
+  if (sibling) return sibling;
+  const at = state.site.pageOrder.indexOf(page.id);
+  const after = order.filter((p) => state.site.pageOrder.indexOf(p.id) > at);
+  const before = order.filter((p) => state.site.pageOrder.indexOf(p.id) < at);
+  return [...after, ...before].find(behind) ?? null;
+}

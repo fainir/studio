@@ -248,7 +248,7 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
     expect(linked.size).toBeGreaterThan(0);
     await withPanel(async (page) => {
       for (const id of Object.keys(faq.pages)) {
-        expect(await row(page, id).locator('.page-in-menu').count(), id).toBe(linked.has(id) ? 1 : 0);
+        expect(await row(page, id).locator('.page-in-menu.head').count(), id).toBe(linked.has(id) ? 1 : 0);
         expect(await row(page, id).getAttribute('aria-label'), id).toEqual(
           linked.has(id) ? expect.stringContaining('in the header menu') : expect.not.stringContaining('menu')
         );
@@ -274,22 +274,23 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       const home = row(page, bilingual.site.homePageId);
       const inicio = row(page, spanishPage);
       const other = Object.values(bilingual.pages).find((p) => p.id !== spanishPage && p.id !== bilingual.site.homePageId)!;
-      expect(await page.locator('.page-language').count()).toBe(Object.keys(bilingual.pages).length);
-      expect(await home.locator('.page-language').innerText()).toBe('EN');
-      expect(await inicio.locator('.page-language').innerText()).toBe('ES');
+      expect(await page.locator('.page-language.head').count()).toBe(Object.keys(bilingual.pages).length);
+      expect(await home.locator('.page-language.head').innerText()).toBe('EN');
+      expect(await inicio.locator('.page-language.head').innerText()).toBe('ES');
       expect(await home.getAttribute('aria-label')).toBe('Home, home page, in the header menu, English, also in Spanish');
-      expect(await inicio.getAttribute('aria-label')).toBe('Inicio, in the header menu, Spanish, also in English');
+      // Home is open, so Inicio says it is another version of it (#5927).
+      expect(await inicio.getAttribute('aria-label')).toBe('Inicio, in the header menu, another version of Home, Spanish, also in English');
       expect(await row(page, other.id).getAttribute('aria-label')).toBe(
         `${other.title}, in the header menu, English, no linked translations`
       );
       // The linked pair carries a link; a page with no versions in other languages carries none.
-      expect(await inicio.locator('.page-language svg').count()).toBe(1);
-      expect(await row(page, other.id).locator('.page-language svg').count()).toBe(0);
+      expect(await inicio.locator('.page-language.head svg').count()).toBe(1);
+      expect(await row(page, other.id).locator('.page-language.head svg').count()).toBe(0);
       const find = page.getByRole('textbox', { name: 'Find a page by title, address or language' });
       for (const query of ['Spanish', 'español', 'ES']) {
         await find.fill('');
         await find.fill(query);
-        await inicio.locator('.page-language.found').waitFor();
+        await inicio.locator('.page-language.meta.found').waitFor();
         expect(await home.count(), query).toBe(0);
       }
       await find.fill('klingon');

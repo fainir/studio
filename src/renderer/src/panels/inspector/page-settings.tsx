@@ -1,5 +1,5 @@
-import { useId, useMemo, useState } from 'react';
-import { House, FileText, Eye, FileCode2, Palette, ChevronRight } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { House, FileText, Eye, FileCode2, Palette, ChevronRight, Languages, ArrowLeft } from 'lucide-react';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
 import { pageRows, pageParents, routeLeaf, pagesWithin, planRouteMove } from '@shared/page-tree';
@@ -30,6 +30,9 @@ import { followsPageOrder } from '@engine/header-order';
 import { Header, LEVEL, Scope, Section } from './chrome';
 import { focusName } from './reveal';
 import { PageLanguage, TranslationReview } from './page-language';
+import { languageKey, pageDirection, pageLanguage } from '@shared/languages';
+import { reviewRecords } from '@shared/translation-review';
+import { languageName } from '../../lib/language-name';
 
 /**
  * Which page this page is inside, chosen from a list: the page moves into that page's folder, keeping the last part
@@ -206,11 +209,30 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
   // Content mode (#2403) keeps how the site is arranged: a page's address, its place and whether it is published stay.
   const content = useStore((s) => contentMode(s.snapshot));
   const [titleError, setTitleError] = useState<string | null>(null);
+  const compare = useStore((s) => s.translationCompare);
+  const back = useRef<HTMLButtonElement>(null);
+  // Arriving to compare, focus starts on the way back, which says what the comparison is for (#5927); only on arrival,
+  // so these settings shown again later (after an element was selected) leave focus where it is.
+  useEffect(() => {
+    if (!compare?.arriving || page?.id !== compare.source) return;
+    back.current?.focus({ preventScroll: true });
+    setState({ translationCompare: { from: compare.from, source: compare.source } });
+  }, [compare, page?.id]);
+  const compareId = useId();
   if (!page) return null;
   // History says which page each setting was changed on: "Change browser title (About)".
   const upd = pageUpdater(page);
   const isHome = page.id === state.site.homePageId;
   const draft = isDraftPage(state, page);
+  // On a site in more than one language, which language this version is in leads what it is (#5927).
+  const lang = pageLanguage(state.site, page);
+  const multilingual = Object.values(state.pages).some((p) => p && languageKey(pageLanguage(state.site, p)) !== languageKey(lang));
+  const what = isHome ? 'home page' : draft ? 'draft page' : 'page';
+  const kindWords = multilingual ? `${languageName(lang)} ${what}` : what[0].toUpperCase() + what.slice(1);
+  // Opened from another version's Translation review to compare: the way back to that review (#5927).
+  const from = compare && compare.source === page.id && Object.hasOwn(state.pages, compare.from) ? state.pages[compare.from] : undefined;
+  const record = from ? reviewRecords(from)[page.id] : undefined;
+  const comparing = record ? from : undefined;
   return (
     <div className="panel-body insp">
       <Header
@@ -218,7 +240,7 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
         titleLanguage={pageContentLanguage(state.site, page)}
         kind={
           <>
-            {isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} at{' '}
+            {kindWords} at{' '}
             <span className="insp-kind-route" dir="ltr">
               {isHome ? '/' : page.route}
             </span>
@@ -226,6 +248,37 @@ export function PageSettings({ page, state }: { page: PageDoc; state: ProjectSta
         }
         icon={isHome ? <House /> : <FileText />}
       >
+        {comparing ? (
+          <Scope
+            tone="local"
+            icon={<Languages />}
+            aside={
+              <span className="insp-mini-row">
+                <button
+                  ref={back}
+                  className="insp-mini"
+                  aria-describedby={compareId}
+                  data-back-to-review={comparing.id}
+                  onClick={() => {
+                    setState({ translationCompare: null });
+                    openEditorDestination({ kind: 'pageSeo', pageId: comparing.id, field: 'translationReview' });
+                  }}
+                >
+                  <ArrowLeft aria-hidden="true" /> Back to review
+                </button>
+              </span>
+            }
+          >
+            <span id={compareId}>
+              <strong>Comparing.</strong>{' '}
+              <span lang={pageLanguage(state.site, comparing)} dir={pageDirection(state.site, comparing)}>
+                {comparing.title}
+              </span>{' '}
+              ({languageName(pageLanguage(state.site, comparing))}){' '}
+              {record === 'pending' ? 'is waiting for review against this page.' : 'has been edited since this page changed.'}
+            </span>
+          </Scope>
+        ) : null}
         {previewing ? (
           <Scope
             tone="local"

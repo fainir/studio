@@ -822,10 +822,13 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       const rows = await measure();
       for (const r of rows) {
         const at = JSON.stringify(r);
-        expect(r.text, at).toBeLessThanOrEqual(36.5);
+        // Draft and Needs review are always words (#5927), so the one row carrying every mark takes a second line for
+        // them rather than shrinking them to an icon; every other row stays two lines.
+        const every = r.name === dressed.title;
+        expect(r.text, at).toBeLessThanOrEqual(every ? 54.5 : 36.5);
         expect(r.overflow, at).toBe(false);
         expect(r.title, at).toBeLessThanOrEqual(20.5);
-        expect(r.meta, at).toBeLessThanOrEqual(16.5);
+        expect(r.meta, at).toBeLessThanOrEqual(every ? 34.5 : 16.5);
         // Rows with and without subpages line their icons up, one indent step to a level.
         expect(r.icon - r.depth * 24, at).toBeCloseTo(rows[0].icon, 0);
         if (r.fold !== null) expect(r.fold, at).toBeLessThanOrEqual(r.icon + 0.5);
@@ -839,7 +842,8 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       for (const mark of ['.page-draft', '.page-review']) {
         const box = (await marcus.locator(mark).boundingBox())!;
         expect(box.width, mark).toBeGreaterThan(8);
-        expect(box.y + box.height / 2, mark).toBeCloseTo(line.y + line.height / 2, 0);
+        expect(box.y, mark).toBeGreaterThanOrEqual(line.y - 0.5);
+        expect(box.y + box.height, mark).toBeLessThanOrEqual(line.y + line.height + 0.5);
         expect(box.x + box.width, mark).toBeLessThanOrEqual(line.x + line.width + 0.5);
       }
       // From the keyboard, the card beside the list has what the row cuts short or says in an icon.
@@ -850,7 +854,7 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       expect(await marcus.getAttribute('aria-label')).toMatch(/draft, left out of the website, translation needs review/);
       // Marcus is in German, so every row marks its language, at the end of its title line and clear of the … (#4165).
       const head = (await marcus.locator('.page-head').boundingBox())!;
-      const language = (await marcus.locator('.page-language').boundingBox())!;
+      const language = (await marcus.locator('.page-language.head').boundingBox())!;
       const actions = (await marcus.locator('.page-head > .actions').boundingBox())!;
       expect(language.y + language.height / 2).toBeCloseTo(head.y + head.height / 2, 0);
       expect(language.x + language.width).toBeLessThanOrEqual(actions.x + 0.5);
@@ -860,26 +864,26 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       );
       expect(await row(page, 'Home').innerText()).not.toMatch(/home page/i);
       expect(await row(page, 'Home').locator('.page-glyph svg.lucide-house').count()).toBe(1);
-      // At the narrowest width, a long code on the deepest row leaves the title some room and keeps clear of the ….
+      // In a narrow panel the title keeps its whole line, broken only between words, and a long code leads the line
+      // under it, clear of the … (#5927), however deep the row.
       await page.evaluate(
         `window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Marcus'))}: { ...s.snapshot.state.pages[${json(idOf('Marcus'))}], language: 'zh-Hant-TW' } } } } }))`
       );
       await page.evaluate(`document.getElementById('editor-sidebar').style.width = '200px'`);
-      await expect.poll(() => marcus.locator('.page-language').innerText()).toMatch(/^ZH/);
-      expect((await marcus.locator('.page-title').boundingBox())!.width).toBeGreaterThan(20);
-      const narrow = (await marcus.locator('.page-language').boundingBox())!;
-      const options = (await marcus.locator('.page-head > .actions').boundingBox())!;
-      expect(narrow.x + narrow.width).toBeLessThanOrEqual(options.x + 0.5);
-      // Deeper still there is no room beside the title: the mark goes under it, and neither covers the ….
-      await page.evaluate(`document.querySelector('[data-page="${idOf('Marcus')}"]').style.setProperty('--depth', '3')`);
-      const deep = {
-        title: (await marcus.locator('.page-title').boundingBox())!,
-        mark: (await marcus.locator('.page-language').boundingBox())!,
-        options: (await marcus.locator('.page-head > .actions').boundingBox())!
-      };
-      expect(deep.title.width).toBeGreaterThan(20);
-      expect(deep.mark.y).toBeGreaterThanOrEqual(deep.title.y + deep.title.height - 0.5);
-      expect(deep.mark.x + deep.mark.width).toBeLessThanOrEqual(deep.options.x + 0.5);
+      await expect.poll(() => marcus.locator('.page-language.meta').innerText()).toMatch(/^ZH/);
+      expect(await marcus.locator('.page-language.head').isVisible()).toBe(false);
+      for (const depth of ['1', '3']) {
+        await page.evaluate(`document.querySelector('[data-page="${idOf('Marcus')}"]').style.setProperty('--depth', '${depth}')`);
+        const at = {
+          title: (await marcus.locator('.page-title').boundingBox())!,
+          mark: (await marcus.locator('.page-language.meta').boundingBox())!,
+          options: (await marcus.locator('.page-head > .actions').boundingBox())!
+        };
+        expect(at.title.width, depth).toBeGreaterThan(20);
+        expect(at.mark.y, depth).toBeGreaterThanOrEqual(at.title.y + at.title.height - 0.5);
+        // Never under the …: on a line below it, or clear of it to its side.
+        expect(at.mark.y >= at.options.y + at.options.height - 0.5 || at.mark.x + at.mark.width <= at.options.x + 0.5, depth).toBe(true);
+      }
       await page.evaluate(`document.querySelector('[data-page="${idOf('Marcus')}"]').style.setProperty('--depth', '1')`);
       await page.evaluate(`document.getElementById('editor-sidebar').style.width = '260px'`);
       // A folded section's count sits on its title line, and the row stays two lines.
