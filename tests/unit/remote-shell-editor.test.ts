@@ -1462,6 +1462,111 @@ describe('text the guest typed when the session ends without them (#1462)', () =
     expect(kept().map((k: { text: string }) => k.text)).toEqual(['Same words', 'Same words', 'Newer words']);
   });
 
+  describe('a refused edit saved later (#5819)', () => {
+    const heading = 'Rooms with a view of the mountain';
+    const rename = (title: string) => ({ type: 'page.update', pageId: home, title });
+    const HELD = 'The host was editing this element when your change came, so it was not made. Select it and take it over to change it.';
+    const refuse = () => (remoteApplyAnswer = { ok: false, error: { code: 'CANCELLED', message: HELD, recoverable: true } });
+    const type = (op: Record<string, unknown>, label: string, text: string) =>
+      store.commitDraft(store.getState().snapshot, () => store.commitOps([op], label), text);
+    const save = async (op: Record<string, unknown>, label: string, text: string, revision: number) => {
+      remoteApplyAnswer = { ok: true, revision, results: [{}] };
+      const saving = type(op, label, text);
+      await flush();
+      emit('remote:changed', { joinId: 'join-1', snapshot: live(revision) });
+      expect(await saving).toMatchObject({ ok: true });
+    };
+    const offers = () =>
+      store
+        .getState()
+        .toasts.filter((t: { action?: { copies?: unknown } }) => t.action?.copies)
+        .map((t: { text: string; action: { copies: { label: string; text: string } } }) => ({ text: t.text, copies: t.action.copies }));
+
+    it('retires its Copy text once the same words are saved to that field, and nothing else does', async () => {
+      await shown();
+      offs.push(...session.followRemote());
+      // The host took the element over before the guest's edit came.
+      refuse();
+      await type(rename(heading), 'Rename Home', heading);
+      // The notice names the edit and says it is about that attempt; Copy text keeps every word.
+      expect(offers()).toEqual([{ text: `“Rename Home” was not saved. ${HELD}`, copies: expect.objectContaining({ text: heading }) }]);
+      // The same edit refused in another opening is that opening's to keep.
+      store.toast(
+        'Elsewhere',
+        'error',
+        store.copyTextAction(heading, 'Rename Home', { operations: [rename(heading)], opening: '/sites/other#1' })
+      );
+      // A change elsewhere, other words saved to the same field, and the same words to another field leave it: it may
+      // still be the only copy.
+      await save({ type: 'site.update', name: heading }, 'Rename site', heading, 8);
+      await save(rename('Rooms with a view'), 'Rename Home', 'Rooms with a view', 9);
+      await save(rename(`${heading} `), 'Rename Home', `${heading} `, 10);
+      expect(offers()).toHaveLength(2);
+      // Taken over, the same words saved to that field: the host has them, so nothing is left to copy or say.
+      await save(rename(heading), 'Rename Home', heading, 11);
+      expect(offers()).toEqual([{ text: 'Elsewhere', copies: expect.objectContaining({ opening: '/sites/other#1' }) }]);
+      store.setState({ toasts: [] });
+      // The session ending offers only what the host never had.
+      offs.push(pending.registerUnsent(() => ({ key: 'field-1', label: 'Rename Home', text: 'Rooms with a view of the lake' })));
+      session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
+      expect(kept().map((k: { text: string }) => k.text)).toEqual(['Rooms with a view of the lake']);
+    });
+
+    it('keeps the words of one value of a field when another value of it is saved with the same words', async () => {
+      await shown();
+      offs.push(...session.followRemote());
+      const node = Object.keys(state.pages[home].nodes)[0];
+      const attributes = (value: Record<string, string>) => ({
+        type: 'node.setContent',
+        owner: { kind: 'page', id: home },
+        nodeId: node,
+        field: 'dataAttributes',
+        value
+      });
+      refuse();
+      await type(attributes({ 'data-campaign': 'spring-sale' }), 'Edit data-campaign', 'spring-sale');
+      // One field holds both attributes: the other one saved with the same words is another edit.
+      await save(attributes({ 'data-tracking': 'spring-sale' }), 'Edit data-tracking', 'spring-sale', 8);
+      expect(offers()).toEqual([expect.objectContaining({ copies: expect.objectContaining({ text: 'spring-sale' }) })]);
+      await save(attributes({ 'data-campaign': 'spring-sale' }), 'Edit data-campaign', 'spring-sale', 9);
+      expect(offers()).toEqual([]);
+    });
+
+    it('keeps the words of a refusal that came after the same edit was saved', async () => {
+      await shown();
+      offs.push(...session.followRemote());
+      // Chosen (not typed), the host makes it; its project has not reached the guest yet.
+      remoteApplyAnswer = { ok: true, revision: 8, results: [{}] };
+      const chosen = store.commitOps([rename(heading)], 'Rename Home');
+      await flush();
+      // Meanwhile the host took the element over and changed it, and the same words typed again are refused.
+      refuse();
+      await type(rename(heading), 'Rename Home', heading);
+      expect(offers()).toHaveLength(1);
+      // The earlier save finishing says nothing about the later attempt: the host may hold something else there now.
+      emit('remote:changed', { joinId: 'join-1', snapshot: live(8) });
+      expect(await chosen).toMatchObject({ ok: true });
+      expect(offers()).toHaveLength(1);
+    });
+
+    it('keeps nothing of it when the session ends after the host saved it, before its project arrived', async () => {
+      await shown();
+      offs.push(...session.followRemote());
+      refuse();
+      await type(rename(heading), 'Rename Home', heading);
+      expect(offers()).toHaveLength(1);
+      remoteApplyAnswer = { ok: true, revision: 8, results: [{}] };
+      const saving = type(rename(heading), 'Rename Home', heading);
+      await flush();
+      // The host has it; the session ends before the project that has it reaches the guest.
+      session.applyRemoteState({ phase: 'idle', ended: HOST_ENDED });
+      expect(await saving).toBeNull();
+      expect(kept()).toEqual([]);
+      // Only the ending is said: never that the host may not have had the change it saved, nor its words to copy.
+      expect(store.getState().toasts.map((t: { text: string }) => t.text)).toEqual([HOST_ENDED.message]);
+    });
+  });
+
   it('keeps an edit on its way once when the guest is made a viewer, and never acts on its late answer (#4324)', async () => {
     const events = await shown();
     offs.push(...session.followRemote());

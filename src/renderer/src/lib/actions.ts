@@ -23,6 +23,7 @@ import {
   claimRefusals,
   commitOps,
   copyTextAction,
+  refusedEditText,
   errorText,
   openThread,
   openConversationAfterEdits,
@@ -1645,6 +1646,8 @@ function inlineField(node: GraphNode | undefined): { field: 'text' | 'label'; va
 function applyTyped(operations: EditOperation[], label: string, text: string | RichText, state: ProjectState) {
   // `text` is what the author typed, before it is put in its stored form (a copyright line's `{year}`).
   const typed = typeof text === 'string' ? text : richTextToMarkdown(text, state.pages);
+  // The edit and opening the words are for: made there later, an offer to copy them refused before goes (#5819).
+  const refused = { operations, opening: getState().snapshot?.workspaceKey ?? '' };
   return claimRefusals(
     (e) => {
       if (
@@ -1653,7 +1656,7 @@ function applyTyped(operations: EditOperation[], label: string, text: string | R
         !typed.trim()
       )
         return false;
-      toast(e.message, 'error', copyTextAction(typed, label));
+      toast(e.code === 'CANCELLED' ? refusedEditText(label, e.message) : e.message, 'error', copyTextAction(typed, label, refused));
       return true;
     },
     () => applyOps(operations, label)

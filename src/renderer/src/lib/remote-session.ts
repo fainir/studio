@@ -20,6 +20,8 @@ import {
   offlineHeld,
   replayOfflineHeld,
   restoreOfflineHeld,
+  retireCopyOffers,
+  toastMark,
   SAID_ELSEWHERE,
   setState,
   toast,
@@ -553,7 +555,7 @@ function takeLive(entry: Shown, live: LiveProjectSnapshot): void {
  * The answer to an edit the join ended before the host answered. Typed text the ending kept to copy already says the
  * host may have it (#1462), so its answer says nothing more.
  */
-function endedFirst(entry: Shown, sending: Sending | null): ApplyResult {
+function endedFirst(entry: Shown, sending: Sending | null, made = false): ApplyResult {
   const kept = !!sending && entry.keptSending.has(sending);
   // Still in the session, the guest was made a viewer meanwhile (#4324).
   const viewer = shown === entry;
@@ -566,7 +568,8 @@ function endedFirst(entry: Shown, sending: Sending | null): ApplyResult {
         ? 'The host made you a viewer before it answered. Your change may have been made there.'
         : 'The live session ended before the host answered. Your change may have been made there.',
       recoverable: false,
-      ...(kept ? { details: SAID_ELSEWHERE } : {})
+      // Typed words the host made (only its project not shown before the ending) are not offered to copy (#5819).
+      ...(kept || (made && sending) ? { details: SAID_ELSEWHERE } : {})
     }
   };
 }
@@ -1063,6 +1066,7 @@ export function remoteApi(joinId: string): RemoteApi {
         // An answer that comes once the guest has been made a viewer (#4324), or the session has ended, is not acted on.
         const period = entry.period;
         const gone = () => mine() !== entry || entry.period !== period;
+        const sentAt = toastMark();
         try {
           const result = await api.remote.apply(joinId, {
             operations: batch.operations,
@@ -1071,7 +1075,9 @@ export function remoteApi(joinId: string): RemoteApi {
           });
           // An answer for a join that has ended meanwhile is never acted on as this computer's project's.
           if (gone()) return endedFirst(entry, sending);
-          // The host has it: nothing is left to keep.
+          // The host has it: nothing is left to keep, and an offer to copy the words of the same edit refused before is
+          // retired now, before the project that has it arrives, so an ending meanwhile never keeps them (#5819).
+          if (result.ok) retireCopyOffers(opening, batch.operations, sentAt);
           if (sending && result.ok) entry.sending.delete(sending);
           else if (sending) sending.refused = true;
           // As a local edit's answer comes with the project that has it, so the caller can select what it made. A
@@ -1081,7 +1087,7 @@ export function remoteApi(joinId: string): RemoteApi {
             for (let tries = 0; tries < 3 && !gone() && !(await arrival(entry, result.revision)) && !gone(); tries++)
               if (await refreshFrom(entry)) break;
           if (!result.ok && result.error.code === 'STALE_REVISION' && !gone()) await refreshFrom(entry);
-          if (gone()) return endedFirst(entry, sending);
+          if (gone()) return endedFirst(entry, sending, result.ok);
           return remoteApplyResult(result, revision());
         } finally {
           if (sending) entry.sending.delete(sending);

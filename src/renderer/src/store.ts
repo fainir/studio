@@ -558,7 +558,7 @@ export interface Toast {
     undoes?: UndoTarget;
     stops?: string;
     opening?: string;
-    copies?: { label: string; text: string };
+    copies?: CopiedText;
     live?: true;
   };
 }
@@ -569,11 +569,58 @@ export const SAID_ELSEWHERE = { said: 'elsewhere' } as const;
 const saidElsewhere = (e: ApplyResult['error']) => (e?.details as { said?: string } | undefined)?.said === SAID_ELSEWHERE.said;
 
 /**
- * A notice's Copy text for words that were not saved, carrying them as well as copying them: a live session that ends
- * meanwhile clears the notice, and keeps the words to copy instead (#1462). `label` names the edit as History would.
+ * Words a notice offers to copy, and the edit they were for: `label` names it as History would. A refused edit also
+ * carries the edit itself (`edit`, see editSignature) and the opening it was made in, so that same edit saved there
+ * later retires the offer (retireCopyOffers).
  */
-export function copyTextAction(text: string, label: string): NonNullable<Toast['action']> {
-  return { label: 'Copy text', run: () => void navigator.clipboard?.writeText(text).catch(() => undefined), copies: { label, text } };
+export interface CopiedText {
+  label: string;
+  text: string;
+  edit?: string;
+  opening?: string;
+}
+
+/**
+ * An edit as a whole, every value included: two are the same only when they make the same change. A field's key alone
+ * (fieldKey) is not enough, since one field can hold several values typed apart (an element's data attributes).
+ */
+const editSignature = (operations: EditOperation[]) => JSON.stringify(operations);
+
+/**
+ * A notice's Copy text for words that were not saved, carrying them as well as copying them: a live session that ends
+ * meanwhile clears the notice, and keeps the words to copy instead (#1462). `label` names the edit as History would;
+ * `refused`, the edit the words were for and the opening it was refused in.
+ */
+export function copyTextAction(
+  text: string,
+  label: string,
+  refused?: { operations: EditOperation[]; opening: string }
+): NonNullable<Toast['action']> {
+  return {
+    label: 'Copy text',
+    run: () => void navigator.clipboard?.writeText(text).catch(() => undefined),
+    copies: { label, text, ...(refused ? { edit: editSignature(refused.operations), opening: refused.opening } : {}) }
+  };
+}
+
+/** A notice of an edit a live session's host refused, naming the edit, since the notice stays after it (#5819). */
+export const refusedEditText = (label: string, message: string) => `“${label}” was not saved. ${message}`;
+
+/**
+ * Retire every notice offering to copy the words of an edit refused in `opening`, once that same edit has been made
+ * there (#5819): the project holds them, so the notice is no longer their only copy and would say an edit that was
+ * made was not. Any other edit, of other words or of another field, keeps its notice, and so does one refused after
+ * the edit made was sent (`sentAt`, the toastMark then): the project may hold something else there by now.
+ */
+export function retireCopyOffers(opening: string, operations: EditOperation[], sentAt: number): void {
+  const toasts = getState().toasts;
+  if (!toasts.some((t) => t.id <= sentAt && t.action?.copies?.edit !== undefined)) return;
+  const made = editSignature(operations);
+  const left = toasts.filter((t) => {
+    const c = t.action?.copies;
+    return !(t.id <= sentAt && c && c.opening === opening && c.edit === made);
+  });
+  if (left.length !== toasts.length) setState({ toasts: left });
 }
 
 /** One committed change, in the opening of the project it was made in (see `undoAction`). */
@@ -3324,6 +3371,8 @@ export function clearWarningsToast(key: string): void {
 }
 
 let toastId = 0;
+/** The newest notice so far: one with a larger id came after (see retireCopyOffers). */
+export const toastMark = () => toastId;
 export function toast(text: string, kind: Toast['kind'] = 'info', action?: Toast['action'], stays = false): void {
   toastWithId(text, kind, action, stays);
 }
@@ -3583,6 +3632,8 @@ export async function commitOps(
   // Followed until it lands, so saving and leaving the project wait for it and hear if it failed.
   let landed!: (o: ApplyOutcome) => void;
   trackApply(new Promise<ApplyOutcome>((r) => (landed = r)));
+  // Notices said before this edit was asked for (see retireCopyOffers).
+  const asked = toastMark();
   const sink = refusalSink;
   const s = getState();
   // Where the choice was made: a refusal to choose again is said there (toastHere).
@@ -3724,10 +3775,14 @@ export async function commitOps(
         r.error.code !== 'STALE_REVISION' &&
         !!sink?.({ code: r.error.code, message, details: r.error.details });
       // Refused by a live session's host or its pause (#1318): what was typed is offered back to copy, never only dropped.
-      const copy = r.error?.code === 'CANCELLED' && typed?.text?.trim() ? copyTextAction(typed.text, label) : undefined;
+      const copy =
+        r.error?.code === 'CANCELLED' && typed?.text?.trim()
+          ? copyTextAction(typed.text, label, { operations, opening: workspaceKey })
+          : undefined;
       if (r.error?.code !== 'BUSY' && !claimed && !saidElsewhere(r.error)) {
         if (r.error?.code === 'STALE_REVISION') toastHere(message, at);
-        else toast(message, 'error', copy);
+        // Named, since it stays until dismissed: once the field has moved on, it still says which edit it was (#5819).
+        else toast(copy ? refusedEditText(label, message) : message, 'error', copy);
       }
       // Not written to the project's folder: what was typed is kept, to copy (or try again), never only put back. One
       // whose documents landed is on the page already.
@@ -3741,6 +3796,8 @@ export async function commitOps(
       return null;
     }
     landed({ ok: true });
+    // An edit refused before, made now: nothing of it is left to copy (#5819).
+    retireCopyOffers(workspaceKey, operations, asked);
     typed?.saved?.(r.revision);
     return { ...r, workspaceKey };
   } catch (e) {
@@ -4475,6 +4532,7 @@ export async function replayOfflineHeld(opening: string, go: () => boolean = () 
     if (snap?.workspaceKey !== opening) return;
     if (heldInProject(snap.state, h)) {
       setState({ heldEdits: removeHeld(id) });
+      retireCopyOffers(opening, h.operations, toastMark());
       continue;
     }
     const check = checkHeld(snap.state, h.operations, h.base);
