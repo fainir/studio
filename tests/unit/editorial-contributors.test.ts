@@ -280,6 +280,32 @@ describe('a project’s contributor links', { timeout: 60_000 }, () => {
     expect((await bound(s)).links[0]).toMatchObject({ generation: next.generation, state: 'unclaimed', copyable: true });
   });
 
+  it('says who reviews whose work, and stops once either link is replaced or revoked (#5959)', async () => {
+    const s = session('pairs');
+    await service.enable(s);
+    await until(async () => (await bound(s, false)).provisioned);
+    const sam = await service.issue(s, draft({ role: 'author', instructions: 'Keep it short.', reviewer: { name: 'Eve Editor' } }));
+    const mia = await service.issue(s, draft({ name: 'Mia Lowe', role: 'author', reviewer: { name: 'Zed Editor' } }));
+    let view = await bound(s);
+    const of = (grantId: string) => view.links.find((l) => l.grantId === grantId)!;
+    const editorOf = (name: string) => view.links.find((l) => l.name === name)!;
+    const eve = editorOf('Eve Editor');
+    const zed = editorOf('Zed Editor');
+    expect(of(sam.grantId)).toMatchObject({ reviewer: { grantId: eve.grantId, name: 'Eve Editor' }, reviews: [], note: 'Keep it short.' });
+    expect(eve).toMatchObject({ role: 'editor', reviewer: null, reviews: [{ grantId: sam.grantId, name: 'Sam Rivers' }], note: '' });
+    expect(zed.reviews).toEqual([{ grantId: mia.grantId, name: 'Mia Lowe' }]);
+
+    // A fresh link for the Editor is a new link the writer's work never named: the pairing ends.
+    await service.reissue(s, { grantId: eve.grantId, generation: eve.generation });
+    // A revoked Editor reviews nobody.
+    await service.revoke(s, { grantId: zed.grantId, generation: zed.generation });
+    view = await bound(s);
+    expect(of(sam.grantId).reviewer).toBeNull();
+    expect(editorOf('Eve Editor').reviews).toEqual([]);
+    expect(of(mia.grantId).reviewer).toBeNull();
+    expect(editorOf('Zed Editor').reviews).toEqual([]);
+  });
+
   it('makes room for a new link from those that ended, and only once one is made', async () => {
     const s = session('site');
     await service.enable(s);

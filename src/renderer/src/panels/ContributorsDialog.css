@@ -1,8 +1,8 @@
 @layer components {
-  /* Contributor links (#4344): the project's links, each a row with its writer, role, state and controls, and the form a
-     new one is made in. Type follows the dialogs': names 13px, secondary lines 12/16. */
+  /* Contributor links (#4344, #5959): the project's links, each with who it is for, what they write, who reviews it,
+     what happens without the owner and how long it lasts; and the form a new one is made in, with what it will give
+     said beside the button that makes it. Type follows the dialogs': names 13px, secondary lines 12/16. */
   .contributors,
-  .contributors-form,
   .contributors-intro {
     display: flex;
     flex-direction: column;
@@ -13,18 +13,12 @@
     margin: 0;
   }
   /* Fieldsets only to hold their controls still while a change is under way: no frame of their own. */
-  fieldset.contributors-form {
+  fieldset.contributors-form,
+  fieldset.contributors-trust {
     min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
-  }
-  fieldset.contributors-trust {
-    min-width: 0;
-    margin: 0;
-    padding: 6px 0 0;
-    border: 0;
-    border-top: 1px solid var(--border);
   }
   .contributors-loading {
     display: flex;
@@ -48,14 +42,51 @@
     color: var(--text);
   }
   .contributors-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
     padding: 16px;
     border: 1px dashed var(--border-strong);
     border-radius: var(--r-md);
     color: var(--text-2);
+  }
+  .contributors-closed {
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .contributors-role {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  /* What happens without the owner, when that needs their attention (Auto-deploy kept for a host no longer used). */
+  .contributors-warn,
+  .contributors-details .contributors-warn {
+    color: var(--amber);
+  }
+  /* While the form is open, a field Tab reaches keeps its hint clear of the fixed footer. */
+  .modal-body:has(> fieldset.contributors-form),
+  .modal-body:has(> .contributors) {
+    scroll-padding-block: 28px 72px;
+  }
+
+  /* ---------- The list: current links as cards, ended ones as a compact list under them ---------- */
+  .contributors-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .contributors-group-title {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .contributors-count {
+    font-weight: 400;
+    color: var(--text-3);
   }
   .contributors-list {
     display: flex;
@@ -69,7 +100,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 10px 12px;
+    padding: 8px 12px 10px;
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--panel);
@@ -78,68 +109,221 @@
     border-color: var(--accent);
     background: var(--accent-soft);
   }
-  .contributors-row.ended {
-    background: var(--panel-2);
+  /* A writer and the Editor who reviews their work read as one pair: the Editor's card hangs from the writer's. */
+  .contributors-row:has(+ .contributors-row.paired) {
+    border-bottom: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
   }
-  .contributors-row.ended .contributors-name {
-    color: var(--text-2);
+  .contributors-row.paired {
+    margin-top: -8px;
+    border-top-style: dashed;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
   }
   .contributors-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px 8px;
     min-width: 0;
+    min-height: 28px;
   }
   .contributors-name {
     font-size: 13px;
     min-width: 0;
     overflow-wrap: anywhere;
   }
+  .contributors-actions {
+    display: flex;
+    flex: none;
+    /* Wrapped under a long name, the actions keep to the right edge, where every other row has them. */
+    margin-inline-start: auto;
+    gap: 2px;
+    margin-inline-end: -6px;
+  }
+  /* Each fact about a link on a labelled line of its own, the labels in one column, so the same question is
+     answered in the same place on every card. */
+  .contributors-details {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 4px 12px;
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .contributors-details > div {
+    display: contents;
+  }
+  .contributors-details dt {
+    color: var(--text-3);
+  }
+  .contributors-details dd {
+    margin: 0;
+    min-width: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
   .contributors-assignments {
     margin: 0;
-    padding-inline-start: 18px;
+    padding: 0;
+    list-style: none;
+  }
+  /* A long note shows two lines until asked for the rest, so one brief cannot push the card's other answers away. */
+  .contributors-note-text {
+    display: block;
+    white-space: pre-line;
+  }
+  .contributors-note-text.clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+  .contributors-more,
+  .contributors-change {
     font-size: 12px;
     line-height: 16px;
+  }
+  .contributors-aside {
+    display: block;
+    color: var(--text-3);
+  }
+  .contributors-trust-label {
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
     color: var(--text-2);
   }
-  .contributors-row .facts {
+  .contributors-keep-off {
+    align-self: flex-start;
     font-size: 12px;
     line-height: 16px;
   }
-  .contributors-trust {
+  .contributors-trust-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin-inline-start: 88px;
+  }
+  fieldset.contributors-trust {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding-top: 6px;
+    align-self: stretch;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  /* Ended links: one quiet line each, in one frame, so a finished link takes a line rather than a card. */
+  .contributors-ended {
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    overflow: hidden;
+  }
+  .contributors-row.ended {
+    padding: 4px 12px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .contributors-row.ended + .contributors-row.ended {
     border-top: 1px solid var(--border);
   }
-  .contributors-closed {
+  .contributors-row.ended .contributors-name {
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  .contributors-when {
     font-size: 12px;
-    line-height: 16px;
+    color: var(--text-2);
+  }
+
+  /* ---------- The form: four short sections, and a summary of what the link gives beside its button ---------- */
+  .contributors-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 0;
+    border-top: 1px solid var(--border);
+  }
+  .contributors-section:first-of-type {
+    padding-top: 4px;
+    border-top: 0;
+  }
+  .contributors-section:last-child {
+    padding-bottom: 0;
+  }
+  .contributors-section-title {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .contributors-cols {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+    align-items: start;
+  }
+  .contributors-statement {
+    margin: 0;
+    color: var(--text-2);
+  }
+  /* Beside the Editor's field, the statement starts level with its input. */
+  .contributors-cols > .contributors-statement {
+    padding-top: 26px;
+  }
+  /* Auto-deploy hangs from Auto-accept: a second, rarer decision, framed so it reads as part of the first. */
+  .contributors-inset {
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
   }
   .contributors-chosen {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin: 0 0 6px;
+    margin: 6px 0 0;
     padding: 0;
     list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
   }
   .contributors-chosen li {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding-block: 4px;
-    padding-inline: 10px 4px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--panel-2);
+    min-height: 32px;
+    padding-block: 2px;
+    padding-inline: 10px 2px;
+  }
+  .contributors-chosen li + li {
+    border-top: 1px solid var(--border);
   }
   .contributors-chosen li > span {
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .contributors-chosen.two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .contributors-chosen.two li + li {
+    border-top: 0;
+  }
+  .contributors-chosen.two li:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+  .contributors-chosen.two li:nth-child(even) {
+    border-inline-start: 1px solid var(--border);
+  }
+  /* An odd count leaves the last cell empty: the last item spans both columns, so no divider stops halfway. */
+  .contributors-chosen.two li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
   }
   .contributors-new-page {
     display: flex;
@@ -149,5 +333,60 @@
   .contributors-new-page .input {
     flex: 1;
     min-width: 0;
+  }
+  .modal-foot:has(> .contributors-summary) {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .contributors-summary {
+    overflow-wrap: anywhere;
+    display: flex;
+    flex: 1 1 320px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text);
+  }
+  .contributors-summary-line {
+    margin: 0;
+  }
+  .contributors-summary-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+  }
+  .contributors-summary-head > strong {
+    font-size: 13px;
+  }
+  /* The facts wrap one by one after the name, not as one block dropped to the next line. */
+  .contributors-summary-head > .facts {
+    display: contents;
+  }
+  .contributors-foot-actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    margin-inline-start: auto;
+  }
+  @media (max-width: 720px) {
+    .contributors-cols,
+    .contributors-chosen.two {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .contributors-chosen.two li:nth-child(even) {
+      border-inline-start: 0;
+    }
+    .contributors-chosen.two li + li {
+      border-top: 1px solid var(--border);
+    }
+    .contributors-trust-wrap {
+      margin-inline-start: 0;
+    }
+    .contributors-cols > .contributors-statement {
+      padding-top: 0;
+    }
   }
 }
