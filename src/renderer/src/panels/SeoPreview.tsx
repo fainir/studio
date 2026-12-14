@@ -692,6 +692,7 @@ export function SeoPreview({
   doc,
   shown = true,
   onEditType,
+  onSettings,
   stateSaid = false
 }: {
   state: ProjectState;
@@ -702,6 +703,8 @@ export function SeoPreview({
   shown?: boolean;
   /** A page's way from its structured data to the Page type field that sets it. */
   onEditType?: () => void;
+  /** The way down to the document's fields under the previews (a narrow SEO view), from beside the chosen link card. */
+  onSettings?: () => void;
   /** The view says over the previews already why search engines don't list it, so the results page needn't. */
   stateSaid?: boolean;
 }) {
@@ -771,7 +774,7 @@ export function SeoPreview({
             value: 'link' as const,
             label: 'Link preview',
             // A page's and a post's settings beside the preview say how their picture crops, by its picker.
-            panel: () => <SharingPreview card={doc.card} cropBeside={subject.kind !== 'archive'} />
+            panel: () => <SharingPreview card={doc.card} cropBeside={subject.kind !== 'archive'} memoryKey={key} onSettings={onSettings} />
           },
           ...(withData
             ? [

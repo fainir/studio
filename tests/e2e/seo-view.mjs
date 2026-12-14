@@ -535,6 +535,14 @@ const assets = (await snapshot()).state.assets.assets;
 const siteImage = (await snapshot()).state.site.socialImage;
 assert.equal(siteImage, imported.assetIds[0], 'the site still has its sharing image');
 const sample = (platform) => view.getByRole('group', { name: `${platform} link preview`, exact: true });
+/** Bring a platform's card up in the stage, from its tab in the strip of all five (#5951). */
+const choosePlatform = async (platform) => {
+  await view
+    .locator('.share-picks')
+    .getByRole('tab', { name: new RegExp(`^${platform}\\b`) })
+    .click();
+  await sample(platform).waitFor();
+};
 /** What one platform's card draws: its width, its picture's box and shape, and how its text is clamped. */
 const cardDrawn = (platform) =>
   sample(platform).evaluate((el) => {
@@ -579,7 +587,8 @@ const checkCards = async (d) => {
   const asset = assets[d.image];
   const shape = asset.width / asset.height;
   assert.equal(shape < 1, d.cropped, `${d.title}: its fixture is the shape the check expects`);
-  assert.equal(await view.locator('.share-card').count(), 5, 'a card for each platform');
+  assert.equal(await view.locator('.share-picks [role="tab"]').count(), 5, 'a card for each platform in the strip');
+  assert.equal(await view.locator('.share-stage:not([hidden]) .share-card').count(), 1, 'and the chosen one at full size');
   assert.match(await view.locator('.share-preview-image').innerText(), d.whose, `${d.title}: whose picture it is`);
   // How it crops is said once, by the picture's picker in the settings, not again over the cards.
   assert.equal(
@@ -594,6 +603,7 @@ const checkCards = async (d) => {
   );
   for (const platform of ['Facebook', 'X', 'LinkedIn', 'WhatsApp', 'Slack']) {
     const where = `${d.title} on ${platform}`;
+    await choosePlatform(platform);
     assert.equal(await sample(platform).locator('.share-card-host').innerText(), 'riverside.example', `${where}: host`);
     assert.equal(await sample(platform).locator('.share-card-title').innerText(), d.seoTitle, `${where}: title`);
     if (platform === 'X' || platform === 'LinkedIn')
@@ -636,6 +646,8 @@ const checkCards = async (d) => {
         `${where}: shrunk within its bounds`
       );
   }
+  // Facebook again, the card the rest of the script reads.
+  await choosePlatform('Facebook');
   // The Sharing image field beside the previews says the same of the picture it shows (#2166).
   assert.equal(
     await view.locator('[data-seo-field="socialImage"]').getByText(CROPPED).count(),

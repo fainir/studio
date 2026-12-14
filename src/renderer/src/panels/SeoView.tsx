@@ -90,7 +90,7 @@ import { archiveHandoff } from '@shared/seoHandoff';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { leaveField } from '../lib/leave-field';
 import { LengthMeter, SeoPreview, useDocumentPreview, useTypedSeo, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
-import { SiteSettingLink } from './SharingPreview';
+import { backToPlatform, ShareDockSlot, SiteSettingLink } from './SharingPreview';
 import { previewArchive, resultNoun, type DocumentPreview } from '../lib/seo-preview';
 import { StructuredDataFields } from '../components/StructuredDataFields';
 import { PageSearchFields, type SeoFieldPart } from './PageSearchFields';
@@ -1416,10 +1416,13 @@ function SeoViewDocument({
     // "Choose an image" does what it says: the picker opens, with the field in sight behind it.
     if (field === 'image' && !settingsLocked && el instanceof HTMLButtonElement) el.click();
   };
-  /** Back up to the previews from the settings under them (a narrow view), on the tab showing. */
+  /** Back up to the previews from the settings under them (a narrow view), on the tab showing: on the link preview, to
+   *  the platform being compared, its card in the stage under the strip (#5951). */
   const toPreviews = () => {
-    const tab = previewsRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    tab?.scrollIntoView({ block: 'start' });
+    const root = previewsRef.current;
+    const platform = backToPlatform(root);
+    const tab = platform ?? root?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!platform) tab?.scrollIntoView({ block: 'start' });
     tab?.focus({ preventScroll: true });
   };
   // The Search & sharing heading's action: the way back up to the previews (while they are above, not beside).
@@ -1432,6 +1435,7 @@ function SeoViewDocument({
   );
   return (
     <div className="seo-doc" data-seo-doc={doc.key} aria-busy={report?.state !== seen || undefined}>
+      <ShareDockSlot />
       <Hideable hidden={!shown}>
         <div className="seo-doc-head">
           {/* Where the document stands, in one card: why search engines don't list it, what locks it, then what to fix,
@@ -1548,6 +1552,7 @@ function SeoViewDocument({
             doc={preview}
             shown={shown}
             onEditType={page ? () => goTo('structured') : undefined}
+            onSettings={() => goTo('title')}
             stateSaid
           />
         </div>
@@ -1695,6 +1700,7 @@ function SeoViewArchive({
     : '';
   return (
     <div className="seo-doc" data-seo-doc={doc.key} aria-busy={report?.state !== seen || undefined}>
+      <ShareDockSlot />
       <Hideable hidden={!shown}>
         <div className="seo-doc-head">
           {/* What the website makes of it, then what to fix, in one card as a page's or a post's are. */}

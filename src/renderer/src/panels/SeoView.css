@@ -116,6 +116,10 @@
     scrollbar-gutter: stable;
     scroll-padding-top: 64px;
   }
+  /* A document has no sticky header: only a narrow view's dock of a link card, while it shows (#5951). */
+  .seo-scroll:has(> .seo-doc) {
+    scroll-padding-top: calc(var(--seo-dock, 0px) + 12px);
+  }
   .seo-none {
     margin: 64px auto;
     max-width: 36ch;
@@ -305,6 +309,13 @@
     align-self: flex-start;
     font-size: 12px;
   }
+  /* The ways between the previews and the settings: a 24px target, though their words are a hint's size. */
+  .seo-doc-jump,
+  .seo-to-previews {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
   .seo-doc-settings :is(.switch-row, [data-seo-field], .field):focus-visible {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
@@ -358,12 +369,6 @@
        the field being typed in. Room around the panel's edge keeps its controls' focus rings whole. */
     .seo-doc-previews > .seo-preview-wide {
       min-height: 0;
-    }
-    /* Stuck at the scroller's very top, over the padding that keeps focus rings whole, so no card shows above it. */
-    .seo-preview-wide .share-jumps {
-      top: -4px;
-      margin-top: -4px;
-      padding-top: 6px;
     }
     .seo-preview-wide > [role='tabpanel'] {
       min-height: 0;

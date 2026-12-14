@@ -646,50 +646,177 @@
   .share-preview {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 12px;
     min-width: 0;
     container-type: inline-size;
   }
-  .share-jumps {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 8px;
-    margin: 0 -4px;
-    padding: 0 4px 1px;
-    /* Out over the scroller's padding, so cards scrolling under it never show at its ends; its rule is as wide as the
-       column, level with the tabs' above. */
-    background:
-      linear-gradient(var(--border), var(--border)) 4px 100% / calc(100% - 8px) 1px no-repeat,
-      var(--bg);
-  }
-  /* A platform's name is a real target of at least 24 by 24 pixels, however short ("X"), clear of its neighbours': its own
-     box, not a halo over the gap that a short name's would overlap. The gap and padding keep the names 12px apart. */
-  .share-jumps .link-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 24px;
-    min-height: 24px;
-    padding-inline: 2px;
-  }
-  /* A card jumped to lands under the row of jumps, not behind it. */
-  .share-preview:has(.share-jumps) .share-sample {
-    scroll-margin-top: 40px;
-  }
-  .share-samples {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 20px 24px;
+  /* The five cards at one scale (#5951), the chosen card's tabs: each card as wide as its platform's width at the scale
+     that fits all five across (--pick-sum is their widths added up; 104px the tiles' padding and the gaps), so their
+     shapes, crops and line counts compare as they are. Names on one row, cards on the next, facts on a third, shared
+     by all five tiles (subgrid), so a fact that takes two lines leaves the others' row where it is. The chosen one
+     takes the accent's tint, edge and ink, as an option that is on does; focus keeps its own outline. */
+  .share-picks {
+    --pick-u: min(0.24px, calc((100cqw - 104px) / var(--pick-sum)));
+    display: grid;
+    grid-template-columns: repeat(5, auto);
+    grid-template-rows: auto auto auto;
+    justify-content: space-between;
+    column-gap: 6px;
     min-width: 0;
   }
-  /* As wide as the platform's card (set inline), and narrower only where the column is. */
-  .share-samples > .share-sample {
-    flex: none;
+  .share-pick {
+    grid-row: span 3;
+    display: grid;
+    grid-template-rows: subgrid;
+    row-gap: 6px;
+    min-width: 0;
+    padding: 7px 8px 8px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .share-pick:hover {
+    background: var(--hover);
+  }
+  .share-pick[aria-selected='true'] {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .share-pick-name {
+    width: 0;
+    min-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    color: var(--text);
+  }
+  .share-pick[aria-selected='true'] .share-pick-name {
+    color: var(--accent-text);
+  }
+  /* A picture of the card, not a control of its own: the tab takes the pointer. The card is laid out at its platform's
+     own width, where its lines break as the stage's do, and drawn shrunk to the tile (its height set to match). */
+  .share-pick-card {
+    display: block;
+    position: relative;
+    width: calc(var(--w) * var(--pick-u));
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .share-pick-drawn {
+    position: absolute;
+    top: 0;
+    inset-inline-start: 0;
+    display: block;
+    transform-origin: 0 0;
+  }
+  .share-pick-drawn:dir(rtl) {
+    transform-origin: 100% 0;
+  }
+  .share-pick-drawn .share-card-frame::after {
+    border-width: calc(1px / var(--pick-scale, 1));
+  }
+  /* Under a narrow card ("Description cut" under WhatsApp's) it takes a second line rather than losing its end. */
+  .share-pick-fact {
+    align-self: start;
+    /* Room for two lines kept whatever it says, so the stage under the strip stays put as a fact changes mid-edit. */
+    min-height: 28px;
+    width: 0;
+    min-width: 100%;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    font-size: 11px;
+    line-height: 14px;
+    color: var(--text-3);
+  }
+  .share-pick-fact.cut {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .share-pick[aria-selected='true'] .share-pick-fact:not(.cut) {
+    color: var(--text-2);
+  }
+  /* Too narrow for each tile to be as wide as its card (beside the fields, near the 780px breakpoint): five equal tiles,
+     so every name and fact keeps its room, each card as wide in its tile as it is beside the widest, at one scale still. */
+  @container (max-width: 599px) {
+    .share-picks {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      column-gap: 4px;
+    }
+    .share-pick {
+      padding: 6px 6px 7px;
+    }
+    .share-pick-card {
+      width: calc(100% * var(--w) / 500);
+    }
+  }
+  /* The chosen card at its platform's width, narrower only where the column is, with its name over it. It takes the
+     keyboard's focus after the strip, so its words are reached before the fields. */
+  .share-stage {
+    min-width: 0;
+    border-radius: var(--r-sm);
+  }
+  /* A narrow view's dock (#5951): the chosen card's text, at its own width and lines, over the top of the view once its
+     title has scrolled away above, so a title or description being typed under the previews stays in sight. It takes no
+     room, so nothing under it moves as it comes and goes; focus stops short of it (the view's scroll padding). */
+  .share-dock-slot {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: 0;
+    margin-bottom: -10px;
+  }
+  @container (min-width: 780px) {
+    .share-dock-slot {
+      display: none;
+    }
+  }
+  /* Across the whole view, its words lined up with the document's column under it. */
+  .share-dock {
+    position: absolute;
+    top: 0;
+    inset-inline: calc(50% - 50cqw);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px calc(50cqw - 50%) 12px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-md);
+  }
+  .share-dock-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .share-dock-back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    font-size: 12px;
+  }
+  .share-dock-sum {
+    margin: 2px 0 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-2);
+  }
+  /* The words, not the picture: its crop is the stage's to show. A picture beside the text keeps its room, since that
+     room decides where the lines break; X's title sits on its picture, so a strip of it stays. */
+  .share-dock .share-card:not(.overlay) .share-card-image:not(.side) {
+    display: none;
+  }
+  .share-dock .share-card.overlay .share-card-frame {
+    height: calc(var(--u) * 44);
+  }
+  .share-stage > .share-sample {
     max-width: 100%;
   }
   .share-preview-image {
@@ -707,11 +834,45 @@
     gap: 4px;
     min-width: 0;
   }
-  .share-sample-name {
-    margin: 0;
+  .share-sample-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .share-sample-go {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     font-size: 12px;
+  }
+  /* Beside the fields, they are in sight already. */
+  @container seo-view (min-width: 780px) {
+    .share-sample-go {
+      display: none;
+    }
+  }
+  .share-sample-name {
+    margin: 0 0 2px;
+    line-height: 20px;
+  }
+  .share-sample-platform {
+    font-size: 13px;
     font-weight: 600;
-    color: var(--text-2);
+    color: var(--text);
+  }
+  .share-sample-place {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+  /* What a recipient sees of the text, under the card: kept a line tall while it is measured, so nothing below jumps. */
+  .share-sample-cut {
+    min-height: 18px;
+    margin: 0 0 4px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--text);
+    text-wrap: pretty;
   }
   .share-sample-note {
     margin: 0;

@@ -1007,6 +1007,7 @@ export function Tabs<T extends string>({
   label,
   idBase,
   className = 'tabs',
+  tabClassName,
   bar,
   focusablePanels = false,
   keepMounted = false,
@@ -1019,11 +1020,23 @@ export function Tabs<T extends string>({
 }: {
   value: T;
   /** `hint`: a short state worth saying about a tab (files missing), its tooltip and description; the name stays the label. */
-  options: Array<{ value: T; label: ReactNode; icon?: ReactNode; extra?: ReactNode; hint?: string; panel: () => ReactNode }>;
+  /** `style`: the tab's own, for a tab sized by what it shows (a picture's width). */
+  options: Array<{
+    value: T;
+    label: ReactNode;
+    icon?: ReactNode;
+    extra?: ReactNode;
+    hint?: string;
+    style?: React.CSSProperties;
+    panel: () => ReactNode;
+  }>;
   onChange: (v: T) => void;
   label: string;
   idBase: string;
   className?: string;
+  /** Each tab's class, where it is not the list's own default (`tab` in `tabs`, else `dock-tab`): for tabs that draw
+   *  something of their own, such as a picture of what they show. */
+  tabClassName?: string;
   /** When set, the tablist sits in an element with this class. */
   bar?: string;
   /**
@@ -1088,6 +1101,7 @@ export function Tabs<T extends string>({
             aria-controls={`${idBase}-panel-${o.value}`}
             aria-disabled={(disabled && value !== o.value) || undefined}
             tabIndex={value === o.value ? 0 : -1}
+            style={o.style}
             onClick={() => !disabled && onChange(o.value)}
           >
             {o.icon}
