@@ -1333,6 +1333,9 @@ describe('an Elementor container that is a link (#6167)', () => {
     expect((await stay('page', [card('/pricing/', widget('spacer')), picture()])).item.notes).toContain(
       dropped.replace('studio', 'pricing')
     );
+    // Alone in its layout, with nothing to show, its page still reads the content.
+    const alone = (await stay('page', [card('/studio/', widget('spacer'))])).item;
+    expect([alone.notes.includes(dropped), JSON.stringify(alone)]).toEqual([true, expect.stringContaining('Plain words.')]);
     // A post's picture can't hold it either.
     expect((await stay('post', [card('/studio/', picture())])).item.notes).toContain(dropped);
   });

@@ -948,7 +948,11 @@ export async function wordpressSource(
             : gutenbergParts(content)
           : null;
       if (blockEditor && !pageBuilder) builder = BLOCK_EDITOR;
-      const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? blockEditor ?? pageBuilder);
+      let parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? blockEditor ?? pageBuilder);
+      for (const href of (parts ?? []).flatMap((p) => ('widgets' in p ? (p.unkeptLinks ?? []) : [])))
+        links.add(href, 'was dropped with its Elementor container: nothing in it can hold the link.');
+      // A layout that shows nothing, its dropped links now named, reads its content as an empty one does.
+      if (parts?.every((p) => 'widgets' in p && !p.widgets.length && !p.hidden && p.unkeptLinks)) parts = null;
       if (!parts) {
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {
@@ -1065,8 +1069,6 @@ export async function wordpressSource(
         }
         if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more')))
           layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
-        for (const href of parts.flatMap((p) => ('widgets' in p ? (p.unkeptLinks ?? []) : [])))
-          links.add(href, 'was dropped with its Elementor container: nothing in it can hold the link.');
         // What an Elementor layout hides on every screen size stays out; what it shows on some is brought for all (#6166).
         const hidden = parts.some((p) => 'widgets' in p && p.hidden);
         if (hidden)

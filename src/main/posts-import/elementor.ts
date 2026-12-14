@@ -592,7 +592,7 @@ export function elementorParts(
   // A layout none of whose elements could be read is a damaged one; one with no widget in it at all brings its content.
   if (!known) return 'damaged';
   // Nothing shown on any screen size is a layout that shows nothing, never its content's copy of what it hides.
-  if (!produced && !cut && !hidden) return 'empty';
+  if (!produced && !cut && !hidden && !unkeptLinks.length) return 'empty';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
   return [
