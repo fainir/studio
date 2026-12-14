@@ -2911,6 +2911,12 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
     expect(after.collections.posts.settings.taxonomies.tags.terms['aux-2']).toEqual({ label: 'Aux' });
     expect(after.site.redirects).toContainEqual({ from: '/tag/legumes/', custom: true, to: '/blog/tag/legumes/', archiveOf: 'posts' });
+    expect(after.site.redirects).toContainEqual({
+      from: '/tag/field_notes/',
+      custom: true,
+      to: '/blog/tag/field-notes/',
+      archiveOf: 'posts'
+    });
     // Moved before its draft is published, the old address goes with the collection, and works once it is.
     const moved = applyOperations(after, [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
     expect(resolveRedirects(moved, 'website').problems).toContainEqual({

@@ -201,9 +201,9 @@ try {
   await win.getByRole('button', { name: /^Redirects/ }).click();
   const redirects = win.locator('[data-section="site-redirects"]');
   await redirects.waitFor();
-  /** Each as the old website's address bar has it, with the address the site keeps. The last is Contact's own, with an accent. */
+  /** Each as the author types or pastes it, with the address the site keeps. "contáct" is Contact's own, with an accent. */
   const OLD = [
-    ['https://old.example/%C3%A9t%C3%A9-au-port/', '/été-au-port/'],
+    ['été-au-port', '/été-au-port/'],
     ['https://old.example/boulangerie%20maison/', '/boulangerie maison/'],
     ['/cont%C3%A1ct/', '/contáct/'],
     ['/Vieille-Page/', '/Vieille-Page/']

@@ -47,7 +47,7 @@ import type {
 import type { ProjectState, PublishedDoc } from '@shared/types';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { installedThemeNote, installedThemeRequirement } from '@catalogue/index';
-import { isFileAddress, isFolderAddress, routeUrl, slugify } from '@shared/routes';
+import { isFolderAddress, routeUrl, slugify } from '@shared/routes';
 import { PAGE_PASSWORD_MISSING, PAGE_PASSWORD_MISSING_PUBLISH, protectedRoutes } from '@shared/route-protection';
 import { todayDate } from '@shared/dates';
 import { exportDay, onExportDay } from '../export-day';
@@ -2906,10 +2906,11 @@ export class ExportCoordinator {
     for (const { route, draft, answered } of withheldRoutes(state, published)) {
       // A Node.js server answers from its pages' folder and its assets' alike.
       for (const root of publicRoots) {
+        // An old address with no page of its own is matched as it is spelled, where a disk would find another's page.
         if (
-          (!answered && existsSync(join(root, route, 'index.html'))) ||
-          existsSync(join(root, `${route.replace(/\/$/, '')}.html`)) ||
-          (isFileAddress(route) && fileAtAddress([root], route))
+          isFolderAddress(route)
+            ? (!answered && existsSync(join(root, route, 'index.html'))) || existsSync(join(root, `${route.replace(/\/$/, '')}.html`))
+            : fileAtAddress([root], route)
         )
           return {
             ok: false,

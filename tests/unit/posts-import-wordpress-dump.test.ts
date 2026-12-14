@@ -762,6 +762,10 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const unfit = await redirectsOf('/%postname%/', [['category_base', '/les(themes)']]);
     expect(unfit.lost).toEqual(['/les(themes)/news/events/', '/les(themes)/events/', '/les(themes)/news/']);
     expect(unfit.kept.map(([from]) => from)).toEqual(['/tag/bread/', '/author/sam/']);
+    // Nor one with a "%" of its own (`%25`), which is never read as the escape it looks like.
+    const percent = await redirectsOf('/%postname%/', [['category_base', '/les%2520themes']]);
+    expect(percent.lost).toEqual(['/les%20themes/news/events/', '/les%20themes/events/', '/les%20themes/news/']);
+    expect(percent.kept.map(([from]) => from)).toEqual(['/tag/bread/', '/author/sam/']);
     // Plain addresses (`/?cat=2`) have no archive addresses to keep.
     const plain = await redirectsOf('', bases);
     expect([plain.kept, plain.lost]).toEqual([[], []]);

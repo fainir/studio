@@ -86,7 +86,7 @@ import { creditedAuthorsOnly, publishedState } from '@engine/published-state';
 import { publishedGalleryFiles } from '@engine/published-files';
 import { authorAvatarIds } from '@shared/authors';
 import { GENERATED_DIR, defFile } from '@shared/component-paths';
-import { isFileAddress } from '@shared/routes';
+import { isFileAddress, isFolderAddress } from '@shared/routes';
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
@@ -2372,19 +2372,20 @@ export function spelledExactly(root: string, file: string): boolean {
 }
 
 /**
- * The file a website has at an old address with no page of its own (a file's, or one with capitals: see redirectPages),
- * under one of the folders `roots` it is served from, or null: the address itself, an index.html in a folder of that
- * name, or a page's as `route.html`. Spelled exactly, as hosts and adapter-node match it. It would answer in place of
- * the redirect.
+ * The files a website has at an old address with no page of its own (a file's, or one with capitals: see redirectPages),
+ * under the folder `root` it is served from: the address itself, with or without its final slash, an index.html in a
+ * folder of that name, or a page's as `route.html`. Spelled exactly, as hosts and adapter-node match it.
  */
+function filesAtAddress(root: string, address: string): string[] {
+  const bare = address.replace(/\/$/, '');
+  return [bare, ...(isFileAddress(address) ? [] : [`${bare}.html`]), `${bare}/index.html`]
+    .map((file) => join(root, file))
+    .filter((file) => isPlainFile(file) && spelledExactly(root, file));
+}
+
+/** The first of those files under one of the folders `roots`, or null. It would answer in place of the redirect. */
 export function fileAtAddress(roots: readonly string[], address: string): string | null {
-  return (
-    roots.flatMap((root) =>
-      [isFileAddress(address) ? join(root, address) : join(root, `${address.slice(0, -1)}.html`), join(root, address, 'index.html')].filter(
-        (f) => isPlainFile(f) && spelledExactly(root, f)
-      )
-    )[0] ?? null
-  );
+  return roots.flatMap((root) => filesAtAddress(root, address))[0] ?? null;
 }
 
 export function withheldStaticFiles(
@@ -2395,11 +2396,11 @@ export function withheldStaticFiles(
   if (live === state) return [];
   const out: Array<{ file: string; route: string; draft: string; markdown?: true }> = [];
   for (const { route, draft } of withheldRoutes(state, live)) {
-    // A file's address has no slash after it: the file itself, or the page of a folder of that name.
-    const files = isFileAddress(route)
-      ? [`static${route}`, `static${route}/index.html`]
-      : [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`];
-    for (const file of files) if (isPlainFile(join(dir, file))) out.push({ file, route, draft });
+    // An old address with no page of its own is matched as it is spelled: a page's at another spelling is not its file.
+    const files = isFolderAddress(route)
+      ? [`static${route}index.html`, `static${route.replace(/\/$/, '')}.html`].filter((file) => isPlainFile(join(dir, file)))
+      : filesAtAddress(join(dir, 'static'), route).map((file) => relative(dir, file).split(sep).join('/'));
+    for (const file of files) out.push({ file, route, draft });
     // A Markdown copy of the page there (left from before it was a draft, say) publishes its words for AI agents.
     const copy = `static${markdownMirrorRoute(route)}`;
     if (isPlainFile(join(dir, copy))) out.push({ file: copy, route: markdownMirrorRoute(route), draft, markdown: true });

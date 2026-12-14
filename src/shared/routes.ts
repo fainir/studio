@@ -289,12 +289,13 @@ function reservedProblem(segments: string[]): string | null {
  * The old address of a page or a file as someone may type or paste it, as the site keeps it: what a visitor's bookmark
  * asks for, which the author can't rename (#5965). Only the browser's escapes are decoded and a page's final slash
  * added ("/été-au-port", "/boulangerie%20maison/"): its accents, spaces, capitals and letters stay as they are, where a
- * new page's address is spelled anew (normalizeRoute). Anything it cannot hold is left for oldPageAddressProblem to refuse.
+ * new page's address is spelled anew (normalizeRoute). Anything it cannot hold, a doubled slash included, is left for
+ * oldPageAddressProblem to refuse.
  */
 export function normalizeOldAddress(input: string): string {
   const file = normalizeFileAddress(input);
   if (file !== null) return file;
-  const path = input.trim().replace(/^\/+|\/+$/g, '');
+  const path = input.trim().replace(/^\//, '').replace(/\/$/, '');
   return path ? `/${path.split('/').map(decodeSegment).join('/')}/` : '/';
 }
 
@@ -309,30 +310,44 @@ export function oldPageAddressProblem(address: string): string | null {
     if (!seg) return 'An old address cannot have an empty part between two slashes.';
     if (isDeviceName(seg))
       return `"${seg}" can’t be part of an old address: Windows keeps the name for a device, so the website couldn’t be built there.`;
-    if (!/^(?! )[\p{L}\p{M}\p{Nd} _~-]+(?<! )$/u.test(seg))
+    if (seg.startsWith(' ') || seg.endsWith(' ')) return `"${seg}" can’t be part of an old address: it starts or ends with a space.`;
+    if (seg.includes('%')) return `"${seg}" can’t be part of an old address: the website can’t read the “%” in it.`;
+    if (isFileAddress(`/${seg}`))
+      return `"${seg}" can’t be part of a page’s old address, for the dot in it. If the old link ends with that file’s name, leave out the “/” after it.`;
+    if (!/^[\p{L}\p{M}\p{Nd} _~-]+$/u.test(seg))
       return `"${seg}" can’t be part of an old address: use only letters, numbers, spaces, hyphens, underscores and tildes.`;
     if (pointCount(seg) > SEGMENT_CHARS || utf8Bytes(seg) > SEGMENT_BYTES)
       return 'Each part of an old address can be at most 60 characters, and fewer in scripts whose letters take more room.';
   }
-  return reservedProblem(segments);
+  return (
+    reservedProblem(segments) ??
+    (!isFolderAddress(address) && utf8Bytes(routeUrl(address)) > RULE_ADDRESS_BYTES
+      ? 'This old address is too long: your host’s redirect rules would leave it out.'
+      : null)
+  );
 }
 
 /**
  * Whether a page's old address is spelled as no other address is once a disk has folded it: composed, in lowercase, and
- * with no letter such a disk reads as another ("ß" is "ss" to macOS, "ſ" is "s"). Every page's address is. Only one of
- * these gets a folder in the project and the website: a folder spelled any other way ("/Blog/old/") could be merged with
- * a page's ("/blog/"), so such an address is sent on as a file's is, with no page of its own.
+ * with no letter such a disk reads as another ("ß" is "ss" to macOS, "ſ" is "s"), nor a name Windows may give another
+ * folder for short ("longfi~1" is "longfilename"). Every page's address is. Only one of these gets a folder in the
+ * project and the website: a folder spelled any other way ("/Blog/old/") could be merged with a page's ("/blog/"), so
+ * such an address is sent on as a file's is, with no page of its own.
  */
 export function isFolderAddress(address: string): boolean {
   // Composed again at the end: a capital some letters are read through has no composed form of its own ("ΐ").
-  return !isFileAddress(address) && address.normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC') === address;
+  return (
+    !isFileAddress(address) &&
+    !/~\d/.test(address) &&
+    address.normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC') === address
+  );
 }
 
 /** A last part that names a file: a name, a dot, and an extension of up to ten letters and digits, a letter among them. */
 const FILE_NAME = /[^/]\.(?=[0-9]*[a-z])[a-z0-9]{1,10}$/i;
 
-/** The longest a file's old address may be as a browser sends it: short enough for a host's rule (Cloudflare Pages ignores a line over 1000 characters). */
-const FILE_ADDRESS_BYTES = 450;
+/** The longest an old address only a host's rule sends on may be as a browser sends it: Cloudflare Pages ignores a line over 1000 characters. */
+const RULE_ADDRESS_BYTES = 450;
 
 /**
  * Whether `address` is a file's, as an old website had it ("/about.html", "/s/Brochure 2025.pdf"): its last part has
@@ -343,13 +358,13 @@ export const isFileAddress = (address: string): boolean => address.startsWith('/
 /**
  * A file's old address as someone may type or paste it, or null when `input` names no file. Hosts match it exactly, so
  * it keeps its capitals, spaces and underscores, and its letters as they are spelled (an accent typed apart stays
- * apart, as the old link asks for it): only the browser's escapes are decoded, and extra slashes dropped, one after the
- * file's name included.
+ * apart, as the old link asks for it): only the browser's escapes are decoded. One with a slash after it, or two
+ * together, names no file.
  */
 export function normalizeFileAddress(input: string): string | null {
-  const parts = input.trim().split('/').filter(Boolean).map(decodeSegment);
+  const parts = input.trim().replace(/^\//, '').split('/').map(decodeSegment);
   const address = `/${parts.join('/')}`;
-  return isFileAddress(address) ? address : null;
+  return isFileAddress(address) && !parts.includes('') ? address : null;
 }
 
 /**
@@ -374,7 +389,7 @@ export function fileAddressProblem(address: string): string | null {
     SVELTEKIT_REQUEST.test(address) ||
     (segments.length === 1 && (RESERVED.has(first) || RESERVED_ROOT_FILES.has(first)));
   if (own) return `The address "${address}" is kept for the website’s own files. Choose another.`;
-  return new TextEncoder().encode(routeUrl(address)).length > FILE_ADDRESS_BYTES
+  return new TextEncoder().encode(routeUrl(address)).length > RULE_ADDRESS_BYTES
     ? 'An old address is too long. Choose a shorter one.'
     : null;
 }

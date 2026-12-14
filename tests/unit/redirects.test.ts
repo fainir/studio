@@ -166,7 +166,7 @@ describe('following redirects', () => {
   });
 
   it('flags an address that is not one the site can have, and never sends visitors there', () => {
-    // /BLOG/ names the blog's index only to a case-insensitive file system: as routes spell it, it is not an address.
+    // /BLOG/ names the blog's index only to a case-insensitive file system: it is an old address, which the site lacks.
     const state = withRedirects(run(site(), { type: 'redirect.add', from: '/x/', to: '/' }), [
       { from: '/old/', to: '/not*valid/' },
       { from: '/news/', to: '/BLOG/' },
@@ -178,7 +178,7 @@ describe('following redirects', () => {
         .map((d) => [d.code, d.severity, d.site])
     ).toEqual([
       ['REDIRECT_PATH_INVALID', 'error', 'redirect:/old/'],
-      ['REDIRECT_PATH_INVALID', 'error', 'redirect:/news/'],
+      ['REDIRECT_PATH_MISSING', 'warning', 'redirect:/news/'],
       ['REDIRECT_PATH_MISSING', 'warning', 'redirect:/via/']
     ]);
     expect(liveRedirects(state)).toEqual([]);

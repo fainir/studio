@@ -593,11 +593,11 @@ export function pageAddress(at: string | null): string | null {
 
 /**
  * The old address on the website an old site's is kept at, spelled as its visitors ask for it (#5965), or null for one
- * outside `mount`.
+ * outside `mount`. `path` is decoded already: a "%" still in it is one of the address's own.
  */
 function keptAddress(mount: string, path: string): string | null {
   const at = onWebsite(mount, path);
-  return at === null ? null : normalizeOldAddress(at);
+  return at === null || at.endsWith('/') || isFileAddress(at) ? at : `${at}/`;
 }
 
 /** Why an old address outside the folder the website is published in can't keep working. */
@@ -2367,8 +2367,8 @@ export function planPostImport(
           // A WordPress ID that reads as two parts of an address once decoded ("a%2Fb") is no one address.
           const id = t.slug && !t.slug.includes('/') ? termId(tax, t) : null;
           if (!id || !posts[i].terms[tax]?.includes(id)) continue;
-          const slug = normalizeOldAddress(`/${t.slug}/`);
-          const nested = tax === 'categories' && Object.hasOwn(paths, t.slug!) ? normalizeOldAddress(`/${paths[t.slug!]}/`) : '';
+          const slug = `/${t.slug}/`;
+          const nested = tax === 'categories' && Object.hasOwn(paths, t.slug!) ? `/${paths[t.slug!]}/` : '';
           const found = bySlug[tax].get(slug) ?? { id, keys: [], ...(nested && nested !== slug ? { path: nested } : {}) };
           // Two terms whose IDs read as one address: the first has it.
           if (found.id !== id) continue;
@@ -2491,6 +2491,7 @@ export function planPostImport(
         return lose(tax ? `the ${name} collection has no category and tag pages` : `the ${name} collection has no index page`);
       // One kept already that leads there (by an earlier import, or by hand) needs nothing; one leading elsewhere stays so.
       const was = kept.get(k);
+      if (was && was.from !== from) return lose(`some hosts read it and ${was.from}, which has a redirect already, as one address`);
       if (was) {
         // Followed through any other old addresses it leads on through, as the website follows them.
         let end = was;
@@ -2516,7 +2517,8 @@ export function planPostImport(
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
-      if (lower(to) === k) {
+      if (lower(to) === k && to !== from) return lose(`some hosts read it and ${to}, where the archive is now, as one address`);
+      if (to === from) {
         const skipping = tax ? liveSkipping(tax, term.id) : author ? authorLiveSkipping(author) : true;
         const updating = tax ? liveUpdating(tax, term.id) : author ? authorLiveUpdating(author) : true;
         see('matched', undefined, { ...(skipping ? {} : { pending: true }), ...(updating ? {} : { updatePending: true }) });

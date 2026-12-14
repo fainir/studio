@@ -122,10 +122,11 @@ describe('a file as an old address', () => {
     ]) {
       expect(run(s, { type: 'redirect.add', from, pageId }).site.redirects).toEqual([{ from, custom: true, pageId }]);
     }
-    // As a browser copies it, and with a slash someone typed after it.
-    expect(run(s, { type: 'redirect.add', from: '/s/Wedding%20Pricing.pdf/', pageId }).site.redirects![0].from).toBe(
+    // As a browser copies it. With a slash after it, it is another address, which no file has (#5965).
+    expect(run(s, { type: 'redirect.add', from: '/s/Wedding%20Pricing.pdf', pageId }).site.redirects![0].from).toBe(
       '/s/Wedding Pricing.pdf'
     );
+    expect(refusal(s, { type: 'redirect.add', from: '/s/Wedding%20Pricing.pdf/', pageId })).toMatch(/leave out the “\/” after it/);
     // An accent typed apart stays apart: the old link asks for those very bytes.
     expect(run(s, { type: 'redirect.add', from: '/caf%65%CC%81.pdf', pageId }).site.redirects![0].from).toBe('/café.pdf');
     const kept = run(s, { type: 'redirect.add', from: '/About.html', pageId });
@@ -134,12 +135,12 @@ describe('a file as an old address', () => {
       { from: '/About.html', custom: true, to: '/contact/' }
     ]);
     expect(run(kept, { type: 'redirect.remove', from: '/About.html' }).site.redirects).toBeUndefined();
-    // Named another way than it is kept: encoded, or with a slash after it.
-    expect(run(kept, { type: 'redirect.update', from: '/%41bout.html/', to: '/contact/' }).site.redirects![0]).toMatchObject({
+    // Named another way than it is kept: encoded.
+    expect(run(kept, { type: 'redirect.update', from: '/%41bout.html', to: '/contact/' }).site.redirects![0]).toMatchObject({
       from: '/About.html',
       to: '/contact/'
     });
-    expect(run(kept, { type: 'redirect.remove', from: '/About.html/' }).site.redirects).toBeUndefined();
+    expect(run(kept, { type: 'redirect.remove', from: '/%41bout.html' }).site.redirects).toBeUndefined();
     // A page's is kept as typed too, with the slash a page's address ends in.
     expect(run(s, { type: 'redirect.add', from: '/Old Services', pageId }).site.redirects![0].from).toBe('/Old Services/');
   });

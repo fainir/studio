@@ -133,8 +133,8 @@ export function redirectTargetProblem(to: string): string | null {
   return (path === RSS_HREF || isOldSpelling(path) ? null : routeTargetProblem(path)) ?? suffixProblem(query, hash);
 }
 
-/** Whether `path` is a page's old address no page of this website could have, in any capitals ("/été/", "/a b/"). */
-const isOldSpelling = (path: string): boolean => normalizeRoute(path) !== path.toLowerCase() && oldPageAddressProblem(path) === null;
+/** Whether `path` is a page's old address no page of this website could have ("/été/", "/a b/", "/old_name/", "/Blog/"). */
+const isOldSpelling = (path: string): boolean => routeTargetProblem(path) !== null && oldPageAddressProblem(path) === null;
 
 /**
  * The old address `path`, typed as where a redirect goes, names when it is none a page could have, as the site would keep
@@ -146,16 +146,33 @@ export function oldAddressNamed(path: string): string | null {
 }
 
 /**
- * The address `path`, typed as where a redirect goes, is kept as: one of this website, spelled as its pages are ("/Our
- * Services" is "/our-services/"). One that names an old address `redirects` keep, which no page could have ("/été/"), is
- * that one, and the redirect goes on through it; so is the one the redirect at `from` already goes to, kept there or not,
- * so changing anything else about that redirect never sends it to another place.
+ * The old address `path`, typed as where the redirect at `from` goes, names, when `redirects` keep it and no page could
+ * have it ("/été/"); or the one that redirect already goes to, kept there or not, so changing anything else about it
+ * never sends it to another place. Null for any other.
  */
-export function destinationPath(redirects: unknown, path: string, from?: string): string {
+function keptOldAddress(redirects: unknown, path: string, from?: string): string | null {
   const old = oldAddressNamed(path);
   const named = (r: { from?: unknown; to?: unknown } | null | undefined) =>
     r?.from === old || (r?.from === from && typeof r?.to === 'string' && splitRedirectTarget(r.to).path === old);
-  return old !== null && Array.isArray(redirects) && redirects.some(named) ? old : normalizeRoute(path);
+  return old !== null && Array.isArray(redirects) && redirects.some(named) ? old : null;
+}
+
+/**
+ * The address `path`, typed as where the redirect at `from` goes, is kept as: one of this website, spelled as its pages
+ * are ("/Our Services" is "/our-services/"), unless it names an old address the redirect goes on through (keptOldAddress).
+ */
+export function destinationPath(redirects: unknown, path: string, from?: string): string {
+  return keptOldAddress(redirects, path, from) ?? normalizeRoute(path);
+}
+
+/**
+ * Why `to`, an address of this site spelled as destinationPath has it, cannot be where the redirect at `from` is sent, or
+ * null: as redirectTargetProblem says, and one no page could have ("/old_menu/") only when it is such an old address.
+ */
+export function destinationProblem(redirects: unknown, to: string, from?: string): string | null {
+  const { path } = splitRedirectTarget(to);
+  const route = path === RSS_HREF || keptOldAddress(redirects, path, from) !== null ? null : routeTargetProblem(path);
+  return route ?? redirectTargetProblem(to);
 }
 
 /**
@@ -459,18 +476,19 @@ function redirectGraph(state: ProjectState, view: RedirectView, list: SiteRedire
       feed ??= siteFeedGap(state) === null;
       return feed ? { ok: true, ...own, to: RSS_HREF, title: 'RSS feed' } : { ok: false, kind: 'pending', to };
     }
+    // Each is there only as it is spelled: "/BLOG/" is no page's address, and an old one in other capitals is another.
     const place = placeAt(at);
-    if (place) return { ok: true, ...own, ...place };
+    if (place?.to === path) return { ok: true, ...own, ...place };
     // A collection's own old address leading to the address of one of its terms' archive pages ends there, never on
     // through another old address the collection keeps at it (#5734): that one is for whatever had the address
     // before, a term renamed since. It waits for the page while the archive waits for a published post, and leads
     // nowhere while the archive has no such page. A redirect of the author's own there is followed as any other.
     if (r.archiveOf !== undefined && rules.get(at)?.archiveOf === r.archiveOf && termAddressOf(r.archiveOf, at))
       return { ok: false, kind: awaitsArchive(r.archiveOf, at, r.from) ? 'pending' : 'missing', to };
-    if (rules.has(at)) return { next: at };
+    if (rules.get(at)?.from === path) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
     const draft = draftAt.get(at);
-    if (draft) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
+    if (draft?.route === path) return { ok: true, ...own, to: draft.route, title: draft.title, page: draft };
     // A term's archive the collection will have once a post filed under it is published (a draft's, from an import).
     // Or an author's archive, once a post crediting the author is (an import's WordPress author's old address).
     return r.archiveOf !== undefined && awaitsArchive(r.archiveOf, at, r.from)
@@ -639,6 +657,19 @@ export function oldAddressPath(site: Pick<SiteDoc, 'baseUrl'>, text: string): st
   } catch {
     return text;
   }
+}
+
+/**
+ * An old address as its field shows what was typed or pasted there: a full address as oldAddressPath has it, its
+ * browser's escapes decoded to be read, while that still names the same address (a "%25" in one is a "%" of its own,
+ * and stays as it came). Anything else is returned as it is.
+ */
+export function shownOldAddress(site: Pick<SiteDoc, 'baseUrl'>, text: string): string {
+  const address = oldAddressPath(site, text);
+  if (address === text) return text;
+  const { path, query, hash } = splitRedirectTarget(address);
+  const readable = readablePath(path);
+  return `${normalizeOldAddress(readable) === normalizeOldAddress(path) ? readable : path}${query}${hash}`;
 }
 
 /** Where a pasted redirect sends visitors: an address of the site's own public URL as the site's address, else as it is. */

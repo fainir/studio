@@ -9,11 +9,11 @@ import {
   externalRedirectProblem,
   normalizeExternalRedirect,
   splitRedirectTarget,
-  redirectTargetProblem,
   resolveRedirects,
   loopText,
   redirectSourceProblem,
   destinationPath,
+  destinationProblem,
   libraryFileAt,
   oldAddressNamed,
   redirectRecord,
@@ -107,7 +107,7 @@ function redirectTarget(
   const route =
     path.toLowerCase() === RSS_HREF ? RSS_HREF : destinationPath(state.site.redirects, typedSitePath(path, 'Where it goes'), from);
   const to = route + query + hash;
-  const err = redirectTargetProblem(to);
+  const err = destinationProblem(state.site.redirects, to, from);
   if (err) fail(`${to}: ${err}`);
   if (route.toLowerCase() === from.toLowerCase() || oldAddressNamed(path) === from)
     fail(`${from} cannot send visitors to itself. Choose another address.`);

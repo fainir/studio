@@ -7,12 +7,14 @@ import { scheduledMoment } from '../lib/posts';
 import {
   holderName,
   destinationPath,
+  destinationProblem,
   loopText,
   oldAddressNamed,
   redirectRecords,
   redirectTargetKey,
   redirectTargetProblem,
   resolveRedirects,
+  shownOldAddress,
   splitRedirectTarget,
   AT_OLD_ADDRESS,
   type LiveRedirect,
@@ -108,17 +110,6 @@ function Address({ state, path }: { state: ProjectState; path: string }) {
   ) : (
     <code>{path}</code>
   );
-}
-
-/** An address pasted whole (https://old.example.com/about/?p=1) as the old address it stands for: its path, with any query or section. */
-function pathOf(text: string): string {
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text;
-  try {
-    const u = new URL(text);
-    return `${readablePath(u.pathname)}${u.search}${u.hash}`;
-  } catch {
-    return text;
-  }
 }
 
 /** `text` with what the find box matched in it marked, so a found row shows why it is there. */
@@ -367,6 +358,8 @@ export function RedirectsFields({
   const rowEl = (from: string) =>
     rowsApi.current?.reveal(from) ?? root.current?.querySelector<HTMLElement>(`[data-from="${CSS.escape(from)}"]`) ?? null;
 
+  /** What was typed or pasted for an old address, as its field shows it: a full address is its path. */
+  const pathOf = (text: string) => shownOldAddress(state.site, text);
   // The list as the find box and the filter narrow it: the old address, where it goes (its title and address), and
   // for a page or entry, its address now. An old site's full address finds its old address by its path.
   const words = query.trim().toLowerCase();
@@ -676,7 +669,7 @@ export function RedirectsFields({
     const from = typedFrom ?? '/so-redirect-being-added/';
     // As it will be kept (redirectTarget).
     const to = `${/\.[a-z0-9]+$/i.test(path) ? path : destinationPath(state.site.redirects, path, from)}${q}${hash}`;
-    if (redirectTargetProblem(to)) return null;
+    if (destinationProblem(state.site.redirects, to, from)) return null;
     // Sent to itself, it is left out as a loop.
     if (from.toLowerCase() === to.toLowerCase() || oldAddressNamed(path) === from) return { kind: 'loop' as const };
     const others = redirectRecords(state).filter((r) => r.from !== from);

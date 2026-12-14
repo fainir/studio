@@ -17,10 +17,11 @@ import { planRedirectImport } from '@engine/redirect-import';
 import { generateProject, generateSiteHandle, redirectFile, redirectModuleFile } from '@generator/index';
 import { generateHostRedirects, generateHtaccess, generateVercelConfig } from '@generator/host-redirects';
 import { buildFollowsRedirect } from '@generator/redirect-sections';
-import { resolveRedirects, traceRedirect } from '@shared/redirects';
+import { resolveRedirects, shownOldAddress, traceRedirect } from '@shared/redirects';
+import { publishedState } from '@engine/published-state';
 import { isFolderAddress, normalizeOldAddress, normalizeRoute, oldPageAddressProblem, validateRoute } from '@shared/routes';
 import { foldName } from '../../src/main/project/snapshot-inventory';
-import { fileAtAddress, redirectSectionFailure } from '../../src/main/export';
+import { fileAtAddress, redirectSectionFailure, withheldRoutes, withheldStaticFiles } from '../../src/main/export';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const refusal = (s: ProjectState, ...ops: EditOperation[]) => {
@@ -85,6 +86,24 @@ describe('an old address as its visitors have it', () => {
         /is not an old address/
       );
     }
+  });
+
+  it('shows as a pasted address reads, only while that is still the same address', () => {
+    const at = { baseUrl: 'https://example.com/studio/' };
+    for (const [pasted, shown] of [
+      ['https://old.example/caf%C3%A9/?p=1#menu', '/café/?p=1#menu'],
+      // The website's own address is one within the folder it is published in.
+      ['https://example.com/studio/caf%C3%A9/', '/café/'],
+      ['https://old.example/studio/caf%C3%A9/', '/studio/café/'],
+      // Read once more, each of these would be another address.
+      ['https://old.example/caf%25C3%25A9/', '/caf%25C3%25A9/'],
+      ['https://old.example/boulangerie%2520maison/', '/boulangerie%2520maison/'],
+      ['https://old.example/caf%20', '/caf%20'],
+      ['/caf%C3%A9/', '/caf%C3%A9/']
+    ])
+      expect(shownOldAddress(at, pasted), pasted).toBe(shown);
+    for (const from of ['/caf%25C3%25A9/', '/boulangerie%2520maison/', '/caf%20'])
+      expect(refusal(site(), { type: 'redirect.add', from, pageId: 'pg_port00001' }), from).toMatch(/can’t be part of an old address/);
   });
 
   it('is free where only a page spelled without its accents is, and leads on to that page', () => {
@@ -155,6 +174,11 @@ describe('an old address a disk could take for another', () => {
         '/e%CC%81te%CC%81/ /au-port/ 301'
       ])
     );
+    const vercel = JSON.parse(generateVercelConfig(state)!) as { redirects: { source: string }[] };
+    expect(vercel.redirects.map((r) => r.source)).toEqual(
+      expect.arrayContaining(['/Boutique/%C3%89t%C3%A9/', '/stra%C3%9Fe/', '/e%CC%81te%CC%81/'])
+    );
+    for (const from of froms(state)) expect(generateHtaccess(state), from).toContain(`"^${from.slice(0, -1)}/?$" "/au-port/`);
     for (const st of [state, withSite(state, { deployTarget: 'node' })]) {
       const files = generateProject(st);
       for (const from of froms(st)) {
@@ -180,9 +204,9 @@ describe('an old address a disk could take for another', () => {
 
   it('never shares a folder with another address, while every page’s own address keeps one when it moves', () => {
     // Each of these is one folder with another spelling to a disk that folds names.
-    for (const at of ['/Blog/', '/blog/Old/', '/straße/', '/ſoap/', '/ﬁn/', APART, '/ı/', '/ΐ/old/', '/ΐ/'])
+    for (const at of ['/Blog/', '/blog/Old/', '/straße/', '/ſoap/', '/ﬁn/', APART, '/ı/', '/ΐ/old/', '/ΐ/', '/longfi~1/'])
       expect(isFolderAddress(at), at).toBe(false);
-    for (const at of ['/blog/', '/été/', '/a b/', '/œuvre/', '/お知らせ/', '/ΐ/', '/οδος/']) {
+    for (const at of ['/blog/', '/été/', '/a b/', '/œuvre/', '/お知らせ/', '/ΐ/', '/οδος/', '/~sam/']) {
       expect(isFolderAddress(at), at).toBe(true);
       // Composed, and folded as the project's own disk check folds a name.
       expect(foldName(at).normalize('NFC'), at).toBe(at);
@@ -201,10 +225,39 @@ describe('an old address a disk could take for another', () => {
       mkdirSync(join(dir, 'Boutique'));
       writeFileSync(join(dir, 'Boutique/index.html'), 'page');
       writeFileSync(join(dir, 'Agenda.html'), 'page');
+      writeFileSync(join(dir, 'Plan'), 'page');
+      expect(fileAtAddress([dir], '/Plan/')).toBe(join(dir, 'Plan'));
+      expect(fileAtAddress([dir], '/plan~1/')).toBeNull();
       expect(fileAtAddress([dir], '/Boutique/')).toBe(join(dir, 'Boutique/index.html'));
       expect(fileAtAddress([dir], '/Agenda/')).toBe(join(dir, 'Agenda.html'));
       expect(fileAtAddress([dir], '/boutiquE/')).toBeNull();
       expect(fileAtAddress([dir], '/Contact/')).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('is kept back with the draft it leads to, whatever page is there at another spelling', () => {
+    const state = run(
+      site(),
+      { type: 'page.create', pageId: 'pg_draft0001', title: 'Programme', route: '/programme/', draft: true },
+      { type: 'page.create', pageId: 'pg_draft0002', title: 'Agenda', route: '/agenda/', draft: true },
+      { type: 'redirect.add', from: APART, pageId: 'pg_draft0001' }
+    );
+    // A rule at a draft's address in other capitals has no page there: nothing of the website's answers at the draft's.
+    const ruled = withRedirects(state, [...state.site.redirects!, { from: '/Agenda/', custom: true, to: '/au-port/' }]);
+    const held = withheldRoutes(ruled, publishedState(ruled));
+    expect(held).toContainEqual({ route: '/agenda/', draft: 'Agenda' });
+    expect(held).toContainEqual({ route: APART, draft: 'Programme' });
+    const dir = mkdtempSync(join(tmpdir(), 'so-old-withheld-'));
+    try {
+      mkdirSync(join(dir, 'static/été'), { recursive: true });
+      writeFileSync(join(dir, 'static/été/index.html'), 'page');
+      expect(withheldStaticFiles(dir, state)).toEqual([]);
+      rmSync(join(dir, 'static/été'), { recursive: true });
+      mkdirSync(join(dir, 'static', APART), { recursive: true });
+      writeFileSync(join(dir, 'static', APART, 'index.html'), 'page');
+      expect(withheldStaticFiles(dir, state)).toEqual([{ file: `static${APART}index.html`, route: APART, draft: 'Programme' }]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -228,11 +281,18 @@ describe('an old address a disk could take for another', () => {
 describe('an old address the website can’t hold', () => {
   it('is refused before it is saved, naming what can’t be in it', () => {
     const add = (from: string) => refusal(site(), { type: 'redirect.add', from, pageId: 'pg_port00001' });
-    for (const from of ['/menu!/', '/a*b/', '/prix (2019)/', '/l’été/', '/a:b/', '/100%25/', '/ /a/', '/%E9t%E9/', '/a%00b/'])
+    for (const from of ['/menu!/', '/a*b/', '/prix (2019)/', '/l’été/', '/a:b/', '/a%00b/', '/v2.0/'])
       expect(add(from), from).toMatch(
         /can’t be part of an old address: use only letters, numbers, spaces, hyphens, underscores and tildes/
       );
-    expect(add('/a//b/')).toMatch(/empty part/);
+    for (const from of ['/%E9t%E9/', '/100%25/']) expect(add(from), from).toMatch(/the website can’t read the “%” in it/);
+    for (const from of ['/ /a/', '/a%20/', '/a/%20b/']) expect(add(from), from).toMatch(/it starts or ends with a space/);
+    for (const from of ['/a//b/', '/a//', '/a//b.pdf']) expect(add(from), from).toMatch(/empty part/);
+    expect(add('/old.html/')).toMatch(/^\/old.html\/: "old.html" can’t be part of a page’s old address, .* leave out the “\/” after it/);
+    // Only a host's rule sends on one with capitals, and a rule can be only so long. One with a page can be longer.
+    const long = `/${Array(4).fill('界'.repeat(39)).join('/')}/`;
+    expect(add(long.replace('界', 'A'))).toMatch(/too long: your host’s redirect rules would leave it out/);
+    expect(froms(run(site(), { type: 'redirect.add', from: long, pageId: 'pg_port00001' }))).toEqual([long]);
     expect(add('/été%2Fport/')).toMatch(/cannot hold a backslash, or a “\/” written as an escape/);
     expect(add('/COM1/')).toMatch(/Windows keeps the name for a device/);
     for (const from of ['/api/été/', '/API/', '/_app/', '/Index/', '/404/'])
@@ -277,6 +337,21 @@ describe('where a redirect goes, beside old addresses', () => {
     expect(refusal(s, { type: 'redirect.add', from: '/île/', to: '/île' })).toMatch(/cannot send visitors to itself/);
   });
 
+  it('goes on through an old address with underscores or capitals, at that spelling alone', () => {
+    const s = run(
+      site(),
+      { type: 'redirect.add', from: '/old_menu/', pageId: 'pg_port00001' },
+      { type: 'redirect.add', from: '/Carte/', pageId: 'pg_port00001' },
+      { type: 'redirect.add', from: '/a/', to: '/old_menu' },
+      { type: 'redirect.add', from: '/b/', to: '/Carte/' },
+      { type: 'redirect.add', from: '/c/', to: '/carte/' }
+    );
+    expect(s.site.redirects!.map((r) => r.to)).toEqual([undefined, undefined, '/old_menu/', '/Carte/', '/carte/']);
+    for (const from of ['/a/', '/b/']) expect(traceRedirect(s, from)?.landing, from).toBe('/au-port/');
+    expect(resolveRedirects(s).problems.filter((p) => p.kind !== 'chain')).toEqual([{ kind: 'missing', from: '/c/', to: '/carte/' }]);
+    expect(refusal(s, { type: 'redirect.add', from: '/d/', to: '/no_menu/' })).toMatch(/can’t be part of an address/);
+  });
+
   it('stays the old address it was once that one is gone, whatever else changes about the redirect', () => {
     let s = run(
       site(),
@@ -296,6 +371,11 @@ describe('where a redirect goes, beside old addresses', () => {
     s = run(s, { type: 'redirect.update', from: '/start/', to: '/été/', temporary: true });
     expect(s.site.redirects).toEqual([{ from: '/start/', custom: true, to: '/été/', temporary: true }]);
     expect(resolveRedirects(s).problems).toEqual(missing);
+    // Another redirect to those words is to the page they spell here, and an old address in other capitals is not it.
+    s = run(s, { type: 'redirect.add', from: '/b/', to: '/été/' }, { type: 'redirect.add', from: '/Été/', pageId: 'pg_port00001' });
+    expect(s.site.redirects![1]).toEqual({ from: '/b/', custom: true, to: '/ete/' });
+    expect(resolveRedirects(s).problems).toEqual(missing);
+    expect(resolveRedirects(s).live.map((r) => r.from)).toEqual(['/b/', '/Été/']);
   });
 });
 
@@ -315,6 +395,9 @@ describe('an import of old addresses', () => {
       [4, 'left out', undefined],
       [5, '/Plan/', undefined]
     ]);
+    expect(plan.rows[3].problem).toBe(
+      '/a*b/: "a*b" can’t be part of an old address: use only letters, numbers, spaces, hyphens, underscores and tildes.'
+    );
     // An old address in other capitals is another one (line 2 asks for "/Boulangerie maison/").
     // What it checked is what is saved: the operations, in their own order, against the project itself.
     const after = run(s, ...plan.ops);
@@ -329,6 +412,43 @@ describe('an import of old addresses', () => {
       [3, undefined]
     ]);
     expect(traceRedirect(run(s, ...chain.ops), '/start/')).toMatchObject({ landing: '/au-port/', hops: [{}, {}, {}] });
+  });
+
+  /** Each line's old address, or why it is left out, with the project the operations make. */
+  const imported = (text: string) => {
+    const s = site();
+    const plan = planRedirectImport(s, parseRedirectImport(text));
+    return { rows: plan.rows.map((r) => r.from ?? r.problem), redirects: run(s, ...plan.ops).site.redirects };
+  };
+
+  it('gives an address to the first line that can have it, whichever line goes on through it', () => {
+    const first = imported('/start/ /été/\n/Été/ /contact/\n/été/ /au-port/');
+    expect(first.rows).toEqual(['/start/', '/Été/', expect.stringMatching(/^\/Été\/ already sends visitors on/)]);
+    expect(first.redirects!.map((r) => [r.from, r.to])).toContainEqual(['/start/', '/ete/']);
+    // The first can't be added, so the next has it, and the line before them both goes on through it.
+    const next = imported('/start/ /été/\n/été/ /a*b/\n/été/ /au-port/');
+    expect(next.rows).toEqual(['/start/', expect.stringMatching(/can’t be part of an address/), '/été/']);
+    expect(next.redirects!.map((r) => [r.from, r.to ?? r.pageId])).toEqual([
+      ['/été/', 'pg_port00001'],
+      ['/start/', '/été/']
+    ]);
+    // A line held up by one that waits for it never lets a later one take its address.
+    const held = imported('/Été/ /île/\n/île/ /été/\n/été/ /au-port/');
+    expect(held.rows).toEqual(['/Été/', '/île/', expect.stringMatching(/^\/Été\/ already sends visitors on/)]);
+  });
+
+  it('says which line closes a loop, however long, rather than sending it somewhere else', () => {
+    const loop = /^Sending (\S+) there would make a loop of old addresses that never arrives anywhere/;
+    expect(imported('/été/ /île/\n/île/ /été/').rows).toEqual(['/été/', expect.stringMatching(loop)]);
+    expect(imported('/été/ /île/\n/île/ /œuvre/\n/œuvre/ /été/').rows).toEqual(['/été/', '/île/', expect.stringMatching(loop)]);
+    expect(imported('/été/ /été/').rows).toEqual([expect.stringMatching(/cannot send visitors to itself/)]);
+    // A long run of lines each on from the next is put in order, not walked by calls within calls.
+    const name = (i: number) => `/é${i}/`;
+    const long = Array.from({ length: 900 }, (_, i) => `${name(i)} ${i === 899 ? '/au-port/' : name(i + 1)}`).join('\n');
+    const { redirects } = imported(long);
+    expect(redirects).toHaveLength(900);
+    expect(redirects![0]).toMatchObject({ from: name(899) });
+    expect(redirects![899]).toMatchObject({ from: name(0), to: name(1) });
   });
 });
 

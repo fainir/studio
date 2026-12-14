@@ -48,31 +48,51 @@ export interface RedirectImportPlan {
 const LONGEST = 2000;
 
 /**
- * `lines` in the order they go in: the paste's, but one that goes on through an old address a later line adds, which no
- * page could have ("/été/"), comes after that line, since its address is only kept as that one once it is there
- * (destinationPath).
+ * `lines` in the order they go in: the paste's, but one that goes on through an old address later lines add, which no
+ * page could have ("/été/"), comes after them, since its address is only kept as that one once it is there
+ * (destinationPath). Lines for one old address, in any capitals, stay in the paste's order, so the first that can be
+ * added has it. One that would wait for a line that waits for it comes back round to itself (`loop`).
  */
-function importOrder(state: ProjectState, lines: readonly ImportLine[]): ImportLine[] {
-  const lineOf = new Map<string, number>();
-  lines.forEach((l, i) => {
-    if (l.problem !== undefined) return;
-    const from = normalizeOldAddress(oldAddressPath(state.site, l.from));
-    if (!lineOf.has(from)) lineOf.set(from, i);
+function importOrder(state: ProjectState, lines: readonly ImportLine[]): Array<{ l: ImportLine; loop: boolean }> {
+  const fromOf = lines.map((l) => (l.problem === undefined ? normalizeOldAddress(oldAddressPath(state.site, l.from)) : null));
+  const linesAt = new Map<string, number[]>();
+  fromOf.forEach((from, i) => {
+    if (from === null) return;
+    const key = from.toLowerCase();
+    const there = linesAt.get(key);
+    if (there) there.push(i);
+    else linesAt.set(key, [i]);
   });
-  const waitsFor = (l: ImportLine): number | undefined => {
-    const old = l.problem === undefined ? oldAddressNamed(splitRedirectTarget(pastedDestination(state.site, l.to)).path) : null;
-    return old === null ? undefined : lineOf.get(old);
-  };
-  const order: ImportLine[] = [];
+  const named = lines.map((l) =>
+    l.problem === undefined ? oldAddressNamed(splitRedirectTarget(pastedDestination(state.site, l.to)).path) : null
+  );
+  const order: Array<{ l: ImportLine; loop: boolean }> = [];
+  const waiting = new Set<number>();
   const placed = new Set<number>();
-  lines.forEach((_, i) => {
-    const chain: ImportLine[] = [];
-    for (let at: number | undefined = i; at !== undefined && !placed.has(at); at = waitsFor(lines[at])) {
+  // Walked with a list of its own rather than by calling itself: a paste can hold thousands of lines, each on from the last.
+  for (const i of lines.keys()) {
+    const open = [i];
+    while (open.length) {
+      const at = open[open.length - 1];
+      if (placed.has(at)) {
+        open.pop();
+        continue;
+      }
+      const old = named[at];
+      const there = old === null ? [] : (linesAt.get(old.toLowerCase()) ?? []);
+      if (!waiting.has(at)) {
+        waiting.add(at);
+        // The first of them on top, so they go in as the paste has them. With one of them waiting already (or this
+        // line one of them), none is moved ahead of it.
+        if (!there.some((j) => waiting.has(j))) open.push(...there.filter((j) => !placed.has(j)).reverse());
+        continue;
+      }
+      open.pop();
+      waiting.delete(at);
       placed.add(at);
-      chain.push(lines[at]);
+      order.push({ l: lines[at], loop: there.some((j) => waiting.has(j) && fromOf[j] === old) });
     }
-    order.push(...chain.reverse());
-  });
+  }
   return order;
 }
 
@@ -94,10 +114,19 @@ export function* redirectImportSteps(state: ProjectState, lines: readonly Import
   );
   const rows: ImportRow[] = [];
   const ops: Op<'redirect.add'>[] = [];
-  for (const l of importOrder(state, lines)) {
+  for (const { l, loop } of importOrder(state, lines)) {
     const at = { line: l.line, text: l.text };
     if (l.problem !== undefined) {
       rows.push({ ...at, problem: l.problem });
+      yield;
+      continue;
+    }
+    if (loop) {
+      const from = normalizeOldAddress(oldAddressPath(state.site, l.from));
+      rows.push({
+        ...at,
+        problem: `Sending ${from} there would make a loop of old addresses that never arrives anywhere. Choose another address.`
+      });
       yield;
       continue;
     }
