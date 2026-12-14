@@ -319,7 +319,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     { id: 'p_about', title: 'About', route: '/about/' },
     { id: CHAIR, title: 'Start with the chair', route: '/journal/start-with-the-chair/', collection: { id: 'journal', name: 'Journal' } },
     { id: 'entry:journal/en_light', title: 'Light first', route: '/journal/light-first/', collection: { id: 'journal', name: 'Journal' } },
-    { id: 'entry:notes/en_note', title: 'A short note', route: '/notes/a-short-note/', collection: { id: 'notes', name: 'Notes' } }
+    { id: 'entry:notes/en_note', title: 'A short note', route: '/notes/a-short-note/', collection: { id: 'notes', name: 'Field notes' } }
   ];
   /** A review of v1 with a post among its rows (#5897), opened from v1's row. */
   async function reviewWithPost() {
@@ -327,7 +327,7 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     await page.locator('li[data-version="v1"] [data-row-action="restore"]').click();
   }
   const viewPost = () => page.getByTestId('version-items').getByRole('button', { name: 'View entry “Start with the chair” as saved' });
-  const scrollTop = () => page.getByTestId('version-review').evaluate((el) => (el as HTMLElement).scrollTop);
+  const scrollTop = () => page.evaluate<number>('document.querySelector(\'[data-testid="version-review"]\').scrollTop');
 
   it('shows an entry from its review row as saved, and goes back to that same review with nothing worked out again (#5897)', async () => {
     await open();
@@ -352,7 +352,12 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     // The entry is chosen among the version's pages, its collection's entries under its name.
     const pick = view().getByRole('combobox', { name: 'Page' });
     expect(await pick.inputValue()).toBe(CHAIR);
-    expect(await pick.locator('optgroup').evaluateAll((g) => g.map((x) => x.getAttribute('label')))).toEqual(['Journal', 'Notes']);
+    // Each named as the version names its collection.
+    expect([
+      await pick.locator('optgroup').nth(0).getAttribute('label'),
+      await pick.locator('optgroup').nth(1).getAttribute('label')
+    ]).toEqual(['Journal', 'Field notes']);
+    expect(await pick.locator('optgroup').count()).toBe(2);
     expect(await pick.locator('optgroup').first().locator('option').allTextContents()).toEqual([
       'Start with the chair (/journal/start-with-the-chair/)',
       'Light first (/journal/light-first/)'
@@ -397,6 +402,10 @@ describe.skipIf(!browserInstalled)('looking at a saved version’s pages (#4062)
     expect(await page.getByTestId('version-review').count()).toBe(0);
     expect(await page.locator('.versions-list').count()).toBe(0);
     expect((await foot().getByRole('button').allTextContents()).map((t) => t.trim())).toEqual(['All saved versions', 'Restore…']);
+    // Which asks for the review again.
+    await run('window.reviewFails = null');
+    await foot().getByRole('button', { name: 'Restore…' }).click();
+    await expect.poll(async () => (await calls()).filter((c) => c[0] === 'review').length).toBe(2);
   });
 
   it('goes back to a review worked out again meanwhile where it was left, once it is (#5897)', async () => {

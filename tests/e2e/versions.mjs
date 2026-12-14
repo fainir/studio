@@ -171,13 +171,13 @@ async function run(mode) {
     const review = history.getByTestId('version-review');
     await eventually(async () => {
       const text = await review.innerText();
-      assert.match(text, /Removes 1 page it doesn’t have: “Experiments”/);
+      assert.match(text, /Removes\n1 page\nExperiments\n/);
       assert.match(text, /Changes site settings/);
     });
     await footer.getByRole('button', { name: 'View pages' }).click();
     await viewed('Home');
     await footer.getByRole('button', { name: 'Back to review' }).click();
-    await eventually(async () => assert.match(await review.innerText(), /Removes 1 page it doesn’t have: “Experiments”/));
+    await eventually(async () => assert.match(await review.innerText(), /Removes\n1 page\nExperiments\n/));
     assert.equal((await snapshot()).state.site.name, 'Redesign', 'reviewing changes nothing');
 
     step(`[${mode}] read the post as the version has it from its row in the review, and go back to the review (#5897)`);
@@ -200,7 +200,7 @@ async function run(mode) {
         'focus is back on the post’s View'
       )
     );
-    assert.match(await review.innerText(), /Removes 1 page it doesn’t have: “Experiments”/);
+    assert.match(await review.innerText(), /Removes\n1 page\nExperiments\n/);
     const read = await snapshot();
     assert.equal(read.revision, reviewing.revision, 'reading the post makes no revision');
     assert.equal(read.state.collections.posts.entries.en_chairpost.title, 'Start with the sofa', 'nor changes the post');

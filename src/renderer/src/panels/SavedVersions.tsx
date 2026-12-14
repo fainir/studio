@@ -141,8 +141,25 @@ export function SavedVersionsPanel({
   const [fromReview, setFromReview] = useState<{ version: string; item: string | null; top: number } | null>(null);
   const keptNow = useRef(fromReview);
   keptNow.current = fromReview;
-  // Back from them to the review, still to be put where it was left: once the review is up to date (#5897).
+  // Back from them to the review, still to be put where it was left: once the review is up to date (#5897). Anything the
+  // author does anywhere meanwhile lets it go, so they are never moved from where they went.
   const returning = useRef<{ item: string | null; top: number } | null>(null);
+  const forget = useRef<(() => void) | null>(null);
+  const settleReturn = (to: { item: string | null; top: number } | null) => {
+    forget.current?.();
+    returning.current = to;
+    if (!to) return;
+    const off = () => {
+      if (returning.current === to) returning.current = null;
+      document.removeEventListener('pointerdown', off, true);
+      document.removeEventListener('keydown', off, true);
+      if (forget.current === off) forget.current = null;
+    };
+    document.addEventListener('pointerdown', off, true);
+    document.addEventListener('keydown', off, true);
+    forget.current = off;
+  };
+  useEffect(() => () => forget.current?.(), []);
   const reviewScroll = useRef<HTMLDivElement>(null);
   const reviewViewButton = useRef<HTMLButtonElement>(null);
   // The heading of a review kept while its pages are shown: the view's heading is the one focused then.
@@ -247,7 +264,7 @@ export function SavedVersionsPanel({
       setError(message);
     };
     if (!quiet) {
-      returning.current = null;
+      settleReturn(null);
       setRenaming(null);
       if (!open && !viewing) listTop.current = scrollRef.current?.scrollTop ?? 0;
       setViewing(null);
@@ -443,7 +460,7 @@ export function SavedVersionsPanel({
     setViewing(null);
     setViewPage(null);
     setFromReview(null);
-    returning.current = null;
+    settleReturn(null);
     requestAnimationFrame(() => {
       if (scrollRef.current) scrollRef.current.scrollTop = listTop.current;
       focusRow(id, from);
@@ -459,7 +476,7 @@ export function SavedVersionsPanel({
     const keep = open?.version.id === version.id;
     // A review on its way is no longer wanted, unless it is the one kept.
     if (!keep) asked.current++;
-    returning.current = null;
+    settleReturn(null);
     setRenaming(null);
     setReviewSaid('');
     setError(null);
@@ -480,7 +497,7 @@ export function SavedVersionsPanel({
    * one still being worked out again is put where it was once it is (below).
    */
   const backToReview = () => {
-    returning.current = fromReview && { item: fromReview.item, top: fromReview.top };
+    settleReturn(fromReview && { item: fromReview.item, top: fromReview.top });
     setViewing(null);
     setFromReview(null);
   };
@@ -598,14 +615,14 @@ export function SavedVersionsPanel({
   const stale = !!r && revision !== undefined && revision > r.revision;
   const canRestore = !!r && !r.problem && !r.unchanged && !blocked && !busy && !contentMode && !stale && !refreshFailed;
   // Back from pages to their review (#5897): once it is shown and up to date, scrolled where it was, with focus on the
-  // View that opened them. While it is worked out again its rows aren't there to go back to, so it waits; anything the
-  // author does meanwhile, or another review, lets it go.
+  // View that opened them. While it is worked out again, or its tab is put away, its rows aren't there to go back to, so
+  // it waits; anything the author does meanwhile, or another review, lets it go.
   const upToDate = !!r && !stale;
   useEffect(() => {
-    if (viewing || !returning.current || !upToDate) return;
+    if (viewing || !active || !returning.current || !upToDate) return;
     const frame = requestAnimationFrame(() => {
       const from = returning.current;
-      returning.current = null;
+      settleReturn(null);
       const box = reviewScroll.current;
       if (!from || !box) return;
       box.scrollTop = from.top;
@@ -615,7 +632,9 @@ export function SavedVersionsPanel({
       if (control && !control.hasAttribute('disabled')) quietFocus(control);
     });
     return () => cancelAnimationFrame(frame);
-  }, [viewing, upToDate, r]);
+    // settleReturn only touches refs and the document.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewing, active, upToDate, r]);
   // A failure is said as one; a state that only holds things up (the AI working, read-only) is said as that.
   // Each keeps its own note: an earlier failure never takes the place of the reason the form is held now.
   const failure = error ?? info?.problem ?? null;
@@ -644,7 +663,8 @@ export function SavedVersionsPanel({
   );
 
   // Pages opened from this version's review, which is kept to go back to (#5897).
-  const keptReview = !!viewing && open?.version.id === viewing.id;
+  // A version deleted meanwhile has no review to go back to.
+  const keptReview = !!viewing && open?.version.id === viewing.id && list.some((v) => v.id === viewing.id);
   const footer = viewing ? (
     <>
       <button className="btn" onClick={() => back(viewing.id, 'view')} disabled={busy}>
@@ -741,9 +761,6 @@ export function SavedVersionsPanel({
           ref={reviewScroll}
           // Its stylesheet lays it out, so the attribute alone wouldn't hide it.
           style={viewing ? { display: 'none' } : undefined}
-          // The author has moved on: a return still waiting for the review leaves them where they are.
-          onPointerDown={() => (returning.current = null)}
-          onKeyDown={() => (returning.current = null)}
         >
           <VersionHead
             version={open.version}
