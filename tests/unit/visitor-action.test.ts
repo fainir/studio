@@ -71,7 +71,9 @@ function offering(def: ComponentDefinition): ComponentDefinition {
     properties: {
       ...def.properties,
       provider: { ...menu, options: [...menu.options, ...providers.map((p) => ({ value: p.id, label: p.label }))] },
-      ...Object.fromEntries(providers.flatMap((p) => p.settings.map((s) => [s.prop, { type: 'string' as const, label: s.label, default: '' }])))
+      ...Object.fromEntries(
+        providers.flatMap((p) => p.settings.map((s) => [s.prop, { type: 'string' as const, label: s.label, default: '' }]))
+      )
     }
   };
 }
@@ -102,10 +104,14 @@ function newsletter() {
 }
 
 const record = (s: ProjectState, extra: Partial<FirstStepsRecord> = {}): FirstStepsRecord => ({
-  start: firstStepsStart(s, (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id)),
+  start: firstStepsStart(
+    s,
+    (findTheme(s.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id)
+  ),
   ...extra
 });
-const stageOf = (s: ProjectState, r: FirstStepsRecord, host: VisitorHost | null = null) => visitorRoute(s, r.visitor, r.outcome, host).stage;
+const stageOf = (s: ProjectState, r: FirstStepsRecord, host: VisitorHost | null = null) =>
+  visitorRoute(s, r.visitor, r.outcome, host).stage;
 
 describe('the plumber’s quote form (#5878)', () => {
   it('takes the place of Add a page, so a site that came with its pages isn’t asked for another', () => {
@@ -126,7 +132,15 @@ describe('the plumber’s quote form (#5878)', () => {
     const route = visitorRoute(s, r.visitor, r.outcome, null);
     expect(route.goal).toBe('contact');
     expect(route.places).toEqual([
-      expect.objectContaining({ owner: { kind: 'page', id: 'pg_quote' }, nodeId: form.id, direct: true, label: 'Quote', pages: 1, shared: false, problem: 'Not connected yet' })
+      expect.objectContaining({
+        owner: { kind: 'page', id: 'pg_quote' },
+        nodeId: form.id,
+        direct: true,
+        label: 'Quote',
+        pages: 1,
+        shared: false,
+        problem: 'Not connected yet'
+      })
     ]);
     expect(route.stage).toBe('setup');
     expect(firstStepsDone(s, r, visitorSetUp(route.stage)).visitors).toBe(false);
@@ -155,7 +169,11 @@ describe('the plumber’s quote form (#5878)', () => {
     expect(stageOf(s, { ...r, visitor: { rehearsed: print }, online: true, outcome: 'exported' })).toBe('exported');
     expect(stageOf(s, { ...r, online: true, outcome: 'pushed' })).toBe('pushed');
     // Live at the host, but its check after publishing failed: a test waits for the site to answer.
-    const unverified = { provider: 'netlify', url: 'https://harbour-plumbing.example.net/', checkFailed: 'The live site answered HTTP 500 at /.' };
+    const unverified = {
+      provider: 'netlify',
+      url: 'https://harbour-plumbing.example.net/',
+      checkFailed: 'The live site answered HTTP 500 at /.'
+    };
     expect(stageOf(s, r, unverified)).toBe('unverified');
     expect(stageOf(s, { ...r, online: true, outcome: 'live' }, { provider: 'netlify', url: unverified.url })).toBe('live');
     // The owner's word that a quote request arrived, for the endpoint as it is.
@@ -282,7 +300,12 @@ describe('the route’s record (#5878)', () => {
     const { s } = plumbing();
     const kept: FirstStepsRecord = {
       ...record(s),
-      visitor: { goal: 'contact', dismissed: true, rehearsed: '["contact"]', confirmed: { print: '["contact"]', at: '2026-12-14T09:00:00.000Z' } }
+      visitor: {
+        goal: 'contact',
+        dismissed: true,
+        rehearsed: '["contact"]',
+        confirmed: { print: '["contact"]', at: '2026-12-14T09:00:00.000Z' }
+      }
     };
     expect(readFirstSteps(JSON.parse(JSON.stringify(kept)))?.visitor).toEqual(kept.visitor);
     expect(readFirstSteps({ ...kept, visitor: { goal: 'quote', dismissed: 'yes', confirmed: { print: 1 } } })?.visitor).toBeUndefined();

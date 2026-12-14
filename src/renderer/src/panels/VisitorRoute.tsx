@@ -88,7 +88,9 @@ function dateText(iso: string): string {
 function openPlace(p: VisitorPlace) {
   keepingPages(() =>
     openEditorDestination(
-      p.direct ? { kind: 'form', owner: p.owner, nodeId: p.nodeId, setting: 'connection' } : { kind: 'element', owner: p.owner, nodeId: p.nodeId },
+      p.direct
+        ? { kind: 'form', owner: p.owner, nodeId: p.nodeId, setting: 'connection' }
+        : { kind: 'element', owner: p.owner, nodeId: p.nodeId },
       'pages'
     )
   );
@@ -187,7 +189,13 @@ export function VisitorRoutePanel({
                     {p.problem ?? p.destination}
                   </span>
                 </span>
-                <button type="button" className="btn btn-sm" disabled={held} onClick={() => openPlace(p)} aria-label={`${p.problem ? 'Connect' : 'Settings'}: ${p.label}`}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={held}
+                  onClick={() => openPlace(p)}
+                  aria-label={`${p.problem ? 'Connect' : 'Settings'}: ${p.label}`}
+                >
                   {p.problem ? 'Connect' : 'Settings'}
                 </button>
               </li>

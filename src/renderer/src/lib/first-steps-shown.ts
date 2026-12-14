@@ -13,9 +13,7 @@ import { contentModeChecker } from '@pipeline/content-mode';
  */
 export function shownFirstSteps(state: ProjectState, contentMode: boolean, visitors = false): FirstStepId[] {
   if (!contentMode) return FIRST_STEPS.filter((id) => (id === 'page' ? !visitors : id !== 'visitors' || visitors));
-  return FIRST_STEPS.filter(
-    (id) => id !== 'style' && id !== 'page' && id !== 'visitors' && (id !== 'heading' || rewritable(state))
-  );
+  return FIRST_STEPS.filter((id) => id !== 'style' && id !== 'page' && id !== 'visitors' && (id !== 'heading' || rewritable(state)));
 }
 
 /**

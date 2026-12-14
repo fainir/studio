@@ -1160,7 +1160,10 @@ function FirstPublishSteps({
   const state = useStore((s) => s.snapshot?.state);
   const provider = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   const route = useMemo(
-    () => (record && state && !record.visitor?.dismissed ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url } : null) : null),
+    () =>
+      record && state && !record.visitor?.dismissed
+        ? routeFor(state, record.visitor, record.outcome, provider ? { provider, url } : null)
+        : null,
     [record, state, provider, url]
   );
   const goal = route?.goal ?? null;
@@ -1169,7 +1172,12 @@ function FirstPublishSteps({
   const confirm = () => {
     const opening = getState().snapshot?.workspaceKey;
     const done = confirmVisitorAction(opening);
-    if (done) toast('Recorded. A change of where it sends will ask for a fresh test.', 'info', { label: 'Undo', opening, run: () => updateVisitor({ confirmed: done.was }) });
+    if (done)
+      toast('Recorded. A change of where it sends will ask for a fresh test.', 'info', {
+        label: 'Undo',
+        opening,
+        run: () => updateVisitor({ confirmed: done.was })
+      });
   };
   const test = page?.form === 'signup' ? 'Sign up and check that it reaches you.' : 'Send one and check that it reaches you.';
   return (

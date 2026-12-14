@@ -61,7 +61,11 @@ function stepTitle(id: FirstStepId, record: FirstStepsRecord, content: boolean, 
  * The route to the site's main visitor action (#5878), while the list shows: null once it is hidden, in Content mode
  * (where a form sends is the site's setup, which Content mode keeps), and without a record.
  */
-function useVisitorRoute(record: FirstStepsRecord | null, state: ProjectSnapshot['state'] | undefined, content: boolean): VisitorRoute | null {
+function useVisitorRoute(
+  record: FirstStepsRecord | null,
+  state: ProjectSnapshot['state'] | undefined,
+  content: boolean
+): VisitorRoute | null {
   const provider = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   const url = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.url);
   const checkFailed = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.checkFailed);

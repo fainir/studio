@@ -103,7 +103,10 @@ function destinationOf(f: WebsiteForm): { print: string; words: string } {
   if (newsletter) {
     const values = newsletter.settings.map((s) => trimmed(f.props[s.prop]));
     const named = newsletterDestination(f.def, f.props)?.texts.filter(Boolean) ?? [];
-    return { print: JSON.stringify([newsletter.id, ...values]), words: named.length ? `${newsletter.label}, ${named.join(', ')}` : newsletter.label };
+    return {
+      print: JSON.stringify([newsletter.id, ...values]),
+      words: named.length ? `${newsletter.label}, ${named.join(', ')}` : newsletter.label
+    };
   }
   const service = typeof provider === 'string' && Object.hasOwn(FORM_SERVICES, provider) ? FORM_SERVICES[provider] : undefined;
   const value = service ? trimmed(f.props[service.prop]) : '';
