@@ -4,7 +4,7 @@
  * conversion (wordpress-source.ts) turns any of them into the import's posts and pages the same way. Nothing here is
  * XML, SQL or any other format's own.
  */
-import type { PostMeta } from './wordpress-meta';
+import type { MetaRows, PostMeta } from './wordpress-meta';
 import type { WordpressSeoPlugin } from '@shared/wordpress-migration';
 
 /** A term an item is filed under: its taxonomy (`category`, `post_tag`, `portfolio_type`), slug and name. */
@@ -64,6 +64,8 @@ export interface WordPressItem {
   /** A post the site keeps at the top of its lists (#6159): an export's `wp:is_sticky`, a database's `sticky_posts`. */
   sticky?: true;
   meta: PostMeta;
+  /** The values of each meta key it keeps more than once (#6204), in order: `meta` holds only the first of each. */
+  metaRows?: MetaRows;
   /** An attachment's file, by its address on the old site. */
   attachmentUrl?: string;
   /** An attachment's file type (`image/jpeg`), when the source says. */

@@ -3637,6 +3637,17 @@ export interface PostImportCustomField {
   chosen: boolean;
   existing?: true;
   /**
+   * The field is a list (#6204): some post keeps the key more than once in WordPress, or an earlier import made a list
+   * for it. Each post's values are its rows, in order, each of `type`.
+   */
+  list?: true;
+  /**
+   * Some posts keep the key more than once, but it fills a field of one value an earlier import made (#6204): only each
+   * post's first value comes in. `posts` keep it more than once, with `extra` values after their first in all; `example`
+   * is the first such post's values.
+   */
+  firstOnly?: { posts: number; extra: number; example: string[] };
+  /**
    * The field an earlier import made for this key is another kind than this export says it is (#6144): ACF says so
    * (`acf`), or some of its values aren't of the field's kind. `kind` is the export's; `own` the field's kind and `field`
    * its label, as the project has them. While

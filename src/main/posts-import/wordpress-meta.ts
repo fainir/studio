@@ -16,6 +16,24 @@ export function postMeta(pairs: Iterable<readonly [string, string]>): PostMeta {
 }
 
 /**
+ * Every value of each meta key an item keeps more than once (#6204), in WordPress's order: what `add_post_meta` adds
+ * under one key and `get_post_meta(…, false)` reads back. A PostMeta holds only the first; a custom field keeps them all.
+ */
+export type MetaRows = ReadonlyMap<string, readonly string[]>;
+
+/** The keys `pairs` (`meta_key`, `meta_value`) hold more than once, each with all its values in order; undefined when none is. */
+export function repeatedMeta(pairs: Iterable<readonly [string, string]>): MetaRows | undefined {
+  const all = new Map<string, string[]>();
+  for (const [key, value] of pairs) {
+    const values = all.get(key);
+    if (values) values.push(value);
+    else all.set(key, [value]);
+  }
+  for (const [key, values] of all) if (values.length < 2) all.delete(key);
+  return all.size ? all : undefined;
+}
+
+/**
  * A block-editor post's footnotes (WordPress 6.3 and later), which it keeps in its `footnotes` meta rather than its
  * HTML: each note's ID and text, in order. Empty when it has none, or they can't be read.
  */

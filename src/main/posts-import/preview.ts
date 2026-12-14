@@ -225,7 +225,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       : {}),
     ...(plan.customFields
       ? {
-          customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing, conflict }) => ({
+          customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing, conflict, list, firstOnly }) => ({
             key,
             name,
             label,
@@ -233,7 +233,9 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
             count,
             chosen,
             ...(existing ? { existing } : {}),
-            ...(conflict ? { conflict: structuredClone(conflict) } : {})
+            ...(conflict ? { conflict: structuredClone(conflict) } : {}),
+            ...(list ? { list } : {}),
+            ...(firstOnly ? { firstOnly: structuredClone(firstOnly) } : {})
           }))
         }
       : {}),

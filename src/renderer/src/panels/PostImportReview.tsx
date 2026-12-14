@@ -76,6 +76,14 @@ const FIELD_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]
   date: 'Date',
   link: 'Link'
 };
+/** What a list of each kind of custom field holds (#6204), as the review names it. */
+const LIST_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
+  string: 'List of text',
+  number: 'List of numbers',
+  boolean: 'List of yes or no',
+  date: 'List of dates',
+  link: 'List of links'
+};
 /** What a value of each kind of custom field is, as the review says a field is one (#6144). */
 const FIELD_VALUES: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = {
   string: 'text',
@@ -2599,12 +2607,26 @@ export function PostImportReviewModal({
                   }
                 />{' '}
                 {f.label}{' '}
-                <span className="muted">{`${FIELD_KINDS[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}`}</span>
+                <span className="muted">{`${(f.list ? LIST_KINDS : FIELD_KINDS)[f.type]} in ${plural(f.count, 'post', 'posts')}${f.existing ? ', fills its field' : ''}`}</span>
               </label>
             </Tooltip>
           ))}
         </span>
         <span className="post-import-types-where">{`Each ticked field becomes a field of ${preview.collection.name}, filled in from each post that has it.`}</span>
+        {preview.customFields.map(
+          (f) =>
+            f.firstOnly && (
+              // A key some posts keep more than once that fills a field of one value (#6204): only the first comes in.
+              <p
+                key={`first-${f.key}`}
+                className="post-import-choice-note"
+                data-testid="post-import-field-first-only"
+                data-field-key={f.key}
+              >
+                {`${f.label} has more than one value in ${plural(f.firstOnly.posts, 'post', 'posts')} (${plural(f.firstOnly.extra, 'more value', 'more values')} in all; one has ${f.firstOnly.example.map((v) => `“${v.length > 40 ? `${v.slice(0, 40)}…` : v}”`).join(', ')}). The field it fills holds one value, so only each post’s first comes in.`}
+              </p>
+            )
+        )}
         {preview.customFields.some((f) => f.conflict) && (
           // A field an earlier import made of another kind than this export says (#6144): kept as it is, or changed.
           <div className="post-import-field-kinds" ref={kindsRef} data-testid="post-import-field-kinds">
