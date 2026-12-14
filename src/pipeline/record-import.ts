@@ -1138,11 +1138,7 @@ export function planRecordImport(
   table: RecordTable,
   mapping: RecordMapping,
   existing: ExistingRecords,
-  {
-    check = true,
-    newStatus = 'draft',
-    matchItems = true
-  }: { check?: boolean; newStatus?: NewRecordStatus; matchItems?: boolean } = {}
+  { check = true, newStatus = 'draft', matchItems = true }: { check?: boolean; newStatus?: NewRecordStatus; matchItems?: boolean } = {}
 ): RecordImportPlan {
   const plan: RecordImportPlan = {
     records: [],

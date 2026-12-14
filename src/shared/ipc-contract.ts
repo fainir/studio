@@ -744,6 +744,7 @@ export const IPC = {
       mapping: arrayOf(nullable(str)),
       existing: oneOf('skip', 'update'),
       newStatus: oneOf('draft', 'published'),
+      matchItems: bool,
       expectedRevision: int,
       label: str
     })
