@@ -77,6 +77,8 @@ export const VERSIONS_UNREADABLE =
   'The list of saved versions could not be read, so versions can’t be saved or deleted. It was left as it is.';
 export const VERSIONS_NEWER = 'The saved versions were made by a newer version of SiteOrigin Studio. Update the app to use them.';
 export const VERSION_DAMAGED = 'Part of this saved version is missing or damaged, so it can’t be restored.';
+/** A list on disk other than the one read, as a sync service brings it back late (#6381): kept, never replaced. */
+export const VERSIONS_RETURNED = 'The list of saved versions came back just now, so it was kept as it is. Try again.';
 export const VERSIONS_LINKED =
   'The saved versions folder in .siteorigin is a link rather than a folder of its own, so versions can’t be saved there.';
 
@@ -235,7 +237,8 @@ export function sameContents(
 /**
  * The saved versions of one project: an index (versions.json) and content-addressed objects. Objects are written and
  * flushed before the index that names them, so a save that stops part way leaves only objects nothing names, which
- * the next collection removes.
+ * collection removes while the store that wrote them is open. One an opening finds that no list names is kept (#6381):
+ * it may hold a version of a list that is missing or older than it should be just now, as a sync service brings it back.
  */
 export class VersionStore {
   /** The list, newest last. Always replaced whole (publish, load), never changed in place: what is worked out from it is kept by its identity. */
@@ -249,6 +252,17 @@ export class VersionStore {
   listed = false;
   /** Versions captured and not yet listed (an export's, until it is delivered): collection keeps what they hold. */
   private held = new Set<SavedVersion>();
+  /**
+   * The objects this store can tell are its own (#6381): those the list named as it was loaded, and those it wrote
+   * since. Any other object may be part of a version a list that is missing or out of date just now names.
+   */
+  private own = new Set<string>();
+  /** Of its own objects, those written and those its list stopped naming since it was loaded: what collection may remove. */
+  private loose = new Set<string>();
+  /** versions.json as this store last read or wrote it, or null when there was none: any other list is never written over. */
+  private indexText: string | null = null;
+  /** Told when the list is read again because it changed on disk: what is shown of it is out of date. */
+  changed?: () => void;
   /** The size of every stored object, by hash. */
   private sizes = new Map<string, number>();
   /** Counts the changes to `sizes`, so what is worked out from them is known to be current. */
@@ -325,6 +339,8 @@ export class VersionStore {
   async load(): Promise<void> {
     const end = perf.span('versions.load');
     await this.readIndex();
+    this.own = new Set(this.versions.flatMap((v) => [...localObjectsOf(v)]));
+    this.loose = new Set();
     this.loads++;
     this.sizes.clear();
     this.sizedAll = false;
@@ -348,6 +364,7 @@ export class VersionStore {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') this.problem = VERSIONS_UNREADABLE;
     }
+    this.indexText = text;
     if (text !== null) {
       try {
         const file = JSON.parse(text) as Partial<VersionsFile>;
@@ -629,11 +646,25 @@ export class VersionStore {
   async putBuffer(buf: Buffer): Promise<string> {
     const h = sha(buf);
     if (await this.has(h, buf.length)) return h;
+    const fresh = await this.absent(h);
     await atomicWrite(this.objectPath(h), buf, STORE_FILE);
+    if (fresh) this.wrote(h);
     this.sizes.set(h, buf.length);
     this.sized++;
     this.verified.delete(h);
     return h;
+  }
+
+  /**
+   * An object this store has just written where none was: its own, and collected unless a version comes to hold it. One
+   * written over a file already there (damaged, or arrived since the sizes were measured) may be a late list's.
+   */
+  private wrote(h: string) {
+    this.own.add(h);
+    this.loose.add(h);
+  }
+  private async absent(h: string): Promise<boolean> {
+    return !(await fs.lstat(this.objectPath(h)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : true)));
   }
 
   putText(content: string): Promise<string> {
@@ -670,6 +701,7 @@ export class VersionStore {
     }
     countMediaRead(buf.length);
     if (await this.has(h, buf.length)) return h;
+    const fresh = await this.absent(h);
     await ensureDir(this.objectDir);
     const tmp = join(this.objectDir, `.${randomBytes(6).toString('hex')}.tmp`);
     try {
@@ -698,6 +730,7 @@ export class VersionStore {
       throw e;
     }
     await syncDir(this.objectDir);
+    if (fresh) this.wrote(h);
     this.sizes.set(h, buf.length);
     this.sized++;
     this.verified.delete(h);
@@ -722,8 +755,13 @@ export class VersionStore {
     if (this.problem) throw new Error(this.problem);
     // The list's own folders: renaming or deleting writes no object.
     await this.checkFolders(false);
+    // A list on disk other than the one last read or written (one come back where there was none) is never written over
+    // (#6381); one gone since is written again from this one.
+    const text = toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile);
+    const unchanged = async () => [null, this.indexText].includes(await fs.readFile(this.indexPath, 'utf8').catch(() => null));
+    let written: boolean;
     try {
-      await atomicWrite(this.indexPath, toJson({ format: VERSIONS_FORMAT, versions: next } satisfies VersionsFile), STORE_FILE);
+      written = await atomicWrite(this.indexPath, text, { ...STORE_FILE, beforeReplace: unchanged });
     } catch (e) {
       // The new list may be on disk even so (only flushing its folder failed): whatever is there is what counts, so a
       // collection never takes what it names. The objects are as they were: their sizes stand, but each is checked
@@ -734,6 +772,16 @@ export class VersionStore {
       });
       throw e;
     }
+    if (!written) {
+      await this.readIndex();
+      for (const v of this.versions) for (const h of localObjectsOf(v)) this.own.add(h);
+      this.changed?.();
+      throw new Error(VERSIONS_RETURNED);
+    }
+    this.indexText = text;
+    // What the list held of this store's own and holds no longer is collected; what was in it only by being reused is not.
+    const named = new Set(next.flatMap((v) => [...localObjectsOf(v)]));
+    for (const v of this.versions) for (const h of localObjectsOf(v)) if (!named.has(h) && this.own.has(h)) this.loose.add(h);
     this.versions = next;
     this.listed = true;
   }
@@ -936,8 +984,10 @@ export class VersionStore {
   }
 
   /**
-   * Delete objects no version names, and copies left by a save that stopped part way. Returns the bytes freed. Never
-   * runs while the index is unreadable: what it names is unknown then.
+   * Delete this store's own objects that it wrote or its list stopped naming and no version names now, and copies left
+   * by a save that stopped part way. Returns the bytes freed. Never runs while the index is unreadable: what it names is
+   * unknown then. Nothing else is taken (#6381): an object the list did not name as it was loaded may belong to versions
+   * of a list that is missing or older than it should be just now, and is usable again once that list is back.
    */
   async collect(): Promise<number> {
     if (this.problem) return 0;
@@ -974,7 +1024,7 @@ export class VersionStore {
     for (const name of await fs.readdir(this.objectDir).catch(() => [] as string[])) {
       const path = join(this.objectDir, name);
       if (OBJECT_RE.test(name)) {
-        if (keep.has(name)) continue;
+        if (keep.has(name) || !this.loose.has(name)) continue;
         const bytes = (await fs.stat(path).catch(() => null))?.size ?? 0;
         try {
           await fs.rm(path);
@@ -982,6 +1032,8 @@ export class VersionStore {
         } catch {
           continue;
         }
+        this.loose.delete(name);
+        this.own.delete(name);
         this.sizes.delete(name);
         this.removedWhileSizing?.add(name);
         this.sized++;

@@ -19,7 +19,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { VersionStore, VERSIONS_UNREADABLE, type SavedVersion } from '../../src/main/project/versions';
+import { VersionStore, VERSIONS_RETURNED, VERSIONS_UNREADABLE, type SavedVersion } from '../../src/main/project/versions';
 import { repositoryBytes } from '../../src/main/project/versions-git';
 
 const dirs: string[] = [];
@@ -174,9 +174,10 @@ describe('measuring what saved versions take (#4398)', () => {
     const dir = project();
     const saving = storeOf(dir);
     const kept = await saveVersion(saving, 'Kept', ['kept one', 'kept two']);
-    const orphan = await saving.putText('left by a save that stopped part way');
     const store = storeOf(dir);
     await store.load();
+    // Written by this store and never listed: a save of its own that stopped part way.
+    const orphan = await store.putText('left by a save that stopped part way');
     const { state, release } = holdObjectStats();
     const measuring = store.measureSizes();
     for (let i = 0; i < 50 && state.inFlight < 3; i++) await tick();
@@ -211,6 +212,108 @@ describe('measuring what saved versions take (#4398)', () => {
     expect(store.totalBytes()).toBe('the same page'.length + 'another page'.length);
     expect(await store.measureSizes()).toBe(true);
     expect(store.totalBytes()).toBe('the same page'.length + 'another page'.length);
+  });
+
+  it('collects only what it wrote or stopped listing, never what a version of a missing list holds (#6381)', async () => {
+    const dir = project();
+    const before = storeOf(dir);
+    const old = await saveVersion(before, 'Old', ['shared page', 'old page']);
+    rmSync(join(dir, '.siteorigin', 'versions', 'versions.json'));
+    const store = storeOf(dir);
+    await store.load();
+    expect(store.listed).toBe(false);
+    expect(await store.collect()).toBe(0);
+    // A version saved over the missing list reuses what is stored: deleting it takes only what it wrote.
+    const added = await saveVersion(store, 'New', ['shared page', 'new page']);
+    await store.publish(store.versions.filter((v) => v.id !== added.id));
+    expect(await store.collect()).toBe('new page'.length);
+    expect(readdirSync(objectsDir(dir)).sort()).toEqual(Object.values(old.docs).sort());
+  });
+
+  it('never writes over a list that came back after none was read, and reads it as loaded (#6381)', async () => {
+    const dir = project();
+    const store = storeOf(dir);
+    await store.load();
+    expect(store.listed).toBe(false);
+    // The list arrives late, as a sync service brings it.
+    const back = await saveVersion(storeOf(dir), 'Back', ['returned page']);
+    const list = join(dir, '.siteorigin', 'versions', 'versions.json');
+    const text = readFileSync(list, 'utf8');
+    await expect(saveVersion(store, 'New', ['new page'])).rejects.toThrow(VERSIONS_RETURNED);
+    expect(readFileSync(list, 'utf8')).toBe(text);
+    expect(store.versions.map((v) => v.id)).toEqual([back.id]);
+    // Deleting the version it names frees what only that version held, with what the refused save wrote.
+    await store.publish([]);
+    expect(await store.collect()).toBe('returned page'.length + 'new page'.length);
+  });
+
+  it('never writes over a list that changed on disk since it was read, and shows the one there (#6381)', async () => {
+    const dir = project();
+    const other = storeOf(dir);
+    const first = await saveVersion(other, 'First', ['first page']);
+    const store = storeOf(dir);
+    await store.load();
+    let told = 0;
+    store.changed = () => told++;
+    // A later list arrives, as a sync service brings back the current one over an older copy.
+    const later = await saveVersion(other, 'Later', ['later page']);
+    const list = join(dir, '.siteorigin', 'versions', 'versions.json');
+    const text = readFileSync(list, 'utf8');
+    await expect(saveVersion(store, 'Mine', ['my page'])).rejects.toThrow(VERSIONS_RETURNED);
+    expect(readFileSync(list, 'utf8')).toBe(text);
+    expect(store.versions.map((v) => v.id)).toEqual([first.id, later.id]);
+    expect(told).toBe(1);
+    // Saved again, it builds on the list that is there.
+    const mine = await saveVersion(store, 'Mine', ['my page']);
+    expect(store.versions.map((v) => v.id)).toEqual([first.id, later.id, mine.id]);
+    // The same bytes written again (a sync service touching the file) and the list gone since are no change to refuse.
+    writeFileSync(list, readFileSync(list));
+    const again = await saveVersion(store, 'Again', ['another page']);
+    rmSync(list);
+    const last = await saveVersion(store, 'Last', ['last page']);
+    expect(JSON.parse(readFileSync(list, 'utf8')).versions.map((v: SavedVersion) => v.id)).toEqual([
+      first.id,
+      later.id,
+      mine.id,
+      again.id,
+      last.id
+    ]);
+    expect(told).toBe(1);
+  });
+
+  it('never takes an object that arrived after the sizes were measured for one it wrote (#6381)', async () => {
+    const dir = project();
+    const old = await saveVersion(storeOf(dir), 'Old', ['late page', 'late picture']);
+    const [page, picture] = Object.values(old.docs).map((h) => join(objectsDir(dir), h));
+    const bytes = [readFileSync(page), readFileSync(picture)];
+    rmSync(join(dir, '.siteorigin', 'versions', 'versions.json'));
+    rmSync(page);
+    rmSync(picture);
+    const store = storeOf(dir);
+    await store.load();
+    expect(await store.measureSizes()).toBe(true);
+    // Brought back after the measurement, with their list still to come: saved again as text and from a file.
+    writeFileSync(page, bytes[0]);
+    writeFileSync(picture, bytes[1]);
+    const source = join(dir, 'picture.txt');
+    writeFileSync(source, 'late picture');
+    expect(await store.putFile(source)).toBe(Object.values(old.docs)[1]);
+    const added = await saveVersion(store, 'New', ['late page']);
+    await store.publish(store.versions.filter((v) => v.id !== added.id));
+    expect(await store.collect()).toBe(0);
+    expect([readFileSync(page), readFileSync(picture)]).toEqual(bytes);
+  });
+
+  it('collects what a version listed as the store was loaded held, once it is deleted', async () => {
+    const dir = project();
+    const before = storeOf(dir);
+    const kept = await saveVersion(before, 'Kept', ['kept page', 'shared page']);
+    await saveVersion(before, 'Deleted', ['deleted page', 'shared page']);
+    const store = storeOf(dir);
+    await store.load();
+    await store.publish(store.versions.filter((v) => v.id === kept.id));
+    expect(await store.collect()).toBe('deleted page'.length);
+    expect(readdirSync(objectsDir(dir)).sort()).toEqual(Object.values(kept.docs).sort());
   });
 
   it('counts nothing and collects nothing while the list cannot be read', async () => {
