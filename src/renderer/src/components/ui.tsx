@@ -1208,7 +1208,7 @@ export function Section({
  * closed (`reveal`) and the closed Section that keeps it opened. Showing the panel can take the field away (the page it
  * was for is not the one selected now): its text is kept for its place then, which `draftKey` goes on to.
  */
-function revealable(el: HTMLElement, reveal?: (() => void) | null, draftKey?: string): Refocusable {
+export function revealable(el: HTMLElement, reveal?: (() => void) | null, draftKey?: string): Refocusable {
   const self: Refocusable = {
     draftKey,
     get isConnected() {

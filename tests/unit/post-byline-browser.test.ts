@@ -63,6 +63,9 @@ const ENTRY = [
   '  credits: (id) => main.state.collections.posts.entries[id ?? "en_spring"].authors ?? null,',
   '  defaultAuthor: () => main.state.collections.posts.settings.defaultAuthorId ?? null,',
   '  authors: () => Object.fromEntries(Object.values(main.state.authors?.authors ?? {}).map((a) => [a.name, a])),',
+  // What the toolbar and an export are told is not saved yet, and the post open in the writer.
+  '  unsaved: () => { const s = useStore.getState(); return { drafting: s.drafting, refusal: s.checkRefusal ?? null, back: s.checkRefusalShown }; },',
+  "  open: (id) => flushSync(() => useStore.setState({ post: { collectionId: 'posts', entryId: id } })),",
   '};'
 ].join('\n');
 
@@ -129,6 +132,8 @@ type So = {
   credits(id?: string): unknown;
   defaultAuthor(): string | null;
   authors(): Record<string, { id: string; name: string; role?: string; retired: boolean }>;
+  unsaved(): { drafting: number; refusal: string | null; back: boolean };
+  open(id: string): void;
 };
 
 describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (#4331)', { timeout: 30_000 }, () => {
@@ -439,6 +444,58 @@ describe.skipIf(!browserInstalled)('a post’s byline and the site’s authors (
       .poll(() => dialog.locator('.field-error').innerText())
       .toBe('Role changed elsewhere while this was open. Go back and open Rita Moss again to see it.');
     expect(await so((s) => s.main.sent.length)).toBe(sent);
+  });
+
+  it('never leaves a name typed and not chosen looking saved: Tab, a click elsewhere, a co-author and another post (#5747)', async () => {
+    await mount();
+    const unsaved = () => so((s) => s.unsaved());
+    const note = page.locator('.post-byline .field-error');
+    // Typed, the name is not saved yet: the toolbar hears of it before focus leaves.
+    await byline().fill('Jade Ash');
+    expect((await unsaved()).drafting).toBe(1);
+    expect(await byline().getAttribute('aria-invalid')).toBeNull();
+    // Left with Tab: nothing is credited, and the field says so, marked, with an export's refusal leading back to it.
+    await byline().press('Tab');
+    await expect.poll(() => byline().getAttribute('aria-invalid')).toBe('true');
+    expect(await note.innerText()).toBe('“Jade Ash” is not in the byline yet. Choose how to credit it from the list, or clear the field.');
+    expect(await unsaved()).toEqual({
+      drafting: 1,
+      refusal: '“Jade Ash” is not in the byline yet. Choose how to credit it from the list, or clear the field.',
+      // An export's refusal can lead back to the field.
+      back: true
+    });
+    expect(await credits()).toBeNull();
+    // The writer counts the post as not saved.
+    await expect.poll(() => page.locator('[data-problem="field"]').count()).toBe(1);
+    // Back in the field and chosen with Enter: the credit is saved, and nothing is left unsaved.
+    await byline().focus();
+    expect(await byline().getAttribute('aria-invalid')).toBeNull();
+    await byline().press('Enter');
+    await shows(['Jade Ash']);
+    expect(await credits()).toEqual([{ credit: 'Jade Ash' }]);
+    await expect.poll(() => unsaved()).toEqual({ drafting: 0, refusal: null, back: false });
+    await expect.poll(() => page.locator('[data-problem="field"]').count()).toBe(0);
+    // A co-author's partial search left with a click elsewhere: no author is credited or added for it.
+    const authors = Object.keys(await so((s) => s.authors())).sort();
+    await byline().fill('Ana');
+    await page.getByRole('textbox', { name: 'Address', exact: true }).click();
+    expect(await byline().evaluate((el) => (el as unknown as { matches(s: string): boolean }).matches(':focus'))).toBe(false);
+    await expect.poll(() => byline().getAttribute('aria-invalid')).toBe('true');
+    expect(await note.innerText()).toContain('“Ana” is not in the byline yet.');
+    expect(await credits()).toEqual([{ credit: 'Jade Ash' }]);
+    expect(Object.keys(await so((s) => s.authors())).sort()).toEqual(authors);
+    // Cleared, it is no longer held.
+    await byline().fill('');
+    await byline().blur();
+    await expect.poll(() => unsaved()).toEqual({ drafting: 0, refusal: null, back: false });
+    expect(await byline().getAttribute('aria-invalid')).toBeNull();
+    // Another post opened with a name left in the field: what this post's byline held is let go with it.
+    await byline().fill('Kim Bay');
+    await byline().blur();
+    await expect.poll(async () => (await unsaved()).drafting).toBe(1);
+    await so((s, id) => s.open(id as string), 'en_other');
+    await expect.poll(() => unsaved()).toEqual({ drafting: 0, refusal: null, back: false });
+    expect(await credits()).toEqual([{ credit: 'Jade Ash' }]);
   });
 
   it('removes an author with every post crediting them credited to another author, in one change', async () => {
