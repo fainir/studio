@@ -367,6 +367,36 @@ describe('a held version that cannot be read just now (#6430)', () => {
     expect(readFileSync(join(dir, CONFLICTS), 'utf8')).toContain(sha(draft));
   });
 
+  it('skips a held version with something other than a file in its place, as one gone, and opens', async () => {
+    const { dir, pagePath, draft } = await twoHolds();
+    rmSync(blobAt(dir, draft));
+    mkdirSync(blobAt(dir, draft));
+    const again = await reopen(dir);
+    expect(again.conflicts.map((c) => c.path)).not.toContain(pagePath);
+  });
+
+  it('never takes a file an interrupted AI run created, and that cannot be read just now, for one already removed', async () => {
+    const { dir, s } = await runWithExternalEdit(true);
+    const pagePath = `siteorigin/pages/${Object.values(s.state.pages).find((p) => p.title === 'AI page')!.id}.json`;
+    const page = readFileSync(join(dir, pagePath), 'utf8');
+    // Crash mid-run, and the page the run created cannot be read as the project reopens.
+    const restore = denyAccess(join(dir, pagePath), 'read');
+    try {
+      await reopen(dir).then(
+        (again) => again.close(),
+        () => undefined
+      );
+    } finally {
+      restore();
+    }
+    // Whatever that opening did, the page is not let go of as removed: it is held, or the run is undone once it can be read.
+    const again = await reopen(dir);
+    const held = again.conflicts.some((c) => c.path === pagePath && c.builderMissing);
+    const undone = !existsSync(join(dir, pagePath));
+    expect(held || undone).toBe(true);
+    if (held) expect(readFileSync(join(dir, pagePath), 'utf8')).toBe(page);
+  });
+
   it('does not open while the list of files in conflict cannot be read, and leaves it as it was', async () => {
     const { dir, pagePath, record } = await twoHolds();
     const restore = denyAccess(join(dir, CONFLICTS), 'read');

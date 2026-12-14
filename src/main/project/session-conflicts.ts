@@ -413,7 +413,8 @@ export async function loadConflicts(session: ConflictsHost, read?: string | null
       c.builder === null
         ? null
         : await session.getBlob(String(c.builder)).catch((e: NodeJS.ErrnoException) => {
-            if (typeof e?.code !== 'string' || e.code === 'ENOENT') return undefined;
+            // Missing, or something other than a file where it should be: damaged, as attemptContent takes it.
+            if (typeof e?.code !== 'string' || isMissing(e) || e.code === 'EISDIR') return undefined;
             if (strict) throw e;
             throw new Error(HOLD_UNREAD(`SiteOrigin Studio’s version of ${c.path}, kept while that file is in conflict,`));
           });
@@ -1716,8 +1717,10 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
   let restored = 0;
   for (const [path, d] of Object.entries(run.paths ?? {})) {
     if (!isCanonicalPath(path)) continue;
-    const disk = strict ? await session.diskPresent(path) : await session.diskContent(path);
-    const h = disk === null ? null : sha(disk);
+    // An opening never takes a file it cannot read just now for one never written or already removed (#6430): it is
+    // held as one changed outside (undefined matches no version the run recorded).
+    const disk = strict ? await session.diskPresent(path) : await session.diskPresent(path).catch(() => undefined);
+    const h = disk === undefined ? undefined : disk === null ? null : sha(disk);
     // Never written, or already restored. The run is being undone, so a version an interrupted save of
     // the run was holding no longer applies.
     if (h === d.before) {
@@ -1750,7 +1753,10 @@ export async function recoverInterruptedRun(session: ConflictsHost, strict = fal
     // Any version the run itself wrote (an earlier batch, if it stopped between batches) is the run's to undo.
     // A hold saved by an earlier session is the user's pending choice: never decided for them here.
     const runWrote =
-      !deletedOutside && !session.loadedHolds.has(path) && (h === d.after || (Array.isArray(d.written) && d.written.includes(h)));
+      !deletedOutside &&
+      !session.loadedHolds.has(path) &&
+      h !== undefined &&
+      (h === d.after || (Array.isArray(d.written) && d.written.includes(h)));
     if (!runWrote || before === undefined) {
       conflicts.push(path);
       // The pre-run version is what the project is restored to, so it is the version held for the user.
