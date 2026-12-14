@@ -256,11 +256,13 @@ describe('numbers among a button’s words (#6075)', () => {
       'Open from 2026-12-14',
       'Since 14.12.2026',
       'Since 14/12/2026',
+      'Since 12/25/2026',
       'Opens 2026-12-14 09:00'
     ])
       expect(shown(t), t).toEqual([]);
-    // A run of digits no calendar has is a number.
+    // A run of digits no calendar has is a number, and so is a date-like run with no minutes after it.
     expect(shown('Call 12-34-5678')).toEqual([['12-34-5678', '12345678']]);
+    expect(shown('Call 2026-12-14 09')).toEqual([['2026-12-14 09', '2026121409']]);
     // A shorter number is found when it is looked for.
     expect(numbersInText('Call 116117', 6).map((n) => n.text)).toEqual(['116117']);
   });
@@ -278,6 +280,9 @@ describe('numbers among a button’s words (#6075)', () => {
     expect(contactMismatch('Call 021 555 0142 082 555 0199 or 021 555 0100', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Call 021 555 0100 or 021 555 0142 082 555 0199', tel('+27215550150'))).toMatchObject({ repair: null });
     expect(contactMismatch('Call reception on 2026-12-14 09:00', tel('+27215550150'))).toBeNull();
+    // A short number the site may have counts; an emergency number or a room doesn't.
+    expect(contactMismatch('Call 116117 or 911', tel('+27215550150'))).toMatchObject({ repair: null });
+    expect(contactMismatch('Dial 911 or room 101', tel('+27215550150'))).toBeNull();
     for (const [text, link] of [
       ['Call +27 21 555 0150', tel('+27215550150')],
       ['Call +49 30/1234567 or +49 30/12345678', tel('+49301234567')],
@@ -403,7 +408,10 @@ describe('contact details keep their link with the visible address or number', (
       ])
     );
     expect(propLinkPairs(twice)).toEqual([]);
-    expect(propLinkPairs(twice, { every: true })).toHaveLength(2);
+    expect(propLinkPairs(twice, { every: true })).toEqual([
+      { text: 'actionLabel', link: 'actionLink' },
+      { text: 'heading', link: 'actionLink' }
+    ]);
     // Words shown with two destinations belong to neither.
     const both = { ...shipped, properties: { ...shipped.properties, otherLink: shipped.properties.actionLink } } as ComponentDefinition;
     const shared = managedDesign(both, (b) =>
@@ -413,7 +421,10 @@ describe('contact details keep their link with the visible address or number', (
       ])
     );
     expect(propLinkPairs(shared)).toEqual([]);
-    expect(propLinkPairs(shared, { every: true })).toHaveLength(2);
+    expect(propLinkPairs(shared, { every: true })).toEqual([
+      { text: 'actionLabel', link: 'actionLink' },
+      { text: 'actionLabel', link: 'otherLink' }
+    ]);
     expect(propLinkPairs(fresh().components[details(s).definitionId])).toEqual([]);
     const code = (source: string) => ({ ...shipped, source }) as ComponentDefinition;
     const marked = `<SoLink link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`;
@@ -421,7 +432,8 @@ describe('contact details keep their link with the visible address or number', (
     // A block elsewhere that names the same property means its own value only inside it.
     for (const source of [
       `{#snippet caption(actionLabel)}<p>{actionLabel}</p>{/snippet}${marked}`,
-      `{#each rows as actionLink}x{/each}${marked}`
+      `{#each rows as actionLink}x{/each}${marked}`,
+      `{#each rowsFor(actionLabel) as row}${marked}{/each}`
     ])
       expect(propLinkPairs(code(source)), source).toEqual([{ text: 'actionLabel', link: 'actionLink' }]);
     // A marker naming another field, a value the markup makes itself, or an href of its own pairs nothing.
@@ -431,6 +443,7 @@ describe('contact details keep their link with the visible address or number', (
       `{@const actionLink = { type: 'tel', target: '1' }}${marked}`,
       `{#snippet button(actionLabel)}${marked}{/snippet}`,
       `{#each rows as actionLink}${marked}{/each}`,
+      `{#each rows as actionLabel}<!-- {/each} -->${marked}{/each}`,
       `<SoLink href="/x" link={actionLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
     ])
       expect(propLinkPairs(code(source)), source).toEqual([]);

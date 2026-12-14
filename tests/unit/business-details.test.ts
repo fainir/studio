@@ -155,6 +155,7 @@ describe('the site’s business details on its pages', () => {
     codes = apply(codes, ...callAction(codes, 'Call 116117 or 911', '116117'));
     codes = apply(codes, identity({ telephone: '+27 21 555 0150' }));
     expect(action(codes)).toEqual(['Call 116117 or 911', { type: 'tel', target: '+27215550150' }]);
+    expect(contactLinkDiagnostics(codes)).toMatchObject([{ code: 'CONTACT_LINK_MISMATCH', at: { prop: 'actionLabel' } }]);
     // A number with dashes no calendar can read stays a number, and follows.
     let dashed = apply(business(), identity({ telephone: '12-34-5678' }));
     dashed = apply(dashed, ...callAction(dashed, 'Call 12-34-5678', '12345678'));

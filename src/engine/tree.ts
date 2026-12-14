@@ -337,14 +337,19 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
  */
 function openBlocks(source: string, at: number): string[] {
   const open: Array<{ kind: string; head: string }> = [];
-  for (const m of source.slice(0, at).matchAll(/\{([#/])(each|snippet)\b([^}]*)\}/g)) {
+  // A block tag in a comment opens or closes nothing.
+  const before = source.slice(0, at).replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
+  for (const m of before.matchAll(/\{([#/])(each|snippet)\b([^}]*)\}/g)) {
     if (m[1] === '#') open.push({ kind: m[2], head: m[3] });
     else {
       const last = open.map((b) => b.kind).lastIndexOf(m[2]);
       if (last >= 0) open.splice(last, 1);
     }
   }
-  return open.map((b) => b.head.replace(/^[^(]*?\bas\b/, '').replace(/^\s*[\w$]+\s*\(/, ''));
+  // What each names: an each block's item and index after its last `as`, a snippet's parameters.
+  return open.map((b) =>
+    b.kind === 'each' ? (/\bas\b(?![\s\S]*\bas\b)([\s\S]*)$/.exec(b.head)?.[1] ?? '') : (/\(([\s\S]*)\)/.exec(b.head)?.[1] ?? '')
+  );
 }
 
 /**
