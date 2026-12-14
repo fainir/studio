@@ -150,18 +150,27 @@ const MAX_LIST_CHARS = 100_000;
 
 /**
  * What a database dump keeps of meta row `key` = `value` for customFieldsOf (#6126), which a dump otherwise lets go of
- * (WORDPRESS_META_KEYS): a key that could be a field's own, and ACF's reference beside one. Undefined for every other row
- * (WordPress's, a plugin's, a credential's), so nothing else of the meta table is held. A value longer than any read
- * stands in as one that reads the same, so a site's caches are never held whole: a serialized list as an empty one (a
- * flexible content field's layouts still count its rows), anything else as a value that is no field's.
+ * (WORDPRESS_META_KEYS); undefined for a row it reads nothing of. A key that could be a field's own keeps its value,
+ * trimmed as it is read. A value longer than any read stands in as one that reads the same, so a site's caches are never
+ * held whole: a serialized list as an empty one (a flexible content field's layouts still count its rows), anything else
+ * as a value that is no field's. Every other row customFieldsOf looks at keeps only what it looks at, never a value:
+ * ACF's `_key` reference beside a field (anything else there as empty, so the first row is still the one read), a row
+ * under a repeater's or group's name that is no field (`team_0_auth`), and a plugin's key counting rows.
  */
 export function dumpFieldMeta(key: string, value: string): string | undefined {
+  const v = value.trim();
   if (fieldKey(key)) {
-    if (value.length <= MAX_FIELD_CHARS) return value;
-    const list = /^\s*a:\d+:/.test(value);
-    return list && value.length <= MAX_LIST_CHARS ? value : list ? 'a:0:{}' : '{}';
+    if (v.length <= MAX_FIELD_CHARS) return v;
+    const list = /^a:\d+:/.test(v);
+    return list && v.length <= MAX_LIST_CHARS ? v : list ? 'a:0:{}' : '{}';
   }
-  return key.startsWith('_') && fieldKey(key.slice(1)) && ACF_REF.test(value.trim()) ? value : undefined;
+  if (key.startsWith('_')) return fieldKey(key.slice(1)) ? (ACF_REF.test(v) ? v : '') : undefined;
+  if (!META_KEY.test(key)) return undefined;
+  // A row of another (`<name>_<row>_<field>`): only that it is there counts.
+  if (/_\d+_./.test(key)) return '{}';
+  // A plugin's key whose value counts rows, or lists layouts; never a credential's, whatever it holds.
+  if (secretKey(key)) return undefined;
+  return /^\d{1,6}$/.test(v) ? v : /^a:\d+:/.test(v) ? 'a:0:{}' : undefined;
 }
 
 /**

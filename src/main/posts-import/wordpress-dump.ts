@@ -315,10 +315,14 @@ class Kept {
   /** A kept item the first read never saw: the dump changed between its reads. */
   changed = false;
 
-  /** `items`: the IDs of the items kept, from the dump's first read; `excluded`, those it found a dropped item under. */
+  /**
+   * `items`: the IDs of the items kept, from the dump's first read; `excluded`, those it found a dropped item under;
+   * `fields`, those of a type whose custom fields are read (#6126): a post or a custom type's.
+   */
   constructor(
     private readonly items: ReadonlySet<string>,
-    private readonly excluded: ReadonlySet<string>
+    private readonly excluded: ReadonlySet<string>,
+    private readonly fields: ReadonlySet<string>
   ) {}
 
   row({ table, values }: DumpRow): void {
@@ -346,8 +350,8 @@ class Kept {
         const value = text(values, 'meta_value');
         if (WORDPRESS_META_KEYS.has(key))
           push(this.meta, id, [idOf(values, 'meta_id'), key, key === '_elementor_page_settings' ? elementorSettingsKept(value) : value]);
-        else {
-          // A post's own custom field (#6126), or ACF's reference beside one: kept only for a post of a type it can be read of.
+        else if (this.fields.has(id)) {
+          // A post's own custom field (#6126), or what tells one apart: kept only for a post of a type its fields are read of.
           const field = dumpFieldMeta(key, value);
           if (field !== undefined) push(this.meta, id, [idOf(values, 'meta_id'), key, field]);
         }
@@ -553,11 +557,16 @@ async function readSiteItems(open: () => DumpFiles, options: DumpSiteOptions): P
   // An ID any dropped row has (an order written over a post) is never kept, so nothing filed under it is.
   const items = new Set<string>();
   const dropped = new Set<string>();
+  const fields = new Set<string>();
   const summary = await readFiles(open(), {
     tables: { posts: ['ID', 'post_type', 'post_status'] },
     ...siteAt(options),
-    onRow: ({ values }) =>
-      (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(idOf(values, 'ID'))
+    onRow: ({ values }) => {
+      const type = trimmed(values, 'post_type');
+      const id = idOf(values, 'ID');
+      (isDropped(type, trimmed(values, 'post_status')) ? dropped : items).add(id);
+      if (type === 'post' || isCustomPostType(type)) fields.add(id);
+    }
   });
   const { tables, completed } = summary;
   if (ended && !completed) throw new DumpError('one of its files ends before its end marker, so it was cut short.');
@@ -567,7 +576,7 @@ async function readSiteItems(open: () => DumpFiles, options: DumpSiteOptions): P
     throw new DumpError(`it holds no WordPress tables named with the prefix ${JSON.stringify(prefix)}.`);
   const any = items.size > 0 || dropped.size > 0;
   for (const id of dropped) items.delete(id);
-  return { kept: new Kept(items, dropped), any, summary };
+  return { kept: new Kept(items, dropped, fields), any, summary };
 }
 
 /** readDumpSite's second read: the site, of the items its first kept. */

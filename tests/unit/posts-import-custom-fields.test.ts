@@ -1073,7 +1073,24 @@ describe('custom fields of a WordPress database dump or backup (#6126)', () => {
         meta('wpseo_focuskw', 'PRIVATE-plugin') +
         meta('_cache', 'PRIVATE-underscore')
     ),
-    entry(2, 'post', 'Plain tile', 'plain-tile', acf('tile_code', 'field_code', '00002') + acf('glazed', 'field_glazed', '1')),
+    entry(
+      2,
+      'post',
+      'Plain tile',
+      'plain-tile',
+      acf('tile_code', 'field_code', '00002') +
+        acf('glazed', 'field_glazed', '1') +
+        // Read trimmed, however long its padding.
+        meta('kiln', `${' '.repeat(4200)}North`) +
+        // A count whose one row is a credential's, and a plugin's count whose row is a field's: neither offered alone.
+        meta('crew', '1') +
+        meta('crew_0_auth', 'PRIVATE-crew-auth') +
+        meta('slide_template', '1') +
+        meta('slide_template_0_caption', 'Shore') +
+        // An empty first reference: the one read, so the field is plain text, not ACF's.
+        meta('_size', '') +
+        acf('size', 'field_code', 'Large')
+    ),
     // A page's fields are never read, so a dump keeps none of them.
     entry(3, 'page', 'About', 'about', meta('page_note', 'PRIVATE-page-field')),
     acfField(901, 'field_code', 'Tile code', 'tile_code', 'text'),
@@ -1095,6 +1112,9 @@ describe('custom fields of a WordPress database dump or backup (#6126)', () => {
 
     const fields = (posts: typeof exported.posts) => posts.map((p) => [p.title, p.customFields]);
     expect(fields(dumped.posts)).toEqual(fields(exported.posts));
+    expect(Object.keys(dumped.posts[1].customFields!)).toEqual(['tile_code', 'glazed', 'kiln', 'size']);
+    expect(dumped.posts[1].customFields?.size).toEqual({ value: 'Large' });
+    expect(dumped.posts.map((p) => p.heldFields)).toEqual(exported.posts.map((p) => p.heldFields));
     expect(dumped.posts[0].customFields).toEqual({
       tile_code: { value: '00137', acf: 'text', label: 'Tile code' },
       weight: { value: '0', acf: 'number', label: 'Weight' },
@@ -1115,7 +1135,9 @@ describe('custom fields of a WordPress database dump or backup (#6126)', () => {
       ['glazed', 'boolean'],
       ['notes', 'string'],
       ['maker_url', 'link'],
-      ['colour', 'string']
+      ['colour', 'string'],
+      ['kiln', 'string'],
+      ['size', 'string']
     ]);
     expect(dumped.skipped.some((s) => s.includes('the values posts hold in them come with the posts'))).toBe(true);
 
