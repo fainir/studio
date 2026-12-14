@@ -28,7 +28,7 @@ const NAMES: Record<PersonalizeField, string> = {
 
 const SYSTEM = [
   'You write the opening words of a small business website’s home page, from what its owner says about it.',
-  'Write plainly and specifically for this business and the people it serves. Use only facts the owner gave: invent no prices, awards, years, places or claims.',
+  'Say what this business does and for whom, with the owner’s own details, so the words fit this business and no other; the section’s current words show only how long each field can be. Use only facts the owner gave: invent no prices, awards, years, places or claims.',
   'Reply with one JSON object and nothing else: no code fence, no commentary.'
 ].join('\n');
 
@@ -116,7 +116,7 @@ export async function draftPersonalization(
 
 const SITE_SYSTEM = [
   'You rewrite the sample words of a small business website, written for another business, for its owner’s own business.',
-  'Write plainly and specifically for this business and the people it serves. Use only facts the owner gave: invent no names, numbers, prices, places, dates, durations, awards, quotes or claims.',
+  'Say what this business does and for whom, with the owner’s own details, so the words fit this business and no other; the current words show only what each field is for and how long it can be. Use only facts the owner gave: invent no names, numbers, prices, places, dates, durations, awards, quotes or claims.',
   'Reply with one JSON object and nothing else: no code fence, no commentary.'
 ].join('\n');
 

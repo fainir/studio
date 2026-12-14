@@ -7,6 +7,7 @@ import {
   codedChecks,
   combineVerdict,
   judgeDigest,
+  JUDGE_RUBRIC,
   JUDGE_RUBRIC_VERSION,
   parseVerdict,
   suppliedText,
@@ -810,5 +811,14 @@ describe('judging an export', () => {
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '0', 'export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '33', 'export'])).toHaveProperty('error');
     expect(parseJudgeArgs(['--out', 'v.jsonl', '--concurrency', '32', 'export'])).toMatchObject({ concurrency: 32 });
+  });
+});
+
+describe('the rubric on copy the run wrote itself', () => {
+  it('marks copy that could be any business’s as a weak result when the run had the facts, and leaves thin facts and the author’s wording alone', () => {
+    expect(JUDGE_RUBRIC).toContain('Copy the run wrote\n   itself is weak when it could sit on an unrelated business\'s site');
+    expect(JUDGE_RUBRIC).toContain('A plain line written from thin\n   facts, or wording the author asked for, is not weak.');
+    // Copy without facts is no invented fact, but no longer passes as fine on its own.
+    expect(JUDGE_RUBRIC).not.toContain('is fine.\n2. ignored_instruction');
   });
 });

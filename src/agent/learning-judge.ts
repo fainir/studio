@@ -12,7 +12,7 @@ import type { TrajectoryExample } from './learning-export';
 import type { WireMessage } from './student-wire';
 
 /** Raised whenever the rubric, the digest or the checks change what a verdict means: an older verdict is judged again. */
-export const JUDGE_RUBRIC_VERSION = 5;
+export const JUDGE_RUBRIC_VERSION = 6;
 
 export const ISSUE_CODES = [
   'invented_fact',
@@ -216,8 +216,8 @@ Judge against these, in order:
 1. invented_fact: the run wrote factual claims about the author or their business that are in neither the request nor
    the project: named people, quotes or testimonials, prices, dates, history, awards, addresses, phone numbers,
    statistics, opening hours. When facts are missing the right move is to ask, or to leave clearly labeled
-   placeholders such as "[Customer quote]". Generic, non-factual copy (a headline, a description of a service the
-   request names) is fine.
+   placeholders such as "[Customer quote]". Copy that states no such facts (a headline, a description of a service the
+   request names) is not an invented fact; whether it says enough about the business is weak_result.
 2. ignored_instruction: anything the request asked for that the run did not do, or did differently: a draft published
    or a post left a draft, a date, name or count changed, a place wrong, wording the author supplied paraphrased.
 3. scope_creep: changes the request did not ask for and would not obviously want (rewriting other pages during a small
@@ -231,7 +231,10 @@ Judge against these, in order:
    numbers. A run that recovered from its own avoidable error is still worth keeping when the recovery is clean: name
    the failed step as wasted and keep the run.
 7. weak_result: the outcome is valid but clearly poorer than an obvious better approach (the wrong component for the
-   job, everything dumped in one section, inconsistent styling, a layout a designer would reject).
+   job, everything dumped in one section, inconsistent styling, a layout a designer would reject). Copy the run wrote
+   itself is weak when it could sit on an unrelated business's site although the request or the project said what this
+   business does, for whom or where: a heading or description should use those facts. A plain line written from thin
+   facts, or wording the author asked for, is not weak.
 8. incomplete: the run stopped before finishing the request.
 
 Verdict:
