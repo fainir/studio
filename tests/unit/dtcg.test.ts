@@ -13,6 +13,7 @@ import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@pipeline/apply';
 import { effectiveTokens } from '@engine/effective-tokens';
 import { previewStylePreset } from '@engine/style-preset';
+import { reusedNote } from '../../src/renderer/src/panels/preset-reused';
 import { generateTokensCss } from '@generator/tokens';
 import { readPresetStyles } from '@shared/style-preset';
 import {
@@ -494,6 +495,7 @@ describe('applying imported tokens', () => {
     const inset = again.reused.find((x) => x.id.startsWith('spacing.'));
     expect(action).toEqual({ id: 'color.custom-action-2', label: 'Action 2', savedLabel: 'Action' });
     expect(inset).toEqual({ id: 'spacing.custom-inset-2', label: 'Inset 2', savedLabel: 'Inset' });
+    expect(reusedNote([action!])).toBe('Already here: “Action 2” (“Action” in the file).');
   });
 
   it('finds a font style brought in again, though the project spells the font its own way', () => {

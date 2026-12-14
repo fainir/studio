@@ -9,6 +9,7 @@ import type { PresetChange, PresetPlan, PresetSetting } from '@engine/style-pres
 import { FONT_DISPLAY_CHOICES } from '@shared/fonts';
 import { ELEMENT_DEFAULT_LABELS } from '@shared/element-defaults';
 import { describe as describeMotion } from './SiteMotion';
+import { reusedNote } from './preset-reused';
 import './PersonalStyles.css';
 
 const PALETTES: Record<string, string> = {
@@ -166,7 +167,7 @@ export function PlanReview({
           </ul>
         </section>
       )}
-      {plan.reused.length > 0 && <p className="ps-note">Already here: {plan.reused.map((r) => (r.savedLabel ? `“${r.label}” (“${r.savedLabel}” in the file)` : `“${r.label}”`)).join(', ')}.</p>}
+      {plan.reused.length > 0 && <p className="ps-note">{reusedNote(plan.reused)}</p>}
       {plan.skipped.length > 0 && (
         <section aria-labelledby={`${uid}-skipped`}>
           <h3 id={`${uid}-skipped`}>Left out</h3>

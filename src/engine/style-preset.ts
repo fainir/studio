@@ -695,7 +695,7 @@ export function applyStylePreset(state: ProjectState, styles: PresetStyles): Pre
         const id = ids.get(t.id)!;
         // Named as the site has it: a second import beside its own (`Action 2`) is found again as that one (#5913).
         const label = state.tokens.custom.find((c) => c.id === id)?.label ?? t.label;
-        return label.trim() === t.label.trim() ? { id, label } : { id, label, savedLabel: t.label };
+        return label.trim().toLowerCase() === t.label.trim().toLowerCase() ? { id, label } : { id, label, savedLabel: t.label };
       }),
     skipped,
     settings,

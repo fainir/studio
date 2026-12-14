@@ -681,6 +681,18 @@ describe('applying saved styles', () => {
     expect(apply(dark, lightMisfit).state.tokens.darkOverrides?.['color.custom-badge']).toBe('#654321');
   });
 
+  it('names a style found under its own ID as the site calls it now, with the saved name beside it (#5913)', () => {
+    const styles = captureStylePreset(run(fresh(), { type: 'token.create', group: 'color', label: 'Action', value: '#cb3454' }));
+    const once = apply(fresh(), styles).state;
+    const renamed = run(once, { type: 'token.rename', tokenId: 'color.custom-action', label: 'Brand pink' });
+    const plan = previewStylePreset(renamed, styles);
+    expect(plan.changed).toBe(false);
+    expect(plan.reused).toEqual([{ id: 'color.custom-action', label: 'Brand pink', savedLabel: 'Action' }]);
+    // Only the case or the spaces differing is the same name.
+    const recased = run(once, { type: 'token.rename', tokenId: 'color.custom-action', label: 'action' });
+    expect(previewStylePreset(recased, styles).reused).toEqual([{ id: 'color.custom-action', label: 'action' }]);
+  });
+
   it('reuses, on a second apply, a moved text style that reads its own metrics', () => {
     const caption = (size: string) =>
       run(fresh(), {
