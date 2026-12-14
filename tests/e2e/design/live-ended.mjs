@@ -318,7 +318,15 @@ const recovered = () =>
   await win.waitForSelector('.editor .toolbar');
   await pause(2500);
   await shot('ended-then-open', '.editor .toolbar', { themes: ['light'] });
+  // Nothing of it over the document: the status bar counts it, and shows its cards when asked.
   console.log('notices over the next project:', JSON.stringify(await recovered()));
+  const keptText = win.locator('.status-bar .kept-text');
+  console.log('kept text in its status bar:', JSON.stringify(await keptText.innerText().catch(() => '')));
+  if (await keptText.isVisible().catch(() => false)) {
+    await keptText.click();
+    await pause(300);
+    await shot('ended-then-open-kept-text', '.toasts .toast.unsent', { themes: ['light'], keepPointer: true });
+  }
   await win.evaluate(() => window.builder.projects.close());
   await win.waitForSelector('.welcome');
   await pause(600);

@@ -258,6 +258,8 @@
   }
   .status-bar > :is(button, span).read-only,
   .status-bar > :is(button, span).read-only > svg:not(.go),
+  .status-bar > button.kept-text,
+  .status-bar > button.kept-text > svg:not(.go),
   .status-bar > button.dev-themes,
   .status-bar > button.dev-themes > svg:not(.go) {
     color: var(--amber);
@@ -292,6 +294,7 @@
   }
   .status-bar > button.design-branch:hover,
   .status-bar > button.read-only:hover,
+  .status-bar > button.kept-text:is(:hover, [aria-expanded='true']),
   .status-bar > button.dev-themes:hover {
     background: var(--amber-soft);
   }
