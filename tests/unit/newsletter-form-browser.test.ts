@@ -91,75 +91,84 @@ describe.skipIf(!browserInstalled)('a newsletter provider’s embedded form on t
     await tab.goto(`${SITE}/`);
   }
 
-  const frame = () => tab.locator('iframe');
   const show = () => tab.getByRole('button', { name: /Show content/ });
   /** The visitor's choice, as the consent script keeps it on <html> and announces it. */
   const choose = (choice: 'accept' | 'reject' | null) =>
-    tab.evaluate(
-      ([attr, event, choice]) => {
-        if (choice) document.documentElement.setAttribute(attr, choice);
-        else document.documentElement.removeAttribute(attr);
-        document.dispatchEvent(new Event(event));
-      },
-      [CONSENT_CHOICE_ATTR, CONSENT_CHOICE_EVENT, choice] as const
-    );
+    tab.evaluate(`(() => {
+      const root = document.documentElement;
+      const choice = ${JSON.stringify(choice)};
+      choice ? root.setAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}, choice) : root.removeAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)});
+      document.dispatchEvent(new Event(${JSON.stringify(CONSENT_CHOICE_EVENT)}));
+    })()`);
   const settle = () => tab.waitForTimeout(200);
+  const frames = () => tab.locator('iframe').count();
+  const shows = () => show().count();
+  /** The frame's attributes, once it is on the page. */
+  const framed = async () => {
+    await tab.waitForSelector('iframe');
+    return tab.evaluate<{ src: string; title: string; sandbox: string; focused: boolean }>(`(() => {
+      const f = document.querySelector('iframe');
+      return { src: f.getAttribute('src'), title: f.getAttribute('title'), sandbox: f.getAttribute('sandbox'), focused: document.activeElement === f };
+    })()`);
+  };
+  const consentButton = () => tab.locator('[data-so-consent="open"]');
 
   it('loads the provider’s form only once the visitor presses Show, sandboxed, and moves to it', async () => {
     await open({ destination: DESTINATION, title: 'Our newsletter' });
-    await expect(show()).toBeVisible();
-    await expect(show()).toContainText('Loads from embeds.frame.example');
+    await expect.poll(shows).toBe(1);
+    expect(await show().innerText()).toContain('Loads from embeds.frame.example');
     await settle();
-    expect(await frame().count()).toBe(0);
+    expect(await frames()).toBe(0);
     expect(asked).toEqual([]);
     await show().click();
-    await expect(frame()).toHaveAttribute('src', `${PROVIDER}/f/1`);
-    await expect(frame()).toHaveAttribute('title', 'Our newsletter');
-    await expect(frame()).toHaveAttribute(
-      'sandbox',
-      'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'
-    );
-    await expect(frame()).toBeFocused();
+    expect(await framed()).toEqual({
+      src: `${PROVIDER}/f/1`,
+      title: 'Our newsletter',
+      sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox',
+      focused: true
+    });
     await expect.poll(() => asked).toEqual([`${PROVIDER}/f/1`]);
   });
 
   it('loads it at once where the form asks for no press', async () => {
     await open({ destination: DESTINATION, clickToLoad: false });
-    await expect(frame()).toHaveAttribute('src', `${PROVIDER}/f/1`);
-    expect(await show().count()).toBe(0);
+    expect((await framed()).src).toBe(`${PROVIDER}/f/1`);
+    expect(await shows()).toBe(0);
   });
 
   it('waits for the visitor’s yes on a site that asks, and forgets the press when they withdraw it', async () => {
     await open({ destination: DESTINATION, clickToLoad: false }, true);
     // No yes yet: the reason, and the button that opens the privacy settings, but no Show and nothing loaded.
-    await expect(tab.locator('[data-so-consent="open"]')).toHaveText('Privacy settings');
-    await expect(tab.locator('.so-newsletter__note')).toContainText('embeds.frame.example');
+    await expect.poll(() => consentButton().count()).toBe(1);
+    expect(await consentButton().innerText()).toBe('Privacy settings');
+    expect(await tab.locator('.so-newsletter__note').innerText()).toContain('embeds.frame.example');
     await settle();
-    expect(await frame().count()).toBe(0);
-    expect(await show().count()).toBe(0);
+    expect([await frames(), await shows()]).toEqual([0, 0]);
     await choose('reject');
     await settle();
-    expect(await frame().count()).toBe(0);
+    expect(await frames()).toBe(0);
     // A yes loads a form that asks for no press.
     await choose('accept');
-    await expect(frame()).toHaveAttribute('src', `${PROVIDER}/f/1`);
+    expect((await framed()).src).toBe(`${PROVIDER}/f/1`);
     // Withdrawn, the form goes, and the page asks again.
     await choose(null);
-    await expect(frame()).toHaveCount(0);
-    await expect(tab.locator('[data-so-consent="open"]')).toBeVisible();
+    await expect.poll(frames).toBe(0);
+    expect(await consentButton().count()).toBe(1);
+    expect(asked).toEqual([`${PROVIDER}/f/1`]);
   });
 
   it('asks for a press again after a withdrawn yes, never loading the form unasked', async () => {
     await open({ destination: DESTINATION }, true);
     await choose('accept');
+    await expect.poll(shows).toBe(1);
     await show().click();
-    await expect(frame()).toHaveCount(1);
+    await expect.poll(() => asked).toEqual([`${PROVIDER}/f/1`]);
     await choose('reject');
-    await expect(frame()).toHaveCount(0);
+    await expect.poll(frames).toBe(0);
     await choose('accept');
-    await expect(show()).toBeVisible();
+    await expect.poll(shows).toBe(1);
     await settle();
-    expect(await frame().count()).toBe(0);
+    expect(await frames()).toBe(0);
     expect(asked).toEqual([`${PROVIDER}/f/1`]);
   });
 });
