@@ -736,6 +736,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
       window.__store.setState({ notes: { ...window.__notes, opening: 'w1' } });
     })()`);
     await expect.poll(() => row.locator('.task-source-changed').textContent()).toContain('Remove the hero photo entirely');
+    // Its checkbox is described by it, so the note's new words are heard as the task is ticked off.
+    const describedBy = await row.locator('.task-check').getAttribute('aria-describedby');
+    expect(await page.locator(`[id="${describedBy}"]`).textContent()).toContain('Remove the hero photo entirely');
     // The task keeps its own words; the rewritten note is open work of its own.
     expect(await row.locator('.task-title').inputValue()).toBe('Swap this hero photo');
     expect(await page.getAttribute('.notes-btn', 'aria-label')).toBe('Notes & tasks, 1 task to do, 1 note open');

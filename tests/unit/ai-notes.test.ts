@@ -932,6 +932,8 @@ describe('ticking off a task made from a pinned note resolves the note (#4040)',
     expect(result).toMatchObject({ status: 'completed', canUndo: true });
     expect(env.session.state.tasks!.items[0].done).toBe(true);
     expect(await resolvedNow(env)).toEqual({ 'n-photo001': true });
+    // The turn's step resolves it by the words its task was made from (#5749).
+    expect(lastStep(env)?.notes).toEqual([{ kind: 'resolve', id: 'n-photo001', resolved: true, text: 'Swap the hero photo' }]);
     expect(await env.orch.undoTurn(runId)).toEqual({ ok: true });
     await env.settle();
     expect(env.session.state.tasks!.items[0].done).toBe(false);

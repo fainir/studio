@@ -288,6 +288,8 @@ describe('the task operations', () => {
     expect(rewrittenSourceNote(task, [note('Keep the gallery')])).toBeNull();
     expect(rewrittenSourceNote(task, [note('Remove the gallery', true)])).toBeNull();
     expect(rewrittenSourceNote(task, [])).toBeNull();
+    // Only the note it was made from: another note saying something else is not it.
+    expect(rewrittenSourceNote(task, [{ ...rewritten, id: 'n-other001' }, note('Keep the gallery')])).toBeNull();
     expect(rewrittenSourceNote(task, null)).toBeNull();
     expect(rewrittenSourceNote({ id: B, title: 'Fix the menu', done: false }, [rewritten])).toBeNull();
   });

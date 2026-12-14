@@ -48,7 +48,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectTask, ProjectTaskTarget } from '@shared/types';
 import { MAX_TASKS, newTaskId, projectTasks, rewrittenSourceNote, sameTaskTarget } from '@shared/tasks';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { applyOps, getState, toast, useStore } from '../store';
+import { api, applyOps, getState, toast, useStore } from '../store';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { DraftInput, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
@@ -613,7 +613,7 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
           aria-label={task.done ? `Done: ${task.title}` : `${queued ? `Up next for AI, ${position}` : 'To do'}: ${task.title}`}
           disabled={locked}
           aria-disabled={hold && !locked ? true : undefined}
-          aria-describedby={held}
+          aria-describedby={[rewritten ? `${titleId}-${task.id}-source` : '', held ?? ''].filter(Boolean).join(' ') || undefined}
           onChange={(e) => {
             const value = e.currentTarget.checked;
             const from = e.currentTarget;
@@ -725,7 +725,7 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
             </div>
           )}
           {rewritten && (
-            <p className="task-source-changed">
+            <p id={`${titleId}-${task.id}-source`} className="task-source-changed">
               <StickyNote aria-hidden="true" />
               <span>
                 <span className="task-source-changed-lead">The note this came from now says </span>
@@ -791,12 +791,20 @@ function TaskList({ panelId, portalOwner, onNavigate, draft, onDraftChange, pend
     );
   };
 
-  const handoff = () => {
-    const s = getState().snapshot?.state;
-    if (!s) return null;
-    const known = getState().notes;
+  // The lined-up tasks with the notes they were made from as they are now (#5749): read for the request when this
+  // opening's have not been yet, so a note rewritten since is never left out of it.
+  const handoff = async () => {
     const opening = getState().snapshot?.workspaceKey;
-    return queuedTasksHandoff(s, taskLanes(projectTasks(s), true).next, known && known.opening === opening ? known.notes : null);
+    const known = getState().notes;
+    const notes =
+      known && known.opening === opening
+        ? known.notes
+        : opening
+          ? ((await api.notes.list(opening).catch(() => null))?.notes ?? null)
+          : null;
+    const s = getState().snapshot;
+    if (!s || s.workspaceKey !== opening) return null;
+    return queuedTasksHandoff(s.state, taskLanes(projectTasks(s.state), true).next, notes);
   };
   const batch = Math.min(all.next.length, AI_BATCH_MAX);
 
