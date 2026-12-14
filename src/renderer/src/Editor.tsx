@@ -1926,7 +1926,12 @@ export function Editor() {
                   : 'Change the site’s styles, sections and layout again'
               }
             >
-              <button className="btn btn-sm mode-band-studio" disabled={contentHeld} onClick={() => void setContentMode(false)}>
+              {/* Quiet, as a way out the client rarely needs: the band's message leads, never the unlock (#5930). */}
+              <button
+                className="btn btn-sm btn-ghost mode-band-studio mode-band-unlock"
+                disabled={contentHeld}
+                onClick={() => void setContentMode(false)}
+              >
                 <LockOpen aria-hidden="true" />
                 Unlock design editing
               </button>

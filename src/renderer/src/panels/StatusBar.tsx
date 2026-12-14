@@ -1,6 +1,18 @@
 import './StatusBar.css';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, CircleAlert, CircleCheck, Component, Ellipsis, Lock, Pencil, SquarePen, TriangleAlert, Wrench } from 'lucide-react';
+import {
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  Component,
+  Ellipsis,
+  Handshake,
+  Lock,
+  Pencil,
+  SquarePen,
+  TriangleAlert,
+  Wrench
+} from 'lucide-react';
 import { Tooltip } from '../components/Tooltip';
 import { setState, useStore } from '../store';
 import { refKey } from '@shared/types';
@@ -15,6 +27,7 @@ import { healthDiagnostics, statusTallies } from '../lib/sample-review';
 import { HeldStyle } from './StylePaste';
 import { useMenu, type MenuItem } from '../components/ui';
 import { plural, runtimeInfo, useHealthAnnouncement } from './health/status';
+import { showWelcomeNote, useHasWelcome } from '../components/HandoverCard';
 
 /** The class a crumb's button takes: the component being edited everywhere, a placed component, one made in this project. */
 const crumbClass = (c: Crumb & { def?: boolean }) =>
@@ -246,6 +259,8 @@ export function StatusBar() {
   const keptPageShown = useStore((s) => s.keptPageShown);
   // The project's findings with the starter's sample contact details not kept on purpose, as Project health lists them.
   const diagnostics = useStore((s) => healthDiagnostics(s.snapshot?.state, s.snapshot?.diagnostics, s.keptSamples));
+  // A handed-over project's welcome note (#2406, #5930), one click away for as long as the project has one.
+  const welcome = useHasWelcome();
   useLayoutEffect(() => {
     if (previewActionable || !previewHadFocus.current) return;
     previewHadFocus.current = false;
@@ -375,6 +390,16 @@ export function StatusBar() {
         <span className="grow" aria-hidden="true" />
       )}
       <HeldStyle />
+      {/* The note this project was handed over with (#5930): read again where the client is, without a settings path to
+          remember. A live session's guest has the host's project, whose note is the host's. */}
+      {welcome && !isRemoteOpening(snap.workspaceKey) && (
+        <Tooltip side="top" state="Read the note left with this project">
+          <button className="welcome-note" onClick={showWelcomeNote}>
+            <Handshake aria-hidden="true" />
+            Welcome note
+          </button>
+        </Tooltip>
+      )}
       {/* Each severity keeps its own glyph and words, so both can be picked out at a glance; red rests only on problems. */}
       <Tooltip side="top" label="Project health" state="Open Project health to check this project for problems">
         <button ref={problemsRef} className={`problems${errors ? ' error' : warnings ? ' warn' : ''}`} onClick={openHealth}>

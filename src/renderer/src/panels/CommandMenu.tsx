@@ -80,6 +80,7 @@ import {
   Smartphone,
   Stethoscope,
   Tablet,
+  Handshake,
   House,
   ListTree,
   PanelLeft,
@@ -95,6 +96,8 @@ import {
   Package,
   LayoutTemplate
 } from 'lucide-react';
+import { showWelcomeNote } from '../components/HandoverCard';
+import { handoverNote, handoverPublication } from '@shared/handover-note';
 import { claimDialogFocus, dialogOpener, useDialogFocus, sendCommand } from '../components/ui';
 import { canvasTakesSelection, focusSelection } from '../lib/selection-focus';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -963,14 +966,28 @@ export function CommandMenu() {
       },
       {
         id: 'handover',
-        label: 'Handover note',
-        keywords: 'client welcome handover note hand over private',
-        action: 'Open Handover note in Site settings',
+        label: 'Edit welcome note',
+        keywords: 'client welcome handover note hand over private write',
+        action: 'Open the welcome note in Site settings',
         kind: 'Site settings',
         group: 'Project',
         icon: <NotebookPen />,
         run: () => void openProjectSettings('handover')
       },
+      // The note itself, as its client reads it (#5930), where there is one to read.
+      ...(handoverNote(snap.state.handover).trim() || handoverPublication(snap.state.handover)
+        ? [
+            {
+              id: 'welcome-note',
+              label: 'Welcome note',
+              keywords: 'client welcome handover note read instructions designer',
+              action: 'Read the note left with this project',
+              group: 'Project',
+              icon: <Handshake />,
+              run: showWelcomeNote
+            }
+          ]
+        : []),
       {
         id: 'content-mode',
         label: 'Lock design (Content mode)',

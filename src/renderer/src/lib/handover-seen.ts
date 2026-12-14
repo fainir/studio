@@ -59,7 +59,7 @@ export function handoverUnseen(doc: ProjectHandoverDoc | undefined): boolean {
 export function handoverCardOnOpen(
   snap: { workspaceKey: string; state: { handover?: ProjectHandoverDoc } },
   opts: { remote: boolean; dialogOpen: boolean }
-): { kind: 'handover'; opening: string } | null {
+): { kind: 'handover'; opening: string; via: 'arrival' } | null {
   if (opts.remote || opts.dialogOpen || !handoverUnseen(snap.state.handover)) return null;
-  return { kind: 'handover', opening: snap.workspaceKey };
+  return { kind: 'handover', opening: snap.workspaceKey, via: 'arrival' };
 }
