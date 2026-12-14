@@ -32,7 +32,15 @@ import { presetForWidth, scopeForWidth } from '@shared/styles';
 import { commitOps } from '../store';
 import { MOVE_SHOW_MS, moveLists, moveShow, saveShown, type NodeMove } from '../lib/move-preview';
 import { REPLAY_ENTRANCE_EVENT, type ReplayEntranceDetail } from '../lib/entrance-replay';
-import { currentScrollMotionJump, SCROLL_MOTION_PREVIEW_EVENT, type ScrollMotionPreviewDetail } from '../lib/scroll-motion-preview';
+import {
+  currentScrollMotionJump,
+  SCROLL_MOTION_PREVIEW_EVENT,
+  useScrollMotionJump,
+  type ScrollMotionJump,
+  type ScrollMotionPreviewDetail
+} from '../lib/scroll-motion-preview';
+import { MOTION_MARK_KEY, MotionMark, firstWords } from './canvas/MotionMark';
+import { isScrollMotion } from '@shared/scroll-motion';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { CANVAS_DRAFT, setCanvasCommit } from '../lib/pending';
 import { codeTextDesc, refExists, treeFor } from '@shared/model';
@@ -332,6 +340,10 @@ function shownStylePart(s: State): string | null {
 /** The width of an empty container's frame name in page pixels, measured in the font the page writes it in (see
  *  EMPTY_LABEL); none where the editor can't measure text. */
 let labelContext: CanvasRenderingContext2D | null | undefined;
+/** A scroll motion jump the page answered with a place it scrolled to (#5936): its container is marked there. */
+const shownJump = (j: ScrollMotionJump | null): boolean =>
+  !!j && (j.status === 'reached' || j.status === 'clamped' || j.status === 'moved') && typeof j.progress === 'number';
+
 function labelWidth(text: string): number {
   if (labelContext === undefined) labelContext = document.createElement('canvas').getContext('2d');
   if (!labelContext) return 0;
@@ -2626,7 +2638,11 @@ export function Canvas() {
         // This app's own cursor chat (#4646), where `/` was pressed: placed as the others are shown it.
         ...trackedOwnChat(st, cursorChat()),
         // The comment pins shown (#4547), each on its element: after the others', whose room on the page they never take.
-        ...trackedPins(s)
+        ...trackedPins(s),
+        // The container a scroll motion jump left the page at (#5936), measured where it rests as well.
+        ...(shownJump(currentScrollMotionJump()) && s.selection
+          ? [{ key: MOTION_MARK_KEY, desc: descFor(s.selection), point: null, motion: true }]
+          : [])
       ],
       // Whether the page reports the pointer, for the others in a live session to see (#4645).
       cursor: sharesCursor(s),
@@ -2696,9 +2712,25 @@ export function Canvas() {
   // arrival cue waits for that, and the page sends no report that would only repeat the last).
   // And when the style reach chosen for a list's item changes, which a size handle's drag on it follows.
   const reachV = useSyncExternalStore(subscribeReach, reachVersion);
+  // A scroll motion jump answered, or let go of: its container is measured, or no longer.
+  const motionJump = useScrollMotionJump();
+  const jumpShown = shownJump(motionJump);
   useEffect(() => {
     if (ready) syncTrack();
-  }, [ready, selection, snapshot?.revision, stylesOpen, mode, peerMarksKey, framed, stylePartShown, pinsTracked, pinsWhere, reachV]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [
+    ready,
+    selection,
+    snapshot?.revision,
+    stylesOpen,
+    mode,
+    peerMarksKey,
+    framed,
+    stylePartShown,
+    pinsTracked,
+    pinsWhere,
+    reachV,
+    jumpShown
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
   // Compare sizes outlines the selection on each size's page as this page names it (#5506, lib/compare-pick), through a
   // placement it was picked through while a component is edited everywhere.
   useEffect(() => {
@@ -5092,6 +5124,17 @@ export function Canvas() {
   const frameW = viewport * z;
   // Edges land on device pixels, so a 1px keyline at a fractional zoom is one crisp pixel, not two faint ones.
   const snap = (v: number) => Math.round(v * dpr) / dpr;
+  // The scroll motion of the container a jump was made to, read as the project has it now.
+  const jumpMotion = (() => {
+    if (!jumpShown || !selection || !snapshot?.state || selection.owner.kind !== 'page') return undefined;
+    const page = snapshot.state.pages[selection.owner.id];
+    const n = page && Object.hasOwn(page.nodes, selection.nodeId) ? page.nodes[selection.nodeId] : undefined;
+    return n?.kind === 'element' && isScrollMotion(n.scrollMotion) ? n.scrollMotion : undefined;
+  })();
+  const jumpExcerpt =
+    jumpMotion && selection && snapshot?.state.pages[selection.owner.id]
+      ? firstWords(snapshot.state.pages[selection.owner.id].nodes, selection.nodeId)
+      : undefined;
   const toBox = (r: Rect) => {
     const left = snap(r.x * z);
     const top = snap(r.y * z);
@@ -5838,6 +5881,18 @@ export function Canvas() {
               )}
               {!staleFrame && marksOnFrame() && <LivePeerCursors boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
               {!staleFrame && marksOnFrame() && <OwnCursorChat boxes={markBoxes} toBox={toBox} width={frameW} height={frameH * z} />}
+              {!staleFrame && mode === 'preview' && jumpShown && motionJump && jumpMotion && (
+                <MotionMark
+                  jump={motionJump}
+                  motion={jumpMotion}
+                  name={selection && snapshot?.state ? chromeLabel(snapshot.state, selection) : 'Container'}
+                  excerpt={jumpExcerpt}
+                  boxes={markBoxes}
+                  toBox={toBox}
+                  width={frameW}
+                  height={frameH * z}
+                />
+              )}
               {/* Under the rest of the editor's marks, so a hover's name, an Add button or a spacing handle it meets keeps
                   its press. */}
               {placeGrip && !handlesCrowd && <OutlineGrip place={placeGrip} onGrip={onGrip} />}

@@ -290,11 +290,254 @@
     flex: none;
     margin-inline-start: 0.28em;
   }
-  /* A rise's Start, Midpoint and End in Preview (#5056): one row, each as wide as the others. */
+  /* A container's motion (#5936): its kind, then only what that kind takes, in the section's own rhythm. */
+  .insp-motion,
+  .insp-motion-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .insp-motion-reduced {
+    color: var(--text);
+  }
+  /* The effect, with a small picture of how it moves beside it. */
+  .insp-motion-effect {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .insp-motion-effect > .select {
+    flex: 1;
+    min-width: 0;
+  }
+  .insp-motion-figure {
+    flex: none;
+    width: 56px;
+    height: 35px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--panel-2);
+    color: var(--text-2);
+  }
+  .insp-motion-figure .fill {
+    fill: currentColor;
+  }
+  .insp-motion-figure .fill.solid {
+    fill: var(--accent);
+  }
+  /* Where it comes to rest: dashed, as Preview marks it. */
+  .insp-motion-figure .rest {
+    fill: none;
+    stroke: var(--text-2);
+    stroke-width: 1.25;
+    stroke-dasharray: 2.5 2;
+  }
+  .insp-motion-figure .arrow,
+  .insp-motion-figure .arrow path {
+    fill: none;
+    stroke: var(--text);
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* A distance: a slider over its whole range, and the number typed beside it. */
+  .insp-motion-slide {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  /* Drawn as the entry range is: a 4px rail with the 3:1 control edge, its filled part in the accent, and a ringed thumb. */
+  .insp-motion-range {
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    margin: 0;
+    background: transparent;
+    appearance: none;
+    cursor: pointer;
+    --fill: calc((var(--at) - var(--min)) / (var(--max) - var(--min)) * 100%);
+  }
+  .insp-motion-range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) var(--fill), var(--border-control) var(--fill));
+  }
+  .insp-motion-range::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    appearance: none;
+  }
+  .insp-motion-range:focus-visible {
+    outline: none;
+  }
+  .insp-motion-range:focus-visible::-webkit-slider-thumb {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .insp-motion-range[aria-disabled='true'] {
+    cursor: default;
+  }
+  .insp-motion-range[aria-disabled='true']::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, var(--disabled-ink) var(--fill), var(--border-control) var(--fill));
+  }
+  .insp-motion-range[aria-disabled='true']::-webkit-slider-thumb {
+    border-color: var(--disabled-ink);
+  }
+  /* A scroll motion kept where it can't play: its name, as a value, beside Remove. */
+  .insp-motion-left {
+    margin: 0;
+    padding: 6px 9px;
+    border: 1px dashed var(--border-control);
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .insp-motion-slide > .input {
+    flex: 0 0 64px;
+  }
+  .insp-motion-span {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-2);
+  }
+  /* The part of its entry a scroll motion moves over: one span on a 0–100% track, its two numbers side by side under it. */
+  .insp-range {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding-inline: 7px;
+  }
+  .insp-range-track {
+    position: relative;
+    height: 28px;
+    touch-action: none;
+    cursor: pointer;
+  }
+  .insp-range.still .insp-range-track {
+    cursor: default;
+  }
+  .insp-range-rail,
+  .insp-range-span {
+    position: absolute;
+    top: 15px;
+    height: 4px;
+    border-radius: 2px;
+  }
+  .insp-range-rail {
+    inset-inline: 0;
+    background: var(--border-control);
+  }
+  .insp-range-span {
+    background: var(--accent);
+  }
+  .insp-range.still .insp-range-span {
+    background: var(--disabled-ink);
+  }
+  .insp-range-thumb {
+    position: absolute;
+    top: 10px;
+    width: 14px;
+    height: 14px;
+    margin-inline-start: -7px;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    background: var(--raised);
+    box-shadow: var(--shadow-sm);
+    cursor: grab;
+  }
+  /* Thumbs a few percent apart: drawn above and below the rail, so each can still be grabbed. */
+  .insp-range.close .insp-range-thumb.start {
+    top: 3px;
+  }
+  .insp-range.close .insp-range-thumb.end {
+    top: 17px;
+  }
+  .insp-range.close .insp-range-track {
+    height: 34px;
+  }
+  /* The end is a square, so the two never read as one another where they meet. */
+  .insp-range-thumb.end {
+    border-radius: 3px;
+  }
+  .insp-range-thumb:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* Where the two meet, the one being moved, or the one with the keyboard, is on top. */
+  .insp-range-thumb:focus-visible,
+  .insp-range-thumb.moving {
+    z-index: 1;
+  }
+  .insp-range.still .insp-range-thumb {
+    border-color: var(--disabled-ink);
+    cursor: default;
+  }
+  /* Where Start, Midpoint or End left the page: a pointer above the rail, clear of the thumbs. */
+  .insp-range-playhead {
+    position: absolute;
+    top: 0;
+    width: 0;
+    height: 0;
+    margin-inline-start: -5px;
+    border-inline: 5px solid transparent;
+    border-top: 7px solid var(--text-2);
+    pointer-events: none;
+  }
+  /* The point the page reached, in the accent its Preview at button takes. */
+  .insp-range-playhead.reached {
+    border-top-color: var(--accent);
+  }
+  .insp-range-scale {
+    display: flex;
+    justify-content: space-between;
+    margin-inline: -7px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+  }
+  .insp-motion-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 4px;
+  }
+  /* A rise's Start, Midpoint and End in Preview (#5056): one row, each as wide as the others, with the point of its entry
+     each is at; the one the page was left at is marked. */
   .insp-rise-jumps {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
+  }
+  .insp-jump {
+    height: 36px;
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.2;
+  }
+  .insp-jump-at {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-3);
+  }
+  /* Off, the point's percentage steps back with its name rather than standing out over it. */
+  .insp-jump[aria-disabled='true'] .insp-jump-at {
+    color: inherit;
+  }
+  .insp-jump.current:not([aria-disabled='true']) {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    color: var(--accent-text);
+  }
+  .insp-jump.current:not([aria-disabled='true']) .insp-jump-at {
+    color: var(--accent-text);
   }
   .insp-mini-row {
     display: inline-flex;
@@ -1422,17 +1665,11 @@
     padding-block: 4px 0;
     padding-inline: 14px 0;
   }
-  /* An entrance's advanced options: the house fold under the Entrance field, saying what is set beside its name. */
-  .insp-entrance-more > .disclosure-trigger {
+  /* An entrance's direction and delay, under it in the section's own rhythm. */
+  .insp-entrance-more {
     display: flex;
-    width: calc(100% + 4px);
-  }
-  .insp-entrance-more > .disclosure-trigger > span:first-of-type {
-    flex: none;
-    white-space: nowrap;
-  }
-  .insp-entrance-more > :not(summary) + :not(summary) {
-    margin-top: 8px;
+    flex-direction: column;
+    gap: 12px;
   }
   /* The summary already names the group on screen; the legend stays for the fieldset's name. */
   .insp-link-more .link-rels legend {

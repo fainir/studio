@@ -2402,16 +2402,16 @@ export const INTERACTIONS: Interaction[] = [
     area: 'inspector',
     intent: 'Make a section rise into place as the page scrolls',
     start: 'Business site, a container on a page selected',
-    routes: ['inspector:Advanced › Scroll motion', 'inspector:Advanced › Entrance'],
+    routes: ['inspector:Advanced › Motion'],
     outcome:
-      'Rise saves the default rise on the container in one edit, and Distance, Start and End each change it in one edit that Undo takes back; Preview plays the saved rise as the page scrolls, both ways; Start, Midpoint and End scroll Preview to those points of it with the container still selected, and say what shows there; None removes it; a container with an entrance of its own is offered no rise until the entrance is cleared',
+      'On scroll saves the default rise on the container in one edit, and Distance, Start and End each change it in one edit that Undo takes back; Preview plays the saved rise as the page scrolls, both ways; Start, Midpoint and End scroll Preview to those points of it with the container still selected, and say what shows there; None removes it; Enter once and On scroll each replace the other in one edit',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'a container at the foot of Home, picked in Layers' },
       {
         test: 'tests/e2e/scroll-motion.mjs',
         kind: 'e2e',
-        step: 'Rise sets the default rise in one edit, which Undo and Redo take back and put back'
+        step: 'On scroll sets the default rise in one edit, which Undo and Redo take back and put back'
       },
       { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'Distance is one edit, taken back and put back the same way' },
       { test: 'tests/e2e/scroll-motion.mjs', kind: 'e2e', step: 'Preview plays the saved rise as the page scrolls' },
@@ -2424,7 +2424,7 @@ export const INTERACTIONS: Interaction[] = [
       {
         test: 'tests/e2e/scroll-motion.mjs',
         kind: 'e2e',
-        step: 'a container with an entrance of its own is offered no rise until the entrance is cleared'
+        step: 'Enter once and On scroll each replace the other in one edit, which Undo takes back'
       },
       { test: 'tests/unit/inspector-scroll-motion-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/scroll-motion.test.ts', kind: 'unit' },

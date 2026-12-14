@@ -14,6 +14,7 @@ import { nearbyBoxes, ownBoxes } from './nearby.js';
 import { retryScroll, settleShown } from './scroll-to.js';
 import { placeReveal, reconcileReveal, revealRoots } from './reveal.js';
 import { reconcileHidden } from './hidden-reveal.js';
+import { motionRestBox } from './scroll-motion-preview.js';
 
 let raf = 0;
 export function scheduleRects() {
@@ -57,7 +58,9 @@ export function marksOf(list) {
       const desc = m.desc && typeof m.desc.ctx === 'string' && typeof m.desc.node === 'string' ? m.desc : null;
       const point = m.point && share(m.point.x) && share(m.point.y) ? { x: m.point.x, y: m.point.y } : null;
       const nth = desc && Number.isInteger(m.nth) && m.nth >= 0 && m.nth < 10000 ? m.nth : null;
-      return desc || point ? [{ key: m.key, desc, point, ...(nth !== null ? { nth } : {}) }] : [];
+      // A container a scroll motion jump was made to (#5936): measured where it rests as well.
+      const motion = desc && m.motion === true;
+      return desc || point ? [{ key: m.key, desc, point, ...(nth !== null ? { nth } : {}), ...(motion ? { motion } : {}) }] : [];
     })
     .slice(0, 80);
 }
@@ -68,6 +71,7 @@ export const sameMarks = (a, b) =>
       m.key === b[i].key &&
       sameDesc(m.desc, b[i].desc) &&
       m.nth === b[i].nth &&
+      m.motion === b[i].motion &&
       m.point?.x === b[i].point?.x &&
       m.point?.y === b[i].point?.y
   );
@@ -197,7 +201,16 @@ export function sendRects() {
     const shows = (r) => r && (r.width || r.height);
     const own = m.nth !== undefined ? (els[m.nth] ? rectOf(els[m.nth]) : null) : els.map(rectOf).find(shows);
     const box = (shows(own) ? own : null) ?? (m.point ? pointBox(m.point) : null);
-    return box ? [{ key: m.key, box }] : [];
+    if (!box) return [];
+    // Where a container moving with the scroll rests, under its own key beside it.
+    const el = m.motion && shows(own) ? (m.nth !== undefined ? els[m.nth] : els.find((e) => shows(rectOf(e)))) : null;
+    const rest = el ? motionRestBox(el, box) : null;
+    return rest
+      ? [
+          { key: m.key, box },
+          { key: `${m.key}:rest`, box: rest }
+        ]
+      : [{ key: m.key, box }];
   });
   // Every element of the part the Inspector's Style edits, each copy a repeated part shows included (#4179), in every
   // row a collection loop shows the placement in, since its style reaches them all. A copy hidden at this width has no box.

@@ -55,6 +55,7 @@ const VIEW_MESSAGES = new Set([
   'rects',
   'inspectResult',
   'scrollMotionPreviewResult',
+  'scrollMotionPreviewLeft',
   'openShopifySettings'
 ]);
 /** Reports that move the view on within the document the frame shows: only that document's count. */

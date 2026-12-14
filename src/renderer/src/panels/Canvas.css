@@ -3243,3 +3243,138 @@
     }
   }
 }
+
+/* A scroll motion jump's mark in Preview (#5936, canvas/MotionMark.tsx), drawn as the Inspector's figure draws the
+   motion: the container now solid (the selection's outline), its resting place dashed, the strip it has still to travel
+   tinted with an arrow, and a label in the canvas's own chrome (.ov-space-hud). Every line between keylines, so it holds
+   on any page. */
+@layer components {
+  .motion-mark {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .motion-mark-now,
+  .motion-mark-rest,
+  .motion-mark-strip,
+  .motion-mark-edge {
+    position: absolute;
+    pointer-events: none;
+  }
+  .motion-mark-now {
+    border-radius: 2px;
+    box-shadow:
+      inset 0 0 0 1px #101828,
+      inset 0 0 0 3px var(--select),
+      inset 0 0 0 4px #fff;
+  }
+  /* Drawn on and just outside its resting box, so the strip between it and the container keeps its width. */
+  .motion-mark-rest {
+    border-radius: 2px;
+    outline: 2px dashed var(--select);
+    outline-offset: 0;
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 0 3px #101828;
+  }
+  .motion-mark-strip {
+    background: color-mix(in srgb, var(--select) 16%, transparent);
+  }
+  /* A container past the bottom (or top) of the canvas: where it is about to come in, along that edge. */
+  .motion-mark-edge {
+    height: 0;
+    border-top: 3px dashed var(--select);
+    filter: drop-shadow(0 0 0.5px #101828) drop-shadow(0 0 1px #fff);
+  }
+  .motion-mark-edge.below {
+    bottom: 2px;
+  }
+  .motion-mark-edge.above {
+    top: 2px;
+  }
+  .motion-mark-way {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+  }
+  .motion-mark-way line,
+  .motion-mark-way polyline {
+    fill: none;
+    stroke: var(--select);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 0.5px #101828) drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
+  }
+  .motion-mark-label {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-width: min(420px, calc(100% - 16px));
+    box-sizing: border-box;
+    padding: 4px 9px 5px;
+    border-radius: var(--r-sm);
+    background: #101828;
+    color: #fff;
+    font-size: 12px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    box-shadow:
+      0 0 0 1px #fff,
+      0 4px 12px -4px rgb(16 24 40 / 0.45);
+  }
+  .motion-mark-label > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .motion-mark-label .name {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+  }
+  .motion-mark-label .excerpt {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 400;
+    color: rgb(255 255 255 / 0.78);
+  }
+  .motion-mark-label .where {
+    flex: none;
+    font-weight: 600;
+  }
+  .motion-mark-label .detail {
+    color: rgb(255 255 255 / 0.78);
+  }
+  .motion-mark-label svg {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  @media (forced-colors: active) {
+    .motion-mark-now,
+    .motion-mark-rest {
+      outline-color: Highlight;
+      box-shadow: inset 0 0 0 3px Highlight;
+    }
+    .motion-mark-edge {
+      border-top-color: Highlight;
+    }
+    .motion-mark-way line,
+    .motion-mark-way polyline {
+      stroke: Highlight;
+    }
+    .motion-mark-label {
+      border: 1px solid CanvasText;
+      color: CanvasText;
+      background: Canvas;
+    }
+  }
+}

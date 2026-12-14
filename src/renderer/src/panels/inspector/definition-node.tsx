@@ -48,7 +48,7 @@ import {
   StateEnterSection
 } from '../InteractionControls';
 import { appearSummary, StaggerSwitch, ImageEntranceField, EntranceField } from '../EntranceControls';
-import { scrollMotionSummary, ScrollMotionField } from '../ScrollMotionControls';
+import { scrollMotionSummary, MotionField } from '../ScrollMotionControls';
 import { FormToolFields } from '../FormToolFields';
 import { webMcpOn, isWebMcpForm } from '@shared/webmcp';
 import { repeatAsListTarget } from '../../lib/repeat-as-list';
@@ -478,7 +478,7 @@ export function DefinitionNodeInspector({
             node.appearFrom !== undefined ||
             node.appearDelay !== undefined))) && (
         <Section
-          title="Entrance"
+          title={node.kind === 'element' ? 'Motion' : 'Entrance'}
           id="def-entrance"
           defaultOpen={false}
           level={LEVEL}
@@ -494,11 +494,13 @@ export function DefinitionNodeInspector({
             <StaggerSwitch owner={owner} node={node} />
           ) : node.kind === 'image' ? (
             <ImageEntranceField state={state} owner={owner} node={node} />
+          ) : node.kind === 'element' ? (
+            // A container of the design enters once or moves with the scroll in every placement, each as it scrolls into
+            // view itself (#5379).
+            <MotionField state={state} owner={owner} node={node} />
           ) : (
             <EntranceField state={state} owner={owner} node={node} />
           )}
-          {/* A container of the design moves with the scroll in every placement, each as it scrolls into view (#5379). */}
-          {node.kind === 'element' && <ScrollMotionField state={state} owner={owner} node={node} />}
         </Section>
       )}
       {/* The placed Section's own columns, for every look: hidden while a look is styled, which they would not follow. */}
