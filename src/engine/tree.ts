@@ -209,7 +209,8 @@ export function propLinkPairs(
       const to = n.kind === 'link' || n.kind === 'text' ? own(n.link) : undefined;
       if (words && to) shown.push({ text: words, link: to });
       // The same words on a link to somewhere of its own share them with another destination.
-      else if (words && (n.kind === 'link' || n.link)) shown.push({ text: words, link: `${OTHER}${n.id}`, blocked: true });
+      else if (words && (n.kind === 'link' || (n.kind === 'text' && n.link)))
+        shown.push({ text: words, link: `${OTHER}${n.id}`, blocked: true });
     }
   } else if (def.kind === 'code' && object === undefined) shown.push(...codeItemLinks(def.source ?? '', PROPS));
   const holder = object === undefined ? undefined : Object.hasOwn(def.properties, object) ? def.properties[object] : undefined;
@@ -342,6 +343,8 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
       // One inside a block still shares its words or destination with the links outside it, so it is kept to count.
       if (inBlock(source, at)) out.push({ list: PROPS, text: word[1], link: dest[1], blocked: true });
       else if (!made(word[1]) && !made(dest[1])) out.push({ list: PROPS, text: word[1], link: dest[1] });
+      // The design's own words beside a destination the markup makes (`link={fixedLink}`) are shown somewhere else too.
+      else if (!made(word[1])) out.push({ list: PROPS, text: word[1], link: `${OTHER}${at}`, blocked: true });
       continue;
     }
     if (!shown || !hook || !link) continue;

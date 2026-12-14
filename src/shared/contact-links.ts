@@ -167,7 +167,11 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   const plus = /^\s*\+/.test(value) ? `\\+${GAP}` : '';
   // A digit joined on by one separator ("+49 30/1234567-89") makes a longer number, which isn't this one.
   const joined = '[\\s\\u00a0]*[.\\-/\\u2010-\\u2014]?[\\s\\u00a0]*';
-  const re = new RegExp(`(?<![\\p{N}_+]|\\p{N}${joined})${plus}${[...digits].join(GAP)}(?!${joined}\\p{N}|_)`, 'gu');
+  // Before it, digits with brackets or separators between (a country code, "+44 (0)20 …") make it part of a longer one.
+  const re = new RegExp(
+    `(?<![\\p{N}_+]|\\p{N}[\\s\\u00a0.\\-/\\u2010-\\u2014()]*)${plus}${[...digits].join(GAP)}(?!${joined}\\p{N}|_)`,
+    'gu'
+  );
   const found = [...text.matchAll(re)];
   if (found.length !== 1) return null;
   let start = found[0].index;

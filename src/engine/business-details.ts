@@ -486,7 +486,7 @@ function visitNode(
       // An object handed in from the design around it is that design's to change.
       if (!isRecord(value) || isBinding(value)) continue;
       const base = isRecord(schema.default) ? schema.default : {};
-      const fieldLinkOf = linksOf(propLinkPairs(def, { object: prop, every: true }));
+      const fieldLinkOf = linksOf(propLinkPairs(def, { object: prop }));
       const shownField = (field: string) =>
         Object.hasOwn(value, field) ? value[field] : Object.hasOwn(base, field) ? base[field] : schema.fields[field]?.default;
       let copy: Record<string, unknown> | null = null;

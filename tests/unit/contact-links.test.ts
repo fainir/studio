@@ -306,9 +306,16 @@ describe('numbers among a button’s words (#6075)', () => {
       'Call +49 30/12345678',
       'Call +49 30/1234567-89',
       'Call +49 30/1234567 - 89',
+      'Call +44 (0)20 7946 0018',
       'Call reception'
     ])
-      expect(at(t, t.includes('116117') ? '116117' : t.includes('021') ? '021 555 0142' : '+49 30/1234567'), t).toBeNull();
+      expect(
+        at(
+          t,
+          t.includes('116117') ? '116117' : t.includes('021') ? '021 555 0142' : t.includes('+44') ? '020 7946 0018' : '+49 30/1234567'
+        ),
+        t
+      ).toBeNull();
   });
 
   it('flags a call button whose words show a number it does not dial, offering no guess at a repair', () => {
@@ -514,6 +521,13 @@ describe('contact details keep their link with the visible address or number', (
     expect(scripted(`let { actionLabel, actionLink: officeLink } = $props(); const { actionLink } = hotline;`)).toEqual([]);
     expect(scripted(`let { actionLabel } = $props(); const actionLink = $derived(hotline);`)).toEqual([]);
     expect(scripted(`const x = 1;`)).toEqual([]);
+    // The design's words beside a destination the script makes are shown somewhere else too.
+    expect(
+      propLinkPairs({
+        ...shipped,
+        source: `<script>let { actionLabel, actionLink } = $props(); const fixedLink = { type: 'tel', target: '1' };</script>${marked}<SoLink link={fixedLink} data-so-text={so_text?.('actionLabel')}>{actionLabel}</SoLink>`
+      } as ComponentDefinition)
+    ).toEqual([]);
     // A default with an escaped quote is read to its end.
     expect(scripted(`let { actionLabel = 'Call O\\'Brien', actionLink, so_text } = $props();`)).toEqual([
       { text: 'actionLabel', link: 'actionLink' }
