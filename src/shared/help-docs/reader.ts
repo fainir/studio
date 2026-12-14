@@ -5,7 +5,7 @@
  */
 import type { EditorLocale } from '../i18n/locales';
 import { parseHelpRef } from './ref';
-import type { HelpArticleContent, HelpContent, HelpLocaleContent, HelpReadResult, HelpSectionText } from './types';
+import type { HelpArticleContent, HelpContent, HelpLocaleContent, HelpReadResult, HelpSectionSummary, HelpSectionText } from './types';
 
 /** The language every article is written in first, and the one a missing translation falls back to. */
 const BASE: EditorLocale = 'en';
@@ -64,4 +64,29 @@ export function readHelpSection(content: HelpContent, ref: string, locale: Edito
       destinations: base.destinations
     }
   };
+}
+
+/**
+ * Every section Help lists, in reading order (articles by ID, sections as written), each titled as `readHelpSection`
+ * titles it in `locale`: its own heading where the section is translated, and the article's title wherever the article
+ * is. Like a read, it needs the content alone.
+ */
+export function listHelpSections(content: HelpContent, locale: EditorLocale): HelpSectionSummary[] {
+  const english = content.locales.find((l) => l.locale === BASE);
+  if (!english) return [];
+  const local = locale === BASE ? undefined : lookup(content, locale);
+  return english.articles.flatMap((article) => {
+    const articleTitle = (local?.articles.get(article.id) ?? article).title;
+    return article.sections.map((base) => {
+      const own = local?.sections.get(base.ref);
+      return {
+        ref: base.ref,
+        article: article.id,
+        anchor: base.anchor,
+        articleTitle,
+        heading: (own ?? base).heading,
+        locale: own ? locale : BASE
+      };
+    });
+  });
 }

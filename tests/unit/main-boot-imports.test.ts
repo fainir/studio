@@ -27,6 +27,27 @@ describe('what the main process evaluates before its window', () => {
     expect(hashes.packages.has('zod')).toBe(false);
   });
 
+  it('leaves Help search’s index, tokenizer and model to its own thread (#5803)', () => {
+    const heavy = [
+      'src/main/help/engine.ts',
+      'src/main/thread-tasks/help-search.ts',
+      'src/shared/help-docs/search.ts',
+      'src/shared/help-docs/tokenize.ts',
+      'src/shared/help-docs/bundle.ts',
+      'src/shared/help-docs/corpus.ts',
+      'src/shared/help-docs/article.ts',
+      'src/shared/help-search/shimmer/scorer.ts',
+      'src/shared/help-search/shimmer/tokenizer.ts'
+    ];
+    const service = atLaunch('src/main/help/service.ts');
+    // The walk reaches the reader and the pool: an empty list would prove nothing.
+    expect(service.files).toContain('src/shared/help-docs/reader.ts');
+    expect(service.files).toContain('src/main/thread-pool.ts');
+    expect(service.files.filter((f) => heavy.includes(f))).toEqual([]);
+    expect([...service.packages.keys()].filter((p) => ['js-yaml', 'mdast-util-from-markdown'].includes(p))).toEqual([]);
+    expect(atLaunch('src/main/index.ts').files.filter((f) => heavy.includes(f))).toEqual([]);
+  });
+
   it('leaves the compilers, transfer clients, Git and hosting link readers until first use', () => {
     const { files, packages } = atLaunch('src/main/index.ts');
     expect(files).not.toContain('src/main/packs/manifest-schema.ts');
