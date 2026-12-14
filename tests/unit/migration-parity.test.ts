@@ -126,7 +126,9 @@ describe('migrationParity', () => {
     expect(fares(s, '/blog/pricing/')).toMatchObject({ outcome: 'matched', to: '/blog/pricing/' });
     expect(fares(s, '/blog/old/')).toMatchObject({ outcome: 'redirected', to: '/blog/pricing/', status: 301 });
     const chained = run(s, { type: 'redirect.add', from: '/older/', to: '/old/' });
-    expect(fares(chained, '/blog/older/')).toMatchObject({ to: '/blog/pricing/', via: { first: '/blog/old/', hops: 1 } });
+    expect(fares(chained, '/blog/older/')).toMatchObject({ to: '/blog/pricing/', via: { first: '/blog/old/', hops: 1 }, status: 301 });
+    const longer = run(chained, { type: 'redirect.add', from: '/oldest/', to: '/older/' });
+    expect(fares(longer, '/blog/oldest/')).toMatchObject({ via: { first: '/blog/older/', hops: 2 } });
     expect(fares(s, '/blog/')).toMatchObject({ outcome: 'matched', to: '/blog/' });
     expect(fares(s, '/blog')).toMatchObject({ outcome: 'matched', to: '/blog/' });
     expect(fares(s, '/pricing/')).toEqual({ outcome: 'unmapped', reason: 'outside' });
@@ -169,6 +171,13 @@ describe('migrationParity', () => {
   it('reads a site in Coming soon as it will be once public', () => {
     const s = imported(run(site(), { type: 'site.update', visibility: 'coming-soon' }), '/pricing/');
     expect(rowOf(s, '/pricing/')).toMatchObject({ outcome: 'matched' });
+    const kept = run(
+      site(),
+      { type: 'site.update', visibility: 'coming-soon', baseUrl: 'https://riverside.example.com' },
+      { type: 'redirect.add', from: '/old/', pageId: 'pg_pricing01' }
+    );
+    expect(fares(kept, '/old/')).toMatchObject({ outcome: 'redirected' });
+    expect(fares(kept, '/sitemap.xml')).toMatchObject({ outcome: 'matched' });
   });
 
   it('says why a redirect arrives nowhere, and takes another site’s address as a place', () => {
@@ -195,8 +204,11 @@ describe('migrationParity', () => {
     const s = run(site(), { type: 'page.create', pageId: 'pg_japan0001', title: 'News', route: '/お知らせ/' });
     const matched = fares(s, `${encodeURI('/お知らせ').toLowerCase()}/`);
     expect(matched).toEqual({ outcome: 'matched', to: '/お知らせ/', title: 'News' });
+    expect(fares(s, `${encodeURI('/何もない')}/`)).toEqual({ outcome: 'unmapped', reason: 'none' });
     expect(fares(s, '/pricing')).toEqual({ outcome: 'matched', to: '/pricing/', title: 'Pricing' });
     expect(fares(s, '/Pricing/')).toEqual({ outcome: 'unmapped', reason: 'case', to: '/pricing/' });
+    // Publishing the draft would not answer it either.
+    expect(fares(s, '/Soon/')).toEqual({ outcome: 'unmapped', reason: 'case', to: '/soon/' });
     const kept = run(site(), { type: 'redirect.add', from: '/old-prices/', pageId: 'pg_pricing01' });
     expect(fares(kept, '/Old-Prices/')).toEqual({ outcome: 'unmapped', reason: 'case', to: '/old-prices/' });
   });

@@ -210,9 +210,8 @@ function UrlRow({ row: r }: { row: ParityRow }) {
       <span className="health-hint">{detail(r)}</span>
       {r.via && (
         <span className="health-hint">
-          Your redirect leads there through {r.via.hops === 1 ? 'another old address' : `${r.via.hops} other old addresses`}, starting with{' '}
-          <Address>{r.via.first}</Address>. Change it to lead straight to {r.to !== undefined && <Address>{r.to}</Address>} so it keeps
-          working if one of them changes.
+          Your redirect gets there through {r.via.hops === 1 ? 'another old address' : `${r.via.hops} other old addresses`}, starting with{' '}
+          <Address>{r.via.first}</Address>. In Redirects, send it straight to where it ends, so it keeps working if one of them changes.
         </span>
       )}
     </HealthRow>

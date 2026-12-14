@@ -164,7 +164,7 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     expect(row).toContain('Temporary (302)');
     expect(row).toContain('Chain');
     expect(row).toContain('Goes to Pricing at /pricing/.');
-    expect(row).toContain('through another old address, starting with /b/. Change it to lead straight to /pricing/');
+    expect(row).toContain('through another old address, starting with /b/. In Redirects, send it straight to where it ends');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/scorecard-redirected.png` });
 
     const fixed = run(state, { type: 'redirect.add', from: '/lost-0/', pageId: 'pg_pricing01' });
