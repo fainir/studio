@@ -429,8 +429,10 @@ describe('the automatic backups of a project found moved (#6364)', () => {
 
   it('go on from the folder it was moved to, found from its missing entry, as the next start of the app reads them', async () => {
     const { old, found, folder, c, id } = await movedWithBackups('move');
+    // Find folder… on its missing entry, then the trust prompt confirmed.
     pick(found);
-    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({ ok: true });
+    expect((await c.open(undefined, { folder: true, replaces: old })).needsTrust).toMatchObject({ dir: found });
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
     expect(c.session?.dir).toBe(found);
     expect(await backedUpTo(c)).toBe(folder);
     // Kept by the folder it is in now, and by that alone: a folder at the old place again has none of its own.
@@ -440,8 +442,10 @@ describe('the automatic backups of a project found moved (#6364)', () => {
 
   it('are not taken by another copy of the project found for the missing entry', async () => {
     const { old, found, folder, c, id } = await movedWithBackups('copy');
+    // Find folder… on its missing entry, then the trust prompt confirmed.
     pick(found);
-    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({ ok: true });
+    expect((await c.open(undefined, { folder: true, replaces: old })).needsTrust).toMatchObject({ dir: found });
+    expect(await c.trustAndOpen(found, { replaces: old })).toEqual({ ok: true });
     expect(c.session?.dir).toBe(found);
     // The entry gives way to it, as a found folder does, but the backups stay the original's.
     expect((await listed(found)).map((r) => r.dir)).toEqual([found]);
