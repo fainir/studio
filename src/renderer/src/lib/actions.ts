@@ -62,6 +62,7 @@ import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
 import { leaveField } from './leave-field';
 import { listedCollection, postAt, postWorkspace } from './posts';
+import { mainView } from './content-scope';
 import { withTypedSeo, type TypedSeo } from './seo-preview';
 import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
@@ -3788,17 +3789,24 @@ export async function closeOpenEntry() {
   if (!(await saveOpenPost()))
     return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
   if (choice !== contentChoiceCount() || getState().post !== open) return;
+  // Back to the list as it was left: with the sidebar hidden when it was opened from the list so (#5910).
+  const hid = mainView.hidSidebar;
+  mainView.hidSidebar = null;
+  const hide = !!hid && hid.collectionId === open.collectionId && hid.opening === getState().snapshot?.workspaceKey;
   setState({
-    leftTab: 'posts',
+    leftTab: hide ? null : 'posts',
     post: null,
     postView: 'write',
     postReveal: null,
     contentCollection: open.collectionId,
     contentIndex: false
   });
-  // Its row, or where the list is entered when a find or filter hides it; its row's way in, in the Table view.
+  // Its row, or where the list is entered when a find or filter hides it; its row's way in, in the Table view; its row in
+  // the main list, where the sidebar shows the working set's scopes beside it rather than the entries (#5910).
   focusContent(`.posts-panel [data-post="${CSS.escape(open.entryId)}"]`, from, [
     `.entry-table-row[data-entry="${CSS.escape(open.entryId)}"] .entry-table-open button`,
+    `.entry-list [data-entry="${CSS.escape(open.entryId)}"]`,
+    '.entry-list [role="option"][tabindex="0"]',
     '.posts-panel [role="option"][tabindex="0"]',
     '.posts-panel .posts-none .btn',
     '.posts-panel .posts-empty .btn',

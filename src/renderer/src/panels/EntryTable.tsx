@@ -935,8 +935,10 @@ export function EntryTable({
       node: (
         <colgroup>
           <col style={{ width: 44 }} />
+          {/* The title's column takes what a wide window has spare (the table is at least as wide as its sheet), so titles
+              are cut short only when the window is: the other columns keep their widths (#5910). */}
           {columns.map((c) => (
-            <col key={c.key} style={{ width: widthOf(c, scheduling) }} />
+            <col key={c.key} style={c.kind === 'title' ? undefined : { width: widthOf(c, scheduling) }} />
           ))}
         </colgroup>
       )

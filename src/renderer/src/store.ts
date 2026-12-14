@@ -2,6 +2,8 @@ import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
 import type { CanvasConversation } from './lib/canvas-branch';
+import type { ContentPicked, ContentScope } from './lib/content-scope';
+import type { PostSort } from './lib/posts';
 import type {
   AiEvent,
   AppSettings,
@@ -842,6 +844,17 @@ export interface State {
    */
   entryTableShown: string | null;
   /**
+   * Content's working set for the collection it lists (#5910): the words found, the status and the category or tag its
+   * entries are narrowed to, shared by the sidebar and the main list (lib/content-scope). Never saved.
+   */
+  contentScope: ContentScope | null;
+  /** The entries picked from that working set to change together, shared by both lists (lib/content-scope). */
+  contentPicked: ContentPicked | null;
+  /** The order Content lists a collection's entries in, the sidebar's and the main list's alike, kept for the window. */
+  contentSort: PostSort;
+  /** The order under the Scheduled filter, its own so a sort chosen for the whole list never buries the next release (#6009). */
+  contentScheduledSort: PostSort;
+  /**
    * The page, post or archive the SEO view has chosen (shown while the SEO panel is), kept while other panels are. Null with none
    * chosen, and once the project no longer has it (see App). Never saved: each opening starts with none.
    */
@@ -1529,6 +1542,10 @@ const live = create<State>((set) => ({
   newEntry: null,
   entryListShown: null,
   entryTableShown: null,
+  contentScope: null,
+  contentPicked: null,
+  contentSort: 'newest',
+  contentScheduledSort: 'newest',
   seoSubject: null,
   seoFilter: null,
   selection: null,

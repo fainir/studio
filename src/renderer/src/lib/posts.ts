@@ -541,7 +541,12 @@ export function postRows(
     }
   const found = q ? ordered.filter((e) => matched.has(e.id)) : ordered;
   const byRank = (a: EntryDoc, b: EntryDoc) => rank.get(a.id)! - rank.get(b.id)!;
-  const date = (e: EntryDoc) => (typeof e.publishedAt === 'string' ? e.publishedAt : '');
+  // A scheduled entry is dated, and ordered, by the day it goes on the website (on this computer's clock), so it sits
+  // among the entries of that day and says the date it will carry (#5910).
+  const date = (e: EntryDoc) => {
+    const out = isScheduledEntry(e, now) ? localTimeValue(e.publishAt).slice(0, 10) : '';
+    return out || (typeof e.publishedAt === 'string' ? e.publishedAt : '');
+  };
   const sorted = [...found];
   // Under Scheduled the dates that matter are the release times, so either date sort puts the next release first; a
   // time that names no moment never comes, so it goes last.

@@ -51,7 +51,6 @@ import {
   postLive,
   postsExport,
   siteDelivered,
-  POST_SORTS,
   postStatusOf,
   postStatuses,
   formatScheduledTime,
@@ -85,12 +84,30 @@ import {
   type PostStatus
 } from '../lib/posts';
 import { useScheduleTick } from '../lib/schedule-tick';
+import {
+  contentBulk,
+  contentListSort,
+  contentSortNote,
+  contentSorts,
+  groupKeyOf,
+  mainView,
+  pickAnchor,
+  groupKeyToFilter,
+  scopesInSidebar,
+  setContentSort,
+  setPicked,
+  setScopeGroup,
+  setScopeQuery,
+  setScopeStatus,
+  useContentScope,
+  usePicked
+} from '../lib/content-scope';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { AuthorsManager } from './AuthorsManager';
 import { SHOW_AUTHOR_EVENT, takeShownAuthor, type ShowAuthor } from '../lib/open-destination';
 import { offersAuthors } from '../lib/bylines';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
-import { EMPTY_LIST_ACTIONS, NO_FIELDS_NOTE, emptyNeedsFields } from '../lib/entry-list';
+import { EMPTY_LIST_ACTIONS, NO_FIELDS_NOTE, emptyNeedsFields, entryListCountLine } from '../lib/entry-list';
 import { NewEntryForm } from './NewEntryForm';
 import {
   OPENING_NOW,
@@ -135,13 +152,6 @@ import { saveOpenPost, savePostIfOpen } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
 import { perfMark, perfOn, perfWork } from '../lib/perf';
 import { isCalendarDate, formatCalendarDate, todayDate } from '@shared/dates';
-
-/** A term of a grouping as the list's grouping filter names it in its value: `grouping/term` (neither ID has a slash). */
-const groupKeyOf = (taxonomyId: string, termId: string) => `${taxonomyId}/${termId}`;
-const groupKeyToFilter = (key: string): PostGrouping | undefined => {
-  const at = key.indexOf('/');
-  return at > 0 ? { taxonomyId: key.slice(0, at), termId: key.slice(at + 1) } : undefined;
-};
 
 /**
  * Whether the status filter's row is too narrow for each count beside its label: the tray's width laid out that way
@@ -578,9 +588,6 @@ function BulkTermsDialog({
 }
 
 /** The order the list was last shown in, for this window. */
-let lastSort: PostSort = 'newest';
-/** The Scheduled filter's own order, so a sort chosen for the whole list never buries the next release (#6009). */
-let lastScheduledSort: PostSort = 'newest';
 /** Whether the list shows each title in full rather than in two lines, as chosen last (in the collection's options). */
 let lastFullTitles = false;
 
@@ -910,9 +917,16 @@ export function PostsPanel() {
    * explanation and actions are its own there, and the sidebar keeps a quiet status, as with no collection (#5230).
    */
   const centreLists = useStore((s) => !!s.snapshot && s.entryListShown === s.snapshot.workspaceKey);
-  const [query, setQuery] = useState('');
-  const [sort, setSortState] = useState<PostSort>(lastSort);
-  const [scheduledSort, setScheduledSortState] = useState<PostSort>(lastScheduledSort);
+  // The working set's words, status and term (#5910): one for the sidebar and the main list (lib/content-scope).
+  const { query, status, group } = useContentScope();
+  const setQuery = setScopeQuery;
+  const setStatus = setScopeStatus;
+  const setGroup = setScopeGroup;
+  /** The main list shows the collection's entries, and this sidebar the working set's scopes beside it (#5910). */
+  const scopesHere = useStore(scopesInSidebar);
+  // The order both of Content's lists share, for the window (store contentSort, #5910); under Scheduled that filter's
+  // own, the next release first unless chosen otherwise (#6009).
+  const sort = useStore(contentListSort);
   const [fullTitles, setFullTitlesState] = useState(lastFullTitles);
   /** The new entry being named (lib/new-entry), and whether its form shows here: else the main list shows it. */
   const draft = useStore(newEntryOf);
@@ -929,11 +943,6 @@ export function PostsPanel() {
     ? { 'aria-disabled': true as const, onMouseDown: (e: { preventDefault(): void }) => e.preventDefault() }
     : { 'aria-disabled': undefined, onMouseDown: undefined };
   const [deleting, setDeleting] = useState<PostRef | null>(null);
-  const [status, setStatus] = useState<PostStatus>('all');
-  /** The order the rows are in: under Scheduled its own, the next release first unless chosen otherwise. */
-  const listSort = status === 'scheduled' ? scheduledSort : sort;
-  /** The term the list is narrowed to, as `grouping/term` (groupKey); empty for every post. */
-  const [group, setGroup] = useState('');
   const [managing, setManaging] = useState(false);
   const [schema, setSchema] = useState<string | null>(null);
   /** Where Collection settings opens: at its Fields from an empty list that has none. */
@@ -975,8 +984,11 @@ export function PostsPanel() {
    * The posts picked with Shift or Cmd/Ctrl to change together (#1507), by ID; null while none has been, when the open
    * post is the list's selection. `anchor` is where a Shift range starts: the row last clicked or picked on its own.
    */
-  const [picked, setPicked] = useState<Set<string> | null>(null);
-  const anchor = useRef<string | null>(null);
+  const picked = usePicked();
+  const anchor = pickAnchor;
+  /** How many were picked when last drawn, and whether the last pick was let go of (said once, until the next). */
+  const pickedCount = useRef(0);
+  const pickCleared = useRef(false);
   const pickedNow = useRef<{
     collectionId: string | null;
     ids: string[];
@@ -1149,25 +1161,25 @@ export function PostsPanel() {
   const rows = useMemo(
     () =>
       collection
-        ? postRows(collection, query, listSort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections, {
+        ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections, {
             authors: projectAuthors
           })
         : [],
-    [collection, projectCollections, projectAuthors, query, listSort, status, groupKey, scheduleTick]
+    [collection, projectCollections, projectAuthors, query, sort, status, groupKey, scheduleTick]
   );
   /** Each listed post's place in the list. */
   const rowIndex = useMemo(() => new Map(rows.map((r, i) => [r.id, i])), [rows]);
   // With timing marks on (scripts/perf), each list of rows as it is committed, with the find it was made for.
   // Turned to Scheduled, or its order changed there, the list starts at its top, where the next release is. After the
   // windowed list has held its place.
-  const orderedAs = useRef(`${status} ${listSort}`);
+  const orderedAs = useRef(`${status} ${sort}`);
   useLayoutEffect(() => {
-    if (orderedAs.current === `${status} ${listSort}`) return;
-    orderedAs.current = `${status} ${listSort}`;
+    if (orderedAs.current === `${status} ${sort}`) return;
+    orderedAs.current = `${status} ${sort}`;
     if (status === 'scheduled' && bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, [status, listSort]);
+  }, [status, sort]);
   useLayoutEffect(() => {
-    if (perfOn) perfMark('posts.listed', { chars: query.length, rows: rows.length, sort: listSort });
+    if (perfOn) perfMark('posts.listed', { chars: query.length, rows: rows.length, sort });
   }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // A record's facts under its title (#2869), read for the rows the list draws (and the card), each once while the
   // project is the same, so a find, sort or scroll only looks them up; an article's line is its date.
@@ -1198,6 +1210,8 @@ export function PostsPanel() {
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;
+  // The main list's Actions reach this panel's (below) only while it is mounted.
+  useEffect(() => () => void (contentBulk.current = null), []);
   useEffect(() => {
     setPicked(null);
     setFiling(null);
@@ -1347,21 +1361,9 @@ export function PostsPanel() {
   // import makes Posts. The files are the project's own computer's (#1964): never a guest's, nor a project open read-only.
   const offer = collection ? importOffer(state, { collectionId: collection.settings.id }) : null;
   const canImport = !guest && !snap.readOnly && (!collection || !offer!.refused || (!synced && !!offer!.note));
-  const byRelease = status === 'scheduled' && listSort === 'newest';
+  const setSort = setContentSort;
   /** The order the list says it is in: none for newest first, its usual one. */
-  const sortNote = byRelease
-    ? 'next release first'
-    : listSort === 'newest'
-      ? ''
-      : POST_SORTS.find((s) => s.id === listSort)!.label.toLowerCase();
-  const setSort = (s: PostSort) => {
-    if (status === 'scheduled') {
-      lastScheduledSort = s;
-      return setScheduledSortState(s);
-    }
-    lastSort = s;
-    setSortState(s);
-  };
+  const sortNote = contentSortNote(status, sort);
   const setFullTitles = (on: boolean) => {
     lastFullTitles = on;
     setFullTitlesState(on);
@@ -1408,6 +1410,8 @@ export function PostsPanel() {
       const shown = (el: HTMLElement | null | undefined) => (el && el.getClientRects().length ? el : null);
       (
         shown(panel?.querySelector<HTMLElement>('[role="option"][tabindex="0"]')) ??
+        // The main list's entries, where the sidebar shows their scopes beside it (#5910).
+        shown(document.querySelector<HTMLElement>('.post-writer-holder:not([hidden]) .entry-list [role="option"][tabindex="0"]')) ??
         shown(panel?.querySelector<HTMLElement>('.posts-empty .btn')) ??
         // An empty one's actions are the centre's while it lists it.
         shown(document.querySelector<HTMLElement>(EMPTY_LIST_ACTIONS)) ??
@@ -1424,7 +1428,8 @@ export function PostsPanel() {
     const workspaceKey = getState().snapshot?.workspaceKey;
     if (!(await openSaved())) return;
     if (overtaken() || getState().snapshot?.workspaceKey !== workspaceKey) return;
-    setState({ post: { collectionId: collection.settings.id, entryId }, postView: 'write', postReveal: null });
+    // Opening one (a copy, the AI's, from a menu) ends a group pick: the writer works on one (#5910).
+    setState({ post: { collectionId: collection.settings.id, entryId }, postView: 'write', postReveal: null, contentPicked: null });
   };
 
   /** Edit with AI…: the entry opens as Open does (the one being written is saved first, or kept), then the chat takes it. */
@@ -1679,6 +1684,19 @@ export function PostsPanel() {
 
   /** The picked posts shown, in the list's order: what the selection's actions change. */
   const chosen = picked ? rows.filter((r) => picked.has(r.id)).map((r) => r.id) : [];
+  if (chosen.length) pickCleared.current = false;
+  else if (pickedCount.current > 0) {
+    pickCleared.current = true;
+    // Focus left with nothing (its control went with the pick): the list's row, as the main list does.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const at = document.activeElement;
+        if (at && at !== document.body && at.isConnected) return;
+        document.querySelector<HTMLElement>('.posts-panel [role="listbox"] [role="option"][tabindex="0"]')?.focus();
+      })
+    );
+  }
+  pickedCount.current = chosen.length;
   // What the panel shows and has picked as of its last render, for an action that waited (a save, a question) to see
   // whether it still acts on what is picked.
   pickedNow.current = {
@@ -2013,6 +2031,20 @@ export function PostsPanel() {
     ];
   };
 
+  // The main list's Actions open this menu (#5910): the same actions and checks as the sidebar's own, anchored there.
+  contentBulk.current = {
+    menu: (anchorEl, ids) => {
+      if (readOnly) return;
+      const now = pickedNow.current.ids;
+      const mine = ids.filter((id) => now.includes(id));
+      if (!mine.length) return;
+      rowMenu.openAt(anchorEl, bulkItems(mine), `${many(mine.length)} selected`);
+    },
+    rowMenu: (entryId, at, openThere) => {
+      const r = rows.find((x) => x.id === entryId);
+      if (r) postMenu({ ...at, main: openThere }, r);
+    }
+  };
   // The collection by its own name: a renamed blog is called what it was renamed to, everywhere.
   const heading = collection?.settings.name ?? 'Content';
   // Folded as the list finds; a query of accents alone folds to nothing and finds nothing to mark.
@@ -2169,29 +2201,30 @@ export function PostsPanel() {
           ] as MenuItem[])),
       ...(bringIn.length ? [...bringIn, { separator: true } as MenuItem] : []),
       { heading: 'Sort' },
-      // Under Scheduled both date sorts are one, the next release first.
-      ...(status === 'scheduled'
-        ? [
-            { label: 'Next release first', checked: byRelease, onSelect: () => setSort('newest') },
-            ...POST_SORTS.filter((s) => s.id === 'title' || s.id === 'order').map((s) => ({
-              label: s.label,
-              checked: listSort === s.id,
-              onSelect: () => setSort(s.id)
-            }))
-          ]
-        : POST_SORTS.map((s) => ({ label: s.label, checked: sort === s.id, onSelect: () => setSort(s.id) }))),
-      { separator: true },
-      {
-        label: 'Show full titles',
-        checked: fullTitles,
-        toggle: true,
-        description: 'Every title whole, rather than in two lines.',
-        onSelect: () => setFullTitles(!fullTitles)
-      }
+      // Under Scheduled both date sorts are one, the next release first (#6009).
+      ...contentSorts(status).map((s) => ({
+        label: s.label,
+        checked: sort === s.id || (s.id === 'newest' && sortNote === 'next release first'),
+        onSelect: () => setSort(s.id)
+      })),
+      // Its own rows' titles: not while the main list shows the entries and this sidebar their scopes (#5910).
+      ...(scopesHere
+        ? []
+        : ([
+            { separator: true },
+            {
+              label: 'Show full titles',
+              checked: fullTitles,
+              toggle: true,
+              description: 'Every title whole, rather than in two lines.',
+              onSelect: () => setFullTitles(!fullTitles)
+            }
+          ] as MenuItem[]))
     ];
     if (!guest) {
       const more: MenuItem[] = [
-        ...(!readOnly && rows.length > 1
+        // Not while the Table view shows the entries: it picks nothing (#5910).
+        ...(!readOnly && rows.length > 1 && !(mainView.tabled && !getState().post)
           ? [
               {
                 label: `Select all ${rows.length} shown`,
@@ -2228,7 +2261,9 @@ export function PostsPanel() {
   };
 
   /** A post's options, at its … button or where the pointer or keyboard asked for them. */
-  const postMenu = (at: HTMLElement | { x: number; y: number; row: HTMLElement }, r: PostRow) => {
+  const postMenu = (at: HTMLElement | { x: number; y: number; row: HTMLElement; main?: (entryId: string) => void }, r: PostRow) => {
+    // From a main list's row, Open is that list's, which keeps its place for the way back (#5910).
+    const openIt = !(at instanceof HTMLElement) && at.main ? at.main : (id: string) => void open(id);
     const current = post?.entryId === r.id && post.collectionId === collection?.settings.id;
     // One of several picked: what is done to them all, as a file manager offers.
     const several = !readOnly && chosen.length > 1 && chosen.includes(r.id);
@@ -2245,7 +2280,7 @@ export function PostsPanel() {
           }
         ];
     const own: MenuItem[] = [
-      { label: current ? 'Open (already open)' : `Open ${noun}`, disabled: current, onSelect: () => void open(r.id) },
+      { label: current ? 'Open (already open)' : `Open ${noun}`, disabled: current, onSelect: () => openIt(r.id) },
       // An article's words and details, for drafts, published and synced ones alike.
       ...(isArticleCollection(collection)
         ? [{ label: 'Copy as Markdown', icon: <ClipboardCopy />, onSelect: () => void copyMarkdown(collection!.settings.id, r.id) }]
@@ -2284,6 +2319,8 @@ export function PostsPanel() {
     // Past the sidebar's edge level with the row, where there is room, so it covers none of the rows it acts on: from
     // its … button, a right-click or the keyboard alike, as a page's row menu opens.
     if (at instanceof HTMLElement) rowMenu.openAt(at, items, label, { beside: true, returnTo: () => (at.isConnected ? at : back()) });
+    // A main list's row (#5910): at the point asked, focus back to that row.
+    else if (at.main) rowMenu.open(at.x, at.y, items, label, () => (at.row.isConnected ? at.row : null));
     else {
       const beside = besideSidebar(at.row, '[data-post]');
       rowMenu.open(beside.x, beside.y, items, label, () => (at.row.isConnected ? at.row : back()), { beside: true });
@@ -2530,6 +2567,8 @@ export function PostsPanel() {
     keyDown: (e, r) => {
       if (e.target !== e.currentTarget) return;
       if (e.key === ' ' && !readOnly && pickKey(e)) (e.preventDefault(), pick(r.id, 'toggle'));
+      // Shift+Space picks the range to it, as Shift+click does: never an open.
+      else if (e.key === ' ' && !readOnly && e.shiftKey) (e.preventDefault(), pick(r.id, 'range'));
       else if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), unpick(), (anchor.current = r.id), void open(r.id));
       // Escape lets go of the picked posts first.
       else if (e.key === 'Escape' && picked?.size) (e.stopPropagation(), unpick());
@@ -2561,6 +2600,11 @@ export function PostsPanel() {
     const t = e.target as HTMLElement;
     if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
     const i = focusedIndex();
+    // Up from the first row goes back to the find, as the main list's does.
+    if (e.key === 'ArrowUp' && i === 0 && findInput.current) {
+      e.preventDefault();
+      return findInput.current.focus();
+    }
     const n =
       e.key === 'Home'
         ? 0
@@ -2683,6 +2727,134 @@ export function PostsPanel() {
   const showStatus = (all >= 4 && kinds > 1) || totals.scheduled > 0 || status !== 'all';
   const showGroups = filterGroups.length > 0 && (all >= 4 || !!groupKey);
 
+  /**
+   * The working set's scopes (#5910), shown here while the main list shows the entries: its status, then the one category
+   * or tag it is filed under, each a group of radio rows (one tab stop, the arrows choose, APG radio group) with how many
+   * entries each leaves of what the find and the other choice leave. Any status, and Any category or tag, are the whole
+   * collection's; choosing one narrows the main list at once, in place of the last.
+   */
+  const scopeNav = () => {
+    const ofStatus = postRows(collection, query, sort, { status }, state.collections, state);
+    const termCount = (taxonomyId: string, termId: string) =>
+      ofStatus.reduce((n, r) => n + (filedUnder(collection.entries[r.id], { taxonomyId, termId }) ? 1 : 0), 0);
+    const statusRows = postStatuses(totals, status);
+    const hasStatus = totals.drafts > 0 || totals.scheduled > 0 || status !== 'all';
+    const radioKeys = (e: React.KeyboardEvent<HTMLElement>) => {
+      if (
+        !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.shiftKey
+      )
+        return;
+      const all = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+      const i = all.indexOf(document.activeElement as HTMLElement);
+      if (i < 0) return;
+      const n =
+        e.key === 'Home'
+          ? 0
+          : e.key === 'End'
+            ? all.length - 1
+            : e.key === 'ArrowDown' || e.key === 'ArrowRight'
+              ? (i + 1) % all.length
+              : (i - 1 + all.length) % all.length;
+      e.preventDefault();
+      all[n].focus();
+      all[n].click();
+    };
+    // A narrowing chosen takes the accent (a filter that is on); Any chosen is the group's resting choice, a neutral face.
+    const row = (o: {
+      key: string;
+      label: string;
+      n: number;
+      on: boolean;
+      any?: boolean;
+      onPick: () => void;
+      data: Record<string, string>;
+      about?: string;
+    }) => (
+      <button
+        key={o.key}
+        type="button"
+        role="radio"
+        aria-checked={o.on}
+        aria-description={o.about}
+        tabIndex={o.on ? 0 : -1}
+        className={`list-item posts-scope${o.on ? (o.any ? ' resting' : ' selected') : ''}${o.n || o.on ? '' : ' none'}`}
+        onClick={o.onPick}
+        {...o.data}
+      >
+        <span className="grow ellipsis">{o.label}</span> <span className="posts-scope-count">{o.n}</span>
+      </button>
+    );
+    const anyTerm =
+      filterGroups.length === 1
+        ? `Any ${filterGroups[0].label.toLowerCase().replace(/ies$/, 'y').replace(/s$/, '')}`
+        : 'Any category or tag';
+    // Nothing to narrow by (no drafts, no categories or tags): the collection's count, said once, no empty landmark.
+    if (!hasStatus && !filterGroups.length) return <p className="posts-note">{entryListCountLine(collection, totals)}</p>;
+    return (
+      <nav className="posts-scopes" aria-label={`Narrow ${heading}`}>
+        {hasStatus && (
+          <div className="posts-scope-group" role="radiogroup" aria-labelledby={`${uid}-scope-status`} onKeyDown={radioKeys}>
+            <h4 className="posts-scope-heading" id={`${uid}-scope-status`}>
+              Status
+            </h4>
+            {statusRows.map((o) =>
+              row({
+                key: o.id,
+                label: o.id === 'all' ? 'Any status' : o.label,
+                n: counts[o.id],
+                on: status === o.id,
+                any: o.id === 'all',
+                onPick: () => setStatus(o.id),
+                data: { 'data-scope-status': o.id }
+              })
+            )}
+          </div>
+        )}
+        {filterGroups.length > 0 && (
+          <div className="posts-scope-group" role="radiogroup" aria-labelledby={`${uid}-scope-filed`} onKeyDown={radioKeys}>
+            <h4 className="posts-scope-heading" id={`${uid}-scope-filed`}>
+              Filed under
+            </h4>
+            {row({
+              key: 'any',
+              label: anyTerm,
+              n: ofStatus.length,
+              on: !groupKey,
+              any: true,
+              onPick: () => setGroup(''),
+              data: { 'data-scope-term': '' }
+            })}
+            {filterGroups.map((g) => (
+              <div key={g.id} className="posts-scope-sub" role="presentation">
+                {filterGroups.length > 1 && (
+                  <div className="posts-scope-subheading" aria-hidden="true">
+                    {g.label}
+                  </div>
+                )}
+                {g.terms.map((t) => {
+                  const key = groupKeyOf(g.id, t.id);
+                  return row({
+                    key,
+                    label: t.label,
+                    n: termCount(g.id, t.id),
+                    on: groupKey === key,
+                    onPick: () => setGroup(key),
+                    data: { 'data-scope-term': key },
+                    about: filterGroups.length > 1 ? g.label : undefined
+                  });
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+      </nav>
+    );
+  };
+
   return (
     <div className="posts-panel">
       <div className="panel-head posts-head">
@@ -2712,7 +2884,8 @@ export function PostsPanel() {
               source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined
             }
           />
-          {!canDraft || (!all && !resumes) ? (
+          {/* While the main list shows the entries its New is the one (#5910): the sidebar narrows them instead. */}
+          {scopesHere && all > 0 ? null : !canDraft || (!all && !resumes) ? (
             synced ? (
               <span className="badge posts-readonly">Read-only</span>
             ) : null
@@ -2767,7 +2940,7 @@ export function PostsPanel() {
           }
         />
       )}
-      {(showFind || showStatus || showGroups) && (
+      {!scopesHere && (showFind || showStatus || showGroups) && (
         <div className="posts-tools">
           {showFind && (
             <div className={`search posts-find${query ? ' has-query' : ''}`}>
@@ -2860,13 +3033,20 @@ export function PostsPanel() {
         </div>
       )}
       <span className="sr-only" aria-live="polite">
-        {filtered
-          ? rows.length
-            ? `${rows.length} of ${all} ${plural(all)}`
-            : `No ${noun} matches`
-          : restored
-            ? `All ${all} ${plural(all)} shown`
-            : ''}
+        {/* The main list says what it shows while it shows the entries: one voice for one working set. */}
+        {scopesHere
+          ? ''
+          : filtered
+            ? rows.length
+              ? `${rows.length} of ${all} ${plural(all)}`
+              : `No ${noun} matches`
+            : restored
+              ? `All ${all} ${plural(all)} shown`
+              : ''}
+      </span>
+      {/* Mounted throughout, so the first pick is said as surely as the next; the main list says its own (#5910). */}
+      <span className="sr-only" aria-live="polite">
+        {scopesHere || readOnly ? '' : chosen.length ? `${many(chosen.length)} selected` : pickCleared.current ? 'Selection cleared' : ''}
       </span>
       {/* Mounted before a sync starts, so its start is said; the note under the head is for the eye. */}
       <span className="sr-only" role="status">
@@ -2975,7 +3155,8 @@ export function PostsPanel() {
             )}
           </div>
         )}
-        {all > 0 && filtered && !rows.length && (
+        {scopesHere && all > 0 && scopeNav()}
+        {!scopesHere && all > 0 && filtered && !rows.length && (
           <div className="posts-none">
             <p>
               {query.trim() && status === 'all' && !groupKey
@@ -2999,7 +3180,7 @@ export function PostsPanel() {
             )}
           </div>
         )}
-        {rows.length > 0 && (finding || !!groupKey || !!sortNote) && (
+        {!scopesHere && rows.length > 0 && (finding || !!groupKey || !!sortNote) && (
           // What narrows or orders the list beyond what the filter row shows: the count found, and a sort other than
           // newest first (chosen in the options menu, or the Scheduled view's).
           <p className="posts-count" aria-hidden="true">
@@ -3011,9 +3192,9 @@ export function PostsPanel() {
               .join(', ')}
           </p>
         )}
-        {!readOnly && chosen.length > 0 && (
+        {!scopesHere && !readOnly && chosen.length > 0 && (
           <div className="posts-picked" role="group" aria-label={`${many(chosen.length)} selected`}>
-            <span className="posts-picked-count" aria-live="polite">
+            <span className="posts-picked-count" aria-hidden="true">
               {chosen.length} selected
             </span>
             <button
@@ -3031,61 +3212,63 @@ export function PostsPanel() {
             </Tooltip>
           </div>
         )}
-        <div className="posts-list-wrap" ref={listRef}>
-          <WindowedRows
-            scroller={bodyRef}
-            blocks={listBlocks}
-            row={drawRow}
-            keep={[tabStop, openId, rowMenu.isOpen ? rowMenuFor : null, peek?.id]}
-            api={rowsApi}
-          />
-          {(() => {
-            // The open entry is in the writer beside it already: its row shows no preview.
-            const r = peek && !rowMenu.isOpen && peek.id !== openId ? rows[rowIndex.get(peek.id) ?? -1] : undefined;
-            if (!r) return null;
-            const entry = collection.entries[r.id];
-            const pic = pictureOf(r.id);
-            const when = r.scheduled
-              ? formatScheduledTime(r.publishAt, language, true) || null
-              : dated && r.date
-                ? shortDate(r.date, language, { withYear: true })
-                : null;
-            const credits = entryByline(state ?? {}, entry);
-            const author = dated && credits ? `By ${credits}` : '';
-            const meta = (
-              <>
-                <span className="badge">
-                  {POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, postsExport(snap), false, r.scheduled)]}
-                </span>
-                {(when || author) && (
-                  <Facts>
-                    {when ?? ''}
-                    {author}
-                  </Facts>
-                )}
-              </>
-            );
-            const text = (dated ? entry?.excerpt?.trim() : summaryOf(r.id)?.text) || undefined;
-            // A portrait (taller than wide) is framed taller and from its top, so a face is never cut at the brow.
-            const tall = !!pic?.width && !!pic.height && pic.height > pic.width;
-            return (
-              <ListPeek
-                key={r.id}
-                row={() => rowEl(r.id)}
-                // A card only where it adds to the row: a picture, words, or the title the row cuts short.
-                cut={(row) => hasCard.current(r.id, row)}
-                title={r.title}
-                route={r.route}
-                media={pic ? <Picture a={pic} devUrl={devUrl} lazy /> : undefined}
-                mediaShape={tall ? 'tall' : 'wide'}
-                meta={meta}
-                text={text}
-                onPointerEnter={() => window.clearTimeout(peekGrace.current)}
-                onPointerLeave={leavePeek}
-              />
-            );
-          })()}
-        </div>
+        {!scopesHere && (
+          <div className="posts-list-wrap" ref={listRef}>
+            <WindowedRows
+              scroller={bodyRef}
+              blocks={listBlocks}
+              row={drawRow}
+              keep={[tabStop, openId, rowMenu.isOpen ? rowMenuFor : null, peek?.id]}
+              api={rowsApi}
+            />
+            {(() => {
+              // The open entry is in the writer beside it already: its row shows no preview.
+              const r = peek && !rowMenu.isOpen && peek.id !== openId ? rows[rowIndex.get(peek.id) ?? -1] : undefined;
+              if (!r) return null;
+              const entry = collection.entries[r.id];
+              const pic = pictureOf(r.id);
+              const when = r.scheduled
+                ? formatScheduledTime(r.publishAt, language, true) || null
+                : dated && r.date
+                  ? shortDate(r.date, language, { withYear: true })
+                  : null;
+              const credits = entryByline(state ?? {}, entry);
+              const author = dated && credits ? `By ${credits}` : '';
+              const meta = (
+                <>
+                  <span className="badge">
+                    {POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, postsExport(snap), false, r.scheduled)]}
+                  </span>
+                  {(when || author) && (
+                    <Facts>
+                      {when ?? ''}
+                      {author}
+                    </Facts>
+                  )}
+                </>
+              );
+              const text = (dated ? entry?.excerpt?.trim() : summaryOf(r.id)?.text) || undefined;
+              // A portrait (taller than wide) is framed taller and from its top, so a face is never cut at the brow.
+              const tall = !!pic?.width && !!pic.height && pic.height > pic.width;
+              return (
+                <ListPeek
+                  key={r.id}
+                  row={() => rowEl(r.id)}
+                  // A card only where it adds to the row: a picture, words, or the title the row cuts short.
+                  cut={(row) => hasCard.current(r.id, row)}
+                  title={r.title}
+                  route={r.route}
+                  media={pic ? <Picture a={pic} devUrl={devUrl} lazy /> : undefined}
+                  mediaShape={tall ? 'tall' : 'wide'}
+                  meta={meta}
+                  text={text}
+                  onPointerEnter={() => window.clearTimeout(peekGrace.current)}
+                  onPointerLeave={leavePeek}
+                />
+              );
+            })()}
+          </div>
+        )}
       </div>
       {rowMenu.node}
       {/* Authors opened from elsewhere (Find's Open) while a collection's entries show: its dialog, over them. */}

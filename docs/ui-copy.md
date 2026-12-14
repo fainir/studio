@@ -23,6 +23,8 @@ Say how the facts relate, or show it with layout and type. In order of preferenc
 3. **Layout and type, where the facts are separate elements on screen.**
    - A status is a badge (`.badge`, `.badge.amber` for a warning): Draft, Pinned, Read only. When a label can be cut
      short, the status goes first, so the ellipsis never hides it (`Draft` before the title, not `(draft)` after it).
+     In a list whose statuses take a column of their own, aligned down every row and never cut (the main list of a
+     collection's entries), the column may follow the title: the ellipsis can't reach it there.
    - An address, ID or file name takes its own type (`.mono`, or the muted secondary colour), so it separates itself.
    - Several facts on one line use `Facts` (`components/ui.tsx`): spacing between them, nothing drawn, and a comma that
      only a screen reader hears. The line wraps between facts, never inside one, so no line starts with a stray mark.
