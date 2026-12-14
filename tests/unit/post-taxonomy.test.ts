@@ -14,7 +14,7 @@ import { termFeedUses } from '@engine/terms';
 import { EngineError } from '@engine/tree';
 import { entriesWithTerm, termIdFor } from '@shared/collections';
 import { archivePages } from '@shared/archives';
-import { codeEntryQueries, entryQuery, entryRows } from '@shared/entry-feed';
+import { codeEntryQueries, entryQuery, entryRows, termNamed, termsNamed } from '@shared/entry-feed';
 import { publishedState } from '@engine/published-state';
 import { defFile } from '@shared/component-paths';
 import { toolDefinitions } from '@agent/tools';
@@ -134,6 +134,26 @@ describe('adding a term', () => {
     expect(
       result(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kyoto', termId: 'kyoto-trip' })
     ).toMatchObject({ termId: 'kyoto-trip' });
+  });
+
+  it('treats canonically equivalent spellings as one name, and keeps accent-free names apart', () => {
+    for (const taxonomyId of ['categories', 'tags']) {
+      const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label: 'Caf\u00e9' });
+      expect(refused(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label: 'Cafe\u0301' })).toMatch(
+        /already a term called “Caf\u00e9”/
+      );
+      expect(result(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label: 'Cafe' })).toMatchObject({
+        termId: 'cafe-2'
+      });
+      // A feed naming the term by either spelling reaches it, never the accent-free one.
+      const made = run(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId, label: 'Cafe' });
+      const posts = made.collections.posts;
+      const accented = Object.entries(posts.settings.taxonomies[taxonomyId].terms).find(
+        ([, t]) => (t as { label: string }).label === 'Caf\u00e9'
+      )![0];
+      expect(termNamed(posts, taxonomyId, 'Cafe\u0301')).toBe(accented);
+      expect(termsNamed(posts, taxonomyId, 'Cafe\u0301')).toEqual([accented]);
+    }
   });
 
   it('refuses a name another term of the grouping has, an ID that is taken, and a grouping the collection lacks', () => {

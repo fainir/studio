@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import type { LinkValue, RichText, SourceListMapping, SourceMapping } from '@shared/types';
 import { blockedStep, ITEM_PATH, pathSteps, readItemPath, readPath, type BlockedStep } from '@shared/source-paths';
 import { isListMapping } from '@shared/sources';
+import { termNameKey } from '@shared/collections';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isCalendarDate, isDateFieldValue } from '@shared/dates';
 import {
@@ -398,12 +399,12 @@ type TermsRead = string[] | { unknown: string[] } | 'ambiguous' | 'unread';
  */
 function termReader(terms: Record<string, string>): (v: unknown, scan?: boolean) => TermsRead {
   const byName = new Map<string, string>();
-  for (const [id, label] of Object.entries(terms)) if (!byName.has(label.trim().toLowerCase())) byName.set(label.trim().toLowerCase(), id);
+  for (const [id, label] of Object.entries(terms)) if (!byName.has(termNameKey(label))) byName.set(termNameKey(label), id);
   const asId = (x: unknown) => {
     const t = typeof x === 'number' && Number.isFinite(x) ? String(x) : typeof x === 'string' ? x.trim() : undefined;
     return t && Object.hasOwn(terms, t) ? t : undefined;
   };
-  const asName = (x: unknown) => (typeof x === 'string' && x.trim() ? byName.get(x.trim().toLowerCase()) : undefined);
+  const asName = (x: unknown) => (typeof x === 'string' && x.trim() ? byName.get(termNameKey(x)) : undefined);
   const named = (o: object) => ['slug', 'name', 'title', 'label'].some((k) => Object.hasOwn(o, k));
   return (v, scan = false) => {
     // A relation's wrapper, not a term that happens to have a `data` detail.

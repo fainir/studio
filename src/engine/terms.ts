@@ -21,7 +21,7 @@ import type {
 } from '@shared/types';
 import { isBindingRef, isEntryBinding } from '@shared/types';
 import type { Op } from '@shared/ops';
-import { assignedTermIds, collectionKind, entriesWithTerm, isTermId, termIdFor } from '@shared/collections';
+import { assignedTermIds, collectionKind, entriesWithTerm, isTermId, termIdFor, termNameKey } from '@shared/collections';
 import {
   codeEntryQueries,
   entryQuery,
@@ -65,7 +65,7 @@ function termOf(t: CollectionTaxonomy, termId: string): CollectionTerm {
 }
 
 /**
- * A term's name as stored: trimmed, and one no other term of the grouping has (ignoring case), as readers tell them
+ * A term's name as stored: trimmed, and one no other term of the grouping has (ignoring case and Unicode spelling), as readers tell them
  * apart. Never with a comma: a list of posts reads a post's terms as their names between commas ("News, Craft"),
  * which a name with commas of its own could be taken for.
  */
@@ -75,7 +75,7 @@ function checkLabel(t: CollectionTaxonomy, raw: string, except?: string): string
   if (label.length > MAX_LABEL) fail(`${t.label}: a term's name can be at most ${MAX_LABEL} characters.`);
   if (label.includes(',')) fail(`${t.label}: a term's name can't have a comma in it. Lists of posts read commas as between names.`);
   const clash = Object.entries(t.terms).find(
-    ([id, x]) => id !== except && typeof x?.label === 'string' && x.label.trim().toLowerCase() === label.toLowerCase()
+    ([id, x]) => id !== except && typeof x?.label === 'string' && termNameKey(x.label) === termNameKey(label)
   );
   if (clash) fail(`${t.label}: there is already a term called “${clash[1].label}”.`);
   return label;

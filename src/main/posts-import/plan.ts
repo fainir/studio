@@ -49,6 +49,7 @@ import {
   isDeviceName,
   isTermId,
   routeOwners,
+  termNameKey,
   underArchiveFolder,
   type RouteOwner
 } from '@shared/collections';
@@ -1110,7 +1111,7 @@ export function planPostImport(
   const byLabel = new Map(
     Object.keys(TAXONOMIES).map((tax) => [
       tax,
-      new Map(Object.entries(taxonomies[tax]?.terms ?? {}).map(([id, v]) => [lower(v.label), id]))
+      new Map(Object.entries(taxonomies[tax]?.terms ?? {}).map(([id, v]) => [termNameKey(v.label), id]))
     ])
   );
   /** New terms past the most a grouping takes: counted for the reason the import stops, never added. */
@@ -1119,12 +1120,12 @@ export function planPostImport(
     const t = taxonomies[tax];
     if (!t) return null;
     // Cut at 80 characters, never at a word: two names that differ before then stay two terms.
-    const label = term.label.trim().slice(0, 80).trim();
+    const label = term.label.trim().normalize('NFC').slice(0, 80).trim();
     const index = byLabel.get(tax)!;
-    const found = index.get(lower(label));
+    const found = index.get(termNameKey(label));
     if (found) return found;
     if (index.size >= MAX_TERMS) {
-      over[tax].add(lower(label));
+      over[tax].add(termNameKey(label));
       return null;
     }
     // A device's name ("aux"), which no ID can be, is numbered, as a name the collection has already is.
@@ -1136,7 +1137,7 @@ export function planPostImport(
     let id = stem;
     for (let n = 2; Object.hasOwn(t.terms, id) || !isTermId(id); n++) id = `${stem.slice(0, 50)}-${n}`;
     t.terms[id] = { label };
-    index.set(lower(label), id);
+    index.set(termNameKey(label), id);
     newTerms[tax].push(label);
     newTermIds[tax].push(id);
     taxChanged = true;
@@ -2666,7 +2667,7 @@ export function planPostImport(
         collectionId,
         entryIds,
         pageIds,
-        termId: (tax, label) => byLabel.get(tax)?.get(lower(label.trim().slice(0, 80).trim())),
+        termId: (tax, label) => byLabel.get(tax)?.get(termNameKey(label.trim().normalize('NFC').slice(0, 80))),
         postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
         ...(source.siteKey ? { siteKey: source.siteKey } : {}),
         pages: readerPages(state),

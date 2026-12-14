@@ -122,6 +122,12 @@ export function isTermId(id: unknown): boolean {
 }
 
 /**
+ * A term's name as terms are compared: trimmed, in canonical Unicode form (so "Café" typed as one character and as
+ * "e" plus a combining accent is one name) and without case.
+ */
+export const termNameKey = (label: string): string => label.trim().normalize('NFC').toLowerCase().normalize('NFC');
+
+/**
  * The ID a term called `label` takes among `terms`: its name in plain letters ("Arts & Crafts" is "arts-and-crafts"),
  * or "term" for a name with none (a name in another script), numbered while another term has it. `except` is the
  * term being renamed, whose own ID stays free to it, and `taken` IDs posts are still filed under though no term has

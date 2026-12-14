@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Collection, EntryDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { assignedTermIds, entriesWithTerm, hasArchivePages, isArchiveGrouping, termIdFor } from '@shared/collections';
+import { assignedTermIds, entriesWithTerm, hasArchivePages, isArchiveGrouping, termIdFor, termNameKey } from '@shared/collections';
 import { archiveRoute, defaultArchiveDescription } from '@shared/archives';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { termFeedUses } from '@engine/terms';
@@ -45,7 +45,7 @@ export function termsOf(collection: Collection | undefined, taxonomyId: string):
 
 /** The term of a grouping with this name, ignoring case. */
 const termCalled = (collection: Collection | undefined, taxonomyId: string, label: string) =>
-  termsOf(collection, taxonomyId).find((t) => t.label.trim().toLowerCase() === label.trim().toLowerCase());
+  termsOf(collection, taxonomyId).find((t) => termNameKey(t.label) === termNameKey(label));
 
 /**
  * The answer to a change sent at a revision: applied (with the revision it made), the project moved on
@@ -326,7 +326,7 @@ function TermChecks({
         }
         settle(`toggle:${id}`);
         // Filed under it here: a refused try to file it under the same term by its name is answered too.
-        if (on) settle(`add:${label.toLowerCase()}`);
+        if (on) settle(`add:${termNameKey(label)}`);
         // The project's copy may already be here, with this change or a later one: it decides from now.
         const landedAt = r?.revision ?? 0;
         if ((getState().snapshot?.revision ?? 0) >= landedAt) {
@@ -352,9 +352,9 @@ function TermChecks({
   const opener = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const typed = name.trim();
-  const needle = typed.toLowerCase();
+  const needle = termNameKey(typed);
   const refusedBox = (id: string) => failures.some((f) => f.kind === 'toggle' && f.id === id);
-  const matches = needle ? terms.filter((t) => t.label.toLowerCase().includes(needle)) : terms;
+  const matches = needle ? terms.filter((t) => termNameKey(t.label).includes(needle)) : terms;
   // Nothing typed, the terms not yet chosen come first (the chips already say what is), then the chosen ones, ticked:
   // ordered as the chooser opened, so nothing moves while terms are ticked. Typed, the matches in the site's order.
   const listed = needle
@@ -367,7 +367,7 @@ function TermChecks({
   // A term whose change was refused stays in view, marked, until it lands or is left, whatever is typed or turned to:
   // after the page, never counted in it.
   const shown = [...onPage, ...terms.filter((t) => refusedBox(t.id) && !onPage.includes(t))];
-  const same = typed ? terms.find((t) => t.label.trim().toLowerCase() === needle) : undefined;
+  const same = typed ? terms.find((t) => termNameKey(t.label) === needle) : undefined;
   // Part of a name or more: Enter goes to the terms that match rather than making a new one of a few letters.
   const partial = !!needle && !same && matches.length > 0;
   // Typing a term's exact name and adding it files the entry under that term; one it is already under adds nothing.
@@ -391,7 +391,7 @@ function TermChecks({
     const r = existing ? await onToggle(existing.id, true, existing.label) : onAdd ? await onAdd(label) : null;
     // Kept when refused, to try again, and said under the chips; anything typed meanwhile is never cleared.
     if (r === null || (r && !r.ok)) return (fail({ kind: 'add', label, termId: existing?.id, why: refusalReason(r) }), false);
-    settle(`add:${label.toLowerCase()}`);
+    settle(`add:${termNameKey(label)}`);
     // Filed under an existing term this way: a refused tick of its box is answered too.
     if (existing) settle(`toggle:${existing.id}`);
     setName((n) => (n.trim() === label ? '' : n));
@@ -485,8 +485,8 @@ function TermChecks({
         opener.current
       )?.focus()
     );
-  const addRefused = typed ? failures.find((f) => f.kind === 'add' && f.label.toLowerCase() === needle) : undefined;
-  const lastAdded = added && terms.find((t) => t.label.trim().toLowerCase() === added.label.toLowerCase());
+  const addRefused = typed ? failures.find((f) => f.kind === 'add' && termNameKey(f.label) === needle) : undefined;
+  const lastAdded = added && terms.find((t) => termNameKey(t.label) === termNameKey(added.label));
   const cannotAdd = protectedDesign ? 'Unlock design editing to add one.' : 'Only the host can add one.';
   const matchCount = `${matches.length} ${matches.length === 1 ? noun : plural}`;
   // What Enter will do with what is typed, said as it changes (and what the last add did), so it never surprises.
@@ -733,7 +733,7 @@ function TermChecks({
 type Failure = ({ kind: 'toggle'; id: string; on: boolean; label: string } | { kind: 'add'; label: string; termId?: string }) & {
   why?: string;
 };
-const failureKey = (f: Failure) => (f.kind === 'toggle' ? `toggle:${f.id}` : `add:${f.label.toLowerCase()}`);
+const failureKey = (f: Failure) => (f.kind === 'toggle' ? `toggle:${f.id}` : `add:${termNameKey(f.label)}`);
 
 /**
  * Categories and tags of a collection, one grouping per tab: add a term, rename one (its address follows its name,
@@ -866,9 +866,7 @@ function TermList({
   /** Set when a rename was asked to save with no name, so the field says it needs one. */
   const [unnamed, setUnnamed] = useState(false);
   /** Another term already called what the rename says (a change of case to its own name is fine). */
-  const clash = editing
-    ? terms.find((t) => t.id !== editing.termId && t.label.trim().toLowerCase() === editing.text.trim().toLowerCase())
-    : undefined;
+  const clash = editing ? terms.find((t) => t.id !== editing.termId && termNameKey(t.label) === termNameKey(editing.text)) : undefined;
   /** Save the rename; true when it is saved or there was nothing to save. */
   const rename = async (): Promise<boolean> => {
     if (!editing) return true;
