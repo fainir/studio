@@ -200,6 +200,25 @@ describe.skipIf(!browserInstalled)('the alt text list, in a browser (#4143)', { 
     await page.evaluate('window.releaseApply()');
   });
 
+  it('shows a picture replaced while its editor is open as it is now rather than save the old words on it', async () => {
+    const { state, heroId } = project();
+    await open(state);
+    await page.getByRole('radio', { name: /All images/ }).click();
+    await row(heroId)
+      .getByRole('button', { name: /^Edit the alt text/ })
+      .click();
+    await page.getByLabel('Alt text of Image on Home', { exact: true }).fill(WORDS);
+    // Replace file keeps the image's id and words and changes the file.
+    const theirs = structuredClone(state);
+    const hero = theirs.pages[theirs.site.homePageId].nodes[heroId] as InstanceNode;
+    const a = theirs.assets.assets[(hero.props.image as ImageValue).assetId!];
+    a.hash = 'b'.repeat(64);
+    await receive(theirs, 2);
+    await row(heroId).getByRole('button', { name: 'Save' }).click();
+    expect(await page.getByRole('alert').textContent()).toContain('This image changed while you were editing');
+    expect(await applied()).toEqual([]);
+  });
+
   it('leaves the editor on Escape and keeps the dialog open, and saves nothing for empty words', async () => {
     const { state, heroId } = project();
     await open(state);

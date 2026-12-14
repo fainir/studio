@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { ScanText } from 'lucide-react';
 import { planAltText, type ContentField } from '@shared/find-content';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import type { ProjectState } from '@shared/types';
 import { commitOps, getState, setState, useStore } from '../store';
 import { Modal, Segmented } from '../components/ui';
 import { BlockedNote } from '../components/BlockedNote';
@@ -23,7 +24,12 @@ type Filter = 'all' | 'missing';
 interface Editing {
   key: string;
   words: string;
-  was: { words: string; assetId: string | null; revision: number };
+  was: { words: string; assetId: string | null; file: string | null; revision: number };
+}
+
+/** The file an asset holds now: replacing a picture keeps its id and words, so the id alone doesn't say it is the same picture. */
+function fileOf(state: ProjectState | undefined, assetId: string | null): string | null {
+  return state && assetId && Object.hasOwn(state.assets.assets, assetId) ? (state.assets.assets[assetId].hash ?? null) : null;
 }
 
 /** The filter the list was left on, for the same project opening: the dialog comes back to it. */
@@ -132,7 +138,11 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
     focusAfter.current = null;
     setError(null);
     setSaid('');
-    setEditing({ key: r.key, words: r.words, was: { words: r.words, assetId: r.assetId, revision: snap?.revision ?? 0 } });
+    setEditing({
+      key: r.key,
+      words: r.words,
+      was: { words: r.words, assetId: r.assetId, file: fileOf(snap?.state, r.assetId), revision: snap?.revision ?? 0 }
+    });
   };
   const cancel = (key: string) => {
     setEditing(null);
@@ -168,12 +178,13 @@ export function AltTextModal({ missing }: { missing?: boolean }) {
       const moved =
         row.words !== at.was.words ||
         row.assetId !== at.was.assetId ||
+        fileOf(now.state, row.assetId) !== at.was.file ||
         (row.field.entry?.field === 'pictureAlt' && now.revision !== at.was.revision);
       if (moved) {
         // Words written for a picture since changed (or another picture now in its place) are not saved on it unseen:
         // the field shows it as it is now. A picture in a post's text that only may have moved keeps what was typed.
-        const same = row.words === at.was.words && row.assetId === at.was.assetId;
-        const was = { words: row.words, assetId: row.assetId, revision: now.revision };
+        const same = row.words === at.was.words && row.assetId === at.was.assetId && fileOf(now.state, row.assetId) === at.was.file;
+        const was = { words: row.words, assetId: row.assetId, file: fileOf(now.state, row.assetId), revision: now.revision };
         // Unless the editor was left meanwhile (the filter changed): it isn't opened again.
         if (getState().modal !== own || editRef.current?.key !== at.key) return;
         setEditing({ ...at, words: same ? at.words : row.words, was });
