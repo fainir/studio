@@ -296,6 +296,8 @@ class Kept {
    * network each site is in, by its blog ID: a network's dump has them, any other none.
    */
   readonly networkPlugins = new Map<string, string[]>();
+  /** The networks whose list of plugins for all their sites can't be read whole: a list of files where PHP keeps a map. */
+  readonly networkUnread = new Set<string>();
   readonly networkOf = new Map<string, string>();
   readonly relationships = new Map<string, string[]>();
   /** Each user's display name and nicename, by their ID. */
@@ -365,6 +367,8 @@ class Kept {
         // None, as PHP writes an empty list, is still the network's.
         if (active && typeof active === 'object')
           this.networkPlugins.set(idOf(values, 'site_id'), Array.isArray(active) ? [] : Object.keys(active));
+        if (!active || typeof active !== 'object' || (Array.isArray(active) && active.length))
+          this.networkUnread.add(idOf(values, 'site_id'));
         return;
       }
       case 'blogs':
@@ -844,11 +848,14 @@ function assemble(
       )
     ].join();
   const activeSeo = [...new Set(SEO_PLUGIN_FOLDERS.filter(([folder]) => runs(folder)).map(([, id]) => id))];
+  // A list that can't be read whole says nothing of what the site runs.
+  const listUnread =
+    (!!option('active_plugins') && !(listed && typeof listed === 'object')) ||
+    (!!listed && typeof listed === 'object' && fromDump.length !== Object.keys(listed).length);
   const seoUnsure =
     networked ||
     (runs('wordpress-seo-premium/') && !runs('wordpress-seo/')) ||
-    (!!option('active_plugins') && !(listed && typeof listed === 'object')) ||
-    (!!listed && typeof listed === 'object' && fromDump.length !== Object.keys(listed).length) ||
+    listUnread ||
     (!left && active.plugins !== undefined && seoOf(active.plugins) !== seoOf(fromDump));
   const seoPlugin = !seoUnsure && activeSeo.length === 1 ? activeSeo[0] : undefined;
   const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network, addresses.uploads);
@@ -999,6 +1006,17 @@ function assemble(
   // Each by its plugin's own file, whatever folder it was installed in (`acf-pro/acf.php`).
   const running = (file: string) =>
     [...activePlugins, ...(kept.networkPlugins.get(siteNetwork) ?? [])].some((p) => p.trim().split('/').pop() === file);
+  // Whether it runs the page builders whose layouts show in place of an item's text (#6319): only from lists that name
+  // what it runs, the site's and, for a network's site, its network's too, each read whole. Lists left empty may be
+  // ones a backup blanked.
+  const networkList = kept.networkOf.has(network?.id ?? '1') ? kept.networkPlugins.get(siteNetwork) : undefined;
+  const pageBuilders =
+    activePlugins.length + (networkList?.length ?? 0) > 0 &&
+    (!!option('active_plugins') || active.plugins !== undefined) &&
+    !listUnread &&
+    (!networked || (networkList !== undefined && !kept.networkUnread.has(siteNetwork)))
+      ? { elementor: running('elementor.php'), pageBuilder: running('siteorigin-panels.php') }
+      : undefined;
   const registered = registeredTaxonomies(
     running('acf.php') ? items : [],
     running('custom-post-type-ui.php') ? option('cptui_taxonomies') : undefined
@@ -1038,7 +1056,8 @@ function assemble(
       folders: uploads.folders,
       ...(network ? { network: { id: network.id, main: network.main } } : {})
     },
-    ...(seoPlugin ? { seoPlugin } : {})
+    ...(seoPlugin ? { seoPlugin } : {}),
+    ...(pageBuilders ? { pageBuilders } : {})
   };
 }
 

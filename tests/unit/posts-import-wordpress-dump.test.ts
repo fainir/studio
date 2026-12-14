@@ -17,7 +17,7 @@ import { archiveStamp } from '../../src/main/posts-import/files';
 import { MAX_NETWORK_SITES, type SourcePost } from '../../src/main/posts-import/source';
 import { DumpPrefixError } from '../../src/main/posts-import/sql-dump';
 import { readWxr } from '../../src/main/posts-import/wxr';
-import { wordpressSource } from '../../src/main/posts-import/wordpress-source';
+import { keptSiteHeader, wordpressSource } from '../../src/main/posts-import/wordpress-source';
 import { wordpressSiteKey, type WordPressItem, type WordPressSite } from '../../src/main/posts-import/wordpress-site';
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { checkPlan, knownPosts, planOperations, planPostImport, selectPlan, type PostImportPlan } from '../../src/main/posts-import/plan';
@@ -214,7 +214,8 @@ function items(at: SiteAt): Post[] {
       slug: 'about',
       title: 'About us',
       date: '2019-01-01 00:00:00',
-      content: '<p>Copy the builder keeps of its text.</p>',
+      // The copy Page Builder writes of its layout, as both builders write theirs: every word it shows (#6319).
+      content: '<h3>Our story</h3><p>Baking since 1990.</p>',
       meta: [['panels_data', PANELS]]
     },
     {
@@ -236,7 +237,7 @@ function items(at: SiteAt): Post[] {
       slug: 'home',
       title: 'Home',
       date: '2019-01-03 00:00:00',
-      content: '<p>Copy Elementor keeps of its text.</p>',
+      content: '<h2>Fresh every day</h2><p>Come and see us.</p>',
       meta: [
         ['_elementor_edit_mode', 'builder'],
         ['_elementor_data', ELEMENTOR]
@@ -423,7 +424,10 @@ function database(at: SiteAt, extra: Array<[string, string]> = [], extraPosts: P
     ['category_base', 'topics'],
     ['tag_base', ''],
     ['default_category', '1'],
-    ['active_plugins', ser(['wordpress-seo/wp-seo.php', 'woocommerce/woocommerce.php'])],
+    [
+      'active_plugins',
+      ser(['wordpress-seo/wp-seo.php', 'woocommerce/woocommerce.php', 'elementor/elementor.php', 'siteorigin-panels/siteorigin-panels.php'])
+    ],
     ['show_on_front', 'page'],
     ['page_on_front', '22'],
     ['page_for_posts', '23'],
@@ -2945,5 +2949,189 @@ describe('a site translated with Polylang, from its database (#6172)', () => {
       '/visit/',
       '/ar/visiter/ziyara/'
     ]);
+  });
+});
+
+describe('a page builder the site has turned off, from a compressed database dump (#6319)', () => {
+  /** An Elementor layout of a heading and a line of text. */
+  const elementorLayout = (title: string, words: string): Array<[string, string]> => [
+    ['_elementor_edit_mode', 'builder'],
+    [
+      '_elementor_data',
+      JSON.stringify([
+        {
+          id: 'c1',
+          elType: 'container',
+          settings: {},
+          elements: [
+            { id: 'c2', elType: 'widget', widgetType: 'heading', settings: { title }, elements: [] },
+            { id: 'c3', elType: 'widget', widgetType: 'text-editor', settings: { editor: `<p>${words}</p>` }, elements: [] }
+          ]
+        }
+      ])
+    ]
+  ];
+  /** A Page Builder layout of one editor widget. */
+  const panels = (title: string, words: string): Array<[string, string]> => [
+    [
+      'panels_data',
+      ser({
+        widgets: [
+          {
+            title,
+            text: `<p>${words}</p>`,
+            filter: true,
+            panels_info: { class: 'SiteOrigin_Widget_Editor_Widget', grid: 0, cell: 0, id: 0, widget_index: 0 }
+          }
+        ],
+        grids: [{ cells: 1 }],
+        grid_cells: [{ grid: 0, weight: 1 }]
+      })
+    ]
+  ];
+  /** Text Beaver Builder wrote: its layout, in the block it keeps it in. */
+  const beaver = (title: string, words: string) =>
+    `<!-- wp:fl-builder/layout --><div class="fl-builder-content"><h2>${title}</h2><p>${words}</p></div><!-- /wp:fl-builder/layout -->`;
+  const room = (id: number, slug: string, title: string, content: string, meta: Array<[string, string]>): Post => ({
+    id,
+    type: 'page',
+    status: 'publish',
+    slug,
+    title,
+    date: '2019-02-01 00:00:00',
+    content,
+    meta
+  });
+  // Four rooms that moved to another editor, each keeping the old builder's layout: two to Beaver Builder, one to
+  // plain HTML and one to blocks.
+  const ROOMS: Post[] = [
+    room(
+      901,
+      'portrait',
+      'Portrait studio',
+      beaver('Portrait studio', '£135, by the garden entrance.'),
+      elementorLayout('Portrait studio', '£45, by the old mill entrance.')
+    ),
+    room(902, 'supper', 'Supper', beaver('Supper', '£156 including plates.'), panels('Supper', '£81, bring crockery.')),
+    room(903, 'kitchen', 'Kitchen', '<h2>Kitchen</h2><p>£96 a head.</p>', elementorLayout('Kitchen', '£34 a head.')),
+    room(
+      904,
+      'library',
+      'Library',
+      '<!-- wp:paragraph --><p>Library £39 at 09:30.</p><!-- /wp:paragraph -->',
+      panels('Library', '£12 at 06:00.')
+    ),
+    // Another block of Beaver Builder's, never its layout: blocks, which say nothing past a builder the site runs.
+    room(905, 'preview', 'Preview', '<!-- wp:fl-builder/layout-preview /--><p>Preview £10.</p>', elementorLayout('Preview', '£20.'))
+  ];
+  const NOW: Array<[string, string, string]> = [
+    ['Portrait studio', '£135', '£45'],
+    ['Supper', '£156', '£81'],
+    ['Kitchen', '£96', '£34'],
+    ['Library', '£39', '£12']
+  ];
+  const readRooms = async (plugins: string) => {
+    const dir = uploadsFolder();
+    writeFileSync(join(dir, 'site.sql.gz'), gzipSync(dumpOf(SITES[0], 'wp_', [['active_plugins', plugins]], ROOMS)));
+    return readSite(join(dir, 'site.sql.gz'), pages, undefined, knownPosts(state), true, ['post']);
+  };
+  const roomIn = (source: Awaited<ReturnType<typeof readRooms>>, title: string) => {
+    const page = source.pages!.find((p) => p.title === title)!;
+    return { page, words: JSON.stringify([page.body, page.widgets ?? []]) };
+  };
+
+  it('brings what WordPress shows of each room once the builder that made it is off, with nothing to check', async () => {
+    const source = await readRooms(ser(['beaver-builder-lite-version/fl-builder.php', 'wordpress-seo/wp-seo.php']));
+    for (const [title, now, then] of NOW) {
+      const { page, words } = roomIn(source, title);
+      expect([title, words.includes(now), words.includes(then)]).toEqual([title, true, false]);
+      expect(page.draft).toBe(false);
+      expect(page.notes.join(' ')).not.toMatch(/layout differ/);
+    }
+  });
+
+  it('brings a layout while the site runs its builder, never past a layout written over it, and as an export does when the list can’t be read', async () => {
+    const running = await readRooms(ser(['elementor/elementor.php', 'siteorigin-panels/siteorigin-panels.php']));
+    // WordPress shows Elementor's and Page Builder's layouts in place of the text while they run: no differing text is news.
+    for (const [title, shown] of [
+      ['Kitchen', '£34'],
+      ['Library', '£12'],
+      ['Portrait studio', '£135'],
+      ['Supper', '£156'],
+      ['Preview', '£20']
+    ]) {
+      const { page, words } = roomIn(running, title);
+      expect([title, words.includes(shown), page.draft]).toEqual([title, true, false]);
+    }
+    // A list that can't be read says nothing of what runs: the kitchen's layout is brought, held back to compare.
+    const unread = await readRooms('a:1:{i:0;s:99:"elementor/elementor.php";}');
+    const kitchen = roomIn(unread, 'Kitchen');
+    expect(kitchen.words).toContain('£34');
+    expect(kitchen.page).toMatchObject({ draft: true, draftReason: 'its text and its Elementor layout differ' });
+    expect(kitchen.page.notes).toContain(
+      'Its text and its Elementor layout differ, and the database doesn’t say whether the site still runs Elementor, which shows the layout in place of the text. The layout was brought: check which one the old site shows before publishing. The layout has “Kitchen £34 a head”, where its text has “Kitchen £96 a head”.'
+    );
+    for (const title of ['Portrait studio', 'Supper', 'Library', 'Preview']) expect(roomIn(unread, title).page.draft).toBe(false);
+    expect(roomIn(unread, 'Preview').words).toContain('£10');
+  });
+
+  it('reads which builders the site runs only from a list that names what it runs, and keeps it for the review', async () => {
+    const builders = async (list: string, options: Parameters<typeof readDumpSite>[1] = {}) =>
+      (await readDumpSite(chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', list]])), options)).pageBuilders;
+    expect(await builders(ser(['elementor/elementor.php', 'elementor-pro/elementor-pro.php']))).toEqual({
+      elementor: true,
+      pageBuilder: false
+    });
+    // By the plugin's own file, whatever folder it was installed in.
+    expect(await builders(ser(['akismet/akismet.php', 'page-builder/siteorigin-panels.php']))).toEqual({
+      elementor: false,
+      pageBuilder: true
+    });
+    // A list left empty may be one a backup blanked; what holds the dump names them then (#4104).
+    expect(await builders(ser([]))).toBeUndefined();
+    expect(await builders(ser([]), { active: { plugins: ['elementor/elementor.php'] } })).toEqual({ elementor: true, pageBuilder: false });
+    // One that can't be read, or a network's site whose network may run either for all its sites.
+    expect(await builders('b:0;')).toBeUndefined();
+    expect(await builders('a:1:{i:0;s:99:"elementor/elementor.php";}')).toBeUndefined();
+    expect(
+      await builders(ser(['elementor/elementor.php']), { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } })
+    ).toBeUndefined();
+    // A network's list says what it runs for all its sites, an empty list of the site's own beside it; one that can't be
+    // read says nothing.
+    const network = async (local: string, sitewide: string, inNetwork: number | null = 1) =>
+      (
+        await readDumpSite(
+          chunks(
+            Buffer.from(
+              mysqldump('wp_', [
+                ...database(SITES[4], [['active_plugins', local]]),
+                {
+                  name: 'sitemeta',
+                  columns: cols('#meta_id #site_id meta_key meta_value'),
+                  rows: [[1, 1, 'active_sitewide_plugins', sitewide]]
+                },
+                ...(inNetwork === null
+                  ? []
+                  : [{ name: 'blogs', columns: cols('#blog_id #site_id domain path'), rows: [[1, inNetwork, 'riverside.example', '/']] }])
+              ]),
+              'utf8'
+            )
+          ),
+          { prefix: 'wp_', network: { id: '1', main: true, base: 'wp_' } }
+        )
+      ).pageBuilders;
+    const elementorFor = ser({ 'elementor/elementor.php': 1700000000 });
+    expect(await network(ser([]), elementorFor)).toEqual({ elementor: true, pageBuilder: false });
+    expect(await network(ser(['akismet/akismet.php']), ser({}))).toEqual({ elementor: false, pageBuilder: false });
+    expect(await network(ser(['akismet/akismet.php']), ser(['elementor/elementor.php']))).toBeUndefined();
+    // Never another network's list: the site's row must put it in the network whose list it is.
+    expect(await network(ser([]), elementorFor, null)).toBeUndefined();
+    expect(await network(ser([]), elementorFor, 2)).toBeUndefined();
+    // Nor a network's list alone, with no list of the site's own.
+    expect(await network('', ser({ 'akismet/akismet.php': 1700000000 }))).toBeUndefined();
+    const site = await readDumpSite(
+      chunks(dumpOf(SITES[4], 'wp_', [['active_plugins', ser(['siteorigin-panels/siteorigin-panels.php'])]]))
+    );
+    expect(keptSiteHeader(site).pageBuilders).toEqual({ elementor: false, pageBuilder: true });
   });
 });

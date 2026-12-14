@@ -113,8 +113,16 @@ const EXPORT = `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c" xmlns:d
   ),
   // One recipe shown twice is one recipe.
   item(15, 'post', 'Rye twice', 'rye-twice', [RYE, P('Once more:'), RYE].join('\n')),
-  // A Page Builder layout is read in place of the text, its copy of a recipe with it.
-  item(16, 'post', 'Laid out', 'laid-out', RYE, meta('panels_data', layout('<p>Our breads, laid out.</p>'))),
+  // A Page Builder layout is read in place of the text, its copy of a recipe with it: the classic editor's, which Page
+  // Builder opens its posts in, beside the copy it writes of the layout (#6319).
+  item(
+    16,
+    'post',
+    'Laid out',
+    'laid-out',
+    `<p>Our breads, laid out.</p>\n${copy(201, 'Rye loaf', ['500 g rye flour', '1½ tsp salt', '400 ml water'], ['Mix.', 'Prove overnight.', 'Bake.'], false)}`,
+    meta('panels_data', layout('<p>Our breads, laid out.</p>'))
+  ),
   // A unit that reads as a shortcode is words.
   item(17, 'post', 'Plaits', 'plaits', copy(204, 'Plaits', ['200 g flour'], ['Plait.'])),
   // A copy in a Page Builder widget, which is what is read, and in the copy Page Builder keeps of it in the text.
