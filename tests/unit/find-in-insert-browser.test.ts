@@ -43,10 +43,12 @@ const ENTRY = [
 const BRIDGE = `
   window.__inserted = [];
   window.__held = [];
+  window.__applied = 0;
   const answer = (path, args) => {
     // Held, the library answers only once the test lets it, as a slow read of it would.
     if (path === 'project.savedComponents') return window.__hold ? new Promise((done) => window.__held.push(done)) : window.__saved;
     if (path === 'project.insertSavedComponent') { window.__inserted.push(args[0]); return { ok: false }; }
+    if (path === 'project.apply') window.__applied++;
     return null;
   };
   const any = (path) => new Proxy(function () {}, {
@@ -135,7 +137,7 @@ describe.skipIf(!browserInstalled)('Find in Insert keeps the saved card it was a
     expect(errors).toEqual([]);
   });
 
-  const load = async (state: ProjectState) => {
+  const load = async (state: ProjectState, library: SavedComponent[] = [MUSEUM, POTTERY]) => {
     const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
     await page.route(`${SITE}/**`, (route) => {
       const path = new URL(route.request().url()).pathname;
@@ -143,7 +145,7 @@ describe.skipIf(!browserInstalled)('Find in Insert keeps the saved card it was a
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__saved = ${json([MUSEUM, POTTERY])};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__saved = ${json(library)};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -198,21 +200,24 @@ describe.skipIf(!browserInstalled)('Find in Insert keeps the saved card it was a
   });
 
   /** Find in Insert with the library's answer to Insert held back, and the site's own component already listed. */
-  const findHeld = async () => {
-    await load(withLocal());
+  const findHeld = async (state: ProjectState = withLocal()) => {
+    await load(state);
     await page.locator('.cmp-card', { hasText: `From ${POTTERY.from}` }).waitFor();
     await page.evaluate('window.__hold = true');
     await find(POTTERY.from!);
-    await expect.poll(() => page.locator('.insert-result').count()).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate('window.__held.length')).toBeGreaterThan(0);
   };
   const answerLibrary = () => page.evaluate('window.__hold = false; window.__held.forEach((done) => done(window.__saved))');
 
   it('highlights and adds nothing until the asked-for card is listed', async () => {
     await findHeld();
+    await expect.poll(() => page.locator('.insert-result').count()).toBeGreaterThan(0);
     expect(await page.locator('.insert-result.active').count()).toBe(0);
     expect(await search().getAttribute('aria-activedescendant')).toBeNull();
     await search().press('Enter');
     expect(await inserted()).toEqual([]);
+    // Nor the site's own component of the name, nor the code editor.
+    expect(await page.evaluate('[window.__applied, window.store.getState().modal]')).toEqual([0, null]);
     await answerLibrary();
     await expectAimed(POTTERY);
     expect(await inserted()).toEqual([]);
@@ -222,6 +227,7 @@ describe.skipIf(!browserInstalled)('Find in Insert keeps the saved card it was a
 
   it('leaves the highlight where the author put it when the library arrives late', async () => {
     await findHeld();
+    await expect.poll(() => page.locator('.insert-result').count()).toBeGreaterThan(0);
     await search().press('ArrowDown');
     const chosen = await activeKey();
     expect(chosen).toMatch(/^c:/);
@@ -230,7 +236,45 @@ describe.skipIf(!browserInstalled)('Find in Insert keeps the saved card it was a
     expect(await activeKey()).toBe(chosen);
   });
 
-  it('hands the highlight back to the author once they arrow or type', async () => {
+  it('still wants that card after an arrow press that had nothing to choose', async () => {
+    await findHeld(createStarterState('business', 'Acme', false));
+    expect(await page.locator('.insert-result').count()).toBe(0);
+    await search().press('ArrowDown');
+    await answerLibrary();
+    await expectAimed(POTTERY);
+  });
+
+  it('keeps that card through showing and hiding variants', async () => {
+    await load(createStarterState('business', 'Acme', false));
+    await find(POTTERY.from!);
+    await expectAimed(POTTERY);
+    const variants = page.locator('.insert-variants');
+    for (const pressed of ['true', 'false']) {
+      await variants.click();
+      await expect.poll(() => variants.getAttribute('aria-pressed')).toBe(pressed);
+      await expectAimed(POTTERY);
+    }
+  });
+
+  it('lets the card go once the author types, even back to the same name', async () => {
+    await load(createStarterState('business', 'Acme', false));
+    await find(POTTERY.from!);
+    await expectAimed(POTTERY);
+    await search().fill(`${NAME} `);
+    await expect.poll(activeKey).toBe(`saved:${MUSEUM.id}`);
+    await search().fill(NAME);
+    await expect.poll(() => search().inputValue()).toBe(NAME);
+    await expect.poll(activeKey).toBe(`saved:${MUSEUM.id}`);
+  });
+
+  it('is not offered for a saved card Insert leaves out, one that brings code outside Developer mode', async () => {
+    await load(createStarterState('business', 'Acme', false), [{ ...POTTERY, code: true }]);
+    await page.locator('.cmp-card', { hasText: `From ${POTTERY.from}` }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Rename/ }).waitFor();
+    expect(await page.getByRole('menuitem', { name: 'Find in Insert' }).count()).toBe(0);
+  });
+
+  it('hands the highlight back to the author once they arrow', async () => {
     await load(createStarterState('business', 'Acme', false));
     await find(POTTERY.from!);
     await expectAimed(POTTERY);
@@ -238,8 +282,5 @@ describe.skipIf(!browserInstalled)('Find in Insert keeps the saved card it was a
     await expect.poll(activeKey).toBe(`saved:${MUSEUM.id}`);
     await search().press('ArrowDown');
     await expect.poll(activeKey).toBe(`saved:${POTTERY.id}`);
-    // Another query starts at its first result again, and the same one typed back does too.
-    await search().fill(`${NAME} `);
-    await expect.poll(activeKey).toBe(`saved:${MUSEUM.id}`);
   });
 });

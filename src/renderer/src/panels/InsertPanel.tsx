@@ -1398,7 +1398,6 @@ export function InsertPanel() {
   const [showVariants, setShowVariants] = useState(readShowVariants);
   const toggleVariants = () => {
     const next = !showVariants;
-    release();
     setShowVariants(next);
     try {
       localStorage.setItem(VARIANTS_KEY, next ? '1' : '0');
@@ -1554,18 +1553,14 @@ export function InsertPanel() {
   useEffect(() => {
     dismissed.current = null;
   }, [active, q]);
-  // Keep the highlighted result in view, so Enter never adds something off screen. `reveal` asks again on an arrow
-  // press that leaves the highlight where it was (at either end of the list, after the list was scrolled).
+  // Asks the two effects below again on an arrow press that leaves the highlight where it was.
   const [reveal, setReveal] = useState(0);
-  useEffect(() => {
-    if (q.trim()) document.getElementById(`${id}-r${active}`)?.scrollIntoView({ block: 'nearest' });
-  }, [active, q, id, reveal]);
   // While search has the cursor, the highlighted section result is shown larger beside it.
   const peekResult = () => {
     const el = q.trim() ? document.getElementById(`${id}-r${active}`) : null;
     if (
       peekable(el?.dataset.kind) &&
-      el &&
+      el?.classList.contains('active') &&
       el.dataset.key !== dismissed.current &&
       (document.activeElement === searchRef.current || el.matches(':hover'))
     ) {
@@ -1586,6 +1581,11 @@ export function InsertPanel() {
       setPeek(null);
     }
   }, [searching]);
+  // Keep the highlighted result in view, so Enter never adds something off screen. `reveal` asks again where the
+  // highlight stays put (at either end of the list, after the list was scrolled).
+  useEffect(() => {
+    if (q.trim()) document.getElementById(`${id}-r${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [active, q, id, reveal]);
   // A narrow sidebar gives element and section tiles one column (and the grid one cell per row), so names never clip, and the
   // header's actions become icons. The panel's own width, scrollbar included: Windows and Linux draw a scrollbar that
   // takes room (macOS overlays its own), and the sidebar at its usual width is not narrow there either. The panel stays
@@ -2080,6 +2080,7 @@ export function InsertPanel() {
       addAimed(true);
     } else if (query && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
       e.preventDefault();
+      if (!total) return;
       const step = e.key === 'ArrowDown' ? 1 : -1;
       // With nothing highlighted yet, either arrow starts at the first result.
       if (at < 0) highlight(0);
