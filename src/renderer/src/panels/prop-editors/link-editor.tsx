@@ -177,19 +177,19 @@ export function LinkEditor({
   const sectionlessPlaces = useMemo(() => {
     if (!designSection || !designId) return [];
     const pages = new Set<string>();
-    const entries = new Set<string>();
-    const archives = new Set<string>();
+    let entries = false;
+    let archives = false;
     for (const d of diagnostics ?? []) {
       const at = d.designLink;
       if (!at || at.definitionId !== designId || at.fragment !== designSection) continue;
       at.pages.forEach((p) => pages.add(p));
-      at.entries.forEach((e) => entries.add(e));
-      at.archives.forEach((a) => archives.add(a));
+      entries ||= !!at.entries;
+      archives ||= !!at.archives;
     }
     return [
       ...[...pages].filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id].title),
-      ...(entries.size ? [entries.size === 1 ? 'one collection entry' : `${entries.size} collection entries`] : []),
-      ...(archives.size ? [archives.size === 1 ? 'one collection index page' : `${archives.size} collection index pages`] : [])
+      ...(entries ? ['collection entries'] : []),
+      ...(archives ? ['collection index pages'] : [])
     ];
   }, [diagnostics, state.pages, designId, designSection]);
   // A scheduled entry is marked until its time (#6021), and no longer once that has come.

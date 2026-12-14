@@ -59,8 +59,8 @@ export interface Diagnostic {
   related?: { owner: { kind: string; id: string }; nodeId: string; entryId?: string };
   /**
    * For a link to a section "on this page" that a component's design sets for every placement (#6046): that design,
-   * the section's ID, and the pages, entries and archive pages (by address) the link finds no such section on, which
-   * Edit everywhere names beside the link. No part of telling it apart.
+   * the section's ID, the pages the link finds no such section on, and whether collection entries or index pages lack
+   * it too (said, not listed: a blog has hundreds), which Edit everywhere names beside the link. No part of telling it apart.
    */
   designLink?: DesignSectionLink;
 }
@@ -70,8 +70,8 @@ export interface DesignSectionLink {
   definitionId: string;
   fragment: string;
   pages: string[];
-  entries: string[];
-  archives: string[];
+  entries?: true;
+  archives?: true;
 }
 
 /** A sample finding's short name (Diagnostic.sample). */

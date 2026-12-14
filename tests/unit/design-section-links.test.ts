@@ -75,13 +75,7 @@ describe('a link to a missing section that a component’s design sets', () => {
     );
     expect(found.message).not.toContain('Section list');
     // Where it finds no section, for Edit everywhere to name beside the link.
-    expect(found.designLink).toEqual({
-      definitionId: node.definitionId,
-      fragment: 'visit',
-      pages: [s.site.homePageId],
-      entries: [],
-      archives: []
-    });
+    expect(found.designLink).toEqual({ definitionId: node.definitionId, fragment: 'visit', pages: [s.site.homePageId] });
     // Show on page selects the placement, whose Edit everywhere opens the design that sets the link.
     expect(destinationForDiagnostic(s, found)).toBeNull();
     expect(diagnosticTarget(s, found)).toEqual({ owner: pageOwner(s.site.homePageId), instancePath: [], nodeId: node.id });

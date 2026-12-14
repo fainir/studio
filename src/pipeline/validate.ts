@@ -1970,16 +1970,26 @@ function placesNamed(state: ProjectState, at: Pick<SectionLinkIssue, 'pages' | '
  * it, so the advice is to give the page the section, or to change the link in the design, which every placement shares.
  */
 function designSectionLinkFix(state: ProjectState, i: SectionLinkIssue, placed: number): string {
-  const name = state.components[i.design!]?.name ?? 'component';
+  const def = Object.hasOwn(state.components, i.design!) ? state.components[i.design!] : undefined;
+  const name = def?.name ?? 'component';
+  const id = `a section with the ID “${i.fragment}”`;
+  const pages = i.pageId ? [state.pages[i.pageId].title] : (i.pages ?? []).map((p) => state.pages[p].title);
+  const give = pages.length ? `Give ${listed(pages)}${pages.length > 1 ? ' each' : ''} ${id}` : '';
+  // A code component's own default for the field, which no design or Edit everywhere changes: its code does, when it is
+  // the project's to edit.
+  if (def?.kind === 'code') {
+    const set = `The link is the “${name}” component’s own default for it, so this placement has no setting for it.`;
+    const code = def.owner === 'project' ? 'change the default in the component’s code' : '';
+    return [set, give && code ? `${give}, or ${code}.` : give ? `${give}.` : code ? `${code.charAt(0).toUpperCase()}${code.slice(1)}.` : '']
+      .filter(Boolean)
+      .join(' ');
+  }
   const shared = placed > 1 ? `, the same in all ${placed} of its placements` : '';
   const set = `The link is set in the “${name}” component’s design${shared}, so this placement has no setting for it.`;
-  const id = `a section with the ID “${i.fragment}”`;
-  if (i.pageId)
-    return `${set} Give ${state.pages[i.pageId].title} ${id}, or use Edit everywhere to change where the link goes in the design.`;
-  const pages = (i.pages ?? []).map((p) => state.pages[p].title);
-  const change = 'use Edit everywhere to change the link in the design to a page and one of its sections';
-  if (!pages.length) return `${set} ${change.charAt(0).toUpperCase()}${change.slice(1)}.`;
-  return `${set} Give ${listed(pages)}${pages.length > 1 ? ' each' : ''} ${id}, or ${change}.`;
+  const change = i.pageId
+    ? 'use Edit everywhere to change where the link goes in the design'
+    : 'use Edit everywhere to change the link in the design to a page and one of its sections';
+  return give ? `${set} ${give}, or ${change}.` : `${set} ${change.charAt(0).toUpperCase()}${change.slice(1)}.`;
 }
 
 /** The code of a link visitors see at a screen size where the section it goes to is hidden (#6028). */
@@ -2063,8 +2073,8 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
               definitionId: i.design,
               fragment: i.fragment,
               pages: i.pages ?? [],
-              entries: i.entries ?? [],
-              archives: i.archives ?? []
+              ...(i.entries?.length ? { entries: true as const } : {}),
+              ...(i.archives?.length ? { archives: true as const } : {})
             }
           }
         : {})
