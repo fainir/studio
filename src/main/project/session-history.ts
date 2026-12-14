@@ -529,12 +529,12 @@ export async function sweep(session: HistoryHost): Promise<void> {
     if (session.unsettled || !(await session.stillOwner())) return;
     session.gcCountdown = 25;
     try {
-      // The documents as saved first (#6376): each sweep keeps the record current before History lets any step go.
-      await session.keepSavedDocuments().catch(() => undefined);
       await session.collectGarbageNow();
     } catch {
       /* best effort: a failed sweep is retried next time */
     }
+    // The documents as saved (#6376), once History is as the sweep leaves it: the record names a step History still has.
+    await session.keepSavedDocuments().catch(() => undefined);
   } finally {
     sweeping();
   }
@@ -1035,8 +1035,6 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
     if (blocked) return { ok: false, message: blocked.error?.message };
     const why = session.reclaimBlocked();
     if (why) return { ok: false, message: why };
-    // The documents as saved first (#6376): the steps let go here can no longer say what became of them.
-    await session.keepSavedDocuments().catch(() => undefined);
     const done = await session.gateAssets(async () => {
       const { drop, info } = await session.storagePlan(session.history);
       if (!drop || info.reclaim?.key !== key)
@@ -1071,6 +1069,8 @@ export function reclaimStorage(session: HistoryHost, key: string): Promise<{ ok:
       session.designCache.forget(drop.blobs.keys());
       for (const [b, bytes] of drop.blobs) await remove(session.local('history', 'blobs', `${b}.json`), bytes);
       session.designCache.forget(drop.blobs.keys());
+      // The documents as saved (#6376), as History is left: storing again any text of theirs that went here.
+      await session.keepSavedDocuments().catch(() => undefined);
       return {
         ok: true,
         freed,

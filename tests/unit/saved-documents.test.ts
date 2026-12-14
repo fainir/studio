@@ -208,9 +208,6 @@ describe('what the project last saved', () => {
     expect(await absentFiles(dir, [POST, DRAFT, PAGE, 'siteorigin/collections/gone/entries/en_x1.json'])).toEqual(
       ['siteorigin/collections/gone/entries/en_x1.json', DRAFT, PAGE].sort()
     );
-    // A cloud drive's copy beside it stands in for it: Project health offers the copy.
-    writeFileSync(join(dir, 'siteorigin/collections/posts/entries/en_draft1 2.json'), '{}');
-    expect(await absentFiles(dir, [POST, DRAFT])).toEqual([]);
   });
 
   it('names what it held for the author', () => {
@@ -421,6 +418,25 @@ describe('opening a project whose saved posts went missing', () => {
     s = await open(dir);
     expect(s.conflicts).toEqual([]);
     expect(s.recoveryNotes).toEqual([]);
+    expect(s.state.pages.pg_menu).toBeUndefined();
+  });
+
+  it('lets a hold from an earlier open go once a change outside the app leaves it inconsistent with the folder', async () => {
+    const dir = await project();
+    let s = await open(dir);
+    expect((await s.apply({ operations: [{ type: 'page.create', pageId: 'pg_menu', title: 'Menu' }] }, { label: 'Add Menu' })).ok).toBe(
+      true
+    );
+    await close(s);
+    rmSync(join(dir, 'siteorigin/pages/pg_menu.json'));
+    s = await open(dir);
+    expect(s.conflicts.map((c) => c.path)).toEqual(['siteorigin/pages/pg_menu.json']);
+    await close(s);
+    // Left unsettled, then a switch of Git branch takes its place in the page order too.
+    const site = JSON.parse(readFileSync(join(dir, 'siteorigin/site.json'), 'utf8')) as { pageOrder: string[] };
+    writeFileSync(join(dir, 'siteorigin/site.json'), JSON.stringify({ ...site, pageOrder: site.pageOrder.filter((p) => p !== 'pg_menu') }));
+    s = await open(dir);
+    expect(s.conflicts).toEqual([]);
     expect(s.state.pages.pg_menu).toBeUndefined();
   });
 

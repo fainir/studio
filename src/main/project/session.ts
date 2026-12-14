@@ -1242,16 +1242,18 @@ export class ProjectSession extends EventEmitter {
     // it is read as the project's and its absence never passes for a change (#6376).
     const missing = await s.holdMissingDocuments(historyText);
     const reading = perf.span('session.open.read');
+    // Missing as this open or an earlier one found: any may since have become inconsistent with the folder.
+    const held = s.conflicts.filter((c) => c.reason === MISSING_AT_OPEN).map((c) => c.path);
     let read = await readProject(dir, { overlay: s.pending, known: await s.stillScanned() }).catch((e: unknown) => {
-      if (!missing.held.length) throw e;
+      if (!held.length) throw e;
       return null;
     });
     // Held, they leave the project unreadable or inconsistent (an entry moved to another collection, its ID there now; a
     // page the page order no longer lists): let go, so the folder opens as it is, as it did before any was held.
-    if (!read || (missing.held.length && s.fatalProblems(read.state).length)) {
-      for (const path of missing.held) s.releaseConflict(path);
+    if (!read || (held.length && s.fatalProblems(read.state).length)) {
+      for (const path of held) s.releaseConflict(path);
       await s.saveConflicts();
-      missing.note = null;
+      missing.note = s.lostDocs.size ? missingNote([], s.lostDocs.size) : null;
       read = await readProject(dir, { overlay: s.pending });
     }
     if (missing.note) s.recoveryNotes.push(missing.note);

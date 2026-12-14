@@ -54,6 +54,14 @@ const blobBytes = (dir: string) =>
   readdirSync(join(dir, '.siteorigin/history/blobs'))
     .filter((f) => f.endsWith('.json'))
     .reduce((n, f) => n + statSync(join(dir, '.siteorigin/history/blobs', f)).size, 0);
+/** The bytes of the texts only the record of the documents as saved names (#6376), and no step of History. */
+const savedOnlyBytes = (dir: string) => {
+  const history = readFileSync(join(dir, '.siteorigin/history/history.json'), 'utf8');
+  const saved = JSON.parse(readFileSync(join(dir, '.siteorigin/saved-documents.json'), 'utf8')) as { docs: Record<string, string> };
+  return [...new Set(Object.values(saved.docs))]
+    .filter((h) => !history.includes(h))
+    .reduce((n, h) => n + statSync(join(dir, '.siteorigin/history/blobs', `${h}.json`)).size, 0);
+};
 
 /** An image as the importer leaves it: an original and two responsive copies, `bytes` each. */
 function image(dir: string, slug: string, hash: string, bytes = 1000): { asset: AssetRecord; files: string[] } {
@@ -189,8 +197,8 @@ describe('project storage', () => {
     const after = await s.storageInfo();
     expect(after.kept).toEqual({ files: 0, bytes: 0 });
     expect(after.reclaim).toBeNull();
-    // The versions only the dropped steps used are gone from disk too.
-    expect(blobBytes(dir)).toBe(after.history.bytes);
+    // The versions only the dropped steps used are gone from disk too: beside History's, only the documents' as saved.
+    expect(blobBytes(dir) - savedOnlyBytes(dir)).toBe(after.history.bytes);
     // The shorter history is what the project reopens with, and every step that stayed still undoes and redoes.
     await s.close();
     const again = await reopen(dir);

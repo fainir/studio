@@ -18,7 +18,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { collectionPathOf, isCloudCopyName } from './documents';
+import { collectionPathOf } from './documents';
 import type { HistoryFile } from './session-types';
 
 /** The record's file in the project's local folder. */
@@ -145,8 +145,6 @@ export function removedWithCli(journal: CliJournal | null, since: string | null)
 /**
  * Which of `paths` (project-relative) have no file in the project folder `dir`: each folder is listed once. A folder
  * that can't be listed for any reason but its absence counts as holding them, so nothing is held for a passing fault.
- * One a cloud drive left a conflict copy of beside it (`en_abc 2.json`) is not counted: the copy is offered in its
- * place, as Project health offers it.
  */
 export async function absentFiles(dir: string, paths: readonly string[]): Promise<string[]> {
   const byFolder = new Map<string, string[]>();
@@ -162,9 +160,7 @@ export async function absentFiles(dir: string, paths: readonly string[]): Promis
       (list) => new Set(list),
       (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? new Set<string>() : null)
     );
-    const gone = names ? inside.filter((path) => !names.has(path.slice(folder.length + 1))) : [];
-    const stems = gone.length ? [...names!].filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)) : [];
-    for (const path of gone) if (!stems.some((n) => isCloudCopyName(n, path.slice(folder.length + 1, -5)))) absent.push(path);
+    if (names) for (const path of inside) if (!names.has(path.slice(folder.length + 1))) absent.push(path);
   }
   return absent.sort();
 }
