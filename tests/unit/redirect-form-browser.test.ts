@@ -166,7 +166,7 @@ describe.skipIf(!browserInstalled)('the redirect form', { timeout: 30_000 }, () 
       await expect.poll(saves).toBe(1);
       await refuseSave();
       await expect.poll(() => old.getAttribute('aria-invalid')).toBe('true');
-      await expect.poll(() => old.evaluate((el) => el.matches(':focus'))).toBe(true);
+      await expect.poll(() => page.evaluate('document.activeElement?.value')).toBe('/spring_market/');
       const described = (await old.getAttribute('aria-describedby'))!.split(' ');
       const said = await Promise.all(described.map((id) => page.locator(`[id="${id}"]`).textContent()));
       expect(said.join(' ')).toContain('spring_market');
