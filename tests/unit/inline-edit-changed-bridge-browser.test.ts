@@ -16,6 +16,7 @@ const FRAME = `<!doctype html><html><head><style>body{margin:0;padding-top:60px;
 <main data-so-node="s" data-so-ctx="page:p">
   <h1 data-so-node="h" data-so-ctx="page:p">Plain heading</h1>
   <div class="so-rich" data-so-node="r" data-so-ctx="page:p"><p>Rich words here</p></div>
+  <div class="so-rich" data-so-node="l" data-so-ctx="page:p"><ol class="so-rich--number" start="3"><li>Build</li><li>Fire</li></ol></div>
   <p data-so-node="e" data-so-ctx="page:p" style="text-transform: uppercase">Studio</p>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
@@ -88,6 +89,25 @@ describe.skipIf(!browserInstalled)('an inline edit says when its text has change
     // Handed back unchanged: nothing to commit.
     await post('commitTextEdit', {});
     await expect.poll(ended).toEqual(['textCancel']);
+  });
+
+  it('hands back the number a numbered list begins at, which what is split off it does not take (#5978)', async () => {
+    await beginEdit('l');
+    expect(await changes()).toEqual([]);
+    await frame.evaluate(`{
+      const r = document.createRange();
+      r.selectNodeContents(document.querySelector('[data-so-node="l"] li'));
+      r.collapse(false);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    }`);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Wait');
+    await post('commitTextEdit', {});
+    await expect.poll(ended).toEqual(['textCommit']);
+    const sent = (await messages()).find((m) => m.type === 'textCommit')!.payload as { rich?: Array<{ tag: string; start?: number }> };
+    expect(sent.rich!.filter((n) => n.tag === 'ol').map((n) => n.start)).toEqual([3, undefined]);
   });
 
   it('counts no stray space as a change to plain text, since its words are saved with the spacing evened out', async () => {

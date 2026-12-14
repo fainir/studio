@@ -41,6 +41,8 @@ import { LINK_EVENT_ATTR, eventText, linkCount, linkEventProblem } from '@shared
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
 import { listStart, settleListStarts } from '@shared/list-starts';
+
+export { settleListStarts };
 import { collectionIndexRoutes } from '@shared/archives';
 import { isLinkedFileKind } from '@shared/document-files';
 import { formerPage } from '@shared/former-pages';

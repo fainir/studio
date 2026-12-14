@@ -43,6 +43,8 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
     const run = postDom.backtickShortcut(el, e) ?? postDom.spaceShortcut(el, e);
     if (run) return void (e.preventDefault(), run());
   });
+  // As its input handler, and its commands once run.
+  el.addEventListener('input', () => postDom.settleListStarts(el));
   const body = ${JSON.stringify(content.body ?? null)};
   if (body) postDom.renderArticle(el, body, state, null);
   // As PostWriter's key handler.
@@ -107,6 +109,74 @@ const caretAt = (words: string | null, offset = 0, block = -1) =>
   }`);
 
 describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists in the post writer', () => {
+  describe('the number a numbered list begins at (#5978)', () => {
+    const li = (...words: string[]) => words.map((text) => [{ text }]);
+    const from3: RichText = [{ type: 'ol', items: li('Build', 'Fire', 'Paint'), start: 3 }];
+    const starts = () =>
+      page.evaluate<Array<string | null>>(`[...document.querySelectorAll('#body ol')].map((l) => l.getAttribute('start'))`);
+
+    it('is drawn and read back, for a list inside an item and one right after another too', async () => {
+      const body: RichText = [
+        { type: 'ol', items: li('a'), start: 3 },
+        { type: 'ol', depth: 1, items: li('x'), start: 8 },
+        { type: 'ol', items: li('b') },
+        { type: 'ol', items: li('c'), start: 1 },
+        p('x'),
+        { type: 'ol', items: li('d') }
+      ];
+      await writer({ body });
+      expect(await starts()).toEqual(['3', '8', '1', null]);
+      expect(await read()).toEqual(body);
+    });
+
+    it('stays with the first half of a list split by Enter on an empty item, and comes back with undo', async () => {
+      await writer({ body: from3 }, 'Build');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      expect(await starts()).toEqual(['3', null]);
+      await page.keyboard.type('Wait');
+      expect(await read()).toEqual([{ type: 'ol', items: li('Build'), start: 3 }, p('Wait'), { type: 'ol', items: li('Fire', 'Paint') }]);
+      for (let i = 0; i < 4; i++) await page.evaluate(`document.execCommand('undo')`);
+      expect(await read()).toEqual(from3);
+    });
+
+    it('stays with the first half when an item leaves the list, or goes in and out of the one before it', async () => {
+      await writer({ body: from3 }, 'Fire');
+      await run(`setBlock(document.getElementById('body'), 'p')`);
+      expect(await read()).toEqual([{ type: 'ol', items: li('Build'), start: 3 }, p('Fire'), { type: 'ol', items: li('Paint') }]);
+      await writer({ body: from3 }, 'Fire');
+      await page.keyboard.press('Tab');
+      expect(await read()).toEqual([
+        { type: 'ol', items: li('Build'), start: 3 },
+        { type: 'ol', depth: 1, items: li('Fire') },
+        { type: 'ol', items: li('Paint') }
+      ]);
+      await page.keyboard.press('Shift+Tab');
+      expect(await read()).toEqual(from3);
+    });
+
+    it('comes with a pasted list, and stays the list’s a list is pasted into', async () => {
+      const paste = (body: RichText) => run(`pasteArticle(document.getElementById('body'), ${JSON.stringify(body)}, window.state, null)`);
+      await writer({ html: '<p>Then</p>' }, 'Then');
+      await paste(from3);
+      expect(await read()).toEqual([p('Then'), ...from3]);
+      await writer({ body: from3 }, 'Build');
+      await paste([{ type: 'ol', items: li('X'), start: 7 }]);
+      expect(await read()).toEqual([{ type: 'ol', items: li('Build', 'X', 'Fire', 'Paint'), start: 3 }]);
+      await writer({ body: from3 }, 'Build');
+      await paste([{ type: 'h2', spans: [{ text: 'H' }] }]);
+      expect(await read()).toEqual([
+        { type: 'ol', items: li('Build'), start: 3 },
+        { type: 'h2', spans: [{ text: 'H' }] },
+        { type: 'ol', items: li('Fire', 'Paint') }
+      ]);
+      const copied = await page.evaluate<RichText>(
+        `postDom.pastedArticle('<ol start="4"><li>a</li></ol><ol><li>b</li></ol>', window.state)`
+      );
+      expect(copied).toEqual([{ type: 'ol', items: li('a', 'b'), start: 4 }]);
+    });
+  });
+
   beforeAll(async () => {
     const out = (await build({
       configFile: false,

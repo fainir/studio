@@ -170,7 +170,6 @@ import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { LinkCountControls } from '../components/LinkCountControls';
 import { LINK_EVENT_ATTR, countProblem } from '@shared/link-count';
-import { settleListStarts } from '@shared/list-starts';
 import { anchorCount, clearLostLink, coveredText, heldLink, linkedWords, linkParts } from '../lib/post-dom';
 import { entrySeoSummary } from '../lib/sharing';
 import { shortcutLabel } from '../lib/shortcut-keys';
@@ -220,6 +219,7 @@ import {
   placeCaret,
   readArticle,
   renderArticle,
+  settleListStarts,
   revealWords,
   scrollToSelection,
   setBlock,

@@ -19,7 +19,8 @@ import { withCount } from './link-count';
 
 /** A text node, or an element by tag name with its children. `b` and `i` carry an inline style's bold or
  *  italic (true) or its explicit removal (false), as the browser's own commands can leave them. `check` marks a
- *  check list, `start` the number a numbered list says it begins at, `href`, `newTab`, `rel` (its authored relationships, see LINK_RELS) and `event` (how its clicks are
+ *  check list, `start` the number a numbered list says it begins at, `href`, `newTab`, `rel` (its authored
+ *  relationships, see LINK_RELS) and `event` (how its clicks are
  *  counted, as LINK_EVENT_ATTR says it: a name, or empty for its words) a link, `lang` a block of code's language (on
  *  its `pre`, or the `code` directly inside it). */
 export type RichDomNode =

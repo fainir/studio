@@ -252,7 +252,8 @@ function keepPlace(at: TextAt, src: Line[], next: string[], e: TextEdit): TextEd
 
 /**
  * A list command's edit with every numbered list numbered in order from the number it begins at, as the field saves it
- * (the second half of one split in two starts again at 1; two that now touch are one), so the text does not change under the caret once saved.
+ * (the second half of one split in two starts again at 1; two that now touch are one), so the text does not change under
+ * the caret once saved.
  * The selection keeps its place in the words.
  */
 function numbered(text: string, e: TextEdit | null, plainAs?: RichListType): TextEdit | null {

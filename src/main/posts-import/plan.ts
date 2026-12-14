@@ -4478,7 +4478,8 @@ const blockChars = (b: RichBlock) =>
 
 /**
  * A block of a page's text as text sections can hold it: a list longer than one holds parted between its items (a
- * numbered one counts on from where it was parted), and a paragraph between its words. A single item longer than a section holds is kept whole, and is what cuts the text.
+ * numbered one counts on from where it was parted), and a paragraph between its words. A single item longer than a
+ * section holds is kept whole, and is what cuts the text.
  */
 function fitBlock(b: RichBlock): RichBlock[] {
   if (blockChars(b) <= MAX_RICH_CHARS) return [b];
