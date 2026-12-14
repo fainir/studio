@@ -2649,14 +2649,17 @@ export class ProjectLifecycle {
       if (!handed) shown();
     }
     // Only an opening that is listed takes over a missing entry: one open read-only leaves the list as it was.
-    if (!session.readOnly)
-      await addRecent(
+    if (!session.readOnly) {
+      const listed = await addRecent(
         dir,
         projectDisplayName(session.state),
         session.state.manifest.projectId,
         opts.replaces,
         lockPins(session.state)
       ).catch(() => undefined);
+      // Its own folder, moved (#6364): its automatic backups go on from here, as they did where it was.
+      if (listed?.movedFrom !== undefined) void this.peers.backups.moved(session, listed.movedFrom).catch(() => undefined);
+    }
     trace('open', `answered ok ${Date.now() - began}ms after the open began`);
     // Taken over while it was handed over (its heartbeat saw another app's lock): open, but not to edit.
     if (opts.expect && session.readOnly) return { ok: false, message: session.readOnly.reason };

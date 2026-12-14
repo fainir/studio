@@ -394,3 +394,60 @@ describe('the recent entry a found project replaces', () => {
     expect(s.recents.at(-1)?.dir).toBe(join(root, 'p17'));
   });
 });
+
+describe('the automatic backups of a project found moved (#6364)', () => {
+  /** The records of this computer's automatic backups, by project ID and folder, as the next start of the app reads them. */
+  const backupRecords = () =>
+    JSON.parse(readFileSync(join(env.userData, 'project-backups.json'), 'utf8')).projects as Record<string, { folder: string | null }>;
+  /** Until the open project's snapshot says it is backed up automatically, or a few seconds have passed. */
+  async function backedUpTo(c: InstanceType<typeof Controller>) {
+    for (let i = 0; i < 300 && !c.snapshot()?.backup?.automatic; i++) await new Promise((r) => setTimeout(r, 10));
+    return c.snapshot()?.backup?.automatic?.folder ?? null;
+  }
+
+  /** Mill Road with backups set up to a folder of their own, closed and moved while the app was not looking. */
+  async function movedWithBackups(how: 'move' | 'copy') {
+    const root = temp('backed');
+    const old = await makeProject(join(root, 'clients'), 'mill-road', 'Mill Road');
+    const folder = temp('backups');
+    const c = controller();
+    expect((await c.trustAndOpen(old)).ok).toBe(true);
+    pick(folder);
+    expect(await c.chooseBackupFolder(c.openingKey)).toEqual({ ok: true });
+    expect(await backedUpTo(c)).toBe(folder);
+    await c.close();
+    mkdirSync(join(root, 'delivered'));
+    const found = join(root, 'delivered', 'mill-road');
+    if (how === 'move') renameSync(old, found);
+    else {
+      // Another working copy of it (an editable ZIP opened again), its first folder gone since.
+      cpSync(old, found, { recursive: true });
+      rmSync(old, { recursive: true, force: true });
+    }
+    return { old, found, folder, c, id: projectId(found) };
+  }
+
+  it('go on from the folder it was moved to, found from its missing entry, as the next start of the app reads them', async () => {
+    const { old, found, folder, c, id } = await movedWithBackups('move');
+    pick(found);
+    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({ ok: true });
+    expect(c.session?.dir).toBe(found);
+    expect(await backedUpTo(c)).toBe(folder);
+    // Kept by the folder it is in now, and by that alone: a folder at the old place again has none of its own.
+    expect(Object.keys(backupRecords()).filter((k) => k.startsWith(`${id}\n`))).toEqual([`${id}\n${found}`]);
+    expect(backupRecords()[`${id}\n${found}`]?.folder).toBe(folder);
+  });
+
+  it('are not taken by another copy of the project found for the missing entry', async () => {
+    const { old, found, folder, c, id } = await movedWithBackups('copy');
+    pick(found);
+    expect(await c.open(undefined, { folder: true, replaces: old })).toEqual({ ok: true });
+    expect(c.session?.dir).toBe(found);
+    // The entry gives way to it, as a found folder does, but the backups stay the original's.
+    expect((await listed(found)).map((r) => r.dir)).toEqual([found]);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(c.snapshot()?.backup?.automatic ?? null).toBeNull();
+    expect(Object.keys(backupRecords()).filter((k) => k.startsWith(`${id}\n`))).toEqual([`${id}\n${old}`]);
+    expect(backupRecords()[`${id}\n${old}`]?.folder).toBe(folder);
+  });
+});

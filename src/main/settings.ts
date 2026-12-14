@@ -592,7 +592,8 @@ function withPin<T extends RecentProject>(r: T, pinned: boolean): T {
  * when it is that entry's own folder, moved (#1541): another working copy of the same project (an editable ZIP opened
  * into two folders keeps its ID) is a separate workspace, and the missing entry keeps its place and its pin. Any other
  * project leaves that entry as it was, never pushed off the end of the list by this opening. A pinned project stays pinned when it is opened again, and when
- * its moved folder takes over its missing entry (#259); opening it takes no other project off the list.
+ * its moved folder takes over its missing entry (#259); opening it takes no other project off the list. The answer
+ * names the folder it moved from when the folder taken over is that entry's own, by its identity on its disk (#6364).
  */
 export async function addRecent(
   dir: string,
@@ -600,8 +601,9 @@ export async function addRecent(
   projectId: string,
   replaces?: string,
   themeReleases?: readonly { id: string; digest: string }[] | null
-) {
+): Promise<{ movedFrom?: string }> {
   const s = await loadSettings();
+  let movedFrom: string | undefined;
   // An older entry may name the same folder through a link: each entry's folder is resolved once, so the entries
   // dropped are exactly the ones whose pin is looked at.
   const real = canonicalDir(dir);
@@ -632,12 +634,16 @@ export async function addRecent(
     // And those of the folder it moved from, whose entry it takes over.
     const moved = [...(entry.historyReleases ?? []), ...(old.historyReleases ?? [])];
     if (moved.length) entry.historyReleases = moved.filter((p, i) => moved.findIndex((q) => q.id === p.id && q.digest === p.digest) === i);
+    // The very folder it was listed with, moved or renamed on its disk (#6364): what this computer keeps of it by its
+    // folder (its automatic backups) goes with it. A copy (an editable ZIP opened again) is a new folder, and keeps none.
+    if (folderId !== undefined && old.folderId === folderId) movedFrom = old.dir;
     rest = rest.filter((r) => r !== old);
     old = undefined;
   }
   // A pinned project opened again takes no other project's place, even one an unpin has left past the end.
   s.recents = pinned ? [withPin(entry, true), ...rest] : capped([entry, ...rest], old);
   await saveSettings();
+  return movedFrom === undefined ? {} : { movedFrom };
 }
 
 /** Remembers the folder a new project was just created in. */
