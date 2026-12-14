@@ -8,6 +8,7 @@ import {
   Eye,
   FileDown,
   FileText,
+  MoreHorizontal,
   Newspaper,
   Plug,
   Plus,
@@ -22,7 +23,7 @@ import { getState, setState, useStore } from '../store';
 import { guestHeld, viewRole } from '../lib/remote-session';
 import { isCalendarDate } from '@shared/dates';
 import { MISSING_PICTURE, SOURCE_SYNC_FAILURES, sourceOfCollection, sourceSyncFailureCode } from '@shared/sources';
-import { Segmented, Spinner, dialogOpener, useDialogOpen } from '../components/ui';
+import { Segmented, Spinner, dialogOpener, useDialogOpen, useMenu, type MenuItem } from '../components/ui';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip } from '../components/Tooltip';
 import { Marked, found, fold, shortDate } from '../components/ListText';
@@ -85,6 +86,7 @@ import { entryPicture } from './PostsPanel';
 import { NewEntryForm } from './NewEntryForm';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { EntryTable, type EntryTableApi } from './EntryTable';
+import { useCollectionActions } from './collection-actions';
 import {
   ENTRY_VIEWS,
   entryColumns,
@@ -206,6 +208,9 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const setQuery = setScopeQuery;
   const setStatus = setScopeStatus;
   const [schema, setSchema] = useState(false);
+  /** The collection's commands, offered here while the Table view has the sidebar, and their menu, away (#6273). */
+  const collectionActions = useCollectionActions(collection);
+  const options = useMenu();
   /** The sidebar shows the working set's scopes beside this list: status and category are chosen there. */
   const scopesHere = useStore(scopesInSidebar);
   const filterGroups = useMemo(
@@ -758,6 +763,18 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
   const sourceName = source?.name;
   const canImportHere = !sidebarAdding && offersEmptyImport(state, collection, { guest: role !== null, readOnlyProject });
   const canConnectHere = !sidebarAdding && canDesign && !source && collection.settings.sourceId === undefined && !!opening;
+  // The sidebar's options, without what only its list has (its sort, its full titles) or the table lacks (picking).
+  const commands = collectionActions.commands();
+  const optionsItems: MenuItem[] = [
+    ...commands.main,
+    ...commands.terms,
+    ...(commands.terms.length && commands.source.length ? [{ separator: true } as MenuItem] : []),
+    ...commands.source
+  ];
+  // Never a separator with nothing under it.
+  const lastItem = optionsItems.at(-1);
+  if (lastItem && 'separator' in lastItem) optionsItems.pop();
+  const optionsLabel = `${collection.settings.name} options`;
   // A failure is old news while a sync is trying again.
   const shownFailure = syncingHere ? undefined : failure;
   const emptyNote = shownFailure
@@ -1234,6 +1251,21 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
               )}
               {/* List or Table, beside New at the toolbar's end in either view, so the switch stays under the pointer. */}
               <div className="entry-list-views">
+                {/* Before the switch, at the toolbar's end, so coming to the Table view never moves the switch. */}
+                {tabled && optionsItems.length > 0 && (
+                  <Tooltip label={optionsLabel}>
+                    <button
+                      type="button"
+                      className="icon-btn md"
+                      aria-label={optionsLabel}
+                      {...options.triggerProps('options')}
+                      data-testid="entry-table-options"
+                      onClick={(e) => options.openAt(e.currentTarget, optionsItems, optionsLabel, { end: true })}
+                    >
+                      <MoreHorizontal />
+                    </button>
+                  </Tooltip>
+                )}
                 <Segmented
                   radio
                   label={`Show ${plural} as`}
@@ -1369,6 +1401,8 @@ export function EntryList({ collection, canAdd }: { collection: Collection; canA
         )}
       </section>
       {schema && <CollectionSchemaDialog collectionId={id} at="fields" onClose={() => setSchema(false)} />}
+      {options.node}
+      {collectionActions.dialogs}
     </div>
   );
 }

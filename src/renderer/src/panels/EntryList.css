@@ -184,6 +184,12 @@
   .entry-list-tools > .entry-list-views {
     margin-inline-start: auto;
     display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .entry-list-views > .icon-btn {
+    width: 32px;
+    height: 32px;
   }
   .entry-list-tools > .entry-list-new:not(.entry-list-views + .entry-list-new) {
     margin-inline-start: auto;

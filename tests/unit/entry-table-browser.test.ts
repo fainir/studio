@@ -71,6 +71,8 @@ const ENTRY = [
   "  askDrafts: () => useStore.setState({ contentRequest: { opening: 'w', collectionId: 'team', kind: 'drafts', seq: 7 } }),",
   '  request: () => useStore.getState().contentRequest,',
   '  panels: (p) => useStore.setState(p),',
+  '  modal: () => { const m = useStore.getState().modal; return m ? { kind: m.kind, target: m.target } : null; },',
+  '  exported: () => window.exported ?? [],',
   '  draft: (entryId) => useStore.getState().snapshot.state.collections.team.entries[entryId].draft,',
   // Edits typed and not saved, as Save and Close Project count them.
   '  drafts: () => useStore.getState().drafting,',
@@ -85,7 +87,8 @@ const ENTRY = [
 
 const BRIDGE = `
   const answers = {
-    'project.apply': (batch) => window.edit(batch)
+    'project.apply': (batch) => window.edit(batch),
+    'project.exportCollectionCsv': (...args) => { (window.exported ??= []).push(args); return Promise.resolve({ ok: false }); }
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -759,6 +762,50 @@ describe.skipIf(!browserInstalled)("a collection's Table view in Content's main 
     await so('panels', { leftTab: 'posts' });
     expect(await so('tableShown')).toBeNull();
     await grid().waitFor();
+  });
+
+  it('keeps the collection’s import, export and settings in reach, beside the List or Table switch (#6273)', async () => {
+    await mount();
+    const button = page.getByRole('button', { name: 'Team options' });
+    await page.locator('[role="option"]').first().waitFor();
+    // In List the sidebar holds them.
+    expect(await button.count()).toBe(0);
+    await toTable();
+    const choose = async (name: RegExp) => {
+      await button.click();
+      await page.getByRole('menuitem', { name }).click();
+    };
+    await button.click();
+    const names = await page.getByRole('menu').getByRole('menuitem').allTextContents();
+    for (const start of ['Collection settings…', 'Edit entry layout', 'Import…', 'Export as a spreadsheet (.csv)…'])
+      expect(names.some((n) => n.startsWith(start))).toBe(true);
+    // The table picks nothing and sorts by its headings.
+    expect(
+      await page
+        .getByRole('menu')
+        .getByText(/Select all|Sort|Show full titles/)
+        .count()
+    ).toBe(0);
+    await page.keyboard.press('Escape');
+    await choose(/^Export as a spreadsheet/);
+    await expect.poll(() => so('exported')).toEqual([['w', 'team']]);
+    await choose(/^Import…/);
+    await expect.poll(() => so('modal')).toEqual({ kind: 'import', target: { collectionId: 'team' } });
+    // Still the table.
+    expect(await grid().count()).toBe(1);
+    await so('panels', { modal: null });
+    await choose(/^Collection settings…/);
+    await page.getByRole('dialog', { name: /Team/ }).waitFor();
+  });
+
+  it('offers a synced collection’s table its export and source, and no import (#6273)', async () => {
+    await mount(team(true));
+    await toTable();
+    await page.getByRole('button', { name: 'Team options' }).click();
+    const names = await page.getByRole('menu').getByRole('menuitem').allTextContents();
+    expect(names.some((n) => n.startsWith('Export as a spreadsheet'))).toBe(true);
+    expect(names.some((n) => n.startsWith('Detach to local collection'))).toBe(true);
+    expect(names.some((n) => n.startsWith('Import'))).toBe(false);
   });
 
   it('says a cell is changed in place under the pointer and on focus, and a cell only read says nothing (#5308)', async () => {

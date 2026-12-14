@@ -15,9 +15,6 @@ import {
   FilePen,
   FileText,
   FileCheck,
-  FileUp,
-  LayoutTemplate,
-  Link2,
   ListChecks,
   MoreHorizontal,
   Newspaper,
@@ -33,19 +30,16 @@ import {
 } from 'lucide-react';
 import { api, commitOps, confirmDialog, getState, setState, toast, undoAction, useStore } from '../store';
 import { aiHandoffOffered, guestHeld, viewRole } from '../lib/remote-session';
-import { Facts, Field, Modal, Segmented, besideSidebar, dialogOpener, useMenu, type MenuItem } from '../components/ui';
+import { Facts, Field, Modal, Segmented, besideSidebar, useMenu, type MenuItem } from '../components/ui';
 import { WindowedRows, type RowBlock, type WindowedRowsApi } from '../components/WindowedRows';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { Picture } from '../components/AssetPicture';
-import { openImport } from './ImportDialog';
 import { collectionPages, indexRowId } from '../lib/collection-pages';
-import { openCollectionPage, selectCollectionPage } from './collection-preview';
-import { openContributors } from './ContributorsDialog';
+import { openCollectionPage } from './collection-preview';
 import { ReviewBadge } from './ReviewInbox';
-import { importOffer } from '@pipeline/content-import';
 import { isImeComposing } from '../lib/ime';
-import { connectLabel, openConnect, pendingConnectFor } from '../lib/connect-pending';
+import { connectLabel } from '../lib/connect-pending';
 import {
   POST_LIVE_WORDS,
   inNextPublish,
@@ -103,11 +97,10 @@ import {
   useContentScope,
   usePicked
 } from '../lib/content-scope';
-import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
+import { postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { AuthorsManager } from './AuthorsManager';
 import { SHOW_AUTHOR_EVENT, takeShownAuthor, type ShowAuthor } from '../lib/open-destination';
 import { offersAuthors } from '../lib/bylines';
-import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { EMPTY_LIST_ACTIONS, NO_FIELDS_NOTE, emptyNeedsFields, entryListCountLine } from '../lib/entry-list';
 import { NewEntryForm } from './NewEntryForm';
 import {
@@ -122,12 +115,12 @@ import {
   useNewEntryFormShown
 } from '../lib/new-entry';
 import { SourceStaleBadge, SourceSyncNote } from './SourceSyncNote';
-import { exportCollectionCsv } from './RecordImportDialog';
+import { useCollectionActions } from './collection-actions';
 import { importHint, offersEmptyImport } from '../lib/entry-list';
-import { detachOps, sourceOfCollection } from '../lib/sources';
-import { syncSourceNow, useSyncCooldown } from '../lib/source-sync';
+import { sourceOfCollection } from '../lib/sources';
+import { useSyncCooldown } from '../lib/source-sync';
 import { boundSite } from '../lib/publish-changes';
-import { editsDrafts, MISSING_PICTURE, sourceFingerprint, syncedWithoutPicture } from '@shared/sources';
+import { editsDrafts, MISSING_PICTURE, syncedWithoutPicture } from '@shared/sources';
 import {
   contentRows,
   entryNoun,
@@ -142,14 +135,13 @@ import {
   contentChoiceCount,
   collectionDesignOffered,
   noteContentChoice,
-  openLayout,
   openSeoChat,
   showContentIndex,
   toggleAddCollection
 } from '../lib/actions';
-import { POSTS_COLLECTION_ID, collectionKind, hasDetailPages, isScheduledEntry, orderedEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind, isScheduledEntry, orderedEntries } from '@shared/collections';
 import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
-import { saveOpenPost, savePostIfOpen } from '../lib/post-draft';
+import { savePostIfOpen } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
 import { perfMark, perfOn, perfWork } from '../lib/perf';
 import { isCalendarDate, formatCalendarDate, todayDate } from '@shared/dates';
@@ -952,10 +944,6 @@ export function PostsPanel() {
     ? { 'aria-disabled': true as const, onMouseDown: (e: { preventDefault(): void }) => e.preventDefault() }
     : { 'aria-disabled': undefined, onMouseDown: undefined };
   const [deleting, setDeleting] = useState<PostRef | null>(null);
-  const [managing, setManaging] = useState(false);
-  const [schema, setSchema] = useState<string | null>(null);
-  /** Where Collection settings opens: at its Fields from an empty list that has none. */
-  const [schemaAt, setSchemaAt] = useState<'fields' | undefined>(undefined);
   // Add a collection, from the Content level's head: it shows in the writer's wide pane (#5231), never this narrow one.
   const addingCollection = useStore((s) => !!s.contentAdding);
   const canDesign = useStore(collectionDesignOffered);
@@ -969,21 +957,6 @@ export function PostsPanel() {
     window.addEventListener(SHOW_AUTHOR_EVENT, show);
     return () => window.removeEventListener(SHOW_AUTHOR_EVENT, show);
   }, []);
-  /** A Sanity source's drafts (#4651), or one document's when `documentId` is given. */
-  const openDrafts = (collectionId: string, documentId?: string) => {
-    const opening = getState().snapshot?.workspaceKey;
-    if (opening) setState({ modal: { kind: 'sanity-drafts', collectionId, opening, ...(documentId ? { documentId } : {}) } });
-  };
-  /** Connect external source for a collection: the editor's own dialog, which Chat opens too (#1964). */
-  const setConnecting = (collectionId: string) => {
-    const opening = getState().snapshot?.workspaceKey;
-    if (opening) openConnect(collectionId, opening);
-  };
-  /** The service Import chose before a collection could take it (#6235): the Connect action of one that can opens at it. */
-  const pendingConnect = useStore((s) => s.pendingConnect);
-  const connectingTo = (collectionId: string) => pendingConnectFor(pendingConnect, snap?.state, snap?.workspaceKey, collectionId);
-  /** Held from the moment Import is asked for until it opens, while the entry being written is saved: it opens once. */
-  const importing = useRef(false);
   /** The collection whose source is syncing now, however the sync was asked for: said under the head until it is done. */
   const sourceSyncing = useStore((s) => s.sourceSyncing);
   const syncing = sourceSyncing && sourceSyncing.opening === snap?.workspaceKey ? sourceSyncing.collectionId : null;
@@ -1115,6 +1088,8 @@ export function PostsPanel() {
   const [scrolled, setScrolled] = useState(false);
   const state = snap?.state;
   const collection = state ? listedCollection(state, listed, post) : undefined;
+  /** The collection's commands and their dialogs, shared with the main list's menu (#6273). */
+  const actions = useCollectionActions(collection);
   // Another collection shown, whatever showed it (the Content level, or a change opened from a Chat result card, #1963):
   // its list starts unfiltered, since the search and filters were chosen for the last one.
   const listedId = collection?.settings.id;
@@ -1355,11 +1330,6 @@ export function PostsPanel() {
     [rows, dated, fullTitles]
   );
   const groupings = collection ? postTaxonomies(collection) : [];
-  // Import (#3695) takes into any collection that is the project's to write, or that can still take an export's pages
-  // (Posts): posts from WordPress or a Markdown folder into one of articles, records into one of records. With none, the
-  // import makes Posts. The files are the project's own computer's (#1964): never a guest's, nor a project open read-only.
-  const offer = collection ? importOffer(state, { collectionId: collection.settings.id }) : null;
-  const canImport = !guest && !snap.readOnly && (!collection || !offer!.refused || (!synced && !!offer!.note));
   const setSort = setContentSort;
   /** The order the list says it is in: none for newest first, its usual one. */
   const sortNote = contentSortNote(status, sort);
@@ -1476,30 +1446,6 @@ export function PostsPanel() {
   };
 
   /**
-   * Open Import (#3695) for the collection shown (Posts, made by the import, while there is none), once the entry being
-   * written is saved: what it reads is reviewed there.
-   */
-  const startImport = async () => {
-    // Asked for in this project, of this collection: saving the open entry first changes neither.
-    const target = { collectionId: collection?.settings.id ?? null };
-    const opening = snap.workspaceKey;
-    // What focus goes back to, before saving lets a menu Import was chosen in go.
-    const opener = dialogOpener();
-    if (importing.current) return;
-    importing.current = true;
-    try {
-      if (await openSaved()) openImport(target, opening, opener);
-    } finally {
-      importing.current = false;
-    }
-  };
-  /** Save structured collection `collectionId` as a spreadsheet, with the entry being written saved first. */
-  const exportRecords = async (collectionId: string) => {
-    const opening = snap.workspaceKey;
-    if (await openSaved()) await exportCollectionCsv(collectionId, opening);
-  };
-
-  /**
    * Copy an article as Markdown with its front matter, once what the writer holds of it is saved, so the copy is what
    * is on screen. Said either way, and only in the project it was asked in; a copy says its pictures' files are not in it.
    */
@@ -1528,123 +1474,6 @@ export function PostsPanel() {
     if (!here()) return;
     if (!copied) return void toast('The Markdown could not be copied. Try again.', 'error');
     toast(md.mediaOmitted ? 'Copied as Markdown. Image files are not included.' : 'Copied as Markdown.', 'success');
-  };
-
-  /** Sync a collection's source now, and say what changed; the panel says it is syncing until it is done. */
-  const syncNow = (collectionId: string, sourceId: string, name: string) => syncSourceNow(collectionId, sourceId, name);
-
-  /** Detach a collection from its source: its entries become local ones, and the source's settings go. */
-  const detach = async (collectionId: string) => {
-    const was = getState().snapshot;
-    const now = was?.state;
-    const c = now && Object.hasOwn(now.collections, collectionId) ? now.collections[collectionId] : undefined;
-    const source = now && sourceOfCollection(now, collectionId);
-    if (!was || !now || !c || (!source && c.settings.sourceId === undefined)) return;
-    const ok = await confirmDialog({
-      title: 'Detach to local collection?',
-      body: source
-        ? `Its entries stay as they are and become ones you edit here. “${source.name}” and its settings are removed, so changes made in the source no longer reach them.`
-        : 'Its entries stay as they are and become ones you edit here. The source its settings named is no longer in the project.',
-      confirmLabel: 'Detach',
-      tone: 'caution',
-      icon: 'unlock',
-      subject: c.settings.name,
-      details: [{ kind: 'undo', text: 'You can undo it.' }]
-    });
-    if (!ok) return;
-    // Only what was asked about: the same project, and the same source.
-    const fresh = getState().snapshot;
-    if (!fresh || fresh.workspaceKey !== was.workspaceKey) return;
-    const cNow = Object.hasOwn(fresh.state.collections, collectionId) ? fresh.state.collections[collectionId] : undefined;
-    if (
-      sourceFingerprint(sourceOfCollection(fresh.state, collectionId)) !== sourceFingerprint(source) ||
-      cNow?.settings.sourceId !== c.settings.sourceId
-    )
-      return toast('The collection’s source changed meanwhile. Look at it again before detaching it.', 'error');
-    const r = await commitOps(
-      detachOps(fresh.state, collectionId),
-      source ? `Detach ${c.settings.name} from “${source.name}”` : `Detach ${c.settings.name}`,
-      undefined,
-      fresh.revision
-    );
-    if (r?.ok)
-      toast(
-        `${c.settings.name} is a local collection now: its entries are edited here.`,
-        'info',
-        r.entryId ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: r.workspaceKey }) : undefined
-      );
-  };
-
-  /** What can be done with a collection's external source, as items of its options menu. */
-  const sourceItems = (collectionId: string): MenuItem[] => {
-    const c = state.collections[collectionId];
-    const source = sourceOfCollection(state, collectionId);
-    // Synced from a source the project has no settings for: it can only be detached.
-    const orphan = !source && c.settings.sourceId !== undefined;
-    // A project open read-only changes nothing: each change is there, unavailable, and says why.
-    const locked = (item: MenuItem): MenuItem =>
-      snap.readOnly && 'onSelect' in item ? { ...item, disabled: true, description: 'The project is open read-only.' } : item;
-    if (orphan)
-      return [
-        locked({
-          label: 'Detach to local collection',
-          icon: <Plug />,
-          description: 'Its source is no longer in the project. Keep its entries here, to edit them in the app.',
-          onSelect: () => void detach(collectionId)
-        })
-      ];
-    if (source)
-      return [
-        { heading: `Synced from ${source.name}` },
-        {
-          label: syncing === collectionId ? 'Syncing…' : 'Sync now',
-          icon: <Plug />,
-          description: snap.readOnly
-            ? 'The project is open read-only.'
-            : syncing && syncing !== collectionId
-              ? 'Another collection is syncing: this one can sync once it is done.'
-              : 'Bring in what changed in the source.',
-          disabled: !!syncing || !!snap.readOnly,
-          onSelect: () => void syncNow(collectionId, source.id, source.name)
-        },
-        // Its drafts edited from here (#4651): read and changed in Sanity, never in the collection.
-        ...(editsDrafts(source)
-          ? [
-              {
-                label: 'Sanity drafts…',
-                description: guest
-                  ? 'In a live session, the host edits its Sanity drafts.'
-                  : 'Edit, publish and unpublish its documents in Sanity.',
-                disabled: guest,
-                onSelect: () => openDrafts(collectionId)
-              }
-            ]
-          : []),
-        { label: 'Source settings…', onSelect: () => setConnecting(collectionId) },
-        locked({
-          label: 'Detach to local collection',
-          description: 'Keep its entries here, to edit them in the app. A collection with entries cannot be connected to a source again.',
-          onSelect: () => void detach(collectionId)
-        })
-      ];
-    if (!canDesign) return [];
-    return [
-      {
-        label: connectingTo(collectionId) ? `Connect to ${connectingTo(collectionId)!.name}…` : 'Connect external source…',
-        icon: <Plug />,
-        description: Object.keys(c.entries).length
-          ? 'Only an empty collection can be connected: its first sync brings in every entry.'
-          : 'Keep it in sync with a CMS, sheet, feed or API.',
-        disabled: Object.keys(c.entries).length > 0,
-        onSelect: () => setConnecting(collectionId)
-      }
-    ];
-  };
-
-  /** The layout every entry's page is shown with, on the canvas, once the entry being written is saved. */
-  const editLayout = async (id: string) => {
-    if (!(await saveOpenPost())) return;
-    openLayout(id, post?.collectionId === id ? post.entryId : undefined);
   };
 
   /** Delete a post. One that is linked to or named asks what takes its place (see DeletePostDialog). */
@@ -2121,95 +1950,9 @@ export function PostsPanel() {
   /** The collection's options: its order, its groupings, imports, settings, layout and source. */
   const openOptions = (el: HTMLElement) => {
     if (!collection) return;
-    const id = collection.settings.id;
-    // Synced from a source, or once was (its source gone): its source's own group, at the end.
-    const linked = !!sourceOfCollection(state, id) || collection.settings.sourceId !== undefined;
-    // What comes in and goes out, after its settings and before how the list is shown (#5458): a one-time copy and a
-    // collection kept in step sit together, to be chosen between. The host's, never a guest's.
-    const bringIn: MenuItem[] = guest
-      ? []
-      : [
-          // One Import for every kind of file (#3695): a collection that can take none says why.
-          ...(canImport
-            ? [
-                {
-                  label: 'Import…',
-                  icon: <FileDown />,
-                  description: offer?.note ?? importHint(collection),
-                  disabled: !!offer?.refused,
-                  onSelect: () => void startImport()
-                }
-              ]
-            : []),
-          ...(linked ? [] : sourceItems(id)),
-          ...(!dated
-            ? [
-                {
-                  label: 'Export as a spreadsheet (.csv)…',
-                  icon: <FileUp />,
-                  description: readOnly
-                    ? `Every ${noun}, to read in a spreadsheet.`
-                    : `Every ${noun}, to edit in a spreadsheet and import again.`,
-                  onSelect: () => void exportRecords(id)
-                }
-              ]
-            : [])
-        ];
-    // A listing is still reachable from the collection while one entry is open in the writer.
-    const page = collectionPages(state).get(indexRowId(id));
+    const { main, terms, source } = actions.commands();
     const items: MenuItem[] = [
-      ...(page
-        ? [
-            {
-              label: 'View collection page',
-              icon: <Eye />,
-              hint: page.route,
-              hintDir: 'ltr' as const,
-              onSelect: () => void openCollectionPage(id)
-            }
-          ]
-        : []),
-      ...(canDesign
-        ? [
-            {
-              label: 'Collection settings…',
-              icon: <Settings2 />,
-              description: 'Fields, groupings and pages.',
-              onSelect: () => void openSaved().then((ok) => ok && (setSchemaAt(undefined), setSchema(id)))
-            },
-            ...(page
-              ? [
-                  {
-                    label: 'Edit index',
-                    icon: <LayoutTemplate />,
-                    description: 'The page that lists this collection’s entries.',
-                    onSelect: () => void selectCollectionPage(id)
-                  }
-                ]
-              : []),
-            {
-              label: 'Edit entry layout',
-              icon: <LayoutTemplate />,
-              description: hasDetailPages(collection.settings)
-                ? `The layout every ${noun}’s page is shown with.`
-                : 'Turn on entry pages in Collection settings to edit their layout.',
-              disabled: !hasDetailPages(collection.settings),
-              onSelect: () => void editLayout(id)
-            }
-          ]
-        : []),
-      ...(guest
-        ? []
-        : ([
-            {
-              label: 'Contributor links…',
-              icon: <Link2 />,
-              description: `Personal links for writers to draft ${pluralNoun(noun)} and pages.`,
-              onSelect: () => openContributors(id)
-            },
-            { separator: true }
-          ] as MenuItem[])),
-      ...(bringIn.length ? [...bringIn, { separator: true } as MenuItem] : []),
+      ...main,
       { heading: 'Sort' },
       // Under Scheduled both date sorts are one, the next release first (#6009).
       ...(status === 'scheduled'
@@ -2249,22 +1992,9 @@ export function PostsPanel() {
               }
             ]
           : []),
-        // A synced collection's too (#6183): its entries stay read-only, but a sync files them only under terms it has.
-        ...(groupings.length > 0 && canDesign
-          ? [
-              {
-                label: `${termsManagerTitle(collection)}…`,
-                icon: <Tags />,
-                description: synced
-                  ? `Add the ${termsManagerTitle(collection).toLowerCase()} its source names, for a sync to file ${pluralNoun(noun)} under.`
-                  : `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}.`,
-                onSelect: () => setManaging(true)
-              }
-            ]
-          : [])
+        ...terms
       ];
       if (more.length) items.push({ separator: true }, ...more);
-      const source = linked ? sourceItems(id) : [];
       if (source.length) items.push({ separator: true }, ...source);
     }
     menu.openAt(el, items, `${heading} options`);
@@ -2303,7 +2033,9 @@ export function PostsPanel() {
       ...(isArticleCollection(collection)
         ? [{ label: 'Copy as Markdown', icon: <ClipboardCopy />, onSelect: () => void copyMarkdown(collection!.settings.id, r.id) }]
         : []),
-      ...(draftOf(r.id) ? [{ label: 'Edit Sanity draft…', onSelect: () => openDrafts(collection!.settings.id, draftOf(r.id)!) }] : []),
+      ...(draftOf(r.id)
+        ? [{ label: 'Edit Sanity draft…', onSelect: () => actions.openDrafts(collection!.settings.id, draftOf(r.id)!) }]
+        : []),
       ...(readOnly
         ? []
         : [
@@ -2385,7 +2117,7 @@ export function PostsPanel() {
     }
   };
 
-  const importButton = canImport && (
+  const importButton = actions.canImport && (
     <Tooltip label="Import" skip={labelFits}>
       {/* Named for itself: a narrow panel shows only its icon. */}
       <button
@@ -2393,7 +2125,7 @@ export function PostsPanel() {
         data-testid="posts-import"
         aria-haspopup="dialog"
         aria-label="Import…"
-        onClick={() => void startImport()}
+        onClick={() => void actions.startImport()}
       >
         <FileDown aria-hidden="true" /> <span className="posts-head-label">Import…</span>
       </button>
@@ -2463,7 +2195,7 @@ export function PostsPanel() {
       className="btn btn-sm btn-primary"
       data-testid="posts-add-fields-empty"
       aria-haspopup="dialog"
-      onClick={() => void openSaved().then((ok) => ok && (setSchemaAt('fields'), setSchema(collection.settings.id)))}
+      onClick={() => actions.openSchema(collection.settings.id, 'fields')}
     >
       <Settings2 aria-hidden="true" /> Add fields
     </button>
@@ -2959,7 +2691,9 @@ export function PostsPanel() {
           }
           cooldown={cooldown}
           onSync={
-            source && !orphaned && !snap.readOnly && !guest ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined
+            source && !orphaned && !snap.readOnly && !guest
+              ? () => void actions.syncNow(collection.settings.id, source.id, source.name)
+              : undefined
           }
         />
       )}
@@ -3075,14 +2809,7 @@ export function PostsPanel() {
       <span className="sr-only" role="status">
         {syncingHere ? `Syncing ${heading} from ${source?.name ?? 'its source'}…` : ''}
       </span>
-      {schema && <CollectionSchemaDialog collectionId={schema} at={schemaAt} onClose={() => setSchema(null)} />}
-      {managing && (
-        <TermsManager
-          collectionId={collection.settings.id}
-          onClose={() => setManaging(false)}
-          onRenamed={(tax, from, to) => group === groupKeyOf(tax, from) && setGroup(groupKeyOf(tax, to))}
-        />
-      )}
+      {actions.dialogs}
       {deleting && <DeletePostDialog target={deleting} onClose={() => setDeleting(null)} />}
       {dating && <ChangeDateDialog target={dating} onApply={(d) => changeDate(dating, d)} onClose={() => setDating(null)} />}
       {filing && (
@@ -3149,7 +2876,7 @@ export function PostsPanel() {
                   data-testid="posts-import-empty"
                   aria-haspopup="dialog"
                   aria-label={`Import into ${collection.settings.name}…`}
-                  onClick={() => void startImport()}
+                  onClick={() => void actions.startImport()}
                 >
                   <FileDown aria-hidden="true" /> Import…
                 </button>
@@ -3163,9 +2890,9 @@ export function PostsPanel() {
                   className="btn btn-sm"
                   data-testid="posts-connect-empty"
                   aria-haspopup="dialog"
-                  onClick={() => setConnecting(collection.settings.id)}
+                  onClick={() => actions.setConnecting(collection.settings.id)}
                 >
-                  <Plug aria-hidden="true" /> {connectLabel(connectingTo(collection.settings.id))}
+                  <Plug aria-hidden="true" /> {connectLabel(actions.connectingTo(collection.settings.id))}
                 </button>
               </Tooltip>
             )}
@@ -3177,7 +2904,7 @@ export function PostsPanel() {
                     : `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}`
                 }
               >
-                <button className="btn btn-sm btn-ghost" aria-haspopup="dialog" onClick={() => setManaging(true)}>
+                <button className="btn btn-sm btn-ghost" aria-haspopup="dialog" onClick={actions.manageTerms}>
                   <Tags aria-hidden="true" /> {termsManagerTitle(collection)}
                 </button>
               </Tooltip>
