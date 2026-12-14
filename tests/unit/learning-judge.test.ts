@@ -466,7 +466,7 @@ describe('the export, judged', () => {
     const later = applyVerdicts(result, [verdict(mine), verdict(mine, { model: { ...keep, verdict: 'drop' } })]);
     expect(later.trajectories).toEqual([]);
     // A verdict under another rubric is stale.
-    expect(applyVerdicts(result, [verdict(mine, { v: JUDGE_RUBRIC_VERSION - 1 })]).summary.stale).toBe(1);
+    expect(applyVerdicts(result, [verdict(mine, { v: (JUDGE_RUBRIC_VERSION - 1) as never })]).summary.stale).toBe(1);
     // An answer the judge could not have given is no verdict, and a step named twice is masked once.
     expect(applyVerdicts(result, [verdict(mine, { model: { ...keep, issues: [null as never] } })]).summary.stale).toBe(1);
     // Nor does one hide the valid verdict before it.
