@@ -79,6 +79,7 @@ import {
   listSaved,
   readSavedThumb,
   removeSaved,
+  restoreSaved,
   renameSaved,
   SaveCanceled,
   SaveStale,
@@ -1359,6 +1360,11 @@ export class LibraryCoordinator {
   /** Take generation `digest` of a component out of the personal library; a newer save of it stays (`changed`). */
   async removeSavedComponent(id: string, digest: string): Promise<'removed' | 'changed' | 'gone'> {
     return removeSaved(this.libraryRoot(), id, digest);
+  }
+
+  /** Put back generation `digest` of a component removed since the app started; one saved again since stays (`changed`). */
+  async restoreSavedComponent(id: string, digest: string): Promise<'restored' | 'changed' | 'gone'> {
+    return restoreSaved(this.libraryRoot(), id, digest);
   }
 
   /**

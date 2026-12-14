@@ -690,6 +690,7 @@ export const IPC = {
   'project:savedComponents': ch('project.savedComponents', str),
   'project:saveComponentToLibrary': ch('project.saveComponentToLibrary', str, str, opt(str)),
   'project:removeSavedComponent': ch('project.removeSavedComponent', str, str),
+  'project:restoreSavedComponent': ch('project.restoreSavedComponent', str, str),
   'project:savedComponentThumb': ch('project.savedComponentThumb', str, str),
   'project:renameSavedComponent': ch('project.renameSavedComponent', str, str, str),
   'project:exportSavedComponent': ch('project.exportSavedComponent', str, str),

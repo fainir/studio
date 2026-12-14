@@ -91,15 +91,29 @@ export async function exportComponentFile(def: Pick<ComponentDefinition, 'id' | 
 
 /**
  * Take the listed copy of a component out of the personal library. Projects that inserted it keep their own copies; a
- * copy saved again since the list was shown stays. Says whether it went.
+ * copy saved again since the list was shown stays. The library is in no project's history, so the notice has its own
+ * Undo (#6053). Says whether it went.
  */
 export async function removeFromLibrary(entry: Pick<SavedComponent, 'id' | 'digest' | 'name'>): Promise<boolean> {
   const r = await api.project.removeSavedComponent(entry.id, entry.digest).catch(() => 'gone' as const);
   libraryChanged();
-  if (r === 'removed') toast(`Removed ${entry.name} from your library. Projects it was inserted into keep their copies.`, 'info');
+  if (r === 'removed')
+    toast(`Removed ${entry.name} from your library. Projects it was inserted into keep their copies.`, 'info', {
+      label: 'Undo',
+      run: () => void restoreToLibrary(entry)
+    });
   else if (r === 'changed')
     toast(`${entry.name} was saved again since Insert listed it, so it was kept. Remove it again to take out the newer copy.`, 'info');
   return r === 'removed';
+}
+
+/** Undo a removal from the personal library: the copy removed goes back as it was, unless the component was saved again since. */
+async function restoreToLibrary(entry: Pick<SavedComponent, 'id' | 'digest' | 'name'>): Promise<void> {
+  const r = await api.project.restoreSavedComponent(entry.id, entry.digest).catch((e: Error) => e);
+  libraryChanged();
+  if (r === 'restored') toast(`Put ${entry.name} back in your library.`, 'info');
+  else if (r === 'changed') toast(`${entry.name} was saved to your library again since, so that copy was kept.`, 'info');
+  else toast(`${entry.name} couldn’t be put back in your library${r instanceof Error ? `: ${r.message}` : '.'}`, 'error');
 }
 
 /**

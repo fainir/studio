@@ -243,6 +243,26 @@ await menu.getByRole('menuitem', { name: /Remove from library/ }).click();
 await eventually(async () => assert.equal(await savedTile('Feature band').count(), 0));
 assert.deepEqual(await components(), { 'Feature band': 0, Badge: 1 }, 'the project keeps its copies');
 
+step('Undo in its notice puts it back, whatever the project undoes meanwhile');
+const removedNotice = win.locator('.toast', { hasText: 'Removed Feature band from your library' });
+await removedNotice.hover();
+assert.equal((await win.evaluate(() => window.builder.project.undo())).ok, true);
+await eventually(async () => assert.deepEqual(await components(), { 'Feature band': 0 }, 'the project’s Undo is its own'));
+assert.equal(await savedTile('Feature band').count(), 0, 'and leaves the library as it is');
+await removedNotice.getByRole('button', { name: 'Undo', exact: true }).click();
+await savedTile('Feature band').waitFor();
+await win.locator('.toast', { hasText: 'Put Feature band back in your library' }).waitFor();
+assert.deepEqual(await components(), { 'Feature band': 0 }, 'the project is left as it was');
+
+step('So does removing it from Components');
+await openRail('Components');
+const savedCard = panel.locator('.cmp-card', { hasText: 'Feature band' }).and(win.locator('[data-key^="saved:"]'));
+await savedCard.click({ button: 'right' });
+await menu.getByRole('menuitem', { name: /Remove from personal library/ }).click();
+await savedCard.waitFor({ state: 'detached' });
+await win.locator('.toast', { hasText: 'Removed Feature band' }).getByRole('button', { name: 'Undo', exact: true }).click();
+await savedCard.waitFor();
+
 assert.deepEqual(errors, [], 'no page errors');
 await app.close();
 cleanup();
