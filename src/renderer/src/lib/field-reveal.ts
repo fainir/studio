@@ -15,14 +15,56 @@ const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = {
   replace: 'textarea, [contenteditable="true"], input:not([type="hidden"])'
 };
 
+/**
+ * The element that draws a field: the slot itself, or, where the slot (and any wrapper inside it) is `display: contents`
+ * and so has no box to scroll to or ring, the first one under it that has, on the way to `target`.
+ */
+function drawnBox(slot: HTMLElement, target: HTMLElement | null): HTMLElement {
+  let box = slot;
+  while (getComputedStyle(box).display === 'contents') {
+    const inner = [...box.children].filter((el) => el instanceof HTMLElement);
+    const next = inner.find((el) => el.contains(target)) ?? inner[0];
+    if (!next) return slot;
+    box = next;
+  }
+  return box;
+}
+
+/** The controls the Inspector's styles give a scroll margin that clears what is stuck to its top. */
+const CLEARED = 'input, select, textarea, button';
+
+/** How much of a control must show for the line its caret starts on to be read. */
+const FIRST_LINE = 40;
+
+/**
+ * Scroll a field to the middle of the Inspector, clear of what is stuck to its top (the selection's header, an open
+ * list row's head). One too tall for the room left shows from its label down, and where its control is further down
+ * than that, from the control. At once: the field takes typing from the moment it has focus, and a key pressed during a
+ * smooth scroll stops it short.
+ */
+function scrollToField(box: HTMLElement, target: HTMLElement | null) {
+  const panel = box.closest<HTMLElement>('.panel-body');
+  // The Inspector's controls already carry the clearance as their scroll margin (Inspector.css, PropEditors.css).
+  const control = box.matches(CLEARED) ? box : box.querySelector<HTMLElement>(CLEARED);
+  const clear = control ? parseFloat(getComputedStyle(control).scrollMarginTop) || 0 : 0;
+  const room = panel ? panel.clientHeight - clear : Infinity;
+  const at = box.getBoundingClientRect();
+  const line = target?.getBoundingClientRect();
+  const fits = at.height <= room;
+  const el = !fits && target && line && line.top + Math.min(line.height, FIRST_LINE) - at.top > room ? target : box;
+  // Read as the scroll is asked for, so it is needed no longer than that.
+  const was = el.style.scrollMarginTop;
+  el.style.scrollMarginTop = `${clear}px`;
+  el.scrollIntoView({ block: fits ? 'center' : 'start', behavior: 'instant' });
+  el.style.scrollMarginTop = was;
+}
+
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
 export function revealField(slot: HTMLElement, control?: FieldRequest['control']) {
-  // A `display: contents` wrapper has no box of its own: ring the field inside it. A field that is its own slot rings itself.
-  const box = getComputedStyle(slot).display === 'contents' ? ((slot.firstElementChild as HTMLElement | null) ?? slot) : slot;
   const named = control ? slot.querySelector<HTMLElement>(CONTROLS[control]) : null;
   const target = named ?? fieldControl(slot);
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+  const box = drawnBox(slot, target);
+  scrollToField(box, target);
   target?.focus({ preventScroll: true });
   // Only when the author is to write over what is there (Get started's heading): a rich-text field keeps its caret for link commands.
   if (control === 'replace') selectContents(target);
