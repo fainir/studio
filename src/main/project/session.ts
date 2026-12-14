@@ -1992,7 +1992,7 @@ export class ProjectSession extends EventEmitter {
         ...(this.retryFailed ? { retryError: this.retryFailed } : {})
       };
     if (this.failedSave) return { kind: 'failed', ...this.failedSave };
-    return this.partialSave ? { kind: 'partial', message: canonicalConflicts.partialSaveMessage(this.partialSave) } : null;
+    return this.partialSave ? { kind: 'partial', message: partialSaveMessage(this.partialSave) } : null;
   }
 
   /**
@@ -4683,6 +4683,13 @@ async function assertKnownFormat(dir: string, read?: DocReader) {
     return; // recovery sets an unreadable journal aside
   }
   if (isOtherFormat(version)) throw foreignJournal(version);
+}
+
+/** What a save set aside part way left (#6425), in the save indicator's words (SaveFailure `partial`). */
+function partialSaveMessage(p: PartialSave): string {
+  if (p.paths?.length) return `The interrupted save may already have changed ${p.paths.join(', ')}.`;
+  const kept = p.asides.length ? ` What could be kept of it is in ${p.asides.join(', ')}.` : '';
+  return `Which files the interrupted save changed is not known.${kept}`;
 }
 
 function emptyHistory(): HistoryFile {

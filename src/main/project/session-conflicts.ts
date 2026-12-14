@@ -1740,13 +1740,6 @@ export function settlePartialSave(session: ConflictsHost): Promise<{ ok: boolean
   });
 }
 
-/** What a save set aside part way left, in the save indicator's words (SaveFailure `partial`). */
-export function partialSaveMessage(p: PartialSave): string {
-  if (p.paths?.length) return `The interrupted save had already changed ${p.paths.join(', ')}.`;
-  const kept = p.asides.length ? ` What could be kept of it is in ${p.asides.join(', ')}.` : '';
-  return `Which files the interrupted save changed is not known.${kept}`;
-}
-
 /**
  * Whether `m`, the marker an interrupted save carries (Journal.runMarker), may replace the marker on disk
  * (`markerText`). `fits`: one of the same run, naming only project documents, every file the marker on disk names
