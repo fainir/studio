@@ -17,6 +17,8 @@ export interface PageLinkUse {
   where: string;
   /** The link's text, its paired label, its list item's title, or else the name of the field that holds it. */
   label: string;
+  /** For a link held in a tree (a page, the header or footer, a design or a layout): the node that holds it. */
+  nodeId?: string;
   /**
    * For a card in a page list (a list item that stands for this page): the list that holds it. Deleting the page
    * takes the card out of that list rather than pointing it at another page.
@@ -97,18 +99,19 @@ export function sectionLinkUses(state: ProjectState, pageId: string | null, anch
     (v) =>
       (v.type === 'anchor' && fragment(v.target) === anchor) ||
       (v.type === 'page' && (pageId === null || v.target === pageId) && fragment(v.anchor) === anchor),
-    {}
+    { nodes: true }
   );
 }
 
 /**
  * Every stored value `match` takes for a link, from anywhere in the project. `skipPage` and `skipEntries` leave out
- * the links those hold; `cards` names a page list's card by the page it stands for, so it can go with that page.
+ * the links those hold; `cards` names a page list's card by the page it stands for, so it can go with that page;
+ * `nodes` names the node that holds each link in a tree.
  */
 function storedLinks(
   state: ProjectState,
   match: (v: LinkValue) => boolean,
-  opts: { skipPage?: string; skipEntries?: ReadonlySet<string>; cards?: boolean }
+  opts: { skipPage?: string; skipEntries?: ReadonlySet<string>; cards?: boolean; nodes?: boolean }
 ): PageLinkUse[] {
   const out: PageLinkUse[] = [];
   const seen = new Set<object>();
@@ -119,10 +122,12 @@ function storedLinks(
     typeof (v as LinkValue).type === 'string' &&
     typeof (v as LinkValue).target === 'string' &&
     match(v as LinkValue);
+  /** The node of a tree whose links are being read, for each link to name its holder by. */
+  let holder: string | undefined;
   const add = (link: LinkValue, owner: LinkHolder, where: string, label: string, card?: PageLinkUse['card']) => {
     if (seen.has(link)) return;
     seen.add(link);
-    out.push(card ? { link, owner, where, label, card } : { link, owner, where, label });
+    out.push({ link, owner, where, label, ...(card ? { card } : {}), ...(opts.nodes && holder !== undefined ? { nodeId: holder } : {}) });
   };
   /** Leave out every link to the page inside a value (a card that goes with the page). */
   const skip = (x: unknown) => {
@@ -194,6 +199,7 @@ function storedLinks(
   for (const { owner, tree, label: where } of allTrees(state)) {
     if (owner.kind === 'page' && owner.id === pageId) continue;
     for (const n of Object.values(tree.nodes)) {
+      holder = n.id;
       if (n.kind === 'link' && isTarget(n.link)) add(n.link, owner, where, text(n.label) || n.name || 'Button');
       if (n.kind === 'instance') {
         const def = state.components[n.definitionId];
@@ -202,6 +208,7 @@ function storedLinks(
       collect(n, owner, where, n.name ?? 'Link');
     }
   }
+  holder = undefined;
   for (const def of Object.values(state.components)) {
     const owner: OwnerRef = { kind: 'component', id: def.id };
     const where = `${def.name} (default)`;

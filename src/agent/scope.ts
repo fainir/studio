@@ -23,6 +23,8 @@ import {
   subtreeIds
 } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
+import { anchorChange, anchorFollowers, named, type AnchorFollowers } from '@engine/anchor-links';
+import { treeFor } from '@shared/model';
 import { normalizeRoute } from '@shared/routes';
 import { maskMentions } from '@shared/chat-mentions';
 import { repeatedPartList } from '@shared/item-styles';
@@ -1091,6 +1093,43 @@ export function authorityCheck(
   if (authority.kind === 'site') return null;
   // The author's own private notes and to-do list are no part of the website, so no scope limits them (#2272).
   if (privateGrantCovers(ops, grants)) return null;
+  const within = scopedAuthorityCheck(state, ops, authority, grants);
+  if (!ops.some(isAnchorEdit)) return within;
+  // A changed anchor moves the links to it with it (#6023), wherever they are held, so each is judged on the draft too.
+  return (draft, op) =>
+    (isAnchorEdit(op) ? anchorReach(draft, op, authority.label) : null) ?? (typeof within === 'function' ? within(draft, op) : within);
+}
+
+const isAnchorEdit = (op: EditOperation): op is Extract<EditOperation, { type: 'node.setContent' }> =>
+  op.type === 'node.setContent' && op.field === 'anchor';
+
+/**
+ * Why changing an anchor reaches past what an authority may change: the links and redirects that go to its element by
+ * the ID it had follow it, from any page, the header or footer, or the site's redirects. Null when each of them is in
+ * the tree the anchor is in, or when the engine refuses the change anyway.
+ */
+function anchorReach(state: ProjectState, op: Extract<EditOperation, { type: 'node.setContent' }>, label: string): string | null {
+  const node = treeFor(state, op.owner)?.nodes[op.nodeId];
+  if (!node) return null;
+  let followers: AnchorFollowers | null;
+  try {
+    const { prev, next } = anchorChange(state, node, String(op.value ?? '').replace(/^#/, ''));
+    followers = anchorFollowers(state, op.owner, op.nodeId, prev, next);
+  } catch {
+    return null;
+  }
+  if (!followers) return null;
+  const outside = followers.links.filter((u) => u.owner.kind !== op.owner.kind || u.owner.id !== op.owner.id);
+  if (!outside.length && !followers.redirects.length) return null;
+  return `node.setContent anchor also changes ${named(outside, followers.redirects)}, which go${outside.length + followers.redirects.length === 1 ? 'es' : ''} to it by its anchor: more than ${label}. Leave the anchor as it is.`;
+}
+
+function scopedAuthorityCheck(
+  state: ProjectState,
+  ops: EditOperation[],
+  authority: Exclude<Authority, { kind: 'site' }>,
+  grants: AuthorityGrants
+): string | null | ((draft: ProjectState, op: EditOperation) => string | null) {
   if (authority.kind === 'component') return checkComponentAuthority(state, ops, authority);
   if (authority.kind === 'entry') return checkEntryAuthority(state, ops, authority);
   if (authority.kind === 'template') return (draft, op) => checkLayoutOne(draft, op, authority);
