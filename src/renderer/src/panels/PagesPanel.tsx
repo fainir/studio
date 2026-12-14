@@ -60,20 +60,7 @@ import { CollectionIndexLayout } from './CollectionIndexLayout';
 import { CollectionIndexSort } from './CollectionIndexSort';
 import { CollectionIndexDates } from './CollectionIndexDates';
 import { redirectRecords } from '@shared/redirects';
-import {
-  aiActivity,
-  api,
-  applyOps,
-  commitDraft,
-  commitOps,
-  getState,
-  markDraft,
-  renamePage,
-  setState,
-  toast,
-  undoAction,
-  useStore
-} from '../store';
+import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, useStore } from '../store';
 import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { ltrText } from '../lib/i18n';
 import { pageAddress, previewPlace } from '../lib/preview-place';
@@ -115,7 +102,7 @@ import { isDraftPage } from '@engine/published-state';
 import { layoutNote, offerKey, pageLayoutsOffered, parseOfferKey } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, headerMenuPages, pageHeaderMenu } from '@engine/header-order';
-import { setHeaderMenuOrder } from '../lib/header-menu-order';
+import { matchHeaderMenuOrder, setHeaderMenuOrder } from '../lib/header-menu-order';
 import { listOf } from '../lib/list-of';
 import { languageFound, pageLanguageMarks, type PageLanguageMark } from './page-language-marks';
 import { listPageClicks, pageClicks } from '../lib/page-clicks';
@@ -1313,15 +1300,11 @@ export function PagesPanel() {
   /** Reorder the header menu's page links to follow Pages, keeping every other link where it is and each submenu whole. */
   const matchMenu = async () => {
     const now = getState().snapshot;
-    const plan = now && headerOrderPlan(now.state);
-    if (!now || !plan) return setLastMove(null);
+    if (!now || !headerOrderPlan(now.state)) return setLastMove(null);
     setMatching(true);
-    // Against the project the plan was made from: one that has changed since is planned again.
-    const r = await commitOps(plan.ops, 'Match header menu to page order', undefined, now.revision);
+    const done = await matchHeaderMenuOrder();
     setMatching(false);
-    if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
-    if (lastMove) endNote(lastMove.pageId);
-    toast('The header menu now lists its pages in the same order as Pages.', 'info', undoAction(r));
+    if (done && lastMove) endNote(lastMove.pageId);
   };
   /** Make the header menu follow Pages from now on: its page links move into that order once the lists are shown. */
   const followPages = async () => {

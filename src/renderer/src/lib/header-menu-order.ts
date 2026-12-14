@@ -4,23 +4,41 @@
  */
 import { followsPageOrder } from '@engine/header-order';
 import { commitOps, confirmDialog, getState, toast, undoAction } from '../store';
-import { headerOrderPreview } from './page-navigation';
+import { headerOrderPlan, headerOrderPreview } from './page-navigation';
 import { aiChanging } from './blocked';
 
 export type HeaderMenuOrder = 'own' | 'follow';
 
 export const HEADER_MENU_ORDERS: ReadonlyArray<{ value: HeaderMenuOrder; label: string; hint: string }> = [
-  { value: 'own', label: 'Own order', hint: 'The menu keeps the order you give it. Moving a page in Pages leaves it as it is.' },
+  { value: 'own', label: 'Own order', hint: 'Moving a page in Pages doesn’t change this menu.' },
   {
     value: 'follow',
     label: 'Follow page order',
-    hint: 'Links to pages stay in the same order as Pages, and move with them. Other links and submenus keep their places.'
+    hint: 'Page links follow the order in Pages and stay in their submenus. Other links stay in place.'
   }
 ];
 
 /** Why a menu that follows the pages offers no move of its own. */
-export const FOLLOWING_MOVE_NOTE =
-  'Links to pages follow the order in Pages, and other links and submenus keep their places. To move a link here, choose Own order.';
+export const FOLLOWING_MOVE_NOTE = `${HEADER_MENU_ORDERS[1].hint} To move links yourself, choose Own order.`;
+
+/**
+ * Put the header menu's page links in Pages order once, keeping its own order from then on: every other link stays
+ * where it is, and each submenu stays whole (headerOrderPlan). One change with an Undo. Resolves to whether it changed.
+ */
+export async function matchHeaderMenuOrder(): Promise<boolean> {
+  const now = getState().snapshot;
+  const plan = now && headerOrderPlan(now.state);
+  if (!now || !plan) return false;
+  if (now.aiBusy) {
+    toast(aiChanging('match the header menu to the page order'), 'info');
+    return false;
+  }
+  // Against the project the plan was made from: one that has changed since is planned again.
+  const r = await commitOps(plan.ops, 'Match header menu to page order', undefined, now.revision);
+  if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return false;
+  toast('The header menu now lists its pages in the same order as Pages.', 'info', undoAction(r));
+  return true;
+}
 
 /**
  * Choose the header menu's order. Following the pages when the menu's page links are in another order first shows

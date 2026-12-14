@@ -277,6 +277,8 @@
   }
   .list-editor-item[data-open]::before,
   .list-editor-item[data-open] + .list-editor-item::before,
+  .list-editor-item[data-moved]::before,
+  .list-editor-item[data-moved] + .list-editor-item::before,
   .list-editor-item:has(> .list-editor-head:hover)::before,
   .list-editor-item:has(> .list-editor-head:hover) + .list-editor-item::before {
     visibility: hidden;
@@ -285,12 +287,71 @@
     background: var(--panel-2);
     box-shadow: inset 0 0 0 1px var(--border);
   }
-  /* A menu link shown under the link above it, in that link’s submenu. */
+  /* A menu that groups links reads as the menu visitors see (#5926): its top-level links a step heavier, and each
+     submenu one inset run on the quiet fill under its link, its rows one line each with no rule between them, so a
+     dropdown is one shape rather than rows marked one by one (and nothing like the Pages tree's guide lines). The rules
+     that stay fall between top-level links' groups. The run is a fill with no edge, so its rounded ends need no ring. */
+  .list-editor-item.menu-top > .list-editor-head .list-editor-name {
+    font-weight: 500;
+  }
   .list-editor-item.nested {
     margin-inline-start: 18px;
+    border-radius: 0;
+    background: var(--panel-2);
   }
-  .list-editor-under {
-    flex: none;
+  .list-editor-item.nested:not(.sub-first) {
+    margin-top: -4px;
+  }
+  .list-editor-item.nested.sub-first {
+    border-start-start-radius: var(--r-sm);
+    border-start-end-radius: var(--r-sm);
+  }
+  .list-editor-item.nested.sub-last {
+    border-end-start-radius: var(--r-sm);
+    border-end-end-radius: var(--r-sm);
+  }
+  .list-editor-item.nested::before {
+    visibility: hidden;
+  }
+  /* An open submenu link stands apart from the run around it, as its own ringed row: the run's rows next to it round
+     the corners they turn to it, and the 4px between rows comes back on both sides. */
+  .list-editor-item.nested[data-open] {
+    margin-top: 0;
+    border-radius: var(--r-sm);
+  }
+  .list-editor-item.nested:has(+ .list-editor-item.nested[data-open]) {
+    border-end-start-radius: var(--r-sm);
+    border-end-end-radius: var(--r-sm);
+  }
+  .list-editor-item.nested[data-open] + .list-editor-item.nested {
+    margin-top: 0;
+    border-start-start-radius: var(--r-sm);
+    border-start-end-radius: var(--r-sm);
+  }
+  /* A top-level link that opens a submenu for visitors says so after its name, quieter than it. */
+  .list-editor-sub-mark {
+    margin-inline-start: 8px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-3);
+  }
+  /* What else turning a submenu switch moves, said under it. */
+  .list-editor-sub-note {
+    margin-top: -4px;
+  }
+  /* The link a move just put in place, while focus stays on it: the selected row's tint and accent name, as Pages marks
+     the page being edited, so it is found again at a glance. */
+  .list-editor-item[data-moved]:not([data-open]) > .list-editor-head,
+  .list-editor-item[data-moved]:not([data-open]) > .list-editor-head:hover {
+    background: var(--accent-soft);
+  }
+  .list-editor-item[data-moved]:not([data-open]) > .list-editor-head .list-editor-name {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  /* On the tint, what is said under the name takes the next text step up, to keep its 4.5:1. */
+  .list-editor-item[data-moved]:not([data-open]) > .list-editor-head :is(.list-editor-meta, .list-editor-sub-mark) {
+    color: var(--text-2);
   }
   /* The row being dragged stays in place, drawn as a slot, until it lands. */
   .list-editor-item[data-dragging] {
@@ -309,6 +370,10 @@
     background:
       radial-gradient(circle at 4px 4px, var(--accent) 0 3px, transparent 3.5px) no-repeat,
       linear-gradient(var(--accent), var(--accent)) 6px 3px / calc(100% - 6px) 2px no-repeat;
+  }
+  /* Where the held link would land in a submenu, the line starts at the submenu's inset. */
+  .list-editor-drop[data-nested] {
+    inset-inline-start: 15px;
   }
   .list-editor-head {
     display: flex;

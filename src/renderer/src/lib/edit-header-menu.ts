@@ -32,9 +32,12 @@ export function editHeaderMenu(chosen?: ReturnType<typeof headerMenu>) {
   setTimeout(() => {
     openSection('content');
     setTimeout(() => {
+      // From its name down, under the selection header (Inspector.css), so its Order setting is in sight with its links.
       const list = document.querySelector<HTMLElement>('#dock-panel-inspect [data-list="links"]');
-      list?.scrollIntoView({ block: 'nearest' });
-      (list?.querySelector<HTMLElement>('.list-editor-head .title') ?? list?.querySelector<HTMLElement>('.insp-add'))?.focus();
+      list?.scrollIntoView({ block: 'start' });
+      (list?.querySelector<HTMLElement>('.list-editor-head .title') ?? list?.querySelector<HTMLElement>('.insp-add'))?.focus({
+        preventScroll: true
+      });
     }, 250);
   }, 50);
 }

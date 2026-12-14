@@ -74,12 +74,14 @@ export function removeLimitNote(count: number, itemLabel: string, min?: number, 
 export type MoveDirection = 'up' | 'down';
 
 /**
- * Where focus goes after an item moved. It stays on the button that was used while that button still works (`again`:
- * where the item would go next that way, moveStep). When the move put the item at the end it was heading for, the
- * button is now disabled and would drop focus to the page, so focus goes to the item's own disclosure instead.
+ * Where focus goes after an item moved: it stays on the button that was used, so pressing it again moves the item on.
+ * At the end it was heading for (`again` null: moveStep has nowhere further) the button is aria-disabled, kept in the
+ * Tab order, and says "Already first" or "Already last", so a repeated press does nothing rather than reaching another
+ * control, such as the row's disclosure, which would open its settings (#5926).
  */
-export function moveFocusTarget(direction: MoveDirection, again: number | null): 'up' | 'down' | 'head' {
-  return again === null ? 'head' : direction;
+export function moveFocusTarget(direction: MoveDirection, again: number | null): MoveDirection {
+  void again;
+  return direction;
 }
 
 /**
@@ -94,6 +96,63 @@ export function moveAnnouncement(title: string, newIndex: number, count: number,
 // ---------------------------------------------------------------------------
 // Moving a row of a menu that groups links (#4084)
 // ---------------------------------------------------------------------------
+
+/**
+ * Where each row of a menu that groups links stands in the menu visitors see (#5926): the top-level link it shows
+ * under (null for a top-level link), its place among that link's submenu (or among the top-level links), how many
+ * share that place, and the nearest top-level link above it (the one its "show under" switch would put it under).
+ */
+export interface MenuPlace {
+  parent: number | null;
+  position: number;
+  count: number;
+  above: number | null;
+}
+
+export function menuPlaces(items: ReadonlyArray<unknown>): MenuPlace[] {
+  const under = shownUnder(items);
+  const parent: Array<number | null> = [];
+  items.forEach((_, i) => parent.push(under[i] ? (under[i - 1] ? parent[i - 1] : i - 1) : null));
+  const members = new Map<number | null, number[]>();
+  parent.forEach((p, i) => members.set(p, [...(members.get(p) ?? []), i]));
+  let lastTop: number | null = null;
+  return items.map((_, i) => {
+    const above = lastTop;
+    if (parent[i] === null) lastTop = i;
+    const group = members.get(parent[i])!;
+    return { parent: parent[i], position: group.indexOf(i), count: group.length, above: parent[i] ?? above };
+  });
+}
+
+/**
+ * The top-level link row `i` would show under once moved to `index`, as planRowMove plans it, its corrections included
+ * (a link that was at the top level stays there): its ID, or null for the top level. Undefined when nothing moves.
+ */
+export function moveLandsUnder(items: ReadonlyArray<ListItem>, i: number, index: number): string | null | undefined {
+  const plan = planRowMove(items, true, i, index);
+  if (!plan) return undefined;
+  const run = moveRuns(items, true)[i];
+  const rows = items.slice(run.start, run.end);
+  const rest = items.filter((_, k) => k < run.start || k >= run.end);
+  const next = [...rest.slice(0, index), ...rows, ...rest.slice(index)].map((it) =>
+    plan.top.includes(it.id) ? { ...it, sub: false } : it
+  );
+  const now = shownUnder(next);
+  if (!now[index]) return null;
+  let top = index - 1;
+  while (top > 0 && now[top]) top--;
+  return (next[top]?.id as string | undefined) ?? null;
+}
+
+/**
+ * What a screen reader hears after a link of a menu that groups links moves: where it now is in the menu visitors see,
+ * among its submenu or the top-level links, and the links that went with it.
+ */
+export function menuMoveAnnouncement(title: string, place: MenuPlace, parentTitle: string | null, under = 0, itemLabel = 'Link'): string {
+  const went = under ? `, with the ${under === 1 ? itemLabel.toLowerCase() : `${under} ${itemLabel.toLowerCase()}s`} under it` : '';
+  const where = parentTitle === null ? 'in the menu itself' : `under ${parentTitle}`;
+  return `${title} is now ${place.position + 1} of ${place.count} ${where}${went}.`;
+}
 
 /**
  * The rows that move with each row, by index (`start` is the row itself, `end` is past the last): in a menu that groups

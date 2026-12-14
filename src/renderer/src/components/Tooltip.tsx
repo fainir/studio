@@ -201,6 +201,34 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 /** Set while the app, not the person, puts focus back on a control (a menu returning to its button). */
 let quiet = false;
 
+/**
+ * Where the pointer stood when what was under it changed by itself (a list row it moved slid another under it): no
+ * tooltip opens until the pointer moves from there, so the result is seen rather than covered (#5926).
+ */
+let still: { x: number; y: number } | null = null;
+/** Where the pointer last really was. */
+let pointerAt = { x: Number.NaN, y: Number.NaN };
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!e.isTrusted) return;
+      if (still && (e.clientX !== still.x || e.clientY !== still.y)) still = null;
+      pointerAt = { x: e.clientX, y: e.clientY };
+    },
+    true
+  );
+  // A drag sends no pointer moves: where it is held, and where it is let go, come from the drag's own events.
+  for (const type of ['dragover', 'drop'] as const)
+    window.addEventListener(type, (e) => e.isTrusted && (pointerAt = { x: e.clientX, y: e.clientY }), true);
+}
+
+/** Closes the tooltip on screen and opens none until the pointer moves: what is under it changed, not the person. */
+export function holdTooltipsForPointer() {
+  still = { ...pointerAt };
+  dismissTooltip();
+}
+
 /** Focuses `el` without opening its tooltip: the person did not move there, so there is nothing new to name. */
 export function quietFocus(el: HTMLElement, options?: FocusOptions) {
   quiet = true;
@@ -499,7 +527,7 @@ function Shown({
         }}
         // Nothing to show here: Radix is never told the pointer came, so its shared delay is left as it was.
         onPointerMove={(e) => {
-          if (!shownRef.current && vetoed(e.currentTarget)) e.preventDefault();
+          if (still || (!shownRef.current && vetoed(e.currentTarget))) e.preventDefault();
         }}
         onBlur={() => (focusing.current = false)}
         // A press closes it, whether or not the control lets Radix hear it (a drag handle prevents the default).
@@ -517,7 +545,7 @@ function Shown({
         onPointerEnter={(e) => {
           // Nothing to say (or nothing more than the control shows): the pointer's arrival changes nothing, and the
           // tooltip another control holds stays.
-          if (e.pointerType === 'touch' || vetoed(e.currentTarget)) return;
+          if (e.pointerType === 'touch' || still || vetoed(e.currentTarget)) return;
           // The pointer is on another control now: the last one's tooltip gives way at once, whatever Radix makes of
           // the path the pointer took (it waits to see whether the pointer is on its way into that tooltip).
           for (const other of [...open]) if (other !== me) other.close();

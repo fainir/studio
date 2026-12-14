@@ -190,6 +190,52 @@ const menuLabel = (it: MenuItem) => (typeof it?.label === 'string' && it.label.t
 const menuList = (gs: MenuItem[][]) =>
   gs.map((g) => (g.length > 1 ? `${menuLabel(g[0])} (${g.slice(1).map(menuLabel).join(', ')})` : menuLabel(g[0])));
 
+/**
+ * Where a header menu that keeps its own order lists its page links in another order than Pages (#5926): at the top
+ * level (`under` null) and in each submenu (`under`: its top-level link's ID), the first place they part, as the link
+ * Pages lists there and the one the menu lists instead. Empty while the menu is in Pages order, follows it, or groups
+ * nothing to compare.
+ */
+export interface MenuOrderDifference {
+  under: string | null;
+  underLabel: string | null;
+  pages: string;
+  menu: string;
+}
+
+export function headerOrderDifferences(state: ProjectState, nodeId: string): MenuOrderDifference[] {
+  const menu = shellMenus(state, 'header').find((m) => m.node.id === nodeId);
+  const order = menu ? headerOrder(state, menu) : null;
+  if (!order?.changed) return [];
+  const out: MenuOrderDifference[] = [];
+  // Pages is said in its own words: a page link by its page's title, whatever the menu calls it, or by its address when
+  // another page has that title too.
+  const inPages = (it: MenuItem) => {
+    const link = it?.link as { type?: unknown; target?: unknown } | undefined;
+    if (link?.type !== 'page' || typeof link.target !== 'string' || !Object.hasOwn(state.pages, link.target)) return menuLabel(it);
+    const page = state.pages[link.target];
+    const key = page.title.trim().toLocaleLowerCase();
+    return Object.values(state.pages).some((p) => p.id !== page.id && p.title.trim().toLocaleLowerCase() === key) ? page.route : page.title;
+  };
+  const tops = order.groups.map((g) => g[0]);
+  const k = order.wanted.findIndex((g, i) => g[0] !== tops[i]);
+  if (k >= 0) out.push({ under: null, underLabel: null, pages: inPages(order.wanted[k][0]), menu: inPages(tops[k]) });
+  for (const g of order.groups) {
+    const w = order.wanted.find((x) => x[0] === g[0]);
+    const j = w ? g.findIndex((it, i) => i > 0 && it !== w[i]) : -1;
+    if (w && j > 0 && typeof g[0]?.id === 'string')
+      out.push({ under: g[0].id, underLabel: menuLabel(g[0]), pages: inPages(w[j]), menu: inPages(g[j]) });
+  }
+  return out;
+}
+
+/** A difference in words: "Pages lists Residential before Hospitality", "under Work" when told apart from the submenu. */
+export function menuOrderNote(d: MenuOrderDifference | undefined, where = false): string | undefined {
+  if (!d) return undefined;
+  const at = where ? (d.under === null ? 'At the top level, ' : `Under ${d.underLabel}, `) : '';
+  return `${at}Pages lists ${d.pages} before ${d.menu}`;
+}
+
 /** The header menu as it lists its links now, and as it would once it follows the pages; null without a menu. */
 export function headerOrderPreview(state: ProjectState): { before: string[]; after: string[]; changed: boolean } | null {
   // Every language's own header too (shared/shell-languages.ts).
