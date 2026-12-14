@@ -216,13 +216,13 @@ export function itemSharedTexts(def: ComponentDefinition, listProp: string): Set
       const words = n.kind === 'link' ? n.label : n.kind === 'text' && !n.rich ? n.text : undefined;
       if (!isBinding(words) || !('$item' in words)) continue;
       const to = n.kind === 'link' ? n.link : n.kind === 'text' ? n.link : undefined;
-      if (to && !(isBinding(to) && '$item' in to)) out.add(words.$item);
-      shown.set(words.$item, (shown.get(words.$item) ?? 0) + 1);
+      // Only a link to the item's own field pairs its words; any other read of them shows them somewhere else.
+      if (to && isBinding(to) && '$item' in to) shown.set(words.$item, (shown.get(words.$item) ?? 0) + 1);
     }
     // An item's words read anywhere else in the repeat (handed on to a section inside it) are shown elsewhere too.
     const item = (b: unknown) => (isBinding(b) && '$item' in b && typeof b.$item === 'string' ? b.$item : undefined);
     for (const [name, count] of bindingUses(Object.fromEntries(inList.map((n) => [n.id, n])), item))
-      if (count > (shown.get(name) ?? 0)) out.add(name);
+      if (shown.has(name) && count > shown.get(name)!) out.add(name);
   } else if (def.kind === 'code') {
     const links = codeItemLinks(def.source ?? '', listProp);
     for (const l of links) if (l.blocked) out.add(l.text);

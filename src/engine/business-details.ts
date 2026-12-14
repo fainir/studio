@@ -636,6 +636,11 @@ function planSwaps(
   // The site's details as they now are: a text that shows one whole (an hours note that mentions the number) is that
   // detail's, even when the change leaves it as it was.
   const current = detailTexts(state.site);
+  // The words of each detail as it was or now is, the hours note on its own too (a schedule joins it otherwise).
+  const wholes = [
+    ...BUSINESS_DETAILS.flatMap((d) => [current[d], place?.before[d]].filter((v): v is string => !!v).map((v) => ({ d, v }))),
+    ...[sitePublisher(state.site, () => true).hoursNote].filter((v): v is string => !!v).map((v) => ({ d: 'openingHours' as const, v }))
+  ];
   if (place) place = { before: mapPlaceOf(place.before), after: mapPlaceOf(place.after) };
   const moved = !!place && placeChanged(place.before, place.after);
   if (!swaps.length && !moved) return plan;
@@ -683,7 +688,7 @@ function planSwaps(
         // A text that is a detail whole (hours that mention the number) follows that detail, never the number inside it.
         const whole =
           swaps.some((s) => [...s.from, s.to].some((f) => shows(s.detail, found.kind, found.value, f))) ||
-          BUSINESS_DETAILS.some((d) => !!current[d] && shows(d, found.kind, found.value, current[d]!));
+          wholes.some(({ d, v }) => shows(d, found.kind, found.value, v));
         const spot =
           whole || (found.linkAt && keptLinks.has(keepKey('telephone', found.linkAt.key))) ? { ...found, link: undefined } : found;
         for (const s of swaps) {

@@ -190,6 +190,8 @@ export function numberAt(text: unknown, value: string): { start: number; end: nu
   if (start > 0 && !/[\s\u00a0([:"'\u2018\u201c\u00ab]/.test(text[start - 1])) return null;
   if (/\+[\s\u00a0(]*$/.test(text.slice(0, start))) return null;
   if (end < text.length && !/^(?:[\s\u00a0,;:!?)\]"'\u2019\u201d\u00bb]|\.(?:\s|$))/.test(text.slice(end))) return null;
+  // Nor a mailbox's name ("555-0142"@example.org), nor a date the site's number happens to be written as.
+  if (/^["'\u2019\u201d]?@/.test(text.slice(end)) || DATE.test(text.slice(start, end).trim())) return null;
   // Any other digit may be part of another number, in whatever form ("or 01.42.68.53.00", "24/7"): the words are then
   // the author's to change, and a mismatch left is flagged.
   return /\d/.test(text.slice(0, start) + text.slice(end)) ? null : { start, end };

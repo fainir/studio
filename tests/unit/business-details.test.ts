@@ -179,6 +179,14 @@ describe('the site’s business details on its pages', () => {
     only = apply(only, ...callAction(only, note, '2025550142'));
     only = apply(only, identity({ telephone: '+44 20 7946 0018' }));
     expect(action(only)).toEqual([note, { type: 'tel', target: '+442079460018' }]);
+    // So does a change of the number alone while the site also has opening hours, which the note follows.
+    let hours = apply(
+      business(),
+      identity({ kind: 'LocalBusiness', telephone: '202-555-0142', hoursNote: note, openingHours: ['Mo-Fr 09:00-17:00'] })
+    );
+    hours = apply(hours, ...callAction(hours, note, '2025550142'));
+    hours = apply(hours, identity({ telephone: '+44 20 7946 0018' }));
+    expect(action(hours)).toEqual([note, { type: 'tel', target: '+442079460018' }]);
   });
 
   it('moves the number inside a Contact details row’s words with its link (#6075)', () => {

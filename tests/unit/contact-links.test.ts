@@ -22,7 +22,7 @@ import { describeOps } from '@agent/report';
 import { followStoredLinks, withStoredFields } from '@agent/macros';
 import { ProjectSession } from '../../src/main/project/session';
 import { managedDesign, withManagedContact } from './fixtures/contact-links-designs';
-import { prop } from '@catalogue/dsl';
+import { item as itemField, prop } from '@catalogue/dsl';
 import { cpuTime } from './cpu-time';
 
 /** The business starter as it ships, its Contact details and footer the release's code components. */
@@ -317,6 +317,9 @@ describe('numbers among a button’s words (#6075)', () => {
       // A number run into an address, or too short to be told from a year or a quantity.
       ['Call or email 555-0142@example.org', '555-0142'],
       ['Call about the 2026 intake', '2026'],
+      ['Call or email "555-0142"@example.org', '555-0142'],
+      // A site number written like a date never rewrites a date.
+      ['Bookings open 2026-12-14', '20 26 12 14'],
       // Digits inside a word are part of it.
       ['Call reception for SKU ABC5550142XYZ', '5550142']
     ])
@@ -463,6 +466,23 @@ describe('contact details keep their link with the visible address or number', (
     const call = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={item.link}>{item.value}</SoLink>`;
     const chat = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={whatsapp}>{item.value}</SoLink>`;
     expect(list(`{#each items as item}${call}{/each}`)).toEqual(new Set());
+    // A managed design's item words read anywhere but their own link (a card's text beside a fixed link) are shared.
+    const repeat = (extra: boolean) =>
+      itemSharedTexts(
+        managedDesign(shipped, (b) =>
+          b.el('root', 'section', { name: 'Section' }, [
+            b.repeat('rows', 'items', [
+              b.el('row', 'li', { name: 'Row' }, [
+                b.link('call', itemField('link'), itemField('value'), 'plain', { name: 'Call' }),
+                ...(extra ? [b.text('card', 'p', itemField('value'), { name: 'Card' })] : [])
+              ])
+            ])
+          ])
+        ),
+        'items'
+      );
+    expect(repeat(false)).toEqual(new Set());
+    expect(repeat(true)).toEqual(new Set(['value']));
     expect(list(`{#each items as item}${call}${chat}{/each}`)).toEqual(new Set(['value']));
     // However the other link lays the words out.
     const spanned = `<SoLink data-so-text={so_text?.('items.value', item.id)} link={whatsapp}><span>{item.value}</span></SoLink>`;
