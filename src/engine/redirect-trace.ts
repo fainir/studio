@@ -18,14 +18,24 @@ export function createRedirectTracer(state: ProjectState): (input: string) => Re
     const trace = traceRedirect(state, input);
     if (trace?.end.kind === 'none') {
       published ??= publishedState(state);
-      const file = websiteFileAt(published, trace.path);
+      // A file whose ending is too long to read as a file's (manifest.webmanifest) is looked up as a folder's address;
+      // asked for without the final "/", it is the file's.
+      const asked =
+        !input
+          .trim()
+          .replace(/[?#][\s\S]*$/, '')
+          .endsWith('/') && trace.path.length > 1
+          ? trace.path.replace(/\/$/, '')
+          : trace.path;
+      const file = websiteFileAt(published, asked);
       return file
         ? {
             ...trace,
+            path: asked,
             end:
               file.kind === 'feed'
-                ? { kind: 'feed', to: trace.path, title: file.title }
-                : { kind: 'file', to: trace.path, title: file.title, generated: true }
+                ? { kind: 'feed', to: asked, title: file.title }
+                : { kind: 'file', to: asked, title: file.title, generated: true }
           }
         : trace;
     }
