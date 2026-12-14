@@ -6672,7 +6672,12 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
         'd-future.md': post('title: Future\ndate: 2024-03-01\nexpiryDate: 2999-01-01'),
         'e-unreadable.md': post('title: Unreadable\ndate: 2024-03-01\nexpiryDate: *next'),
         'f-bad.md': post('title: Bad\ndate: 2024-03-01\nexpiryDate: soon'),
-        'g-own-draft.md': post('title: Own draft\ndate: 2024-03-01\ndraft: true\nexpiryDate: 2024-04-01')
+        'g-own-draft.md': post('title: Own draft\ndate: 2024-03-01\ndraft: true\nexpiryDate: 2024-04-01'),
+        'h-trailing.md': post('title: Trailing\ndate: 2024-03-01\nexpiryDate: 2999-01-01oops'),
+        'i-bool.md': post('title: Bool\ndate: 2024-03-01\nexpiryDate: false'),
+        'j-null.md': post('title: Null\ndate: 2024-03-01\nexpiryDate: null\nunpublishDate: 2024-04-01'),
+        'k-table.md': `+++\ntitle = "Table"\ndate = 2024-03-01\n[expiryDate]\nx = 1\n+++\nText`,
+        'l-own-draft-future.md': post('title: Draft future\ndate: 2024-03-01\ndraft: true\nexpiryDate: 2999-01-01')
       }),
       {}
     );
@@ -6684,8 +6689,14 @@ describe('Markdown posts past their Hugo expiry (#5704)', () => {
       ['Future', false, undefined],
       ['Unreadable', true, 'its expirydate setting could not be read'],
       ['Bad', true, 'its expirydate “soon” is not a date, such as 2024-03-01'],
-      ['Own draft', true, undefined]
+      ['Own draft', true, undefined],
+      ['Trailing', true, 'its expirydate “2999-01-01oops” is not a date, such as 2024-03-01'],
+      ['Bool', true, 'its expirydate “false” is not a date, such as 2024-03-01'],
+      ['Null', true, 'it expired on 2024-04-01'],
+      ['Table', true, 'its expirydate setting could not be read'],
+      ['Draft future', true, undefined]
     ]);
+    expect(by('Draft future').notes.join(' ')).not.toContain('still to come');
     expect(by('Future').notes.join(' ')).toContain('Its expirydate (2999-01-01) is still to come');
     expect(by('Expiry').notes.join(' ')).not.toContain('Left out its frontmatter');
   });

@@ -815,9 +815,9 @@ export async function readMarkdownFolder(
       [draft, reason] = [true, cantRead(scriptDate, fm.script)];
     const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, date, today, fm.script);
     if (held) [draft, reason] = [true, held];
-    const expired = expiryOf(fm.data, fm.unreadable, today, fm.script);
+    const expired = expiryOf(fm.data, fm.unreadable, fm.skipped, today, fm.script);
     if (expired?.reason && !draft) [draft, reason] = [true, expired.reason];
-    else if (expired?.note) notes.push(expired.note);
+    else if (expired?.note && !draft) notes.push(expired.note);
     const full = (v: FrontValue | undefined) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20 * FIELD_CHARS) : undefined);
     const summary = full(fm.data.description) ?? full(fm.data.excerpt) ?? full(fm.data.summary);
     let excerpt: string | undefined;
@@ -909,18 +909,22 @@ function scheduleOf(
 function expiryOf(
   data: Record<string, FrontValue>,
   unreadable: string[],
+  skipped: string[] | undefined,
   today: string,
   script?: string[]
 ): { reason?: string; note?: string } | undefined {
   for (const k of EXPIRY_KEYS) {
-    if (unreadable.includes(k)) return { reason: cantRead(k, script) };
+    if (unreadable.includes(k) || skipped?.includes(k)) return { reason: cantRead(k, script) };
     const v = data[k];
-    if (v === undefined || typeof v === 'boolean' || !String(v).trim()) continue;
-    const d = day(v);
+    // A YAML null or an empty value sets nothing, so the next name is read.
+    if (v === undefined || (typeof v === 'string' && /^(?:|null|~)$/i.test(v.trim()))) continue;
+    const t = typeof v === 'string' ? v.trim() : '';
+    // Only a whole date counts: a day followed by anything but a time is no date.
+    const d = /^\d{4}-\d{2}-\d{2}(?:$|[T ])/.test(t) || !/^\d/.test(t) ? day(t) : null;
     if (!d) return { reason: `its ${k} “${String(v).trim().slice(0, 40)}” is not a date, such as 2024-03-01` };
     if (d <= today) return { reason: `it expired on ${d}` };
     return {
-      note: `Its ${k} (${d}) is still to come, and a post can’t withdraw itself on a day: it stays published after then, until it is unpublished by hand.`
+      note: `Its ${k} (${d}) is still to come, and a post can’t withdraw itself on a day, so it is not kept: the post stays published after then until it is unpublished by hand.`
     };
   }
   return undefined;
