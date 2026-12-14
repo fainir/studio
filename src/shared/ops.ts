@@ -984,6 +984,7 @@ const COLLECTION_SETTINGS = {
             z.string(),
             z.object({
               label: z.string().min(1).max(80),
+              seoTitle: limited(TEXT_LIMITS.seoTitle).optional(),
               description: limited(TEXT_LIMITS.pageDescription).optional(),
               noindex: z.boolean().optional()
             })
@@ -993,7 +994,7 @@ const COLLECTION_SETTINGS = {
     )
     .optional()
     .describe(
-      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has, and without noindex keeps whether its archive may be listed (true asks search engines not to list a term\'s archive).'
+      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one, or without seoTitle (its archive\'s search title), keeps the one it has, and without noindex keeps whether its archive may be listed (true asks search engines not to list a term\'s archive).'
     ),
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
@@ -1043,6 +1044,9 @@ const COLLECTION_SETTINGS = {
       'The layout of its archive pages, in place of the ready-made cards: a tree of sections and elements whose collection loop over { "$archive": true } shows the page\'s entries. "start" begins one (a list of linked titles and excerpts); null goes back to the ready-made cards.'
     ),
   archivePreset: COLLECTION_ARCHIVE_PRESET,
+  seoTitle: limited(TEXT_LIMITS.seoTitle)
+    .optional()
+    .describe('The search title of the collection\'s index, used as written. "" restores the default.'),
   description: limited(TEXT_LIMITS.pageDescription)
     .optional()
     .describe(
@@ -3252,13 +3256,14 @@ export const OPERATION_SCHEMAS = {
       .object({
         taxonomyId: z.string().max(60),
         termId: z.string().max(60),
+        seoTitle: limited(TEXT_LIMITS.seoTitle).optional(),
         description: limited(TEXT_LIMITS.pageDescription).optional(),
         noindex: z.boolean().optional()
       })
       .strict()
       .optional()
       .describe(
-        'What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'
+        'What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `seoTitle`, used as written ("" restores the default), `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'
       ),
     sourceId: z
       .null()

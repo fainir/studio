@@ -19,24 +19,25 @@
  * nothing linking to it) is that document's warning here too (#4109), whether or not search engines may list it, so
  * the view never calls a document fine while Project health lists a warning about it.
  */
-import type { EffectiveSeo, SeoFinding, SeoSubject } from '@shared/seo';
+import type { ArchiveSeo, EffectiveSeo, SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
 import { lengthStatus, rangeFor, serpLength, serpSnippet, type SerpDevice } from '@shared/serp';
 import type { ProjectState } from '@shared/types';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
 import { readableState } from '@pipeline/seo-audit';
 import {
+  archiveNaming,
   type DescriptionCandidate,
   descriptionCandidate,
   descriptionRepeats,
-  listedIndexes,
+  listedArchives,
   SEO_DESCRIPTION_RANGE,
   SEO_TITLE_RANGE,
   seoDocumentId,
-  seoDuplicateKey
+  titleRepeats
 } from '@pipeline/seo-rules';
 import { seoDocuments, seoSubjectKey, type SeoViewSubject } from './seo-view';
-import type { ArchivePage } from '@shared/archives';
+import { isIndexArchive, ownArchiveTitle, type ArchivePage } from '@shared/archives';
 import { auditForHealth, needsFixing, type SeoAuditResult } from './seo-health';
 import { cutDevices, ownSettings, resultDate, type DocumentPreview } from './seo-preview';
 
@@ -73,7 +74,10 @@ export interface SeoOverviewText {
    * for a document never repeat a document left to the site's description, which is the one at fault.
    */
   duplicates: number;
-  /** Those documents by name, in the view's order, for a document's findings to say which they are. */
+  /**
+   * Those documents by name, in the view's order, for a document's findings to say which they are. A title's archives say
+   * what they are too (“Print (category in Work)”): they often have the name of the document they repeat.
+   */
   peers: string[];
 }
 
@@ -308,23 +312,22 @@ export function seoOverview(project: ProjectState, audit: SeoAuditResult = audit
     }
   };
   // The documents search engines may list, as the audit's duplicate rules weigh them: titles by how many share each,
-  // descriptions by who repeats whom, the collections' indexes among them.
+  // descriptions by who repeats whom, the archives (for a description, the collections' indexes) among them.
   const listedDocs = resolver.published().filter((d) => d.visibility.indexable);
-  const titles = new Map<string, number>();
-  for (const d of listedDocs) {
-    const key = seoDuplicateKey(d, 'title');
-    if (key) titles.set(key, (titles.get(key) ?? 0) + 1);
-  }
+  const archives = listedArchives(state);
+  const sameTitle = titleRepeats<EffectiveSeo | ArchiveSeo>([...listedDocs, ...archives]);
   const repeats = descriptionRepeats(
-    [...listedDocs, ...listedIndexes(state)].map((d) => descriptionCandidate(state, seoDocumentId(d.subject), d))
+    [...listedDocs, ...archives.filter((a) => isIndexArchive(a.subject))].map((d) =>
+      descriptionCandidate(state, seoDocumentId(d.subject), d)
+    )
   );
   const audited = documentFindings(project, audit);
   /** The listed documents a description repeats, by key, to name once every row is known. */
   const describedLike = new Map<SeoOverviewRow, Set<string>>();
 
   const rows: SeoOverviewRow[] = [];
-  // Each row's title key, to name the listed documents it shares a title with once every row is known.
-  const keys = new Map<SeoOverviewRow, string | null>();
+  /** The listed documents a title repeats, to name once every row is known. */
+  const titledLike = new Map<SeoOverviewRow, Array<EffectiveSeo | ArchiveSeo>>();
   const seen = new Set<string>();
   for (const group of seoDocuments(state))
     for (const doc of group.documents) {
@@ -333,8 +336,9 @@ export function seoOverview(project: ProjectState, audit: SeoAuditResult = audit
       seen.add(doc.key);
       if (doc.subject.kind === 'archive') {
         if (!doc.archive) continue;
-        const { row, like } = archiveRow(audit, state, doc.subject, doc.archive, doc.title, group.label, repeats);
+        const { row, like, same } = archiveRow(audit, state, doc.subject, doc.archive, doc.title, group.label, repeats, sameTitle);
         rows.push(row);
+        titledLike.set(row, same);
         describedLike.set(row, new Set(like.map((p) => p.id)));
         continue;
       }
@@ -342,14 +346,12 @@ export function seoOverview(project: ProjectState, audit: SeoAuditResult = audit
       if (!meta) continue;
       const listed = meta.visibility.website && meta.visibility.indexable;
       const own = ownSettings(state, doc.subject);
-      const key = seoDuplicateKey(meta, 'title');
-      const same = key ? (titles.get(key) ?? 0) : 0;
-      // A listed document is counted among its own peers; any other is not one of them.
+      const same = sameTitle(meta);
       const title: SeoOverviewText = {
         ...seoTextStatus(meta.title, 'title'),
         fallback: !own.title,
         from: own.title ? undefined : 'name',
-        duplicates: listed ? Math.max(0, same - 1) : same,
+        duplicates: same.length,
         peers: []
       };
       const like = repeats(descriptionCandidate(state, seoDocumentId(meta.subject), meta));
@@ -396,13 +398,28 @@ export function seoOverview(project: ProjectState, audit: SeoAuditResult = audit
         level: levelOf(problems, listed)
       };
       rows.push(row);
-      keys.set(row, seoDuplicateKey(meta, 'title') || null);
+      titledLike.set(row, same);
       describedLike.set(row, new Set(like.map((p) => p.id)));
     }
+  const place = new Map(rows.map((r, i) => [r.key, i]));
+  // Each document that shares a title is placed and named once, however many share it.
+  const peerOf = new Map<EffectiveSeo | ArchiveSeo, { at: number; name: string }>();
+  const placed = (d: EffectiveSeo | ArchiveSeo) => {
+    let peer = peerOf.get(d);
+    if (!peer) {
+      // An author's archive, which the view doesn't list, comes last.
+      const at = place.get(seoDocumentId(d.subject)) ?? rows.length;
+      const archive = d.subject.kind === 'archive' ? archiveNaming(state, d.subject) : null;
+      peer = { at, name: archive ? `${archive.name} (${archive.kind})` : (rows[at]?.name ?? d.route) };
+      peerOf.set(d, peer);
+    }
+    return peer;
+  };
   for (const row of rows) {
-    const key = keys.get(row);
-    if (row.title.duplicates > 0 && key)
-      row.title.peers = rows.filter((o) => o !== row && o.listed && keys.get(o) === key).map((o) => o.name);
+    row.title.peers = (titledLike.get(row) ?? [])
+      .map(placed)
+      .sort((a, b) => a.at - b.at)
+      .map((p) => p.name);
     const like = describedLike.get(row);
     if (row.description.duplicates > 0 && like) row.description.peers = rows.filter((o) => o !== row && like.has(o.key)).map((o) => o.name);
   }
@@ -434,9 +451,9 @@ function describedText(
 
 /**
  * A collection's index or a category's or tag's archive as the overview lists it, judged on what its first page says
- * (the rest of its series says the same), with the listed documents its description repeats. A collection's index is
- * judged on its description as a page is, since it can show the site's (#4212); a term's archive is never counted as
- * repeated, and no archive's title is. A length is a note, a missing sharing image a warning as on every row, and what
+ * (the rest of its series says the same), with the listed documents its title (#5949) and its description repeat. A
+ * collection's index is judged on its description as a page is, since it can show the site's (#4212); a term's archive's
+ * description is never counted as repeated. A length is a note, a missing sharing image a warning as on every row, and what
  * the audit finds about a collection's index (nothing published to list, nothing linking to it) is its index's warning.
  */
 function archiveRow(
@@ -446,11 +463,20 @@ function archiveRow(
   archive: ArchivePage,
   name: string,
   collection: string,
-  repeats: (d: DescriptionCandidate) => DescriptionCandidate[]
-): { row: SeoOverviewRow; like: DescriptionCandidate[] } {
+  repeats: (d: DescriptionCandidate) => DescriptionCandidate[],
+  sameTitle: (d: ArchiveSeo) => Array<EffectiveSeo | ArchiveSeo>
+): { row: SeoOverviewRow; like: DescriptionCandidate[]; same: Array<EffectiveSeo | ArchiveSeo> } {
   const meta = archiveMetadata(state, archive);
   const like = subject.term ? [] : repeats(descriptionCandidate(state, seoDocumentId(meta.subject), meta));
-  const title: SeoOverviewText = { ...seoTextStatus(meta.title, 'title'), fallback: true, from: 'name', duplicates: 0, peers: [] };
+  const same = sameTitle(meta);
+  const written = !ownArchiveTitle(state, subject.collectionId, subject.term);
+  const title: SeoOverviewText = {
+    ...seoTextStatus(meta.title, 'title'),
+    fallback: written,
+    from: written ? 'name' : undefined,
+    duplicates: same.length,
+    peers: []
+  };
   const description = describedText(meta, like.length);
   const image = imageStatus(meta);
   const problems: SeoOverviewProblem[] = [];
@@ -462,7 +488,7 @@ function archiveRow(
       problems.push(`${f}-missing`);
       continue;
     }
-    if (f === 'description' && t.duplicates > 0) problems.push(t.from === 'site' ? 'description-inherited' : 'description-duplicate');
+    if (t.duplicates > 0) problems.push(f === 'description' && t.from === 'site' ? 'description-inherited' : `${f}-duplicate`);
     if (t.status !== 'good') problems.push(`${f}-length`);
   }
   if (image === 'none' || image === 'gone') problems.push('image-missing');
@@ -491,5 +517,5 @@ function archiveRow(
     findings: [],
     level: levelOf(problems, meta.visibility.website && meta.visibility.indexable)
   };
-  return { row, like };
+  return { row, like, same };
 }

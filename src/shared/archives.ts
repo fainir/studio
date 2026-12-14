@@ -36,7 +36,7 @@ import { archiveEntries, datedArchiveEntries } from './archive-sort';
 import { validateRoute, validateSegment } from './routes';
 import { entryAuthorIds, projectAuthors } from './authors';
 import { collectionLanguage } from './languages';
-import { visitorTextFor } from './visitor-text';
+import { builtInVisitorText, visitorTextFor, type VisitorText } from './visitor-text';
 import { siteDescriptionIn, siteNameIn } from './site-text';
 
 /** Whether a collection's archive pages show its own layout (`archiveTemplate`) in place of the ready-made cards. */
@@ -451,6 +451,38 @@ export function defaultArchiveDescription(
   return fillWords(words.archiveTermDescription, { ...fills, term: label, grouping: groupingName(collection, term.taxonomy) });
 }
 
+/**
+ * What a term's or an author's archive is called in search results and browser tabs when the author has not said, before
+ * the site's name: a phrase naming its collection too ("Episodes tagged Ada Renner"), from the `words` of its language, so
+ * it is told apart from an entry of that name and from another collection's archive of the same term (#5949). An index
+ * is called by its collection's name.
+ */
+function defaultArchiveTitle(
+  words: VisitorText,
+  collection: Collection | undefined,
+  { collectionId, term, authorId }: Pick<ArchivePage, 'collectionId' | 'term' | 'authorId'>,
+  heading: string
+): string {
+  const fills = { collection: ownText(collection?.settings?.name) || collectionId };
+  if (authorId) return fillWords(words.archiveAuthorTitle, { ...fills, author: heading });
+  if (!term) return heading;
+  if (term.taxonomy === 'tags') return fillWords(words.archiveTagTitle, { ...fills, tag: heading });
+  if (term.taxonomy === 'categories') return fillWords(words.archiveCategoryTitle, { ...fills, category: heading });
+  return fillWords(words.archiveTermTitle, { ...fills, term: heading, grouping: groupingName(collection, term.taxonomy) });
+}
+
+/**
+ * The search title an index (no `term`) or a term's archive has of its own, trimmed; empty when it has none and the
+ * website writes one for it. An author's archive has none.
+ */
+export function ownArchiveTitle(state: Pick<ProjectState, 'collections'>, collectionId: string, term?: ArchiveTerm): string {
+  const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+  if (!collection) return '';
+  if (!term) return ownText(collection.settings?.seoTitle);
+  const found = archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id);
+  return found ? ownText(collection.settings.taxonomies[term.taxonomy].terms[found.id]?.seoTitle) : '';
+}
+
 /** The name an author's archive is headed with (#4333): the author's as the directory has it, else their ID. */
 export function archiveAuthorName(state: Pick<ProjectState, 'authors'>, authorId: string): string {
   const authors = projectAuthors(state);
@@ -469,14 +501,22 @@ export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive
 
 /**
  * What one archive page is called and says of itself, in the site's language: its heading (the collection's name, the
- * term's or the author's), its name in a trail (the heading, then its page number after the first), its browser title (that name
- * and the site's), and its description for search engines and link previews: the collection's or the term's own,
- * else the default (defaultArchiveDescription), with where it comes from. Every page of a series says the same.
+ * term's or the author's), its name in a trail (the heading, then its page number after the first), its browser title (its
+ * own whole, as a page's is, else the default naming its collection and the site's name, defaultArchiveTitle; either with
+ * the page number after the first), and its description for search engines and link previews: the collection's or the
+ * term's own, else the default (defaultArchiveDescription), with where it comes from. Every page of a series says the
+ * same.
  */
 export function archiveWords(
   state: Pick<ProjectState, 'site' | 'pages' | 'collections' | 'authors'>,
   archive: Pick<ArchivePage, 'collectionId' | 'term' | 'authorId' | 'page' | 'pages'>
-): { heading: string; name: string; title: string; description: string; descriptionSource: SeoDescriptionSource } {
+): {
+  heading: string;
+  name: string;
+  title: string;
+  description: string;
+  descriptionSource: SeoDescriptionSource;
+} {
   const site = state.site;
   const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
   const language = collectionLanguage(state, collection?.settings);
@@ -490,7 +530,10 @@ export function archiveWords(
     : term
       ? (found?.label ?? term.id)
       : ownText(settings?.name) || archive.collectionId;
-  const name = `${heading}${archive.page > 1 ? ` – ${fillWords(words.archivePageOf, { page: archive.page, count: archive.pages })}` : ''}`;
+  // The author's wording for the page number tells the pages apart only while it says the number; else the built-in one does.
+  const pageOf = words.archivePageOf.includes('{page}') ? words.archivePageOf : builtInVisitorText(language).archivePageOf;
+  const numbered = archive.page > 1 ? ` – ${fillWords(pageOf, { page: archive.page, count: archive.pages })}` : '';
+  const ownTitle = authorId ? '' : ownArchiveTitle(state, archive.collectionId, term);
   // An author's archive says what the default does: the author's bio is on the page itself.
   const own = authorId
     ? ''
@@ -501,8 +544,10 @@ export function archiveWords(
       : ownText(settings?.description);
   return {
     heading,
-    name,
-    title: `${name} · ${siteNameIn(site, language)}`,
+    name: `${heading}${numbered}`,
+    title: ownTitle
+      ? `${ownTitle}${numbered}`
+      : `${defaultArchiveTitle(words, collection, archive, heading)}${numbered} · ${siteNameIn(site, language)}`,
     description: own || defaultArchiveDescription(state, archive.collectionId, term, authorId),
     // As defaultArchiveDescription chooses: an index shows the site's description when there is one.
     descriptionSource: own ? 'own' : !term && !authorId && ownText(siteDescriptionIn(site, language)) ? 'site' : 'written'

@@ -3106,6 +3106,12 @@ export interface CollectionTaxonomy {
 export interface CollectionTerm {
   label: string;
   /**
+   * The whole search title of the term's archive, in browser tabs, search results and link previews, as a page's own is
+   * (no site name is added). Absent: wording that names the collection and the term (see shared/archives.ts). The
+   * archive's heading and address stay the term's.
+   */
+  seoTitle?: string;
+  /**
    * What a category's archive page says of itself to search engines and link previews. Absent: a sentence naming the
    * category, the collection and the site (see shared/archives.ts).
    */
@@ -3134,6 +3140,11 @@ export interface CollectionDoc {
    * else a sentence naming the collection and the site (see shared/archives.ts).
    */
   description?: string;
+  /**
+   * The whole search title of its index, in browser tabs, search results and link previews, as a page's own is (no site
+   * name is added). Absent: the collection's name and the site's (see shared/archives.ts).
+   */
+  seoTitle?: string;
   /** What one entry is called ("Team member" of "Team"), where the collection's name would read wrong. */
   singularName?: string;
   /**

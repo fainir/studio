@@ -875,15 +875,18 @@ const POSTS_PRESET = {
   taxonomies: { categories: { label: 'Categories', terms: {} }, tags: { label: 'Tags', terms: {} } }
 };
 
-/** A description as stored: trimmed, and none when it says nothing. */
+/** A description or a search title as stored: trimmed, and none when it says nothing. */
 const descriptionOf = (text: string | undefined) => text?.trim() || undefined;
 
 /**
- * The groupings as given, each term keeping the description it has in `previous` when it is given without one: an
- * editor that sends the terms' names alone never erases what a category's archive says of itself.
+ * The groupings as given, each term keeping the search title and description it has in `previous` when it is given
+ * without one: an editor that sends the terms' names alone never erases what a term's archive says of itself.
  */
 function normalizeTaxonomies(
-  raw: Record<string, { label: string; terms?: Record<string, { label: string; description?: string; noindex?: boolean }> }>,
+  raw: Record<
+    string,
+    { label: string; terms?: Record<string, { label: string; seoTitle?: string; description?: string; noindex?: boolean }> }
+  >,
   previous: Record<string, CollectionTaxonomy> = {}
 ): Record<string, CollectionTaxonomy> {
   const entries = Object.entries(raw);
@@ -905,16 +908,17 @@ function normalizeTaxonomies(
       // Two terms readers cannot tell apart would split the same entries between them.
       if (seen.has(termNameKey(label))) fail(`${t.label}: there are two terms called “${label}”.`);
       seen.add(termNameKey(label));
-      const kept =
-        Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId)
-          ? previous[id].terms[termId]?.description
-          : undefined;
-      const description =
-        term.description !== undefined ? descriptionOf(term.description) : typeof kept === 'string' ? descriptionOf(kept) : undefined;
       const keptTerm =
         Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId] : undefined;
+      const textOf = (k: 'seoTitle' | 'description') => {
+        const v = term[k] ?? keptTerm?.[k];
+        return typeof v === 'string' ? descriptionOf(v) : undefined;
+      };
+      const seoTitle = textOf('seoTitle');
+      const description = textOf('description');
       out[id].terms[termId] = {
         label,
+        ...(seoTitle ? { seoTitle } : {}),
         ...(description ? { description } : {}),
         ...((term.noindex ?? keptTerm?.noindex) === true ? { noindex: true as const } : {})
       };
@@ -1216,8 +1220,13 @@ function pagesOf(input: CollectionPages): CollectionPages {
 /** The settings that say what a collection is, as given: its kind, what one entry is called, and what its index says of itself. */
 function applyIdentity(
   settings: CollectionDoc,
-  op: Pick<Op<'collection.update'>, 'kind' | 'singularName' | 'description' | 'defaultAuthorId'>
+  op: Pick<Op<'collection.update'>, 'kind' | 'singularName' | 'seoTitle' | 'description' | 'defaultAuthorId'>
 ) {
+  if (op.seoTitle !== undefined) {
+    const seoTitle = descriptionOf(op.seoTitle);
+    if (seoTitle) settings.seoTitle = seoTitle;
+    else delete settings.seoTitle;
+  }
   if (op.description !== undefined) {
     const description = descriptionOf(op.description);
     if (description) settings.description = description;
@@ -1666,19 +1675,23 @@ export function collectionUpdate(
     installLayoutComponents(state, c.settings.template);
   }
   if (op.termSearch !== undefined) {
-    const { taxonomyId, termId, description, noindex } = op.termSearch;
+    const { taxonomyId, termId, seoTitle, description, noindex } = op.termSearch;
     const t = own(c.settings.taxonomies ?? {}, taxonomyId);
     const terms = t?.terms;
     const kind = taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : `${t?.label ?? taxonomyId} term`;
     if (!t) fail(`${name} has no grouping "${taxonomyId.slice(0, 60)}".`);
     if (!terms || !Object.hasOwn(terms, termId)) fail(`${name} has no ${kind} "${termId.slice(0, 60)}".`);
-    if (description === undefined && noindex === undefined)
-      fail(`Say what to change about the ${kind}: its description, or whether search engines may list it.`);
+    if (seoTitle === undefined && description === undefined && noindex === undefined)
+      fail(`Say what to change about the ${kind}: its search title, its description, or whether search engines may list it.`);
     const next = { ...terms[termId] };
-    if (description !== undefined) {
-      const text = descriptionOf(description);
-      if (text) next.description = text;
-      else delete next.description;
+    for (const [k, given] of [
+      ['seoTitle', seoTitle],
+      ['description', description]
+    ] as const) {
+      if (given === undefined) continue;
+      const text = descriptionOf(given);
+      if (text) next[k] = text;
+      else delete next[k];
     }
     if (noindex !== undefined) {
       if (noindex) next.noindex = true;
@@ -3400,6 +3413,12 @@ function collectionSettingProblem(s: CollectionDoc): string | null {
   const longDescription = (d: unknown) => d !== undefined && (typeof d !== 'string' || d.length > TEXT_LIMITS.pageDescription);
   if (longDescription(s.description))
     return `what its index tells search engines is not text of at most ${TEXT_LIMITS.pageDescription} characters.`;
+  const longTitle = (d: unknown) => d !== undefined && (typeof d !== 'string' || d.length > TEXT_LIMITS.seoTitle);
+  if (longTitle(s.seoTitle)) return `its index's search title is not text of at most ${TEXT_LIMITS.seoTitle} characters.`;
+  for (const t of Object.values(s.taxonomies && typeof s.taxonomies === 'object' ? s.taxonomies : {}))
+    for (const [id, x] of Object.entries(t?.terms && typeof t.terms === 'object' ? t.terms : {}))
+      if (x && typeof x === 'object' && longTitle(x.seoTitle))
+        return `the search title of the “${typeof x.label === 'string' ? x.label : id}” archive is not text of at most ${TEXT_LIMITS.seoTitle} characters.`;
   const terms = s.taxonomies?.categories?.terms;
   const term =
     terms && typeof terms === 'object'

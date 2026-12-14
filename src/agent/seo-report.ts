@@ -58,6 +58,7 @@ const clip = (text: string) => {
 function compact(f: SeoFinding, reason: number) {
   const at = {
     ...(f.owner ? { owner: f.owner } : {}),
+    ...(f.term ? { taxonomy: f.term.taxonomy, termId: f.term.id } : {}),
     ...(f.nodeId ? { nodeId: f.nodeId } : {}),
     ...(f.destination ? { fix: f.destination } : {})
   };

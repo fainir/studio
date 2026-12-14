@@ -16,7 +16,7 @@ import { validateState } from '@pipeline/validate';
 import { redirectSourceProblem } from '@shared/redirects';
 import { withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
-import { deliveredArchives } from '@shared/archives';
+import { archiveWords, deliveredArchives } from '@shared/archives';
 import { checkHeld, fieldKey, placeOf, readFields, shownField } from '@shared/held';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
@@ -130,7 +130,7 @@ describe('a collection’s archive pages when found or shared', () => {
     const description = 'Posts filed under News, from Riverside Studio.';
     for (const tag of ['name="description"', 'property="og:description"', 'name="twitter:description"'])
       expect(news2).toContain(`<meta ${tag} content={${JSON.stringify(description)}} />`);
-    expect(news2).toContain('<title>{"News – Page 2 of 2 · Riverside Studio"}</title>');
+    expect(news2).toContain('<title>{"Posts filed under News – Page 2 of 2 · Riverside Studio"}</title>');
     expect(news2).toContain('<meta property="og:locale" content="en_GB" />');
     expect(news2).toContain('<link rel="canonical" href={"https://example.com/blog/category/news/page/2/"} />');
     const nodes = graph(news2)!['@graph'];
@@ -321,6 +321,144 @@ describe('a collection’s archive pages when found or shared', () => {
     });
     expect(s.collections.posts.settings.taxonomies.categories.terms.news.noindex).toBeUndefined();
     expect(files(s).get('static/sitemap.xml')).toContain(category);
+  });
+
+  it('title each archive by its collection as well as its term, so an entry or another collection’s archive reads apart (#5949)', () => {
+    const s = run(
+      blog(),
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Ada Renner', termId: 'ada-renner' },
+      post('en_ada', 'Ada Renner', '2026-05-01', ['news']),
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_ada', terms: { tags: ['ada-renner'] } } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'work',
+        name: 'Work',
+        route: '/work/',
+        taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } }
+      } as EditOperation,
+      { ...post('en_job', 'A job', '2026-01-01', ['news']), collectionId: 'work' } as EditOperation
+    );
+    const out = files(s);
+    const title = (r: string) => JSON.parse(/<title>\{(".*?")\}<\/title>/.exec(out.get(route(r))!)![1]) as string;
+    expect(title('/blog/ada-renner/')).toBe('Ada Renner · Riverside Studio');
+    expect(title('/blog/tag/ada-renner/')).toBe('Posts tagged Ada Renner · Riverside Studio');
+    expect(title('/blog/category/news/')).toBe('Posts filed under News · Riverside Studio');
+    expect(title('/work/category/news/')).toBe('Work filed under News · Riverside Studio');
+    expect(title('/blog/category/craft/')).toBe('Posts filed under Craft · Riverside Studio');
+    expect(title('/blog/')).toBe('Posts · Riverside Studio');
+    // Link previews say the same; the page itself is headed with the tag's name alone.
+    const tag = out.get(route('/blog/tag/ada-renner/'))!;
+    for (const t of ['property="og:title"', 'name="twitter:title"'])
+      expect(tag).toContain(`<meta ${t} content={"Posts tagged Ada Renner · Riverside Studio"} />`);
+    expect(archiveWords(s, { collectionId: 'posts', term: { taxonomy: 'tags', id: 'ada-renner' }, page: 1, pages: 1 })).toMatchObject({
+      heading: 'Ada Renner',
+      name: 'Ada Renner'
+    });
+  });
+
+  it('title a term of the collection’s own grouping by it, in the collection’s language and the site’s own wording (#5949)', () => {
+    const s = run(blog(), {
+      type: 'collection.update',
+      collectionId: 'posts',
+      taxonomies: {
+        categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' } } },
+        topics: { label: 'Topics', terms: { glaze: { label: 'Glaze {tag} $&' } } }
+      }
+    } as EditOperation);
+    const glaze = { collectionId: 'posts', term: { taxonomy: 'topics', id: 'glaze' }, page: 1, pages: 1 };
+    expect(archiveWords(s, glaze).title).toBe('Posts in Glaze {tag} $& (Topics) · Riverside Studio');
+    const french = structuredClone(s);
+    french.site.language = 'fr';
+    expect(archiveWords(french, glaze).title).not.toBe(archiveWords(s, glaze).title);
+    expect(archiveWords(french, glaze).title).toContain('Glaze {tag} $&');
+    const worded = run(s, {
+      type: 'site.update',
+      visitorText: { language: 'en-GB', text: { archiveTermTitle: '{grouping}: {term}, all {collection}' } }
+    } as EditOperation);
+    expect(archiveWords(worded, glaze).title).toBe('Topics: Glaze {tag} $&, all Posts · Riverside Studio');
+  });
+
+  it('take a search title of their own, whole, through a rename and a change to the groupings (#5949)', () => {
+    let s = run(
+      blog(),
+      { type: 'collection.update', collectionId: 'posts', pageSize: 1, seoTitle: ' Notes from the studio ' },
+      {
+        type: 'collection.update',
+        collectionId: 'posts',
+        termSearch: { taxonomyId: 'categories', termId: 'news', seoTitle: ' What is new at the studio ' }
+      }
+    );
+    expect(s.collections.posts.settings.seoTitle).toBe('Notes from the studio');
+    const out = files(s);
+    for (const [r, text] of [
+      ['/blog/', 'Notes from the studio'],
+      ['/blog/page/2/', 'Notes from the studio – Page 2 of 3'],
+      ['/blog/category/news/', 'What is new at the studio'],
+      ['/blog/category/news/page/2/', 'What is new at the studio – Page 2 of 2']
+    ]) {
+      expect(out.get(route(r))).toContain(`<title>{${JSON.stringify(text)}}</title>`);
+      expect(out.get(route(r))).toContain(`<meta property="og:title" content={${JSON.stringify(text)}} />`);
+    }
+    // Wording of the author's that leaves the page number out never gives two pages one title.
+    const unnumbered = run(s, {
+      type: 'site.update',
+      visitorText: { language: 'en-GB', text: { archivePageOf: 'More' } }
+    } as EditOperation);
+    expect(files(unnumbered).get(route('/blog/page/2/'))).toContain('<title>{"Notes from the studio – Page 2 of 3"}</title>');
+    const numbered = run(s, {
+      type: 'site.update',
+      visitorText: { language: 'en-GB', text: { archivePageOf: 'Sheet {page}' } }
+    } as EditOperation);
+    expect(files(numbered).get(route('/blog/page/2/'))).toContain('<title>{"Notes from the studio – Sheet 2"}</title>');
+    s = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' });
+    const taxonomies = {
+      categories: { label: 'Categories', terms: { 'studio-news': { label: 'Studio news' }, craft: { label: 'Craft' } } }
+    };
+    s = run(s, { type: 'collection.update', collectionId: 'posts', taxonomies });
+    expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({
+      label: 'Studio news',
+      seoTitle: 'What is new at the studio'
+    });
+    // Emptied, each goes back to the wording the website writes.
+    s = run(
+      s,
+      { type: 'collection.update', collectionId: 'posts', seoTitle: '' },
+      { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'studio-news', seoTitle: ' ' } }
+    );
+    expect(s.collections.posts.settings).not.toHaveProperty('seoTitle');
+    expect(s.collections.posts.settings.taxonomies.categories.terms['studio-news']).toEqual({ label: 'Studio news' });
+    // One too long to have been saved here, or not words, is a damaged file.
+    const said = (title: unknown, index: boolean) => {
+      const damaged = structuredClone(s);
+      const { settings } = damaged.collections.posts;
+      (index ? settings : settings.taxonomies.categories.terms.craft).seoTitle = title as string;
+      return validateState(damaged).filter((d) => d.message.includes('search title')).length;
+    };
+    for (const index of [true, false]) {
+      expect(said('x'.repeat(120), index)).toBe(0);
+      expect(said('x'.repeat(121), index)).toBe(1);
+      expect(said(7, index)).toBe(1);
+    }
+  });
+
+  it('hold a search title typed while the AI ran apart from a description (#5949)', () => {
+    const search = (text: object) =>
+      ({
+        type: 'collection.update',
+        collectionId: 'posts',
+        termSearch: { taxonomyId: 'categories', termId: 'news', ...text }
+      }) as EditOperation;
+    const s = run(blog(), search({ seoTitle: 'Old title', description: 'Old.' }));
+    const typed = search({ seoTitle: 'New title' });
+    expect(readFields(s, [typed])).toEqual([{ found: true, value: { termSearch: 'Old title', term: 'News' } }]);
+    expect(fieldKey([typed])).not.toBe(fieldKey([search({ description: 'New.' })]));
+    const base = readFields(s, [typed])!.map((r) => (r.found ? r.value : undefined));
+    expect(checkHeld(run(s, search({ description: 'Theirs.' })), [typed], base).kind).toBe('apply');
+    expect(checkHeld(run(s, search({ seoTitle: 'Theirs' })), [typed], base).kind).toBe('changed');
+    const index: EditOperation = { type: 'collection.update', collectionId: 'posts', seoTitle: 'New title' };
+    expect(readFields(s, [index])).toEqual([{ found: true, value: { seoTitle: '' } }]);
+    expect(readFields(run(s, index), [index])).toEqual([{ found: true, value: { seoTitle: 'New title' } }]);
+    expect(shownField(index, { seoTitle: 'Was' })).toBe('Was');
   });
 
   it('hold a tag description typed while the AI ran, and take noindex in the groupings of a new collection', () => {

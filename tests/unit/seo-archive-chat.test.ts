@@ -130,6 +130,27 @@ describe('update_archive_seo', () => {
     ).toBe('');
   });
 
+  it('gives an index or a term’s archive a search title of its own, and clears it, keeping its name (#5949)', async () => {
+    const session = await open(journal());
+    const h = sessionHost(session);
+    const settings = () => session.state.collections.journal.settings;
+    const name = settings().name;
+    expect(await tool(h, { collectionId: 'journal', seoTitle: 'Notes on clay' })).toMatchObject({ ok: true });
+    expect(settings()).toMatchObject({ seoTitle: 'Notes on clay', name });
+    expect(await tool(h, { collectionId: 'journal', seoTitle: '' })).toMatchObject({ ok: true });
+    expect(settings()).not.toHaveProperty('seoTitle');
+    expect(await tool(h, { collectionId: 'journal', termId: 'clay', seoTitle: 'Articles about clay' })).toMatchObject({ ok: true });
+    expect(settings().taxonomies.tags.terms.clay).toEqual({ label: 'Clay', seoTitle: 'Articles about clay' });
+    const { seoViewGlance } = await import('@agent/seo-view-context');
+    const glance = () =>
+      seoViewGlance(session.state, { view: 'archive', collectionId: 'journal', term: { taxonomy: 'tags', id: 'clay' }, title: 'Clay' });
+    expect(glance()).toMatchObject({ searchTitle: 'Articles about clay', ownSearchTitle: 'Articles about clay' });
+    expect(await tool(h, { collectionId: 'journal', termId: 'clay', seoTitle: '' })).toMatchObject({ ok: true });
+    expect(settings().taxonomies.tags.terms.clay).toEqual({ label: 'Clay' });
+    expect(glance()).toMatchObject({ ownSearchTitle: null });
+    expect(glance().searchTitle).toContain(`${name} tagged Clay`);
+  });
+
   it("sets a term's description and whether search engines may list it, and refuses noindex on an index", async () => {
     const session = await open(journal());
     const h = sessionHost(session);
@@ -440,8 +461,8 @@ describe('a request sent from the SEO view with no page or post chosen', () => {
     ).toBe(true);
     const ctx = editorContext(env.adapter.requests[0]);
     expect(ctx.seoView).toMatchObject({ open: 'archive', taxonomy: 'tags', termId: 'clay', description: null });
-    expect(ctx.seoView).toMatchObject({ noindex: false });
-    expect(ctx.seoView.note).toMatch(/changes its description, whether search engines may list it, and its name/);
+    expect(ctx.seoView).toMatchObject({ noindex: false, ownSearchTitle: null, searchTitle: expect.stringContaining(' tagged Clay · ') });
+    expect(ctx.seoView.note).toMatch(/changes its search title, its description, whether search engines may list it, and its name/);
   });
 
   it('from a tag given a description and hidden from search engines: the model is told both', async () => {

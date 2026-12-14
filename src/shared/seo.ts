@@ -143,6 +143,8 @@ export interface SeoFinding extends Diagnostic {
   aiFixable: boolean;
   /** Where the author fixes it, when one place does. */
   destination?: EditorDestination;
+  /** With a collection as its owner, the term whose archive it is about. Absent: the collection's index, or all of it. */
+  term?: ArchiveTerm;
 }
 
 /** Text as search engines measure and compare it: whitespace collapsed and trimmed, composed. Anything else is no text. */

@@ -615,7 +615,7 @@ const NEW_COMPONENT_CLAUSE = ', or to make a new component (never just refuse)';
 /** The archive tool, in a site run's prompt, while the project has a collection whose index or archives it changes (#1962). */
 /** What the instructions say about update_archive_seo, offered once the site has a collection (with what it has now). */
 const ARCHIVE_SEO_NOTE =
-  "\n- update_archive_seo sets a collection index's or a term's archive: its description (a term's also whether search engines may list it) and the name its search title shows.";
+  "\n- update_archive_seo sets a collection index's or a term's archive: its search title and description (a term's also whether search engines may list it).";
 const noCodeNote = (code: boolean): string =>
   code ? '' : ' Svelte code needs Developer mode (off): say so when code is what they require.';
 

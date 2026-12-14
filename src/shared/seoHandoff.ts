@@ -12,10 +12,11 @@
  */
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
-import { groupingName, type ArchiveTerm } from '@shared/archives';
+import { archiveRoute, groupingName, type ArchiveTerm } from '@shared/archives';
 import type { SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
 import { hasArchivePages } from '@shared/collections';
+import { contentModeOn } from '@shared/content-mode';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
 import { SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@pipeline/seo-rules';
 import { samplePlace } from '@pipeline/sample-content';
@@ -146,7 +147,9 @@ function forFinding(state: ProjectState, f: SeoFinding): SeoHandoff | null {
       `Add a link to the ${quoted(seoText(collection.settings.name) || collection.settings.id)} index in the site’s menu or on a page, so visitors and search engines can find it`
     );
   }
-  // A collection's index showing another's description (or the site's) is written in the SEO view, where the AI writes it too.
+  // An archive with another page's title, and a collection's index showing another's description (or the site's), are
+  // written in the SEO view, where the AI writes them too.
+  if (f.owner?.kind === 'collection' && f.code === 'SEO_TITLE_DUPLICATE') return archiveHandoff(state, f.owner.id, f.term, 'title');
   if (f.owner?.kind === 'collection' && f.code.startsWith('SEO_DESCRIPTION_')) return archiveHandoff(state, f.owner.id, undefined);
   if (!f.destination) return null;
   const d = f.destination;
@@ -399,15 +402,34 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
   return row?.fix ? edit(`Make ${named(row.heading.text)} ${on} a Heading ${row.fix}, so its headings skip no level`, row) : null;
 }
 
-/** An index's or a term's description (a category's, or a term of another grouping), which the AI writes with its archive tool; a tag has none of its own. */
-export function archiveHandoff(state: ProjectState, collectionId: string, term: ArchiveTerm | undefined): SeoHandoff | null {
-  const collection = writable(state, collectionId);
-  if (!collection || term?.taxonomy === 'tags') return null;
+/**
+ * An index's or a term's archive's description, or the search title it shares with another page, which the AI writes
+ * with its archive tool. A tag's description isn't offered, nor anything in Content mode, which withholds that tool.
+ */
+export function archiveHandoff(
+  state: ProjectState,
+  collectionId: string,
+  term: ArchiveTerm | undefined,
+  field: SeoTextField = 'description'
+): SeoHandoff | null {
+  const collection = contentModeOn(state) ? undefined : writable(state, collectionId);
+  if (!collection || (field === 'description' && term?.taxonomy === 'tags')) return null;
   const name = quoted(seoText(collection.settings.name) || collection.settings.id);
   const found = term ? own(own(collection.settings.taxonomies, term.taxonomy)?.terms, term.id) : undefined;
   if (term && !found) return null;
-  const kind = term?.taxonomy === 'categories' ? 'category' : `${groupingName(collection, term?.taxonomy ?? '')} term`;
+  const kind =
+    term?.taxonomy === 'categories'
+      ? 'category'
+      : term?.taxonomy === 'tags'
+        ? 'tag'
+        : `${groupingName(collection, term?.taxonomy ?? '')} term`;
   const what = found ? `the ${quoted(found.label)} ${kind} of ${name}` : `the ${name} index`;
+  // By its address too: two archives can have one name.
+  const at = archiveRoute(seoText(collection.settings.route), term, 1);
+  if (field === 'title')
+    return siteSettings(
+      `Give the archive page of ${found ? what : name} at ${at} a search title of its own that no other page shares, keeping its name and address`
+    );
   return siteSettings(`Write a meta description of ${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters for ${what}`);
 }
 

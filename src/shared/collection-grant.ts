@@ -270,8 +270,14 @@ function schemaLoss(op: SchemaOp, c: Collection, grant: Extract<CollectionWriteG
         const kept = now.terms && Object.hasOwn(now.terms, term) ? now.terms[term] : undefined;
         if (!kept) return `The collection tool never removes a term: “${id}” would lose “${term}”.`;
         if (kept.label !== t.label) return `The collection tool never renames a term: “${term}” of “${id}” is “${t.label}”.`;
+        if (kept.seoTitle !== undefined && kept.seoTitle !== (t.seoTitle ?? ''))
+          return `The collection tool never changes a term's search title: “${term}” of “${id}” keeps its own.`;
       }
     }
+    for (const [id, now] of Object.entries(next))
+      for (const [term, t] of Object.entries(now.terms ?? {}))
+        if (t.seoTitle && !c.settings.taxonomies?.[id]?.terms?.[term])
+          return `The collection tool never gives a term a search title: “${term}” of “${id}” is new.`;
   }
   return null;
 }
@@ -290,6 +296,9 @@ function schemaRefusal(
     const c = collectionIn(collections, op.collectionId);
     return c && isSyncedCollection(c.settings) ? syncedRefusal(c.settings.name) : null;
   }
+  // What an index or archive is titled in search results is the archive tool's to write.
+  if ((op as { seoTitle?: unknown }).seoTitle !== undefined || (op as { termSearch?: unknown }).termSearch !== undefined)
+    return 'The collection tool never sets what an index or archive tells search engines.';
   if (NEVER_SET.some((k) => k in op && (op as Record<string, unknown>)[k] !== undefined))
     return 'The collection tool never detaches a collection from its source, nor sets its index layout.';
   // Who new posts are credited to is the author's to choose from their directory (#4327).
@@ -375,7 +384,7 @@ function indexLayoutRefusal(
 
 /**
  * What the archive tool sends of one index or archive: for an index, one `collection.update` of the collection's
- * description or name; for a term, one of what its archive tells search engines (termSearch, of that term alone), and
+ * search title, description or name; for a term, one of what its archive tells search engines (termSearch, of that term alone), and
  * its rename, which keeps its ID and so its address. Nothing else of the collection, its other terms or its entries.
  */
 function archiveRefusal(
@@ -388,8 +397,8 @@ function archiveRefusal(
   if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   if (!ops.length) return 'The archive tool sent nothing to change.';
   const term = grant.term;
-  const refused = `The archive tool may change only the one index or archive it was asked to: ${term ? 'its description, whether search engines may list it, and its name' : 'its description and its name'}.`;
-  const allowed = term ? ['termSearch'] : ['description', 'name'];
+  const refused = `The archive tool may change only the one index or archive it was asked to: ${term ? 'its search title, its description, whether search engines may list it, and its name' : 'its search title, its description and its name'}.`;
+  const allowed = term ? ['termSearch'] : ['seoTitle', 'description', 'name'];
   // At most one of each, as the tool sends them.
   if (
     ops.length > 2 ||

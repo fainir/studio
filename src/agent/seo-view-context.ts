@@ -5,7 +5,15 @@
  */
 import type { ChatSeoView } from '@shared/api';
 import type { ProjectState } from '@shared/types';
-import { archivePages, archiveWords, defaultArchiveDescription, groupingName, sameTerm, type ArchiveTerm } from '@shared/archives';
+import {
+  archivePages,
+  archiveWords,
+  defaultArchiveDescription,
+  groupingName,
+  ownArchiveTitle,
+  sameTerm,
+  type ArchiveTerm
+} from '@shared/archives';
 import { isArchiveGrouping } from '@shared/collections';
 
 const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined =>
@@ -31,7 +39,7 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView, posts = tr
   if (view.view !== 'archive')
     return {
       open: 'Overview',
-      note: `The author has the SEO view open on its Overview, which lists every page, post, collection index and term archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site's; an index's or archive's search title and description are judged by their length, as for a page, and a collection index's description also by whether another page shows the same words. A page with no description of its own, a post with neither one nor an excerpt, and an index with none show the site's; such a document is the one to give a description when another shows the same words, never Home, whose description the site's is. update_page_seo changes a page, ${posts ? 'upsert_collection_entry a post' : 'a post its entry tools (request_tools collection_entries)'}, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes).`
+      note: `The author has the SEO view open on its Overview, which lists every page, post, collection index and term archive with what keeps it from being found or shared. Requests here are usually about those findings: audit_seo lists the site's; an index's or archive's search title is judged by its length and by whether another page or archive has it, as a page's is, its description by its length, and a collection index's description also by whether another page shows the same words. A page with no description of its own, a post with neither one nor an excerpt, and an index with none show the site's; such a document is the one to give a description when another shows the same words, never Home, whose description the site's is. update_page_seo changes a page, ${posts ? 'upsert_collection_entry a post' : 'a post its entry tools (request_tools collection_entries)'}, update_archive_seo an index or archive, and update_site_seo the site (its public URL, publisher and crawler settings, search engine verification codes).`
     };
   const term = view.term;
   const found = seoArchive(state, view.collectionId, term);
@@ -62,9 +70,10 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView, posts = tr
     ...(term ? { taxonomy: term.taxonomy, termId: term.id } : {}),
     ...(route ? { route } : { published: false }),
     searchTitle: words.title,
+    ownSearchTitle: ownArchiveTitle(state, view.collectionId, term) || null,
     description: ownDescription || null,
     ...(term ? { noindex: hidden } : {}),
     writtenDescription: defaultArchiveDescription(state, view.collectionId, term),
-    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : kind}'s name and the site's; its description is its own when it has one, else writtenDescription${term ? `. Search engines ${hidden ? 'are asked not to list it' : 'may list it'} (noindex)` : ''}. update_archive_seo changes ${term ? 'its description, whether search engines may list it, and its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
+    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is ownSearchTitle when it has one, else the wording the website writes from the collection's name${term ? `, the ${kind}'s` : ''} and the site's; its description is its own when it has one, else writtenDescription${term ? `. Search engines ${hidden ? 'are asked not to list it' : 'may list it'} (noindex)` : ''}. update_archive_seo changes ${term ? 'its search title, its description, whether search engines may list it, and its name' : 'its search title, its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
   };
 }

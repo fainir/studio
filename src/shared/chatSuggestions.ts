@@ -1034,12 +1034,12 @@ function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
       // A synced collection's index and archives change at its source: what can still change is the rest of the site.
       const c = own(state.collections ?? {}, scope.seo.collectionId);
       if (isSyncedCollection(c?.settings)) return workspaceList([AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
-      // A tag's archive has no description of its own to change (agent/seo-tools' update_archive_seo): only its name.
+      // A tag's archive is asked about by its search title, which changes without renaming the tag (#5949).
       const tag = scope.seo.term?.taxonomy === 'tags';
       return workspaceList(
         [
           tag
-            ? `Suggest a clearer name for the ${what} in search results, and ask me before renaming it`
+            ? `Write a clearer search title for the ${what}, keeping the tag’s name`
             : `Write a better search description for the ${what}`,
           tag ? null : `Improve how the ${what} reads in search results and link previews`,
           AUDIT_STARTER

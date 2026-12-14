@@ -413,19 +413,21 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       // What a collection's index, or one term's archive, tells search engines: each its own field. Any other setting
       // of a collection is a gesture, never held.
       const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && (op as Record<string, unknown>)[k] !== undefined);
-      if (!keys.length || keys.some((k) => k !== 'description' && k !== 'termSearch')) return null;
-      // Only the term's description is typed; a tag's search-engine switch is a gesture.
-      if (op.termSearch && (op.termSearch.description === undefined || op.termSearch.noindex !== undefined)) return null;
+      if (!keys.length || keys.some((k) => k !== 'seoTitle' && k !== 'description' && k !== 'termSearch')) return null;
+      // Only the term's search title or its description is typed, one at a time; a term's search-engine switch is a gesture.
+      const typed = op.termSearch && termSearchText(op.termSearch);
+      if (op.termSearch && !typed) return null;
       const c = has(state.collections ?? {}, op.collectionId);
       if (!c) return gone('collection');
       const read: Record<string, unknown> = {};
+      if (op.seoTitle !== undefined) read.seoTitle = c.settings.seoTitle ?? '';
       if (op.description !== undefined) read.description = c.settings.description ?? '';
-      if (op.termSearch) {
+      if (op.termSearch && typed) {
         const { taxonomyId, termId } = op.termSearch;
         const term = has(has(c.settings.taxonomies ?? {}, taxonomyId)?.terms ?? {}, termId);
         if (!term) return gone(taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : 'term');
         // Read with the term's name: another term given the ID meanwhile is not the one it was typed for.
-        read.termSearch = term.description ?? '';
+        read.termSearch = term[typed] ?? '';
         read.term = term.label;
       }
       return found(read);
@@ -876,9 +878,9 @@ export function fieldKey(operations: EditOperation[]): string {
           if (op.type === 'site.update' && k === 'verification' && op.verification) return [k, identityKeys(op.verification)];
           // And what a page is, fact by fact; choosing its type is a field of its own.
           if (op.type === 'page.update' && k === 'structuredData' && op.structuredData) return [k, identityKeys(op.structuredData)];
-          // And each term's description, by its grouping and ID.
+          // And each term's search title and description, by its grouping and ID.
           if (op.type === 'collection.update' && k === 'termSearch' && op.termSearch)
-            return [k, op.termSearch.taxonomyId, op.termSearch.termId];
+            return [k, op.termSearch.taxonomyId, op.termSearch.termId, termSearchText(op.termSearch) ?? ''];
           // And an entry's custom fields and groupings, each its own.
           if (op.type === 'entry.update' && (k === 'values' || k === 'terms') && v && typeof v === 'object')
             return [k, Object.keys(v).sort()];
@@ -891,6 +893,17 @@ export function fieldKey(operations: EditOperation[]): string {
     })
   );
 }
+
+/**
+ * The one text an edit to a term's archive types: its search title or its description. Undefined for an edit of both, of
+ * neither, or of whether search engines may list it, which is a gesture.
+ */
+const termSearchText = (search: { seoTitle?: string; description?: string; noindex?: boolean }): 'seoTitle' | 'description' | undefined =>
+  search.noindex !== undefined || (search.seoTitle === undefined) === (search.description === undefined)
+    ? undefined
+    : search.seoTitle !== undefined
+      ? 'seoTitle'
+      : 'description';
 
 /** A list of lines (profile addresses, opening hours) or a map position, as the field it was typed in shows it. */
 const listText = (v: unknown) => {
@@ -1027,7 +1040,7 @@ export function shownField(op: EditOperation, read: unknown): string | null {
     op.type === 'task.update'
   )
     v = listText(Object.values(o)[0]);
-  else if (op.type === 'collection.update') v = op.termSearch ? o.termSearch : o.description;
+  else if (op.type === 'collection.update') v = op.termSearch ? o.termSearch : op.seoTitle !== undefined ? o.seoTitle : o.description;
   else if (op.type === 'asset.update') {
     const asset = (o.asset ?? {}) as Record<string, unknown>;
     const key = Object.keys(op).find((k) => k !== 'type' && k !== 'assetId');
