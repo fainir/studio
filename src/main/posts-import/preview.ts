@@ -249,19 +249,23 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       : {}),
     ...(plan.customFields
       ? {
-          customFields: plan.customFields.offers.map(({ key, name, label, type, count, chosen, existing, conflict, list, firstOnly, relabel }) => ({
-            key,
-            name,
-            label,
-            type,
-            count,
-            chosen,
-            ...(existing ? { existing } : {}),
-            ...(conflict ? { conflict: structuredClone(conflict) } : {}),
-            ...(relabel ? { relabel } : {}),
-            ...(list ? { list } : {}),
-            ...(firstOnly ? { firstOnly: structuredClone(firstOnly) } : {})
-          }))
+          customFields: plan.customFields.offers.map(
+            ({ key, name, label, type, count, chosen, existing, conflict, list, firstOnly, relabel, ids }) => ({
+              key,
+              name,
+              label,
+              type,
+              count,
+              chosen,
+              ...(existing ? { existing } : {}),
+              ...(conflict ? { conflict: structuredClone(conflict) } : {}),
+              ...(relabel ? { relabel } : {}),
+              ...(list ? { list } : {}),
+              ...(firstOnly ? { firstOnly: structuredClone(firstOnly) } : {}),
+              ...(ids ? { ids: structuredClone(ids) } : {})
+            })
+          ),
+          ...(plan.customFields.sample ? { customFieldSample: structuredClone(plan.customFields.sample) } : {})
         }
       : {}),
     collection: { id: plan.collection.id, name: plan.collection.name, route: plan.collection.route, create: plan.collection.create },

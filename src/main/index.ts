@@ -2124,7 +2124,8 @@ const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
  * A posts review's choices of the old site's settings (#3705): only the settings an import can bring, each once; and
  * the menus it puts in the header and footer (#3706), each by a menu's ID, kept only as far as it is one, and
  * those whose links to the old site's shop are kept going there (#6177). The custom
- * fields changed to the kind the export says (#6144) are meta keys, each once: any that isn't one is left out.
+ * fields changed to the kind the export says (#6144), and those read as links to the posts they name (#6146), are meta
+ * keys, each once: any that isn't one is left out.
  * Whether the starter's sample content goes with the import (#6130) is a flag.
  */
 function postImportChoices(v: unknown): PostImportChoices {
@@ -2139,6 +2140,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     keepPages,
     postsPage,
     convertFields,
+    linkFields,
     typeBases,
     removeStarterContent
   } = v as {
@@ -2151,6 +2153,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     keepPages?: unknown;
     postsPage?: unknown;
     convertFields?: unknown;
+    linkFields?: unknown;
     typeBases?: unknown;
     removeStarterContent?: unknown;
   };
@@ -2170,6 +2173,9 @@ function postImportChoices(v: unknown): PostImportChoices {
   const kept = read.flatMap(([type, base]) => (base ? [[type, base] as const] : []));
   const bases = written && kept.length === written.length ? Object.fromEntries(kept) : undefined;
   // The menus whose links to the old site's shop are kept going there (#6177): only those chosen for a part, each once.
+  /** Custom fields by meta key, each once: the controller takes those the review offered. */
+  const metaKeys = (keys: unknown[]) =>
+    [...new Set(keys.filter((k): k is string => typeof k === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(k)))].slice(0, 1000);
   const store =
     m && Array.isArray(m.store) ? [header, footer].filter((x): x is string => x !== undefined && (m.store as unknown[]).includes(x)) : [];
   return {
@@ -2193,13 +2199,9 @@ function postImportChoices(v: unknown): PostImportChoices {
       : {}),
     ...(Array.isArray(keepPosts) ? { keepPosts: keptPosts(keepPosts) } : {}),
     ...(Array.isArray(keepPages) ? { keepPages: keptPosts(keepPages) } : {}),
-    ...(Array.isArray(convertFields)
-      ? {
-          convertFields: [
-            ...new Set(convertFields.filter((k): k is string => typeof k === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(k)))
-          ].slice(0, 1000)
-        }
-      : {})
+    ...(Array.isArray(convertFields) ? { convertFields: metaKeys(convertFields) } : {}),
+    // The fields whose values are read as links to the posts they name (#6146).
+    ...(Array.isArray(linkFields) ? { linkFields: metaKeys(linkFields) } : {})
   };
 }
 

@@ -32,10 +32,22 @@ export interface SourceField {
    * in WordPress's order after `value`, its first. A list field keeps every one.
    */
   more?: SourceFieldValue[];
+  /**
+   * When the value is a plain number naming a post or page of the old site by its WordPress ID (#6146), where that one
+   * is on the new one, as a link to it by its ID (`/?p=57`) is read: a post or page of the import (by the `post:` or
+   * `page:` key it is read with), or an entry or page an earlier import brought. Only a field the author chose to read
+   * as links to the posts its values name takes it.
+   */
+  ref?: LinkValue;
+  /** The type of the old site's post or page the value names by its ID (#6146), when the export has it. */
+  refType?: string;
 }
 
 /** One value of a custom field, read as `SourceField` reads its first. */
-export type SourceFieldValue = Pick<SourceField, 'value' | 'link' | 'linkNotes'>;
+export type SourceFieldValue = Pick<SourceField, 'value' | 'link' | 'linkNotes' | 'ref' | 'refType'>;
+
+/** A WordPress post's or page's ID, as a custom field names one by (#6146). */
+export const POST_ID = /^[1-9]\d{0,19}$/;
 
 /** A post's custom fields by their meta key. */
 export type SourceFields = Record<string, SourceField>;
@@ -212,8 +224,25 @@ export const ACF_TYPES: Record<string, CustomFieldType> = {
   range: 'number',
   true_false: 'boolean',
   date_picker: 'date',
-  url: 'link'
+  url: 'link',
+  // The posts it names by their IDs (#6146): numbers, which the author may read as links to them.
+  post_object: 'number',
+  relationship: 'number'
 };
+
+/** ACF field types that keep the posts they name by their IDs (#6146): one, or a serialized list of them. */
+export const ACF_POST_TYPES = new Set(['post_object', 'relationship']);
+
+/** The IDs value `v` of an ACF field naming posts keeps (#6146): one plain ID, or a serialized list of them; null for any other. */
+function postIdsOf(v: string): string[] | null {
+  const t = v.trim();
+  if (!/^a:\d+:/.test(t)) return null;
+  const list = phpUnserialize(t.slice(0, 100_000));
+  if (!list || typeof list !== 'object') return null;
+  // An ID read as a number past the digits one keeps exactly is none.
+  const ids = Object.values(list).map((x) => (typeof x === 'number' && Number.isSafeInteger(x) ? String(x) : x));
+  return ids.every((x) => typeof x === 'string' && POST_ID.test(x.trim())) ? ids.map((x) => (x as string).trim()) : null;
+}
 
 /** ACF field types that keep other fields' values under their own name (`team_0_name`), each a row of theirs. */
 const ACF_CONTAINERS = new Set(['repeater', 'flexible_content', 'group', 'clone']);
@@ -310,14 +339,20 @@ export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField
   for (const [key, raw] of meta) {
     if (n >= MAX_POST_FIELDS) break;
     if (!fieldKey(key) || inside(key)) continue;
+    const def = acfOf(key);
+    // An ACF field naming posts keeps several as a serialized list of their IDs (#6146): each one a value, in order, and
+    // the field a list.
+    const kept = rows?.get(key) ?? [raw];
+    const listed = def && ACF_POST_TYPES.has(def.type) ? kept.map(postIdsOf) : [];
+    const several = listed.some((ids) => ids !== null);
     // A value longer than a text field holds is no field's: a plugin's cache, or a page of text. Of a key kept more
     // than once, each value that is one, in order: an empty row is no value, and `0` is one.
-    const values = (rows?.get(key) ?? [raw])
+    const values = kept
+      .flatMap((v, i) => listed[i] ?? [v])
       .map((v) => v.trim())
       .filter((value) => value && value.length <= MAX_FIELD_CHARS && !structured(value));
     if (!values.length) continue;
     const [value, ...more] = values;
-    const def = acfOf(key);
     // ACF's reference beside it says it is the site's own, whether or not the export defines the field.
     if (PLUGIN_SWITCHES.has(key) && !meta.get(`_${key}`)?.trim().startsWith('field_')) continue;
     // A field inside another, or one ACF keeps as something other than one plain value (a picture's ID, the posts a
@@ -327,7 +362,7 @@ export function customFieldsOf(meta: PostMeta, acf: ReadonlyMap<string, AcfField
       value,
       ...(def ? { acf: def.type, ...(def.label ? { label: def.label } : {}), ...(def.choices ? { choices: def.choices } : {}) } : {}),
       // Kept more than once, even when only one of its rows holds a value: a list, as WordPress keeps it.
-      ...(more.length || (rows?.get(key)?.length ?? 0) > 1 ? { more: more.map((v) => ({ value: v })) } : {})
+      ...(more.length || several || (rows?.get(key)?.length ?? 0) > 1 ? { more: more.map((v) => ({ value: v })) } : {})
     };
     n++;
   }

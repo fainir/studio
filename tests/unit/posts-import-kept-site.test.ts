@@ -197,12 +197,13 @@ describe('the site a review keeps (#3699)', { timeout: 60_000 }, () => {
     const { fresh: news, again: newsKept } = await both(file, kept, false, ['news']);
     expect([news.emitted.length, newsKept.emitted.length]).toEqual([50, 50]);
     expect(portfolio.skipped.join(' ')).toMatch(/Contact form entry/);
-    // The posts' custom fields (#3879) come from the site kept as from the export: each post's own, typed by its ACF field.
+    // The posts' custom fields (#3879) come from the site kept as from the export: each post's own, typed by its ACF field,
+    // a number naming a post by its ID with that post's type, which this import doesn't bring (#6146).
     const { again: fields } = await both(file, kept, false, ['portfolio']);
     expect(fields.posts.map((p) => p.customFields)).toEqual([
       { oven: { value: 'Deck oven', acf: 'text', label: 'Oven' } },
       undefined,
-      { serves: { value: '12' } }
+      { serves: { value: '12', refType: 'post' } }
     ]);
   });
 

@@ -62,7 +62,9 @@ import {
   acfFieldOf,
   acfSettingsKept,
   customFieldsOf,
+  ACF_TYPES,
   keptFieldMeta,
+  POST_ID,
   type AcfField,
   type SourceFields,
   type SourceFieldValue
@@ -667,11 +669,15 @@ export async function wordpressSource(
     if (used.size) patternUses.set(copy, used);
     return copy;
   };
+  // The type of each post and page not in the trash by its ID (#6146), which a custom field may name one by.
+  const typeById = new Map<string, string>();
   for (const item of site.items) {
     const { type } = item;
     if (type === 'wp_block' && ITEM_ID.test(item.id))
       patterns.set(item.id, { content: item.content, title: item.title, shown: item.status === 'publish' && !item.password });
     if (type === 'acf-field' && item.id) acfIds.add(item.id);
+    if (item.id && (type === 'page' || type === 'post' || isCustomPostType(type)) && statusDraft(item.status, item.password))
+      typeById.set(item.id, type);
     const venue = item.id && statusDraft(item.status, item.password) ? venueName(type, item.title) : '';
     if (venue) venues.set(item.id, venue);
     if (type === 'page' && !pagesToBring) {
@@ -1233,10 +1239,21 @@ export async function wordpressSource(
    * site's uploads, or anywhere else on the old site, keeps its address, which the review lists with the others kept.
    */
   const withFieldLinks = (fields: SourceFields | undefined): SourceFields | undefined => {
-    if (!fields || !siteOrigin) return fields;
+    if (!fields) return fields;
     const origin = siteOrigin;
     /** Value `f` with where its address goes, when it is one on the old site. */
-    const linked = <T extends SourceFieldValue>(f: T): T => {
+    const linked = <T extends SourceFieldValue>(f: T, numeric: boolean): T => {
+      // A plain number naming a post or page by its ID (#6146): where a link to it by its ID goes, and its type there.
+      if (numeric && POST_ID.test(f.value)) {
+        const ref = siteLink(origin ? `${origin}/` : 'relative://site/', linkNotes(), true, () => null)(`${home}/?p=${f.value}`, false);
+        const type = typeById.get(f.value);
+        return {
+          ...f,
+          ...(ref && (ref.type === 'entry' || ref.type === 'page') ? { ref } : {}),
+          ...(type ? { refType: type } : {})
+        };
+      }
+      if (!origin) return f;
       let url: URL;
       try {
         url = new URL(f.value);
@@ -1249,8 +1266,11 @@ export async function wordpressSource(
       return link && link.type !== 'url' ? { ...f, link, ...(notes.list().length ? { linkNotes: notes.list() } : {}) } : f;
     };
     const out: SourceFields = {};
-    // Each of a key's values (#6204), as its first.
-    for (const [key, f] of Object.entries(fields)) out[key] = { ...linked(f), ...(f.more ? { more: f.more.map(linked) } : {}) };
+    // Each of a key's values (#6204), as its first; only a number may name a post by its ID (#6146).
+    for (const [key, f] of Object.entries(fields)) {
+      const read = <T extends SourceFieldValue>(v: T): T => linked(v, !f.acf || ACF_TYPES[f.acf] === 'number');
+      out[key] = { ...read(f), ...(f.more ? { more: f.more.map(read) } : {}) };
+    }
     return out;
   };
   /**

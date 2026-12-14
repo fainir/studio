@@ -3697,6 +3697,24 @@ export interface PostImportCustomField {
       uses?: string[];
     };
   };
+  /**
+   * Every value is a plain number, and they name the old site's posts and pages by their WordPress IDs (#6146): read as
+   * links to them when `chosen` (PostImportChoices.linkFields), each going to the post or page it names on the new
+   * site. `found` values name one the import brings or the project has, and `unfound` name none: of those, `types` are
+   * the old site's types of the ones the import doesn't bring, and `examples` the first few values. `fixed`: the field
+   * an earlier import made of the key is a link to the posts its values name, which they go on filling whatever is chosen.
+   */
+  ids?: { chosen: boolean; fixed?: true; found: number; unfound: number; types: string[]; examples: string[] };
+}
+
+/**
+ * A post as the review shows it in a sample of the ticked custom fields (#6146): each field it has a value for, by meta
+ * key, each value as a new import brings it (its words, or for a link to a post, page or index, that one's title `to`),
+ * and what became of the rest.
+ */
+export interface PostImportFieldSample {
+  title: string;
+  fields: Array<{ key: string; values: Array<{ text: string; to?: string }>; notes?: string[] }>;
 }
 
 /** The kinds of field a WordPress import's custom fields become (#3879): a choice where ACF offers one (#6205). */
@@ -3744,6 +3762,11 @@ export interface PostImportPreview {
    * refreshPostImport.
    */
   customFields?: PostImportCustomField[];
+  /**
+   * A few of the new posts that bring the ticked custom fields (#6146), those with values for the most, in the export's
+   * order: what the fields would hold, for the author to check before importing.
+   */
+  customFieldSample?: PostImportFieldSample[];
   /** The collection the posts go into: made by the import when `create`. */
   collection: { id: string; name: string; route: string; create: boolean };
   posts: PostImportPreviewPost[];
@@ -4046,6 +4069,12 @@ export interface PostImportChoices {
    * (PostImportCustomField.conflict, #6144); every other keeps its kind. Left out, those the review changes; [] for none.
    */
   convertFields?: string[];
+  /**
+   * The ticked custom fields, by meta key, whose values are read as links to the posts and pages they name by their
+   * WordPress IDs (PostImportCustomField.ids, #6146); every other the review offers so keeps them as numbers. Left out,
+   * those the review reads so; [] for none.
+   */
+  linkFields?: string[];
   /**
    * The base each custom post type's items were addressed under on the old site, as the author confirms it (#6154): a
    * path from the site's own address (`event`, `blog/work`), by type, for the types whose `postTypes[].address` the

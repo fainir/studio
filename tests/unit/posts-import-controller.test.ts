@@ -2214,6 +2214,85 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     ]);
   });
 
+  it('reads a field naming posts by their IDs as links to them only when chosen among those offered, and keeps the choice (#6146)', async () => {
+    const c = await open();
+    await portfolioCollection(c);
+    const key = () => c.snapshot()!.workspaceKey;
+    const file = await withPortfolio();
+    const meta = (k: string, v: string) =>
+      `<wp:postmeta><wp:meta_key>${k}</wp:meta_key><wp:meta_value><![CDATA[${v}]]></wp:meta_value></wp:postmeta>`;
+    // Each cake pairs with the other, by its ID.
+    const pairs = ['41', '40'];
+    let n = 0;
+    writeFileSync(
+      file,
+      readFileSync(file, 'utf8').replace(
+        /<wp:post_type><!\[CDATA\[portfolio\]\]><\/wp:post_type><\/item>/g,
+        (m) => `${meta('pairs_with', pairs[n++])}${m}`
+      )
+    );
+    const r = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!r.ok) throw new Error(r.message);
+    const portfolio = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
+    if (!portfolio.ok) throw new Error(portfolio.message);
+    const ticked = await c.refreshPostImport(portfolio.preview.id, key(), ['portfolio'], undefined, false, [], ['pairs_with']);
+    if (!ticked.ok) throw new Error(ticked.message);
+    expect(ticked.preview.customFields?.[0]).toMatchObject({
+      type: 'number',
+      ids: { chosen: false, found: 2, unfound: 0 }
+    });
+    // A field the review doesn't offer so is refused, and the review stays.
+    expect(
+      await c.refreshPostImport(ticked.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { linkFields: ['flavour'] })
+    ).toEqual({ ok: false, message: 'Those custom fields can’t be read as links.' });
+    const linked = await c.refreshPostImport(ticked.preview.id, key(), ['portfolio'], undefined, false, [], undefined, {
+      linkFields: ['pairs_with']
+    });
+    if (!linked.ok) throw new Error(linked.message);
+    expect(linked.preview.customFields?.[0]).toMatchObject({ type: 'link', ids: { chosen: true } });
+    expect(linked.preview.customFieldSample?.map((p) => [p.title, p.fields[0].values])).toEqual([
+      ['Wedding cake', [{ text: '', to: 'Birthday cake' }]],
+      ['Birthday cake', [{ text: '', to: 'Wedding cake' }]]
+    ]);
+    // Read again for something else, and for other types and back, the choice stays, one made while it is out of sight
+    // too; an empty one takes it back.
+    const kept = await c.refreshPostImport(linked.preview.id, key(), ['portfolio']);
+    if (!kept.ok) throw new Error(kept.message);
+    expect(kept.preview.customFields?.[0].ids?.chosen).toBe(true);
+    const postsOnly = await c.refreshPostImport(kept.preview.id, key(), ['post']);
+    if (!postsOnly.ok) throw new Error(postsOnly.message);
+    const hidden = await c.refreshPostImport(postsOnly.preview.id, key(), ['post'], undefined, false, [], undefined, { linkFields: [] });
+    if (!hidden.ok) throw new Error(hidden.message);
+    const back = await c.refreshPostImport(hidden.preview.id, key(), ['portfolio']);
+    if (!back.ok) throw new Error(back.message);
+    expect(back.preview.customFields?.[0].ids?.chosen).toBe(true);
+    const cleared = await c.refreshPostImport(back.preview.id, key(), ['portfolio'], undefined, false, [], undefined, { linkFields: [] });
+    if (!cleared.ok) throw new Error(cleared.message);
+    expect(cleared.preview.customFields?.[0]).toMatchObject({ type: 'number', ids: { chosen: false } });
+    const chosen = await c.refreshPostImport(cleared.preview.id, key(), ['portfolio'], undefined, false, [], undefined, {
+      linkFields: ['pairs_with']
+    });
+    if (!chosen.ok) throw new Error(chosen.message);
+    expect(await c.commitPostImport(chosen.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
+    const work = () => c.snapshot()!.state.collections.work;
+    const byTitle = (t: string) => Object.values(work().entries).find((e) => e.title === t)!;
+    expect(byTitle('Wedding cake').values.pairsWith).toEqual({ type: 'entry', target: byTitle('Birthday cake').id });
+    // Imported again, the field it made goes on linking once ticked again, which is no choice the review offers, ticked or not.
+    const again = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!again.ok) throw new Error(again.message);
+    const types = await c.refreshPostImport(again.preview.id, key(), ['portfolio']);
+    if (!types.ok) throw new Error(types.message);
+    expect(types.preview.customFields?.[0]).toMatchObject({ chosen: false, existing: true, ids: { chosen: true, fixed: true } });
+    expect(
+      await c.refreshPostImport(types.preview.id, key(), ['portfolio'], undefined, false, [], ['pairs_with'], {
+        linkFields: ['pairs_with']
+      })
+    ).toEqual({
+      ok: false,
+      message: 'Those custom fields can’t be read as links.'
+    });
+  });
+
   it('changes a field an earlier import made to the kind a later export says only when chosen, and keeps the choice (#6144)', async () => {
     const c = await open();
     await portfolioCollection(c);
