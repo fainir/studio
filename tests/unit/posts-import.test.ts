@@ -5384,8 +5384,15 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(head).toContain('<meta property="og:description" content={"Come & meet our potters."} />');
     expect(head).toContain('<meta name="twitter:description" content={"Come & meet our potters."} />');
     expect(head).toContain('<meta name="description" content={"Throw a bowl in Kalk Bay."} />');
-    const bare = planPostImport(s, await read(wxr([front()]), s), '2026-11-24', { frontPage: 'home' });
-    const cleared = applyOperations(s, planOperations(bare, new Map())).state.pages[home].seo;
+    // A Home whose sections the old front page replaces loses its sharing words even when none are brought.
+    const starter = createStarterState('business', 'Plumbing', false);
+    const id = starter.site.homePageId;
+    const carded = applyOperations(starter, [
+      { type: 'page.update', pageId: id, socialTitle: 'Starter card', socialDescription: 'Starter card text.' }
+    ]).state;
+    const bare = planPostImport(carded, await read(wxr([front()]), carded), '2026-11-24', { frontPage: 'replace' });
+    expect(bare.pages[0].intoHome?.removes?.length).toBeGreaterThan(0);
+    const cleared = applyOperations(carded, planOperations(bare, new Map())).state.pages[id].seo;
     expect([cleared.socialTitle, cleared.socialDescription]).toEqual([undefined, undefined]);
     // A page given no words of its own for link cards follows its search words.
     const about = Object.values(after.pages).find((p) => p.title === 'About')!;
