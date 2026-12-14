@@ -271,17 +271,19 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
   let editor: string;
   let editorWithStore: string;
   let editorAlone: string;
+  let editorAloneWithStore: string;
   let editorBakery: string;
   let editorShelves: string;
   beforeAll(async () => {
     // A site that supplies its collections and no products.
     const shelves = site();
     shelves.site.shopSamples = { collections: [{ handle: 'bread', title: 'Bread' }] };
-    [website, editor, editorWithStore, editorAlone, editorBakery, editorShelves] = await Promise.all([
+    [website, editor, editorWithStore, editorAlone, editorAloneWithStore, editorBakery, editorShelves] = await Promise.all([
       bundle(site(MOCK), false),
       bundle(site(), true),
       bundle(site(MOCK), true),
       bundle(site(), true, true),
+      bundle(site(MOCK), true, true),
       bundle(bakery(), true),
       bundle(shelves, true)
     ]);
@@ -1251,12 +1253,67 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     }
   });
 
-  it('says nothing of samples with a store, or in a component shown on its own', async () => {
+  it('says nothing of a site without a store once it has one, or in a component shown on its own', async () => {
     for (const script of [editorWithStore, editorAlone]) {
       const { page } = await open('grid', {}, () => null, { script });
       try {
         expect(await page.locator('.shop-card__title').first().innerText()).toBe('Sample product one');
         expect(await page.locator(NOTICE).count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
+  it('leads nowhere from a sample on a site with a store, nothing chosen or the last one cleared, and says what is missing (#6113)', async () => {
+    const UNCHOSEN = '[data-so-shop-unchosen]';
+    const links = (page: Page) =>
+      page
+        .locator('.shop-card__link')
+        .evaluateAll((all) => all.map((a) => (a as unknown as { getAttribute(n: string): string | null }).getAttribute('href')));
+    const chosen = [{ product: { kind: 'product', connectionId: 'demo', id: NAMES[0].id, handle: NAMES[0].handle } }];
+    const answer: Store = (op) => (op === 'GetProductsById' ? { data: { nodes: [NAMES[0]] } } : null);
+    const { page, errors } = await open('grid', { source: 'manual', products: [], quickAdd: true }, answer, { script: editorWithStore });
+    try {
+      await page.locator('.shop-card__title').first().waitFor();
+      expect(await page.locator('.shop-card__title').first().innerText()).toBe('Sample product one');
+      expect(new Set(await links(page))).toEqual(new Set([null]));
+      expect(await page.locator(UNCHOSEN).innerText()).toBe(
+        'No products are chosen, so these are samples that visitors won’t see. Choose products in the inspector.'
+      );
+      // A product chosen is the store's own, and leads to its page.
+      await page.evaluate(`window.change(${JSON.stringify({ source: 'manual', products: chosen, quickAdd: true })})`);
+      await expect.poll(() => links(page)).toEqual(['/products/candle-1']);
+      expect(await page.locator(UNCHOSEN).count()).toBe(0);
+      // The last one cleared, the samples come back, leading nowhere again.
+      await page.evaluate(`window.change(${JSON.stringify({ source: 'manual', products: [{ product: null }], quickAdd: true })})`);
+      await expect.poll(async () => new Set(await links(page))).toEqual(new Set([null]));
+      expect(await page.locator(UNCHOSEN).count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+    // A collection grid with none chosen says so too.
+    const collection = await open('grid', {}, () => null, { script: editorWithStore });
+    try {
+      expect(await collection.page.locator(UNCHOSEN).innerText()).toBe(
+        'No collection is chosen, so these are samples that visitors won’t see. Choose a collection in the inspector.'
+      );
+      expect(new Set(await links(collection.page))).toEqual(new Set([null]));
+    } finally {
+      await collection.page.close();
+    }
+    // With no store, the samples' pages are the editor's. Drawn on their own, nothing is said.
+    for (const [script, href] of [
+      [editor, '/products/sample-1'],
+      [editorAlone, '/products/sample-1'],
+      [editorAloneWithStore, null]
+    ] as const) {
+      const { page } = await open('grid', { source: 'manual', products: [] }, () => null, { script });
+      try {
+        await page.locator('.shop-card__title').first().waitFor();
+        expect((await links(page))[0]).toBe(href);
+        expect(await page.locator(UNCHOSEN).count()).toBe(0);
       } finally {
         await page.close();
       }

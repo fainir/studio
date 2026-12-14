@@ -10,6 +10,9 @@
 	import { addToCart, cartAround, marketAround, picture, productHref, quickAdd } from './shop.svelte.js';
 	import ShopPrice from './ShopPrice.svelte';
 	import { visitorText } from './visitor-text.js';
+	/* editor */
+	import { connection } from './shop-connection.js';
+	/* /editor */
 	let {
 		product,
 		heading = 'h3',
@@ -50,6 +53,9 @@
 	const unsold = $derived(sample && product.availableForSale);
 	let pressed = $state.raw('');
 	const said = $derived(unsold && pressed === product.id);
+	// A sample on a site with a store has no page there: the store has no product of its handle (#6113). Without one, the
+	// samples' pages are the editor's, and the title leads to them.
+	const pageless = $derived(sample && !!connection);
 	/* /editor */
 	const control = new AbortController();
 	onDestroy(() => control.abort());
@@ -89,7 +95,7 @@
 	</div>
 	<div class={['shop-card__body', bodyClass]}>
 		{#if showVendor && product.vendor}<p class={['shop-card__vendor', vendorClass]}>{product.vendor}</p>{/if}
-		<svelte:element this={heading} class={['shop-card__title', titleClass]}><a class="shop-card__link" href={productHref(product.handle)}>{product.title}</a></svelte:element>
+		<svelte:element this={heading} class={['shop-card__title', titleClass]}><a class="shop-card__link" href={/* editor */ pageless ? undefined : /* /editor */ productHref(product.handle)}>{product.title}</a></svelte:element>
 		<ShopPrice money={least} {compareAt} from={differs} class={priceClass} />
 		{#if quickAddOn}
 			<button type="button" class={['so-btn', 'so-btn--secondary', 'shop-card__add', actionClass]} disabled={!product.availableForSale || state === 'busy'} onclick={add} /* editor */ aria-disabled={unsold || undefined} aria-describedby={unsold ? `${id}-s` : undefined} data-so-shop-sampled={unsold ? '' : undefined} /* /editor */>
@@ -185,6 +191,9 @@
 	/* editor */
 	.shop-card__add[data-so-shop-sampled] {
 		cursor: not-allowed;
+	}
+	.shop-card__link:not([href]):hover {
+		text-decoration: none;
 	}
 	/* /editor */
 	@media (min-width: 768px) {

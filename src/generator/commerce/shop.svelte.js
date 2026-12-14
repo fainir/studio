@@ -484,6 +484,18 @@ export function productGrid(props) {
     get unreached() {
       return list.unreached;
     },
+    /* editor */
+    /**
+     * What is left to choose while a site with a store shows samples in its place (#6113): 'products' or 'collection',
+     * or '' when the grid shows what was chosen, or samples for a store that could not be reached. The samples' handles
+     * are no products of the store, and visitors see none of them.
+     */
+    get unchosen() {
+      if (!connection || !list.sampled || list.unreached || list.status !== 'ready') return '';
+      if (isManual) return chosen.length ? '' : 'products';
+      return where ? '' : 'collection';
+    },
+    /* /editor */
     get title() {
       return list.value?.title ?? '';
     },
@@ -560,6 +572,11 @@ export function productGrid(props) {
   setContext(GRID, grid);
   return grid;
 }
+
+/* editor */
+/** The grid a note is inside, or undefined; never the sample one a block drawn on its own makes. Called while a component starts. */
+export const gridInside = () => getContext(GRID);
+/* /editor */
 
 /** The grid a filter is inside, or null. A block the editor draws on its own (a thumbnail, its design) has the sample one. */
 export const gridAround = () => getContext(GRID) ?? (samples?.alone ? productGrid(() => ({ source: 'collection' })) : null);
