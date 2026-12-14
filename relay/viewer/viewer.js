@@ -96,6 +96,9 @@ const ui = {
   noteLength: $('note-length'),
   noteSend: /** @type {HTMLButtonElement} */ ($('note-send')),
   noteError: $('note-error'),
+  noteAway: $('note-away'),
+  noteAwayText: $('note-away-text'),
+  noteBack: /** @type {HTMLButtonElement} */ ($('note-back')),
   notesOff: $('notes-off'),
   noteList: $('note-list'),
   notePin: /** @type {HTMLButtonElement} */ ($('note-pin')),
@@ -278,8 +281,8 @@ let notePlaces = /** @type {Record<string, string>} */ ({});
 /** Where each note's page is in the preview, by its ID (#4039): only a note with one is a way there. */
 let notePaths = /** @type {Record<string, string>} */ ({});
 /**
- * The titles of the pages the frame has shown, as each page's own document says (#4039), by page: the note being
- * written is named by its page's title, also once the guest has moved on. Kept to the last PAGE_TITLES_MAX.
+ * The names of the pages the frame has shown, as each page's bridge says (#4039, #5818: the host's name for it, else its
+ * document's title), by page: the note being written is named by its page's, also once the guest has moved on. Kept to the last PAGE_TITLES_MAX.
  */
 const pageTitles = /** @type {Map<string, string>} */ (new Map());
 const PAGE_TITLES_MAX = 50;
@@ -313,6 +316,11 @@ let noteBeganWidth = /** @type {number | undefined} */ (undefined);
  * @type {{ path: string; target: NonNullable<ReturnType<typeof targetOf>>; width: number | undefined } | null}
  */
 let notePin = null;
+/**
+ * The guest tried to pin the note being written on another page (#5818): they are told which page it is for, with a way
+ * back, until the frame is on that page again. Apart from `noteError`, which says what else went wrong.
+ */
+let noteAway = false;
 let noteSending = false;
 /** A note whose sending was never answered (#770): the host may have it, so it is never offered back as plainly unsent. */
 let noteUncertain = false;
@@ -1068,6 +1076,8 @@ window.addEventListener('message', (event) => {
     // Each ready may be a bridge that has been told nothing yet (a new page, one back from the back-forward cache).
     holdSent = null;
     tellHold();
+    const returned = noteAway && !!notePath && samePage(notePath, data.path);
+    if (returned) noteAway = false;
     if (pageAsk) {
       if (data.id === pageAsk.id) settlePage();
       // A new page replaced the one asked, which can no longer answer: this one is asked instead.
@@ -1081,6 +1091,7 @@ window.addEventListener('message', (event) => {
     // Picking what to pin a note to is for the page it began on: another page stops it, and the notes come back.
     if (pinning && moved) setPointing(false);
     if (!ui.notes.hidden) renderNotes();
+    if (returned) announce('You’re back on your note’s page.');
     // A page the site's own router moved to keeps its bridge: still pointing, it is told so again.
     if (pointing) iframe.contentWindow?.postMessage({ type: BRIDGE_MESSAGES.point, on: true, id: pointSeq }, config.previewOrigin);
     else if (first) render();
@@ -2015,7 +2026,7 @@ function pageKey(/** @type {string} */ path) {
   }
 }
 
-/** A page named for the guest: its title, when its document gave one, else its address. */
+/** A page named for the guest: the name its bridge gave, else its address. */
 function pageName(/** @type {string} */ path) {
   return pageTitles.get(pageKey(path)) ?? path;
 }
@@ -2034,6 +2045,7 @@ function takeTitle(/** @type {string} */ path, /** @type {unknown} */ title) {
 
 /** The note being written is for `path` (null: for none yet), begun at the frame's width now if it was not begun already. */
 function setNotePath(/** @type {string | null} */ path) {
+  if (path === null || path !== notePath) noteAway = false;
   notePath = path;
   noteBeganWidth = path === null ? undefined : (noteBeganWidth ?? noteWidth());
 }
@@ -2048,9 +2060,7 @@ function takePin(/** @type {any} */ data) {
   const error =
     !path || !target || (target.owner.kind !== 'page' && target.owner.kind !== 'shell')
       ? 'That can’t be pinned. Click a section or another part of the page the host made.'
-      : notePath && !samePage(notePath, path)
-        ? `This note is for ${pageName(notePath)}. Go back to that page to pin it to something there.`
-        : '';
+      : '';
   if (!ui.notes.hidden) {
     ui.noteError.textContent = error;
     ui.noteError.hidden = !error;
@@ -2058,6 +2068,16 @@ function takePin(/** @type {any} */ data) {
   if (error || !path || !target) {
     announce(error);
     renderNotes();
+    return;
+  }
+  if (notePath && !samePage(notePath, path)) {
+    // Said by its own alert, with a way back, for as long as it is so. The click is the surest word of where the frame
+    // is: a site's router may have moved it since its bridge last looked, and the way back must lead away from there.
+    shownPath = path;
+    framePath = path;
+    noteAway = true;
+    renderNotes();
+    announce(ui.noteAwayText.textContent);
     return;
   }
   setNotePath(notePath ?? path);
@@ -2121,12 +2141,17 @@ function goToNote(/** @type {string} */ id) {
   const path = Object.hasOwn(notePaths, id) ? notePaths[id] : null;
   if (!path || !isFramePath(path)) return;
   const note = notesList?.find((n) => n.id === id);
-  follow = false;
   const preset = /** @type {Array<keyof typeof VIEWPORTS>} */ (Object.keys(VIEWPORTS)).find((k) => VIEWPORTS[k] === note?.viewportWidth);
   if (preset) {
     width = preset;
     widthChosen = true;
   }
+  goToPage(path);
+}
+
+/** Take the frame to a page the guest chose in the notes, once it can load one; it no longer follows the host away. */
+function goToPage(/** @type {string} */ path) {
+  follow = false;
   if (!iframe) framePath = path;
   else if (!previewReady || redeeming || !hostConnected || reconnecting) {
     // The preview can't load a page now (the host is away, or this connection is coming back): the frame goes there
@@ -2188,6 +2213,7 @@ function renderNotes() {
   ui.notePin.textContent = notePin ? 'Pin somewhere else' : 'Pin to part of the page';
   ui.notePinned.hidden = !notePin;
   ui.noteUnpin.hidden = !notePin || noteSending;
+  renderNoteAway();
   // What is typed while a note is being sent would be lost when the field empties for it, and a note begun before the
   // frame confirms its page could be pinned to one the guest had not yet seen.
   ui.noteText.readOnly = noteSending || !!pageAsk;
@@ -2213,6 +2239,19 @@ function renderNotes() {
     // Gone (its page went, or the host resolved it into the folded list): the focus stays in the notes.
     (again instanceof HTMLElement && again.offsetParent ? again : ui.notesTitle).focus({ preventScroll: true });
   }
+}
+
+/** Where the note being written belongs, and the way back there, while the guest has yet to return to pin it (#5818). */
+function renderNoteAway() {
+  const name = noteAway && notePath ? pageName(notePath) : '';
+  const text = name ? `This note is for ${name}. Go back to that page to pin it to something there.` : '';
+  // An alert is read out when its words change: only then are they written.
+  if (ui.noteAwayText.textContent !== text) ui.noteAwayText.textContent = text;
+  ui.noteBack.textContent = name ? `Go back to ${name}` : '';
+  const focused = document.activeElement === ui.noteBack;
+  ui.noteAway.hidden = !name;
+  // Back on the page, the button has gone: the guest goes on from the one that pins the note.
+  if (focused && !name) (ui.notePin.disabled ? ui.noteText : ui.notePin).focus({ preventScroll: true });
 }
 
 function showNotes() {
@@ -2548,6 +2587,9 @@ ui.notePin.addEventListener('click', () => {
   // Pointing out to the host, if it was on, gives way to the pin.
   if (pointing) setPointing(false);
   setPointing(true, true);
+});
+ui.noteBack.addEventListener('click', () => {
+  if (notePath) goToPage(notePath);
 });
 ui.noteUnpin.addEventListener('click', () => {
   notePin = null;

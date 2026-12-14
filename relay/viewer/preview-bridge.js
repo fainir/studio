@@ -281,7 +281,9 @@
   // now on screen is left on that page (#1497). Where the browser has no Navigation API, a cheap look each half second
   // still catches it, without touching the site's code.
   let last = path();
-  // The page's title as last told, with its address (#4039): the viewer names the page a note is for by it. The bridge
+  // The page's name as last told, with its address (#4039): the viewer names the page a note is for by it. It is the name
+  // the host gave the page, which the host's preview says in its head (PAGE_NAME_META, #5818), since a title written for
+  // search is often the site's name; else the document's title. The bridge
   // runs before the page's head is read, and a site's router sets the title after it moves, so it is looked at again.
   // Told a moment after the last change, so a router that sets the title and moves in either order, or in steps, names
   // the page it settled on with that page's own title.
@@ -292,7 +294,8 @@
     // Until the head is read the title is not yet the page's: DOMContentLoaded says it then.
     if (document.readyState === 'loading') return;
     // The viewer shows little of it: a page's title of any length is never sent whole.
-    const words = document.title.slice(0, 512);
+    const named = document.head?.querySelector('meta[name="siteorigin:page-name"]')?.getAttribute('content')?.trim();
+    const words = (named || document.title).slice(0, 512);
     const now = `${path()}\n${words}`;
     if (now === titled) return;
     titled = now;

@@ -52,6 +52,11 @@ export const isShopifyDemo = (state: ProjectState): boolean =>
 export const SHOPIFY_DEMO_NOTE =
   '<p class="so-shopify-demo" role="note" data-siteorigin-shopify="demo" style="margin:0;padding:0.5rem 1rem;background:#1f2937;color:#fff;font:600 0.875rem/1.4 system-ui,sans-serif;text-align:center">Demo store: these products are Shopify’s samples, and nothing here can be bought.</p>';
 export const SHOPIFY_DEMO_META = '<meta name="siteorigin:shopify" content="demo" />';
+/**
+ * The head tag that says, in the editor's preview alone, the name the author gave a page: a live session's browser guest
+ * reads it (relay/viewer/preview-bridge.js) to name the page as the host does, whatever its title for search says.
+ */
+export const PAGE_NAME_META = 'siteorigin:page-name';
 /** The site's Shopify connection, for the website's own code, while it has one that can be used (#3218). */
 export const SHOPIFY_STORE_FILE = `${GEN_ROOT}/shopify-store.ts`;
 
