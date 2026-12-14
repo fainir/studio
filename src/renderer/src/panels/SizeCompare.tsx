@@ -61,8 +61,9 @@ const SMALL_SELECTION = 12;
 /** How far a selection's edge past the card's top or bottom is drawn beyond it, so the card's edge cuts its keylines. */
 const SELECTION_OVERHANG = 6;
 /**
- * How long Show selection stays asked of a size whose page is loading (or loading again): it is shown once that page
- * says it is ready, as the page itself waits this long for an element not there yet (the bridge's SCROLL_WAIT_MS).
+ * How long Show selection stays asked of a size whose page loads again just after it (an ask sent to the page it was
+ * leaving): shown once on the new page, as the page itself waits this long for an element (the bridge's SCROLL_WAIT_MS).
+ * A page not yet ready when asked is shown it as it first says it is, however long that takes (LOAD_MS).
  */
 const SHOW_WAIT_MS = 3000;
 /** How long a double-click's second press may follow its first. */
@@ -371,11 +372,12 @@ function CompareFrame({
   height.current = card.pageHeight;
   // Whether the page is at its top or bottom, as it last said after a scroll: a page starts at its top.
   const edges = useRef({ top: true, bottom: false });
-  // Show selection (#5874): asked for the selection there is now (said where this width hides it), and when, so one
-  // asked while the page loads, or loads again, is shown once it is ready.
+  // Show selection (#5874): asked for the selection there is now (said where this width hides it), and until when one
+  // asked while the page loads, or as it loads again, is shown once it is ready: once, and never after the author
+  // scrolls the page themselves.
   const [showAsked, setShowAsked] = useState(false);
   const [absent, setAbsent] = useState(false);
-  const showAskedAt = useRef(-Infinity);
+  const showUntil = useRef(-Infinity);
   // The selection's boxes on this page, in the page's pixels, as it last measured them for the selection asked about.
   const [boxes, setBoxes] = useState<FrameRect[]>([]);
   const want = useRef(selected);
@@ -444,8 +446,9 @@ function CompareFrame({
       postToFrame(el.current, origin, session, 'mode', { mode: 'preview' }, view.current);
       // The selection to measure, also after a full load, whose page starts knowing of none.
       if (want.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
-      // Show selection asked while the page loaded: shown now it is ready.
-      if (want.current && performance.now() - showAskedAt.current < SHOW_WAIT_MS) showLatest.current(want.current);
+      // Show selection asked while the page loaded: shown now it is ready, once.
+      if (want.current && performance.now() < showUntil.current) showLatest.current(want.current);
+      showUntil.current = -Infinity;
       clearTimeout(deadline);
       setFailed(false);
       setReady(true);
@@ -480,8 +483,12 @@ function CompareFrame({
         const desc = want.current;
         if (!desc) return;
         setShowAsked(true);
-        showAskedAt.current = performance.now();
-        if (view.current) showLatest.current(desc);
+        if (!view.current) {
+          showUntil.current = Infinity;
+          return;
+        }
+        showUntil.current = performance.now() + SHOW_WAIT_MS;
+        showLatest.current(desc);
       }),
     []
   );
@@ -492,7 +499,7 @@ function CompareFrame({
     setBoxes([]);
     setAbsent(false);
     setShowAsked(false);
-    showAskedAt.current = -Infinity;
+    showUntil.current = -Infinity;
     if (view.current) postToFrame(el.current, origin, session, 'track', { selected: want.current }, view.current);
   }, [wantKey, origin, session]);
 
@@ -557,6 +564,8 @@ function CompareFrame({
         paneToo = !paneAtEnd && (down ? edges.current.bottom : edges.current.top);
       }
       if (!paneToo) e.preventDefault();
+      // The author scrolls the page themselves: a Show selection asked before is not shown again on a reload.
+      showUntil.current = -Infinity;
       postToFrame(el.current, origin, session, 'scrollBy', { y }, view.current);
     };
     target.addEventListener('wheel', onWheel, { passive: false });

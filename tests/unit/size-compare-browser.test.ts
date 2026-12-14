@@ -672,6 +672,25 @@ describe.skipIf(!browserInstalled)('Compare sizes (#5380)', { timeout: 60_000 },
     expect(await button.count()).toBe(0);
   });
 
+  it('shows the selection on a size asked while its page loads, once that page is ready, however long it takes (#5874)', async () => {
+    await open();
+    const desc = { ctx: 'page', node: 'approach' };
+    await share(desc);
+    // The next page answers slowly: past the few seconds a page loading again is given.
+    await page.route(`${PREVIEW}/slow/**`, async (route) => {
+      await new Promise((done) => setTimeout(done, 3500));
+      await route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE('/slow/') });
+    });
+    await arrive('/slow/');
+    await poll(async () => (await frames()).map((f) => f.src)).toEqual(Array(3).fill(`${PREVIEW}/slow/`));
+    expect(await page.locator('.size-compare-page[data-state="ready"]').count()).toBe(0);
+    await page.getByTestId('size-compare-show-selection').click();
+    await ready(3);
+    await poll(async () => (await insides()).map((i) => i.got)).toEqual(
+      Array(3).fill(['mode:preview', `track:${JSON.stringify(desc)}`, `scrollTo:${JSON.stringify({ desc, show: true })}`])
+    );
+  });
+
   it('marks the size the canvas shows as the one being edited, one at a time, and as on the canvas in Preview; none at a width of the author’s own', async () => {
     await open();
     // The sizes marked, by their look and by what they tell assistive technology, each on its own.

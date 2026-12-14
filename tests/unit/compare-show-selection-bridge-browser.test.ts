@@ -64,6 +64,8 @@ describe.skipIf(!browserInstalled)('Show selection on a size beside the canvas (
     await expect.poll(() => page.evaluate<number>(`window.replies.filter((m) => m.type === 'ready').length`), { timeout: 10_000 }).toBe(2);
     size = page.frames().find((f) => f.name() === 'so-measure-a')!;
     canvas = page.frames().find((f) => f.name() === 'so-canvas')!;
+    // Each case starts at the top of the page, wherever a reload put it back.
+    await Promise.all([size, canvas].map((f) => f.evaluate(`window.scrollTo({ top: 0, behavior: 'instant' })`)));
     // Both show their page as visitors see it, as Compare sizes' frames and a canvas in Preview do.
     await page.evaluate(`post(0, 'mode', { mode: 'preview' }); post(1, 'mode', { mode: 'preview' })`);
   });
@@ -81,6 +83,24 @@ describe.skipIf(!browserInstalled)('Show selection on a size beside the canvas (
     );
     await expect.poll(async () => inView(await placeOf(size, 'shown')), { timeout: 5000 }).toBe(true);
     expect(await size.evaluate('scrollY')).toBeGreaterThan(1000);
+  });
+
+  it('holds it in view while the page settles, clear of a header that grows as the page scrolls', async () => {
+    await size.evaluate(
+      `addEventListener('scroll', () => { document.querySelector('header').style.height = scrollY > 300 ? '260px' : '80px'; })`
+    );
+    await page.evaluate(
+      `post(0, 'track', { selected: ${JSON.stringify(approach)} }); post(0, 'scrollTo', { desc: ${JSON.stringify(approach)}, show: true })`
+    );
+    await expect
+      .poll(
+        async () => {
+          const at = await placeOf(size, 'shown');
+          return !!at && at.top >= 260 && at.bottom <= at.height;
+        },
+        { timeout: 5000 }
+      )
+      .toBe(true);
   });
 
   it('waits for a selection the page does not show yet, and shows it once it arrives', async () => {
