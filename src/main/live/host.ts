@@ -1622,7 +1622,7 @@ export class LiveHostManager {
     if (holder)
       return refuse(
         'CANCELLED',
-        `${holderName(holder)} is editing this element now, so your change was not made. Select it and take it over to change it.`,
+        `${holderName(holder)} was editing this element when your change came, so it was not made. Select it and take it over to change it.`,
         true
       );
     const edits = run.edits.get(guestId) ?? 0;

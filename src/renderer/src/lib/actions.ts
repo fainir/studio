@@ -6,6 +6,7 @@ import { richTextToMarkdown, sameRichText, toRichText } from '@shared/richtext';
 import { propBindingSchema } from '@shared/bindings';
 import { DEFAULT_TEXT_MAX, MAX_RICH_CHARS } from '@engine/values';
 import { tooLongMessage } from '@shared/text-limits';
+import { fieldKey } from '@shared/held';
 import { isBinding, refKey, sameRef } from '@shared/types';
 import { childLists, findParent } from '@engine/tree';
 import { copiesWrong, type ConversationLineage, type EditorOpening, type ProjectSnapshot } from '@shared/api';
@@ -23,6 +24,8 @@ import {
   claimRefusals,
   commitOps,
   copyTextAction,
+  refusedEditText,
+  retireCopyOffers,
   errorText,
   openThread,
   openConversationAfterEdits,
@@ -1645,6 +1648,8 @@ function inlineField(node: GraphNode | undefined): { field: 'text' | 'label'; va
 function applyTyped(operations: EditOperation[], label: string, text: string | RichText, state: ProjectState) {
   // `text` is what the author typed, before it is put in its stored form (a copyright line's `{year}`).
   const typed = typeof text === 'string' ? text : richTextToMarkdown(text, state.pages);
+  // The field and opening the words are for: saved there later, an offer to copy them refused before goes (#5819).
+  const field = { key: fieldKey(operations), opening: getState().snapshot?.workspaceKey ?? '' };
   return claimRefusals(
     (e) => {
       if (
@@ -1653,11 +1658,14 @@ function applyTyped(operations: EditOperation[], label: string, text: string | R
         !typed.trim()
       )
         return false;
-      toast(e.message, 'error', copyTextAction(typed, label));
+      toast(e.code === 'CANCELLED' ? refusedEditText(label, e.message) : e.message, 'error', copyTextAction(typed, label, field));
       return true;
     },
     () => applyOps(operations, label)
-  );
+  ).then((made) => {
+    if (made && typed.trim()) retireCopyOffers(field.opening, field.key, typed);
+    return made;
+  });
 }
 
 /** The most characters a field takes: a plain text property's limit, rich text's, or null when nothing limits it. */

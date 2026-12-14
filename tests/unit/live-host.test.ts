@@ -3072,7 +3072,11 @@ describe('soft edit locks (#4647)', () => {
     call(socket, 'r3', 'project.apply', [setProps('n_title')]);
     expect(await answerTo(socket, 'r3')).toMatchObject({
       ok: false,
-      error: { code: 'CANCELLED', recoverable: true, message: expect.stringContaining('The host is editing this element now') }
+      error: {
+        code: 'CANCELLED',
+        recoverable: true,
+        message: expect.stringContaining('The host was editing this element when your change came')
+      }
     });
     expect(h.edits).toHaveLength(1);
     // An edit of another element is made.
@@ -3108,7 +3112,7 @@ describe('soft edit locks (#4647)', () => {
     call(socket, 'r1', 'project.apply', [setProps('n_title')]);
     expect(await answerTo(socket, 'r1')).toMatchObject({
       ok: false,
-      error: { code: 'CANCELLED', message: expect.stringContaining('The host is editing this element now') }
+      error: { code: 'CANCELLED', message: expect.stringContaining('The host was editing this element when your change came') }
     });
     expect(h.edits).toHaveLength(0);
     // A copy editor takes no part in who edits what: its words are made as always.
