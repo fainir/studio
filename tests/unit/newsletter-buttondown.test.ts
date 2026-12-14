@@ -9,8 +9,10 @@ import type { ComponentDefinition, EnumProp, InstanceNode, OwnerRef, ProjectStat
 import { createStarterState } from '@catalogue/starters';
 import {
   FORM_DESTINATIONS,
+  FORM_PROVIDERS,
   NEWSLETTER_IMPORT,
   NEWSLETTER_PROVIDERS,
+  NEWSLETTER_RUNTIME_FILE,
   formConnectionProblem,
   formProviders,
   formServiceSetup,
@@ -18,9 +20,11 @@ import {
 } from '@shared/form-contract';
 import { formDestinationProps } from '@engine/form-destinations';
 import { guestDestinationChange } from '@engine/guest-edits';
+import { unkeptProp } from '@shared/draft-copies';
+import { checkEditBatch } from '@shared/live/capabilities';
 import { applyOperations } from '@pipeline/apply';
 import { websiteFormProblems } from '@pipeline/validate';
-import { newsletterJs } from '@generator/newsletter';
+import { RUNTIME_DIR, generateLibrary } from '@generator/index';
 import { projectHandover } from '../../src/main/handover';
 import { allTrees } from '@engine/tree';
 
@@ -58,7 +62,7 @@ const submission = (typed: string) => {
 describe('the Buttondown connection', () => {
   it('is offered to the Signup form alone', () => {
     expect(formProviders('block.signup')).toContainEqual(['buttondown', 'Buttondown']);
-    expect(formProviders('contact.form')).not.toContainEqual(['buttondown', 'Buttondown']);
+    for (const other of ['contact.form', 'hero.banner']) expect(formProviders(other)).toEqual(FORM_PROVIDERS);
   });
 
   it('takes a username or the pasted embed-subscribe address, and posts the email address there with embed=1', () => {
@@ -70,13 +74,15 @@ describe('the Buttondown connection', () => {
         hidden: { embed: '1' },
         confirmsDelivery: false
       });
-    expect(submission('The_Harbour-2')).toMatchObject({ action: `${ADDRESS}The_Harbour-2` });
+    for (const typed of ['The_Harbour-2', `${ADDRESS}The_Harbour-2`])
+      expect(submission(typed), typed).toMatchObject({ action: `${ADDRESS}The_Harbour-2` });
   });
 
   it('refuses anything else, and says what to paste', () => {
     for (const typed of [
       'two words',
       'harbour.studio',
+      'harbour+studio',
       'harbour/extra',
       '../admin',
       '@harbour',
@@ -104,7 +110,8 @@ describe('the Buttondown connection', () => {
 
   it('is found by the checks before publishing until its username is there', () => {
     const problems = (typed: string) => websiteFormProblems(site(typed).state).map((p) => p.message);
-    expect(problems('').join('\n')).toMatch(/not connected to Buttondown, so visitors cannot sign up/);
+    for (const typed of ['', 'https://evil.example/harbour'])
+      expect(problems(typed).join('\n'), typed).toMatch(/not connected to Buttondown, so visitors cannot sign up/);
     expect(problems('harbour').join('\n')).not.toMatch(/Buttondown/);
   });
 
@@ -113,7 +120,8 @@ describe('the Buttondown connection', () => {
     const service = formServiceSetup(def, node.props as Record<string, unknown>, state.site)!;
     expect(service.prop).toBe('buttondownUsername');
     expect(service.links).toEqual([{ name: 'Buttondown', url: 'https://buttondown.com' }]);
-    expect(service.setup).toContain('Buttondown');
+    expect(service.setup).toContain('paste the address your Buttondown embed form posts to');
+    expect(service.hidden).not.toContain('buttondownUsername');
     expect(service.hidden).toEqual(expect.arrayContaining(['endpoint', 'accessKey', 'successMessage', 'redirect']));
   });
 
@@ -125,11 +133,19 @@ describe('the Buttondown connection', () => {
       { type: 'instance.setProp', owner: home, nodeId, prop: 'buttondownUsername', value: 'mallory' } as EditOperation
     ]).state;
     expect(guestDestinationChange(state, changed)).toMatch(/Only the host can change where/);
+    expect(
+      checkEditBatch('collaborator', {
+        operations: [{ type: 'instance.setProp', owner: home, nodeId, prop: 'buttondownUsername', value: 'mallory' }]
+      })
+    ).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    // Nor is it kept with a draft copy of a form's settings.
+    expect(unkeptProp('buttondownUsername')).toBe(true);
   });
 
   it('writes the website’s destination, a plain POST the page never reports as delivered', async () => {
     const { state } = site('harbour');
-    const source = newsletterJs(state);
+    // The module the exported site holds, not the editor preview's, which posts nothing.
+    const source = generateLibrary(state).get(`${RUNTIME_DIR}/${NEWSLETTER_RUNTIME_FILE}`)!;
     const runtime = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(source)}`);
     const to = runtime.newsletterDestination('buttondown', { buttondownUsername: 'harbour' });
     expect(to).toMatchObject({ action: `${ADDRESS}harbour`, names: { email: 'email' }, hidden: { embed: '1' } });
@@ -144,5 +160,11 @@ describe('the Buttondown connection', () => {
     const text = projectHandover(state, trees);
     expect(text).toContain('Buttondown newsletter sign-ups, posted to `buttondown.com`');
     expect(text).not.toContain('harbour-list');
+    const unset = site('').state;
+    const listed = projectHandover(
+      unset,
+      [...allTrees(unset)].map(({ owner, tree }) => ({ tree, label: owner.kind }))
+    );
+    expect(listed).toContain('Buttondown newsletter sign-ups (not set up yet)');
   });
 });
