@@ -665,7 +665,12 @@ export function wordpressSeo(
   }
   // The SEO Framework's “Remove the site title” switch with no title of any plugin's: the post's title alone (#6171).
   const framework = plugins.some((x) => x.id === 'seo-framework');
-  if (framework && about.title && metaText(meta, '_tsf_title_no_blogname') === '1' && plugins.every((x) => !metaText(meta, x.title))) {
+  if (
+    framework &&
+    about.title &&
+    metaText(meta, '_tsf_title_no_blogname') === '1' &&
+    plugins.every((x) => !x.title.some((key) => metaText(meta, key)))
+  ) {
     seo.title = about.title;
     sources.title = 'seo-framework';
   }
