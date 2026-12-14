@@ -7,6 +7,7 @@ import { publicUrl } from '@shared/public-url';
 import { RSS_HREF } from '@shared/rss-files';
 import type {
   Collection,
+  CollectionComments,
   CollectionFieldSchema,
   CollectionKind,
   ListFieldCellSchema,
@@ -33,6 +34,7 @@ import { COLLECTION_FIELD_TYPES, LIST_FIELD_CELL_TYPES, MAX_LIST_FIELD_CELLS } f
 import { redirectRecords } from '@shared/redirects';
 import { RECORD_CARD_FACTS, chosenCardFields, isFactField } from '@shared/entry-feed';
 import type { EditOperation } from '@shared/ops';
+import { checkCollectionComments, commentAdapters } from '@shared/comments';
 import {
   POSTS_COLLECTION_ID,
   collectionHasBody,
@@ -511,6 +513,8 @@ export interface SchemaDraft {
    * first the record holds. Read it through `draftCardFields`: a row here may have gone, or can no longer be a fact.
    */
   cardFields?: string[];
+  /** Its comments (CollectionDoc.comments) as the dialog has them, settings as typed; null for none. */
+  comments: CollectionComments | null;
 }
 
 const rowKeyOf = (f: FieldRow) => f.key ?? f.name;
@@ -623,8 +627,41 @@ function schemaDraftAsSaved(collection: Collection): SchemaDraft {
     currency: typeof s.structuredData?.currency === 'string' ? s.structuredData.currency : '',
     byPublisher: s.structuredData?.byPublisher === true,
     factFields: structuredClone(s.structuredData?.fields && typeof s.structuredData.fields === 'object' ? s.structuredData.fields : {}),
-    ...(s.cardFields !== undefined ? { cardFields: chosenCardFields(s.fields, s.cardFields).slice(0, RECORD_CARD_FACTS) } : {})
+    ...(s.cardFields !== undefined ? { cardFields: chosenCardFields(s.fields, s.cardFields).slice(0, RECORD_CARD_FACTS) } : {}),
+    comments: savedComments(s.comments)
   };
+}
+
+/**
+ * A collection's comments as the dialog starts from them: what is saved, its settings a set of text whatever a hand
+ * edit left (so every control reads one), or null for none.
+ */
+function savedComments(c: unknown): CollectionComments | null {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const v = c as Partial<CollectionComments>;
+  const settings = v.settings && typeof v.settings === 'object' && !Array.isArray(v.settings) ? v.settings : {};
+  return {
+    provider: typeof v.provider === 'string' ? v.provider : '',
+    enabled: v.enabled === true,
+    clickToLoad: v.clickToLoad !== false,
+    settings: Object.fromEntries(Object.entries(settings).filter((e): e is [string, string] => typeof e[1] === 'string'))
+  };
+}
+
+/** Comments turned on for a collection that has none: the first provider on offer, loading only on a visitor's click. */
+export const draftNewComments = (): CollectionComments | null => {
+  const first = commentAdapters()[0];
+  return first ? { provider: first.id, enabled: true, clickToLoad: true, settings: {} } : null;
+};
+
+/**
+ * Why the draft's comments can't be saved, and the setting it is about (shared/comments.ts), or null: only once they
+ * differ from what is saved, so comments a hand edit broke never stop the rest of the settings being saved.
+ */
+export function draftCommentsProblem(collection: Collection, draft: SchemaDraft): { message: string; field?: string } | null {
+  if (!draft.comments || same(draft.comments, savedComments(collection.settings.comments))) return null;
+  const c = checkCollectionComments(draft.comments);
+  return c.ok ? null : { message: c.message, ...(c.field ? { field: c.field } : {}) };
 }
 
 /**
@@ -914,6 +951,8 @@ function settleCells(
 export function settleDraft(collection: Collection, draft: SchemaDraft): SchemaDraft | string {
   if (draft.fields.some((f) => !f.schema.label.trim())) return 'Every field needs a label.';
   if (draft.taxonomies.some((t) => !t.label.trim())) return 'Every grouping needs a name.';
+  const comments = draftCommentsProblem(collection, draft);
+  if (comments) return `Comments: ${comments.message}`;
   for (const f of draft.fields) {
     const problem = f.schema.type === 'list' ? [...cellProblems(f).values()][0] : undefined;
     if (problem) return `${f.schema.label.trim()}: ${problem}`;
@@ -1006,6 +1045,11 @@ export function schemaUpdateOp(collection: Collection, draft: SchemaDraft): Extr
   // Read the same way from what is saved, so the order it was written in never counts as a change.
   if (!same(structured ?? null, draftStructuredData(collection, was) ?? null))
     op.structuredData = (structured ?? null) as typeof op.structuredData;
+  // The whole setting, checked and kept as the engine keeps it (shared/comments.ts), or null for none.
+  if (!same(draft.comments, was.comments)) {
+    const checked = draft.comments ? checkCollectionComments(draft.comments) : null;
+    op.comments = checked?.ok ? checked.value : draft.comments;
+  }
   return Object.keys(op).length > 2 ? op : null;
 }
 

@@ -1,7 +1,7 @@
 /**
  * A collection's settings (#675), as a stack of cards in the dialog (the Site settings treatment): the collection (its
  * name, what one entry is called and what an entry is), its fields, its groupings, then the pages the website has for
- * it, their language, the RSS feed and what search engines are told. The title's line says, as the Pages sidebar's row
+ * it, their language, the RSS feed, comments under its entries and what search engines are told. The title's line says, as the Pages sidebar's row
  * does, how many entries it has and where its pages are as saved, then where they will be when the form moves them.
  * Everything changed is saved together, as one step to undo, when the dialog's Save is pressed; the engine's refusal
  * (an address taken, a field a layout shows) is said inside the dialog, at the field it is about where it can be, and
@@ -21,6 +21,7 @@ import {
   COLLECTION_FIELD_TYPES,
   MAX_LIST_FIELD_CELLS,
   type Collection,
+  type CollectionComments,
   type CollectionFieldSchema,
   type CollectionKind,
   type EntryStructuredFact,
@@ -53,6 +54,7 @@ import {
   draftCardChoice,
   draftCardFields,
   draftChooseCards,
+  draftCommentsProblem,
   draftEntryType,
   draftFactFields,
   draftFeedChoice,
@@ -61,6 +63,7 @@ import {
   draftInFeed,
   draftKindFeeds,
   draftMappedTypes,
+  draftNewComments,
   entryNoun,
   entryNounLower,
   fieldNameFor,
@@ -92,6 +95,7 @@ import {
   translationGroup
 } from '@shared/languages';
 import { hasArchivePages, hasDetailPages, isSyncedCollection } from '@shared/collections';
+import { COMMENT_VALUE_MAX, checkCollectionComments, commentAdapter, commentAdapters } from '@shared/comments';
 import { languageName } from './VisitorText';
 import './CollectionSchemaDialog.css';
 
@@ -908,9 +912,124 @@ export function CollectionSchemaDialog({
             )}
           </section>
         )}
+        {/* Offered once SiteOrigin Studio has a provider; comments a collection already has are shown whatever it has. */}
+        {draft.detail && (commentAdapters().length > 0 || draft.comments) && (
+          <CommentSettings collection={collection} draft={draft} set={set} checked={checked} />
+        )}
         {draft.detail && <SearchEngineSettings collection={collection} draft={draft} set={set} />}
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Comments under each entry's page (#5768, shared/comments.ts): a provider from those on offer, its settings, whether
+ * visitors click to load them, and on or off. Off keeps the provider and its settings for when they are turned on
+ * again; Remove takes them away. Comments a hand edit left with a provider SiteOrigin Studio doesn't have say so, with
+ * Remove the way on. A setting's problem is said at its control once it has a value, and for every setting once Save
+ * was pressed; Save refuses only comments changed here (draftCommentsProblem).
+ */
+function CommentSettings({
+  collection,
+  draft,
+  set,
+  checked
+}: {
+  collection: Collection;
+  draft: SchemaDraft;
+  set: (patch: Partial<SchemaDraft>) => void;
+  checked: boolean;
+}) {
+  const uid = useId();
+  const c = draft.comments;
+  const adapter = c ? commentAdapter(c.provider) : undefined;
+  const check = c ? checkCollectionComments(c) : null;
+  const bad = check && !check.ok ? check : null;
+  const changed = !!draftCommentsProblem(collection, draft);
+  const fieldError = (key: string) =>
+    bad?.field === `settings.${key}` && ((checked && changed) || !!c?.settings[key]?.trim()) ? bad.message : undefined;
+  const patch = (p: Partial<CollectionComments>) => c && set({ comments: { ...c, ...p } });
+  return (
+    <section className="cs-part" aria-labelledby={`${uid}-comments`} data-comments="">
+      <h3 id={`${uid}-comments`}>Comments</h3>
+      {!c ? (
+        <SwitchRow
+          checked={false}
+          onChange={(on) => on && set({ comments: draftNewComments() })}
+          label="Comments under each entry"
+          hint="Visitors can comment on each entry’s page, through a comment service you choose."
+        />
+      ) : (
+        <>
+          <SwitchRow
+            checked={c.enabled}
+            onChange={(enabled) => patch({ enabled })}
+            label="Comments under each entry"
+            hint={
+              c.enabled
+                ? 'Each entry’s page shows comments.'
+                : 'Turned off. The provider and its settings are kept for when you turn them on again.'
+            }
+          />
+          {adapter ? (
+            <>
+              <Field label="Provider" controlId={`${uid}-provider`}>
+                <select
+                  id={`${uid}-provider`}
+                  className="select cs-half"
+                  value={c.provider}
+                  onChange={(e) => patch({ provider: e.target.value, settings: {} })}
+                >
+                  {commentAdapters().map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              {adapter.fields.map((f) => {
+                const error = fieldError(f.key);
+                return (
+                  <Field key={f.key} label={f.label} controlId={`${uid}-${f.key}`} hint={f.hint} error={error}>
+                    <input
+                      id={`${uid}-${f.key}`}
+                      className="input"
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      placeholder={f.placeholder}
+                      maxLength={f.max ?? COMMENT_VALUE_MAX}
+                      aria-invalid={error ? true : undefined}
+                      value={c.settings[f.key] ?? ''}
+                      onChange={(e) => patch({ settings: { ...c.settings, [f.key]: e.target.value } })}
+                    />
+                  </Field>
+                );
+              })}
+              <SwitchRow
+                checked={c.clickToLoad}
+                onChange={(clickToLoad) => patch({ clickToLoad })}
+                label="Load on a click"
+                hint={
+                  c.clickToLoad
+                    ? 'Nothing of the provider loads until a visitor asks to see the comments.'
+                    : 'Comments load with the page for every visitor who opens it.'
+                }
+              />
+            </>
+          ) : (
+            <p className="scope-note danger" role="alert" data-comments-unusable="">
+              <Info aria-hidden="true" />
+              <span>{`${bad?.message ?? ''} Entries’ pages show no comments until you remove these.`.trim()}</span>
+            </p>
+          )}
+          <div>
+            <button type="button" className="btn btn-sm btn-ghost btn-danger" onClick={() => set({ comments: null })}>
+              <Trash2 aria-hidden="true" /> Remove comments
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
