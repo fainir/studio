@@ -3,9 +3,13 @@
  * what ACF says of it, else by its values, and named for the collection it would be a field of; and each post's value
  * as that field keeps it.
  */
+import { queryCollectionOf } from '@engine/collection-sources';
 import { fieldValue } from '@engine/collections';
 import { checkPropName } from '@engine/schema';
+import { allTrees } from '@engine/tree';
 import { applyOperations } from '@pipeline/apply';
+import { contentModeRefusal } from '@pipeline/content-mode';
+import { normalizeCollectionQuery } from '@shared/collection-query';
 import { newFieldSchema } from '@shared/content';
 import { isCalendarDate, isCalendarDateTime } from '@shared/dates';
 import { isLookupKey, validateOperation, type EditOperation } from '@shared/ops';
@@ -80,8 +84,11 @@ function compactDay(v: string): string | null {
   return isCalendarDate(day) ? day : null;
 }
 
-/** Whether WordPress's value `v` reads as a value of a field of kind `type` exactly, nothing of it lost. */
-function readsAs(type: CustomFieldType, v: string): boolean {
+/**
+ * Whether WordPress's value `v` reads as a value of a field of kind `type` exactly, nothing of it lost: a date with a
+ * time only in a date field that includes one (`time`).
+ */
+function readsAs(type: CustomFieldType, v: string, time?: boolean): boolean {
   switch (type) {
     case 'number':
       // No more digits than a number keeps: `999999999999999.99` would be rounded.
@@ -90,7 +97,7 @@ function readsAs(type: CustomFieldType, v: string): boolean {
       return /^(1|0|true|false)$/i.test(v);
     case 'date':
       // A day and a time is a date too, for a date field that includes one (#6144).
-      return compactDay(v) !== null || isCalendarDateTime(v);
+      return compactDay(v) !== null || (!!time && isCalendarDateTime(v));
     case 'link':
       return webAddress(v);
     default:
@@ -174,7 +181,7 @@ function numbered(base: string, i: number): string {
  */
 export function offerCustomFields(
   posts: Iterable<SourceFields | undefined>,
-  fields: Readonly<Record<string, { type: string; label?: string; description?: string }>>,
+  fields: Readonly<Record<string, { type: string; label?: string; description?: string; time?: boolean }>>,
   chosen: ReadonlySet<string>
 ): CustomFieldOffer[] {
   const found = new Map<string, { values: string[]; acf: Set<string>; untyped: boolean; label?: string }>();
@@ -223,7 +230,7 @@ export function offerCustomFields(
     if (own === kind) return;
     if (!KINDS.has(own)) return void typeOf.set(key, 'string');
     const acf = acfKind(k) !== undefined;
-    if (acf || !k.values.every((v) => readsAs(own as CustomFieldType, v)))
+    if (acf || !k.values.every((v) => readsAs(own as CustomFieldType, v, fields[name].time)))
       conflicts.set(key, {
         kind,
         own: own as CustomFieldType,
@@ -346,6 +353,12 @@ const FIELD_USES: Array<[keyof Collection['settings'], string]> = [
 ];
 
 /** A field changed to the kind an export says it is (#6144): its new schema, and each entry's value as it becomes. */
+/** A change chosen for a field (#6144): from the kind it was to the kind the export says. */
+export interface FieldKindChoice {
+  own: CustomFieldType;
+  kind: CustomFieldType;
+}
+
 export interface FieldChange {
   name: string;
   schema: CollectionFieldSchema;
@@ -366,7 +379,7 @@ export function fieldConversion(
   offer: CustomFieldOffer,
   chosen: boolean
 ): { conversion: FieldConversion; change?: FieldChange } {
-  const { kind, field: label } = offer.conflict!;
+  const { kind, own, field: label } = offer.conflict!;
   const { name } = offer;
   const settings = collection.settings;
   const was = settings.fields![name];
@@ -426,6 +439,28 @@ export function fieldConversion(
     values[e.id] = next;
     example ??= { from: shown(v), to: shown(next) };
   }
+  // The lists anywhere on the site that read the collection's entries by the field: one that picks them by a value of
+  // its kind now would pick none, or the wrong ones, of its new kind; one sorted by it is sorted as the new kind is.
+  const filters = new Set<string>();
+  const sorts = new Set<string>();
+  if (!blocked)
+    for (const { owner, tree, label: where } of allTrees(state)) {
+      const walk = (v: unknown, depth: number): void => {
+        if (!v || typeof v !== 'object' || depth > 12) return;
+        if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+        const q = 'collectionId' in v ? normalizeCollectionQuery(v) : null;
+        if (q && queryCollectionOf(state, owner, q)?.settings.id === id) {
+          if (q.where?.some((c) => c.field === `field.${name}` && c.op !== 'exists')) filters.add(where);
+          if (q.sort?.some((x) => x.field === `field.${name}`)) sorts.add(where);
+        }
+        for (const x of Object.values(v)) walk(x, depth + 1);
+      };
+      walk(tree?.nodes, 0);
+    }
+  if (!blocked && filters.size) {
+    const first = [...filters][0];
+    blocked = `“${first}” has a list that picks entries of ${settings.name} by comparing ${label} with ${KIND_NAMES[own]}, which stops matching once it is ${KIND_NAMES[kind]}: change the list first.`;
+  }
   // What else of the collection reads the field by its name: each follows its new kind, or is undone by it.
   const reads = (v: unknown) => {
     const json = JSON.stringify(v ?? null);
@@ -445,11 +480,16 @@ export function fieldConversion(
         const v = validateOperation(op);
         if (!v.ok) throw new Error(v.message);
       }
+      // Content mode keeps the collection's fields as they are.
+      const refused = contentModeRefusal(state, ops);
+      if (refused) throw new Error(refused.message);
       const after = applyOperations(state, ops).state.collections[id].settings;
       // Against the settings as any change to the fields leaves them, so tidying what reads no field is no change.
       let before = settings;
       try {
-        const same = [{ type: 'collection.update', collectionId: id, fields: { ...settings.fields } }] as EditOperation[];
+        const same = [
+          { type: 'collection.update', collectionId: id, fields: { ...settings.fields } as Record<string, unknown> }
+        ] as EditOperation[];
         before = applyOperations(state, same).state.collections[id].settings;
       } catch {
         // Settings the engine can't keep as they are: compared as they are.
@@ -458,7 +498,11 @@ export function fieldConversion(
       if (undone.length) blocked = `${settings.name} reads ${label} for ${undone.join(' and ')}, which changing its kind would undo.`;
       else if (was.required && !(after.fields?.[name] as { required?: boolean } | undefined)?.required)
         blocked = `${label} is required, which it can’t be as ${KIND_NAMES[kind]}.`;
-      else uses.push(...FIELD_USES.filter(([k]) => reads(settings[k])).map(([, what]) => what));
+      else
+        uses.push(
+          ...FIELD_USES.filter(([k]) => reads(settings[k])).map(([, what]) => what),
+          ...[...sorts].map((where) => `the order of the list on “${where}” sorted by it`)
+        );
     } catch (e) {
       blocked = (e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '');
     }

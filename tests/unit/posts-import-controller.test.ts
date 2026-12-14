@@ -2177,6 +2177,10 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     // Updated from the export now, they take its words, with nothing left to choose.
     const update = await review();
     expect(update.customFields?.[0]).not.toHaveProperty('conflict');
+    // A field the review offers that agrees with the export can't be changed either.
+    expect(
+      await c.refreshPostImport(update.id, key(), ['portfolio'], undefined, false, [], undefined, { convertFields: ['tiers'] })
+    ).toEqual({ ok: false, message: 'Those custom fields can’t be changed.' });
     expect(await c.commitPostImport(update.id, key(), false, 'update')).toMatchObject({ ok: true, updated: 2 });
     expect(Object.keys(work().settings.fields ?? {})).toEqual(['tiers']);
     expect(values()).toEqual([

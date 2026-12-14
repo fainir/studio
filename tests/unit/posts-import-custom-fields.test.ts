@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { readWordPress } from '../../src/main/posts-import/wxr';
@@ -350,6 +351,8 @@ describe('custom fields of a WordPress export (#3879)', () => {
     // more digits than a number keeps.
     expect(customFieldValue(coded, { value: '00123' })).toBeUndefined();
     expect(customFieldValue(coded, { value: '999999999999999.99' })).toBeUndefined();
+    expect(customFieldValue(coded, { value: '1234567890123456' })).toBeUndefined();
+    expect(customFieldValue(coded, { value: '123456789012345' })).toBe(123456789012345);
     expect(customFieldValue(coded, { value: '123' })).toBe(123);
     // Two ACF types of the same kind of field are that kind: text and a text area are both text.
     expect(
@@ -365,14 +368,17 @@ describe('custom fields of a WordPress export (#3879)', () => {
     expect(choice).toMatchObject({ name: 'status', type: 'string', existing: true });
     expect(choice).not.toHaveProperty('conflict');
     // A date field that includes a time takes a day and a time as it is.
-    const day = offerCustomFields(
-      [{ doors: { value: '2027-01-15T09:30' } }],
-      { doors: { type: 'date', label: 'Doors', description: sourceNote('doors') } },
-      new Set()
-    )[0];
+    const doors = { type: 'date', label: 'Doors', description: sourceNote('doors') };
+    const day = offerCustomFields([{ doors: { value: '2027-01-15T09:30' } }], { doors: { ...doors, time: true } }, new Set())[0];
     expect(day).toMatchObject({ name: 'doors', type: 'date' });
     expect(day).not.toHaveProperty('conflict');
     expect(customFieldValue(day, { value: '2027-01-15T09:30' })).toBe('2027-01-15T09:30');
+    // One that is a day alone doesn't: the author settles it.
+    expect(offerCustomFields([{ doors: { value: '2027-01-15T09:30' } }], { doors }, new Set())[0]).toMatchObject({
+      name: 'doors',
+      type: 'date',
+      conflict: { own: 'date', field: 'Doors' }
+    });
     // A word operations read as a key is never the value of a field named like one.
     expect(customFieldValue({ ...choice, name: 'field' }, { value: 'prototype' })).toBeUndefined();
     expect(customFieldValue({ ...choice, name: 'field' }, { value: 'sold' })).toBe('sold');
@@ -535,7 +541,11 @@ describe('custom fields of a WordPress export (#3879)', () => {
 describe('one meta key imported again with more or less of what ACF says of it (#6144)', () => {
   const KEYS = ['move_in', 'pets_allowed', 'on_show'];
   /** Each changed to the kind ACF says it is. */
-  const TO_ACF = { move_in: 'date', pets_allowed: 'boolean', on_show: 'boolean' } as const;
+  const TO_ACF = {
+    move_in: { own: 'number', kind: 'date' },
+    pets_allowed: { own: 'number', kind: 'boolean' },
+    on_show: { own: 'number', kind: 'boolean' }
+  } as const;
   const home = (day: string, pets: string, show: string) =>
     entry(
       10,
@@ -687,7 +697,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
     const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', {
       customFields: KEYS,
       // Chosen for another kind than this export says: the field keeps its own.
-      convertFields: { move_in: 'boolean', pets_allowed: 'boolean' }
+      convertFields: { move_in: { own: 'number', kind: 'boolean' }, pets_allowed: { own: 'number', kind: 'boolean' } }
     });
     expect(plan.problems).toEqual([]);
     expect(
@@ -758,7 +768,7 @@ describe('one meta key imported again with more or less of what ACF says of it (
     ] as const) {
       const p = planPostImport(links, await read(file), '2026-12-14', {
         customFields: [key],
-        convertFields: { [key]: key === 'site' ? 'string' : 'date' }
+        convertFields: { [key]: key === 'site' ? { own: 'link', kind: 'string' } : { own: 'string', kind: 'date' } }
       });
       expect(p.problems).toEqual([]);
       expect(postImportPreview('r', p).customFields![0].conflict!.conversion?.blocked).toBe(blocked);
@@ -768,6 +778,68 @@ describe('one meta key imported again with more or less of what ACF says of it (
           day: ''
         });
     }
+    // A link that is its address alone becomes that address as text.
+    const plain = applyOperations(links, [
+      { type: 'entry.update', collectionId: 'posts', entryId: 'hall', values: { site: { type: 'url', target: 'https://hall.example/' } } }
+    ] as EditOperation[]).state;
+    const p = planPostImport(plain, await read(acfText('site', 'field_5f1site', 'text', 'https://gallery.example/')), '2026-12-14', {
+      customFields: ['site'],
+      convertFields: { site: { own: 'link', kind: 'string' } }
+    });
+    expect(postImportPreview('r', p).customFields![0].conflict!.conversion).toMatchObject({ chosen: true });
+    expect(applyOperations(plain, planOperations(p, new Map())).state.collections.posts.entries.hall.values.site).toBe(
+      'https://hall.example/'
+    );
+  });
+
+  it('can’t change a field a list on the site picks entries by, or any field in content mode', async () => {
+    const { state } = await importInto(createStarterState('business', 'Studio', false), propertiesOnly('20270115', '1', '1'));
+    // A list on Home picks the pet-friendly ones by the number 1, and the ones open this weekend by having a value.
+    const listed = structuredClone(state);
+    const home = listed.pages[listed.site.homePageId];
+    const node = Object.values(home.nodes).find((n) => n.kind === 'instance')!;
+    Object.assign(node, {
+      listSources: {
+        items: {
+          query: {
+            collectionId: 'posts',
+            where: [
+              { field: 'field.petsAllowed', op: 'eq', value: 1 },
+              { field: 'field.onShow', op: 'exists', value: true }
+            ]
+          },
+          fields: {}
+        }
+      }
+    });
+    const plan = planPostImport(listed, await read(allContent('20270331', '0', '0')), '2026-12-14', {
+      customFields: KEYS,
+      convertFields: TO_ACF
+    });
+    const [, pets, show] = postImportPreview('r', plan).customFields!;
+    expect(pets.conflict!.conversion).toMatchObject({
+      chosen: false,
+      blocked: `“${home.title}” has a list that picks entries of ${listed.collections.posts.settings.name} by comparing Pets allowed with a number, which stops matching once it is yes or no: change the list first.`
+    });
+    expect(show.conflict!.conversion?.blocked).toBeUndefined();
+    // Content mode keeps the collection's fields as they are: nothing can change, as the session would refuse it.
+    const locked = { ...state, manifest: { ...state.manifest, editingMode: 'content' as const } };
+    const kept = planPostImport(locked, await read(allContent('20270331', '0', '0')), '2026-12-14', {
+      customFields: KEYS,
+      convertFields: TO_ACF
+    });
+    for (const f of postImportPreview('r', kept).customFields!)
+      expect(f.conflict!.conversion).toMatchObject({ chosen: false, blocked: expect.stringContaining(CONTENT_MODE_UNLOCK) });
+  });
+
+  it('notes the author’s own field only outside content mode, so an update there changes only the entries', async () => {
+    const base = applyOperations(createStarterState('business', 'Studio', false), [
+      { type: 'collection.create', collectionId: 'posts', fields: { moveIn: { type: 'number', label: 'Move in' } } }
+    ] as EditOperation[]).state;
+    const locked = { ...base, manifest: { ...base.manifest, editingMode: 'content' as const } };
+    const plan = planPostImport(locked, await read(propertiesOnly('20270115', '1', '1')), '2026-12-14', { customFields: ['move_in'] });
+    expect(plan.customFields).not.toHaveProperty('unnoted');
+    expect(planOperations(selectPlan(plan, 'update'), new Map()).some((op) => op.type === 'collection.update')).toBe(false);
   });
 
   it('can’t change a field the collection’s layout shows, and says so as the engine does', async () => {
@@ -787,12 +859,12 @@ describe('one meta key imported again with more or less of what ACF says of it (
     ] as EditOperation[]).state;
     const plan = planPostImport(state, await read(allContent('20270331', '0', '0')), '2026-12-14', {
       customFields: KEYS,
-      convertFields: { move_in: 'date' }
+      convertFields: { move_in: { own: 'number', kind: 'date' } }
     });
     expect(plan.problems).toEqual([]);
     expect(postImportPreview('r', plan).customFields![0].conflict!.conversion).toMatchObject({
       chosen: false,
-      blocked: expect.stringMatching(/layout shows Move in\. Unbind it in the layout before changing its kind/)
+      blocked: expect.stringMatching(/^The .+ layout shows Move in\. Unbind it in the layout before changing its kind\.$/)
     });
     // Kept, what the layout shows is the export's value.
     const after = applyOperations(state, planOperations(selectPlan(plan, 'update'), new Map())).state;

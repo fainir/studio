@@ -107,9 +107,11 @@ import {
   offerCustomFields,
   sourceNote,
   type CustomFieldOffer,
-  type FieldChange
+  type FieldChange,
+  type FieldKindChoice
 } from './custom-fields';
 import { fieldValue } from '@engine/collections';
+import { contentModeOn } from '@shared/content-mode';
 import { parentFirstOrder } from '@shared/page-tree';
 import { extname } from 'node:path';
 import { formatOfExtension, linkedFileFormat } from './file-formats';
@@ -442,6 +444,12 @@ export interface PostImportPlan {
     existing: Record<string, unknown>;
     /** The fields an earlier import made that the author chose to change to the kind this export says (#6144). */
     changes?: FieldChange[];
+    /**
+     * The keys of the ticked fields the author made that say nothing of where their values come from: each takes its
+     * key's note once the posts fill it, so a later export knows it whatever kind it says (#6144). Never in content
+     * mode, which keeps the collection's fields as they are.
+     */
+    unnoted?: string[];
   };
   /** Every category's and tag's name by ID, as they will be: what the review shows. */
   termLabels: Record<TaxonomyId, Record<string, string>>;
@@ -1327,9 +1335,10 @@ export function planPostImport(
     customFields?: readonly string[];
     /**
      * The ticked custom fields whose field is changed to the kind the export says (#6144), by meta key, each with the
-     * kind it was chosen for: a field the export now says is yet another kind keeps its own.
+     * kind it was and the kind it was chosen to become: a field that is another kind now, or that the export now says
+     * is yet another, keeps its own.
      */
-    convertFields?: Readonly<Record<string, CustomFieldOffer['type']>>;
+    convertFields?: Readonly<Record<string, FieldKindChoice>>;
     settings?: readonly PostImportSettingKey[];
     /** The settings an export's are brought over without being asked (#5966): a new project's that are still its starter's. */
     starting?: readonly PostImportSettingKey[];
@@ -2049,7 +2058,8 @@ export function planPostImport(
   const fieldChanges: FieldChange[] = [];
   for (const o of chosenFields) {
     if (!o.conflict || !existing) continue;
-    const asked = !!opts.convertFields && Object.hasOwn(opts.convertFields, o.key) && opts.convertFields[o.key] === o.conflict.kind;
+    const c = opts.convertFields && Object.hasOwn(opts.convertFields, o.key) ? opts.convertFields[o.key] : undefined;
+    const asked = c?.own === o.conflict.own && c.kind === o.conflict.kind;
     const { conversion, change } = fieldConversion(state, existing, o, asked);
     o.conflict.conversion = conversion;
     if (!change) continue;
@@ -2057,6 +2067,9 @@ export function planPostImport(
     o.type = o.conflict.kind;
   }
   const changed = new Map(fieldChanges.map((c) => [c.name, c.schema]));
+  const unnoted = contentModeOn(state)
+    ? []
+    : chosenFields.filter((o) => o.existing && !changed.has(o.name) && !ownFields[o.name]?.description).map((o) => o.key);
   // Each value is checked as the field it goes in keeps it: the collection's own field, with its limits, or the new one.
   const fieldSchemas = new Map(
     chosenFields.map((o) => [
@@ -3210,7 +3223,8 @@ export function planPostImport(
           customFields: {
             offers: fieldOffers,
             existing: structuredClone(ownFields) as Record<string, unknown>,
-            ...(fieldChanges.length ? { changes: fieldChanges } : {})
+            ...(fieldChanges.length ? { changes: fieldChanges } : {}),
+            ...(unnoted.length ? { unnoted } : {})
           }
         }
       : {}),
@@ -5218,12 +5232,9 @@ export function planOperations(
   // A field the author made that the posts fill by its name, saying nothing of where it came from, takes the key's note
   // (#6144): a later import knows it by that, whatever kind it then says the key is.
   const existingFields = plan.customFields?.existing ?? {};
+  const unnoted = new Set(plan.customFields?.unnoted);
   const noted = (plan.customFields?.offers ?? []).filter(
-    (o) =>
-      o.chosen &&
-      o.existing &&
-      !(existingFields[o.name] as { description?: string } | undefined)?.description &&
-      plan.posts.some((p) => p.values && Object.hasOwn(p.values, o.name))
+    (o) => unnoted.has(o.key) && plan.posts.some((p) => p.values && Object.hasOwn(p.values, o.name))
   );
   const fields =
     added.length || changes.length || noted.length
