@@ -2491,6 +2491,7 @@ describe('another first-party theme’s sections in the heading outline (#6331)'
         itemPath: ['b']
       };
       const found = selectionPlace(s, { kind: 'page', id: pageId }, outlineRows, card);
+      expect(found?.where).toBe('inside');
       expect(outlineRows.find((r) => r.key === found?.key)?.heading.text).toBe('Square');
     });
   });
@@ -2528,6 +2529,44 @@ describe('another first-party theme’s sections in the heading outline (#6331)'
         [3, 'Square']
       ]);
     });
+  });
+
+  /** Broadsheet's Split hero with `add` appended to its outline's root, and a rich-text `note` field its code takes as `codeForm`. */
+  const extended = (add: Record<string, unknown>, codeForm?: 'blocks') =>
+    broadsheet('committed', (d) => {
+      const root = d.outline!.root as { children?: unknown[] };
+      return {
+        ...d,
+        properties: { ...d.properties, note: { type: 'richtext', label: 'Note', default: [], ...(codeForm ? { codeForm } : {}) } },
+        outline: { ...d.outline!, root: { ...root, children: [...(root.children ?? []), add] } }
+      } as ComponentDefinition;
+    });
+
+  it('says a level its release’s outline reads in a condition decides more than the level, where nothing shows it now', async () => {
+    const pack = extended({ kind: 'text', id: 'md-note', tag: 'p', text: 'Note', unless: { $prop: 'headingLevel' } });
+    await withPack(pack, () => {
+      const { s, pageId } = mixed(pack, { heading: 'Rooms', headingLevel: 'h1' });
+      const rooms = own(s, pageId).find((h) => h.text === 'Rooms')!;
+      expect(rooms).toMatchObject({ level: 1, levelSource: { kind: 'prop', prop: 'headingLevel' }, levelConditions: true });
+    });
+  });
+
+  it('reads a subheading in rich text only where the section’s code is given the text as blocks', async () => {
+    const note = [
+      { type: 'p', spans: [{ text: 'Open late.' }] },
+      { type: 'h3', spans: [{ text: 'Fridays' }] }
+    ];
+    const rich = { kind: 'rich', id: 'md-note', text: { $prop: 'note' } };
+    for (const [codeForm, expected] of [
+      [undefined, []],
+      ['blocks', [[3, 'Fridays']]]
+    ] as const) {
+      const pack = extended(rich, codeForm);
+      await withPack(pack, () => {
+        const { s, pageId } = mixed(pack, { heading: '', note });
+        expect(rows(s, pageId).slice(3), codeForm ?? 'paragraphs').toEqual(expected);
+      });
+    }
   });
 
   it('leaves unread a copy the project edited, and a release that is not first-party, without reporting a missing title', async () => {
