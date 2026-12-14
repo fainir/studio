@@ -11,7 +11,8 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { FontCoverage } from '@shared/font-scripts';
 import { fontUnicodeRange, isValidFontAsset } from '@shared/fonts';
-import { installedFonts, themeReleaseKey } from '@catalogue/fonts';
+import { installedFonts } from '@catalogue/fonts';
+import type { OnTheme } from '@catalogue/index';
 import type { AssetRecord } from '@shared/types';
 import { api, useStore } from '../store';
 import { familyKey, previewStack } from './preview-stack';
@@ -213,24 +214,10 @@ const subscribe = (l: () => void) => {
 const themeFaces = new Map<string, { alias: string; status: 'loading' | 'ready' | 'failed'; face?: FontFace }>();
 let themeAliases = 0;
 
-async function loadThemeFace(key: string, at: string, family: string, release: string) {
-  const ask = () => api.project.themeFontFace(family, at, release).catch(() => null);
-  let data = await ask();
+async function loadThemeFace(key: string, at: string, family: string, on: OnTheme) {
+  const data = await api.project.themeFontFace(family, at, on).catch(() => null);
   const e = themeFaces.get(key);
   if (!e || opening !== at) return;
-  // Main has the site on another theme or release than the one asked for. While the editor still shows this one it has
-  // only not heard yet, or the site is already back: ask again. Once it shows another, keep nothing, and the face is
-  // asked for anew when this one returns.
-  while (data === 'moved') {
-    const shown = useStore.getState().snapshot?.state;
-    if (!shown || themeReleaseKey(shown) !== release) {
-      themeFaces.delete(key);
-      return;
-    }
-    await new Promise((done) => setTimeout(done, 100));
-    if (themeFaces.get(key) !== e || opening !== at) return;
-    data = await ask();
-  }
   if (!data) {
     e.status = 'failed';
     return changed();
@@ -256,24 +243,33 @@ async function loadThemeFace(key: string, at: string, family: string, release: s
  * for once.
  */
 export function useThemeFontAliases(families: readonly string[]): (family: string) => string | null {
-  useSyncExternalStore(subscribe, () => version);
+  // A server snapshot too: a panel rendered to markup draws with these.
+  useSyncExternalStore(
+    subscribe,
+    () => version,
+    () => version
+  );
   const at = useStore((s) => s.snapshot?.workspaceKey ?? null);
   // The release too (#5351): a project that takes a newer release of its theme draws that release's faces.
-  const release = useStore((s) => (s.snapshot ? themeReleaseKey(s.snapshot.state) : null));
-  const keyOfFamily = (family: string) => `${at}\n${release}\n${familyKey(family)}`;
+  const themeId = useStore((s) => s.snapshot?.state.site.themeId ?? null);
+  const lock = useStore((s) => s.snapshot?.state.themeLock?.theme);
+  const release = lock?.digest ?? '';
+  const keyOfFamily = (family: string) => `${at}\n${themeId}\n${release}\n${familyKey(family)}`;
   const wanted = families.map(familyKey).sort().join('\n');
   useEffect(() => {
-    if (!at || !release || at !== opening || typeof document === 'undefined' || !document.fonts) return;
+    if (!at || !themeId || at !== opening || typeof document === 'undefined' || !document.fonts) return;
+    // Named in the request, so main reads this release's file whatever it has moved on to (#5906).
+    const on: OnTheme = { site: { themeId }, ...(lock ? { themeLock: { theme: lock } } : {}) };
     let added = false;
     for (const family of wanted ? wanted.split('\n') : []) {
-      const key = `${at}\n${release}\n${family}`;
+      const key = `${at}\n${themeId}\n${release}\n${family}`;
       if (themeFaces.has(key)) continue;
       themeFaces.set(key, { alias: `__so-theme-${++themeAliases}`, status: 'loading' });
       added = true;
-      void loadThemeFace(key, at, family, release);
+      void loadThemeFace(key, at, family, on);
     }
     if (added) changed();
-  }, [at, release, wanted]);
+  }, [at, themeId, release, wanted]);
   return (family: string) => {
     const e = themeFaces.get(keyOfFamily(family));
     return e?.status === 'ready' ? e.alias : null;

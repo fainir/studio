@@ -62,8 +62,9 @@ const { inlineMedia } = await import('./inline-media-worker');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createStarterState } = await import('@catalogue/starters');
-const { siteTheme } = await import('@catalogue/index');
-const { themeReleaseKey } = await import('@catalogue/fonts');
+const { listThemes, siteTheme } = await import('@catalogue/index');
+const { themeFontSampleFace } = await import('@catalogue/fonts');
+const { readPackFile } = await import('../../src/main/packs/files');
 const { fontFaceCss, fontLicenseNotice, FONT_LICENSES_FILE, unicodeRangeHas } = await import('@shared/fonts');
 const { generateProject } = await import('@generator/index');
 const { applyOperations } = await import('@pipeline/apply');
@@ -989,15 +990,17 @@ async function openProject() {
 }
 
 describe('a theme font’s face for the editor’s samples (#5906)', () => {
-  it('is read for the release the site is on, and refused as moved for any other', async () => {
+  it('is read from the theme the request names, whatever the project is on', async () => {
     const { c, key } = await openProject();
     const state = c.session!.state;
-    const family = siteTheme(state).fonts[0].family;
-    const face = await c.themeFontFace(family.toUpperCase(), key, themeReleaseKey(state));
-    expect(face).toMatchObject({ weight: expect.any(String) });
-    // The same theme on another release.
-    expect(await c.themeFontFace(family, key, `${state.site.themeId}\nanother`)).toBe('moved');
-    expect(await c.themeFontFace(family, 'closed', themeReleaseKey(state))).toBeNull();
+    const other = listThemes().find((t) => t.id !== state.site.themeId && t.fonts.length)!;
+    for (const theme of [siteTheme(state), other]) {
+      const font = theme.fonts[0];
+      const file = themeFontSampleFace(font)!.file;
+      const face = await c.themeFontFace(font.family.toUpperCase(), key, { site: { themeId: theme.id } });
+      expect(sha(Buffer.from(face!.bytes))).toBe(sha(await readPackFile(theme.id, file)));
+    }
+    expect(await c.themeFontFace(siteTheme(state).fonts[0].family, 'closed', state)).toBeNull();
   });
 });
 

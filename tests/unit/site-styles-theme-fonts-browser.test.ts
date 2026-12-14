@@ -12,7 +12,6 @@ import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { themeFontSampleFace } from '@catalogue/fonts';
 import { availablePairings } from '@shared/type-scale';
-import { themeReleaseKey } from '@catalogue/fonts';
 import { createStarterState } from '@catalogue/starters';
 import { PANEL_DEFAULTS } from '../../src/renderer/src/lib/layout';
 // The panel reaches the page through the bundle alone: imported here too, so a change to it runs this file.
@@ -47,11 +46,9 @@ const BRIDGE = `
       if (path === 'on' || path.endsWith('.on') || /\\.on[A-Z]/.test(path)) return () => {};
       if (path === 'app.info') return Promise.resolve({ dev: false });
       if (path === 'project.themeFontFace') {
-        window.__asked.push(args[0]);
+        window.__asked.push({ family: args[0], on: args[2] });
         const face = window.__faces[args[0]];
-        // Main may be on a release the editor has not been told of yet.
-        const reply = window.__mainRelease && args[2] !== window.__mainRelease ? 'moved'
-          : face ? { bytes: Uint8Array.from(atob(face.bytes), (c) => c.charCodeAt(0)), weight: face.weight } : null;
+        const reply = face ? { bytes: Uint8Array.from(atob(face.bytes), (c) => c.charCodeAt(0)), weight: face.weight } : null;
         return Promise.resolve(reply);
       }
       return Promise.resolve(undefined);
@@ -140,7 +137,7 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs}; window.__faces = ${JSON.stringify(faces)}; window.__asked = []; window.__mainRelease = '';</script><script src="/app.js"></script></body>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${packs}; window.__faces = ${JSON.stringify(faces)}; window.__asked = [];</script><script src="/app.js"></script></body>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -221,26 +218,20 @@ describe.skipIf(!browserInstalled)("Site styles draws its font samples in the th
     await expect.poll(themeFaceCount).toBe(theme.fonts.length);
   });
 
-  it('keeps nothing from a release main has moved to, and loads once main and the editor agree again', async () => {
+  it('names the release it shows in each request, and asks again for another', async () => {
     const on = (digest: string): ProjectState => {
       const s = paired(0);
-      s.themeLock = { ...s.themeLock, theme: { ...s.themeLock?.theme, id: s.site.themeId, digest } } as ProjectState['themeLock'];
+      s.themeLock = { ...s.themeLock, theme: { id: s.site.themeId, version: theme.version, digest } } as ProjectState['themeLock'];
       return s;
     };
-    const main = (digest: string) => page.evaluate(`window.__mainRelease = ${JSON.stringify(themeReleaseKey(on(digest)))}`);
-    const asked = () => page.evaluate<number>('window.__asked.length');
-    // Main is on release b before the editor hears of it.
-    await main('b');
+    const releases = () => page.evaluate<string[]>('window.__asked.map((a) => a.on.site.themeId + " " + a.on.themeLock.theme.digest)');
+    const all = (digest: string) => theme.fonts.map(() => `${theme.id} ${digest}`);
     await show(on('a'), 'w1');
     await page.evaluate('window.mount()');
-    await expect.poll(asked).toBeGreaterThanOrEqual(theme.fonts.length);
-    expect(await themeFaceCount()).toBe(0);
-    // Back on a before the editor ever showed b: the same requests are asked again, and answered.
-    await main('a');
+    await expect.poll(releases).toEqual(all('a'));
     await basics(0);
-    // The editor hears of a release main already has.
-    await main('b');
     await show(on('b'), 'w1');
+    await expect.poll(releases).toEqual([...all('a'), ...all('b')]);
     await basics(0);
   });
 });

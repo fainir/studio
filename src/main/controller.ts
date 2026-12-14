@@ -1,4 +1,5 @@
 import type { HostingDestinationsResult } from '@shared/hosting-destinations';
+import type { OnTheme } from '@catalogue/index';
 import type { ReleasePin } from './packs/kept-releases';
 import type { ThemeAdoption } from './packs/missing-theme';
 import { app, BrowserWindow, clipboard, dialog, nativeTheme, shell } from 'electron';
@@ -2068,8 +2069,8 @@ export class Controller {
     return this.assets.fontFile(assetId, opening);
   }
 
-  themeFontFace(family: string, opening: string, release: string): Promise<{ bytes: Uint8Array; weight: string } | 'moved' | null> {
-    return this.assets.themeFontFace(family, opening, release);
+  themeFontFace(family: string, opening: string, on: OnTheme): Promise<{ bytes: Uint8Array; weight: string } | null> {
+    return this.assets.themeFontFace(family, opening, on);
   }
 
   fontTypography(family: string, opening: string): Promise<FamilyTypography | null> {
