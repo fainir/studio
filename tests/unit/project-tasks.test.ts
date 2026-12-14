@@ -213,7 +213,10 @@ describe('the task operations', () => {
   });
 
   it('keep the note a task was made from for the task’s life, and make a note a task once (#4040)', () => {
-    const s = apply(fresh(), [add(A, 'Swap the hero photo', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' }), add(B, 'Fix the menu')]);
+    const s = apply(fresh(), [
+      add(A, 'Swap the hero photo', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' }),
+      add(B, 'Fix the menu')
+    ]);
     expect(s.tasks!.items[0]).toEqual({
       id: A,
       title: 'Swap the hero photo',
@@ -233,9 +236,16 @@ describe('the task operations', () => {
     expect(edited.tasks!.items[1]).toMatchObject({ id: A, done: true, sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' });
     // A second task from the same note is refused, its task done or not; removing it frees the note.
     for (const at of [s, edited])
-      expect(() => apply(at, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' })])).toThrow(/already a task/);
+      expect(() => apply(at, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' })])).toThrow(
+        /already a task/
+      );
     const freed = apply(edited, [{ type: 'task.remove', taskId: A }]);
-    expect(taskFromNote(apply(freed, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' })]), 'n-photo001')?.id).toBe(C);
+    expect(
+      taskFromNote(
+        apply(freed, [add(C, 'Swap it again', { sourceNoteId: 'n-photo001', sourceNoteText: 'Swap the hero photo' })]),
+        'n-photo001'
+      )?.id
+    ).toBe(C);
     // Only a note's ID is one, and only a note's words are what it said; the two go together (#5749).
     expect(validateOperation(add(C, 'Bad', { sourceNoteId: 'not a note id', sourceNoteText: 'Swap it' })).ok).toBe(false);
     expect(validateOperation(add(C, 'Bad', { sourceNoteId: 'n-photo002', sourceNoteText: '  Swap it ' })).ok).toBe(false);
@@ -324,7 +334,10 @@ describe('the to-do list on disk', () => {
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, done: 'yes' }] }, /items\.0\.done/],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, target: { kind: 'page' } }] }, /items\.0\.target/],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, colour: 'red' }] }, /is not a project to-do list/],
-      [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'no such id', sourceNoteText: 'Fix it' }] }, /items\.0\.sourceNoteId/],
+      [
+        { schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'no such id', sourceNoteText: 'Fix it' }] },
+        /items\.0\.sourceNoteId/
+      ],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'n-photo001' }] }, /without the note’s ID and its words both/],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteText: 'Fix it' }] }, /without the note’s ID and its words both/],
       [{ schemaVersion: SCHEMA_VERSION, items: [{ ...item, sourceNoteId: 'n-photo001', sourceNoteText: '' }] }, /items\.0\.sourceNoteText/],

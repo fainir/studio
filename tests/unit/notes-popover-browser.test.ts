@@ -668,7 +668,12 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
         .poll(() => page.evaluate('window.__store.getState().snapshot.state.tasks?.items.length ?? 0'), { message: action })
         .toBe(1);
       const [task] = await page.evaluate<Array<Record<string, unknown>>>('window.__store.getState().snapshot.state.tasks.items');
-      expect(task, action).toMatchObject({ title: 'Swap this hero photo', done: false, sourceNoteId: 'n1', sourceNoteText: 'Swap this hero photo' });
+      expect(task, action).toMatchObject({
+        title: 'Swap this hero photo',
+        done: false,
+        sourceNoteId: 'n1',
+        sourceNoteText: 'Swap this hero photo'
+      });
       expect(task.queued, action).toBe(queued ? true : undefined);
       // The note stays open, so no guest is told it was dealt with yet; nothing resolved it.
       expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Swap this hero photo")').count(), action).toBe(
@@ -745,7 +750,9 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     // The done task still says its note asks for something else.
     expect(await row.locator('.task-source-changed').count()).toBe(1);
     await page.getByRole('tab', { name: /^Notes/ }).click();
-    expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Remove the hero photo entirely")').count()).toBe(1);
+    expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-row:has-text("Remove the hero photo entirely")').count()).toBe(
+      1
+    );
     expect(errors).toEqual([]);
   });
 

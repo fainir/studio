@@ -235,7 +235,8 @@ export function applyNoteChanges(
         next = next.filter((n) => n.id !== c.note.id);
     } else {
       const from = direction === 'forward' ? !c.resolved : c.resolved;
-      if (next.some((n) => n.id === c.id && n.resolved === from && (c.text === undefined || n.text === c.text))) next = next.map((n) => (n.id === c.id ? { ...n, resolved: !from } : n));
+      if (next.some((n) => n.id === c.id && n.resolved === from && (c.text === undefined || n.text === c.text)))
+        next = next.map((n) => (n.id === c.id ? { ...n, resolved: !from } : n));
     }
   }
   return next;
