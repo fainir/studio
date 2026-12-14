@@ -381,7 +381,7 @@ export async function saveConflicts(session: ConflictsHost) {
 
 /** Why opening stops at a list of conflicts, or a version it holds, that is there but cannot be read just now. */
 const HOLD_UNREAD = (what: string) =>
-  `${what} could not be read, so the project was not opened: settling another file would forget the choice still to be made. Check that you can read the files in its ${LOCAL_DIR} folder, then open it again.`;
+  `${what} could not be read, so the project was not opened, to keep the choice between the versions still to be made. Check that you can read the files in its ${LOCAL_DIR} folder, then open it again.`;
 
 export async function loadConflicts(session: ConflictsHost, read?: string | null, strict = false) {
   // One that is there but cannot be read is never taken for none, at an opening either (#6430): the next hold settled
