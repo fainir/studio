@@ -180,7 +180,7 @@ assert.equal(
 // the earlier export's note still says the form can't send, and still leads to it.
 const ruled = await apply([{ type: 'health.setRule', code: 'FORM_UNCONNECTED', level: 'off' }], 'Turn off a check');
 assert.ok(ruled.ok, JSON.stringify(ruled));
-await eventually(async () => assert.equal(await modal.getByTestId('export-form-note').count(), 0, 'a check turned off is not reviewed'));
+await eventually(async () => assert.equal(await modal.getByTestId('export-form-group').count(), 0, 'a check turned off is not reviewed'));
 assert.doesNotMatch(await reopened.innerText(), /Connected since this export/);
 assert.equal(
   await reopened.locator('.export-note-line', { hasText: 'contact form' }).getByRole('button', { name: 'Go to form' }).count(),
@@ -188,7 +188,7 @@ assert.equal(
 );
 const unruled = await apply([{ type: 'health.setRule', code: 'FORM_UNCONNECTED', level: null }], 'Turn on a check');
 assert.ok(unruled.ok, JSON.stringify(unruled));
-await eventually(async () => assert.ok((await modal.getByTestId('export-form-note').count()) > 0, 'turned on, it is reviewed again'));
+await eventually(async () => assert.ok((await modal.getByTestId('export-form-group').count()) > 0, 'turned on, it is reviewed again'));
 const connected = await apply(
   [
     {
@@ -206,7 +206,7 @@ await eventually(async () =>
   assert.match(await reopened.innerText(), /Connected since this export\. Export again so visitors can send it\./)
 );
 await eventually(async () =>
-  assert.equal(await modal.getByTestId('export-form-note').count(), 0, 'nothing left to review before the next export')
+  assert.equal(await modal.getByTestId('export-form-group').count(), 0, 'nothing left to review before the next export')
 );
 await modal.screenshot({ path: join(SHOTS, 'export-readiness-since.png') });
 await closeDialog();

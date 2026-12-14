@@ -279,7 +279,7 @@ describe('the one note before a publish and after an export (#5881)', () => {
         other: 0,
         samples: 0
       }).lead
-    ).toBe('2 forms visitors can’t send yet and the shop has no store connected.');
+    ).toBe('Visitors can’t send 2 forms. The shop has no store connected.');
   });
 
   it('is not counted again with Project health’s warnings, which still count a draft’s', () => {

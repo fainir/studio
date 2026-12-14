@@ -521,7 +521,13 @@ function VisitorReview({
   // else the way to review the kept details again.
   const keepAt = (i: number) => {
     const keeps = usable('.export-samples-list > li .export-review-keep');
-    return keeps[i] ?? keeps[i - 1] ?? usable('.export-samples-kept button')[0];
+    const next = keeps[i] ?? keeps[i - 1];
+    if (next) return next;
+    // The last one kept, the list is gone and the body is left scrolled past where it was: the way back is shown at
+    // the foot of the view, so what is above it, the exports included, comes back into reach (#1288).
+    const back = usable('.export-samples-kept button')[0];
+    back?.scrollIntoView({ block: 'end' });
+    return back;
   };
   const keptLine = kept.length > 0 && (
     <p className="export-samples-kept" data-testid="export-samples-kept">

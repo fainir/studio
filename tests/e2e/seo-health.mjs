@@ -390,10 +390,20 @@ step('the export dialog counts what to fix before the website goes out, without 
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
 await openPublishChecks(modal);
-const preflight = modal.getByTestId('export-health-summary');
-// The project's own warnings lead, as warnings (#4050), before the search and sharing findings.
-await eventually(async () =>
-  assert.match(await preflight.innerText(), /^\d+ warnings?(, | and )6 search and sharing suggestions( and \d+ more notes?)?\./)
+const due = modal.getByTestId('export-health-due');
+const optional = modal.getByTestId('publish-checks-optional-list');
+const preflight = optional.getByTestId('export-health-summary');
+// The project's own warnings lead, as warnings (#4050), on a line of their own beside what visitors would meet; the
+// search and sharing findings are counted after them, apart, under Optional (#5946).
+await eventually(async () => {
+  assert.match(await due.innerText(), /^\d+ warnings? in Project health\.\s*Review warnings$/);
+  assert.match(await preflight.innerText(), /^6 search and sharing suggestions( and \d+ more notes?)?\./);
+});
+assert.equal(await optional.getByTestId('export-health-due').count(), 0, 'the warnings are not counted as optional');
+assert.equal(
+  await due.evaluate((el) => !!(el.compareDocumentPosition(document.querySelector('[data-testid="publish-checks-optional-list"]')) & 4)),
+  true,
+  'the warnings come before what is optional'
 );
 assert.doesNotMatch(await modal.innerText(), /won’t stop the export/);
 // The findings themselves, and their ways to the fix, are in Project health.
@@ -403,7 +413,7 @@ assert.equal(await modal.getByRole('button', { name: 'Go to Public URL' }).count
 const siteCard = modal.getByRole('button', { name: /Website files, ready to upload/ });
 assert.equal(await siteCard.getAttribute('aria-disabled'), null, 'the website export is still available');
 await modal.screenshot({ path: join(SHOTS, 'seo-preflight.png') });
-await preflight.getByRole('button', { name: 'Review in Project health' }).click();
+await due.getByRole('button', { name: 'Review warnings' }).click();
 health = win.getByRole('dialog', { name: 'Project health' });
 await health.waitFor();
 await eventually(async () =>
@@ -445,9 +455,10 @@ await eventually(async () => assert.equal((await snapshot()).state.site.baseUrl,
 await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.getByRole('tab', { name: 'Export files' }).click();
 await openPublishChecks(modal);
-await eventually(async () =>
-  assert.match(await preflight.innerText(), /^\d+ warnings?(, | and )5 search and sharing suggestions( and \d+ more notes?)?\./)
-);
+await eventually(async () => {
+  assert.match(await due.innerText(), /^\d+ warnings? in Project health\.\s*Review warnings$/);
+  assert.match(await preflight.innerText(), /^5 search and sharing suggestions( and \d+ more notes?)?\./);
+});
 await closeDialog();
 
 assert.deepEqual(errors, [], `no page errors: ${errors.join('\n')}`);

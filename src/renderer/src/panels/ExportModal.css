@@ -45,6 +45,19 @@
     .export-intro {
       display: none;
     }
+    /* What follows the exports sits closer, so Before you publish's summary, a line for what visitors would meet and
+       one for what is optional (#5946), still leaves both cards in reach once the body scrolls to its end (#2194).
+       Scoped to the dialog so they outrank the rules below. */
+    .export-dialog .export-files-panel {
+      gap: 10px;
+    }
+    .export-dialog .export-files-after .publish-checks-toggle {
+      padding-block: 8px;
+    }
+    .export-dialog .client-review {
+      margin-top: 0;
+      padding-top: 10px;
+    }
   }
   @media (max-height: 720px) and (min-width: 880px) {
     .modal:has(> .modal-body > .export-dialog) {
@@ -482,6 +495,9 @@
   .export-samples-kept .link-btn {
     min-height: 24px;
     color: var(--text-2);
+    /* Brought into view at the foot of the body once the last detail is kept (#1288): its focus ring (2px, 2px out)
+       too. */
+    scroll-margin-block-end: 6px;
   }
   .export-samples-kept .link-btn:hover {
     color: var(--text);
