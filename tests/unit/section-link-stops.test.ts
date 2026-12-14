@@ -19,7 +19,7 @@ let readiness: {
   websiteReadiness: (state: ProjectState, today: string) => Readiness;
   contentFacts: (r: unknown, kept: string[]) => Record<string, unknown>;
   publishStops: (facts: Record<string, unknown>) => Stop[];
-  firstBlocker: (stops: Stop[]) => Stop | undefined;
+  firstBlocker: (stops: Stop[], inDialog?: boolean) => Stop | undefined;
   withoutSectionLinkStops: (diagnostics: Diagnostic[], stops: Diagnostic[]) => Diagnostic[];
 };
 beforeAll(async () => {
@@ -55,6 +55,8 @@ describe('links to missing sections before the website goes out', () => {
     expect(r.sectionLinkStops[0].message).toMatch(/goes to #booking/);
     expect(facts(r)).toContainEqual({ at: 'section-links', kind: 'blocker' });
     expect(readiness.firstBlocker(facts(r))?.at).toBe('section-links');
+    // Asked from the dialog, which says them above its tabs, they hold nothing back: the author goes ahead from there.
+    expect(readiness.firstBlocker(facts(r), true)).toBeUndefined();
     // Its element, which the dialog's row opens, as Project health's does.
     expect(r.sectionLinkStops[0]).toMatchObject({ owner: { kind: 'page', id: s.site.homePageId } });
     expect(r.sectionLinkStops[0].nodeId).toBe(placed(s, s.site.homePageId, 'hero.split').id);

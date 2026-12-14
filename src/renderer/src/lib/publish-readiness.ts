@@ -293,8 +293,12 @@ export function publishStops(f: ReadinessFacts): PublishStop[] {
   return stops;
 }
 
-/** The first thing that stops a publish, leaving what is only worth checking (#2898). */
-export const firstBlocker = (stops: readonly PublishStop[]): PublishStop | undefined => stops.find((s) => s.kind === 'blocker');
+/**
+ * The first thing that stops a publish, leaving what is only worth checking (#2898). `inDialog`: asked from the Publish
+ * dialog, which already says links to missing sections above its tabs and lets the author go ahead (#6260).
+ */
+export const firstBlocker = (stops: readonly PublishStop[], inDialog = false): PublishStop | undefined =>
+  stops.find((s) => s.kind === 'blocker' && !(inDialog && s.at === 'section-links'));
 
 /** What is worth checking, one per kind (forms, search, the shop, local addresses, sample details, notices, a failed source sync), in the dialog's order. */
 export const worthChecking = (stops: readonly PublishStop[]): PublishStop[] => stops.filter((s) => s.kind === 'review');

@@ -139,6 +139,7 @@ import { BuildDetails } from './BuildDetails';
 import {
   contentFacts,
   failedSourceSyncs,
+  firstBlocker,
   protectedNotes,
   publishStops,
   websiteReadiness,
@@ -2326,13 +2327,16 @@ export function ExportModal() {
   // Whatever stops the website stops it here as it stops Publish changes (lib/publish-readiness.ts): the same blockers,
   // but links to missing sections, which Publish changes opens the dialog at and the dialog says above the tabs (#6260).
   const websiteUnavailable =
-    publishStops({
-      readOnly,
-      aiBusy,
-      heldBack,
-      toolsSettingUp,
-      ...contentFacts(readiness ? { ...readiness, protectedNotes: protectedPageNotes, sourceSyncs } : EMPTY_READINESS, keptValues)
-    }).some((stop) => stop.kind === 'blocker' && stop.at !== 'section-links') || modeSaving;
+    !!firstBlocker(
+      publishStops({
+        readOnly,
+        aiBusy,
+        heldBack,
+        toolsSettingUp,
+        ...contentFacts(readiness ? { ...readiness, protectedNotes: protectedPageNotes, sourceSyncs } : EMPTY_READINESS, keptValues)
+      }),
+      true
+    ) || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
