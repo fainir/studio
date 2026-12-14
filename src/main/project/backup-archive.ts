@@ -620,7 +620,9 @@ export class BackupStore {
         const records: Record<string, BackupRecord> = {};
         const others: Record<string, unknown> = {};
         for (const [k, r] of Object.entries(projects)) {
-          if (validRecord(r)) records[k] = r;
+          // A number kept that JSON can't write back (`1e400` read as Infinity, written as null) is kept as one that
+          // can't be kept, removing nothing (pruneBackups), so the record outlives the next write (#6459).
+          if (validRecord(r)) records[k] = Number.isFinite(r.keep) ? r : { ...r, keep: 0 };
           else others[k] = r;
         }
         return { records, others };

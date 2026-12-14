@@ -825,6 +825,12 @@ describe('keeping the number of backups set', () => {
     expect(await broken.get(key)).toEqual(record);
     await expect(broken.update(key, () => null, { asked: true })).rejects.toThrow();
     expect(await broken.get(key)).toEqual(record);
+    // A number kept too large for a number read (#6459) is one that can't be kept, and stays a record once written.
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"keep": 7', '"keep": 1e400'));
+    const overflowed = new BackupStore(() => file);
+    expect(await overflowed.get(key)).toEqual({ ...record, keep: 0 });
+    await overflowed.update(key, (r) => r && { ...r, pending: false });
+    expect(await new BackupStore(() => file).get(key)).toEqual({ ...record, keep: 0, pending: false });
     await store.update(key, () => null);
     expect(await new BackupStore(() => file).get(key)).toBeNull();
     // A record that can't be used is left out, not read: each field checked.
