@@ -161,6 +161,7 @@ import {
   publicationPlan,
   shownArchiveLayouts,
   unfilledImages,
+  type UnfilledImage,
   unlinkedButtons,
   unlinkedMenuLinks,
   unlinkedSocialLinks,
@@ -2228,7 +2229,7 @@ function unfilledImageDiagnostics(state: ProjectState, keep: Keeper): Diagnostic
         return {
           severity: 'warning',
           code: 'IMAGE_UNFILLED',
-          message: `${t.label}: ${what} with no picture chosen, so visitors see an empty placeholder box. Choose a picture for it, or remove it.`,
+          message: `${t.label}: ${what} with no picture chosen, so visitors see an empty placeholder box. ${unfilledImageRemedy(live, node, img)}`,
           owner: t.owner,
           nodeId: img.nodeId,
           site: img.site,
@@ -2237,6 +2238,22 @@ function unfilledImageDiagnostics(state: ProjectState, keep: Keeper): Diagnostic
       })
     )
   );
+}
+
+/**
+ * What can be done about an empty image: one placed on its own can be removed; one a component shows for an item of its
+ * list can go with that item, while the list may hold fewer; any other is the component's design, which keeps its place.
+ */
+function unfilledImageRemedy(state: ProjectState, node: GraphNode | undefined, img: UnfilledImage): string {
+  if (node?.kind !== 'instance') return 'Choose a picture for it, or remove it.';
+  const { prop, itemId } = img.field ?? {};
+  const schema = prop !== undefined && itemId !== undefined ? state.components[node.definitionId]?.properties[prop] : undefined;
+  if (schema?.type === 'list') {
+    const items = Object.hasOwn(node.props, prop!) ? node.props[prop!] : schema.default;
+    if (Array.isArray(items) && items.length > Math.max(schema.min ?? 0, schema.required ? 1 : 0))
+      return `Choose a picture for it, or remove that ${schema.itemLabel.toLowerCase()} from the list.`;
+  }
+  return 'Choose a picture for it. It is part of the component’s design, so it can’t be removed on its own.';
 }
 
 /** Published pages with nothing on them (see blankPages). */

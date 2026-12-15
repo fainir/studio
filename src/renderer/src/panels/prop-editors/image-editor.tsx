@@ -1,14 +1,16 @@
-import { type ReactNode, useContext, useId, useRef, useState, useEffect } from 'react';
+import { type ReactNode, useContext, useId, useMemo, useRef, useState, useEffect } from 'react';
 import { ImageOff, Image as ImageIcon, TriangleAlert, ImagePlus, Upload } from 'lucide-react';
 import type { ProjectState, ImageValue } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { libraryAlt } from '@shared/asset-alt';
 import { useStore, api, markCarriedAlt, type PendingEdit } from '../../store';
 import { isCarried } from '../../lib/carried-alts';
+import { contentMode } from '../../lib/content-mode';
 import { Tooltip } from '../../components/Tooltip';
 import { useLockedFields, useFieldHome, InfoTip, Field, DraftInput, SwitchRow } from '../../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { announcementText } from '../../lib/announce';
+import { EMPTY_FRAME_NOTE, LEAVES_FRAME, leavesEmptyFrame, placedImageField } from '../../lib/empty-frame';
 import { importAndPlace, showAsset } from '../../lib/place';
 import { AssetImage } from '../../components/AssetImage';
 import { fitFor } from '../../components/AssetPicture';
@@ -324,6 +326,16 @@ export function ImageEditor({
   // one whose description says nothing here, or a field that can't be changed (locked, a live session's copy editor).
   const place = useContext(ImagePlaceContext);
   const item = useContext(ImagePlaceItem);
+  // Whether the section's design keeps this picture's place without one, so Remove leaves an empty frame on the page.
+  const placedOn = place?.at?.owner;
+  const placedNode = place?.at?.nodeId;
+  const frame = useMemo(() => {
+    const at = !plain && !picture && placedOn && placedNode ? placedImageField(field, placedOn, placedNode) : null;
+    return !!at && leavesEmptyFrame(state, placedOn!, placedNode!, at);
+  }, [state, field, plain, picture, placedOn, placedNode]);
+  const frameNote = frame && !v.assetId;
+  // Said before Remove only where it goes through: a required picture stays, and so does one shown in Content mode.
+  const leavesFrame = frame && !mark && !contentMode(snapshot);
   const altAi = useAltWriter({
     now: () => {
       const cur = latest.current;
@@ -459,7 +471,7 @@ export function ImageEditor({
                   ref={chooseBtn}
                   type="button"
                   className="btn btn-sm"
-                  aria-describedby={`${titleId}-now${status ? ` ${titleId}-state` : ''}${why ? ` ${titleId}-why` : ''}`}
+                  aria-describedby={`${titleId}-now${status ? ` ${titleId}-state` : ''}${why ? ` ${titleId}-why` : ''}${frameNote ? ` ${titleId}-frame` : ''}`}
                   aria-haspopup="dialog"
                   aria-expanded={browsing}
                   aria-controls={browsing ? browseId : undefined}
@@ -471,7 +483,7 @@ export function ImageEditor({
                 </button>
               )}
               {(asset || gone) && !copyOnly && (
-                <Tooltip state={picture || gone ? undefined : 'It stays in Assets'} silent={!!picture || gone}>
+                <Tooltip state={picture || gone ? undefined : leavesFrame ? LEAVES_FRAME : 'It stays in Assets'} silent={!!picture || gone}>
                   <button
                     type="button"
                     className={`btn btn-sm${picture?.inherited ? '' : ' btn-ghost insp-image-remove'}`}
@@ -522,6 +534,11 @@ export function ImageEditor({
             }}
             onClose={closeBrowser}
           />
+        )}
+        {frameNote && (
+          <div className="field-hint" id={`${titleId}-frame`}>
+            {EMPTY_FRAME_NOTE}
+          </div>
         )}
         {why && (
           <div className="field-hint" id={`${titleId}-why`}>

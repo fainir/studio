@@ -101,6 +101,21 @@ const dragTo = async (tile, locator, fx = 0.5, fy = 0.5, dy = 0) => {
 };
 
 step('the Split hero’s image is emptied: it shows the neutral placeholder');
+const heroPicture = frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${hero}"] .hero__media`).first();
+await heroPicture.click();
+await win.locator('#dock-panel-inspect .insp-image').first().waitFor();
+const heroCard = win.locator('#dock-panel-inspect .insp-image').first();
+const remove = heroCard.getByRole('button', { name: /^Remove/ });
+await remove.hover();
+await win.locator('.tip', { hasText: 'Leaves an empty frame on the page' }).first().waitFor();
+await win.screenshot({ path: join(SHOTS, 'hero-image-remove-tooltip.png') });
+await remove.click();
+// The card says what is left on the page, since the hero keeps the frame and its image can't be deleted (#6359).
+await heroCard.getByText('Visitors see an empty frame here until you choose a picture.').waitFor();
+assert.equal((await heroImage()).assetId, null, 'the hero has no picture');
+await frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${hero}"] .hero__media.so-img--placeholder`).waitFor();
+await win.screenshot({ path: join(SHOTS, 'hero-image-removed.png') });
+// Remove keeps the description for the next picture; the drops below start with none.
 await apply([{ type: 'instance.setProp', owner, nodeId: hero, prop: 'image', value: { assetId: null, alt: '' } }], 'Empty the hero image');
 const heroOnPage = frame.locator(`[data-so-ctx="page:${home}"][data-so-node="${hero}"]`);
 const placeholder = heroOnPage.locator('.hero__media');
