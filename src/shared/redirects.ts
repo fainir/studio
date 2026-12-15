@@ -309,6 +309,18 @@ export function redirectSourceProblem(from: string): string | null {
 }
 
 /**
+ * The folder an old site served a grouping's archives from, as its author writes it (#6198): a path from the old site's own
+ * address (`neighbourhood`, `/blog/area/`), its slashes at either end let go of and a browser's escapes read. Whether it
+ * can be one is archiveFolderProblem's to say.
+ */
+export const oldArchiveFolder = (written: string): string =>
+  normalizeOldAddress(`/${written.trim().replace(/^\/+|\/+$/g, '')}/`).slice(1, -1);
+
+/** Why `folder` (oldArchiveFolder) can't be one of an old site's, wherever that was installed, or null. The planner checks its whole address. */
+export const archiveFolderProblem = (folder: string): string | null =>
+  folder ? redirectSourceProblem(`/x-${folder}/x/`) : 'Write the folder alone, such as topics.';
+
+/**
  * The library file the website serves at `address` (a picture's smaller copies included), compared as case-insensitive
  * file systems do. An old address there would take the file's place, so none is kept at one.
  */

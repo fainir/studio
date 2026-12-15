@@ -71,8 +71,11 @@ export interface MenuLinks {
   pages: RichPages;
   /** The entry an earlier import of the site made of its post `postId`, if the project has it. */
   earlierEntry(postId: string): string | undefined;
-  /** The link to an author's archive here that an address of the old site's author's archive becomes (#4339), if it is one. */
-  authorLink?(url: string): LinkValue | null;
+  /**
+   * The link to an archive here that an address of the old site's becomes, if it is one: an author's (#4339), or a term's
+   * in the folder the author of the site confirmed (#6198).
+   */
+  archiveLink?(url: string): LinkValue | null;
   /** What the import's page `key` was of the old site's WooCommerce shop (#6177), if it was one, and its address there. */
   store?(key: string): SourcePage['store'] | undefined;
 }
@@ -172,9 +175,9 @@ function menuLink(
     case 'none':
       return { link: { type: 'none', target: '' } };
     case 'url': {
-      // An author's old archive goes to their archive here (#4339).
-      const author = at.authorLink?.(target.url);
-      if (author) return { link: { ...author, ...tab } };
+      // An author's old archive goes to their archive here (#4339), and a term's to its own (#6198).
+      const archive = at.archiveLink?.(target.url);
+      if (archive) return { link: { ...archive, ...tab } };
       const link = linkFromTarget(target.url, at.pages, newTab);
       return link ? { link } : { why: `its address (${target.url.slice(0, 80)}) is not one a link can keep` };
     }

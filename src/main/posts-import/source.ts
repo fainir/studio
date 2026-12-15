@@ -101,7 +101,10 @@ export interface SourceTaxonomy {
   folder?: string;
   /** Its archives' addresses named the term's parents before it (`suburb/cape-town/kalk-bay/`). */
   hierarchical?: true;
-  /** Each term under another, by its slug as an address spells it: its parents' slugs first (`cape-town/kalk-bay`). */
+  /**
+   * Each term under another, by its slug as an address spells it: its parents' slugs first (`cape-town/kalk-bay`). Kept
+   * where `folder` isn't known too, as the archives' addresses may have named them once the author says where they were (#6198).
+   */
   paths?: Record<string, string>;
   /** Why `folder` isn't known, in the review's words, when it isn't (`the export doesn’t say where the site served them`). */
   unknown?: string;

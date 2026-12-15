@@ -20,6 +20,7 @@ import type {
   PostReadProgressEvent
 } from '@shared/api';
 import { oldTypeBase } from '@shared/api';
+import { archiveFolderProblem, oldArchiveFolder } from '@shared/redirects';
 import { formatCalendarDate } from '@shared/dates';
 import { RSS_HREF } from '@shared/rss-files';
 import { indexMenuLabel, indexMenuOffer, indexMenuSaid } from '../lib/page-navigation';
@@ -96,6 +97,22 @@ const sentBases = (p: PostImportPreview, bases: TypeBaseChoices, types: string[]
 /** The bases confirmed in `bases`, by type, as Update review sends them. */
 const confirmedBases = (bases: TypeBaseChoices) =>
   Object.fromEntries(Object.entries(bases).flatMap(([type, b]) => (b.on && oldTypeBase(b.value) ? [[type, oldTypeBase(b.value)!]] : [])));
+/**
+ * The folders offered for the groupings whose archives' place on the old site its source doesn't say (#6198), by the
+ * taxonomy's key: as the review has each, given (`on`) or not, one it refused too.
+ */
+type ArchiveFolderChoices = Record<string, { on: boolean; value: string }>;
+const archiveFoldersOf = (p: PostImportPreview): ArchiveFolderChoices =>
+  Object.fromEntries((p.archiveFolders ?? []).map((f) => [f.taxonomy, { on: f.confirmed || !!f.problem, value: f.folder }]));
+/** Whether `folders` ask for other than review `p` has: a folder given or not, or another one given. */
+const archiveFoldersChanged = (p: PostImportPreview, folders: ArchiveFolderChoices) =>
+  Object.entries(archiveFoldersOf(p)).some(([key, was]) => {
+    const now = folders[key];
+    return !!now && (now.on !== was.on || (now.on && oldArchiveFolder(now.value) !== was.value));
+  });
+/** The folders given in `folders`, by the taxonomy's key, as Update review sends them. */
+const givenFolders = (folders: ArchiveFolderChoices) =>
+  Object.fromEntries(Object.entries(folders).flatMap(([key, f]) => (f.on ? [[key, oldArchiveFolder(f.value)]] : [])));
 /** `keys` in the order the review lists its custom fields. */
 const orderedFields = (p: PostImportPreview, keys: string[]) => (p.customFields ?? []).map((f) => f.key).filter((k) => keys.includes(k));
 /** What a value of each kind of custom field is, as the review says a field is one (#6144). */
@@ -894,6 +911,8 @@ export function PostImportReviewModal({
   const [fields, setFields] = useState(() => chosenFields(first));
   // The bases ticked for the custom post types a dump gave none for (#6154), which the review keeps once read again with them.
   const [bases, setBases] = useState(() => typeBasesOf(first));
+  // And the folders ticked for the site's own taxonomies' archives (#6198), the same way.
+  const [archiveFolders, setArchiveFolders] = useState(() => archiveFoldersOf(first));
   // Into a collection of records, the fields the import adds that its pages show (#6142), by meta key: none until ticked,
   // as importing a field is no consent to publish it. Sent when importing; a field the review doesn't add is left out.
   // Kept for the collection, and the custom type, they were ticked for alone: another's field of the same key starts unticked.
@@ -933,8 +952,14 @@ export function PostImportReviewModal({
   const basesChanged = typeBasesChanged(preview, sending);
   // A base ticked that is no path from the old site's address can't be confirmed.
   const basesInvalid = Object.values(sending).some((b) => b.on && !oldTypeBase(b.value));
+  const foldersChanged = archiveFoldersChanged(preview, archiveFolders);
+  // A folder ticked that no old address could be in can't be sent.
+  const foldersInvalid = (preview.archiveFolders ?? []).some(({ taxonomy }) => {
+    const f = archiveFolders[taxonomy];
+    return !!f?.on && !!archiveFolderProblem(oldArchiveFolder(f.value));
+  });
   // Any waits for Update review.
-  const choiceChanged = typesChanged || fieldsChanged || basesChanged;
+  const choiceChanged = typesChanged || fieldsChanged || basesChanged || foldersChanged;
   // The latest review this dialog holds, for a read that comes back after it closed.
   const shown = useRef(preview.id);
   shown.current = preview.id;
@@ -976,6 +1001,9 @@ export function PostImportReviewModal({
   const typesApplyRef = useRef<HTMLButtonElement>(null);
   // Update review was for the custom fields alone: focus goes back to them, not the post types.
   const fieldsApplied = useRef(false);
+  // Or for the folders of the old site's archives alone (#6198).
+  const archiveFoldersRef = useRef<HTMLSpanElement>(null);
+  const foldersApplied = useRef(false);
   // Where each page of its own came in, by its old address: kept when a choice puts it at that address instead, so
   // the way back still says what it costs.
   const landed = useRef(new Map<string, string>());
@@ -1024,7 +1052,7 @@ export function PostImportReviewModal({
       at !== document.body &&
       !(at as HTMLInputElement).disabled &&
       !own?.contains(at) &&
-      !(was === 'types' && fieldsRef.current?.contains(at)) &&
+      !(was === 'types' && (fieldsRef.current?.contains(at) || archiveFoldersRef.current?.contains(at))) &&
       at !== typesApplyRef.current
     )
       return;
@@ -1065,12 +1093,16 @@ export function PostImportReviewModal({
       // Its choice gone from the new review, focus goes to the first choice that is left.
       return (group ?? startersRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
     }
-    const boxes = (fieldsApplied.current ? fieldsRef.current : typesRef.current) ?? fieldsRef.current ?? typesRef.current;
+    const boxes =
+      (foldersApplied.current ? archiveFoldersRef.current : fieldsApplied.current ? fieldsRef.current : typesRef.current) ??
+      fieldsRef.current ??
+      typesRef.current ??
+      archiveFoldersRef.current;
     (
       boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ??
       boxes?.querySelector<HTMLInputElement>('input:enabled') ??
       // The fields shown hide every box (#6151): to the field search, which shows them again.
-      (boxes === fieldsRef.current ? document.getElementById(`${preview.id}-fields-find`) : null)
+      (boxes && boxes === fieldsRef.current ? document.getElementById(`${preview.id}-fields-find`) : null)
     )?.focus();
   }, [preview.id, reading]);
   const [done, setDone] = useState<PostImportResult | null>(null);
@@ -1579,7 +1611,11 @@ export function PostImportReviewModal({
     // So do the bases confirmed for custom post types (#6154).
     const sendBases = !download && from === 'types' && basesChanged;
     const pendingBases = !download && from !== 'types' && basesChanged ? sending : null;
+    // And the folders of the old site's archives (#6198).
+    const sendFolders = !download && from === 'types' && foldersChanged;
+    const pendingFolders = !download && from !== 'types' && foldersChanged ? archiveFolders : null;
     fieldsApplied.current = sendFields && !typesChanged;
+    foldersApplied.current = sendFolders && !typesChanged && !sendFields && !sendBases;
     let r: PostImportReviewResult;
     try {
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
@@ -1592,6 +1628,7 @@ export function PostImportReviewModal({
         convertFields ||
         linkFields ||
         sendBases ||
+        sendFolders ||
         translations !== undefined ||
         editions !== undefined ||
         into !== undefined
@@ -1609,6 +1646,7 @@ export function PostImportReviewModal({
                 ...(convertFields ? { convertFields } : {}),
                 ...(linkFields ? { linkFields } : {}),
                 ...(sendBases ? { typeBases: confirmedBases(sending) } : {}),
+                ...(sendFolders ? { archiveFolders: givenFolders(archiveFolders) } : {}),
                 ...(translations !== undefined ? { translations } : {}),
                 ...(editions !== undefined ? { editions } : {}),
                 ...(into !== undefined ? { into } : {})
@@ -1673,6 +1711,14 @@ export function PostImportReviewModal({
           const waiting = pendingBases?.[type];
           const written = was[type];
           return [type, waiting ?? (!now.on && written && !written.on ? { ...now, value: written.value } : now)];
+        })
+      )
+    );
+    setArchiveFolders((was) =>
+      Object.fromEntries(
+        Object.entries(archiveFoldersOf(r.preview)).map(([key, now]) => {
+          const written = was[key];
+          return [key, pendingFolders?.[key] ?? (!now.on && written && !written.on ? { ...now, value: written.value } : now)];
         })
       )
     );
@@ -2413,6 +2459,8 @@ export function PostImportReviewModal({
   // The custom types that can go into a collection of records of their own (#6142), and where the review was opened for.
   const intoOffers = offersTypes ? preview.postTypes!.filter((t) => t.type !== 'post' && t.count > 0) : [];
   const forType = preview.collection.forType;
+  // The groupings whose archives' folder on the old site the author may say (#6198).
+  const offeredFolders = preview.archiveFolders ?? [];
   const home = forType?.from ?? preview.collection.name;
   /**
    * Bring the posts of custom type `type` into a new collection of records made for it, or with null, the ticked types
@@ -3118,6 +3166,71 @@ export function PostImportReviewModal({
             ? `The ${typeLabel(forType.type)} posts come in alone, as records of ${preview.collection.name}, at the addresses they had and with fields of their own. The site’s pages, menus and settings, and the other types, come with an import into ${home}: import the export again for them.`
             : 'A custom type can go into a collection of records of its own instead, with fields of its own and at the addresses its posts had.'}
         </p>
+      </div>
+    ),
+    offeredFolders.length > 0 && (
+      // The site's own taxonomies whose archives' place on the old site its source doesn't say (#6198): their terms' old
+      // addresses wait for the author to say the folder they were in.
+      <div key="archive-folders" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`post-import-archive-folders-title-${preview.id}`}>
+          Old archive folders
+        </h4>
+        <span
+          className="post-import-type-bases"
+          role="group"
+          aria-labelledby={`post-import-archive-folders-title-${preview.id}`}
+          data-testid="post-import-archive-folders"
+          ref={archiveFoldersRef}
+        >
+          {offeredFolders.map((f) => {
+            const { on, value } = archiveFolders[f.taxonomy] ?? { on: false, value: f.folder };
+            const set = (now: Partial<ArchiveFolderChoices[string]>) =>
+              setArchiveFolders({ ...archiveFolders, [f.taxonomy]: { on, value, ...now } });
+            // What the review refused of the folder it was given, until another is written.
+            const written = oldArchiveFolder(value);
+            const problem = on ? (archiveFolderProblem(written) ?? (written === f.folder ? f.problem : undefined)) : undefined;
+            const box = `post-import-archive-folder-${preview.id}-${f.taxonomy}`;
+            return (
+              <span key={f.taxonomy} className="post-import-type-base" data-taxonomy={f.taxonomy}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    disabled={busy || reading}
+                    onChange={(e) => set({ on: e.target.checked })}
+                    onKeyDown={(e) => enterToggles(e, () => set({ on: !on }))}
+                  />{' '}
+                  {`${f.label} were at`}
+                </label>
+                <span className="post-import-type-base-path">
+                  <span className="muted">{f.root}</span>
+                  <input
+                    id={box}
+                    className="input sm mono"
+                    value={value}
+                    spellCheck={false}
+                    disabled={busy || reading}
+                    aria-label={`Folder ${f.label} were in on the old site`}
+                    aria-invalid={!!problem || undefined}
+                    aria-describedby={problem ? `${box}-error` : undefined}
+                    onChange={(e) => set({ value: e.target.value })}
+                  />
+                  <span className="muted">/…</span>
+                </span>
+                {problem && (
+                  <span className="field-error" id={`${box}-error`}>
+                    {problem}
+                  </span>
+                )}
+              </span>
+            );
+          })}
+          <span className="post-import-types-where">
+            {offeredFolders.some((f) => !f.confirmed)
+              ? 'Open one of their terms on the old site, then tick the folder its address was in: their old addresses then keep working, and links to them go to the terms here.'
+              : 'Their terms’ old addresses use the folders ticked.'}
+          </span>
+        </span>
       </div>
     ),
     !!preview.customFields?.length && (
@@ -4025,7 +4138,7 @@ export function PostImportReviewModal({
                   ref={typesApplyRef}
                   data-testid="post-import-types-apply"
                   onClick={() => void reread()}
-                  disabled={busy || reading || !choiceChanged || basesInvalid}
+                  disabled={busy || reading || !choiceChanged || basesInvalid || foldersInvalid}
                 >
                   {readingTypes ? 'Updating…' : 'Update review'}
                 </button>
@@ -4048,7 +4161,7 @@ export function PostImportReviewModal({
                   ref={typesApplyRef}
                   data-testid="post-import-types-apply"
                   onClick={() => void reread()}
-                  disabled={busy || reading || !choiceChanged || basesInvalid}
+                  disabled={busy || reading || !choiceChanged || basesInvalid || foldersInvalid}
                 >
                   {readingTypes ? 'Updating…' : 'Update review'}
                 </button>
@@ -4301,8 +4414,19 @@ export function PostImportReviewModal({
                   <ul className="import-summary-list" data-testid="post-import-archives-unknown">
                     {archivesUnknown.map(({ label, terms: n, reason }, i) => (
                       <li key={`${i}:${label}`}>
-                        The old addresses of {plural(n, 'term', 'terms')} in {label} can’t keep working: {reason}. Add a redirect in Site
-                        settings, under Redirects, for each one you know.
+                        The old addresses of {plural(n, 'term', 'terms')} in {label} can’t keep working: {reason}.{' '}
+                        {offeredFolders.some((f) => f.label === label) ? (
+                          <>
+                            {jump(
+                              `post-import-archive-folders-title-${preview.id}`,
+                              'Say which folder they were in',
+                              'go to the old archive folders'
+                            )}
+                            , or add a redirect in Site settings, under Redirects, for each one you know.
+                          </>
+                        ) : (
+                          'Add a redirect in Site settings, under Redirects, for each one you know.'
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -4376,6 +4500,10 @@ export function PostImportReviewModal({
           <span className="import-summary-stale">Write each base ticked as a path alone, such as event.</span>
         ) : basesChanged && !readingTypes ? (
           <span className="import-summary-stale">Update the review to keep the old addresses at the bases ticked.</span>
+        ) : foldersInvalid && !readingTypes ? (
+          <span className="import-summary-stale">Correct each folder ticked for the old archives, or untick it.</span>
+        ) : foldersChanged && !readingTypes ? (
+          <span className="import-summary-stale">Update the review to use the archive folders as ticked.</span>
         ) : choosing ? (
           'Tick the post types to bring in as posts, then update the review.'
         ) : blocked ? (

@@ -2143,6 +2143,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     convertFields,
     linkFields,
     typeBases,
+    archiveFolders,
     removeStarterContent,
     into,
     shownFields
@@ -2159,6 +2160,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     convertFields?: unknown;
     linkFields?: unknown;
     typeBases?: unknown;
+    archiveFolders?: unknown;
     removeStarterContent?: unknown;
     into?: unknown;
     shownFields?: unknown;
@@ -2178,6 +2180,15 @@ function postImportChoices(v: unknown): PostImportChoices {
       : [];
   const kept = read.flatMap(([type, base]) => (base ? [[type, base] as const] : []));
   const bases = written && kept.length === written.length ? Object.fromEntries(kept) : undefined;
+  // The folders the site's own taxonomies served their archives from (#6198), each by a taxonomy's key as written, so the
+  // review can say why one can't be it: all of them, or none taken. One too long to be a folder is kept as far as it can
+  // be refused. The controller takes those the review offered.
+  const said =
+    archiveFolders && typeof archiveFolders === 'object' && !Array.isArray(archiveFolders) ? Object.entries(archiveFolders) : null;
+  const folders =
+    said && said.length <= 1000 && said.every(([key, folder]) => /^[a-z0-9_-]{1,32}$/.test(key) && typeof folder === 'string')
+      ? Object.fromEntries(said.map(([key, folder]) => [key, (folder as string).slice(0, 1000)]))
+      : undefined;
   // The menus whose links to the old site's shop are kept going there (#6177): only those chosen for a part, each once.
   /** Custom fields by meta key, each once: the controller takes those the review offered. */
   const metaKeys = (keys: unknown[]) =>
@@ -2195,6 +2206,7 @@ function postImportChoices(v: unknown): PostImportChoices {
     // One too long to be an ID is kept as far as it can be refused, never left out (which keeps the one named before).
     ...(postsPage === null ? { postsPage } : typeof postsPage === 'string' ? { postsPage: postsPage.slice(0, 40) } : {}),
     ...(bases ? { typeBases: bases } : {}),
+    ...(folders ? { archiveFolders: folders } : {}),
     ...(m
       ? {
           menus: {

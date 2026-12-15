@@ -3952,6 +3952,11 @@ export interface PostImportPreview {
   redirectsLost?: number;
   /** Posts whose old address is unverified (#6154): their type's base is not confirmed (`postTypes[].address`), so none is kept. */
   redirectsUnverified?: number;
+  /**
+   * The groupings of a WordPress site's own taxonomies whose archives' folder the author may say (#6198), as nothing the
+   * import reads does: however the posts already here are imported. Absent for none.
+   */
+  archiveFolders?: PostImportArchiveFolder[];
   /** New posts that bring search settings of their own from the site's SEO plugin (a search title, description, canonical address or noindex). */
   searchSettings: number;
   /** New pages that bring search settings of their own from the site's SEO plugin, the same way (#2775). */
@@ -4152,6 +4157,21 @@ export interface PostImportArchiveRedirects {
 }
 
 /**
+ * A grouping of one of a WordPress site's own taxonomies whose archives' place on the old site its source doesn't say
+ * (#6198), by the taxonomy's key, and the folder under the old site's address (`root`, `/` or `/news/`) they were in: one
+ * suggested until the author `confirmed` it, or another, with PostImportChoices.archiveFolders. `problem`: the one they
+ * gave can't be it, and why, so nothing uses it.
+ */
+export interface PostImportArchiveFolder {
+  taxonomy: string;
+  label: string;
+  root: string;
+  folder: string;
+  confirmed: boolean;
+  problem?: string;
+}
+
+/**
  * The terms an import adds, by name: categories, tags, and those of the groupings a WordPress site's own taxonomies
  * fill (#6153), each under its grouping's name, only those it adds terms to.
  */
@@ -4222,6 +4242,12 @@ export interface PostImportChoices {
    * review offers. Left out, those the review confirmed stay so.
    */
   typeBases?: Record<string, string>;
+  /**
+   * The folder each of the WordPress site's own taxonomies served its terms' archives from, as the author confirms it
+   * (#6198): a path from the site's own address (`neighbourhood`, `blog/area`), by the taxonomy's key, for those the review
+   * offers (PostImportPreview.archiveFolders), {} for none. Left out, those given before stay so.
+   */
+  archiveFolders?: Record<string, string>;
   /** Whether the starter's sample content the review names (PostImportPreview.starterContent) goes with the import (#6130). */
   removeStarterContent?: boolean;
   /**
