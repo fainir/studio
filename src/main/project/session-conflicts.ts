@@ -315,15 +315,27 @@ export async function getBlob(session: ConflictsHost, h: string): Promise<string
   return content;
 }
 
-/** The authored source a stored component definition names, if any. */
-export async function sourcePathOf(session: ConflictsHost, blob: string | null | undefined): Promise<string | null> {
-  if (!blob) return null;
+/** The authored source a component definition's text names, if any. */
+function sourcePathIn(text: string | null | undefined): string | null {
+  if (!text) return null;
   try {
-    const def = JSON.parse(await session.getBlob(blob)) as { sourcePath?: unknown };
+    const def = JSON.parse(text) as { sourcePath?: unknown };
     return typeof def.sourcePath === 'string' && CUSTOM_SOURCE_RE.test(def.sourcePath) ? def.sourcePath : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The authored source a stored component definition names, if any. One missing or damaged for good names none; one
+ * that cannot be read just now is an error, never taken for one that names none (#6409).
+ */
+export async function sourcePathOf(session: ConflictsHost, blob: string | null | undefined): Promise<string | null> {
+  if (!blob) return null;
+  const text = await session
+    .getBlob(blob)
+    .catch((e: NodeJS.ErrnoException) => (typeof e?.code === 'string' && !isMissing(e) && e.code !== 'EISDIR' ? Promise.reject(e) : null));
+  return sourcePathIn(text);
 }
 
 export async function diskContent(session: ConflictsHost, path: string): Promise<string | null> {
@@ -1331,6 +1343,20 @@ export async function recoverJournal(
   // it always has; opening, which must not be locked out for good, takes neither a missing path nor a folder in its place.
   const passing = (e: NodeJS.ErrnoException) =>
     typeof e?.code === 'string' && e.code !== 'ENOENT' && (strict || (!isMissing(e) && e.code !== 'EISDIR'));
+  // A project file as this save finds it, or null when it is not there. One that cannot be read just now is never taken
+  // for none (#6409): a creation's replay would write over whatever another computer put there, so opening stops with the
+  // save kept, to be finished, or held against that file, once it can be read.
+  const unread = (path: string, e: NodeJS.ErrnoException) =>
+    Promise.reject(
+      strict
+        ? e
+        : new Error(
+            `This project has an interrupted save that could not be finished, because ${path} could not be read just now. Check that you can read it, then open the project again.`,
+            { cause: e }
+          )
+    );
+  const onDisk = (path: string) =>
+    session.diskPresent(path).catch((e: NodeJS.ErrnoException) => (typeof e?.code === 'string' && !passing(e) ? null : unread(path, e)));
   const j = await readIfExists(session.local('journal.json'));
   // One that is there but cannot be read is never taken for none: the next save would replace the only copy of what
   // it was saving (#1435). Nor, in a Retry, one that cannot even be looked at.
@@ -1521,9 +1547,7 @@ export async function recoverJournal(
       conflicts++;
       continue;
     }
-    // In a Retry, a file that cannot be read just now is never taken for none, which a new document's replay would
-    // write over.
-    const disk = strict ? await session.diskPresent(w.path) : await session.diskContent(w.path);
+    const disk = await onDisk(w.path);
     const h = disk === null ? null : sha(disk);
     if (h === w.blob) {
       // Already applied: noted all the same, as the save that stopped never told the preview of it (replayed).
@@ -1540,8 +1564,25 @@ export async function recoverJournal(
       continue;
     }
     // One it may not replace as it is now (read-only, say) stops the opening with that refusal, the journal kept, so
-    // reopening once it can be replaced finishes the save (and an AI run's rollback after it) as it was.
-    await atomicWrite(safeJoin(session.dir, w.path), contents.get(w.path)!, { within: session.dir });
+    // reopening once it can be replaced finishes the save (and an AI run's rollback after it) as it was. Written only
+    // over the file just looked at: one that changed meanwhile (synced from another computer, say) is held as above.
+    const still = async () => {
+      const now = await onDisk(w.path);
+      return (now === null ? null : sha(now)) === h;
+    };
+    const written = await atomicWrite(safeJoin(session.dir, w.path), contents.get(w.path)!, {
+      within: session.dir,
+      beforeReplace: still,
+      retryCheck: still
+    }).catch((e: unknown) => {
+      if (e instanceof RenameConflict) return false;
+      throw e;
+    });
+    if (!written) {
+      conflicts++;
+      session.holdConflict(w.path, contents.get(w.path)!, 'Changed outside SiteOrigin Studio while a save was interrupted.');
+      continue;
+    }
     replayed?.add(w.path);
   }
   // Sources are deleted before the definitions that name them, so a definition already gone while its source is
@@ -1549,11 +1590,14 @@ export async function recoverJournal(
   // of the AI run it belongs to (if any), durably: rolling the run back then reports the deletion rather than
   // bringing the definition back, however many times recovery is interrupted.
   const deletedOutside: string[] = [];
-  const present = (path: string) => (strict ? session.diskPresent(path) : session.diskContent(path));
+  // Only a save that deletes a code file too has anything to record, so only then is a definition's version read.
+  const deletesSource = journal.deletes.some((x) => CUSTOM_SOURCE_RE.test(x.path));
   for (const d of journal.deletes) {
-    if (!COMPONENT_DOC_RE.test(d.path) || (await present(d.path)) !== null) continue;
-    const source = await session.sourcePathOf(d.before);
-    if (source && journal.deletes.some((x) => x.path === source) && (await present(source)) !== null) deletedOutside.push(d.path);
+    if (!deletesSource || !COMPONENT_DOC_RE.test(d.path) || (await onDisk(d.path)) !== null) continue;
+    const source = await session
+      .sourcePathOf(d.before)
+      .catch((e: unknown) => Promise.reject(strict ? e : new Error(SAVE_UNREAD, { cause: e })));
+    if (source && journal.deletes.some((x) => x.path === source) && (await onDisk(source)) !== null) deletedOutside.push(d.path);
   }
   if (deletedOutside.length && markerText !== null) {
     let run: { deletedOutside?: unknown } | null = null;
@@ -1573,7 +1617,7 @@ export async function recoverJournal(
       conflicts++;
       continue;
     }
-    const disk = strict ? await session.diskPresent(d.path) : await session.diskContent(d.path);
+    const disk = await onDisk(d.path);
     if (disk === null) {
       // Removed before the interruption: the folders that leaves empty go too, as they do after a whole delete.
       await removeEmptyDirs(dirname(safeJoin(session.dir, d.path)), join(session.dir, d.path.startsWith('src/') ? 'src' : 'siteorigin'));
@@ -1589,10 +1633,20 @@ export async function recoverJournal(
     // held above): an entry is never left without its collection, which would stop the project opening.
     const settingsOf = collectionPathOf(d.path);
     if (settingsOf && settingsOf.entryId === undefined) {
+      // Entries that cannot be listed just now are never taken for none (#6409).
+      const entries = `${DOC_DIR}/collections/${settingsOf.collectionId}/entries`;
       const left = await fs
-        .readdir(join(session.dir, DOC_DIR, 'collections', settingsOf.collectionId, 'entries'))
-        .catch(() => [] as string[]);
+        .readdir(join(session.dir, entries))
+        .catch((e: NodeJS.ErrnoException) => (isMissing(e) ? ([] as string[]) : unread(entries, e)));
       if (left.some((f) => isCanonicalPath(`${DOC_DIR}/collections/${settingsOf.collectionId}/entries/${f}`))) continue;
+    }
+    // Removed only while it is the file just looked at, checked again last thing: one synced in meanwhile is held, and
+    // one gone meanwhile is removed already.
+    const now = await onDisk(d.path);
+    if (now !== null && now !== disk) {
+      conflicts++;
+      session.holdConflict(d.path, null, 'Changed outside SiteOrigin Studio while a save was interrupted.');
+      continue;
     }
     await session.removeCanonical(d.path);
     replayed?.add(d.path);
@@ -1922,10 +1976,17 @@ export async function recoverInterruptedRun(
     // first), so a definition missing beside its source was deleted outside the app. A source recovery is itself
     // holding for the user is not evidence of that: the save that held it may have removed the definition.
     // An interrupted save of the run that went on to delete the source records what it found in the marker.
-    const source = h === null && COMPONENT_DOC_RE.test(path) ? await session.sourcePathOf(d.before) : null;
+    // Named by the version from before the run, already read: a source that is there but cannot be read just now is
+    // there all the same, so the definition is never brought back beside it (#6409). A Retry stops for it instead.
+    const source = h === null && COMPONENT_DOC_RE.test(path) ? sourcePathIn(before) : null;
+    const there = (p: string) =>
+      session.diskPresent(p).then(
+        (t) => t !== null,
+        (e: NodeJS.ErrnoException) => (isMissing(e) || e?.code === 'EISDIR' ? false : strict ? Promise.reject(e) : true)
+      );
     const deletedOutside =
       (Array.isArray(run.deletedOutside) && run.deletedOutside.includes(path)) ||
-      (!!source && !session.pending.has(source) && (await session.diskContent(source)) !== null);
+      (!!source && !session.pending.has(source) && (await there(source)));
     // Any version the run itself wrote (an earlier batch, if it stopped between batches) is the run's to undo.
     // A hold saved by an earlier session is the user's pending choice: never decided for them here.
     const runWrote =
