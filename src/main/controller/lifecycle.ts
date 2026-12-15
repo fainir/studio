@@ -889,13 +889,30 @@ function folderStamp(dir: string): { id: string; ctime: bigint; mtime: bigint } 
 }
 
 /**
- * Whether the folder at `dir` is no longer the one stamped `was`: another in its place, or this one moved, away and back
- * again included, which changes its status time alone. A file added or removed in it (the preview's output folder, the
- * website tools' link) changes both times at once, and is not a move.
+ * The project folder at `dir` and every folder above it, stamped (folderStamp): a folder above moved aside, with
+ * another project put where this one was, and back again, leaves this one's own stamp as it was. Null when one isn't
+ * a folder.
  */
-function folderMoved(dir: string, was: NonNullable<ReturnType<typeof folderStamp>>): boolean {
-  const now = folderStamp(dir);
-  return !now || now.id !== was.id || (now.ctime !== was.ctime && now.ctime !== now.mtime);
+function folderStamps(dir: string): Array<{ dir: string; stamp: NonNullable<ReturnType<typeof folderStamp>> }> | null {
+  const stamps = [];
+  for (let at = dir; ; at = dirname(at)) {
+    const stamp = folderStamp(at);
+    if (!stamp) return null;
+    stamps.push({ dir: at, stamp });
+    if (dirname(at) === at) return stamps;
+  }
+}
+
+/**
+ * Whether any folder stamped in `was` is no longer the one it was: another in its place, or that one moved, away and
+ * back again included, which changes its status time alone. A file or folder added or removed in it (the preview's
+ * output folder, the website tools' link, a copy made beside the project) changes both times at once, and is not a move.
+ */
+function foldersMoved(was: NonNullable<ReturnType<typeof folderStamps>>): boolean {
+  return was.some(({ dir, stamp }) => {
+    const now = folderStamp(dir);
+    return !now || now.id !== stamp.id || (now.ctime !== stamp.ctime && now.ctime !== now.mtime);
+  });
 }
 
 /** Whether the manifest in `dir` names the project `projectId`: a copy that can't be read as this project's isn't one. */
@@ -6793,7 +6810,7 @@ export class ProjectLifecycle {
         const sources = await this.peers.sources.sourcesCopyProblem(s);
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
         // Before the manifest says whose it is: a folder put in its place from here on is told once the files are copied.
-        const folder = folderStamp(s.dir);
+        const folder = folderStamps(s.dir);
         // Never another project put in its folder (#6368), which a project open read-only here can't tell from its own.
         const id = s.state.manifest.projectId;
         const own = projectDisplayName(s.state);
@@ -6809,7 +6826,7 @@ export class ProjectLifecycle {
           const put = await otherProjectIn(dir, id);
           if (put) throw Object.assign(new Error(replacedDuplicateMessage(put.name, own)), { code: 'REPLACED' });
         }
-        if (!folder || folderMoved(s.dir, folder) || !(await namesProject(tmp, id)))
+        if (!folder || foldersMoved(folder) || !(await namesProject(tmp, id)))
           throw Object.assign(new Error(DUPLICATE_FOLDER_REPLACED), { code: 'REPLACED' });
         copiedPin = lockPins(s.state);
         await writeExportedSources(tmp, s.state, { keep: true });

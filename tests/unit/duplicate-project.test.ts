@@ -654,4 +654,49 @@ describe('a duplicated project (#176)', () => {
     expect(await c.duplicate(opts)).toEqual({ ok: true, dir: join(sites, 'coast-archive-716'), name: 'Coast archive 716' });
     expect(read(join(sites, 'coast-archive-716'), 'siteorigin.project.json').workingCopyName).toBe('Coast archive 716');
   });
+
+  it.each(['copy', 'fresh'] as const)(
+    'in %s mode, copies nothing of another project while the folder above this one was swapped for another (#6454)',
+    async (mode) => {
+      const root = temp('root');
+      const sites = join(root, 'sites');
+      mkdirSync(sites);
+      const original = await makeProject(sites, 'storefront', 'Storefront');
+      const c = controller();
+      expect((await c.trustAndOpen(original)).ok).toBe(true);
+      const opening = c.openingKey!;
+      expect(
+        (await c.apply({ operations: [{ type: 'brief.update', description: 'The shop', notes: 'Approved by A 287' }] }, { opening })).ok
+      ).toBe(true);
+      expect(await c.flush()).toBe(true);
+      // Another client's work under this project's manifest and lock, in a folder of the same name: what a copy of the
+      // folder above, restored or synced, puts in its place. Only the folder above can tell it.
+      const otherSites = join(root, 'other-sites');
+      cpSync(sites, otherSites, { recursive: true });
+      const otherProject = join(otherSites, 'storefront');
+      writeFileSync(
+        join(otherProject, 'siteorigin/brief.json'),
+        JSON.stringify({ ...read(otherProject, 'siteorigin/brief.json'), notes: 'Private supper Client B 903' }, null, 2)
+      );
+      // The folder above the project moved aside and the other's put in its place while the files are read, then
+      // moved back before the copy is looked at: this project's own folder never moved, nor did its manifest change.
+      env.beforeCopy = () => {
+        renameSync(sites, join(root, 'sites-moved'));
+        renameSync(otherSites, sites);
+      };
+      env.duringCopy = () => {
+        renameSync(sites, otherSites);
+        renameSync(join(root, 'sites-moved'), sites);
+      };
+      const elsewhere = temp('copies');
+      expect(await c.duplicate({ mode, name: 'Coast archive 716', parentDir: elsewhere, opening })).toEqual({
+        ok: false,
+        field: 'form',
+        message: expect.stringMatching(/^This project’s folder was moved or replaced while it was copied/)
+      });
+      expect(readdirSync(elsewhere)).toEqual([]);
+      expect(read(original, 'siteorigin/brief.json').notes).toBe('Approved by A 287');
+      expect(read(otherProject, 'siteorigin/brief.json').notes).toBe('Private supper Client B 903');
+    }
+  );
 });
