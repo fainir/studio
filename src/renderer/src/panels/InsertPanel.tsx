@@ -1084,13 +1084,12 @@ function LineText({ line, row }: { line: Line; row?: boolean }) {
           <b>{line.name}</b>
         </span>
         <Placement verb={line.verb} target={line.target} />
-        {line.why && <span className="why">No place for it inside</span>}
+        {line.why && <span className="why">No place for more inside</span>}
       </>
     );
   return (
     <>
       {line.verb} {line.target && <b>{line.target}</b>}
-      {line.why && <span className="why">No place for them inside</span>}
     </>
   );
 }
@@ -2702,6 +2701,7 @@ export function InsertPanel() {
   // The next one of what was just added goes where that item now goes, from the new selection.
   const addedItem = added ? byKey.get(added.key) : undefined;
   const nextTo = next ? (aimItem ? whereOf(aimItem) : addedItem ? whereOf(addedItem) : where[added.kind]) : null;
+  const nextWhy = next ? (aimItem ? whyOf(aimItem) : addedItem ? whyOf(addedItem) : why[added.kind]) : null;
   const aimTo = aimItem ? whereOf(aimItem) : null;
   // The strip names the highlighted result while searching, and a click on it adds it there: not one that can't go there,
   // nor under a confirmation, where the strip names only the next place.
@@ -2721,8 +2721,9 @@ export function InsertPanel() {
               : next && nextTo
                 ? {
                     verb: `Next: ${nextTo.lead.replace(/^in a new section /, 'new section ')}`,
-                    target: placeText(nextTo),
-                    full: `The next one goes ${nextTo.lead} ${placeText(nextTo)}`
+                    target: `${placeText(nextTo)}${nextWhy ? ' (no place inside)' : ''}`,
+                    full: `The next one goes ${nextTo.lead} ${placeText(nextTo)}`,
+                    why: nextWhy
                   }
                 : aimItem && aimTo
                   ? {
@@ -2741,8 +2742,12 @@ export function InsertPanel() {
                         : { verb: SLOT_NO_PLACE }
                       : where[fallback]
                         ? {
-                            verb: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead}`,
+                            // With a reason to say too, a group's line takes an item's rows.
+                            ...(why[fallback]
+                              ? { name: KIND_SUBJECT[fallback].replace(/ go$/, ''), verb: placeLead(where[fallback]!.lead) }
+                              : { verb: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead}` }),
                             target: placeText(where[fallback]!),
+                            full: `${KIND_SUBJECT[fallback]} ${where[fallback]!.lead} ${placeText(where[fallback]!)}`,
                             why: why[fallback]
                           }
                         : (fallback === 'component' && mine.length > 0) || (fallback === 'saved' && savedItems.length > 0)
@@ -3308,7 +3313,7 @@ export function InsertPanel() {
         >
           {line.verb === REFUSED_LINE ? <Ban aria-hidden="true" /> : (line.verb || line.name) && <CornerDownRight aria-hidden="true" />}
           <Tooltip side="right" label={lineText(line) || undefined} clipped>
-            <span className={`txt${next || line.name ? ' split' : ''}${line.why && !next ? ' reasoned' : ''}`}>
+            <span className={`txt${next || line.name ? ' split' : ''}`}>
               <LineText line={line} row={next} />
             </span>
           </Tooltip>

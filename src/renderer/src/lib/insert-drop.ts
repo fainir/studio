@@ -499,9 +499,9 @@ export function insertDestination(
   // Near a section's top or bottom edge the drop is aimed between sections, as it lands; and where two sections overlap,
   // or one shows more than once, the pointer is not plainly on either.
   const closedAt = (top: DropList, x: number, y: number, edge: number): Closed | null => {
-    const under = top.children.flatMap((c, i) => (c && c.width > 0 && c.height > 0 && within(c, x, y, edge) ? [i] : []));
+    const under = top.children.flatMap((c, i) => (c && c.width > 0 && c.height > 0 && within(c, x, y, 0) ? [i] : []));
     const box = under.length === 1 ? top.children[under[0]]! : null;
-    const why = box && !box.many ? closedSection(state, owner, top.childIds[under[0]]) : null;
+    const why = box && !box.many && within(box, x, y, edge) ? closedSection(state, owner, top.childIds[under[0]]) : null;
     return why === null ? null : { box: { x: box!.x, y: box!.y, width: box!.width, height: box!.height }, why };
   };
   const aim = (lists: DropList[], x: number, y: number, scale: number): InsertAim | null => {

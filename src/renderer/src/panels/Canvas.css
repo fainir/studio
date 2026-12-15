@@ -2608,8 +2608,16 @@
     outline: 1px dashed var(--drop-idle);
     outline-offset: -2px;
   }
+  /* Its tag stands clear of the drop line's end marker, which can sit on the same edge. */
   .ov-drop-reason.closed {
+    margin-top: 4px;
     background: var(--drop-idle);
+  }
+  .ov-drop-reason.closed.above {
+    margin-top: -4px;
+  }
+  .ov-drop-reason.closed.inside {
+    margin-top: 16px;
   }
   /* Refused, the strip and the ghost turn the refusal's red, and their glyph becomes the refusal's mark. */
   .ov-moving.refused,

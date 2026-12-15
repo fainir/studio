@@ -251,9 +251,6 @@
     white-space: nowrap;
   }
   /* Why it goes beside the selected section rather than inside it: a third row, which the strip's height has room for. */
-  .insert-where .txt.reasoned {
-    -webkit-line-clamp: 3;
-  }
   .insert-where .why {
     display: block;
     min-width: 0;

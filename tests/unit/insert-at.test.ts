@@ -481,6 +481,10 @@ describe('a part or repeated item inside a placed section inserts beside that se
           besideClosed(p.state, insertAt(p.state, p.owner, role, from), role, from);
         expect(why(inBand(p))).toBe('Closing band has no place for extra content');
         expect(why(ref(p.owner, p.band))).toBe('Closing band has no place for extra content');
+        // A slot its component declares but its design leaves out shows nothing put in it: no place either.
+        const declared = structuredClone(p.state);
+        declared.components[p.bandDef].slots = { content: { label: 'Content' } };
+        expect(closedSection(declared, p.owner, p.band)).toBe('Closing band has no place for extra content');
         // A section goes between sections whatever they hold, and a Section takes the element in its Content.
         expect(why(inBand(p), 'section')).toBeNull();
         expect(why(container(p, p.intro))).toBeNull();

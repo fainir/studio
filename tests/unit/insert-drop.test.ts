@@ -1289,8 +1289,8 @@ describe('an element aimed inside a section that takes nothing new (#6365)', () 
     const role = insertRole(out.state, spec);
     const dest = insertDestination(out.state, p.owner, role, incomingOrder(out.state, spec), (at) => insertOps(at, spec, role));
     const measured = new Map(p.measured).set(band, box(0, 400, 1000, 300)).set(last, box(0, 700, 1000, 200));
-    const aim = (y: number, over: Array<[string, Measured | null]> = []) =>
-      dest.aim(measuredLists(dest.specs, new Map([...measured, ...over])), 500, y, 1)!;
+    const aim = (y: number, over: Array<[string, Measured | null]> = [], scale = 1) =>
+      dest.aim(measuredLists(dest.specs, new Map([...measured, ...over])), 500, y, scale)!;
     return { ...p, band, last, aim };
   }
   const closed = { box: rect(0, 400, 1000, 300), why: 'Closing band has no place for extra content' };
@@ -1307,6 +1307,7 @@ describe('an element aimed inside a section that takes nothing new (#6365)', () 
     // Its top half lands before it: the place names the section above, the reason still the one pointed at.
     expect(p.aim(450)).toMatchObject({ at: { parentId: null, index: 1 }, where: { lead: 'in a new section after' }, closed });
     expect(p.aim(450).where!.target).not.toBe('Closing band');
+    expect(p.aim(450).line).toMatchObject({ y: 399 });
   });
 
   it('says nothing where the element goes in, between sections, or for a whole section', () => {
@@ -1319,6 +1320,9 @@ describe('an element aimed inside a section that takes nothing new (#6365)', () 
       expect(p.aim(y).at).toMatchObject({ parentId: null });
       expect(p.aim(y).closed).toBeUndefined();
     }
+    // The edge is the same on screen however small the page is drawn: 15 of its pixels are 7.5 at half size.
+    expect(p.aim(685).closed).toBeDefined();
+    expect(p.aim(685, [], 0.5).closed).toBeUndefined();
     const section = withBand({ componentId: 'layout.section' }).aim(650);
     expect(section).toMatchObject({ at: { parentId: null, index: 2 }, where: { lead: 'after' } });
     expect(section.closed).toBeUndefined();
@@ -1330,5 +1334,9 @@ describe('an element aimed inside a section that takes nothing new (#6365)', () 
     expect(p.aim(650, [[p.band, null]]).closed).toBeUndefined();
     const under = p.aim(690, [[p.last, box(0, 600, 1000, 300)]]);
     expect(under.closed).toBeUndefined();
+    // However little of the other section the pointer is on.
+    expect(p.aim(605, [[p.last, box(0, 600, 1000, 300)]]).closed).toBeUndefined();
+    // One beside it, which the pointer is not on, takes nothing away.
+    expect(p.aim(605, [[p.last, box(1000, 400, 200, 300)]]).closed).toEqual(closed);
   });
 });

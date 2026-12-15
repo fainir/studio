@@ -388,17 +388,34 @@ step('a Paragraph aimed inside a section with no place for it says why, dragged 
   await basicTile('Paragraph').hover();
   await eventually(async () => {
     const said = (await strip.innerText()).replace(/\s+/g, ' ').trim();
-    assert.match(said, /^Paragraph New section after Closing band No place for it inside$/i, 'the strip names the place, then why');
+    assert.match(said, /^Paragraph New section after Closing band No place for more inside$/i, 'the strip names the place, then why');
   });
   await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-strip.png') });
   await panel.getByRole('combobox', { name: 'Search items to add' }).fill('Paragraph');
   await eventually(async () => {
-    assert.match(await strip.innerText(), /No place for it inside/, 'in search too');
+    assert.match(await strip.innerText(), /No place for more inside/, 'in search too');
     assert.equal(await strip.getAttribute('aria-label'), `Add Paragraph in a new section after Closing band. ${why}.`);
   });
   assert.ok(await strip.locator('.why').evaluate((el) => el.scrollWidth <= el.clientWidth), 'shown whole');
   await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-search.png') });
   await panel.getByRole('combobox', { name: 'Search items to add' }).fill('');
+  // Off the tiles, a group of elements says it as a group.
+  await win.mouse.move(690, 30);
+  await panel.locator('.insert-body').evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await eventually(async () =>
+    assert.match(await strip.innerText(), /^Elements\s+New section after\s+Closing band\s+No place for more inside$/)
+  );
+  await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-group.png') });
+  // Under the confirmation of a section just added, the next element's line says it too.
+  await projectTile('Closing band').click();
+  await panel.locator('.insert-where.added').waitFor();
+  await basicTile('Paragraph').hover();
+  await eventually(async () =>
+    assert.match((await strip.innerText()).replace(/\s+/g, ' ').trim(), /^Next: new section after Closing band \(no place inside\)$/)
+  );
+  await win.screenshot({ path: join(SHOTS, 'insert-destination-closed-next.png') });
+  await undo();
+  await eventually(async () => assert.deepEqual(await home(), before));
 }
 
 step('a press that is dragged back to its own tile adds nothing');
