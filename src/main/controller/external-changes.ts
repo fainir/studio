@@ -62,7 +62,8 @@ export class ExternalChanges {
         this.checkFolderSoon(session);
         listener(event, file);
       },
-      { tree: tree || !(process.platform === 'darwin' || process.platform === 'win32') }
+      // On macOS the tree is told of changes by one native watch: a watch per folder is costly to close (#6517).
+      { tree: tree || !(process.platform === 'darwin' || process.platform === 'win32'), shared: process.platform === 'darwin' }
     );
     w.on('error', () => {
       w.close();
