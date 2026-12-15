@@ -1253,9 +1253,9 @@ export class ProjectLifecycle {
 
   /**
    * The open whose ZIP file is being unpacked now: the one the unpacking dialog's Cancel means, and whether its project
-   * is already moving into its folder, too late for a cancel to stop it (#6450).
+   * is already moving into its folder, too late for a cancel to stop it (#6450); `late` once a cancel was told so.
    */
-  private unpacking: { abort: AbortController; placing: boolean } | null = null;
+  private unpacking: { abort: AbortController; placing: boolean; late: boolean } | null = null;
 
   /** The open whose project's files are being downloaded from a cloud drive now (#3413), by the id its dialog shows. */
   private downloading: { id: number; abort: AbortController } | null = null;
@@ -2280,7 +2280,7 @@ export class ProjectLifecycle {
       sent = now;
       this.context.send('projects:unpacking', { name, dir: parent, folder, done, total } satisfies Unpacking);
     };
-    const unpacking = { abort, placing: false };
+    const unpacking = { abort, placing: false, late: false };
     const run = unpackProject(file, project, parent, slug, {
       signal: abort.signal,
       onPlacing: (placing) => (unpacking.placing = placing),
@@ -2305,6 +2305,9 @@ export class ProjectLifecycle {
     } catch (e) {
       // A damaged file, or files a cancelled unpacking could not remove, are explained; a cancel alone is not.
       if (e instanceof ZipError) return { ok: false, message: e.message };
+      // Told it was too late to cancel, but the move failed and the copy was removed after all (#6450).
+      if (unpacking.late)
+        return { ok: false, message: `${name} was not unpacked: no copy of it was kept in ${parent}, and the ZIP file is unchanged.` };
       if (abort.signal.aborted) return { ok: false };
       const cause = actionable(e);
       if (cause === 'full')
@@ -2336,6 +2339,7 @@ export class ProjectLifecycle {
     const unpacking = this.unpacking;
     if (!unpacking) return null;
     unpacking.abort.abort();
+    if (unpacking.placing) unpacking.late = true;
     return unpacking.placing ? 'late' : 'cancelled';
   }
 

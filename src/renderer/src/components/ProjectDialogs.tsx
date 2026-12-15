@@ -833,8 +833,8 @@ export function DuplicateProjectModal({ onClose, onOpen }: { onClose: () => void
  * A project ZIP file being unpacked into a new folder (#263), over Welcome or the open project, from the moment its
  * folder is chosen until the copy is ready (then Trust this project follows) or has gone. It counts the files written
  * against the ZIP file's total, so a long unpacking reads as one rather than as a hang. Cancel, or Esc, calls it off:
- * nothing it wrote is left, and the ZIP file was only read. Only once the main process has answered is that promised:
- * a cancel that comes while the finished copy is already moving into its folder is too late, and says the copy is kept
+ * what it wrote is removed, and the ZIP file was only read. Only once the main process has answered is that said: a
+ * cancel that comes while the finished copy is already moving into its folder is too late, and says the copy is kept
  * if it gets there (#6450), then Trust this project names where it is. A failure closes it and is told as a notice.
  */
 export function UnpackingModal() {
@@ -897,7 +897,7 @@ export function UnpackingModal() {
       <div className="unpack-body">
         <p id="unpack-status" className="unpack-status" role="status">
           {cancelling === 'cancelled'
-            ? 'Nothing unpacked is kept, and the ZIP file is unchanged.'
+            ? 'Everything unpacked so far is being removed. The ZIP file is unchanged.'
             : cancelling === 'late'
               ? 'It’s too late to cancel: the finished copy is already moving into the new folder. If it gets there, it’s kept, and you’re asked before anything in it runs. The ZIP file is unchanged.'
               : cancelling

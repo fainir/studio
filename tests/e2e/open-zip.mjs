@@ -203,7 +203,7 @@ await moving.waitFor({ timeout: 30000 });
 await eventually(async () => assert.equal(await app.evaluate(() => globalThis.__moveGate.reached), true, 'the move has begun'), 60000);
 await moving.getByRole('button', { name: 'Cancel' }).click();
 await moving.getByText('It’s too late to cancel').waitFor({ timeout: 30000 });
-assert.equal(await moving.getByText('Nothing unpacked is kept').count(), 0, 'nothing is promised that will not happen');
+assert.equal(await moving.getByText(/is being removed|Removing/).count(), 0, 'nothing is promised that will not happen');
 await app.evaluate(() => globalThis.__moveGate.release());
 await moving.waitFor({ state: 'detached', timeout: 30000 });
 await app.evaluate(() => globalThis.__moveGate.restore());

@@ -683,6 +683,34 @@ describe('opening a project ZIP file (#263)', () => {
     expect(c.cancelUnpacking()).toBeNull();
   });
 
+  it('says no copy was kept when a move it was too late to cancel fails after all (#6450)', async () => {
+    const zip = await editableZip();
+    const rename = fsp.rename.bind(fsp);
+    for (const failure of ['collision', 'disk']) {
+      const parent = tmp('so-recipient-');
+      const c = new Controller(() => null);
+      let moves = 0;
+      vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+        if (!/\.siteorigin-open-[^/\\]+$/.test(String(from))) return rename(from, to);
+        moves++;
+        expect(c.cancelUnpacking()).toBe('late');
+        if (failure === 'disk') throw Object.assign(new Error('EIO'), { code: 'EIO' });
+        // Someone else's file is in the folder by now: the next name would be tried, but for the cancel.
+        mkdirSync(String(to), { recursive: true });
+        writeFileSync(join(String(to), 'theirs.txt'), 'mine');
+        return rename(from, to);
+      });
+      chooseFolder(parent);
+      const r = await c.open(zip);
+      vi.restoreAllMocks();
+      expect(r.needsTrust).toBeUndefined();
+      expect(r.message).toMatch(/no copy of it was kept in .* and the ZIP file is unchanged/);
+      expect(moves).toBe(1);
+      expect(readdirSync(parent)).toEqual(failure === 'collision' ? ['cafe'] : []);
+      if (failure === 'collision') expect(readdirSync(join(parent, 'cafe'))).toEqual(['theirs.txt']);
+    }
+  });
+
   it('never unpacks into a folder that appears while it unpacks, and never inherits an old folder’s trust', async () => {
     const zip = await editableZip();
     const parent = tmp('so-recipient-');

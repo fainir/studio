@@ -652,7 +652,8 @@ describe('unpacking a project into a new folder', () => {
     const other = temp();
     const late = new AbortController();
     const refused = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
-      // Someone else's file arrives in the claimed folder as it is called off.
+      // Someone else's file arrives in the claimed folder (which Windows has let go of by now) as it is called off.
+      mkdirSync(String(to), { recursive: true });
       writeFileSync(join(String(to), 'theirs.txt'), 'mine');
       late.abort();
       return rename(from, to);
