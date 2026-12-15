@@ -68,6 +68,7 @@ import {
   ownHoldingText,
   shownPageMode
 } from '@shared/site-visibility';
+import { CONTENT_MODE_UNLOCK, contentModeOn } from '@shared/content-mode';
 import { ADDRESS_PARTS, patchIdentity, sitePublisher, type AddressPart, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from '@shared/perf-walks';
 import { eachStateDay, generationDay } from '@shared/generation-day';
@@ -196,6 +197,8 @@ export interface ContentField {
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
   destination?: EditorDestination;
+  /** Why none of its words can be replaced: a site setting Content mode protects. */
+  held?: string;
   /**
    * The alternative text of an image (#4140), which `value` holds as words: `image` is the image as stored, written
    * back whole with its new words; for a picture in an entry's text, `picture` counts it among the text's pictures
@@ -462,8 +465,12 @@ function siteFields(state: ProjectState): ContentField[] {
         { kind: 'site', field }
       )
     );
-  return [...site, ...holdingFields(state, owner), ...identityFields(state, owner)];
+  return heldSettings(state, [...site, ...holdingFields(state, owner), ...identityFields(state, owner)]);
 }
+
+/** The site's settings are held in Content mode, which refuses the whole replacement that changes one. */
+const heldSettings = (state: ProjectState, fields: ContentField[]): ContentField[] =>
+  contentModeOn(state) ? fields.map((f) => ({ ...f, held: CONTENT_MODE_UNLOCK })) : fields;
 
 /**
  * The author's own title and message of the holding page (Coming soon, Maintenance) or lock page (Password protected),
@@ -1416,7 +1423,7 @@ function partBlocked(part: Part, start: number, end: number): string | undefined
 }
 
 function blockedReason(f: ContentField, part: Part, start: number, end: number): string | undefined {
-  if (f.setting) return undefined;
+  if (f.setting) return f.held;
   if (f.entry?.synced)
     return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
   // An entry's text is changed in the post writer, not the inspector.
@@ -1656,6 +1663,8 @@ export function sampleContactMatches(state: ProjectState, scan?: SampleScan): Sa
     if (!matches) kept.set(t.tree, (matches = treeSampleMatches(live, t, reach)));
     return matches;
   });
+  // The holding page's words too: in a holding mode they are all that visitors see.
+  found.push(fieldSampleMatches(live, heldSettings(live, holdingFields(live, { kind: 'site', id: 'site' }))));
   const groups: SampleContactGroup[] = [];
   SAMPLE_CONTACT_VALUES.forEach((sample, i) => {
     const matches = found.flatMap((m) => m[i]);
@@ -1721,6 +1730,10 @@ function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: nu
   );
   // The fields read for the scan, for the performance harness: work that follows what changed.
   walkCount('walk.sampleContactFields', fields.length);
+  return fieldSampleMatches(live, fields);
+}
+
+function fieldSampleMatches(live: ProjectState, fields: ContentField[]): ContentMatch[][] {
   const parts = fields.map((f) => partsOf(live, f));
   return SAMPLE_CONTACT_VALUES.map((sample) => {
     const matches: ContentMatch[] = [];

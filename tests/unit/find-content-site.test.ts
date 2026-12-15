@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
-import { contentFields, contentTarget, entryTarget, findContent, planReplace, type ContentMatch } from '@shared/find-content';
+import {
+  contentFields,
+  contentTarget,
+  entryTarget,
+  findContent,
+  planReplace,
+  sampleContactMatches,
+  type ContentMatch
+} from '@shared/find-content';
+import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { HOLDING_MESSAGE_MAX, HOLDING_TITLE_MAX } from '@shared/site-visibility';
 
 const NAME = 'Quill Harbour';
@@ -278,6 +287,7 @@ describe('the holding page shown in the site’s place (#6501)', () => {
     expect(holding(open)).toEqual([]);
     const defaults = held('maintenance', { holdingTitle: '', holdingMessage: '' });
     expect(holding(defaults, 'maintenance')).toEqual([]);
+    expect(holding(defaults, 'back soon')).toEqual([]);
   });
 
   it('restores the default when emptied, and says so', () => {
@@ -298,7 +308,7 @@ describe('the holding page shown in the site’s place (#6501)', () => {
 describe('holding page replacements beside the site’s own details (#6501)', () => {
   it('changes the publisher and holding page together, and stores the holding words as the site does', () => {
     const s = applyOperations(starter(), [
-      { type: 'site.update', identity: { email: 'book@quill.example' }, description: 'Write to book@quill.example' },
+      { type: 'site.update', identity: { email: 'book@quill.example' }, description: 'book@quill.example' },
       { type: 'site.update', visibility: 'maintenance', holdingMessage: 'book@quill.example' }
     ]).state;
     // The description is left out, so the site's name and description stay as they are beside the publisher's change.
@@ -312,5 +322,27 @@ describe('holding page replacements beside the site’s own details (#6501)', ()
     // Spaces around a replacement are trimmed away before the length is checked, and the same words change nothing.
     const message = findContent(s, 'book@quill.example').filter((m) => m.field.label === 'Holding page message');
     expect(planReplace(s, message, ` book@quill.example${' '.repeat(HOLDING_MESSAGE_MAX)}`).operations).toEqual([]);
+  });
+});
+
+describe('holding page words in other searches (#6501)', () => {
+  it('holds the site’s settings in Content mode, so the pages are still replaced', () => {
+    const s = applyOperations(starter(), [{ type: 'site.update', visibility: 'maintenance', holdingMessage: NAME }]).state;
+    s.manifest.editingMode = 'content';
+    const ms = findContent(s, NAME);
+    const settings = ms.filter((m) => m.field.setting?.kind === 'site');
+    expect(settings.map((m) => m.field.label)).toContain('Holding page message');
+    expect(settings.every((m) => !!m.blocked)).toBe(true);
+    const { plan } = replaced(s, ms, 'Saltmarsh Studio');
+    expect(plan.operations.length).toBeGreaterThan(0);
+    expect(plan.operations.filter((o) => o.type === 'site.update')).toEqual([]);
+  });
+
+  it('finds a sample contact detail left in the holding message', () => {
+    const s = applyOperations(starter(), [
+      { type: 'site.update', visibility: 'maintenance', holdingMessage: `Write to ${SAMPLE_CONTACT.email}` }
+    ]).state;
+    const email = sampleContactMatches(s).find((g) => g.kind === 'email')!;
+    expect(email.matches.map((m) => m.field.label)).toContain('Holding page message');
   });
 });
