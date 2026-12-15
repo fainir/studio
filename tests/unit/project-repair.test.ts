@@ -122,7 +122,9 @@ describe('restoring one', () => {
       'journal.json': 'an interrupted save',
       'sessions/active-run.json': 'a run',
       'conflicts.json': 'held',
-      'versions/restoring.json': 'a restore'
+      'versions/restoring.json': 'a restore',
+      // The backup the save it finished owed (#6494): owed for documents set aside, never for the version put back.
+      'backup-owed.json': 'a1b2c3d4e5f60718\n'
     };
     for (const [rel, text] of Object.entries(records)) {
       mkdirSync(join(dir, '.siteorigin', rel, '..'), { recursive: true });
@@ -165,6 +167,7 @@ describe('restoring one', () => {
       expect(s.state.site.description).toBe('First');
       expect(s.state.manifest.workingCopyName).toBe('Cafe working copy');
       expect(s.readOnly).toBeFalsy();
+      expect(s.finishedSaveOnOpen).toBe(false);
     } finally {
       await s.close();
     }
