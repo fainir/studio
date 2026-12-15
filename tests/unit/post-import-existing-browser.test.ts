@@ -1227,7 +1227,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.getByText('Update the review to use the archive folders as ticked.').count()).toBe(1);
     // One no old address could be in can't be sent.
     await folder.fill('');
-    expect(await page.getByText('Write the folder alone, such as neighbourhood.').count()).toBe(1);
+    expect(await page.getByText('Write the folder alone, such as topics.').count()).toBe(1);
     expect(await page.getByTestId('post-import-types-apply').isDisabled()).toBe(true);
     await folder.fill('/about/');
     const problem = 'It is the address of the page “About”.';

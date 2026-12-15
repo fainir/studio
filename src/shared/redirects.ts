@@ -318,7 +318,7 @@ export const oldArchiveFolder = (written: string): string =>
 
 /** Why `folder` (oldArchiveFolder) can't be one an old site at `root` served archives from, or null: an archive in it is an old address. */
 export const archiveFolderProblem = (folder: string, root = '/'): string | null =>
-  folder ? redirectSourceProblem(`${root}${folder}/x/`) : 'Write the folder alone, such as neighbourhood.';
+  folder ? redirectSourceProblem(`${root}${folder}/x/`) : 'Write the folder alone, such as topics.';
 
 /**
  * The library file the website serves at `address` (a picture's smaller copies included), compared as case-insensitive

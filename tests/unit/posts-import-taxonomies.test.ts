@@ -757,7 +757,7 @@ describe('the folder the author says a taxonomy’s archives were in (#6198)', (
       return row.problem;
     };
     const one = (folder: string, at = state) => refused({ neighbourhood: folder }, at);
-    expect(await one('')).toBe('Write the folder alone, such as neighbourhood.');
+    expect(await one('')).toBe('Write the folder alone, such as topics.');
     for (const bad of ['https://haven.example/neighbourhood/', 'a//b', '../area', 'area?x=1', 'con', 'a/b/c/d/e/f/g'])
       expect(await one(bad), bad).toMatch(/\.$/);
     // The old site's other archives, one inside a category's included.
