@@ -1745,12 +1745,27 @@ export interface TextStyleValue {
 }
 export type TokenValue = string | TextStyleValue | { token: string };
 
+/**
+ * Where in a design tokens file one of the author's own styles came from (#5915): the token's path there, and for a
+ * Figma export the collection it is in. A revised file's token at the same place can then update the style rather than
+ * come in beside it. `file` is the name of the file that last set it, shown and never matched: a designer's next file is
+ * often named anew.
+ */
+export interface TokenOrigin {
+  kind: 'dtcg' | 'figma';
+  path: string;
+  collection?: string;
+  file: string;
+}
+
 export interface TokenDef {
   id: string;
   label: string;
   group: TokenGroup;
   value: TokenValue;
   description?: string;
+  /** Set on one of the author's own styles a design tokens file brought. Absent: made here, or by anything else. */
+  origin?: TokenOrigin;
 }
 
 /**

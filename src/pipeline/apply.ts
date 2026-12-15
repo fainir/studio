@@ -436,8 +436,19 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return tokenReplace(state, op.tokenId, op.withTokenId);
     case 'token.applyPreset': {
       const styles = readPresetStyles(op.styles) ?? fail('Those site styles are damaged, so nothing was applied.');
-      const plan = applyStylePreset(state, styles);
-      return { added: plan.added.map((a) => a.id), skipped: plan.skipped.length };
+      const update = op.update ?? {};
+      const plan = applyStylePreset(state, styles, update);
+      // A style the author chose to update is never added beside it instead: the review showed it updated.
+      for (const [id, to] of Object.entries(update))
+        if (!plan.matches.some((m) => m.id === id && m.to === to))
+          fail(
+            `"${styles.custom.find((t) => t.id === id)?.label ?? id}" can't update "${to}": only a style an earlier file brought from the same place in it, with another value, can be updated. Nothing was applied.`
+          );
+      return {
+        added: plan.added.map((a) => a.id),
+        skipped: plan.skipped.length,
+        ...(Object.keys(update).length ? { updated: Object.values(update) } : {})
+      };
     }
     case 'token.applyColorScheme': {
       if (!isSavedStyleId(op.schemeId)) fail('That color scheme is not one from your library, so nothing was applied.');
