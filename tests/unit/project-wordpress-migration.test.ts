@@ -92,6 +92,10 @@ describe('the migration record operations', () => {
       { ...batch(s, 'wm_aaaa1111'), urls: [{ kind: 'shop', from: '/a/', status: 'unmapped' }] },
       { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { title: { plugin: 'squirrly', value: 'Pots' } } }] },
       { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], seo: { description: { plugin: 'yoast', value: '' } } }] },
+      {
+        ...batch(s, 'wm_aaaa1111'),
+        items: [{ ...batch(s, 'x').items[0], seo: { title: { plugin: 'yoast', value: 'Pots', secret: 'x' } } }]
+      },
       { ...batch(s, 'wm_aaaa1111'), items: [{ ...batch(s, 'x').items[0], secret: 'x' }] }
     ])
       expect(validateOperation({ type: 'wordpressMigration.record', batch: bad }).ok, JSON.stringify(bad)).toBe(false);

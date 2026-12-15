@@ -1702,6 +1702,10 @@ describe('the WordPress migration record an import keeps (#5770)', { timeout: 60
       },
       { key: 'wp:2', target: about, seo: {}, shortcodes: ['contact-form-7'] }
     ]);
+    expect(posts(c).find((e) => e.title === 'Winter workshop & tasting')!.seo).toMatchObject({
+      title: 'Winter bread workshop',
+      description: 'Learn to bake.'
+    });
     // Every old address it found: kept by a redirect it made, at the same address, or not at all with why.
     const author = Object.keys(state.authors!.authors)[0];
     expect(batch.urls).toEqual([

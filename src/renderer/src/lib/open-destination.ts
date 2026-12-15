@@ -80,14 +80,17 @@ const SEO_VIEW_FIELDS: Record<WordpressSeoField, string> = {
 
 /**
  * Open the SEO view on a page or post at one of its settings (#5796), from a dialog: it closes, and the setting takes
- * focus once it shows, or the search title where that one can't. One gone since is said, and the dialog stays.
+ * focus once it shows, or the picture's own field while its buttons are locked. One gone since is said, and the dialog stays.
  */
 export function openInSeoView(subject: SeoSubject, field: WordpressSeoField): boolean {
   const from = document.activeElement;
   if (seoDocument(getState().snapshot?.state, subject)) claimDialogFocus();
   if (!openSeoView(subject)) return false;
   const shown = `.seo-view-holder:not([hidden]) [data-seo-doc="${CSS.escape(seoSubjectKey(subject))}"]`;
-  focusWhenShown([`${shown} ${SEO_VIEW_FIELDS[field]}`, `${shown} ${SEO_VIEW_FIELDS.title}`], from);
+  focusWhenShown(
+    [`${shown} ${SEO_VIEW_FIELDS[field]}`, ...(field === 'socialImage' ? [`${shown} [data-seo-field="socialImage"]`] : [])],
+    from
+  );
   return true;
 }
 
@@ -696,6 +699,8 @@ function focusWhenShown(selectors: string | string[], from: Element | null) {
       .map((s) => document.querySelector<HTMLElement>(s))
       .find((e) => !!e && e.getClientRects().length > 0);
     if (!el) return void (++frames < REVEAL_FRAMES && requestAnimationFrame(step));
+    // A field whose controls are all locked is no control itself.
+    if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.tabIndex = -1;
     el.focus();
   };
   requestAnimationFrame(step);

@@ -281,6 +281,16 @@ describe.skipIf(!browserInstalled)('The WordPress migration scorecard (#5783)', 
     await expect
       .poll(() => page.locator('[data-seo-doc="entry:posts:en_levain"] [data-seo-field="socialImage"] button:focus').count())
       .toBe(1);
+    // Read-only, with the picture's buttons locked, at its field; and from another list, at the setting it lists.
+    await page.evaluate('window.__snap = { readOnly: { reason: "Open elsewhere." } }');
+    await page.evaluate(`window.__edit(${json(brought)}, 4)`);
+    await page.evaluate('window.__health()');
+    await row('entry:posts:en_levain').getByRole('button', { name: 'Open in SEO view' }).click();
+    await expect.poll(() => page.locator('[data-seo-doc="entry:posts:en_levain"] [data-seo-field="socialImage"]:focus').count()).toBe(1);
+    await page.evaluate('window.__health()');
+    await seo().getByRole('radio', { name: 'Generated' }).click();
+    await row('page:pg_pricing01').getByRole('button', { name: 'Open in SEO view' }).click();
+    await expect.poll(() => page.locator('[data-seo-doc="page:pg_pricing01"] #seo-view-canonical:focus').count()).toBe(1);
   });
 
   it('says which page an address was imported for when another one answers it now, and still counts it as working (#6100)', async () => {

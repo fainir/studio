@@ -53,6 +53,7 @@ describe('migrationSeo', () => {
     expect(coverage(s)!.rows).toHaveLength(1);
     expect(coverage(run(s, { type: 'wordpressMigration.manage', action: 'dismiss' }))).toBeNull();
     expect(coverage(run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }))).toBeNull();
+    expect(coverage(run(imported(state, [SERVICES, {}]), { type: 'page.remove', pageId: 'pg_services' }))).toBeNull();
   });
 
   it('keeps each plugin’s settings apart from what SiteOrigin Studio writes, and counts both', () => {
@@ -100,6 +101,8 @@ describe('migrationSeo', () => {
     const s = imported(run(auditSite().state, { type: 'site.update', baseUrl: '' }), [SPRING, {}]);
     expect(coverage(s)!.noPublicUrl).toBe(true);
     expect(spring(s)).toEqual({ title: 'generated', description: 'generated', socialImage: 'generated' });
+    // One written out names its own address without it.
+    expect(spring(post(s, { canonical: 'https://clay.example/spring' }))).toMatchObject({ canonical: 'written' });
   });
 
   it('counts what is missing, and what the author fills in since', () => {
@@ -121,7 +124,7 @@ describe('migrationSeo', () => {
     expect(coverage(bare)!.counts.attention).toBe(3);
     const filled = post(bare, { description: 'Six weeks of throwing, trimming and glazing.' });
     expect(spring(filled)).toMatchObject({ description: 'written', socialImage: 'image-missing' });
-    expect(coverage(filled)!.counts.attention).toBe(2);
+    expect(coverage(filled)).toMatchObject({ counts: { attention: 2 }, written: 2 });
     const shared = run(filled, { type: 'site.update', socialImage: 'img_share' });
     expect(coverage(shared)!.counts.attention).toBe(0);
     // With no site description to fall back to, it has none at all.
@@ -142,6 +145,8 @@ describe('migrationSeo', () => {
   it('counts a setting the author rewrote as theirs, also once a later import leaves it alone', () => {
     const { state } = auditSite();
     const s = imported(post(state, { seoTitle: 'From Yoast' }), [SPRING, { title: { plugin: 'yoast', value: 'From Yoast' } }]);
+    // A later import that brings none leaves it WordPress's while it stands.
+    expect(spring(imported(s, [SPRING, {}]))).toMatchObject({ title: 'preserved yoast' });
     const rewritten = post(s, { seoTitle: 'My own words' });
     expect(spring(rewritten)).toMatchObject({ title: 'written' });
     expect(coverage(rewritten)!.written).toBe(1);
