@@ -3,9 +3,9 @@
  * layout writes it, and a stand-in for Clicky's script that does what the real one (static.getclicky.com/101.js, December
  * 2026) does where the website meets it: it reports the page 200 ms after it has run, with `clicky_custom`'s address and
  * title ahead of the page's own; follows history.pushState and popstate unless told not to; asks for its heatmap files
- * at an address of Clicky's own; records clicks off the site once its server's answer says so; keeps the cookies that
- * answer gives; and drops a report that repeats the last one of its type within three seconds. What is checked is what
- * would reach Clicky, and the cookies left behind. Its real script is walked by tests/e2e/published-analytics.ts.
+ * at an address of Clicky's own; records clicks off the site once its server's answer says so; and keeps the cookies that
+ * answer gives. The real one also drops a report that repeats the last one of its type within three seconds, which this one
+ * sends, so a page told twice shows. What is checked is what would reach Clicky, and the cookies left behind. Its real script is walked by tests/e2e/published-analytics.ts.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -25,7 +25,7 @@ const ID = '101234567';
 const SCRIPT = `https://static.getclicky.com/${ID}.js`;
 
 const CODE = `var clicky = new (function () {
-  const c = this, last = {}, custom = window.clicky_custom || {};
+  const c = this, custom = window.clicky_custom || {};
   c.get_href = () => {
     const href = custom.href || location.pathname + location.search;
     return /utm_campaign/i.test(location.hash) ? href + (location.search ? '&' : '?') + location.hash.slice(1) : href;
@@ -42,8 +42,6 @@ const CODE = `var clicky = new (function () {
     Object.keys(r.f || {}).forEach((k) => c[k]());
   };
   c.beacon = (type, q) => {
-    if (last[type]?.q === q && last[type].at + 3000 > Date.now()) return;
-    last[type] = { q, at: Date.now() };
     c.inject('https://in.getclicky.com/in.php?site_id=${ID}&type=' + type + q, 'beacon');
   };
   const at = (href, title) => '&href=' + encodeURIComponent(href) + '&title=' + encodeURIComponent(title || '');
@@ -176,7 +174,7 @@ describe.skipIf(!browserInstalled)('Clicky on the published website', { timeout:
     await expect.poll(() => sent).toEqual(['pageview /?q=oak Home']);
     await settle();
     await move('/about/', 'About');
-    await move('/contact/?a=1', 'Contact');
+    await move('/contact/?a=1#top', 'Contact');
     await tab.evaluate(`history.pushState({ 'sveltekit:history': 2 }, '', '#hours')`);
     await tab.goBack();
     await settle();

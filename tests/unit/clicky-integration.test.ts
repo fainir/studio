@@ -55,7 +55,8 @@ describe('Clicky', () => {
       `static.getclicky.com/${ID}.js`,
       `<script>var clicky_site_ids = clicky_site_ids || []; clicky_site_ids.push(${ID});</script>\n<script async src="//static.getclicky.com/js"></script>`,
       `<script src="//static.getclicky.com/js"></script><script>try{ clicky.init(${ID}); }catch(e){}</script>`,
-      `https://clicky.com/stats/?site_id=${ID}`
+      `https://clicky.com/stats/?site_id=${ID}`,
+      `<div data-id="7654321"></div>\n<script src="//static.getclicky.com/${ID}.js"></script>`
     ])
       expect(kept(code), code).toBe(ID);
   });
@@ -70,7 +71,9 @@ describe('Clicky', () => {
       `https://example.test/static.getclicky.com/${ID}.js`,
       `<script data-id="${ID}x" src="//static.getclicky.com/js"></script>`,
       `<script data-id="${ID}" src="https://example.test/js"></script>`,
-      '<script async src="//static.getclicky.com/js"></script>'
+      '<script async src="//static.getclicky.com/js"></script>',
+      '<script async src="//static.getclicky.com/js"></script><div data-id="7654321"></div>',
+      '<script async src="//static.getclicky.com/js"></script><img src="https://stats.test/p.gif?site_id=7654321">'
     ]) {
       expect(integrationFieldProblem(field, code), code).toContain('A Clicky site ID is a number');
       expect(() => added(code), code).toThrow();
@@ -80,7 +83,7 @@ describe('Clicky', () => {
   it('is on the published website alone, without Clicky’s image, and waits for a visitor’s yes where the site asks', () => {
     const s = added();
     const head = publishedHead(s);
-    expect(head.split(`<script async src="${SCRIPT}"></script>`)).toHaveLength(2);
+    expect(head.split(`<script defer src="${SCRIPT}"></script>`)).toHaveLength(2);
     expect(head).not.toMatch(/<noscript|ns\.gif/);
     expect(tellsPageChanges(s.site)).toBe(true);
     expect(generateProject(s).get(LAYOUT)).toContain(SCRIPT);

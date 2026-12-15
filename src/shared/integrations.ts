@@ -818,7 +818,7 @@ const CLICKY_ID = /^[1-9][0-9]{0,11}$/;
 const CLICKY_PASTE_MAX = 4000;
 /** Every place Clicky's code names a site ID: its script's address, data-id, the older queue, globals and init, and the image's address. */
 const CLICKY_IDS =
-  /(?<![\w.-]|[^/]\/)static\.getclicky\.com\/([0-9]+)(?:\.js|(?=["'?\s>]|$))|\bdata-id\s*=\s*["']?([0-9]+)(?![\w{])|\bclicky_site_ids\s*\.\s*push\s*\(\s*["']?([0-9]+)["']?\s*\)|\bclicky\s*\.\s*init\s*\(\s*["']?([0-9]+)["']?\s*\)|\b(?:clicky|async)_site_id\s*=\s*["']?([0-9]+)(?![\w{])|(?<![\w.-]|[^/]\/)in\.getclicky\.com\/([0-9]+)ns\.gif|[?&](?:amp;)?site_id=([0-9]+)(?![\w{])/gi;
+  /(?<![\w.-]|[^/]\/)static\.getclicky\.com\/([0-9]+)(?:\.js|(?=["'?\s>]|$))|\bdata-id\s*=\s*["']?([0-9]+)(?![\w{])|\bclicky_site_ids\s*\.\s*push\s*\(\s*["']?([0-9]+)["']?\s*\)|\bclicky\s*\.\s*init\s*\(\s*["']?([0-9]+)["']?\s*\)|\b(?:clicky|async)_site_id\s*=\s*["']?([0-9]+)(?![\w{])|(?<![\w.-]|[^/]\/)in\.getclicky\.com\/([0-9]+)ns\.gif|clicky\.com\/[^\s"'<>]*[?&](?:amp;)?site_id=([0-9]+)(?![\w{])/gi;
 /** An ID given by anything but a number right there (a tag manager's {{variable}}, a script's own): the live ID may not be one the paste shows. */
 const CLICKY_UNNAMED =
   /\bdata-id\s*=\s*(?!\s|["']?[0-9]+(?:["'\s>/]|$))|\bclicky_site_ids\s*\.\s*push\s*\(\s*(?!\s|(["']?)[0-9]+\1\s*\))|\bclicky\s*\.\s*init\s*\(\s*(?!\s|(["']?)[0-9]+\2\s*\))/i;
@@ -828,8 +828,10 @@ const CLICKY_UNNAMED =
  */
 function clickyIdText(v: unknown): string {
   const t = trimmed(v);
-  if (t.length > CLICKY_PASTE_MAX || !/clicky/i.test(t) || CLICKY_UNNAMED.test(t)) return t;
-  const ids = new Set([...t.matchAll(CLICKY_IDS)].map((m) => m.slice(1).find(Boolean)!));
+  // Another service's tag may have a data-id of its own.
+  const code = t.replace(/<[a-z][^>]*>/gi, (tag) => (/getclicky\.com\//i.test(tag) ? tag : tag.replace(/\bdata-id\b/gi, '')));
+  if (t.length > CLICKY_PASTE_MAX || !/clicky/i.test(t) || CLICKY_UNNAMED.test(code)) return t;
+  const ids = new Set([...code.matchAll(CLICKY_IDS)].map((m) => m.slice(1).find(Boolean)!));
   return ids.size === 1 ? [...ids][0] : t;
 }
 /** Where the page keeps what Clicky is told of page changes until it has reported the first page (the `clicky` entry's tags). */
@@ -2475,7 +2477,8 @@ export const INTEGRATIONS: readonly Integration[] = [
     handover: 'it uses cookies unless visitor privacy is on in its own preferences',
     // The ID is digits alone, so it needs no escaping. Its script reports the page 200 ms after it has run, with the
     // address and title it finds then: both are held to the first page's until it has (a visitor may have moved on
-    // while it loaded), and pages moved to meanwhile wait for that. Clicky reads its settings as it goes.
+    // while it loaded), and pages moved to meanwhile wait for that, on a timer as long as Clicky's and set after it, so it
+    // runs next. `defer`: Svelte writes the title after these tags. Clicky reads its settings as it goes.
     tags: (s) => {
       const script = `${CLICKY_SCRIPTS}${s.siteId}.js`;
       return `<script>(() => {
@@ -2490,7 +2493,7 @@ export const INTEGRATIONS: readonly Integration[] = [
 	else named();
 	const send = (view) => {
 		${MATOMO_SENDS}
-		window.clicky?.log?.(view.url, view.title, 'pageview');
+		window.clicky?.log?.(view.url.replace(/#.*/, ''), view.title, 'pageview');
 	};
 	listen.call(d, 'load', (e) => {
 		if (!first || e.target.src !== ${JSON.stringify(script)}) return;
@@ -2506,10 +2509,10 @@ export const INTEGRATIONS: readonly Integration[] = [
 			const waiting = ${CLICKY_PAGES} || [];
 			${CLICKY_PAGES} = { push: send };
 			waiting.forEach(send);
-		}, 250);
+		}, 200);
 	}, true);
 })();</script>
-<script async src="${script}"></script>`;
+<script defer src="${script}"></script>`;
     },
     // Told only once the first page has been reported (its tags), by https://clicky.com/help/custom/manual's call.
     pageChanges: () => `(view) => (${CLICKY_PAGES} = ${CLICKY_PAGES} || []).push(view)`,
