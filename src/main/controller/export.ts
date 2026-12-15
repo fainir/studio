@@ -309,6 +309,7 @@ import { redactSecrets } from '../sources/redact';
 import { findMissingAssetFiles } from '../project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../project/draft-assets';
 import { holdCodeMarkers } from '../project/held-code-markers';
+import { holdSampleReviews } from '../project/held-sample-reviews';
 import { readIfExists, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, scheduleClock } from '@shared/collections';
@@ -473,6 +474,8 @@ type SourceSnapshot =
       history: { id: string; revision: number } | null;
       unsaved?: string;
       drafts?: Map<string, string>;
+      /** The sample content kept as it is when the copy was taken (#6374), for an editable export. */
+      keptSamples?: ReadonlySet<string>;
       review?: { state: ProjectState; shown: ReviewShown };
       /** The day the copy's generated files list dated entries on (#4227): the build's (SnapshotOptions.buildDay), else today as the export started. */
       day: string;
@@ -1384,6 +1387,9 @@ export class ExportCoordinator {
       // The project's own code goes out without the editor's markers: they are held beside the documents, for the copy's
       // first opening to put back, so text typed over on the canvas here can be there too (#6503).
       await holdCodeMarkers(folder, snap.state, handed, s.dir);
+      // The sample content kept as it is goes too, so whoever receives it isn't asked to review it again (#6374). Only
+      // what the published site shows is ever reviewed, so a published-only copy names no draft either.
+      if (snap.keptSamples) await holdSampleReviews(folder, s.reviewedSamples(snap.state, snap.keptSamples));
       // Whoever receives it keeps it as it was delivered (#2405).
       await markHandover(folder);
       // Written once everything has looked over the copy: what was asked for goes out as the snapshot holds it.
@@ -2277,6 +2283,7 @@ export class ExportCoordinator {
           ...(authored !== undefined ? { authored } : {}),
           ...(unsaved ? { unsaved } : {}),
           ...(drafts ? { drafts } : {}),
+          ...(opts.forBuild ? {} : { keptSamples: s.keptSampleKeys }),
           ...(shows ? { review: shows } : {})
         };
       })
