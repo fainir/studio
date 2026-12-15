@@ -63,6 +63,8 @@ import { staticPageJs, staticHtmlVerdict, staticPageModule } from '@generator/st
 import {
   AHREFS_SCRIPT,
   CABIN_SCRIPT,
+  OPENPANEL_API,
+  OPENPANEL_SCRIPT,
   DATAFAST_SCRIPT,
   CLOUDFLARE_BEACON,
   FATHOM_SCRIPT,
@@ -103,18 +105,19 @@ const SOURCES = {
   ahrefs: AHREFS_SCRIPT,
   datafast: DATAFAST_SCRIPT,
   cabin: CABIN_SCRIPT,
+  openpanel: OPENPANEL_SCRIPT,
   gtag: `${GTAG_SCRIPT}?id=${GA_ID}`,
   'gtag-history': `${GTAG_SCRIPT}?id=${HISTORY_STREAM}`
 } as const;
 type Source = keyof typeof SOURCES;
 
 /**
- * The services this walk covers: these eight. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
+ * The services this walk covers: these nine. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
  * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
  */
 type CoveredId = Extract<
   IntegrationId,
-  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin'
+  'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics' | 'ahrefs' | 'datafast' | 'cabin' | 'openpanel'
 >;
 
 /** Each service's settings on the site. */
@@ -126,7 +129,8 @@ const SETTINGS: Record<CoveredId, Record<string, string>> = {
   googleAnalytics: { measurementId: GA_ID },
   ahrefs: { dataKey: 'AbCdEf0123456789+GhIjK' },
   datafast: { websiteId: 'dfid_RiversideStudio', domain: HOST },
-  cabin: {}
+  cabin: {},
+  openpanel: { clientId: '3f2a9c1e-7b4d-4e8a-9c2f-1a5d6e8b0c47' }
 };
 /** Every service, or the one `--service=<id>` names. */
 const ONLY = process.argv.find((a) => a.startsWith('--service='))?.slice('--service='.length);
@@ -206,7 +210,7 @@ function site(service: CoveredId, consent: boolean): ProjectState {
 }
 
 /** The services whose events are walked, with the site's form and counted links. */
-const EVENTS = ['ahrefs', 'datafast', 'cabin'] as const;
+const EVENTS = ['ahrefs', 'datafast', 'cabin', 'openpanel'] as const;
 type EventsId = (typeof EVENTS)[number];
 
 /** Where the form on the site with events sends its messages. */
@@ -519,6 +523,25 @@ const SERVICE: Record<CoveredId, Service> = {
     titled: false,
     reloads: true,
     quiet: 2_000
+  },
+  openpanel: {
+    hosts: [new URL(OPENPANEL_SCRIPT).host, new URL(OPENPANEL_API).host],
+    script: SOURCES.openpanel,
+    // Every report is a POST to /track; a pageview is its screen_view event, and the site's events are others.
+    pageviews: (request, url) => {
+      if (url.pathname !== '/track') return [];
+      const { payload } = json(request) as { payload?: { name?: string; properties?: Record<string, unknown> } };
+      if (payload?.name !== 'screen_view') return [];
+      const { __path, __title } = payload.properties ?? {};
+      return [{ ...address(String(__path)), title: String(__title), id: request.headers()['openpanel-client-id'] }];
+    },
+    source: 'openpanel',
+    query: true,
+    anchors: true,
+    replaces: true,
+    titled: true,
+    reloads: true,
+    quiet: 2_000
   }
 };
 
@@ -532,7 +555,8 @@ const SITE_ID: Record<CoveredId, string> = {
   ahrefs: SETTINGS.ahrefs.dataKey,
   datafast: SETTINGS.datafast.websiteId,
   // Cabin is given no setting: it files a visit under the hostname of the address it reports.
-  cabin: HOST
+  cabin: HOST,
+  openpanel: SETTINGS.openpanel.clientId
 };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
@@ -599,9 +623,10 @@ async function openSite(
       if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
       if (url.href === `${new URL(AHREFS_SCRIPT).origin}/api/error`) errors.push(`Ahrefs' script failed: ${request.postData()}`);
-      else if (service === 'ahrefs' || service === 'datafast' || service === 'cabin') ledger.reports.push(json(request));
+      else if (service === 'ahrefs' || service === 'datafast' || service === 'cabin' || service === 'openpanel')
+        ledger.reports.push(json(request));
       return route.fulfill({
-        status: url.host.includes('umami') ? 200 : 204,
+        status: url.host.includes('umami') || service === 'openpanel' ? 200 : 204,
         contentType: 'application/json',
         // DataFast reports to another origin with XHR, which reads the answer.
         headers: { 'access-control-allow-origin': '*' },
@@ -1030,17 +1055,37 @@ async function datafastEventsWalk(browser: Browser, root: string, scripts: Recor
   await context.close();
 }
 
+/** The name of the event a report carries, if it is one, and what a sent form is recorded as. */
+const NAMED_EVENTS = {
+  // Its other reports (time on a page, /duration) have no name.
+  cabin: { name: (e: Record<string, unknown>) => (typeof e.e === 'string' ? [e.e] : []), form: 'Form submitted: contact' },
+  openpanel: {
+    name: (e: Record<string, unknown>) => {
+      const sent = e.payload as { name: string; properties: { form?: string } };
+      if (sent.name === 'screen_view') return [];
+      return [sent.properties.form ? `${sent.name}: ${sent.properties.form}` : sent.name];
+    },
+    form: 'Form submitted: contact'
+  }
+};
+
 /**
- * What Cabin's script records besides pages: each counted link and each message taken as one event of that name. On a
- * site that asks, nothing before the visitor accepts, and nothing once they take it back (its page views and time on
- * page included), even while the reload that follows is held up by the page.
+ * What Cabin's and OpenPanel's scripts record besides pages: each counted link and each message taken as one event of
+ * that name. On a site that asks, nothing before the visitor accepts, and nothing once they take it back (page views
+ * included), even while the reload that follows is held up by the page.
  */
-async function cabinEventsWalk(browser: Browser, root: string, scripts: Record<Source, Buffer>, consent: boolean): Promise<void> {
+async function namedEventsWalk(
+  browser: Browser,
+  root: string,
+  scripts: Record<Source, Buffer>,
+  service: keyof typeof NAMED_EVENTS,
+  consent: boolean
+): Promise<void> {
   const when = consent ? 'events, asking for consent' : 'events';
-  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, 'cabin', scripts);
-  /** The names of the events sent: its other reports (time on a page, /duration) have none. */
+  const { context, tab, ledger, errors, start, form, link, fill, send, answered } = await openEvents(browser, root, service, scripts);
+  /** The names of the events sent. */
   const events = async (count: number) => {
-    const names = () => ledger.reports.flatMap((e) => (typeof e.e === 'string' ? [e.e] : []));
+    const names = () => ledger.reports.flatMap(NAMED_EVENTS[service].name);
     const end = Date.now() + 20_000;
     while (names().length < count && Date.now() < end) await tab.waitForTimeout(200);
     await settled(tab, ledger, 0);
@@ -1058,28 +1103,28 @@ async function cabinEventsWalk(browser: Browser, root: string, scripts: Record<S
     await send();
     await answered(1);
     await settled(tab, ledger, 0);
-    assert.deepEqual(ledger.requests, [], `cabin, ${when}: nothing of it before the visitor agrees`);
+    assert.deepEqual(ledger.requests, [], `${service}, ${when}: nothing of it before the visitor agrees`);
     ledger.closed = false;
     await tab.locator('[data-so-consent="accept"]').click();
     form.messages = 0;
   }
   await counted(tab, ledger, 1);
-  assert.deepEqual(await events(0), [], `cabin, ${when}: nothing from before the visitor agreed is sent once they do`);
+  assert.deepEqual(await events(0), [], `${service}, ${when}: nothing from before the visitor agreed is sent once they do`);
   await link('Book a table');
   await link('Our menu');
-  assert.deepEqual(await events(2), ['Book', 'Menu'], `cabin, ${when}: each counted link is one event`);
+  assert.deepEqual(await events(2), ['Book', 'Menu'], `${service}, ${when}: each counted link is one event`);
   form.status = 500;
   await fill();
   await send();
   await answered(1);
-  assert.equal((await events(2)).length, 2, `cabin, ${when}: a message its service refuses is not recorded`);
+  assert.equal((await events(2)).length, 2, `${service}, ${when}: a message its service refuses is not recorded`);
   form.status = 200;
   await send();
   await answered(2);
-  assert.deepEqual((await events(3)).slice(2), ['Form submitted: contact'], `cabin, ${when}: a message taken is recorded once`);
-  assert.equal(ledger.pageviews.length, 1, `cabin, ${when}: the page is counted once`);
+  assert.deepEqual((await events(3)).slice(2), [NAMED_EVENTS[service].form], `${service}, ${when}: a message taken is recorded once`);
+  assert.equal(ledger.pageviews.length, 1, `${service}, ${when}: the page is counted once`);
   if (consent) {
-    // The page holds its reload up, so Cabin's script stays running with the visitor's yes taken back.
+    // The page holds its reload up, so the service's script stays running with the visitor's yes taken back.
     tab.on('dialog', (dialog) => void dialog.dismiss());
     await tab.evaluate("addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; })");
     await mark(tab);
@@ -1092,11 +1137,11 @@ async function cabinEventsWalk(browser: Browser, root: string, scripts: Record<S
     await tab.waitForURL(`${ORIGIN}/`);
     await settled(tab, ledger, 0);
     assert.equal(await marked(tab), true, 'the page stayed');
-    assert.deepEqual(ledger.requests.slice(before), [], `cabin, ${when}: nothing once the visitor takes their yes back`);
+    assert.deepEqual(ledger.requests.slice(before), [], `${service}, ${when}: nothing once the visitor takes their yes back`);
   }
-  assert.deepEqual(await context.cookies(), [], `cabin, ${when}: no cookies`);
-  assert.deepEqual(errors, [], `cabin, ${when}: no unexpected requests or page errors`);
-  step(`cabin, ${when}: each recorded once`);
+  assert.deepEqual(await context.cookies(), [], `${service}, ${when}: no cookies`);
+  assert.deepEqual(errors, [], `${service}, ${when}: no unexpected requests or page errors`);
+  step(`${service}, ${when}: each recorded once`);
   await context.close();
 }
 
@@ -1229,8 +1274,16 @@ try {
     );
   }
   if (SERVICES.includes('cabin')) {
-    await attempt('cabin, events', () => cabinEventsWalk(browser, sites['cabin-events-open'], scripts, false));
-    await attempt('cabin, events, asking for consent', () => cabinEventsWalk(browser, sites['cabin-events-consent'], scripts, true));
+    await attempt('cabin, events', () => namedEventsWalk(browser, sites['cabin-events-open'], scripts, 'cabin', false));
+    await attempt('cabin, events, asking for consent', () =>
+      namedEventsWalk(browser, sites['cabin-events-consent'], scripts, 'cabin', true)
+    );
+  }
+  if (SERVICES.includes('openpanel')) {
+    await attempt('openpanel, events', () => namedEventsWalk(browser, sites['openpanel-events-open'], scripts, 'openpanel', false));
+    await attempt('openpanel, events, asking for consent', () =>
+      namedEventsWalk(browser, sites['openpanel-events-consent'], scripts, 'openpanel', true)
+    );
   }
   if (SERVICES.includes('ahrefs')) {
     await attempt('ahrefs, events', () => ahrefsEventsWalk(browser, sites['ahrefs-events-open'], scripts, false));
