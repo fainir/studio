@@ -156,6 +156,26 @@ describe('a post feed in Content mode', () => {
     expect(choice).toContain(`Scheduled for ${due}. The first publish after that includes it.`);
   });
 
+  it('promises the other entries’ pages a scheduled pin on its own page, only once it is due', () => {
+    const { s, def, node } = placed({ entry: 'en_later' }, 'full');
+    store.setState({ templateMode: { entryId: 'en_later' } });
+    const own = render(
+      createElement(editors.FeedQueryField as never, {
+        prop: 'entry',
+        label: 'entry',
+        value: 'en_later',
+        query: entryQuery(def.properties, node.props as Record<string, unknown>),
+        layout: { collectionId: 'posts', nodeId: node.id, properties: def.properties },
+        state: s,
+        onChange: () => undefined
+      }),
+      s
+    );
+    store.setState({ templateMode: null });
+    expect(own).toContain('“Spring show” (scheduled)');
+    expect(own).toContain(`from the first publish after ${scheduledMoment(LATER, 'en')}.`);
+  });
+
   it('offers nothing for a pin that no longer exists', () => {
     const html = list({ entry: 'en_gone' }, 'content');
     expect(html).toContain('The pinned entry no longer exists.');

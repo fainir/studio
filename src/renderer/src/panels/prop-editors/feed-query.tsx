@@ -3,7 +3,7 @@ import { useStore } from '../../store';
 import { contentMode } from '../../lib/content-mode';
 import { Field } from '../../components/ui';
 import { type EntryQuery, feedCollection, publishedEntries, pinState, termsNamed } from '@shared/entry-feed';
-import { entryTitleCounts, entryPickerLabel, findEntry } from '@shared/collections';
+import { entryTitleCounts, entryPickerLabel, findEntry, isScheduledEntry } from '@shared/collections';
 import { scheduledMoment } from '@shared/dates';
 import { sampleQuery } from '@shared/model';
 
@@ -87,13 +87,18 @@ export function FeedQueryField({
               : 'scheduled';
       options.push({ value: current, label: `${found ? `“${found.entry.title}”` : `“${current}”`} (${why})` });
     }
+    // When a pin still waiting for its scheduled time is due.
+    const pinned = current ? findEntry(state, current)?.entry : undefined;
+    const due = pinned && isScheduledEntry(pinned) ? scheduledMoment(pinned.publishAt, state.site.language) : undefined;
     hint =
       pin === 'shown'
         ? 'Shown in place of the automatic choice, whatever the category and tag.'
         : pin === 'here'
-          ? 'Left out on its own page; shown on the layout’s other entries’ pages.'
+          ? due
+            ? `Left out on its own page. The layout’s other entries’ pages show it from the first publish after ${due}.`
+            : 'Left out on its own page; shown on the layout’s other entries’ pages.'
           : pin === 'scheduled'
-            ? `Scheduled for ${scheduledMoment(findEntry(state, current)?.entry.publishAt, state.site.language)}. The first publish after that includes it. The section is empty until then${locked ? '.' : ': to fill it sooner, choose another, or Automatic.'}`
+            ? `Scheduled for ${due}. The first publish after that includes it. The section is empty until that publish${locked ? '.' : ': to fill it sooner, choose another, or Automatic.'}`
             : current
               ? `It cannot show here, so the section is empty${locked ? '.' : ': choose another, or Automatic.'}`
               : collection && !listed.length

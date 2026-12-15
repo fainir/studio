@@ -1697,6 +1697,9 @@ describe('a Featured post pinned to one entry (#3142)', () => {
     const unreadable = structuredClone(waiting);
     unreadable.collections.posts.entries.en_open.publishAt = 'next spring';
     expect(pinState(unreadable, query)).toBe('draft');
+    const unaddressed = structuredClone(waiting);
+    unaddressed.collections.posts.entries.en_open.slug = 'not/an address';
+    expect(pinState(unaddressed, query)).toBe('unlisted');
     // Its time come, it leads.
     const due = run(waiting, {
       type: 'entry.update',
