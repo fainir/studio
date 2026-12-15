@@ -420,11 +420,7 @@ describe('changing the project’s npm packages (#1480)', () => {
       `${JSON.stringify({ ...pkg, peerDependencies: { three: '0.170.0' }, peerDependenciesMeta: { three: { optional: true } } }, null, 2)}\n`
     );
     // Trusted as the author would trust it on reopening.
-    const { createHash } = await import('node:crypto');
-    const config = ['package.json', 'package-lock.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js'].map((f) =>
-      existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : ''
-    );
-    settings.trusted.set(dir, createHash('sha256').update(config.join('\n--\n')).digest('hex'));
+    settings.trusted.set(dir, await configHashOf(dir));
     const before = read('package.json');
     // `save-prod` in the author's npm settings: the optional peer becomes a dependency.
     npm.answer = (files) => {
