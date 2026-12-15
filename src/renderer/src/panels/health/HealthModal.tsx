@@ -476,6 +476,12 @@ export function HealthModal() {
   // An Undo of the last sample item's keep: where it lands once Sample content is listed again, within its two seconds
   // and while focus stays where the Undo left it.
   const sampleBack = useRef<{ to: SampleSpot; from: Element | null } | null>(null);
+  // Opened at its sample content (from Get started, or the export dialog) once the author has gone from it to rewrite an
+  // item: it carries on from there (#6367), as the summary's Resume sample content does. Run after the dialog has put
+  // focus on the heading, which is where it stays when there is nowhere to carry on from.
+  useEffect(() => {
+    if (atSamples) samplesResume.current?.();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // F6 goes from a sample item to the footer's Undo and back (#5886): the item it came from.
   const undoFrom = useRef<HTMLElement | null>(null);
   useEffect(() => {

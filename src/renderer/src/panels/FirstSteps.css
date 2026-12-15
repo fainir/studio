@@ -285,6 +285,26 @@
   .gs-step:is(:hover, :focus-visible) .gs-step-go {
     visibility: visible;
   }
+  /* The way to the sample content review (#6367), set apart from the steps it is none of: an icon where theirs have a
+     ring to tick. */
+  .gs-samples {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+  .gs-samples-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
+    color: var(--text-3);
+  }
+  .gs-samples-icon svg {
+    width: 14px;
+    height: 14px;
+  }
   .get-started-done {
     display: flex;
     flex-direction: column;
